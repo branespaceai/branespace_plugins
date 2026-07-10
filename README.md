@@ -1,0 +1,165 @@
+# Branespace Agentic Engine Plugin
+
+This is the standalone plugin project for `ai.branespace.core.agentic_engine`.
+It is intentionally separate from the Branespace host repository.
+
+The existing composite `model.infer` provider remains unchanged. The current
+external acceptance candidate also registers a distinct high-risk `agent.run`
+provider; production eligibility remains pending review of the immutable
+external commit and evidence recorded below.
+
+- `plugin.json` provides `model.infer` and `agent.run` and keeps
+  `requires: ["model.infer"]`.
+- The existing composite registration remains classified as
+  `composite_model` / `delegated`, with no primary connection type, and
+  calls `declare_model_inference_downstream_requirement(...)` for
+  `model.infer.composite.single_hop.v1`.
+- The distinct `ai.branespace.core.agentic_engine.agent_run` provider calls
+  `declare_agent_run_model_requirement(...)` for
+  `agent.run.single_move.model_only.v1`.
+- Each handler delegates exactly once through its public operation-scoped
+  context. Neither handler discovers, selects, or overrides a model provider.
+- Core, not plugin code, owns the single agent Job, Run, Move, model attempt,
+  terminalization, authority, provenance, and durable metadata.
+- The agent provider has no tools, retry, continuation, second Move, loop,
+  migration, HTTP route, or Web Shell control.
+
+## Source Catalog Shape
+
+Current Branespace discovery expects a plugin source catalog root that contains plugin directories:
+
+```text
+<catalog-root>/
+  agentic_engine/
+    plugin.json
+    agentic_engine_runtime/
+```
+
+This repository keeps `plugin.json` at the project root for normal standalone plugin development. Tests stage the repository into a temporary catalog root as `plugins/agentic_engine/plugin.json`, matching how a future deploy command should place it under a development home such as:
+
+```text
+/Users/ivansivak/.branespace-dev/plugins/agentic_engine/plugin.json
+```
+
+The host repository should not be edited to develop this plugin.
+
+## Verify
+
+Run the standalone tests against a clean Branespace checkout at the canonical
+commit declared in `acceptance/adr116-core-baseline.json`:
+
+```bash
+BRANESPACE_REPO=/path/to/clean/branespace python3 scripts/verify.py
+```
+
+Verification rejects a commit mismatch or any tracked, ignored-visible, or
+untracked Core status entry before running tests. The 62-test suite validates:
+
+- both active provider registrations and their runtime-owned requirements;
+- success, denial, provider failure, invalid response, retained-context
+  revocation, and provider-override rejection in a deployment-shaped plugin
+  fixture;
+- use of only `context.invoke_bound_model_inference(payload)`, with no context
+  retention or routing arguments;
+- real discovery plus CLI install, enable, and activation from a temporary
+  source catalog;
+- exact downstream model authority for both the original caller and the
+  delegator, in addition to the caller's primary grant;
+- invocation before and after a fresh Python process reload;
+- durable validated delegation intent, child trace, and parent terminal
+  provenance after both invocations;
+- exact composed `agent.run` caller authority plus the plugin's independent
+  exact leaf-model authority;
+- one host-owned Job, Run, Move, and bound model attempt for a successful run;
+- canonical completed and failed lifecycle facts, five-participant Move/model
+  provenance, and fresh-process strict inspection;
+- absence of goal, prompt, model output, and raw failure content in SQLite;
+- caller and provider authority revocation, zero/two callback attempts, agent
+  provider failure/invalid result, relation failure, retained agent context,
+  malformed child facts, and same-plugin/composite model rejection;
+- an exact three-file staged package and the complete forbidden-source audit.
+
+## Design Notes
+
+- [Runtime adapter seam](docs/superpowers/specs/2026-07-08-runtime-adapter-seam-design.md): records the adapter boundary, deployment matrix, activation decision, and cross-repository acceptance.
+- [Durable single-step agent run](docs/superpowers/specs/2026-07-09-single-step-agentic-run-feasibility.md): records the ADR-116 boundary, implementation, and external acceptance.
+
+## Composite Provider Boundary
+
+The runtime remains deliberately narrow:
+
+- `agentic_engine_runtime/runtime.py` is the only deployable Python runtime
+  module and contains both admitted handlers and registration declarations.
+- `bindings.py` aligns to the Branespace planner roles `model.infer.primary_provider` and `model.infer.downstream_provider`; it can read an explicit host-supplied downstream provider binding from `context.operation_binding_context` and rejects self-recursive provider ids.
+- `provider_contract.py` records the single-hop execution profile, composite
+  authority classification, verified host guarantees, deployment proof, and
+  active registration state.
+- `model_infer_adapter.py` maps validated Branespace `model.infer.request.v1` payloads into local agentic run input contracts without using request metadata for binding.
+- `downstream.py` adapts scratch-style inference requests to the ADR-113 provider-facing shape `context.invoke_bound_model_inference(payload)`; it does not accept arbitrary provider ids, plugin ids, capability names, route overrides, discover providers, or choose defaults.
+- The legacy binding, model/workspace, max-step, memory, tool, and
+  computer-resource adapter modules remain repository-only design/test
+  material. Production staging never copies `agentic_engine_plugin`.
+
+Every non-successful child result fails the parent.
+
+ADR-112 adds read-only downstream binding planning, declared downstream requirement vocabulary, an immutable model inference binding context, and inspection diagnostics. Branespace now passes immutable binding data to context-aware providers through `context.operation_binding_context`; this plugin may inspect that data in source-only helpers.
+
+ADR-113 runtime boundary is implemented in branespace-core. The narrow provider-facing operation `context.invoke_bound_model_inference(payload)` is bound only to `model.infer.downstream_provider`; the host invokes the operation-bound downstream `model.infer` provider through the ordinary traced path. The method accepts no provider id, plugin id, capability name, or route override, and the sanitized result surface exposes invocation/trace status plus successful response envelope, not host preflight/preparation internals. This plugin does not rely on private provider discovery, plugin-private downstream provider settings, caller metadata, arbitrary provider ids, or `model.infer.metadata` for binding.
+
+ADR-115 is the active composite-provider gate. The loaded runtime, not an app
+caller, declares the required downstream role with execution profile
+`model.infer.composite.single_hop.v1`. The provider registers as
+`composite_model` / `delegated`; both the original caller and delegator require
+exact downstream authority; Core enforces one child attempt; and every
+non-successful child result fails the parent.
+
+Before the child attempt, Core records metadata-only delegation intent. It then
+atomically records the validated three-participant relation containing the
+intent event, exact child trace, and parent terminal event. The shared operation
+lifetime is revoked after handler completion, including retained context and
+connection access.
+
+The deployment-shaped plugin fixture under `tests/fixtures/deployment_plugin`
+passes success, downstream authority denial, provider failure, invalid
+response, retained-context revocation, and provider-override rejection under
+the fail-closed parent semantics. Cross-repository acceptance stages the
+production package, completes discovery and CLI lifecycle, invokes it, starts a
+fresh Python process against the persisted home, invokes it again, and validates
+both durable three-participant links.
+
+`model.infer` remains a bounded model-like transformation. It contains no Job,
+Run, Move, planning, tool, retry, or loop behavior.
+
+## Agent Run Boundary
+
+ADR-116 admits the separate `agent.run` capability only for
+`agent.run.single_move.model_only.v1`. The context-aware handler receives
+`agent.run.request.v1`, maps its text goal blocks to a narrowed model request,
+calls `context.invoke_bound_model_inference(payload)` exactly once, and returns
+only `agent.run.provider_result.v1` text blocks. It does not read or retain the
+operation binding context and accepts no model, provider, capability, route,
+authority, lifecycle, or durable-id override.
+
+The original caller holds one exact composed `agent.run.authority_scope.v1`
+grant for the selected agent provider and leaf model. The agentic-engine plugin
+independently holds the exact leaf `model.infer` authority. Core supplies the
+bound model identity, enforces one callback attempt, creates and terminalizes
+the Job/Run/Move, records the five-participant Move/model relation, and revokes
+the context when the handler returns or raises.
+
+Goals, prompts, model input/output, provider results, and raw failures remain
+transient. The external test scans the persisted SQLite database and proves
+that unique goal, output, and provider-failure markers are absent.
+
+## Commit-Pinned Acceptance
+
+`acceptance/adr116-core-baseline.json` is the single source of truth for the
+Core commit and required `clean_including_untracked` status. Neither tests nor
+documentation carry a second pin constant.
+
+On 2026-07-10, `python3 scripts/verify.py` completed `62 tests`, `OK`, against a
+detached fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
+real discovery, CLI install/enable/activation, exact authority, success,
+modeled and injected failures, revocation, cardinality, retained-context
+denial, binding rejection, fresh-process inspection, canonical lifecycle and
+provenance, content non-persistence, and the staged-source audit.

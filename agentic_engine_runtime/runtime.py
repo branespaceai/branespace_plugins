@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from typing import Any
+
+COMPOSITE_PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
+AGENT_RUN_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run"
+MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE = (
+    "model.infer.composite.single_hop.v1"
+)
+AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE = (
+    "agent.run.single_move.model_only.v1"
+)
+
+
+class AgenticCompositeInvocationError(RuntimeError):
+    """Raised when host-bound downstream model inference cannot complete."""
+
+
+class AgentRunInvocationError(RuntimeError):
+    """Raised when the single bound model attempt cannot complete."""
+
+
+def handle(request: Any, context: Any) -> Any:
+    delegated = context.invoke_bound_model_inference(request.payload)
+    response_envelope = getattr(delegated, "response_envelope", None)
+    if getattr(delegated, "invocation_state", None) != "succeeded":
+        raise AgenticCompositeInvocationError(
+            "bound downstream model inference failed"
+        )
+    if response_envelope is None or getattr(response_envelope, "data", None) is None:
+        raise AgenticCompositeInvocationError(
+            "bound downstream model inference failed"
+        )
+    return response_envelope.data
+
+
+def handle_agent_run(request: Any, context: Any) -> Any:
+    narrowed = {
+        "schema_version": 1,
+        "input": request.payload["goal"],
+        "generation": {},
+        "metadata": {},
+    }
+    delegated = context.invoke_bound_model_inference(narrowed)
+    response_envelope = getattr(delegated, "response_envelope", None)
+    response_data = getattr(response_envelope, "data", None)
+    if getattr(delegated, "invocation_state", None) != "succeeded":
+        raise AgentRunInvocationError("bound model inference failed")
+    if response_data is None or "output" not in response_data:
+        raise AgentRunInvocationError("bound model inference failed")
+    return {
+        "schema_version": 1,
+        "output": response_data["output"],
+    }
+
+
+def register(registration: Any) -> None:
+    registration.provide_capability(
+        provider_id=COMPOSITE_PROVIDER_ID,
+        capability_name="model.infer",
+        risk_class="high",
+        handler=handle,
+    )
+    registration.declare_model_inference_authority(
+        provider_id=COMPOSITE_PROVIDER_ID,
+        provider_class="composite_model",
+        data_egress_class="delegated",
+        connection_type_id=None,
+    )
+    registration.declare_model_inference_downstream_requirement(
+        provider_id=COMPOSITE_PROVIDER_ID,
+        execution_profile=MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE,
+    )
+    registration.provide_capability(
+        provider_id=AGENT_RUN_PROVIDER_ID,
+        capability_name="agent.run",
+        risk_class="high",
+        handler=handle_agent_run,
+    )
+    registration.declare_agent_run_model_requirement(
+        provider_id=AGENT_RUN_PROVIDER_ID,
+        execution_profile=AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE,
+    )

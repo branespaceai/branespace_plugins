@@ -1,0 +1,382 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
+PLUGIN_ID = "ai.branespace.core.agentic_engine"
+PLUGIN_NAME = "Core Agentic Engine"
+PLUGIN_VERSION = "0.1.0"
+PLUGIN_DIRNAME = "agentic_engine"
+MODEL_INFER_CAPABILITY = "model.infer"
+AGENT_RUN_CAPABILITY = "agent.run"
+AGENT_RUN_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
+AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
+DEFAULT_BRANESPACE_REPO = "/Users/ivansivak/dev/projects/branespace"
+
+
+def load_root_manifest() -> dict[str, Any]:
+    return json.loads((PROJECT_ROOT / "plugin.json").read_text(encoding="utf-8"))
+
+
+def load_core_baseline() -> dict[str, str]:
+    return json.loads(CORE_BASELINE_PATH.read_text(encoding="utf-8"))
+
+
+def branespace_repo() -> Path:
+    return Path(os.environ.get("BRANESPACE_REPO", DEFAULT_BRANESPACE_REPO)).resolve()
+
+
+def import_branespace_host() -> None:
+    repo = branespace_repo()
+    if not (repo / "branespace").is_dir():
+        raise AssertionError(f"BRANESPACE_REPO does not point at a branespace checkout: {repo}")
+    repo_text = str(repo)
+    if repo_text not in sys.path:
+        sys.path.insert(0, repo_text)
+
+
+def stage_plugin(source_root: Path) -> Path:
+    plugin_dir = source_root / PLUGIN_DIRNAME
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(PROJECT_ROOT / "plugin.json", plugin_dir / "plugin.json")
+    shutil.copytree(
+        PROJECT_ROOT / "agentic_engine_runtime",
+        plugin_dir / "agentic_engine_runtime",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    return plugin_dir
+
+
+def run_cli(argv: list[str]) -> tuple[int, str, str]:
+    from branespace.app.cli.main import main
+
+    stdout = StringIO()
+    stderr = StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        exit_code = main(argv)
+    return exit_code, stdout.getvalue(), stderr.getvalue()
+
+
+class AgenticEngineManifestTests(unittest.TestCase):
+    def test_root_manifest_registers_composite_and_bounded_agent_providers(self) -> None:
+        manifest = load_root_manifest()
+
+        self.assertEqual(manifest["id"], PLUGIN_ID)
+        self.assertEqual(manifest["name"], PLUGIN_NAME)
+        self.assertEqual(manifest["version"], PLUGIN_VERSION)
+        self.assertEqual(manifest["type"], "feature")
+        self.assertEqual(
+            manifest["entrypoints"],
+            {"python": "agentic_engine_runtime.runtime:register"},
+        )
+        self.assertEqual(
+            manifest["capabilities"]["provides"],
+            [
+                {"name": MODEL_INFER_CAPABILITY, "risk_class": "high"},
+                {"name": AGENT_RUN_CAPABILITY, "risk_class": "high"},
+            ],
+        )
+        self.assertEqual(manifest["capabilities"]["requires"], [MODEL_INFER_CAPABILITY])
+        self.assertEqual(manifest["brane_types"], [])
+        self.assertEqual(manifest["relation_types"], [])
+        self.assertEqual(manifest["event_types"], [])
+        self.assertEqual(manifest["projections"], [])
+        self.assertEqual(manifest["streams"], [])
+        self.assertEqual(manifest["migrations"], [])
+        self.assertEqual(manifest["settings_schema"], {})
+        self.assertNotIn("connection_types", manifest)
+        self.assertNotIn("metadata_facet_schemas", manifest)
+
+    def test_project_contains_only_the_thin_approved_runtime_entrypoint(self) -> None:
+        package_root = PROJECT_ROOT / "agentic_engine_runtime"
+
+        self.assertTrue((package_root / "runtime.py").is_file())
+        self.assertEqual(
+            {path.name for path in package_root.iterdir() if path.is_file()},
+            {"__init__.py", "runtime.py"},
+        )
+        self.assertFalse((PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists())
+        for forbidden_name in ("agentic_provider.py", "inference.py", "loop.py"):
+            self.assertFalse((package_root / forbidden_name).exists())
+
+    def test_library_modules_do_not_register_runtime_contributions(self) -> None:
+        library_forbidden_terms = (
+            "RuntimeRegistrationContext",
+            "branespace.app.services",
+            "provide_capability(",
+            "declare_model_inference_authority(",
+            "declare_model_inference_downstream_requirement(",
+            "declare_agent_run_model_requirement(",
+            "register_app_lifecycle_hook(",
+            "def register(",
+        )
+        offenders = []
+
+        for path in sorted((PROJECT_ROOT / "agentic_engine_plugin").glob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            forbidden_terms = (
+                ("RuntimeRegistrationContext", "branespace.app.services")
+                if path.name == "runtime.py"
+                else library_forbidden_terms
+            )
+            for term in forbidden_terms:
+                if term in source:
+                    offenders.append(f"{path.relative_to(PROJECT_ROOT)} contains {term}")
+
+        self.assertEqual(offenders, [])
+
+    def test_docs_record_composite_and_agent_run_acceptance_boundaries(self) -> None:
+        docs = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                PROJECT_ROOT / "README.md",
+                PROJECT_ROOT
+                / "docs"
+                / "superpowers"
+                / "specs"
+                / "2026-07-08-runtime-adapter-seam-design.md",
+                PROJECT_ROOT
+                / "docs"
+                / "superpowers"
+                / "specs"
+                / "2026-07-09-single-step-agentic-run-feasibility.md",
+            )
+        )
+
+        required_phrases = (
+            "model.infer.primary_provider",
+            "model.infer.downstream_provider",
+            "context.operation_binding_context",
+            "context.invoke_bound_model_inference(payload)",
+            "no provider id, plugin id, capability name, or route override",
+            'requires: ["model.infer"]',
+            "ADR-115",
+            "composite_model",
+            "delegated",
+            "connection_type_id=None",
+            "model.infer.composite.single_hop.v1",
+            "declare_model_inference_downstream_requirement",
+            "loaded runtime",
+            "original caller and delegator",
+            "Every non-successful child result fails the parent",
+            "metadata-only delegation intent",
+            "three-participant",
+            "shared operation",
+            "downstream authority denial",
+            "retained-context revocation",
+            "provider-override rejection",
+            "fresh Python process",
+            "private provider discovery",
+            "plugin-private downstream provider settings",
+            "no Job",
+            "ADR-116",
+            "agent.run.single_move.model_only.v1",
+            "declare_agent_run_model_requirement",
+            "agent.run.request.v1",
+            "agent.run.provider_result.v1",
+            "exact composed",
+            "five-participant",
+            "content non-persistence",
+            "agentic_engine_runtime.runtime:register",
+            "adr116-core-baseline.json",
+            "clean_including_untracked",
+            "zero/two",
+            "same-plugin",
+            "forbidden-source audit",
+            "62 tests",
+        )
+        for phrase in required_phrases:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, docs)
+
+        self.assertNotIn("Core remains frozen at `9d35984`", docs)
+        self.assertNotIn("local-runtime authority descriptor", docs)
+
+
+class AgenticEngineDeploymentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        import_branespace_host()
+
+    def test_staged_plugin_is_discovered_from_catalog_root(self) -> None:
+        from branespace.app.runtime.plugin_sources import discover_source_plugins
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source_root = Path(tmpdir) / "plugins"
+            plugin_dir = stage_plugin(source_root)
+
+            discovery = discover_source_plugins([source_root])
+            records_by_id = {record.manifest.id: record for record in discovery.records}
+
+            self.assertEqual(discovery.errors, ())
+            self.assertEqual(discovery.conflicts, ())
+            self.assertEqual(set(records_by_id), {PLUGIN_ID})
+            self.assertEqual(records_by_id[PLUGIN_ID].source_root, str(source_root))
+            self.assertEqual(records_by_id[PLUGIN_ID].manifest_path, str(plugin_dir / "plugin.json"))
+
+    def test_install_enable_activate_and_runtime_loading_registers_both_providers(
+        self,
+    ) -> None:
+        from branespace.app.services.plugin_runtime import (
+            PluginRuntimeLoadState,
+            load_plugin_runtime_providers,
+        )
+        from branespace.app.services.plugins.commands import (
+            activate_plugin,
+            enable_plugin,
+            install_plugin,
+        )
+        from branespace.bootstrap.home.paths import ensure_home
+        from branespace.data_layer.sqlite.database.manager import initialize_database
+        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            source_root = root / "plugins"
+            stage_plugin(source_root)
+            app_home = ensure_home(root / ".branespace")
+            initialize_database(app_home)
+
+            installed = install_plugin(
+                home=app_home,
+                plugin_id=PLUGIN_ID,
+                plugin_source_roots=(source_root,),
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            )
+            enabled = enable_plugin(
+                home=app_home,
+                plugin_id=PLUGIN_ID,
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            )
+            activation = activate_plugin(
+                home=app_home,
+                plugin_id=PLUGIN_ID,
+                plugin_source_roots=(source_root,),
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            )
+            runtime = load_plugin_runtime_providers(
+                home=app_home,
+                plugin_source_roots=(source_root,),
+            )
+            runtime_result = next(
+                result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
+            )
+
+            self.assertEqual(installed.plugin_id, PLUGIN_ID)
+            self.assertEqual(installed.state, "installed")
+            self.assertEqual(enabled.plugin_id, PLUGIN_ID)
+            self.assertEqual(enabled.state, "enabled")
+            self.assertTrue(activation.activated)
+            self.assertIsNone(activation.failure_code)
+            self.assertIsNone(activation.failure_detail)
+            self.assertEqual(runtime_result.state, PluginRuntimeLoadState.LOADED)
+            self.assertEqual(
+                runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
+                (AGENT_RUN_CAPABILITY, MODEL_INFER_CAPABILITY),
+            )
+            plugin_handlers = tuple(
+                handler
+                for handler in runtime.provider_handlers
+                if handler.provider_plugin_id == PLUGIN_ID
+            )
+            self.assertEqual(len(plugin_handlers), 2)
+            self.assertEqual(
+                {handler.provider_id for handler in plugin_handlers},
+                {f"{PLUGIN_ID}.default", AGENT_RUN_PROVIDER_ID},
+            )
+            self.assertTrue(all(handler.accepts_context for handler in plugin_handlers))
+            self.assertEqual(len(runtime.model_inference_authorities), 1)
+            authority = runtime.model_inference_authorities[0]
+            self.assertEqual(authority.provider_id, f"{PLUGIN_ID}.default")
+            self.assertEqual(authority.provider_class, "composite_model")
+            self.assertEqual(authority.data_egress_class, "delegated")
+            self.assertIsNone(authority.connection_type_id)
+            self.assertEqual(len(runtime.model_inference_downstream_requirements), 1)
+            requirement = runtime.model_inference_downstream_requirements[0]
+            self.assertEqual(requirement.provider_id, f"{PLUGIN_ID}.default")
+            self.assertEqual(
+                requirement.execution_profile,
+                "model.infer.composite.single_hop.v1",
+            )
+            self.assertEqual(len(runtime.agent_run_model_requirements), 1)
+            agent_requirement = runtime.agent_run_model_requirements[0]
+            self.assertEqual(agent_requirement.provider_id, AGENT_RUN_PROVIDER_ID)
+            self.assertEqual(agent_requirement.provider_plugin_id, PLUGIN_ID)
+            self.assertEqual(
+                agent_requirement.execution_profile,
+                AGENT_RUN_EXECUTION_PROFILE,
+            )
+            self.assertEqual(agent_requirement.required_capability, MODEL_INFER_CAPABILITY)
+            self.assertEqual(agent_requirement.accepted_bound_model_callback_attempts, 1)
+            self.assertEqual(runtime.app_lifecycle_hooks, ())
+            self.assertEqual(runtime.app_lifecycle_hook_handlers, ())
+
+    def test_cli_install_enable_and_activate_use_staged_catalog_root(self) -> None:
+        from branespace.bootstrap.home.paths import ensure_home
+        from branespace.data_layer.sqlite.database.manager import initialize_database
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            source_root = root / "plugins"
+            stage_plugin(source_root)
+            app_home = ensure_home(root / ".branespace")
+            initialize_database(app_home)
+
+            install_code, install_stdout, install_stderr = run_cli(
+                [
+                    "plugins",
+                    "install",
+                    PLUGIN_ID,
+                    "--home",
+                    str(app_home),
+                    "--plugin-source-root",
+                    str(source_root),
+                ]
+            )
+            enable_code, enable_stdout, enable_stderr = run_cli(
+                [
+                    "plugins",
+                    "enable",
+                    PLUGIN_ID,
+                    "--home",
+                    str(app_home),
+                ]
+            )
+            activate_code, activate_stdout, activate_stderr = run_cli(
+                [
+                    "plugins",
+                    "activate",
+                    PLUGIN_ID,
+                    "--home",
+                    str(app_home),
+                    "--plugin-source-root",
+                    str(source_root),
+                ]
+            )
+
+            self.assertEqual(install_code, 0)
+            self.assertEqual(install_stderr, "")
+            self.assertIn(f"Installed plugin: {PLUGIN_ID}\n", install_stdout)
+            self.assertIn("state: installed\n", install_stdout)
+            self.assertEqual(enable_code, 0)
+            self.assertEqual(enable_stderr, "")
+            self.assertIn(f"Enabled plugin: {PLUGIN_ID}\n", enable_stdout)
+            self.assertIn("state: enabled\n", enable_stdout)
+            self.assertEqual(activate_code, 0)
+            self.assertEqual(activate_stderr, "")
+            self.assertIn(f"Activated plugin: {PLUGIN_ID}\n", activate_stdout)
+            self.assertIn("activated: yes\n", activate_stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
