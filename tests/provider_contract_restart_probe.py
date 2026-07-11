@@ -21,6 +21,7 @@ def main() -> int:
     ).resolve()
     sys.path.insert(0, str(branespace_repo))
 
+    from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
     from branespace.app.services.plugin_runtime import inspect_plugin_runtime_loading
 
     inspection = inspect_plugin_runtime_loading(
@@ -39,6 +40,12 @@ def main() -> int:
         item.provider_id
         for item in inspection.active_providers
         if item.provider_plugin_id == PLUGIN_ID
+    )
+    contracts = list_plugin_contracts(plugin_source_roots=(source_root,))
+    contract_requirements = tuple(
+        item
+        for item in contracts.capability_contract_references
+        if item.declaring_plugin_id == PLUGIN_ID and item.direction == "requires"
     )
 
     print(
@@ -59,6 +66,18 @@ def main() -> int:
                         "contract_digest": item.contract_digest,
                     }
                     for item in sidecars
+                ],
+                "contract_requirements": [
+                    {
+                        "capability_name": item.capability_name,
+                        "steward_plugin_id": item.declared_steward_plugin_id,
+                        "contract_id": item.contract_id,
+                        "declared_contract_digest": item.declared_contract_digest,
+                        "available_contract_digest": item.available_contract_digest,
+                        "reference_resolved": item.reference_resolved,
+                        "failure_codes": item.failure_codes,
+                    }
+                    for item in contract_requirements
                 ],
             },
             sort_keys=True,

@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.1.1"
+PLUGIN_VERSION = "0.1.2"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
@@ -24,6 +24,10 @@ MODEL_INFER_CONTRACT_REFERENCE = {
     "contract_digest": (
         "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
     ),
+}
+MODEL_INFER_CONTRACT_REQUIREMENT = {
+    "name": MODEL_INFER_CAPABILITY,
+    "accepts": [MODEL_INFER_CONTRACT_REFERENCE],
 }
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 AGENT_RUN_CAPABILITY = "agent.run"
@@ -117,6 +121,10 @@ class AgenticEngineManifestTests(unittest.TestCase):
             manifest["capabilities"]["provides"][1],
         )
         self.assertEqual(manifest["capabilities"]["requires"], [MODEL_INFER_CAPABILITY])
+        self.assertEqual(
+            manifest["capabilities"]["contract_requirements"],
+            [MODEL_INFER_CONTRACT_REQUIREMENT],
+        )
         self.assertEqual(manifest["brane_types"], [])
         self.assertEqual(manifest["relation_types"], [])
         self.assertEqual(manifest["event_types"], [])
@@ -223,14 +231,16 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "zero/two",
             "same-plugin",
             "forbidden-source audit",
-            "0.1.1",
+            "0.1.2",
             "runtime_artifacts",
             "model.infer.v1",
             "declare_provider_contract",
             "identity facts only",
             "Routing and binding",
             "release replacement",
+            "explicit reauthorization",
             "fresh-process provider identity inspection",
+            "two-membrane engine contract",
             "63 tests",
         )
         for phrase in required_phrases:
@@ -248,6 +258,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
 
     def test_staged_plugin_is_discovered_from_catalog_root(self) -> None:
         from branespace.app.runtime.plugin_sources import discover_source_plugins
+        from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
 
         with tempfile.TemporaryDirectory() as tmpdir:
             source_root = Path(tmpdir) / "plugins"
@@ -255,6 +266,12 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
 
             discovery = discover_source_plugins([source_root])
             records_by_id = {record.manifest.id: record for record in discovery.records}
+            contracts = list_plugin_contracts(plugin_source_roots=(source_root,))
+            plugin_references = tuple(
+                reference
+                for reference in contracts.capability_contract_references
+                if reference.declaring_plugin_id == PLUGIN_ID
+            )
 
             self.assertEqual(discovery.errors, ())
             self.assertEqual(discovery.conflicts, ())
@@ -263,7 +280,39 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 {MODEL_CONTRACT_STEWARD_PLUGIN_ID, PLUGIN_ID},
             )
             self.assertEqual(records_by_id[PLUGIN_ID].source_root, str(source_root))
-            self.assertEqual(records_by_id[PLUGIN_ID].manifest_path, str(plugin_dir / "plugin.json"))
+            self.assertEqual(
+                records_by_id[PLUGIN_ID].manifest_path,
+                str(plugin_dir / "plugin.json"),
+            )
+            self.assertEqual(
+                [
+                    (reference.direction, reference.capability_name)
+                    for reference in plugin_references
+                ],
+                [
+                    ("provides", MODEL_INFER_CAPABILITY),
+                    ("requires", MODEL_INFER_CAPABILITY),
+                ],
+            )
+            self.assertTrue(
+                all(reference.reference_resolved for reference in plugin_references)
+            )
+            self.assertTrue(
+                all(reference.failure_codes == () for reference in plugin_references)
+            )
+            self.assertTrue(
+                all(
+                    reference.declared_steward_plugin_id
+                    == MODEL_INFER_CONTRACT_REFERENCE["steward_plugin_id"]
+                    and reference.contract_id
+                    == MODEL_INFER_CONTRACT_REFERENCE["contract_id"]
+                    and reference.declared_contract_digest
+                    == MODEL_INFER_CONTRACT_REFERENCE["contract_digest"]
+                    and reference.available_contract_digest
+                    == MODEL_INFER_CONTRACT_REFERENCE["contract_digest"]
+                    for reference in plugin_references
+                )
+            )
 
     def test_install_enable_activate_and_runtime_loading_registers_both_providers(
         self,

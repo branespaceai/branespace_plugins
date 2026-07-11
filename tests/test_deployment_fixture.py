@@ -161,6 +161,23 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
+            production_manifest["capabilities"]["contract_requirements"],
+            [
+                {
+                    "name": MODEL_INFER,
+                    "accepts": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.models",
+                            "contract_id": "model.infer.v1",
+                            "contract_digest": (
+                                "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+                            ),
+                        }
+                    ],
+                }
+            ],
+        )
+        self.assertEqual(
             production_manifest["runtime_artifacts"],
             [
                 "agentic_engine_runtime/__init__.py",

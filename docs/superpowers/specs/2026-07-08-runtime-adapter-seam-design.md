@@ -386,17 +386,24 @@ forbidden-source audit.
 
 ### ADR-118 Release Identity
 
-Release `0.1.1` declares the exact two-file `runtime_artifacts` set and adds the
-steward-authored `model.infer.v1` reference. The composite provider publishes
-one matching identity sidecar through `declare_provider_contract(...)`. The
-agent provider publishes none because no accepted `agent.run` ADR-117 package
-exists.
+Release `0.1.2` declares the exact two-file `runtime_artifacts` set, retains the
+steward-authored `model.infer.v1` provider reference, and adds one exact
+`capabilities.contract_requirements` consumer acceptance for that same package.
+The composite provider publishes one matching identity sidecar through
+`declare_provider_contract(...)`. The agent provider publishes none because no
+accepted `agent.run` ADR-117 package exists.
 
-The replacement proof starts from frozen external release `0.1.0`, exercises
-release replacement, enablement, activation, restart, and fresh-process
-identity inspection, then matches the sidecar's manifest and artifact digests
-to the activated identity. Sidecars are identity facts only; routing and
-binding enforcement remain deferred.
+The replacement proof starts from frozen external release `0.1.1` at
+`580ca3e`, exercises release replacement, enablement, activation, stale exact
+grant denial, explicit reauthorization, restart, and fresh-process identity
+and resolved-requirement inspection. It matches the sidecar's manifest and
+artifact digests to the activated identity and proves the artifact revision is
+unchanged by the manifest-only release. Sidecars are identity facts only;
+routing and binding enforcement remain deferred.
+
+No `agent.run` or engine-protocol sidecar and no dynamic-role implementation
+will be added until Core resolves the two-membrane engine contract and publishes
+the applicable ADR-117 contract packages.
 
 On 2026-07-11, the complete external suite passed `63 tests`, `OK`, against the
 exact clean Core baseline.

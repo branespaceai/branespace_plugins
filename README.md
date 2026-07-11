@@ -10,9 +10,12 @@ external commit and evidence recorded below.
 
 - `plugin.json` provides `model.infer` and `agent.run` and keeps
   `requires: ["model.infer"]`.
-- Release `0.1.1` declares exactly
+- Release `0.1.2` declares exactly
   `agentic_engine_runtime/__init__.py` and
   `agentic_engine_runtime/runtime.py` as `runtime_artifacts`.
+- Its exact `capabilities.contract_requirements` entry accepts only
+  `ai.branespace.core.models` / `model.infer.v1` /
+  `sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391`.
 - The existing composite registration remains classified as
   `composite_model` / `delegated`, with no primary connection type, and
   calls `declare_model_inference_downstream_requirement(...)` for
@@ -81,8 +84,10 @@ entry before running tests. The 63-test suite validates:
   provider failure/invalid result, relation failure, retained agent context,
   malformed child facts, and same-plugin/composite model rejection;
 - an exact three-file staged package and the complete forbidden-source audit.
-- release replacement from the frozen `0.1.0` commit through enablement,
-  activation, restart, and fresh-process provider identity inspection.
+- release replacement from frozen `0.1.1` commit `580ca3e` through enablement,
+  activation, explicit reauthorization, and restart;
+- fresh-process provider identity inspection and exact resolved
+  consumer-requirement inspection after replacement.
 
 ## Design Notes
 
@@ -158,14 +163,17 @@ that unique goal, output, and provider-failure markers are absent.
 
 ## Runtime Identity Sidecar
 
-Release `0.1.1` references the steward-authored `model.infer.v1` package and
-publishes one matching sidecar for
+Release `0.1.2` retains the steward-authored `model.infer.v1` provider reference
+and adds one exact consumer requirement for the same package. It continues to
+publish one matching sidecar for
 `ai.branespace.core.agentic_engine.default` through
 `declare_provider_contract(...)`. The host derives the provider plugin,
 capability, activated manifest digest, and runtime artifact revision.
 
-There is no `agent.run` contract reference or sidecar. Its ADR-117 contract
-package does not exist yet, so no identity is inferred or invented.
+There is no `agent.run` or engine-protocol contract reference or sidecar, and
+there is no dynamic-role implementation. Those remain blocked until Core
+resolves the two-membrane engine contract and publishes the applicable ADR-117
+contract packages; no identity is inferred or invented.
 
 Sidecars remain inspectable identity facts only. Routing and binding
 enforcement are still deferred. The unchanged model and agent invocation
@@ -185,3 +193,7 @@ modeled and injected failures, revocation, cardinality, retained-context
 denial, binding rejection, fresh-process inspection, canonical lifecycle and
 provenance, content non-persistence, the staged-source audit, release
 replacement, runtime artifact identity, and the sole model sidecar.
+The `0.1.1` to `0.1.2` replacement additionally proves activated-manifest
+drift denies the old composed `agent.run` grant, explicit reauthorization
+derives a new exact grant, and the unchanged model authority grant remains
+sufficient.

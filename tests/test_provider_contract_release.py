@@ -15,11 +15,20 @@ from tests.test_agentic_engine_plugin import (
     import_branespace_host,
     stage_plugin,
 )
+from tests.test_deployment_fixture import (
+    CALLER_PLUGIN_ID,
+    DOWNSTREAM_PLUGIN_ID,
+    DOWNSTREAM_PROVIDER_ID,
+    MODEL_ID,
+    _install_enable_activate,
+    _write_caller_fixture,
+    _write_downstream_fixture,
+)
 
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 COMPOSITE_PROVIDER_ID = f"{PLUGIN_ID}.default"
 AGENT_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
-LEGACY_RELEASE_COMMIT = "a6c2c596e9857c272990d7e3569cc16b86909e1f"
+PREDECESSOR_RELEASE_COMMIT = "580ca3ee3e7c6096f4e4f9a5fc96e26eb41e1d89"
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 MODEL_CONTRACT_ID = "model.infer.v1"
 MODEL_CONTRACT_DIGEST = (
@@ -33,9 +42,12 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         import_branespace_host()
 
-    def test_release_replacement_republishes_exact_model_identity_after_restart(
+    def test_release_replacement_reauthorizes_and_republishes_identity_after_restart(
         self,
     ) -> None:
+        from branespace.app.services.agent_runs import grant_agent_run_authority
+        from branespace.app.services.model_inference import grant_model_inference_authority
+        from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
         from branespace.app.services.plugin_runtime import (
             inspect_plugin_runtime_loading,
             load_plugin_runtime_providers,
@@ -53,9 +65,18 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             source_root = root / "plugins"
-            stage_release_from_commit(source_root, LEGACY_RELEASE_COMMIT)
+            call_log = root / "release-model-calls.log"
+            stage_release_from_commit(source_root, PREDECESSOR_RELEASE_COMMIT)
+            _write_downstream_fixture(
+                source_root,
+                behavior="success",
+                failure_detail=None,
+                call_log_path=call_log,
+            )
+            _write_caller_fixture(source_root, requires=["agent.run"])
             app_home = ensure_home(root / ".branespace")
             initialize_database(app_home)
+            _install_enable_activate(app_home, source_root, DOWNSTREAM_PLUGIN_ID)
 
             old_install = install_plugin(
                 home=app_home,
@@ -77,13 +98,37 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
                 actor_id="external-release-test",
             )
+            _install_enable_activate(app_home, source_root, CALLER_PLUGIN_ID)
+            old_contracts = list_plugin_contracts(plugin_source_roots=(source_root,))
             old_runtime = load_plugin_runtime_providers(
                 home=app_home,
                 plugin_source_roots=(source_root,),
             )
             old_identity = _only_identity(old_runtime, PLUGIN_ID)
+            old_sidecar = _only_sidecar(old_runtime, COMPOSITE_PROVIDER_ID)
+            model_grant = grant_model_inference_authority(
+                home=app_home,
+                caller_plugin_id=PLUGIN_ID,
+                provider_id=DOWNSTREAM_PROVIDER_ID,
+                model_id=MODEL_ID,
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                plugin_source_roots=(source_root,),
+                actor_id="external-release-test",
+            )
+            old_agent_grant = grant_agent_run_authority(
+                home=app_home,
+                caller_plugin_id=CALLER_PLUGIN_ID,
+                agent_provider_id=AGENT_PROVIDER_ID,
+                model_provider_id=DOWNSTREAM_PROVIDER_ID,
+                model_id=MODEL_ID,
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                plugin_source_roots=(source_root,),
+                actor_id="external-release-test",
+            )
+            old_invocation = _invoke_agent_run(app_home, source_root, "old-release")
 
             stage_plugin(source_root)
+            new_contracts = list_plugin_contracts(plugin_source_roots=(source_root,))
             replacement = install_plugin(
                 home=app_home,
                 plugin_id=PLUGIN_ID,
@@ -120,18 +165,56 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             )
             new_identity = _only_identity(new_runtime, PLUGIN_ID)
             sidecar = _only_sidecar(new_runtime, COMPOSITE_PROVIDER_ID)
+            stale_grant_invocation = _invoke_agent_run(
+                app_home,
+                source_root,
+                "stale-grant",
+            )
+            new_agent_grant = grant_agent_run_authority(
+                home=app_home,
+                caller_plugin_id=CALLER_PLUGIN_ID,
+                agent_provider_id=AGENT_PROVIDER_ID,
+                model_provider_id=DOWNSTREAM_PROVIDER_ID,
+                model_id=MODEL_ID,
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                plugin_source_roots=(source_root,),
+                actor_id="external-release-test",
+            )
+            new_invocation = _invoke_agent_run(app_home, source_root, "new-release")
             inspection = inspect_plugin_runtime_loading(
                 home=app_home,
                 plugin_source_roots=(source_root,),
             )
             fresh = _run_fresh_process_inspection(app_home, source_root)
+            call_lines = call_log.read_text(encoding="utf-8").splitlines()
 
         self.assertEqual(old_install.state, PluginLifecycleState.INSTALLED.value)
+        self.assertEqual(old_install.version, "0.1.1")
         self.assertFalse(old_install.release_replaced)
         self.assertEqual(old_enable.state, PluginLifecycleState.ENABLED.value)
         self.assertTrue(old_activation.activated)
-        self.assertEqual(old_runtime.provider_contract_sidecars, ())
-        self.assertIsNone(old_identity.runtime_artifact_revision)
+        self.assertRegex(
+            old_identity.runtime_artifact_revision or "",
+            r"^sha256:[0-9a-f]{64}$",
+        )
+        self.assertEqual(
+            old_sidecar.activated_manifest_digest,
+            old_identity.manifest_digest,
+        )
+        self.assertEqual(
+            old_sidecar.runtime_artifact_revision,
+            old_identity.runtime_artifact_revision,
+        )
+        self.assertEqual(
+            _plugin_contract_references(old_contracts, direction="requires"),
+            (),
+        )
+        self.assertEqual(
+            _contract_reference_identity(
+                _only_plugin_contract_reference(old_contracts, direction="provides")
+            ),
+            _expected_contract_reference_identity(),
+        )
         self.assertEqual(
             {
                 descriptor.provider_id
@@ -140,8 +223,12 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             },
             {AGENT_PROVIDER_ID, COMPOSITE_PROVIDER_ID},
         )
+        self.assertFalse(model_grant.already_granted)
+        self.assertFalse(old_agent_grant.already_granted)
+        self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
+        self.assertEqual(replacement.version, "0.1.2")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -156,9 +243,28 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(new_enable.state, PluginLifecycleState.ENABLED.value)
         self.assertTrue(new_activation.activated)
         self.assertFalse(new_activation.already_activated)
-        self.assertRegex(new_identity.runtime_artifact_revision or "", r"^sha256:[0-9a-f]{64}$")
+        self.assertRegex(
+            new_identity.runtime_artifact_revision or "",
+            r"^sha256:[0-9a-f]{64}$",
+        )
         self.assertNotEqual(old_identity.manifest_digest, new_identity.manifest_digest)
+        self.assertEqual(
+            old_identity.runtime_artifact_revision,
+            new_identity.runtime_artifact_revision,
+        )
         self.assertEqual(new_identity.manifest_digest, new_activation.manifest_digest)
+        self.assertEqual(
+            _contract_reference_identity(
+                _only_plugin_contract_reference(new_contracts, direction="provides")
+            ),
+            _expected_contract_reference_identity(),
+        )
+        self.assertEqual(
+            _contract_reference_identity(
+                _only_plugin_contract_reference(new_contracts, direction="requires")
+            ),
+            _expected_contract_reference_identity(),
+        )
         self.assertEqual(len(new_runtime.provider_contract_sidecars), 1)
         self.assertEqual(sidecar.provider_id, COMPOSITE_PROVIDER_ID)
         self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
@@ -175,11 +281,32 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             AGENT_PROVIDER_ID,
             {item.provider_id for item in new_runtime.provider_contract_sidecars},
         )
+        self.assertEqual(stale_grant_invocation.invocation_state, "admission_denied")
+        self.assertEqual(
+            stale_grant_invocation.invocation_reason,
+            "exact agent run authority is required.",
+        )
+        self.assertIsNone(stale_grant_invocation.job_id)
+        self.assertNotEqual(
+            old_agent_grant.authority_scope_digest,
+            new_agent_grant.authority_scope_digest,
+        )
+        self.assertNotEqual(
+            old_agent_grant.binding_digest,
+            new_agent_grant.binding_digest,
+        )
+        self.assertFalse(new_agent_grant.already_granted)
+        self.assertEqual(new_invocation.invocation_state, "succeeded")
+        self.assertEqual(call_lines, ["called", "called"])
 
         self.assertEqual(inspection.provider_contract_sidecar_count, 1)
         self.assertEqual(inspection.provider_contract_sidecar_omitted_count, 0)
         self.assertEqual(
-            {item.provider_id for item in inspection.active_providers},
+            {
+                item.provider_id
+                for item in inspection.active_providers
+                if item.provider_plugin_id == PLUGIN_ID
+            },
             {AGENT_PROVIDER_ID, COMPOSITE_PROVIDER_ID},
         )
         self.assertTrue(
@@ -209,6 +336,82 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 }
             ],
         )
+        self.assertEqual(
+            fresh["contract_requirements"],
+            [
+                {
+                    "capability_name": "model.infer",
+                    "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_CONTRACT_ID,
+                    "declared_contract_digest": MODEL_CONTRACT_DIGEST,
+                    "available_contract_digest": MODEL_CONTRACT_DIGEST,
+                    "reference_resolved": True,
+                    "failure_codes": [],
+                }
+            ],
+        )
+
+
+def _invoke_agent_run(app_home: Path, source_root: Path, text: str):
+    from branespace.app.services.agent_runs import invoke_agent_run
+    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+
+    return invoke_agent_run(
+        home=app_home,
+        caller_plugin_id=CALLER_PLUGIN_ID,
+        request_payload={
+            "schema_version": 1,
+            "goal": [{"type": "text", "text": text}],
+            "metadata": {},
+        },
+        agent_provider_id=AGENT_PROVIDER_ID,
+        model_provider_id=DOWNSTREAM_PROVIDER_ID,
+        model_id=MODEL_ID,
+        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+        plugin_source_roots=(source_root,),
+    )
+
+
+def _plugin_contract_references(catalog, *, direction: str):
+    return tuple(
+        reference
+        for reference in catalog.capability_contract_references
+        if reference.declaring_plugin_id == PLUGIN_ID
+        and reference.direction == direction
+    )
+
+
+def _only_plugin_contract_reference(catalog, *, direction: str):
+    matches = _plugin_contract_references(catalog, direction=direction)
+    if len(matches) != 1:
+        raise AssertionError(
+            f"expected one {direction} contract reference, got {len(matches)}"
+        )
+    return matches[0]
+
+
+def _contract_reference_identity(reference) -> tuple[object, ...]:
+    return (
+        reference.capability_name,
+        reference.declared_steward_plugin_id,
+        reference.contract_id,
+        reference.declared_contract_digest,
+        reference.available_contract_digest,
+        reference.reference_resolved,
+        reference.failure_codes,
+    )
+
+
+def _expected_contract_reference_identity() -> tuple[object, ...]:
+    return (
+        "model.infer",
+        MODEL_CONTRACT_STEWARD_PLUGIN_ID,
+        MODEL_CONTRACT_ID,
+        MODEL_CONTRACT_DIGEST,
+        MODEL_CONTRACT_DIGEST,
+        True,
+        (),
+    )
 
 
 def stage_release_from_commit(source_root: Path, commit: str) -> Path:

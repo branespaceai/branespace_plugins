@@ -108,10 +108,13 @@ two required scopes, and verifies:
 - the complete forbidden-source audit for imports, ambient authority, routing,
   persistence, logging, telemetry, and downstream identity.
 
-ADR-118 release `0.1.1` adds only a `model.infer.v1` provider identity sidecar.
-No `agent.run` sidecar exists, and this identity publication changes no
-single-move routing, binding, lifecycle, or execution semantics. Sidecar
-enforcement remains deferred.
+ADR-118 release `0.1.2` retains only the `model.infer.v1` provider identity
+sidecar and adds the exact matching consumer contract requirement for the
+plugin's required `model.infer` capability. No `agent.run` or engine-protocol
+sidecar and no dynamic-role implementation exists pending Core's two-membrane
+engine contract. This declarative compatibility change alters no single-move
+routing, binding, lifecycle, or execution semantics. Sidecar enforcement
+remains deferred.
 
 The commit-pinned result on 2026-07-11 is `63 tests`, `OK`.
 

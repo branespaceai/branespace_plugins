@@ -473,7 +473,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.2")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -482,6 +482,23 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             ],
         )
         self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
+        self.assertEqual(
+            manifest["capabilities"]["contract_requirements"],
+            [
+                {
+                    "name": "model.infer",
+                    "accepts": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.models",
+                            "contract_id": "model.infer.v1",
+                            "contract_digest": (
+                                "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+                            ),
+                        }
+                    ],
+                }
+            ],
+        )
         model_provider, agent_provider = manifest["capabilities"]["provides"]
         self.assertEqual(
             model_provider["contract_references"],

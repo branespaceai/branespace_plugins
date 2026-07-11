@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.core.agentic_engine",
   "name": "Core Agentic Engine",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "feature",
   "entrypoints": {
     "python": "agentic_engine_runtime.runtime:register"
@@ -28,7 +28,19 @@
         "risk_class": "high"
       }
     ],
-    "requires": ["model.infer"]
+    "requires": ["model.infer"],
+    "contract_requirements": [
+      {
+        "name": "model.infer",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          }
+        ]
+      }
+    ]
   },
   "brane_types": [],
   "relation_types": [],
