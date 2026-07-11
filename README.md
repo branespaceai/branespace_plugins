@@ -10,6 +10,9 @@ external commit and evidence recorded below.
 
 - `plugin.json` provides `model.infer` and `agent.run` and keeps
   `requires: ["model.infer"]`.
+- Release `0.1.1` declares exactly
+  `agentic_engine_runtime/__init__.py` and
+  `agentic_engine_runtime/runtime.py` as `runtime_artifacts`.
 - The existing composite registration remains classified as
   `composite_model` / `delegated`, with no primary connection type, and
   calls `declare_model_inference_downstream_requirement(...)` for
@@ -52,8 +55,8 @@ commit declared in `acceptance/adr116-core-baseline.json`:
 BRANESPACE_REPO=/path/to/clean/branespace python3 scripts/verify.py
 ```
 
-Verification rejects a commit mismatch or any tracked, ignored-visible, or
-untracked Core status entry before running tests. The 62-test suite validates:
+Verification rejects a commit mismatch or any tracked or untracked Core status
+entry before running tests. The 63-test suite validates:
 
 - both active provider registrations and their runtime-owned requirements;
 - success, denial, provider failure, invalid response, retained-context
@@ -78,6 +81,8 @@ untracked Core status entry before running tests. The 62-test suite validates:
   provider failure/invalid result, relation failure, retained agent context,
   malformed child facts, and same-plugin/composite model rejection;
 - an exact three-file staged package and the complete forbidden-source audit.
+- release replacement from the frozen `0.1.0` commit through enablement,
+  activation, restart, and fresh-process provider identity inspection.
 
 ## Design Notes
 
@@ -151,15 +156,32 @@ Goals, prompts, model input/output, provider results, and raw failures remain
 transient. The external test scans the persisted SQLite database and proves
 that unique goal, output, and provider-failure markers are absent.
 
+## Runtime Identity Sidecar
+
+Release `0.1.1` references the steward-authored `model.infer.v1` package and
+publishes one matching sidecar for
+`ai.branespace.core.agentic_engine.default` through
+`declare_provider_contract(...)`. The host derives the provider plugin,
+capability, activated manifest digest, and runtime artifact revision.
+
+There is no `agent.run` contract reference or sidecar. Its ADR-117 contract
+package does not exist yet, so no identity is inferred or invented.
+
+Sidecars remain inspectable identity facts only. Routing and binding
+enforcement are still deferred. The unchanged model and agent invocation
+matrix continues to pass with sidecar-free leaf fixtures, proving the release
+does not use sidecars for provider selection or admission.
+
 ## Commit-Pinned Acceptance
 
 `acceptance/adr116-core-baseline.json` is the single source of truth for the
 Core commit and required `clean_including_untracked` status. Neither tests nor
 documentation carry a second pin constant.
 
-On 2026-07-10, `python3 scripts/verify.py` completed `62 tests`, `OK`, against a
+On 2026-07-11, `python3 scripts/verify.py` completed `63 tests`, `OK`, against a
 detached fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
 real discovery, CLI install/enable/activation, exact authority, success,
 modeled and injected failures, revocation, cardinality, retained-context
 denial, binding rejection, fresh-process inspection, canonical lifecycle and
-provenance, content non-persistence, and the staged-source audit.
+provenance, content non-persistence, the staged-source audit, release
+replacement, runtime artifact identity, and the sole model sidecar.

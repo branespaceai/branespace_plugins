@@ -40,7 +40,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         import_branespace_host()
 
-    def test_core_checkout_is_the_clean_adr_116_commit(self) -> None:
+    def test_core_checkout_matches_the_single_fully_clean_baseline(self) -> None:
         from tests.test_agentic_engine_plugin import branespace_repo
 
         repo = branespace_repo()
@@ -148,7 +148,12 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(discovery.conflicts, ())
         self.assertEqual(
             discovered_ids,
-            {DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID},
+            {
+                "ai.branespace.core.models",
+                DOWNSTREAM_PLUGIN_ID,
+                PLUGIN_ID,
+                CALLER_PLUGIN_ID,
+            },
         )
         for plugin_id, output in lifecycle_outputs.items():
             self.assertIn(f"Installed plugin: {plugin_id}", output)
@@ -276,7 +281,12 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(discovery.conflicts, ())
         self.assertEqual(
             {record.manifest.id for record in discovery.records},
-            {DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID},
+            {
+                "ai.branespace.core.models",
+                DOWNSTREAM_PLUGIN_ID,
+                PLUGIN_ID,
+                CALLER_PLUGIN_ID,
+            },
         )
         for plugin_id, output in lifecycle_outputs.items():
             self.assertIn(f"Installed plugin: {plugin_id}", output)
@@ -463,7 +473,29 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
+        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(
+            manifest["runtime_artifacts"],
+            [
+                "agentic_engine_runtime/__init__.py",
+                "agentic_engine_runtime/runtime.py",
+            ],
+        )
         self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
+        model_provider, agent_provider = manifest["capabilities"]["provides"]
+        self.assertEqual(
+            model_provider["contract_references"],
+            [
+                {
+                    "steward_plugin_id": "ai.branespace.core.models",
+                    "contract_id": "model.infer.v1",
+                    "contract_digest": (
+                        "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+                    ),
+                }
+            ],
+        )
+        self.assertNotIn("contract_references", agent_provider)
         self.assertEqual(manifest["brane_types"], [])
         self.assertEqual(manifest["relation_types"], [])
         self.assertEqual(manifest["event_types"], [])
@@ -497,7 +529,6 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             "bindings",
             "model_infer_adapter",
             "engine_contracts",
-            "provider_contract",
             "workspace",
             "max_steps",
             "computer_resource",
@@ -516,6 +547,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined_source)
+        self.assertEqual(combined_source.count("declare_provider_contract("), 1)
         banned_calls = {"open", "exec", "eval", "compile", "__import__", "print"}
         self.assertFalse(
             {

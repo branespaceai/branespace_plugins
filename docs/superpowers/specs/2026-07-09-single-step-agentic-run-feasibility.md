@@ -108,7 +108,12 @@ two required scopes, and verifies:
 - the complete forbidden-source audit for imports, ambient authority, routing,
   persistence, logging, telemetry, and downstream identity.
 
-The commit-pinned result on 2026-07-10 is `62 tests`, `OK`.
+ADR-118 release `0.1.1` adds only a `model.infer.v1` provider identity sidecar.
+No `agent.run` sidecar exists, and this identity publication changes no
+single-move routing, binding, lifecycle, or execution semantics. Sidecar
+enforcement remains deferred.
+
+The commit-pinned result on 2026-07-11 is `63 tests`, `OK`.
 
 ## Explicit Non-Goals
 

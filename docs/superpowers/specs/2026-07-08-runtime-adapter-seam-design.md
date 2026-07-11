@@ -384,6 +384,23 @@ composite-model rejection, fresh-process strict inspection, canonical
 lifecycle/relation facts, content non-persistence, and the complete staged
 forbidden-source audit.
 
+### ADR-118 Release Identity
+
+Release `0.1.1` declares the exact two-file `runtime_artifacts` set and adds the
+steward-authored `model.infer.v1` reference. The composite provider publishes
+one matching identity sidecar through `declare_provider_contract(...)`. The
+agent provider publishes none because no accepted `agent.run` ADR-117 package
+exists.
+
+The replacement proof starts from frozen external release `0.1.0`, exercises
+release replacement, enablement, activation, restart, and fresh-process
+identity inspection, then matches the sidecar's manifest and artifact digests
+to the activated identity. Sidecars are identity facts only; routing and
+binding enforcement remain deferred.
+
+On 2026-07-11, the complete external suite passed `63 tests`, `OK`, against the
+exact clean Core baseline.
+
 ## Accepted Test Coverage
 
 Use unit fakes plus a temporary deployment-shaped plugin catalog inside this

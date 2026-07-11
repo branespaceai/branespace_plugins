@@ -1,6 +1,5 @@
 {
   "adr": "ADR-116",
-  "core_commit": "39d699f26d8d2f3a2c98409398042a155b04072b",
+  "core_commit": "8f45ef3cce29c9d7ac791fb6ad331194e4eae87a",
   "core_status": "clean_including_untracked"
 }
-

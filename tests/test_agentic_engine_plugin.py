@@ -15,9 +15,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
+MODEL_INFER_CONTRACT_REFERENCE = {
+    "steward_plugin_id": "ai.branespace.core.models",
+    "contract_id": "model.infer.v1",
+    "contract_digest": (
+        "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+    ),
+}
+MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 AGENT_RUN_CAPABILITY = "agent.run"
 AGENT_RUN_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
 AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
@@ -46,12 +54,19 @@ def import_branespace_host() -> None:
 
 
 def stage_plugin(source_root: Path) -> Path:
+    shutil.copytree(
+        branespace_repo() / "plugins" / "core.models",
+        source_root / "core.models",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
     plugin_dir = source_root / PLUGIN_DIRNAME
     plugin_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PROJECT_ROOT / "plugin.json", plugin_dir / "plugin.json")
     shutil.copytree(
         PROJECT_ROOT / "agentic_engine_runtime",
         plugin_dir / "agentic_engine_runtime",
+        dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
     return plugin_dir
@@ -80,11 +95,26 @@ class AgenticEngineManifestTests(unittest.TestCase):
             {"python": "agentic_engine_runtime.runtime:register"},
         )
         self.assertEqual(
+            manifest["runtime_artifacts"],
+            [
+                "agentic_engine_runtime/__init__.py",
+                "agentic_engine_runtime/runtime.py",
+            ],
+        )
+        self.assertEqual(
             manifest["capabilities"]["provides"],
             [
-                {"name": MODEL_INFER_CAPABILITY, "risk_class": "high"},
+                {
+                    "name": MODEL_INFER_CAPABILITY,
+                    "risk_class": "high",
+                    "contract_references": [MODEL_INFER_CONTRACT_REFERENCE],
+                },
                 {"name": AGENT_RUN_CAPABILITY, "risk_class": "high"},
             ],
+        )
+        self.assertNotIn(
+            "contract_references",
+            manifest["capabilities"]["provides"][1],
         )
         self.assertEqual(manifest["capabilities"]["requires"], [MODEL_INFER_CAPABILITY])
         self.assertEqual(manifest["brane_types"], [])
@@ -193,7 +223,15 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "zero/two",
             "same-plugin",
             "forbidden-source audit",
-            "62 tests",
+            "0.1.1",
+            "runtime_artifacts",
+            "model.infer.v1",
+            "declare_provider_contract",
+            "identity facts only",
+            "Routing and binding",
+            "release replacement",
+            "fresh-process provider identity inspection",
+            "63 tests",
         )
         for phrase in required_phrases:
             with self.subTest(phrase=phrase):
@@ -220,7 +258,10 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
 
             self.assertEqual(discovery.errors, ())
             self.assertEqual(discovery.conflicts, ())
-            self.assertEqual(set(records_by_id), {PLUGIN_ID})
+            self.assertEqual(
+                set(records_by_id),
+                {MODEL_CONTRACT_STEWARD_PLUGIN_ID, PLUGIN_ID},
+            )
             self.assertEqual(records_by_id[PLUGIN_ID].source_root, str(source_root))
             self.assertEqual(records_by_id[PLUGIN_ID].manifest_path, str(plugin_dir / "plugin.json"))
 
@@ -318,6 +359,38 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
             )
             self.assertEqual(agent_requirement.required_capability, MODEL_INFER_CAPABILITY)
             self.assertEqual(agent_requirement.accepted_bound_model_callback_attempts, 1)
+            self.assertEqual(len(runtime.provider_contract_sidecars), 1)
+            sidecar = runtime.provider_contract_sidecars[0]
+            identity = next(
+                item
+                for item in runtime.activated_manifest_digests
+                if item.plugin_id == PLUGIN_ID
+            )
+            self.assertEqual(sidecar.provider_id, f"{PLUGIN_ID}.default")
+            self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
+            self.assertEqual(sidecar.capability_name, MODEL_INFER_CAPABILITY)
+            self.assertEqual(
+                sidecar.steward_plugin_id,
+                MODEL_INFER_CONTRACT_REFERENCE["steward_plugin_id"],
+            )
+            self.assertEqual(
+                sidecar.contract_id,
+                MODEL_INFER_CONTRACT_REFERENCE["contract_id"],
+            )
+            self.assertEqual(
+                sidecar.contract_digest,
+                MODEL_INFER_CONTRACT_REFERENCE["contract_digest"],
+            )
+            self.assertEqual(sidecar.activated_manifest_digest, identity.manifest_digest)
+            self.assertEqual(
+                sidecar.runtime_artifact_revision,
+                identity.runtime_artifact_revision,
+            )
+            self.assertRegex(
+                identity.runtime_artifact_revision or "",
+                r"^sha256:[0-9a-f]{64}$",
+            )
+            self.assertNotEqual(sidecar.provider_id, AGENT_RUN_PROVIDER_ID)
             self.assertEqual(runtime.app_lifecycle_hooks, ())
             self.assertEqual(runtime.app_lifecycle_hook_handlers, ())
 

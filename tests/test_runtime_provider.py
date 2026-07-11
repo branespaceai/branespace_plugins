@@ -139,6 +139,23 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
+            registration.provider_contracts,
+            [
+                {
+                    "provider_id": PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.models",
+                    "contract_id": "model.infer.v1",
+                    "contract_digest": (
+                        "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+                    ),
+                }
+            ],
+        )
+        self.assertNotEqual(
+            registration.provider_contracts[0]["provider_id"],
+            AGENT_PROVIDER_ID,
+        )
+        self.assertEqual(
             registration.downstream_requirements,
             [
                 {
@@ -273,12 +290,16 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
 class RecordingRegistration:
     def __init__(self) -> None:
         self.providers: list[dict[str, Any]] = []
+        self.provider_contracts: list[dict[str, Any]] = []
         self.authorities: list[dict[str, Any]] = []
         self.downstream_requirements: list[dict[str, Any]] = []
         self.agent_run_requirements: list[dict[str, Any]] = []
 
     def provide_capability(self, **kwargs: Any) -> None:
         self.providers.append(kwargs)
+
+    def declare_provider_contract(self, **kwargs: Any) -> None:
+        self.provider_contracts.append(kwargs)
 
     def declare_model_inference_authority(self, **kwargs: Any) -> None:
         self.authorities.append(kwargs)
