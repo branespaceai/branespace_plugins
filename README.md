@@ -3,10 +3,10 @@
 This is the standalone plugin project for `ai.branespace.core.agentic_engine`.
 It is intentionally separate from the Branespace host repository.
 
-The existing composite `model.infer` provider remains unchanged. The current
-external acceptance candidate also registers a distinct high-risk `agent.run`
-provider; production eligibility remains pending review of the immutable
-external commit and evidence recorded below.
+The existing composite `model.infer` provider remains unchanged. The accepted
+external release also registers a distinct high-risk `agent.run` provider;
+eligibility is limited to the exact pinned single-Move profile and immutable
+evidence recorded below.
 
 - `plugin.json` provides `model.infer` and `agent.run` and keeps
   `requires: ["model.infer"]`.
@@ -105,23 +105,28 @@ The runtime remains deliberately narrow:
   authority classification, verified host guarantees, deployment proof, and
   active registration state.
 - `model_infer_adapter.py` maps validated Branespace `model.infer.request.v1` payloads into local agentic run input contracts without using request metadata for binding.
-- `downstream.py` adapts scratch-style inference requests to the ADR-113 provider-facing shape `context.invoke_bound_model_inference(payload)`; it does not accept arbitrary provider ids, plugin ids, capability names, route overrides, discover providers, or choose defaults.
+- `downstream.py` adapts scratch-style inference requests to ADR-115's narrow
+  provider-facing `context.invoke_bound_model_inference(payload)` operation; it
+  does not accept arbitrary provider ids, plugin ids, capability names, route
+  overrides, discover providers, or choose defaults.
 - The legacy binding, model/workspace, max-step, memory, tool, and
   computer-resource adapter modules remain repository-only design/test
   material. Production staging never copies `agentic_engine_plugin`.
 
 Every non-successful child result fails the parent.
 
-ADR-112 adds read-only downstream binding planning, declared downstream requirement vocabulary, an immutable model inference binding context, and inspection diagnostics. Branespace now passes immutable binding data to context-aware providers through `context.operation_binding_context`; this plugin may inspect that data in source-only helpers.
-
-ADR-113 runtime boundary is implemented in branespace-core. The narrow provider-facing operation `context.invoke_bound_model_inference(payload)` is bound only to `model.infer.downstream_provider`; the host invokes the operation-bound downstream `model.infer` provider through the ordinary traced path. The method accepts no provider id, plugin id, capability name, or route override, and the sanitized result surface exposes invocation/trace status plus successful response envelope, not host preflight/preparation internals. This plugin does not rely on private provider discovery, plugin-private downstream provider settings, caller metadata, arbitrary provider ids, or `model.infer.metadata` for binding.
-
-ADR-115 is the active composite-provider gate. The loaded runtime, not an app
-caller, declares the required downstream role with execution profile
+ADR-115 is the governing composite-provider boundary. It consolidates the
+host-resolved operation binding, immutable handler-visible binding context,
+narrow host-mediated delegation operation, and fail-closed runtime gate. The
+loaded runtime, not an app caller, declares the required downstream role with
+execution profile
 `model.infer.composite.single_hop.v1`. The provider registers as
 `composite_model` / `delegated`; both the original caller and delegator require
 exact downstream authority; Core enforces one child attempt; and every
-non-successful child result fails the parent.
+non-successful child result fails the parent. The bound context method accepts
+no provider id, plugin id, capability name, or route override, and this plugin
+does not rely on provider discovery, private defaults, settings, or request
+metadata for binding.
 
 Before the child attempt, Core records metadata-only delegation intent. It then
 atomically records the validated three-participant relation containing the
@@ -186,7 +191,7 @@ does not use sidecars for provider selection or admission.
 Core commit and required `clean_including_untracked` status. Neither tests nor
 documentation carry a second pin constant.
 
-On 2026-07-11, `python3 scripts/verify.py` completed `63 tests`, `OK`, against a
+On 2026-07-12, `python3 scripts/verify.py` completed `63 tests`, `OK`, against a
 detached fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
 real discovery, CLI install/enable/activation, exact authority, success,
 modeled and injected failures, revocation, cardinality, retained-context

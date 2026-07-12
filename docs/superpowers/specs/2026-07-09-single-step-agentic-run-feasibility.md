@@ -6,10 +6,10 @@ Updated: 2026-07-10 for ADR-116 implementation and external acceptance
 
 ## Status
 
-Implemented as the distinct bounded `agent.run` external acceptance candidate
-for ADR-116. Production eligibility remains pending review of the immutable
-external commit. `acceptance/adr116-core-baseline.json` is the sole Core pin and
-requires a checkout clean including untracked files.
+Accepted as the distinct bounded `agent.run` external release for ADR-116.
+Eligibility remains limited to the exact pinned single-Move profile.
+`acceptance/adr116-core-baseline.json` is the sole Core pin and requires a
+checkout clean including untracked files.
 
 ADR-115 explicitly classifies composite `model.infer` as a bounded model-like
 transformation. It may perform one host-bound downstream model inference. It
@@ -116,7 +116,7 @@ engine contract. This declarative compatibility change alters no single-move
 routing, binding, lifecycle, or execution semantics. Sidecar enforcement
 remains deferred.
 
-The commit-pinned result on 2026-07-11 is `63 tests`, `OK`.
+The commit-pinned result on 2026-07-12 is `63 tests`, `OK`.
 
 ## Explicit Non-Goals
 

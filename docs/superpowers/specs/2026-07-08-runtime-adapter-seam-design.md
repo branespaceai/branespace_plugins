@@ -2,14 +2,17 @@
 
 Date: 2026-07-08
 
-Updated: 2026-07-10 for ADR-116 external acceptance
+Updated: 2026-07-12 for consolidated ADR-115 terminology
 
 ## Status
 
-Accepted and active for the unchanged ADR-115 composite provider. The distinct
-ADR-116 `agent.run` registration is an external acceptance candidate pending
-review of its immutable repository commit. The staged package remains thin and
-contains no legacy adapter library.
+Accepted and active for the unchanged ADR-115 composite provider and exact
+pinned ADR-116 single-Move `agent.run` release. The staged package remains thin
+and contains no legacy adapter library.
+
+Pre-consolidation decision identities are historical evidence only. Core's
+`docs/adr/LEGACY-MAP.md` and `adr-baseline-2026-07-12` tag preserve and map
+that history; current guidance in this document uses ADR-115 terminology.
 
 ## Context
 
@@ -31,24 +34,19 @@ The scratch engine already has the correct embedding seams:
 - `AgenticInferenceProvider` demonstrates the composite shape and rejects
   direct recursive provider chains.
 
-Branespace commit `0730ca4` added an app-service-only downstream binding planner
-with host-owned roles `model.infer.primary_provider` and
-`model.infer.downstream_provider`. The planner rejects missing or ambiguous
-downstream bindings and rejects explicit self-recursion.
-
-ADR-112 extends that host-side boundary with read-only downstream binding
-planning, a declared downstream requirement vocabulary, an immutable model
-inference binding context, and inspection diagnostics. ADR-115 makes the loaded
-runtime declaration authoritative; app-service callers cannot supply or
-override that declaration.
+ADR-115 governs the complete composite-provider boundary: host-owned roles
+`model.infer.primary_provider` and `model.infer.downstream_provider`, explicit
+operation binding, runtime-owned downstream requirements, immutable
+handler-visible binding context, self-recursion rejection, and fail-closed
+inspection. App-service callers cannot supply or override the runtime
+declaration.
 
 Branespace passes immutable binding data to context-aware providers through
 `context.operation_binding_context`. The active handler delegates only through
 the narrower public bound invocation method; library helpers retain the
 read-only binding inspection shape for adapter validation.
 
-ADR-113 runtime boundary is implemented in branespace-core. It exposes the
-intended provider-facing delegated operation:
+ADR-115 exposes the narrow provider-facing delegated operation:
 
 ```python
 context.invoke_bound_model_inference(payload)
@@ -291,13 +289,13 @@ the host-mediated delegated invocation seam shaped as
    failures, and validates the delegation intent, exact child trace, and parent
    terminal event before committing their relation.
 
-ADR-112 does not change this stop/go boundary. Its immutable model inference
-binding context is handler-visible read-only inspection data, not delegated runtime authority.
-ADR-113 implements the host-mediated invocation seam. ADR-115 supplies the
-active fail-closed gate: runtime-owned declaration, composite classification,
-dual-subject authority, one-call cardinality, shared revocation, and mandatory
-three-participant provenance. Those guarantees are covered by the
-deployment-shaped and cross-repository proofs below.
+ADR-115 treats the immutable model inference binding context as handler-visible
+read-only inspection data, not delegated runtime authority. Its active
+fail-closed gate combines the host-mediated invocation seam, runtime-owned
+declaration, composite classification, dual-subject authority, one-call
+cardinality, shared revocation, and mandatory three-participant provenance.
+Those guarantees are covered by the deployment-shaped and cross-repository
+proofs below.
 
 ## Deployment-Shaped Fixture Proof
 
@@ -405,7 +403,7 @@ No `agent.run` or engine-protocol sidecar and no dynamic-role implementation
 will be added until Core resolves the two-membrane engine contract and publishes
 the applicable ADR-117 contract packages.
 
-On 2026-07-11, the complete external suite passed `63 tests`, `OK`, against the
+On 2026-07-12, the complete external suite passed `63 tests`, `OK`, against the
 exact clean Core baseline.
 
 ## Accepted Test Coverage

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import shutil
 import tempfile
@@ -577,7 +578,8 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 operation_binding_context=_ready_binding_context(),
                 bound_model_inference_invoker=invoke_bound,
             )
-            retained_context = handler_ref.handler.__globals__["RETAINED_CONTEXT"]
+            fixture_handler = inspect.unwrap(handler_ref.handler)
+            retained_context = fixture_handler.__globals__["RETAINED_CONTEXT"]
 
             self.assertEqual(result.invocation_state, "succeeded")
             self.assertEqual(callback_payloads, [_model_request("retention probe")])
