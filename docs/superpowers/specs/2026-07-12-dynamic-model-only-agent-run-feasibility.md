@@ -41,14 +41,19 @@ proves that a plugin-owned loop can request a dynamic number of host-mediated
 model Moves under finite authority and strict provenance. It is not the Day 1
 product agentic-engine profile and must not be presented as one.
 
-Day 1 product acceptance requires separate explicit bindings to:
+Day 1 product acceptance requires three separate gates:
 
 - a trusted-host/admin provider governing privileged host and administrative
-  operations; and
+  operations;
+- a killable isolated plugin-runtime/process-host boundary around the selected
+  agent provider, consistent with ADR-016; and
 - a containment-guaranteed computer-resource provider governing isolated
-  execution, termination, resource bounds, and cleanup.
+  execution, termination, resource bounds, and cleanup only for workloads
+  invoked through that computer-resource contract.
 
-Those providers, requests, authority scopes, lifecycle facts, and provenance
+The trusted-host/admin and computer-resource providers remain independently
+bound product roles. Neither substitutes for agent-provider runtime isolation.
+Those boundaries, requests, authority scopes, lifecycle facts, and provenance
 contracts are outside this model-only proof. Core must not infer them from the
 model binding, plugin identity, local process, or handler signature.
 
@@ -362,9 +367,11 @@ termination is not required for this unreachable test-only proof.
 Hard termination is required before any high-risk dynamic provider using this
 shape is promoted as production-capable, unless a separate explicit
 architecture decision accepts non-terminable execution and its operational
-risk. In the normal case, that production gate is satisfied through a
-separately bound containment-guaranteed computer-resource provider rather than
-by adding termination behavior to the model callback or Core-owned loop.
+risk. Production handler termination requires a killable isolated
+plugin-runtime/process-host boundary around the selected agent provider,
+consistent with ADR-016. A computer-resource provider can terminate only the
+workloads invoked through its own contract and does not terminate the agent
+handler.
 
 ### State Transitions
 
@@ -457,8 +464,9 @@ execution. With an in-process synchronous handler, Core cannot forcibly stop
 plugin code that neither calls Core nor returns. A callback that returns after
 the deadline cannot produce parent success, and no later callback is admitted.
 That limitation is accepted only for the unreachable proof. Production
-promotion requires hard termination through a containment boundary unless an
-explicit architecture decision accepts non-terminable execution.
+promotion requires a killable isolated plugin-runtime/process-host boundary
+around the agent provider, consistent with ADR-016, unless an explicit
+architecture decision accepts non-terminable provider execution.
 
 ### Failure Closure
 
@@ -689,14 +697,18 @@ tests. It requires all of the following:
    non-persistence against exact clean Core and plugin commits.
 6. The full ADR-115/116 regression suite and forbidden-source audit pass with
    the accepted v1 provider unchanged.
-7. Hard termination is provided by a separately bound containment-guaranteed
-   computer-resource provider, unless an explicit accepted architecture
-   decision permits production operation without it.
+7. Agent-handler hard termination is provided by a killable isolated
+   plugin-runtime/process-host boundary around the agent provider, consistent
+   with ADR-016, unless an explicit accepted architecture decision permits
+   non-terminable provider execution.
 
 Promotion of this substrate profile does not establish Day 1 product
 acceptance. The product profile must separately prove its trusted-host/admin
-and containment-guaranteed computer-resource bindings and any durable output,
-checkpoint, artifact, or recovery contracts it claims.
+binding, agent-provider runtime isolation, containment-guaranteed
+computer-resource binding, and any durable output, checkpoint, artifact, or
+recovery contracts it claims. Computer-resource containment applies only to
+workloads invoked through that contract and does not replace provider-runtime
+isolation.
 
 ### Deletion Criteria
 
@@ -871,9 +883,10 @@ API or speculative role framework. Core should allocate identities and decide
 governance only after reviewing this feasibility evidence.
 
 Even a successful proof remains non-resumable and text-transient. Product
-implementation waits for separately accepted trusted-host/admin,
-containment-guaranteed computer-resource, durable-output/artifact, checkpoint,
-and recovery contracts appropriate to the product profile.
+implementation waits for separately accepted trusted-host/admin binding,
+agent-provider runtime isolation, containment-guaranteed computer-resource
+binding, durable-output/artifact, checkpoint, and recovery contracts
+appropriate to the product profile.
 
 ## Remaining Open Questions
 
@@ -899,9 +912,11 @@ closed before promotion:
    the dynamic provider membrane and the required agent-provider ADR-118
    sidecar behavior must be decided before active registration.
 6. **Production termination mechanism:** hard termination is required for
-   normal high-risk production promotion. Review must choose the separately
-   bound containment-guaranteed computer-resource contract or explicitly
-   accept non-terminable execution through an architecture decision.
-7. **Day 1 product contracts:** trusted-host/admin authority, containment,
-   durable outputs/artifacts, checkpoints, and recovery require separate
-   product-profile contracts. Their exact boundaries are not defined here.
+   normal high-risk production promotion. Review must define a killable
+   isolated plugin-runtime/process-host boundary around the agent provider,
+   consistent with ADR-016, or explicitly accept non-terminable provider
+   execution through an architecture decision.
+7. **Day 1 product contracts:** trusted-host/admin authority, agent-provider
+   runtime isolation, computer-resource workload containment, durable
+   outputs/artifacts, checkpoints, and recovery require separate product
+   gates or contracts. Their exact boundaries are not defined here.
