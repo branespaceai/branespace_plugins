@@ -1,0 +1,4 @@
+Branespace Core read-only evidence pin
+
+commit: 1cefb0336fa8230c3db4797ce60f8494a8f3f823
+policy: read-only; this plugin repository must not modify Core
