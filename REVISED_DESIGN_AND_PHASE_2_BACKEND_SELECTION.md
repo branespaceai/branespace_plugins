@@ -15,6 +15,16 @@ Production capability status: **absent and inactive**
 > [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
 > Acceptance of Core's current bounded model-only ADR-116 operation, initiated
 > through direct CLI or typed HTTP, is not gated by this backend.
+> The governing records make direct CLI and typed HTTP coequal through one
+> service, make transport authentication distinct from consent/authority,
+> require exact execution intent/terminal anchors with Run/Move only for genuine
+> agent ancestry, keep supervised standalone materialization eligible, and gate
+> captured streams separately from generated workspace-file snapshots. Their
+> first destination is the exact host-bound canonical ObjectStore with verified
+> write/readback; plugin destination identities are conditional. Their exact
+> target is Debian GNU/Linux 13.6 amd64, with no macOS/Windows claim and no
+> cross-OS provider fallback. This historical read-only workspace candidate does
+> not satisfy the generated-file gate.
 
 ## 1. Decision At This Checkpoint
 

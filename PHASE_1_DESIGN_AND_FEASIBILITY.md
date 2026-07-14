@@ -2,15 +2,24 @@
 
 > Historical record, accepted directionally on 2026-07-13. Its detailed
 > ownership, authority, gap decomposition, and backend-neutral claims are
-> superseded by
-> [`REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md`](REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md).
+> superseded by the historical backend evidence in
+> [`REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md`](REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md)
+> and the governing decisions in
+> [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md)
+> and
+> [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
 > Do not implement from this historical record. In particular, its earlier
 > package-GO, relative-cwd, writable-workspace/quota, G1-G6 decomposition, and
-> absolute argv-redaction details are withdrawn; only the revised document
-> governs the next step. That revision currently rejects the selected backend
+> absolute argv-redaction details are withdrawn; only the governing records
+> above govern current work. The historical revision rejects its selected backend
 > and does not authorize a runner spike. Acceptance of ADR-116's current bounded
 > model-only operation, now initiated through direct CLI or typed HTTP, is not
 > gated by this computer-resource work.
+> The governing records additionally make those two future computer surfaces
+> coequal, keep transport authentication separate from consent/authority, and
+> require both captured-stream and generated workspace-file artifact source
+> gates on the exact Debian GNU/Linux 13.6 amd64 target; this body is not current
+> authority for those subjects.
 
 Date: 2026-07-12
 Evidence repinned: 2026-07-14

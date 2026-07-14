@@ -1,7 +1,7 @@
 # Local Execution Contract Split — Design Decision (Not An ADR)
 
 Date: 2026-07-13
-Amended: 2026-07-14 for Core repin and ADR-116/product-gate clarification
+Amended: 2026-07-14 for direct-surface, artifact-source, destination, and platform clarification
 Status: design-only; both execution contracts inactive; Day 1 artifact gate absent
 Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
 Repository checkpoint accepted before this record: `716d0e1`
@@ -15,6 +15,12 @@ sequencing, `high`-risk host authority, deferred-Day-1 agent language, and stop
 before selecting a replacement isolation candidate. It does not supersede the
 implementation stop. The prior record's evidence and rejection of the
 Debian/systemd-scope backend remain controlling.
+
+The current conformance target is exactly **Debian GNU/Linux 13.6 (trixie),
+amd64**. This record makes no macOS, Windows, other-release, or other-
+architecture support claim. An OS-specific provider remains independently
+identified, explicitly bound, and separately conformance-gated; no cross-OS
+fallback, provider substitution, or shared backend abstraction is implied.
 
 ## Decision
 
@@ -133,10 +139,11 @@ destroyed on every pre-launch failure, never cached across operations, and
 never delivered to the engine, provider payload, or durable facts. Uncertain
 consumption forbids credential reacquisition and retry.
 
-### Smallest host-user slice and first CLI adapter
+### Smallest host-user slice and coequal direct surfaces
 
-The first slice is provider-local to fully updated Debian 13/trixie amd64 and
-executes as the invoking OS identity. It deliberately accepts only:
+The first slice is provider-local to fully updated Debian GNU/Linux 13.6
+(trixie) amd64 and executes as the invoking OS identity. It deliberately
+accepts only:
 
 - one exact selected provider/resource contract;
 - an absolute executable path, caller arguments `argv[1..]`, and absolute cwd;
@@ -234,11 +241,24 @@ second effect. Commit/readback uncertainty is `outcome_unknown`, not replay.
 The approval membrane is one typed, transport-neutral computer-execution
 application service. It owns canonical plans, supervised consent challenges,
 delegation grant/revoke, per-operation admission/budget consumption, intent
-ordering, provider invocation, and operation-affine cancellation. CLI is its
-first adapter. Any HTTP, web, or mobile adapter must call this same service and
-may only authenticate the actor, render the host-produced view, and convey the
-authenticated decision through an accepted origin. No surface reconstructs
-policy, calls a provider, or becomes a generic command/capability invoker.
+ordering, provider invocation, and operation-affine cancellation. Direct CLI
+and typed HTTP are coequal Day 1 adapters. Both use the same canonical semantic
+plan schema, authority evaluation, admission order, provider call, cancellation
+semantics, and typed result; trusted origin and surface rendering remain
+explicit and may differ. The full authorization digest therefore binds the
+actual origin rather than pretending CLI and HTTP are identical. CLI
+authentication and HTTP transport authentication establish only an
+authenticated actor, origin, and channel. Neither is critical-operation consent
+or execution authority: authenticated transport without the exact supervised
+decision or a reserved allowance from the finite delegation fails before
+effect. Duplicate/conflict suppression applies only inside the exact origin,
+authority, binding, and canonical-request scope. Equal commands or the same
+caller key across CLI and HTTP never collapse automatically; each needs separate
+admission/authority consumption and is a distinct operation. Supplying a host-
+issued operation id from another origin can inspect or conflict, never re-
+initiate that operation. Any later web or mobile adapter must call the same
+service. No surface reconstructs policy, accepts consent/authority from command
+fields, calls a provider, or becomes a generic command/capability invoker.
 
 At the Core pin, generic command admission and scoped grants supply only part
 of this shape: full JSON/digest storage, active/revoked state, actor/time, and
@@ -265,8 +285,12 @@ Activation requires adversarial evidence for exact path/object binding and
 pre-spawn drift; argv execution without shell/path fallback; empty-to-fixed
 environment and FD closure; no credential-bearing input or reusable elevation
 handle; supervised and bounded-delegation admission through the same
-application service; atomic concurrent budget consumption; expiry, Run/session
-closure, revocation, duplicate-delivery, and dispatch-uncertainty races;
+application service; direct-CLI/typed-HTTP semantic-plan parity with explicit
+origin; rejection of a valid CLI identity or HTTP bearer without separate
+consent/authority; atomic
+concurrent budget consumption; expiry, Run/session closure, revocation,
+within-origin duplicate delivery, equal-command/same-client-key cross-origin
+delivery, foreign-origin host-operation-id reuse, and dispatch-uncertainty races;
 concurrent bounded output; deadline/cancel races; crash/orphan honesty; exact
 provider/resource/artifact provenance; and coexistence with other providers.
 The administrator resource additionally needs an OS-specific proof that every
@@ -318,17 +342,18 @@ review establishes all of these gates:
 | Independent lifetime | A pre-release lifecycle owner retains exact cgroup handles and an immutable deadline; request process, provider, or agent crash/stop/deadlock cannot disable required kill and cleanup. |
 | Tree cancel | Descendants cannot migrate out; operation-affine cancel/timeout uses `cgroup.kill`; adversarial fork, double-fork, `setsid`, subgroup, migration, concurrent-fork/kill, duplicate, and wrong-operation tests pass. |
 | Cleanup truth | Reap the initial child, observe `cgroup.events populated=0`, collect bounded final counters, remove the exact leaf, and show no residue over repeated crash cycles. D-state or lost evidence remains pending/unavailable, never clean. |
-| Full isolation ledger | The prior filesystem, workspace, network, namespace, executable, FD, environment, IPC/device, core-dump, quota, output, timeout, crash, and cleanup primitive/test matrix still passes. Cgroups supply none of the missing non-cgroup isolation. |
+| Generated-output workspace | The immutable isolated provider contract declares an operation-private bounded writable generated-output area distinct from read-only input. Exact synthetic mount layout, mountpoint collision policy, byte/inode readback, nonzero file-size/logical-sparse bounds, write-only-there Landlock rights, narrow syscall policy, tree-empty writer exclusion, and cleanup before execution terminal are concrete primitives with adversarial evidence. The historical rejected read-only systemd candidate cannot pass this Day 1 product requirement. |
+| Full isolation ledger | Every unaffected prior filesystem, network, namespace, executable, FD, environment, IPC/device, core-dump, quota, output, timeout, crash, and cleanup row still passes. The old zero-write workspace, `RLIMIT_FSIZE=0`, and deny-all-write rows are expressly superseded only by the generated-output row above; no other isolation claim is weakened. Cgroups supply none of the missing non-cgroup isolation. |
 
-The release mechanism is provider-local and not yet selected. A trampoline
-candidate must block before payload-dependent execution on a private channel,
+The provider-local trusted-trampoline direction is selected for conformance
+design but is unproven and unavailable. It must block before payload-dependent
+execution on a private channel,
 emit READY only after child-side setup, and receive a fixed operation/plan-bound
 release only after parent validation; the payload receives no channel, cgroup,
-pidfd, or lifecycle-control FD. A frozen candidate must observe
-`cgroup.events frozen=1` before clone, re-observe frozen state and membership
-after clone, and thaw only after parent validation. Because freezing completes
-asynchronously and does not prevent tree mutation, any required child-side
-setup still needs a barrier if it cannot be proven before thaw.
+pidfd, or lifecycle-control FD. A pre-frozen-cgroup mechanism remains unselected
+and cannot substitute silently. Because freezing completes asynchronously and
+does not prevent tree mutation, it would still need separate proof and any
+required child-side setup would still need a barrier if not proven before thaw.
 
 Qualification must force child-first scheduling and delayed/killed parents and
 prove zero payload exec before a durably recorded validation/revalidation and
@@ -426,8 +451,9 @@ must be reviewed explicitly.
 
 Working label `artifact.materialize.execution_output.v1` denotes a separate
 operation, not a third execution mode and not behavior supplied by ADR-065's
-inert vocabulary steward. One invocation materializes exactly one bounded byte
-sequence as:
+inert vocabulary steward. It has two independently gated Day 1 source profiles:
+`captured_stream` and `workspace_file_snapshot`. One invocation materializes
+exactly one bounded byte sequence as:
 
 ```text
 new core.artifact
@@ -437,25 +463,65 @@ new core.artifact.version
 ```
 
 It must also commit one all-or-none contextual provenance relation (working
-label `computer.execution.materialized_artifact_version`) connecting the
-artifact-version brane to the materialization intent, exact Run, exact Move,
-exact execution terminal event, exact complete resource-binding event, and
-exact provider activation event carrying the ADR-118 runtime artifact
-revision. These role semantics and participant validation are a missing
-reviewed contract, not private metadata and not relation names frozen here.
-Event anchors avoid inventing a resource registry or treating an artifact
-revision digest as a brane. The relation means that these exact bytes were
-materialized in this execution context; it does not claim that the payload was
-their sole author. In particular, a later trusted-host file snapshot cannot by
-itself prove which process created or modified the file.
+label `computer.execution.materialized_artifact_version`). Every valid relation
+connects the artifact-version brane to the materialization intent, the exact
+computer-execution intent and its exact matching terminal event, the complete
+resource-binding event, and the execution-provider activation event carrying
+the ADR-118 runtime artifact revision. A generated-file source additionally
+requires the exact separately bound source-role activation/runtime-artifact
+fact. The host derives one of two closed context variants from those execution
+facts:
 
-The byte source must be host-owned and exact: either explicitly selected
-retained bytes from a validated bounded execution observation, or bytes
-snapshotted by a separately bound provider-local materialization-source role.
-A caller-resubmitted byte string cannot be called provider output. A file path
-is only a selector; its source provider owns no-follow resolution, bounded
-snapshotting, integrity/readback, and source semantics. A path, stdout channel,
-or claimed digest alone is never an artifact.
+- if the source execution genuinely belongs to an agent run, the relation also
+  requires that exact Run and Move; or
+- for a supervised standalone computer execution, Run and Move roles are
+  absent and the execution remains eligible.
+
+Caller-supplied, borrowed, fabricated, partially present, or mismatched Run/
+Move anchors are rejected before source consumption. These role semantics and
+participant validation are a missing reviewed contract, not private metadata
+and not relation names frozen here. Event anchors avoid inventing a resource
+registry or treating an artifact revision digest as a brane. The relation means
+that these exact bytes were materialized from this execution observation; it
+does not claim that the payload was their sole author.
+
+The byte source must be host-owned and exact:
+
+1. `captured_stream` consumes explicitly selected, complete, sealed stdout or
+   stderr bytes from the bounded execution observation.
+2. `workspace_file_snapshot`, required as a separate Day 1 source-profile gate
+   at least for `workspace_isolated.argv.v1`, selects one regular file by a
+   closed relative path beneath that operation's exact generated-output
+   workspace. Independent source-capture authority binds the exact same local
+   provider/resource/lifecycle owner, its separate source role/contract, selector,
+   byte/count bounds, finite spool lifetime, and provider-wide retained-byte/
+   lease budgets. The host atomically reserves that authority and durably commits
+   a source-capture intent before any source-role invocation or file read. If
+   authority is absent, revoked, exhausted, drifted, or the intent cannot commit,
+   execution may proceed but no capture occurs. After exact process-tree
+   emptiness and writer exclusion but before generated-workspace cleanup, the
+   provider-local role performs no-follow resolution, pins file and mount
+   identities, enforces limits, seals one stable bounded copy, and recomputes
+   digest, size, and spool readback. The provider then removes the output mount
+   and cgroup residue before the host commits the execution terminal. Only after
+   that exact terminal exists may the separately authorized materialization
+   operation consume the sealed spool once and create object/graph effects. An
+   ordinary source-semantic failure leaves the payload outcome unchanged only
+   if unmount, namespace/FD closure, leaf removal, and terminal readback all
+   succeed. Cleanup/lifecycle uncertainty remains an isolated-contract failure
+   or pending outcome and destroys or invalidates the spool; it can never coexist
+   with a successful isolated execution claim.
+
+A caller-resubmitted byte string cannot be called provider output. A path,
+digest, stdout/stderr label, or channel is only a selector; it is never itself
+an artifact or source receipt. Passing `captured_stream` alone is not Day 1
+artifact-complete. The rejected historical systemd candidate's read-only
+filesystem cannot produce a generated file. The current clone3/cgroup-v2
+direction selects a writable generated-output design; its isolated provider
+remains unavailable until the mount, confinement, writer-exclusion, quota, and
+pre-terminal-cleanup execution gate passes. Independently, the future product
+remains unavailable until the separate sealed-source gate passes. This does not
+rehabilitate the rejected attachment backend or add an execution mode.
 
 ### Ownership and authority
 
@@ -464,66 +530,115 @@ or claimed digest alone is never an artifact.
 - One transport-neutral materialization application service owns command
   admission, exact authority, intent/terminal facts, byte-source validation,
   object/graph coordination, causal-anchor validation, and the public result.
-  CLI, HTTP, web, and mobile adapters must call that same service.
-- The explicitly selected materialization provider/object-store adapter owns
-  exact-byte storage and integrity readback. Other providers may coexist; no
-  enablement/default/sole-candidate rule selects one.
+  Direct CLI and typed HTTP are coequal Day 1 adapters to that same service;
+  any later web/mobile adapter also calls it. Transport authentication proves
+  actor/origin/channel only, never materialization authority or critical
+  consent.
+- For the first local slice, host bootstrap binds the exact canonical
+  `LocalObjectStore(root=<exact Core home>/objects)` adapter. It is an explicit
+  host composition fact, not caller selection, plugin discovery, or a hidden
+  provider default. A real plugin-provided destination may coexist and is used
+  only when explicitly bound; it never substitutes for a failed host adapter.
 - An agent may request only its separately bound materialization role. It gets
   no object store, relation writer, provider context, service locator, or power
-  to assert causal anchors.
+  to assert causal anchors. A generated-file path additionally needs the
+  independently accepted capture authority/role before execution terminal;
+  neither role is present in the current ADR-116 provider context.
 
 Materialization authority is independent of execution authority. Its complete
-inspectable scope binds caller/origin; exact Run and Move; exact execution
-operation/terminal fact; provider, execution contract, runtime artifact and
-resource-binding fact; permitted byte source/snapshot selector; exact
-materialization provider/contract/runtime artifact/object destination;
-create-new-artifact semantics; maximum bytes/artifact count and remaining
-run/session budget; retention/privacy policy; and one materialization
-operation. A finite user delegation may admit this role, but the host
-reauthorizes and reserves budget for every materialization. The engine never
-self-approves, relabels anchors, or supplies provider/resource identity.
-Execution permission never implies artifact permission.
+inspectable scope binds caller/origin; exact execution intent and matching
+terminal; execution provider, contract, runtime artifact and resource-binding
+fact; one source profile, closed selector, and complete source scope; the exact
+host ObjectStore binding or explicitly selected plugin destination; create-new-
+artifact semantics;
+maximum bytes/artifact count and remaining operation or Run/session budget;
+retention/privacy policy; and one materialization operation. Exact Run and Move
+are additionally bound only for the genuine agent-owned context variant. A
+finite user delegation may admit an agent role, while a supervised standalone
+execution remains eligible through its independently authorized materialization
+operation. In either case the host authorizes and reserves budget for every
+materialization. An engine or transport cannot self-approve, relabel anchors,
+or supply provider/resource identity. Execution permission and transport
+authentication never imply artifact permission.
+
+For `captured_stream`, source provenance is the exact execution provider plus
+the host-sealed stream receipt; no extra source-plugin identity is fabricated.
+For `workspace_file_snapshot`, the independently approved capture authority,
+capture intent, and source role/contract are mandatory, but the first local
+slice binds that role to the exact same plugin/provider activation, resource,
+runtime artifact, and lifecycle owner that owns the mount handles. A distinct-
+plugin source role is unavailable pending a separately reviewed kernel-mediated
+handoff contract; the host never passes mount/root FDs between plugins.
 
 ### Lifetime, failure, and provenance
 
 One operation creates one new artifact and one new version. Equal bytes may
 deduplicate the content object but never collapse semantic artifact/version
 identity. Authority and transient byte handoff are one-use and operation-bound;
-delegated authority ends on Run/session termination, revocation, exhaustion,
-expiry, or binding drift. Revocation before admission prevents work. After an
-object write begins it cannot erase immutable bytes or historical facts; the
-operation reaches a known result or `outcome_unknown`. Transient spools are
-destroyed at terminalization. Durable bytes/facts require a separate accepted
-retention/deletion contract to remove them. V1 has no mutable current version,
-overwrite, supersession, filename, MIME inference, or path identity.
+delegated authority ends on applicable Run/session termination, revocation,
+exhaustion, expiry, or binding drift; supervised standalone authority ends on
+consumption or its short expiry. Revocation before admission prevents work.
+After an object write begins it cannot erase immutable bytes or historical
+facts; the operation reaches a known result or `outcome_unknown`. A source-
+lease id is correlation only and never replaces its complete source scope or
+acts as authority. Sealed transient spools are destroyed on consume/cancel/
+fixed expiry; total retained bytes and lease count are provider-wide bounded.
+The generated workspace itself is already removed before the execution
+terminal. Durable bytes/facts require a separate accepted retention/deletion
+contract to remove them.
+V1 has no mutable current version, overwrite, supersession, filename, MIME
+inference, or path identity.
 
-Before object work, the host validates every Run/Move/execution/resource/
-provider anchor and commits a materialization intent. Oversize, incomplete,
-substituted, foreign, revoked, drifted, or unverifiable bytes fail closed; a
-truncated output would require a separately named captured-prefix semantic.
-The object store recomputes lowercase SHA-256 and size. After verified storage,
-one graph transaction creates both branes, both ADR-065 relations, the causal
-relation, and one successful terminal fact. Transaction failure creates none
-of those semantic facts; an already written unreferenced content-addressed
-object may remain, but ADR-065 makes clear that it is not an artifact.
-Commit/readback uncertainty returns `outcome_unknown` without automatic replay,
-duplicate branes, inferred success, or guessed repair.
+Before object work, the host validates the exact execution-intent/terminal pair,
+resource and provider anchors, plus Run/Move only for an agent-owned execution,
+then commits a materialization intent. Oversize, incomplete, concurrently
+writable, substituted, foreign, revoked, drifted, or unverifiable bytes fail
+closed; a truncated output would require a separately named captured-prefix
+semantic.
+
+For the first local slice, the host computes the expected lowercase SHA-256 and
+size, calls the exact bound canonical ObjectStore adapter, verifies the returned
+object id and size, reads the object back within the admitted bound, and verifies
+byte equality, digest, and size before graph commit. A host-authored receipt
+records the exact host composition/configured-root binding and expected,
+returned, and readback identity/size. It contains no durability field or claim.
+The Core commit remains conformance evidence, not unverified per-operation
+runtime provenance. The current local adapter's successful write plus immediate
+verified readback is accepted; this record makes no fsync or power-loss-
+survival claim. If and only if a real plugin-provided destination is selected,
+its plugin, provider, contract, sidecar/manifest/runtime generation, and
+activated runtime-artifact identity become mandatory instead. Those fields
+must be absent, not fabricated,
+for the host-adapter path.
+
+After the verified receipt, one graph transaction creates both branes, both
+ADR-065 relations, the contextual causal relation, and one successful terminal
+fact. Transaction failure creates none of those semantic facts; an already
+written unreferenced content-addressed object may remain, but ADR-065 makes clear
+that it is not an artifact. Commit/readback uncertainty returns
+`outcome_unknown` without automatic replay, duplicate branes, inferred success,
+or guessed repair.
 
 Intent, terminal fact, and causal relation identify the materialization
-operation/authority/budget; Run and Move; execution intent/terminal and
-resource binding; execution provider/plugin/contract/sidecar/manifest/runtime/
-activation/runtime-artifact revision; materialization provider/plugin/contract/
-sidecar/manifest/runtime-artifact revision and object-store; byte-source
-semantics; object SHA-256 and size; artifact/version/object and relation
-identities; typed outcome; and any orphan-object possibility. Raw bytes live
-only in the object substrate, not events or diagnostics.
+operation/authority/budget; mandatory execution intent/matching terminal and
+resource binding; conditional genuine Run/Move; execution provider/plugin/
+contract/sidecar/manifest/runtime/activation/runtime-artifact revision; exact
+source profile/selector, complete scope, and source receipt; for a generated
+file, the independent capture authority/intent and same-provider source role/
+contract; host ObjectStore binding/write-readback receipt, or conditionally the
+real destination plugin identities;
+object SHA-256 and size; artifact/version/object and relation identities; typed
+outcome; and any orphan-object possibility. Raw bytes live only in the object
+substrate, not events or diagnostics.
 
-ADR-065 and current Core already provide artifact/version/object identity plus
-generic brane, event, object, and relation primitives. They do not provide this
-cross-plugin application service, authority/lifecycle, resource-binding causal
-fact, or contextual relation declaration/validation. Those missing contracts
-are a separate Day 1 product blocker. This decision pass changes no Core code
-and creates no materialization implementation.
+ADR-065 and current Core already provide artifact/version/object identity,
+generic brane/event/relation primitives, the `ObjectStore` port, and its
+canonical local adapter. They do not provide this materialization application
+service, independent file-capture authority/intent, source-profile handoff/
+lifecycle, materialization authority, verified receipt, resource-binding causal
+fact, or contextual relation declaration/validation. Those
+missing contracts are a separate Day 1 product blocker. This decision pass
+changes no Core code and creates no materialization implementation.
 
 ## Acceptance Matrix And Disposition
 
@@ -532,7 +647,7 @@ and creates no materialization implementation.
 | Two immutable contracts; claims provider-bound, no request-mode claim | Design pass |
 | No silent downgrade or global provider selection | Design pass |
 | Trusted host-user boundary and honest no-containment semantics | GO for boundary review only |
-| Transport-neutral supervised and bounded-delegation authority membrane | Missing review/implementation; autonomous and supervised activation blocked |
+| Coequal direct CLI/typed HTTP over one transport-neutral supervised/delegated authority membrane; transport authentication is not consent | Missing review/implementation; autonomous and supervised activation blocked |
 | Per-operation admin broker authorization with one-use, non-exportable elevation material | Unproven; administrator resource unavailable |
 | Trusted-host/admin provider conformance | Not run; production contract inactive |
 | Existing systemd-scope isolation candidate | Rejected; preserve NO-GO |
@@ -541,7 +656,9 @@ and creates no materialization implementation.
 | Current ADR-116 bounded model-only operation | Independent of computer-resource availability; direct CLI and typed HTTP initiation add no computer role |
 | Multiple-provider, multi-resource agent-run authority | Designed here only; future Day 1 computer-capable product profile blocked |
 | Provider/authority/resource/runtime-artifact provenance | Required; implementation not present |
-| Exact-byte artifact materialization and causal graph provenance | Separate mandatory Day 1 gate; contract/conformance absent |
+| Exact-byte stream materialization and exact generated workspace-file snapshotting | Separate Day 1 source-profile gates; stream-only is not artifact-complete; contract/conformance absent |
+| Independent file-capture authority/intent and same-provider source role | Missing review/implementation; no pre-terminal file read or spool authorized |
+| Exact host-bound canonical ObjectStore write/readback receipt | First-slice destination accepted in design; receipt contract/conformance absent; plugin destination identity is conditional |
 | Core changes, ADR/package freeze, runner, handler, manifest, activation | None authorized or present |
 
 **GO** for independent contract-boundary and conformance-plan review of both
