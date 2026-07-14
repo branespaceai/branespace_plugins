@@ -1,13 +1,15 @@
 # Three-Track Computer-Resource Conformance Plan (Not An ADR)
 
 Date: 2026-07-14
-Status: design-only; no contract is active
+Status: fixture-only conformance evidence in progress; no contract is active
 Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
 
-This record creates no runner, provider handler, plugin or production manifest,
-capability package, Core implementation, or ADR. Working labels below are not
-frozen contract identities. Linux fixtures and backend mechanics remain local
-to this provider. The rejected systemd-scope candidate remains rejected.
+This record and its test-only fixture tree create no production runner,
+provider handler, plugin or production manifest, capability package, Core
+implementation, or ADR. Fixed-function native fixture launchers and probes are
+not provider entrypoints and accept no production traffic. Working labels below
+are not frozen contract identities. Linux fixtures and backend mechanics remain
+local to this provider. The rejected systemd-scope candidate remains rejected.
 No provider imports another plugin, discovers a plugin registry, relies on a
 hidden or sole-provider default, receives a generic capability invoker, retains
 host context after the operation, or obtains ambient cross-resource authority.
@@ -46,6 +48,154 @@ Therefore:
 The Core `AGENTS.md`, project blueprint, and ADR register are unchanged between
 the old and new evidence pins. The governing ownership, binding, authority,
 package, artifact, and runtime-artifact boundaries therefore remain in force.
+
+## Fixture-Only Evidence Ledger — Checkpoint After `1243867`
+
+This is the first implementation evidence under this plan. All executable
+source is confined to `tests/fixtures/**`, tests, and `scripts/verify.py`.
+There is no importable package, manifest, handler registration, listener,
+capability identity, Core or agent-engine import, generic callback, retained
+Core context, or production composition path. Trusted-host binaries are built
+only into test-selected temporary directories. Isolated P0 binaries require a
+new root-owned, non-writable TCB directory and an exact no-follow build receipt.
+No native binary or receipt is committed.
+
+The development host for this checkpoint is macOS 26.5.2 / Darwin 25.5.0,
+arm64. It is intentionally unsupported. It can verify source structure,
+platform rejection, pure authority/ledger behavior, and non-Linux native
+stubs; it cannot produce a trusted-host or isolated Debian conformance pass.
+No Docker/container result may substitute for the required bare Debian 13.6
+amd64 VM.
+
+| Command | Observed result on this checkpoint | Meaning |
+| --- | --- | --- |
+| `python3 scripts/verify.py` | Source verification passes; target-only trusted-host tests report `NOT RUN` on this host | Repository/test-fixture integrity only, never a contract PASS. The command itself prints this warning. |
+| `python3 tests/fixtures/trusted_host/evidence_status.py` | Exit `2`, `overall=NO_GO`, `status_kind=static_availability_only`, `reason=unsupported_platform:darwin:arm64`; every `TH-*` row is `NOT_RUN` | This command deliberately consumes no runtime receipt. The ordinary-user subject exists but is inactive and has no qualifying target evidence. Per-source SHA-256 values bind the static fixture/test surface only. |
+| `python3 tests/fixtures/isolated_p0/fixture.py status` | Exit `2`, `overall=NO_GO`; `ISO-P01=FAIL`, `ISO-D01/C01/B01/L01=NOT_RUN`; `full_isolated_runner_authorized=false` | The isolated backend remains unavailable and no full runner may begin. Even on the target, platform preflight can report only `PRIMITIVE_PASS`; `ISO-P01` stays `NOT_RUN` until the complete F0 matrix exists. |
+
+The ordinary-user fixture currently supplies:
+
+- a closed exact-platform/non-root/operator-sentinel preflight that rejects this
+  host before compile or spawn. The sentinel is test-host opt-in, not proof of
+  bare-machine or full platform conformance;
+- a provisional fixture bound of at most 128 argv entries including provider-
+  set `argv[0]`, with `sum(UTF-8 bytes + one NUL per entry) <= 65,536`;
+- a Linux-only `openat2` no-symlink/no-magic-link launcher with an FD-pinned
+  regular ELF inode, final path-object fingerprint revalidation, and
+  `execveat(..., AT_EMPTY_PATH)`. It has no `PATH`, shell, `ENOEXEC`, or path-
+  exec fallback. It explicitly records dynamic dependency identity as
+  unverified and `entry_bytes_immutable=false`: an open FD does not stop a
+  same-user in-place write. Scripts/shebangs, in-place byte mutation,
+  interpreter, and transitive-dependency cases therefore remain unpassed;
+- fixed environment, stdin EOF, no PTY, close-on-exec control FDs, concurrent
+  drains with independent stream and combined response retention bounds,
+  pre-admission cancellation, deadline/cancel escalation, a finite
+  post-termination observation cutoff that becomes `outcome_unknown` if the
+  child cannot be observed dead, and unconditional
+  `containment=none`/`cleanup_guarantee=false` claims;
+- a separate synthetic host-held provider/resource/contract/policy/authority
+  binding plus exact launcher path/digest/device/inode. The fixture revalidates
+  it and executes those bytes from a sealed memfd snapshot; exact single-use
+  supervised approval and a complete explicit finite Run/session delegation
+  JSON scope provide atomic operation-count consumption, expiry, revocation,
+  and subject-terminal checks. An in-flight concurrency budget is not yet
+  implemented and the broader `TH-A*` row remains unpassed; and
+- a private SQLite fixture ledger that commits byte-free intent before payload
+  spawn and one host-owned terminal after return. It stores the host binding,
+  authority kind, launcher digest and plan digest plus bounded observations,
+  never argv, output bytes, secrets, provider exception text, or a production
+  schema identity.
+
+Pure/unit oracles exercise portions of `TH-PL01`, `TH-A01..05`,
+`TH-C01/D01..02/I01`, and `TH-R01..02`. The Debian-only black-box tests cover
+literal argv/fixed environment/cwd/FD/TTY/stdin observation, stream/combined
+output overflow, deadline, cancellation including pre-cancel, post-acceptance
+`execveat` failure, pre-exec path replacement, and positive ambient
+outside-cwd access with no containment claim. Those black-box tests have not
+run, and the remaining adversarial cases in every broader `TH-*` row are still
+required. In particular, no direct CLI/typed-HTTP application service,
+idempotency/fault matrix, detached-descendant matrix, or administrator broker
+has been implemented. No `TH-*` row is marked fully passed here.
+
+The isolated tree supplies four fixed-function P0 fixture components. They do
+not collapse the four independent admission, placement, release-ordering, and
+lifecycle gates:
+
+Its platform preflight rejects Docker/Podman marker files and any container
+reported by `systemd-detect-virt --container`, but remains only a primitive;
+the external bare-VM/F0 manifest proof is still absent.
+
+1. `admission_probe.c` tests an anonymous one-operation `SOCK_SEQPACKET`
+   primitive, exact message-to-sealed-plan byte comparison, kernel credentials,
+   distinct numeric fixture UIDs, `no_new_privs`, and non-dumpable processes.
+   Even a
+   `PRIMITIVE_PASS` leaves exact transport-neutral host-to-long-lived-owner
+   endpoint delivery unproven and therefore cannot pass `ISO-D01`.
+2. `clone_barrier_probe.c`, `trampoline.c`, and `marker.c` accept no arbitrary
+   payload. In a predelegated operation leaf they test one raw
+   `clone3(CLONE_INTO_CGROUP | CLONE_PIDFD)`, initial and trampoline pidfds,
+   exact leaf census/revalidation, forced child-first delay, exact READY/
+   RELEASE+EOF, successful negative-case injection, exact rejection exit,
+   membership plus all five limit readbacks twice immediately before release,
+   exact child wait and pre-return empty-leaf proof, and valid/corrupt/EOF
+   fixed-marker cases. A primitive pass does
+   not replace the required external kernel exec observer, complete TCB and
+   setup census, or every negative row in `ISO-C01/B01`.
+3. `lifecycle_owner.c` and `fixture-lifecycle.service.in` provide only a
+   disposable-VM watchdog fixture with the exact selected supervision
+   properties. The wrapper renders only from the receipt-verified, root-owned
+   read-only template snapshot and also requires it to equal the fixture's
+   exact closed template bytes. It rejects unit-language characters in the
+   TCB path, requires no drop-ins or condition/pre/post/reload/stop commands,
+   and reads back the critical runtime properties, exact `ExecStart`, empty
+   `ExecStartEx` flags and environment before start.
+   Fixed owner exit/stop/main-deadlock/capture-stub-stop modes use a
+   grandchild-ready barrier, keep every descendant in the same service control
+   group, and use pidfds for external old/current-tree observation. A candidate
+   pass is emitted only after bounded stop/kill fallback, final pidfd and cgroup
+   residue checks, checked reset, unit removal/reload and not-found readback all
+   succeed. Partial exclusive-unit writes are removed or enter the same cleanup
+   path. This is not the 1,000-cycle, D-state,
+   schedulable-bound, leaf-removal, counter, reboot, or complete residue proof
+   required by `ISO-L01`.
+4. `fixture.py` builds only as root under a canonical root-owned path with a
+   closed compiler environment. It records pre/post no-follow source identity,
+   compiles root-owned read-only source snapshots, records compiler plus
+   per-binary digest/inode/mode and static ELF facts, then makes the build tree
+   non-writable. Every run revalidates source, snapshot and binary receipts with
+   no-follow opens. It runs admission as fixture root, clone/barrier cases only
+   when the exact caller cgroup matches the supplied non-root delegated root,
+   and one lifecycle mode using an exclusively created ephemeral unit under
+   `/run/systemd/system`. Every clone operation leaf is killed, observed empty,
+   and removed even after a failed native case.
+
+The target commands are deliberately separate; no aggregate command can turn
+primitive results into backend availability:
+
+```text
+python3 tests/fixtures/isolated_p0/fixture.py build --build-dir <root-owned-TCB-dir>
+python3 tests/fixtures/isolated_p0/fixture.py run-admission --build-dir <root-owned-TCB-dir>
+python3 tests/fixtures/isolated_p0/fixture.py run-clone-barrier --build-dir <root-owned-TCB-dir> --delegated-root <service-owned-cgroup-root>
+python3 tests/fixtures/isolated_p0/fixture.py run-lifecycle --build-dir <root-owned-TCB-dir> --mode <fixed-mode>
+```
+
+`build`, `run-admission`, and `run-lifecycle` require fixture root;
+`run-clone-barrier` requires the exact predelegated non-root service UID and
+its own current cgroup as `--delegated-root`. These roles are test-fixture
+prerequisites, not an elevation or deployment interface.
+
+Any missing prerequisite, native failure, timeout, residual process/leaf, or
+uncertain cleanup remains `NO_GO`. A `PRIMITIVE_PASS` is only evidence for that
+one fixed oracle. The full isolated runner remains prohibited until safe
+admission, atomic clone placement, external-observer-backed pre-exec ordering,
+and crash/deadlock-surviving cleanup each pass their complete independent P0
+matrix. `ISO-GW01` and every non-P0 isolation row remain unimplemented.
+
+No generated-file capture or materialization operation is implemented. The
+only capture-named P0 process is a non-reading fixed lifecycle stub inside the
+same exact service cgroup; it tests cleanup ownership and has no path, provider
+selection, Core callback/context, artifact authority, mount/root FD handoff, or
+cross-plugin behavior. Track 3 remains wholly unavailable.
 
 ## Three Independent Gates
 
@@ -222,7 +372,8 @@ be frozen by the run rather than accepted by version comparison:
   `RLIMIT_FSIZE`/logical sparse-file ceiling. Landlock grants create/write/
   truncate/remove/refer rights only there, and seccomp admits only the
   corresponding non-mount filesystem calls. Exact values and setup/readback
-  primitives remain P0 inputs to freeze before conformance implementation.
+  primitives remain P0 inputs to freeze before full isolated-runner
+  implementation.
   The sealed static-ELF entry image, fixed environment/FDs, direct bounded argv,
   at most 65,536 raw stdin bytes, and bounded streams remain; and
 - a separately trusted host service supervisor/delegator whose exact
@@ -282,7 +433,8 @@ generated-output nor file-source requirement.
 Cross-credential admission to that lifecycle service is also an unresolved P0
 provider-deployment input. A pathname socket, peer UID, opaque id, reusable
 token, provider-held credential, or retained Core/provider context is not
-sufficient authority. Before any fixture implementation, the provider design
+enough authority. Before any integrated runner or claim that `ISO-D01` passes,
+the provider design
 must select and review a one-operation, plan-bound, non-exportable channel that
 the payload and unrelated same-UID processes cannot obtain or replay. It may
 carry only the already admitted operation and must disappear at return/crash.
@@ -605,19 +757,20 @@ verified receipt, contextual validation and causal provenance.
 
 | Gate | Passing evidence | Current decision |
 | --- | --- | --- |
-| Trusted host-user | Every applicable `TH-*` black-box and fault test passes for one exact provider artifact; response/provenance always says no containment | Design ready for conformance implementation; inactive |
+| Trusted host-user | Every applicable `TH-*` black-box and fault test passes for one exact provider artifact; response/provenance always says no containment | Fixture subject and pure/unit evidence present; Debian black-box and fault matrix not run; inactive and NO-GO |
 | Trusted administrator | Trusted tests plus selected one-shot broker tests pass with no reusable credential | Broker not selected/proven; unavailable |
-| Workspace isolated | Every `ISO-*` row passes for the exact Debian composition, including safe delegation, child-first barrier, generated-output confinement/pre-terminal cleanup, and independent owner-death/deadlock cleanup | Current clone3 direction selected for conformance design only; unproven/unavailable; rejected read-only systemd predecessor remains NO-GO |
+| Workspace isolated | Every `ISO-*` row passes for the exact Debian composition, including safe delegation, child-first barrier, generated-output confinement/pre-terminal cleanup, and independent owner-death/deadlock cleanup | Fixed P0 probe sources present, but target P0s are unrun and their primitives cannot by themselves close the rows; unavailable/NO-GO; rejected read-only systemd predecessor remains NO-GO |
 | Captured-stream materialization source | Applicable `ART-A/B/S/O/G/I/P/H` tests and canonical host ObjectStore receipt pass for both standalone and genuine-agent contexts | Contract boundary absent; unavailable; cannot alone satisfy Day 1 artifact completeness |
 | Generated workspace-file materialization source | Isolated execution first passes `ISO-GW01`; independently, applicable `ART-A/B/CAP/F/O/G/I/P/H` tests pass for exact same-provider source role, sealed spool and cleanup ordering | Required separate Day 1 gate; ordinary source failure after proven execution cleanup does not reclassify payload outcome, while any cleanup uncertainty fails isolated execution; artifact failure still blocks completeness/product; unavailable |
 | Multi-resource future agent authority | Separately reviewed typed role binds a finite set of exact resources and per-resource budgets with no discovery/default/fallback | Not part of current ADR-116 context; absent |
 | Current ADR-116 model-only operation | Its existing independent acceptance gate | Not blocked by any row above |
 
-**GO** for review of these three conformance plans. Fixture implementation
-requires separate authorization after the relevant contract boundary is
-accepted; this record grants none.
+**GO** only for review and execution of the fixture-only ordinary-user subject
+and isolated fixed-function P0 probes recorded above on disposable test hosts.
+Their results are evidence, never activation or public-contract authority.
 
-**NO-GO** to implement a runner or Core change during this pass; create a
+**NO-GO** to implement a full isolated or production runner or Core change
+during this checkpoint; create a
 manifest, capability package or ADR; activate either execution contract or
 materialization; rehabilitate the systemd-scope backend; freeze an ADR-117
 package; or integrate with current ADR-116 provider context.

@@ -1,10 +1,12 @@
 # Branespace local computer-resource plugin
 
-This repository is at a design-only checkpoint for two distinct, immutable
-Day 1 local-execution contracts: explicit trusted-host/admin argv execution
-with no containment claim, and high-assurance workspace-isolated argv
+This repository is at a fixture-only conformance checkpoint for two distinct,
+immutable Day 1 local-execution contracts: explicit trusted-host/admin argv
+execution with no containment claim, and high-assurance workspace-isolated argv
 execution. They share only a small operation membrane, never downgrade into
-one another, and remain inactive pending independent conformance. The membrane
+one another, and remain inactive pending independent conformance. Executable
+evidence is confined to test fixtures; it is unreachable from production and
+currently records both real execution gates as NO-GO. The membrane
 supports supervised authorization and explicitly user-approved finite
 run/session delegation through one transport-neutral application-service
 boundary. Direct CLI and typed HTTP are coequal Day 1 adapters to that service;
@@ -30,8 +32,9 @@ The evaluated Debian 13/trixie amd64 Bubblewrap + static preflight
 verifier/launcher/trampoline + transient systemd user-scope/cgroup-v2 backend
 remains rejected because systemd v257's pidfd-input scope attachment performs
 a racy numeric cgroup move. `clone3(CLONE_INTO_CGROUP)` plus safely delegated
-cgroup v2 is only the leading unimplemented candidate in the required isolated
-track; it also requires a separately proven pre-payload-exec release barrier
+cgroup v2 remains the leading unavailable full-backend direction in the
+required isolated track; only fixed-function P0 probes exist. It also requires
+a separately proven pre-payload-exec release barrier
 because clone does not order parent validation before child execution. No
 runner is authorized.
 
@@ -50,12 +53,14 @@ cgroup must be gone before the execution terminal.
   correction, independent artifact gate, and multi-resource agent-binding
   requirements are in
   [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md).
-- The next design-only executable conformance plan for trusted-host,
+- The executable fixture-evidence ledger and conformance plan for trusted-host,
   clone3/cgroup-v2 isolated, and exact-byte artifact tracks is in
   [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
 - The accepted rejected-systemd backend evidence record is
   [`REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md`](REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md).
 - The earlier Phase 1 record is retained as historical context only.
 
-There is currently no runner, plugin manifest, contract package, provider
-handler, registered capability, or production activation in this repository.
+There is currently no production runner, plugin manifest, contract package,
+provider handler, registered capability, or production activation in this
+repository. Fixed-function launchers and probes exist only under the test
+fixture tree and report both real execution gates as NO-GO on the current host.
