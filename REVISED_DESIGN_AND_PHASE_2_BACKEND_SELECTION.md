@@ -1,10 +1,20 @@
 # Revised Local Computer-Resource Design And Phase 2 Backend Selection
 
 Date: 2026-07-13
+Amended: 2026-07-14 for Core repin and supersession clarification
 Status: design checkpoint; selected backend unavailable; runner spike blocked
-Core evidence pin: `1cefb0336fa8230c3db4797ce60f8494a8f3f823`
+Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
 ADR-117 package status: **not authored or frozen**
 Production capability status: **absent and inactive**
+
+> Historical backend evidence record. Its systemd-scope rejection remains
+> controlling. Its candidate synchronous CLI surface and deferred agent/artifact
+> sequencing are superseded by
+> [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md)
+> and
+> [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
+> Acceptance of Core's current bounded model-only ADR-116 operation, initiated
+> through direct CLI or typed HTTP, is not gated by this backend.
 
 ## 1. Decision At This Checkpoint
 
@@ -1291,13 +1301,13 @@ There is exactly one current missing cross-plugin/kernel-mediated contract:
 M1, specified above with exact consumer, provider, authority, lifetime,
 revocation, failure, and provenance.
 
-Three non-v1 boundary markers are intentionally **not** classified as current
-required interactions or claimed Core gaps: the deferred agent-to-computer role
-(ADR-116 remains model-only), the deferred artifact materialization/provenance
-contract (a workspace path is never durable output), and conditional hostile
-provider-plugin out-of-process containment (needed only if deployment stops
-trusting the reviewed provider TCB). Each would require its own later
-seven-field review before implementation; none is a hidden M1 subcomponent.
+At this historical checkpoint, three non-v1 boundary markers were intentionally
+not classified as current required interactions or claimed Core gaps: the
+agent-to-computer role (ADR-116 remains model-only), artifact materialization/
+provenance (a workspace path is never durable output), and conditional hostile
+provider-plugin out-of-process containment. The later decision makes the first
+two independent Day 1 computer-capable product gates without hiding either in
+M1; the third remains conditional on the provider trust model.
 
 Backend release qualification and the reviewed distribution receipt are
 provider/deployment evidence outside Core's public mechanisms. ADR-117/118

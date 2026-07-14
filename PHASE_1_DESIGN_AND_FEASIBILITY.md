@@ -8,11 +8,14 @@
 > package-GO, relative-cwd, writable-workspace/quota, G1-G6 decomposition, and
 > absolute argv-redaction details are withdrawn; only the revised document
 > governs the next step. That revision currently rejects the selected backend
-> and does not authorize a runner spike.
+> and does not authorize a runner spike. Acceptance of ADR-116's current bounded
+> model-only operation, now initiated through direct CLI or typed HTTP, is not
+> gated by this computer-resource work.
 
 Date: 2026-07-12
+Evidence repinned: 2026-07-14
 Status: non-authoritative design and feasibility record
-Core evidence pin: `1cefb0336fa8230c3db4797ce60f8494a8f3f823`
+Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
 Production capability status: **inactive**
 
 ## 1. Executive Decision
@@ -60,7 +63,7 @@ capability is registered or activated.
 
 This analysis read Core as an immutable Git revision. The working Core checkout
 was clean and its `HEAD` equalled the requested pin. Evidence references below
-are therefore of the form `Core@1cefb033:<path>:<lines>`.
+are therefore of the form `Core@ec131569:<path>:<lines>`.
 
 Architecture authority is limited to Accepted ADRs. The ADR register says
 Proposed ADRs cannot authorize implementation or production activation, and
@@ -83,7 +86,7 @@ over independently bound contracts (`docs/adr/README.md:172-186`). ADR-116
 assigns provider-specific configuration, secret references, allocation,
 isolation claims, execution, synchronization, cleanup, and redacted diagnostics
 to computer-resource plugins
-(`docs/adr/ADR-116-distinct-bounded-agent-run-capability-and-durable-single-move-boundary.md:236-260`).
+(`docs/adr/ADR-116-distinct-bounded-agent-run-capability-and-durable-single-move-boundary.md:284-308`).
 
 The analysis also followed the exact normative companions incorporated by
 ADR-117 and ADR-118. In particular:
@@ -141,8 +144,9 @@ These follow the Interaction Membrane and no-ambient-invoker rules in ADR-004
 (`docs/adr/ADR-004-plugin-communication-is-kernel-mediated.md:17-45,47-85`),
 explicit binding rules in ADR-097
 (`docs/adr/ADR-097-plugin-multiplicity-and-binding-boundary.md:21-33,79-101,158-187`),
-and the permanent agent-role boundary in ADR-116
-(`docs/adr/ADR-116-distinct-bounded-agent-run-capability-and-durable-single-move-boundary.md:236-266,281-302`).
+and the restricted provider context plus permanent agent-role boundary in
+ADR-116
+(`docs/adr/ADR-116-distinct-bounded-agent-run-capability-and-durable-single-move-boundary.md:216-230,284-314`).
 
 ## 4. Boundary Decomposition
 
@@ -717,7 +721,7 @@ This gap does not block a standalone first slice, but it blocks agent-engine use
 
 ADR-116's current provider context exposes only
 `invoke_bound_model_inference(payload)` and explicitly excludes a generic
-invoker (`ADR-116:174-192`). Its v1 profile must not be reinterpreted.
+invoker (`ADR-116:216-230`). Its v1 profile must not be reinterpreted.
 
 ### Conditional gap G6: hostile provider-plugin containment
 
@@ -999,7 +1003,7 @@ not delay keeping the provider independent.
 
 **Recommendation: conditional GO for design-to-conformance work; explicit
 NO-GO for production activation at Core
-`1cefb0336fa8230c3db4797ce60f8494a8f3f823`.**
+`ec13156926164922ad0b42b2cdce408e085ce6c8`.**
 
 The plugin boundary is architecturally feasible and the provider-specific
 implementation is appropriately plugin-local. No OS/backend feasibility proof

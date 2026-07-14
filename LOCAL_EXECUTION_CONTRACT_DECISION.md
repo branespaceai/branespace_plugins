@@ -1,8 +1,9 @@
 # Local Execution Contract Split — Design Decision (Not An ADR)
 
 Date: 2026-07-13
+Amended: 2026-07-14 for Core repin and ADR-116/product-gate clarification
 Status: design-only; both execution contracts inactive; Day 1 artifact gate absent
-Core evidence pin: `1cefb0336fa8230c3db4797ce60f8494a8f3f823`
+Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
 Repository checkpoint accepted before this record: `716d0e1`
 
 This record allocates no ADR, authors or freezes no ADR-117 package, changes no
@@ -31,13 +32,14 @@ contract and resource binding admitted by the host. Changing either claim
 changes semantic identity. A request for an unavailable isolated contract
 fails closed and can never route to trusted-host execution.
 
-Each provider and each contract passes its own conformance gate. Agentic-engine
-Day 1 acceptance is conjunctive: at least one conforming trusted-host/admin
-resource, at least one conforming isolated resource, and the separately
-reviewed multi-resource agent authority must all exist. A separate conforming
-artifact-materialization operation is also a Day 1 product gate. Neither
-execution contract is an optional later enhancement, and materialization does
-not expand either execution contract.
+Each provider and each contract passes its own conformance gate. Future Day 1
+computer-capable product-profile acceptance is conjunctive: at least one
+conforming trusted-host/admin resource, at least one conforming isolated
+resource, and the separately reviewed multi-resource agent authority must all
+exist. A separate conforming artifact-materialization operation is also a Day
+1 product gate. Neither execution contract is an optional later enhancement,
+and materialization does not expand either execution contract. This conjunction
+does not gate ADR-116's current bounded model-only operation.
 
 ## Small Common Operation Membrane
 
@@ -242,9 +244,12 @@ At the Core pin, generic command admission and scoped grants supply only part
 of this shape: full JSON/digest storage, active/revoked state, actor/time, and
 grant/revoke facts. They do not supply Run/session subject lifecycle, expiry,
 use/concurrency budgets, consent challenges, atomic allowance reservation with
-intent, or this computer-specific application service. ADR-116 is CLI-only and
-model-only. These remain missing computer-specific/kernel-mediated contract
-boundaries; this record authorizes no Core implementation.
+intent, or this computer-specific application service. ADR-116's bounded
+model-only operation now supports direct CLI and typed HTTP initiation, but
+both are one-attempt agent-run surfaces and neither adds computer resources or
+reusable/background computer authority. These remain missing computer-specific/
+kernel-mediated contract boundaries; this record authorizes no Core
+implementation.
 
 Stdout and stderr must be drained concurrently. Overflow, deadline, or owning
 cancel initiates immediate termination of the exact direct child and any
@@ -371,9 +376,12 @@ operation-affine signal.
 This multi-resource agent authority is a separate Day 1 contract boundary
 under ADR-116, not a direct agent-engine-to-provider integration. It has not
 been reviewed or implemented. A run/session delegation cannot retrofit
-computer access into ADR-116's current model-only binding. Agentic-engine
-acceptance remains blocked until the new role, both execution contracts, and
-the artifact-materialization gate pass.
+computer access into ADR-116's current model-only binding. Acceptance of the
+current `agent.run.single_move.model_only.v1` operation is not blocked by
+computer-resource availability. Only a future Day 1 computer-capable product
+profile remains blocked until the separately accepted typed role, both
+execution contracts, multi-resource authority, and artifact-materialization
+gate pass their independent conformance gates.
 
 ## Durable Execution Provenance
 
@@ -530,7 +538,8 @@ and creates no materialization implementation.
 | Existing systemd-scope isolation candidate | Rejected; preserve NO-GO |
 | clone3 placement/identity plus safe delegation, lifecycle, and pre-exec release proof | Leading required candidate; unproven and unimplemented |
 | Full isolated-backend adversarial ledger | Not passed; isolated contract unavailable |
-| Multiple-provider, multi-resource agent-run authority | Designed here only; Day 1 agent acceptance blocked |
+| Current ADR-116 bounded model-only operation | Independent of computer-resource availability; direct CLI and typed HTTP initiation add no computer role |
+| Multiple-provider, multi-resource agent-run authority | Designed here only; future Day 1 computer-capable product profile blocked |
 | Provider/authority/resource/runtime-artifact provenance | Required; implementation not present |
 | Exact-byte artifact materialization and causal graph provenance | Separate mandatory Day 1 gate; contract/conformance absent |
 | Core changes, ADR/package freeze, runner, handler, manifest, activation | None authorized or present |
@@ -545,6 +554,8 @@ ADR-117 package; or creating a handler, manifest, registered capability, or
 production activation.
 
 **NO-GO** for activating either contract until its independent conformance
-gate passes. **NO-GO** for Day 1 agentic-engine acceptance until both contracts,
-the separately bound multi-resource agent authority, autonomous delegated
-authority, and the independent artifact-materialization contract pass together.
+gate passes. This does not block acceptance of ADR-116's current bounded
+model-only operation. **NO-GO** for the future Day 1 computer-capable product
+profile until both execution contracts, the separately bound multi-resource
+agent authority, autonomous delegated authority, and the independent artifact-
+materialization contract pass their independent gates and then compose.
