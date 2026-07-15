@@ -142,6 +142,16 @@ production package, completes discovery and CLI lifecycle, invokes it, starts a
 fresh Python process against the persisted home, invokes it again, and validates
 both durable three-participant links.
 
+Production-provider composition acceptance also stages the exact Core OpenAI
+and Ollama manifests and runtime artifacts beside the production agentic
+package. It activates both leaf providers in one runtime generation, invokes
+the agent provider through CLI and authenticated/idempotent HTTP with each
+explicit leaf binding, invokes the composite model provider against each leaf,
+and validates durable leaf provenance, content non-persistence, and no fallback
+when OpenAI fails. Only outbound provider HTTP is replaced by deterministic
+responses; provider manifests, runtime handlers, connections, authority,
+binding, lifecycle, and persistence are real.
+
 `model.infer` remains a bounded model-like transformation. It contains no Job,
 Run, Move, planning, tool, retry, or loop behavior.
 
@@ -191,13 +201,15 @@ does not use sidecars for provider selection or admission.
 Core commit and required `clean_including_untracked` status. Neither tests nor
 documentation carry a second pin constant.
 
-On 2026-07-12, `python3 scripts/verify.py` completed `63 tests`, `OK`, against a
-detached fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
+On 2026-07-15, `python3 scripts/verify.py` completed `66 tests`, `OK`, against
+the exact fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
 real discovery, CLI install/enable/activation, exact authority, success,
 modeled and injected failures, revocation, cardinality, retained-context
 denial, binding rejection, fresh-process inspection, canonical lifecycle and
 provenance, content non-persistence, the staged-source audit, release
-replacement, runtime artifact identity, and the sole model sidecar.
+replacement, runtime artifact identity, the sole model sidecar, and real
+agentic/OpenAI/Ollama production-runtime composition with deterministic HTTP
+effects.
 The `0.1.1` to `0.1.2` replacement additionally proves activated-manifest
 drift denies the old composed `agent.run` grant, explicit reauthorization
 derives a new exact grant, and the unchanged model authority grant remains
