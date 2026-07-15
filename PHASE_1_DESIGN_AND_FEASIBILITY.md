@@ -1,11 +1,18 @@
 # Branespace Default Memory Plugin — Phase 1 Design And Feasibility
 
-Status: **revised non-authoritative design record; production activation prohibited**
+Status: **historical, non-authoritative predecessor; superseded by Phase 2; production activation prohibited**
 Revision date: 2026-07-13
+Historical transition date: 2026-07-15
 Core baseline: `1cefb0336fa8230c3db4797ce60f8494a8f3f823`
+Superseded by: `PHASE_2_MEDIATED_BOUNDARIES_DESIGN.md` at Core baseline
+`70afaa51b1c61060aae5be770c3adf88325ee661`
 Decision owner: pending Core boundary review
 ADR allocation: none
 Implementation authority: none
+
+This document preserves Phase 1's evidence and conclusions against its original
+Core baseline. It is not current boundary guidance and none of its body claims
+are repinned; Phase 2 is the current design record.
 
 ## 1. Executive Decision
 
