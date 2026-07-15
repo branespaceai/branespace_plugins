@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_CORE_PIN = "ec13156926164922ad0b42b2cdce408e085ce6c8"
+EXPECTED_CORE_PIN = "70afaa51b1c61060aae5be770c3adf88325ee661"
 
 
 class FixtureRepositoryBoundaryTests(unittest.TestCase):

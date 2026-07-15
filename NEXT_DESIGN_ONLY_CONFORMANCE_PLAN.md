@@ -1,8 +1,9 @@
 # Three-Track Computer-Resource Conformance Plan (Not An ADR)
 
 Date: 2026-07-14
+Evidence repinned: 2026-07-15
 Status: fixture-only conformance evidence in progress; no contract is active
-Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
+Core evidence pin: `70afaa51b1c61060aae5be770c3adf88325ee661`
 
 This record and its test-only fixture tree create no production runner,
 provider handler, plugin or production manifest, capability package, Core
@@ -23,16 +24,18 @@ identified, explicitly bound, and separately conformance-gated. Unsupported
 platforms fail before effect; there is no cross-OS fallback, substitution, or
 shared backend implementation.
 
-## Evidence Repin And Product-Gate Correction
+## Core Evidence Repins And Product-Gate Corrections
 
-The Core worktree was clean at the exact pin above. Relative to the previous
-pin, the relevant change adds direct initiation of the existing bounded
-`agent.run.single_move.model_only.v1` operation through both trusted CLI and a
-typed `POST /api/v1/agent-runs` HTTP command. The generic capability HTTP path
-still rejects `agent.run`, and the typed operation adds no computer resource,
-tool, output artifact, cancellation, background delegation, or generic
-invoker. See Core ADR-116 lines 99-123, 141-181, 183-227, and 331-344; ADR-040
-lines 121-184; and ADR-023 lines 45-74 and 121-145 at this pin.
+The Core worktree was clean at the exact pin above. The prior evidence
+correction remains in force: the existing bounded
+`agent.run.single_move.model_only.v1` operation has both trusted CLI and typed
+`POST /api/v1/agent-runs` HTTP initiation. Those surfaces already existed at
+the immediately previous pin and are unchanged by this repin. The generic
+capability HTTP path still rejects `agent.run`, and the typed operation adds no
+computer resource, tool, output artifact, cancellation, background delegation,
+or generic invoker. See Core ADR-116 lines 99-123, 141-181, 183-227, and
+331-344; ADR-040 lines 121-184; and ADR-023 lines 45-74 and 121-145 at this
+pin.
 
 Therefore:
 
@@ -45,9 +48,39 @@ Therefore:
   separately accepted multi-resource authority, and exact-byte artifact
   materialization pass independent gates and then compose.
 
-The Core `AGENTS.md`, project blueprint, and ADR register are unchanged between
-the old and new evidence pins. The governing ownership, binding, authority,
-package, artifact, and runtime-artifact boundaries therefore remain in force.
+The exact Core delta from `ec13156926164922ad0b42b2cdce408e085ce6c8` to the
+current pin is the single commit `Harden SQLite journal mode integrity`:
+
+- the project blueprint now selects rollback-journal `DELETE` as the current
+  runtime baseline and requires a fixed-runtime concurrency proof before WAL;
+- writable kernel, existing-kernel, and plugin-owned database connections share
+  one configuration path that sets the busy timeout and foreign keys, requests
+  `PRAGMA journal_mode=DELETE`, validates SQLite's returned mode exactly, and
+  closes and fails if configuration cannot be established;
+- read-only Core connections no longer conditionally use `immutable=1`; they
+  always use `mode=ro`, a bounded busy timeout, and normal SQLite locking; and
+- Core tests cover recoverable WAL conversion without committed-data loss,
+  locked conversion failure, unexpected-mode rejection, live read locking,
+  plugin-database conversion, permission inspection, and the existing
+  agent-authority race under real locking.
+
+No Core schema migration, kernel/domain port, application-service signature,
+surface, manifest, capability contract, or ADR changed. Core's `AGENTS.md`, ADR
+register, and governing Accepted ADRs remain unchanged; only the blueprint's
+SQLite implementation baseline was corrected.
+
+This validated rollback `DELETE` mode and removal of immutable reads do not
+alter either fixture contract. Fixture executable code imports no Core runtime;
+the trusted-host fixture ledger is a separate raw-`sqlite3`, test-private
+intent/terminal store with its own transactions and relies on neither Core
+connection helpers, WAL, nor Core read-only URI behavior. The isolated P0
+fixtures do not use SQLite at all. Consequently executable/argv/cwd/environment
+semantics, exact provider/resource binding, supervised or delegated authority,
+idempotency boundaries, cancellation, provenance, containment claims, and both
+explicit `NO_GO` results are unchanged. Core may now fail closed under journal
+mode or lock contention, but that supplies no authority and validates no
+fixture row. The Core SQLite tests are compatibility evidence for this repin,
+not computer-resource conformance evidence.
 
 ## Fixture-Only Evidence Ledger — Checkpoint After `1243867`
 
@@ -69,9 +102,19 @@ amd64 VM.
 
 | Command | Observed result on this checkpoint | Meaning |
 | --- | --- | --- |
-| `python3 scripts/verify.py` | Source verification passes; target-only trusted-host tests report `NOT RUN` on this host | Repository/test-fixture integrity only, never a contract PASS. The command itself prints this warning. |
+| `python3 scripts/verify.py` | Exit `0`; the 37-test suite passes: unittest reports `Ran 37 tests` and `OK (skipped=7)`; all seven skips are the Debian-only trusted-host cases | Repository/test-fixture integrity only, never a contract PASS. A skipped case supplies no target evidence, and the command itself prints this warning. |
 | `python3 tests/fixtures/trusted_host/evidence_status.py` | Exit `2`, `overall=NO_GO`, `status_kind=static_availability_only`, `reason=unsupported_platform:darwin:arm64`; every `TH-*` row is `NOT_RUN` | This command deliberately consumes no runtime receipt. The ordinary-user subject exists but is inactive and has no qualifying target evidence. Per-source SHA-256 values bind the static fixture/test surface only. |
 | `python3 tests/fixtures/isolated_p0/fixture.py status` | Exit `2`, `overall=NO_GO`; `ISO-P01=FAIL`, `ISO-D01/C01/B01/L01=NOT_RUN`; `full_isolated_runner_authorized=false` | The isolated backend remains unavailable and no full runner may begin. Even on the target, platform preflight can report only `PRIMITIVE_PASS`; `ISO-P01` stays `NOT_RUN` until the complete F0 matrix exists. |
+
+This repin performed no target-host execution because the current host is not
+the target. The next fixture execution may occur only on an exact disposable
+bare Debian GNU/Linux 13.6 amd64 environment; Docker, another container, or any
+other Linux release is not evidence. Passing all seven trusted-host target
+tests would provide evidence for those seven cases only and must not mark a
+complete `TH-*` row passed. Administrator execution remains unavailable until
+a one-use broker is selected and proven. An isolated `PRIMITIVE_PASS` remains
+evidence only for its fixed oracle: it cannot authorize a full runner, pass an
+isolation row, or change the explicit `NO_GO` status.
 
 The ordinary-user fixture currently supplies:
 
