@@ -2,7 +2,7 @@
 
 Date: 2026-07-12
 
-Updated: 2026-07-13
+Updated: 2026-07-16
 
 Baselines:
 
@@ -16,6 +16,16 @@ reserve a contract identity, authorize a Core change, or make a dynamic
 provider production-eligible. The accepted
 `agent.run.single_move.model_only.v1` provider, manifest, runtime artifacts,
 schemas, authority, and external proof remain unchanged.
+
+Historical-precedence note (2026-07-16): sections below that propose a Core
+Move budget, fixed Core Move ceiling, mediated timeout, monotonic deadline, or
+budget-bearing binding and authority are retained only as unadopted feasibility
+input. ADR-116 as amended on 2026-07-16 governs: Move-limit policy, token/cost
+accounting, time policy, and termination policy belong to the agentic-engine
+plugin. Core retains mediation, exact binding and authority, durable lifecycle,
+provenance, revocation, and strict inspection. The separate test-only callback
+fixture is evidence for that boundary; it grants no production authority and
+does not change the accepted single-Move provider.
 
 ## Recommendation
 
