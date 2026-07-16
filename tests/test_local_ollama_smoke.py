@@ -169,6 +169,63 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
         with self.assertRaises(smoke.SmokeFailure):
             smoke._output_value("", "job_id")
 
+    def test_missing_model_diagnostic_scan_does_not_reject_uuid_digits(self) -> None:
+        job_id = "00000000-0000-4000-8404-000000000000"
+        clean = smoke.CliResult(
+            1,
+            _agent_failure_stdout(job_id, home="/tmp/foo404/home"),
+            "",
+        )
+
+        self.assertEqual(
+            smoke._assert_cli_agent_failed(
+                clean,
+                home=Path("/tmp/foo404/home"),
+                model_id="fixture:missing",
+            ),
+            job_id,
+        )
+
+        leaked_diagnostics = (
+            "HTTPError: 404",
+            "provider returned status code: 404",
+            "model not found (404)",
+            'provider={"status":404}',
+            "404, message=Not Found",
+        )
+        for diagnostic in leaked_diagnostics:
+            with (
+                self.subTest(diagnostic=diagnostic),
+                self.assertRaisesRegex(smoke.SmokeFailure, "provider diagnostics"),
+            ):
+                smoke._assert_cli_agent_failed(
+                    smoke.CliResult(
+                        1,
+                        clean.stdout + f"\n{diagnostic}",
+                        "",
+                    ),
+                    home=Path("/tmp/foo404/home"),
+                    model_id="fixture:missing",
+                )
+
+        with self.assertRaisesRegex(smoke.SmokeFailure, "provider diagnostics"):
+            smoke._assert_cli_agent_failed(
+                smoke.CliResult(1, clean.stdout, "HTTPError: 404"),
+                home=Path("/tmp/foo404/home"),
+                model_id="fixture:missing",
+            )
+
+        leaked_value = clean.stdout.replace(
+            "selected_model_id: fixture:missing",
+            "selected_model_id: HTTPError: 404",
+        )
+        with self.assertRaisesRegex(smoke.SmokeFailure, "provider diagnostics"):
+            smoke._assert_cli_agent_failed(
+                smoke.CliResult(1, leaked_value, ""),
+                home=Path("/tmp/foo404/home"),
+                model_id="fixture:missing",
+            )
+
     def test_job_inspection_requires_the_requested_identity(self) -> None:
         config = smoke.SmokeConfig(
             core_repo=Path("/unused/core"),
@@ -310,7 +367,15 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
                     "",
                 )
             if label == "missing-model agent failure":
-                return smoke.CliResult(1, _agent_failure_stdout("failed-job"), "")
+                return smoke.CliResult(
+                    1,
+                    _agent_failure_stdout(
+                        "20000000-0000-4000-8000-000000000002",
+                        home=args[args.index("--home") + 1],
+                        model_id=args[args.index("--model-id") + 1],
+                    ),
+                    "",
+                )
             if label == "fresh inspection for completed agent Job":
                 return smoke.CliResult(
                     0,
@@ -405,7 +470,10 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
 
         self.assertEqual(outcome.cli_job_id, "cli-job")
         self.assertEqual(outcome.http_job_id, "http-job")
-        self.assertEqual(outcome.failed_job_id, "failed-job")
+        self.assertEqual(
+            outcome.failed_job_id,
+            "20000000-0000-4000-8000-000000000002",
+        )
         self.assertEqual(outcome.runtime_counts, smoke.RuntimeCounts(3, 3, 3, 1))
         self.assertEqual(len(content_scan), 1)
         self.assertIn(authority_token, content_scan[0])
@@ -527,12 +595,32 @@ def _agent_success_stdout(job_id: str, marker: str) -> str:
     )
 
 
-def _agent_failure_stdout(job_id: str) -> str:
+def _agent_failure_stdout(
+    job_id: str,
+    *,
+    home: str = "/tmp/smoke",
+    model_id: str = "fixture:missing",
+) -> str:
     return "\n".join(
         (
+            f"Branespace home: {home}",
             "Agent run: failed",
             "reason: bound_model_failed",
+            "command_name: kernel.agent_runs.invoke",
+            "command_origin: local.cli",
+            "initiator_kind: local_operator",
+            "initiator_id: local.node.operator",
+            "caller_plugin_id: none",
+            f"requested_agent_provider_id: {smoke.AGENT_PROVIDER_ID}",
+            f"requested_model_provider_id: {smoke.OLLAMA_PROVIDER_ID}",
+            f"selected_model_id: {model_id}",
+            "agent_run_invocation_id: 10000000-0000-4000-8000-000000000001",
             f"job_id: {job_id}",
+            "run_id: 30000000-0000-4000-8000-000000000003",
+            "move_id: 40000000-0000-4000-8000-000000000004",
+            "child_model_invocation_id: 50000000-0000-4000-8000-000000000005",
+            "trace_event_id: 60000000-0000-4000-8000-000000000006",
+            "trace_event_sequence: 1",
             "output_text: none",
         )
     )

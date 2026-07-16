@@ -42,6 +42,27 @@ SERVER_START_TIMEOUT_SECONDS = 30
 SERVER_STOP_TIMEOUT_SECONDS = 10
 HTTP_TIMEOUT_SECONDS = 120
 SERVER_LOG_LIMIT = 128
+FAILED_AGENT_OUTPUT_LABELS = (
+    "Branespace home",
+    "Agent run",
+    "reason",
+    "command_name",
+    "command_origin",
+    "initiator_kind",
+    "initiator_id",
+    "caller_plugin_id",
+    "requested_agent_provider_id",
+    "requested_model_provider_id",
+    "selected_model_id",
+    "agent_run_invocation_id",
+    "job_id",
+    "run_id",
+    "move_id",
+    "child_model_invocation_id",
+    "trace_event_id",
+    "trace_event_sequence",
+    "output_text",
+)
 
 
 class SmokeFailure(RuntimeError):
@@ -366,7 +387,11 @@ def run_smoke(config: SmokeConfig) -> SmokeOutcome:
             goal=markers.missing_model_goal,
             expected_returncodes=(1,),
         )
-        failed_job_id = _assert_cli_agent_failed(failed_result)
+        failed_job_id = _assert_cli_agent_failed(
+            failed_result,
+            home=config.home,
+            model_id=markers.missing_model_id,
+        )
     finally:
         _revoke_model(config, AGENTIC_PLUGIN_ID, markers.missing_model_id)
 
@@ -823,18 +848,69 @@ def _assert_cli_agent_success(
     return job_id, output
 
 
-def _assert_cli_agent_failed(result: CliResult) -> str:
-    if "Agent run: failed" not in result.stdout:
-        raise SmokeFailure("Missing-model agent run did not fail canonically.")
-    if _output_value(result.stdout, "reason") != "bound_model_failed":
-        raise SmokeFailure("Missing-model agent run has the wrong failure reason.")
-    if _output_text(result.stdout) is not None:
-        raise SmokeFailure("Missing-model agent run exposed output content.")
-    combined = result.stdout + result.stderr
-    for forbidden in ("Traceback", "404", "response body", "urllib"):
-        if forbidden in combined:
+def _assert_cli_agent_failed(
+    result: CliResult,
+    *,
+    home: Path,
+    model_id: str,
+) -> str:
+    labels: list[str] = []
+    values: list[str] = []
+    for line in result.stdout.splitlines():
+        label, separator, raw_value = line.partition(":")
+        if not separator:
             raise SmokeFailure("Missing-model failure exposed provider diagnostics.")
-    return _required_output_identity(result.stdout, "job_id")
+        labels.append(label)
+        values.append(raw_value.removeprefix(" "))
+    if result.stderr or tuple(labels) != FAILED_AGENT_OUTPUT_LABELS:
+        raise SmokeFailure("Missing-model failure exposed provider diagnostics.")
+    record = dict(zip(labels, values, strict=True))
+    expected = {
+        "Branespace home": str(home),
+        "Agent run": "failed",
+        "reason": "bound_model_failed",
+        "command_name": "kernel.agent_runs.invoke",
+        "command_origin": "local.cli",
+        "initiator_kind": "local_operator",
+        "initiator_id": "local.node.operator",
+        "caller_plugin_id": "none",
+        "requested_agent_provider_id": AGENT_PROVIDER_ID,
+        "requested_model_provider_id": OLLAMA_PROVIDER_ID,
+        "selected_model_id": model_id,
+        "output_text": "none",
+    }
+    if any(record[label] != value for label, value in expected.items()):
+        raise SmokeFailure("Missing-model failure exposed provider diagnostics.")
+    identity_labels = (
+        "agent_run_invocation_id",
+        "job_id",
+        "run_id",
+        "move_id",
+        "child_model_invocation_id",
+        "trace_event_id",
+    )
+    identities = tuple(record[label] for label in identity_labels)
+    if len(set(identities)) != len(identities) or not all(
+        _is_canonical_uuid4(value) for value in identities
+    ):
+        raise SmokeFailure("Missing-model failure exposed provider diagnostics.")
+    sequence = record["trace_event_sequence"]
+    if (
+        not sequence.isascii()
+        or not sequence.isdecimal()
+        or str(int(sequence)) != sequence
+        or int(sequence) < 1
+    ):
+        raise SmokeFailure("Missing-model failure exposed provider diagnostics.")
+    return record["job_id"]
+
+
+def _is_canonical_uuid4(value: str) -> bool:
+    try:
+        parsed = uuid.UUID(value)
+    except (ValueError, AttributeError):
+        return False
+    return parsed.version == 4 and str(parsed) == value
 
 
 def _assert_http_agent_success(
