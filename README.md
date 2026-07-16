@@ -59,7 +59,7 @@ BRANESPACE_REPO=/path/to/clean/branespace python3 scripts/verify.py
 ```
 
 Verification rejects a commit mismatch or any tracked or untracked Core status
-entry before running tests. The 63-test suite validates:
+entry before running the complete standalone suite. It validates:
 
 - both active provider registrations and their runtime-owned requirements;
 - success, denial, provider failure, invalid response, retained-context
@@ -88,6 +88,50 @@ entry before running tests. The 63-test suite validates:
   activation, explicit reauthorization, and restart;
 - fresh-process provider identity inspection and exact resolved
   consumer-requirement inspection after replacement.
+
+## Live Local Ollama Smoke
+
+The standalone verifier uses deterministic provider effects. To exercise the
+real production Ollama adapter, bounded Agentic Engine, CLI, loopback HTTP
+server, and durable local home together, run:
+
+```bash
+BRANESPACE_REPO=/path/to/clean/branespace \
+  /path/to/clean/branespace/.venv/bin/python \
+  scripts/smoke_local_ollama.py --model <exact-installed-model>
+```
+
+The command requires the exact clean Core commit pinned in
+`acceptance/adr116-core-baseline.json`, a Core virtual environment with the
+server dependencies, a running loopback Ollama daemon, and a model that is
+already installed. It never starts or stops Ollama and never pulls a model.
+`BRANESPACE_PYTHON` may name a different compatible Python executable, and
+`--ollama-base-url` accepts only an unambiguous loopback HTTP root.
+
+The smoke creates an isolated temporary source catalog and home, stages only
+Core Models, Local Model Caller, Ollama, and the three production Agentic
+Engine files, and then proves:
+
+- authority denial before any agent Job, Run, or Move exists;
+- real direct `model.infer` through CLI;
+- the production `agent.run.single_move.model_only.v1` profile through CLI;
+- bearer-authenticated typed HTTP `agent.run` and duplicate suppression;
+- sanitized, durably failed closure for an explicitly authorized missing
+  model, with no fallback;
+- fresh-process inspection of both completed Jobs and the failed Job;
+- exactly three Jobs, Runs, and Moves, plus SQLite integrity; and
+- absence of unique goals, model outputs, the one-time handoff code, and the
+  process-local bearer from every durable home file.
+
+The harness captures the server-emitted handoff from a private pipe without
+echoing it and keeps the redeemed bearer in memory. Neither value enters
+arguments, environment variables, durable logs, or durable home files. The
+temporary workspace is deleted by default; pass `--keep-workspace` only when
+manual inspection is wanted.
+
+This is deliberately not a dynamic-agent, memory, tool, or computer-resource
+test. Direct HTTP `model.infer` is also outside the admitted surface; HTTP model
+execution occurs only as the bound child of the typed agent command.
 
 ## Design Notes
 
@@ -201,8 +245,8 @@ does not use sidecars for provider selection or admission.
 Core commit and required `clean_including_untracked` status. Neither tests nor
 documentation carry a second pin constant.
 
-On 2026-07-15, `python3 scripts/verify.py` completed `66 tests`, `OK`, against
-the exact fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
+On 2026-07-15, `python3 scripts/verify.py` completed successfully against the
+exact fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
 real discovery, CLI install/enable/activation, exact authority, success,
 modeled and injected failures, revocation, cardinality, retained-context
 denial, binding rejection, fresh-process inspection, canonical lifecycle and
