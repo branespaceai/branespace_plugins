@@ -1,0 +1,162 @@
+{
+  "id": "ai.branespace.memory.local_vector",
+  "name": "Local Vector Memory",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "memory_runtime.runtime:register"
+  },
+  "runtime_artifacts": [
+    "memory_runtime/__init__.py",
+    "memory_runtime/runtime.py",
+    "memory_runtime/strategy.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "memory.observe",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.observe.v1",
+            "contract_digest": "sha256:2f1a14b811a5c8f20643c658260d7e383e6a9bd21eeb0541a28bb0aa0fd741b5"
+          }
+        ]
+      },
+      {
+        "name": "memory.recall",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.recall.v1",
+            "contract_digest": "sha256:0d88def57056d52f3c71d3534054882422849303cd2be73d9bfab4299a163ba9"
+          }
+        ]
+      },
+      {
+        "name": "memory.revectorize",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.revectorize.v1",
+            "contract_digest": "sha256:10a230850fc18d55f2ffb085134d9ab51ffb21d8e0de3ed01b110a7fa92dbbb9"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "model.infer",
+      "model.embed"
+    ],
+    "contract_requirements": [
+      {
+        "name": "model.infer",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          }
+        ]
+      },
+      {
+        "name": "model.embed",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.embed.v1",
+            "contract_digest": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
+          }
+        ]
+      }
+    ]
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [
+    "migrations/001_memory.sql"
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "retention_target": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          }
+        },
+        "required": [
+          "provider_id",
+          "model_id"
+        ],
+        "x-branespace-options": {
+          "kind": "capability-model-selector",
+          "capability": "model.infer",
+          "cardinality": "one"
+        }
+      },
+      "embedding_target": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          }
+        },
+        "required": [
+          "provider_id",
+          "model_id"
+        ],
+        "x-branespace-options": {
+          "kind": "capability-model-selector",
+          "capability": "model.embed",
+          "cardinality": "one"
+        }
+      }
+    },
+    "required": [
+      "retention_target",
+      "embedding_target"
+    ]
+  },
+  "settings_actions": [
+    {
+      "id": "revectorize",
+      "label": "Revectorize memories",
+      "description": "Rebuild the private memory vector space using the configured embedding target.",
+      "placement": "plugin.settings",
+      "operation_contract_reference": {
+        "steward_plugin_id": "ai.branespace.core.memory",
+        "contract_id": "memory.revectorize.v1",
+        "contract_digest": "sha256:10a230850fc18d55f2ffb085134d9ab51ffb21d8e0de3ed01b110a7fa92dbbb9"
+      }
+    }
+  ]
+}
