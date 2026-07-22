@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.memory.local_vector",
   "name": "Local Vector Memory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "provider",
   "entrypoints": {
     "python": "memory_runtime.runtime:register"

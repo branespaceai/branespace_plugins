@@ -1166,7 +1166,7 @@ def _parse_retention_response(response: Any) -> tuple[str, tuple[str, ...]]:
         ):
             raise ValueError
         payload = json.loads(
-            outputs[0],
+            _retention_json_document(outputs[0]),
             object_pairs_hook=_reject_duplicate_json_keys,
             parse_constant=_reject_json_constant,
         )
@@ -1190,6 +1190,21 @@ def _parse_retention_response(response: Any) -> tuple[str, tuple[str, ...]]:
         raise
     except Exception:
         raise _failure() from None
+
+
+def _retention_json_document(output: str) -> str:
+    """Unwrap one exact whole-output JSON fence used by local model runtimes."""
+
+    prefix = "```json\n"
+    suffix = "\n```"
+    if not output.startswith("```"):
+        return output
+    if not output.startswith(prefix) or not output.endswith(suffix):
+        raise ValueError
+    document = output[len(prefix) : -len(suffix)]
+    if not document or "```" in document:
+        raise ValueError
+    return document
 
 
 def _embedding_batch(response: Any, *, expected_count: int | None) -> _EmbeddingBatch:

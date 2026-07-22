@@ -647,6 +647,23 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
         self.assertEqual(observation, ("completed", "declined", None, 0))
         self.assertNotIn(sentinel, "\n".join(self.database.connection.iterdump()))
 
+    def test_exact_whole_output_json_fence_is_accepted(self) -> None:
+        proposition = "The user's smoke-test codename is Cobalt Finch 7429."
+        context = _ObserveContext(
+            self.database,
+            _GenerationAccess(self.database, state="empty"),
+            observation_id=str(uuid4()),
+            inference_output=f"```json\n{_retention_payload(proposition)}\n```",
+            document_vectors={proposition: (1.0, 0.0, 0.0)},
+            vector_space=self.vector_space,
+        )
+
+        result = observe(self._request("remember my codename"), context)
+
+        self.assertEqual(result, {"schema_version": 1, "disposition": "retained"})
+        self.assertEqual(context.embedding_calls, [(proposition,)])
+        self.assertEqual(self.database.scalar("SELECT COUNT(*) FROM memories"), 1)
+
     def test_retained_replay_reembeds_without_mutating_accepted_vectors(self) -> None:
         proposition = "Ivan prefers precise architectural boundaries."
         observation_id = str(uuid4())
@@ -779,6 +796,10 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
     ) -> None:
         malformed = (
             "not-json",
+            f"before\n```json\n{_retention_payload()}\n```",
+            f"```json\n{_retention_payload()}\n```\nafter",
+            f"```json\n{_retention_payload()}\n```\n```json\n{_retention_payload()}\n```",
+            f"```JSON\n{_retention_payload()}\n```",
             '{"decision":"decline","decision":"decline","propositions":[]}',
             '{"decision":"decline","propositions":[],"number":NaN}',
             '{"decision":"decline"}',

@@ -1,11 +1,11 @@
 {
   "adr": "ADR-121",
-  "core_commit": "cacaac8e2b27ad1441512d64c608f3a8fd6a51ac",
+  "core_commit": "aa10c5d3e82f9c416affa5cc2777d14c63511bd7",
   "core_status": "clean_including_untracked",
   "plugin_id": "ai.branespace.memory.local_vector",
-  "plugin_version": "0.2.0",
-  "manifest_contract_digest": "sha256:07792cd3119e53c8be193f8d89f3de64ccfa4b7d00873cdd2ea02d5601b644d3",
-  "runtime_artifact_revision": "sha256:6c6d6c2a02d8e409cbeac6287ab6d4bec4588b7d57ca86c8bdd6bec13477bce1",
+  "plugin_version": "0.2.1",
+  "manifest_contract_digest": "sha256:61152b5d8992b35052d579ee9b34de9bb7f70e1783ab6b2b6dfc5ba38228cf60",
+  "runtime_artifact_revision": "sha256:351154afe7eec2d094bbc77f37ecab307be75d9114c23c288b371f6d6f55b9fa",
   "migration_checksums": {
     "migrations/001_memory.sql": "0569f20f5497af7c99f952258247b68c32c20ecd76ac409382a2098a0b244baa",
     "migrations/002_revectorization_invariants.sql": "537ad7bb9de7ed5bd5e8e8ded4d835f458f6165fd931d50fb2d0c5a33d0361c7"
