@@ -3,14 +3,15 @@
 This is the standalone plugin project for `ai.branespace.core.agentic_engine`.
 It is intentionally separate from the Branespace host repository.
 
-The existing composite `model.infer` provider remains unchanged. The accepted
-external release also registers a distinct high-risk `agent.run` provider;
-eligibility is limited to the exact pinned single-Move profile and immutable
-evidence recorded below.
+The existing composite `model.infer` provider and model-only `agent.run`
+provider remain compatibility surfaces. Release `0.1.3` adds a second,
+distinct high-risk Memory-aware `agent.run` provider. Each agent provider is
+eligible only for its exact pinned single-Move profile and immutable host-owned
+evidence.
 
 - `plugin.json` provides `model.infer` and `agent.run` and keeps
   `requires: ["model.infer"]`.
-- Release `0.1.2` declares exactly
+- Release `0.1.3` declares exactly
   `agentic_engine_runtime/__init__.py` and
   `agentic_engine_runtime/runtime.py` as `runtime_artifacts`.
 - Its exact `capabilities.contract_requirements` entry accepts only
@@ -23,8 +24,18 @@ evidence recorded below.
 - The distinct `ai.branespace.core.agentic_engine.agent_run` provider calls
   `declare_agent_run_model_requirement(...)` for
   `agent.run.single_move.model_only.v1`.
-- Each handler delegates exactly once through its public operation-scoped
-  context. Neither handler discovers, selects, or overrides a model provider.
+- The distinct
+  `ai.branespace.core.agentic_engine.agent_run.memory_aware` provider calls
+  `declare_agent_run_memory_aware_requirement(...)` for
+  `agent.run.single_move.memory_aware.v1`.
+- The Memory-aware provider seals the original goal, calls bound Recall once,
+  selects recalled handles in sealed order with exact-text deduplication, puts
+  selected Memory before the original goal, and calls the final bound model
+  once with `generation={}`. It imposes no move, token, cost, or time ceiling.
+- The manifest still globally requires only `model.infer`; bound
+  `memory.recall` and `memory.observe` participants belong to the exact
+  operation profile and are not ambient plugin dependencies.
+- No handler discovers, selects, or overrides a model or Memory provider.
 - Core, not plugin code, owns the single agent Job, Run, Move, model attempt,
   terminalization, authority, provenance, and durable metadata.
 - The agent provider has no tools, retry, continuation, second Move, loop,
@@ -61,12 +72,13 @@ BRANESPACE_REPO=/path/to/clean/branespace python3 scripts/verify.py
 Verification rejects a commit mismatch or any tracked or untracked Core status
 entry before running the complete standalone suite. It validates:
 
-- both active provider registrations and their runtime-owned requirements;
+- all three active provider registrations and their runtime-owned requirements;
 - success, denial, provider failure, invalid response, retained-context
   revocation, and provider-override rejection in a deployment-shaped plugin
   fixture;
-- use of only `context.invoke_bound_model_inference(payload)`, with no context
-  retention or routing arguments;
+- use of only `context.invoke_bound_model_inference(payload)` by the
+  compatibility composite/model-only handlers, with no context retention or
+  routing arguments;
 - real discovery plus CLI install, enable, and activation from a temporary
   source catalog;
 - exact downstream model authority for both the original caller and the
@@ -79,12 +91,17 @@ entry before running the complete standalone suite. It validates:
 - one host-owned Job, Run, Move, and bound model attempt for a successful run;
 - canonical completed and failed lifecycle facts, five-participant Move/model
   provenance, and fresh-process strict inspection;
+- zero-, one-, and two-contributor Memory-aware execution, valid-empty and
+  optional-failed Recall slots, exact-text deduplication, Memory-before-goal
+  layout, ordinary Memory-blind leaf-model input, and original-input Observe;
+- exact Memory-aware callback cardinality, retained-context revocation,
+  content-free durable selection/provenance, and fresh-process reconstruction;
 - absence of goal, prompt, model output, and raw failure content in SQLite;
 - caller and provider authority revocation, zero/two callback attempts, agent
   provider failure/invalid result, relation failure, retained agent context,
   malformed child facts, and same-plugin/composite model rejection;
 - an exact three-file staged package and the complete forbidden-source audit.
-- release replacement from frozen `0.1.1` commit `580ca3e` through enablement,
+- release replacement from frozen `0.1.2` commit `7858d5a` through enablement,
   activation, explicit reauthorization, and restart;
 - fresh-process provider identity inspection and exact resolved
   consumer-requirement inspection after replacement.
@@ -129,9 +146,11 @@ arguments, environment variables, durable logs, or durable home files. The
 temporary workspace is deleted by default; pass `--keep-workspace` only when
 manual inspection is wanted.
 
-This is deliberately not a dynamic-agent, memory, tool, or computer-resource
-test. Direct HTTP `model.infer` is also outside the admitted surface; HTTP model
-execution occurs only as the bound child of the typed agent command.
+This live Ollama harness deliberately exercises the compatibility model-only
+profile, not the Memory-aware profile, dynamic agents, tools, or
+computer-resource execution. Direct HTTP `model.infer` is also outside the
+admitted surface; HTTP model execution occurs only as the bound child of the
+typed agent command.
 
 ## Design Notes
 
@@ -143,7 +162,7 @@ execution occurs only as the bound child of the typed agent command.
 The runtime remains deliberately narrow:
 
 - `agentic_engine_runtime/runtime.py` is the only deployable Python runtime
-  module and contains both admitted handlers and registration declarations.
+  module and contains all three admitted handlers and registration declarations.
 - `bindings.py` aligns to the Branespace planner roles `model.infer.primary_provider` and `model.infer.downstream_provider`; it can read an explicit host-supplied downstream provider binding from `context.operation_binding_context` and rejects self-recursive provider ids.
 - `provider_contract.py` records the single-hop execution profile, composite
   authority classification, verified host guarantees, deployment proof, and
@@ -201,38 +220,49 @@ Run, Move, planning, tool, retry, or loop behavior.
 
 ## Agent Run Boundary
 
-ADR-116 admits the separate `agent.run` capability only for
-`agent.run.single_move.model_only.v1`. The context-aware handler receives
-`agent.run.request.v1`, maps its text goal blocks to a narrowed model request,
-calls `context.invoke_bound_model_inference(payload)` exactly once, and returns
-only `agent.run.provider_result.v1` text blocks. It does not read or retain the
-operation binding context and accepts no model, provider, capability, route,
-authority, lifecycle, or durable-id override.
+The compatibility provider
+`ai.branespace.core.agentic_engine.agent_run` remains exactly
+`agent.run.single_move.model_only.v1`. Its handler receives
+`agent.run.request.v1`, maps goal blocks to one narrowed model request, calls
+`context.invoke_bound_model_inference(payload)` exactly once, and returns only
+`agent.run.provider_result.v1` text blocks. Its routing, authority, lifecycle,
+cardinality, and durable provenance rules are unchanged.
 
-The original caller holds one exact composed `agent.run.authority_scope.v1`
-grant for the selected agent provider and leaf model. The agentic-engine plugin
-independently holds the exact leaf `model.infer` authority. Core supplies the
-bound model identity, enforces one callback attempt, creates and terminalizes
-the Job/Run/Move, records the five-participant Move/model relation, and revokes
-the context when the handler returns or raises.
+ADR-121 amends ADR-116 with the separate provider
+`ai.branespace.core.agentic_engine.agent_run.memory_aware` under
+`agent.run.single_move.memory_aware.v1`. The loaded runtime declares the exact
+profile through `declare_agent_run_memory_aware_requirement(...)`. Its public
+context is limited to `seal_base_blocks(...)`, `recall_bound_memory()`, and
+`invoke_bound_model_inference(layout=..., generation=...)`. The handler never
+accepts raw handles, provider identities, routes, authority, lifecycle IDs, or
+durable IDs from the request.
 
-Goals, prompts, model input/output, provider results, and raw failures remain
-transient. The external test scans the persisted SQLite database and proves
-that unique goal, output, and provider-failure markers are absent.
+The Memory-aware provider preserves Core's attributed Recall order, selects
+the first occurrence of each exact recalled text, submits only live opaque
+handles, and places selected Memory before the frozen original goal. The final
+model receives ordinary `model.infer.v1` input with empty metadata and no
+Memory identity, score, callback, or database handle. Core owns Recall fanout,
+selection evidence, the one Job/Run/Move/model attempt, terminalization, and
+postterminal Observe of the presealed original prompt.
+
+Goals, prompts, recalled text, model input/output, provider results, and raw
+failures remain transient. External acceptance scans SQLite and proves its
+unique content markers are absent while content-free Recall, selection, model,
+terminal, relation, and outer-trace provenance remains inspectable.
 
 ## Runtime Identity Sidecar
 
-Release `0.1.2` retains the steward-authored `model.infer.v1` provider reference
-and adds one exact consumer requirement for the same package. It continues to
+Release `0.1.3` retains the steward-authored `model.infer.v1` provider reference
+and its exact consumer requirement for the same package. It continues to
 publish one matching sidecar for
 `ai.branespace.core.agentic_engine.default` through
 `declare_provider_contract(...)`. The host derives the provider plugin,
 capability, activated manifest digest, and runtime artifact revision.
 
-There is no `agent.run` or engine-protocol contract reference or sidecar, and
-there is no dynamic-role implementation. Those remain blocked until Core
-resolves the two-membrane engine contract and publishes the applicable ADR-117
-contract packages; no identity is inferred or invented.
+There is no `agent.run` or engine-protocol contract reference or sidecar. The
+Memory-aware fixed runtime profile does not invent one. A general dynamic,
+multi-Move engine protocol remains outside this release until its own accepted
+contract exists.
 
 Sidecars remain inspectable identity facts only. Routing and binding
 enforcement are still deferred. The unchanged model and agent invocation
@@ -245,7 +275,7 @@ does not use sidecars for provider selection or admission.
 Core commit and required `clean_including_untracked` status. Neither tests nor
 documentation carry a second pin constant.
 
-On 2026-07-15, `python3 scripts/verify.py` completed successfully against the
+On 2026-07-21, `python3 scripts/verify.py` completed successfully against the
 exact fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes
 real discovery, CLI install/enable/activation, exact authority, success,
 modeled and injected failures, revocation, cardinality, retained-context
@@ -254,7 +284,8 @@ provenance, content non-persistence, the staged-source audit, release
 replacement, runtime artifact identity, the sole model sidecar, and real
 agentic/OpenAI/Ollama production-runtime composition with deterministic HTTP
 effects.
-The `0.1.1` to `0.1.2` replacement additionally proves activated-manifest
-drift denies the old composed `agent.run` grant, explicit reauthorization
-derives a new exact grant, and the unchanged model authority grant remains
-sufficient.
+The `0.1.2` to `0.1.3` replacement additionally proves activated-manifest and
+runtime-artifact drift deny the old composed model-only `agent.run` grant,
+explicit reauthorization derives a new exact grant, the unchanged model
+authority grant remains sufficient, and a fresh process reconstructs the exact
+Memory-aware runtime requirement without adding another sidecar.

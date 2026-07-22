@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.1.2"
+PLUGIN_VERSION = "0.1.3"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
@@ -32,7 +32,12 @@ MODEL_INFER_CONTRACT_REQUIREMENT = {
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 AGENT_RUN_CAPABILITY = "agent.run"
 AGENT_RUN_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
+MEMORY_AWARE_AGENT_RUN_PROVIDER_ID = f"{AGENT_RUN_PROVIDER_ID}.memory_aware"
 AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
+MEMORY_AWARE_AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.memory_aware.v1"
+MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
+    "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
+)
 DEFAULT_BRANESPACE_REPO = "/Users/ivansivak/dev/projects/branespace"
 
 
@@ -51,7 +56,9 @@ def branespace_repo() -> Path:
 def import_branespace_host() -> None:
     repo = branespace_repo()
     if not (repo / "branespace").is_dir():
-        raise AssertionError(f"BRANESPACE_REPO does not point at a branespace checkout: {repo}")
+        raise AssertionError(
+            f"BRANESPACE_REPO does not point at a branespace checkout: {repo}"
+        )
     repo_text = str(repo)
     if repo_text not in sys.path:
         sys.path.insert(0, repo_text)
@@ -87,7 +94,9 @@ def run_cli(argv: list[str]) -> tuple[int, str, str]:
 
 
 class AgenticEngineManifestTests(unittest.TestCase):
-    def test_root_manifest_registers_composite_and_bounded_agent_providers(self) -> None:
+    def test_root_manifest_registers_composite_and_bounded_agent_providers(
+        self,
+    ) -> None:
         manifest = load_root_manifest()
 
         self.assertEqual(manifest["id"], PLUGIN_ID)
@@ -143,7 +152,9 @@ class AgenticEngineManifestTests(unittest.TestCase):
             {path.name for path in package_root.iterdir() if path.is_file()},
             {"__init__.py", "runtime.py"},
         )
-        self.assertFalse((PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists())
+        self.assertFalse(
+            (PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists()
+        )
         for forbidden_name in ("agentic_provider.py", "inference.py", "loop.py"):
             self.assertFalse((package_root / forbidden_name).exists())
 
@@ -155,6 +166,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "declare_model_inference_authority(",
             "declare_model_inference_downstream_requirement(",
             "declare_agent_run_model_requirement(",
+            "declare_agent_run_memory_aware_requirement(",
             "register_app_lifecycle_hook(",
             "def register(",
         )
@@ -169,7 +181,9 @@ class AgenticEngineManifestTests(unittest.TestCase):
             )
             for term in forbidden_terms:
                 if term in source:
-                    offenders.append(f"{path.relative_to(PROJECT_ROOT)} contains {term}")
+                    offenders.append(
+                        f"{path.relative_to(PROJECT_ROOT)} contains {term}"
+                    )
 
         self.assertEqual(offenders, [])
 
@@ -220,6 +234,8 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "ADR-116",
             "agent.run.single_move.model_only.v1",
             "declare_agent_run_model_requirement",
+            "agent.run.single_move.memory_aware.v1",
+            "declare_agent_run_memory_aware_requirement",
             "agent.run.request.v1",
             "agent.run.provider_result.v1",
             "exact composed",
@@ -231,7 +247,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "zero/two",
             "same-plugin",
             "forbidden-source audit",
-            "0.1.2",
+            "0.1.3",
             "runtime_artifacts",
             "model.infer.v1",
             "declare_provider_contract",
@@ -240,8 +256,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "release replacement",
             "explicit reauthorization",
             "fresh-process provider identity inspection",
-            "two-membrane engine contract",
-            "63 tests",
+            "Memory-aware provider",
         )
         for phrase in required_phrases:
             with self.subTest(phrase=phrase):
@@ -258,7 +273,9 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
 
     def test_staged_plugin_is_discovered_from_catalog_root(self) -> None:
         from branespace.app.runtime.plugin_sources import discover_source_plugins
-        from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
+        from branespace.app.services.plugin_contracts.queries import (
+            list_plugin_contracts,
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             source_root = Path(tmpdir) / "plugins"
@@ -359,7 +376,9 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             runtime_result = next(
-                result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
+                result
+                for result in runtime.plugin_results
+                if result.plugin_id == PLUGIN_ID
             )
 
             self.assertEqual(installed.plugin_id, PLUGIN_ID)
@@ -379,10 +398,14 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 for handler in runtime.provider_handlers
                 if handler.provider_plugin_id == PLUGIN_ID
             )
-            self.assertEqual(len(plugin_handlers), 2)
+            self.assertEqual(len(plugin_handlers), 3)
             self.assertEqual(
                 {handler.provider_id for handler in plugin_handlers},
-                {f"{PLUGIN_ID}.default", AGENT_RUN_PROVIDER_ID},
+                {
+                    f"{PLUGIN_ID}.default",
+                    AGENT_RUN_PROVIDER_ID,
+                    MEMORY_AWARE_AGENT_RUN_PROVIDER_ID,
+                },
             )
             self.assertTrue(all(handler.accepts_context for handler in plugin_handlers))
             self.assertEqual(len(runtime.model_inference_authorities), 1)
@@ -406,8 +429,49 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 agent_requirement.execution_profile,
                 AGENT_RUN_EXECUTION_PROFILE,
             )
-            self.assertEqual(agent_requirement.required_capability, MODEL_INFER_CAPABILITY)
-            self.assertEqual(agent_requirement.accepted_bound_model_callback_attempts, 1)
+            self.assertEqual(
+                agent_requirement.required_capability, MODEL_INFER_CAPABILITY
+            )
+            self.assertEqual(
+                agent_requirement.accepted_bound_model_callback_attempts, 1
+            )
+            self.assertEqual(len(runtime.agent_run_memory_aware_requirements), 1)
+            memory_requirement = runtime.agent_run_memory_aware_requirements[0]
+            self.assertEqual(
+                memory_requirement.provider_id,
+                MEMORY_AWARE_AGENT_RUN_PROVIDER_ID,
+            )
+            self.assertEqual(memory_requirement.provider_plugin_id, PLUGIN_ID)
+            self.assertEqual(
+                memory_requirement.execution_profile,
+                MEMORY_AWARE_AGENT_RUN_EXECUTION_PROFILE,
+            )
+            self.assertEqual(
+                memory_requirement.required_model_capability, MODEL_INFER_CAPABILITY
+            )
+            self.assertEqual(
+                memory_requirement.memory_recall_capability, "memory.recall"
+            )
+            self.assertEqual(
+                memory_requirement.memory_observe_capability, "memory.observe"
+            )
+            self.assertEqual(memory_requirement.memory_recall_minimum_participants, 0)
+            self.assertEqual(memory_requirement.memory_recall_maximum_participants, 64)
+            self.assertEqual(memory_requirement.memory_observe_minimum_participants, 0)
+            self.assertEqual(memory_requirement.memory_observe_maximum_participants, 64)
+            self.assertEqual(
+                memory_requirement.accepted_base_block_registration_attempts, 1
+            )
+            self.assertEqual(
+                memory_requirement.accepted_bound_recall_callback_attempts, 1
+            )
+            self.assertEqual(
+                memory_requirement.accepted_bound_model_callback_attempts, 1
+            )
+            self.assertEqual(
+                memory_requirement.digest,
+                MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST,
+            )
             self.assertEqual(len(runtime.provider_contract_sidecars), 1)
             sidecar = runtime.provider_contract_sidecars[0]
             identity = next(
@@ -430,7 +494,9 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 sidecar.contract_digest,
                 MODEL_INFER_CONTRACT_REFERENCE["contract_digest"],
             )
-            self.assertEqual(sidecar.activated_manifest_digest, identity.manifest_digest)
+            self.assertEqual(
+                sidecar.activated_manifest_digest, identity.manifest_digest
+            )
             self.assertEqual(
                 sidecar.runtime_artifact_revision,
                 identity.runtime_artifact_revision,
@@ -440,6 +506,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 r"^sha256:[0-9a-f]{64}$",
             )
             self.assertNotEqual(sidecar.provider_id, AGENT_RUN_PROVIDER_ID)
+            self.assertNotEqual(sidecar.provider_id, MEMORY_AWARE_AGENT_RUN_PROVIDER_ID)
             self.assertEqual(runtime.app_lifecycle_hooks, ())
             self.assertEqual(runtime.app_lifecycle_hook_handlers, ())
 

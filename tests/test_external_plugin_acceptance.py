@@ -83,7 +83,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
 
     def test_real_plugin_lifecycle_invocation_restart_and_provenance(self) -> None:
         from branespace.app.runtime.plugin_sources import discover_source_plugins
-        from branespace.app.services.model_inference import grant_model_inference_authority
+        from branespace.app.services.model_inference import (
+            grant_model_inference_authority,
+        )
         from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
@@ -260,7 +262,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             assert result.job_id is not None
             assert result.move_id is not None
             inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
-            with closing(connect_readonly_database(database_path(app_home))) as connection:
+            with closing(
+                connect_readonly_database(database_path(app_home))
+            ) as connection:
                 relations = SQLiteRelationStore(
                     connection
                 ).list_relations_for_target_by_types(
@@ -320,10 +324,14 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(agent_grant.selected_model_id, MODEL_ID)
         self.assertEqual(agent_grant.execution_profile, AGENT_EXECUTION_PROFILE)
         self.assertEqual(agent_grant.status, "active")
-        self.assertEqual(agent_grant.authority_scope_schema_id, "agent.run.authority_scope.v1")
+        self.assertEqual(
+            agent_grant.authority_scope_schema_id, "agent.run.authority_scope.v1"
+        )
         self.assertRegex(agent_grant.binding_digest, r"^sha256:[0-9a-f]{64}$")
         self.assertRegex(agent_grant.authority_scope_digest, r"^sha256:[0-9a-f]{64}$")
-        self.assertRegex(agent_grant.model_authority_scope_digest, r"^sha256:[0-9a-f]{64}$")
+        self.assertRegex(
+            agent_grant.model_authority_scope_digest, r"^sha256:[0-9a-f]{64}$"
+        )
 
         self.assertEqual(result.invocation_state, "succeeded")
         self.assertEqual(result.invocation_reason, "agent run completed.")
@@ -363,7 +371,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertNotIn(goal.encode(), durable_database)
         self.assertNotIn(expected_output.encode(), durable_database)
 
-    def test_real_agent_run_model_failures_close_canonical_failed_lifecycle(self) -> None:
+    def test_real_agent_run_model_failures_close_canonical_failed_lifecycle(
+        self,
+    ) -> None:
         from branespace.app.services.agent_runs import inspect_agent_run
         from branespace.data_layer.sqlite.database.manager import database_path
 
@@ -372,7 +382,10 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             ("invalid_response", "bound_model_response_invalid"),
         )
         for behavior, expected_reason in cases:
-            with self.subTest(behavior=behavior), tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                self.subTest(behavior=behavior),
+                tempfile.TemporaryDirectory() as tmpdir,
+            ):
                 root = Path(tmpdir)
                 call_log = root / f"{behavior}-calls.log"
                 private_detail = f"private-{behavior}-detail-adr116"
@@ -394,7 +407,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 self.assertEqual(result.invocation_state, "failed")
                 self.assertEqual(result.invocation_reason, expected_reason)
                 self.assertIsNone(result.response_envelope)
-                self.assertEqual(call_log.read_text(encoding="utf-8").splitlines(), ["called"])
+                self.assertEqual(
+                    call_log.read_text(encoding="utf-8").splitlines(), ["called"]
+                )
                 self.assertEqual(inspection.inspection_state, "failed")
                 self.assertEqual(inspection.inspection_reason, expected_reason)
                 self.assertEqual(inspection.job_state, "failed")
@@ -408,7 +423,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 self.assertNotIn(goal.encode(), durable_database)
                 self.assertNotIn(private_detail.encode(), durable_database)
 
-    def test_real_agent_run_missing_caller_authority_denies_before_lifecycle(self) -> None:
+    def test_real_agent_run_missing_caller_authority_denies_before_lifecycle(
+        self,
+    ) -> None:
         from branespace.data_layer.sqlite.database.manager import database_path
         from branespace.data_layer.sqlite.runtime.store import read_jobs
 
@@ -430,7 +447,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
 
         self.assertIsNone(agent_grant)
         self.assertEqual(result.invocation_state, "admission_denied")
-        self.assertEqual(result.invocation_reason, "exact agent run authority is required.")
+        self.assertEqual(
+            result.invocation_reason, "exact agent run authority is required."
+        )
         self.assertIsNone(result.job_id)
         self.assertIsNone(result.run_id)
         self.assertIsNone(result.move_id)
@@ -473,7 +492,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.1.2")
+        self.assertEqual(manifest["version"], "0.1.3")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -571,8 +590,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 node.func.id
                 for parsed in parsed_sources
                 for node in ast.walk(parsed)
-                if isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             }
             & banned_calls
         )
@@ -598,13 +616,18 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             and node.func.value.id == "context"
             and node.func.attr == "invoke_bound_model_inference"
         ]
-        self.assertEqual([argument.arg for argument in handler.args.args], ["request", "context"])
+        self.assertEqual(
+            [argument.arg for argument in handler.args.args], ["request", "context"]
+        )
         self.assertEqual(len(context_names), 1)
         self.assertEqual(len(bound_calls), 1)
         self.assertEqual(len(bound_calls[0].args), 1)
         self.assertEqual(bound_calls[0].keywords, [])
         self.assertFalse(
-            any(isinstance(node, (ast.Global, ast.Nonlocal)) for node in ast.walk(handler))
+            any(
+                isinstance(node, (ast.Global, ast.Nonlocal))
+                for node in ast.walk(handler)
+            )
         )
         for forbidden in (
             "provider_id",
@@ -632,6 +655,62 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(agent_handler_forbidden=forbidden):
                 self.assertNotIn(forbidden, handler_source)
+
+        memory_handler = next(
+            node
+            for node in module.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "handle_memory_aware_agent_run"
+        )
+        memory_handler_source = ast.get_source_segment(runtime_source, memory_handler)
+        assert memory_handler_source is not None
+        memory_callback_calls = tuple(
+            node
+            for node in ast.walk(memory_handler)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "context"
+        )
+        self.assertEqual(
+            tuple(call.func.attr for call in memory_callback_calls),
+            (
+                "seal_base_blocks",
+                "recall_bound_memory",
+                "invoke_bound_model_inference",
+            ),
+        )
+        self.assertFalse(
+            any(
+                isinstance(node, (ast.Global, ast.Nonlocal))
+                for node in ast.walk(memory_handler)
+            )
+        )
+        for forbidden in (
+            "provider_id",
+            "plugin_id",
+            "requested_model_id",
+            "route",
+            "operation_binding_context",
+            "workspace",
+            "max_steps",
+            "tool",
+            "computer_resource",
+            "job_id",
+            "run_id",
+            "move_id",
+            "event",
+            "relation",
+            "database",
+            "runtime_store",
+            "connection",
+            "secret",
+            "vault",
+            "logging",
+            "telemetry",
+        ):
+            with self.subTest(memory_handler_forbidden=forbidden):
+                self.assertNotIn(forbidden, memory_handler_source)
 
 
 def _stage_real_agentic_plugin(source_root: Path) -> Path:

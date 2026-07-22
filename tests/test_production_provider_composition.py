@@ -27,17 +27,21 @@ from tests.test_external_plugin_acceptance import (
 
 AGENTIC_PLUGIN_ID = "ai.branespace.core.agentic_engine"
 AGENT_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run"
+MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
 COMPOSITE_PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
 CORE_MODELS_PLUGIN_ID = "ai.branespace.core.models"
 LOCAL_MODEL_CALLER_PLUGIN_ID = "ai.branespace.core.local_model_caller"
 OPENAI_PLUGIN_ID = "ai.branespace.provider.openai"
 OPENAI_PROVIDER_ID = "ai.branespace.provider.openai.default"
+OPENAI_EMBEDDING_PROVIDER_ID = "ai.branespace.provider.openai.embedding"
 OPENAI_CONNECTION_TYPE_ID = "ai.branespace.provider.openai.connection.account"
 OPENAI_MODEL_ID = "gpt-5.5"
 OLLAMA_PLUGIN_ID = "ai.branespace.provider.ollama"
 OLLAMA_PROVIDER_ID = "ai.branespace.provider.ollama.local"
+OLLAMA_EMBEDDING_PROVIDER_ID = "ai.branespace.provider.ollama.embedding"
 OLLAMA_CONNECTION_TYPE_ID = "ai.branespace.provider.ollama.connection.runtime"
 OLLAMA_MODEL_ID = "llama3.2:test"
+OLLAMA_MODEL_DIGEST = "1" * 64
 AGENT_RUN_PATH = "/api/v1/agent-runs"
 OPENAI_SECRET = "cross-repository-openai-secret"
 FAILURE_DETAIL = "sensitive production-provider failure marker"
@@ -150,7 +154,13 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                             "duplicate_completed",
                         )
                         self.assertIsNone(duplicate.json()["response"])
-                        self.assertEqual(len(router.calls), before + 1)
+                        expected_provider_calls = (
+                            4 if provider_id == OLLAMA_PROVIDER_ID else 1
+                        )
+                        self.assertEqual(
+                            len(router.calls),
+                            before + expected_provider_calls,
+                        )
                         restart_cases.append(
                             ("local.http", provider_id, first.json()["job_id"])
                         )
@@ -268,7 +278,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
         _assert_production_deployment(self, deployment)
         self.assertEqual(
             Counter(call["provider_id"] for call in router.calls),
-            Counter({OPENAI_PROVIDER_ID: 4, OLLAMA_PROVIDER_ID: 3}),
+            Counter({OPENAI_PROVIDER_ID: 4, OLLAMA_PROVIDER_ID: 12}),
         )
         self.assertTrue(router.responses)
         self.assertTrue(all(response.closed for response in router.responses))
@@ -525,8 +535,11 @@ def _assert_production_deployment(
         {handler.provider_id for handler in runtime.provider_handlers},
         {
             AGENT_PROVIDER_ID,
+            MEMORY_AWARE_AGENT_PROVIDER_ID,
             COMPOSITE_PROVIDER_ID,
+            OPENAI_EMBEDDING_PROVIDER_ID,
             OPENAI_PROVIDER_ID,
+            OLLAMA_EMBEDDING_PROVIDER_ID,
             OLLAMA_PROVIDER_ID,
         },
     )
@@ -548,7 +561,7 @@ class ProductionProviderHTTPRouter:
         return self
 
     def open(self, request, *, timeout: int):
-        body = json.loads(request.data.decode("utf-8"))
+        body = {} if request.data is None else json.loads(request.data.decode("utf-8"))
         headers = {key.lower(): value for key, value in request.header_items()}
         if request.full_url == "https://api.openai.com/v1/responses":
             provider_id = OPENAI_PROVIDER_ID
@@ -568,11 +581,32 @@ class ProductionProviderHTTPRouter:
                     }
                 ],
             }
+        elif request.full_url == "http://localhost:11434/api/tags":
+            if request.get_method() != "GET" or body:
+                raise AssertionError("unexpected Ollama tags request")
+            provider_id = OLLAMA_PROVIDER_ID
+            input_text = None
+            response_payload = {
+                "models": [
+                    {
+                        "model": OLLAMA_MODEL_ID,
+                        "name": OLLAMA_MODEL_ID,
+                        "digest": OLLAMA_MODEL_DIGEST,
+                    }
+                ]
+            }
+        elif request.full_url == "http://localhost:11434/api/show":
+            if request.get_method() != "POST" or body != {"model": OLLAMA_MODEL_ID}:
+                raise AssertionError("unexpected Ollama show request")
+            provider_id = OLLAMA_PROVIDER_ID
+            input_text = None
+            response_payload = {"capabilities": ["completion"]}
         elif request.full_url == "http://localhost:11434/api/generate":
             provider_id = OLLAMA_PROVIDER_ID
             provider_name = "ollama"
             input_text = body["prompt"]
             response_payload = {
+                "model": OLLAMA_MODEL_ID,
                 "response": _expected_output(provider_name, input_text),
                 "done": True,
                 "done_reason": "stop",

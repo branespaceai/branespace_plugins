@@ -25,12 +25,12 @@ from tests.test_agentic_engine_plugin import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PRODUCTION_HASHES = {
-    "plugin.json": "bb6d8870e29a4d61eaa62ea5b15672fa09684ed0884dc2bcb5dbca8f559fda55",
+    "plugin.json": "ad32878982e0e8821c6832544d398ce80123ecde09548a0d962f44da5b424050",
     "agentic_engine_runtime/__init__.py": (
         "ce7398fa4820367dc92bb4ac8a324e2599b0edc3120ba2fdb09a1cc2f05388de"
     ),
     "agentic_engine_runtime/runtime.py": (
-        "355970820878b1cd71a541092598599576ae07674f770679809ca2f7f7d738ca"
+        "136da96fa2519977c606f5e12c874c28f094ff8ca183314c698dd120dd1c29de"
     ),
     "agentic_engine_plugin/__init__.py": (
         "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a"
@@ -326,7 +326,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                     expected_digest,
                 )
 
-    def test_production_runtime_remains_one_shot_and_has_no_dynamic_surface(
+    def test_production_runtime_keeps_model_only_one_shot_and_separates_memory_profile(
         self,
     ) -> None:
         runtime_path = PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py"
@@ -336,6 +336,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
         }
         handler = functions["handle_agent_run"]
+        memory_handler = functions["handle_memory_aware_agent_run"]
         register = functions["register"]
 
         self.assertEqual(
@@ -373,10 +374,10 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             and isinstance(_keyword(node, "capability_name"), ast.Constant)
             and _keyword(node, "capability_name").value == "agent.run"
         )
-        self.assertEqual(len(agent_provider_calls), 1)
+        self.assertEqual(len(agent_provider_calls), 2)
         self.assertEqual(
-            ast.unparse(_keyword(agent_provider_calls[0], "handler")),
-            "handle_agent_run",
+            {ast.unparse(_keyword(call, "handler")) for call in agent_provider_calls},
+            {"handle_agent_run", "handle_memory_aware_agent_run"},
         )
         requirement_calls = tuple(
             node
@@ -390,6 +391,18 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             ast.unparse(_keyword(requirement_calls[0], "execution_profile")),
             "AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE",
         )
+        memory_requirement_calls = tuple(
+            node
+            for node in ast.walk(register)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "declare_agent_run_memory_aware_requirement"
+        )
+        self.assertEqual(len(memory_requirement_calls), 1)
+        self.assertEqual(
+            ast.unparse(_keyword(memory_requirement_calls[0], "execution_profile")),
+            "AGENT_RUN_MEMORY_AWARE_EXECUTION_PROFILE",
+        )
         profiles = {
             node.value
             for node in ast.walk(tree)
@@ -397,7 +410,13 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             and isinstance(node.value, str)
             and node.value.startswith("agent.run.")
         }
-        self.assertEqual(profiles, {"agent.run.single_move.model_only.v1"})
+        self.assertEqual(
+            profiles,
+            {
+                "agent.run.single_move.model_only.v1",
+                "agent.run.single_move.memory_aware.v1",
+            },
+        )
 
         imported_modules = {
             alias.name
@@ -444,6 +463,50 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
         self.assertNotIn("feature_flag", source)
         self.assertNotIn("os.environ", source)
         self.assertNotIn("getenv", source)
+
+        memory_callback_names = tuple(
+            node.func.attr
+            for node in ast.walk(memory_handler)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "context"
+        )
+        self.assertEqual(
+            memory_callback_names,
+            (
+                "seal_base_blocks",
+                "recall_bound_memory",
+                "invoke_bound_model_inference",
+            ),
+        )
+        memory_handler_names = {
+            node.id for node in ast.walk(memory_handler) if isinstance(node, ast.Name)
+        } | {
+            node.attr
+            for node in ast.walk(memory_handler)
+            if isinstance(node, ast.Attribute)
+        }
+        self.assertTrue(
+            memory_handler_names.isdisjoint(
+                {
+                    "max_moves",
+                    "move_limit",
+                    "token_budget",
+                    "cost_budget",
+                    "time_budget",
+                    "timeout",
+                    "deadline",
+                    "provider_id",
+                    "model_id",
+                    "registry",
+                    "discover",
+                    "create_job",
+                    "create_run",
+                    "create_move",
+                }
+            )
+        )
 
     def test_fixture_exposes_only_narrow_callback_and_private_move_limit(self) -> None:
         fixture_path = PROJECT_ROOT / "tests" / "dynamic_agent_callback_fixture.py"

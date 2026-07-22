@@ -22,9 +22,16 @@ def main() -> int:
     sys.path.insert(0, str(branespace_repo))
 
     from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
-    from branespace.app.services.plugin_runtime import inspect_plugin_runtime_loading
+    from branespace.app.services.plugin_runtime import (
+        inspect_plugin_runtime_loading,
+        load_plugin_runtime_providers,
+    )
 
     inspection = inspect_plugin_runtime_loading(
+        home=app_home,
+        plugin_source_roots=(source_root,),
+    )
+    runtime = load_plugin_runtime_providers(
         home=app_home,
         plugin_source_roots=(source_root,),
     )
@@ -46,6 +53,11 @@ def main() -> int:
         item
         for item in contracts.capability_contract_references
         if item.declaring_plugin_id == PLUGIN_ID and item.direction == "requires"
+    )
+    memory_aware_requirements = tuple(
+        item
+        for item in runtime.agent_run_memory_aware_requirements
+        if item.provider_plugin_id == PLUGIN_ID
     )
 
     print(
@@ -78,6 +90,24 @@ def main() -> int:
                         "failure_codes": item.failure_codes,
                     }
                     for item in contract_requirements
+                ],
+                "memory_aware_requirements": [
+                    {
+                        "provider_id": item.provider_id,
+                        "provider_plugin_id": item.provider_plugin_id,
+                        "execution_profile": item.execution_profile,
+                        "digest": item.digest,
+                        "accepted_base_block_registration_attempts": (
+                            item.accepted_base_block_registration_attempts
+                        ),
+                        "accepted_bound_recall_callback_attempts": (
+                            item.accepted_bound_recall_callback_attempts
+                        ),
+                        "accepted_bound_model_callback_attempts": (
+                            item.accepted_bound_model_callback_attempts
+                        ),
+                    }
+                    for item in memory_aware_requirements
                 ],
             },
             sort_keys=True,

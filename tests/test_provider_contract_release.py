@@ -28,11 +28,15 @@ from tests.test_deployment_fixture import (
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 COMPOSITE_PROVIDER_ID = f"{PLUGIN_ID}.default"
 AGENT_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
-PREDECESSOR_RELEASE_COMMIT = "580ca3ee3e7c6096f4e4f9a5fc96e26eb41e1d89"
+MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
+PREDECESSOR_RELEASE_COMMIT = "7858d5a7f24d17e314540c31a8f3136f1ba5d583"
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 MODEL_CONTRACT_ID = "model.infer.v1"
 MODEL_CONTRACT_DIGEST = (
     "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+)
+MEMORY_AWARE_REQUIREMENT_DIGEST = (
+    "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 RESTART_PROBE = PROJECT_ROOT / "tests" / "provider_contract_restart_probe.py"
 
@@ -46,8 +50,12 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self,
     ) -> None:
         from branespace.app.services.agent_runs import grant_agent_run_authority
-        from branespace.app.services.model_inference import grant_model_inference_authority
-        from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
+        from branespace.app.services.model_inference import (
+            grant_model_inference_authority,
+        )
+        from branespace.app.services.plugin_contracts.queries import (
+            list_plugin_contracts,
+        )
         from branespace.app.services.plugin_runtime import (
             inspect_plugin_runtime_loading,
             load_plugin_runtime_providers,
@@ -189,7 +197,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             call_lines = call_log.read_text(encoding="utf-8").splitlines()
 
         self.assertEqual(old_install.state, PluginLifecycleState.INSTALLED.value)
-        self.assertEqual(old_install.version, "0.1.1")
+        self.assertEqual(old_install.version, "0.1.2")
         self.assertFalse(old_install.release_replaced)
         self.assertEqual(old_enable.state, PluginLifecycleState.ENABLED.value)
         self.assertTrue(old_activation.activated)
@@ -206,8 +214,10 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             old_identity.runtime_artifact_revision,
         )
         self.assertEqual(
-            _plugin_contract_references(old_contracts, direction="requires"),
-            (),
+            _contract_reference_identity(
+                _only_plugin_contract_reference(old_contracts, direction="requires")
+            ),
+            _expected_contract_reference_identity(),
         )
         self.assertEqual(
             _contract_reference_identity(
@@ -228,7 +238,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.1.2")
+        self.assertEqual(replacement.version, "0.1.3")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -248,7 +258,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             r"^sha256:[0-9a-f]{64}$",
         )
         self.assertNotEqual(old_identity.manifest_digest, new_identity.manifest_digest)
-        self.assertEqual(
+        self.assertNotEqual(
             old_identity.runtime_artifact_revision,
             new_identity.runtime_artifact_revision,
         )
@@ -272,13 +282,19 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(sidecar.steward_plugin_id, MODEL_CONTRACT_STEWARD_PLUGIN_ID)
         self.assertEqual(sidecar.contract_id, MODEL_CONTRACT_ID)
         self.assertEqual(sidecar.contract_digest, MODEL_CONTRACT_DIGEST)
-        self.assertEqual(sidecar.activated_manifest_digest, new_identity.manifest_digest)
+        self.assertEqual(
+            sidecar.activated_manifest_digest, new_identity.manifest_digest
+        )
         self.assertEqual(
             sidecar.runtime_artifact_revision,
             new_identity.runtime_artifact_revision,
         )
         self.assertNotIn(
             AGENT_PROVIDER_ID,
+            {item.provider_id for item in new_runtime.provider_contract_sidecars},
+        )
+        self.assertNotIn(
+            MEMORY_AWARE_AGENT_PROVIDER_ID,
             {item.provider_id for item in new_runtime.provider_contract_sidecars},
         )
         self.assertEqual(stale_grant_invocation.invocation_state, "admission_denied")
@@ -307,14 +323,25 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 for item in inspection.active_providers
                 if item.provider_plugin_id == PLUGIN_ID
             },
-            {AGENT_PROVIDER_ID, COMPOSITE_PROVIDER_ID},
+            {
+                AGENT_PROVIDER_ID,
+                MEMORY_AWARE_AGENT_PROVIDER_ID,
+                COMPOSITE_PROVIDER_ID,
+            },
         )
         self.assertTrue(
-            all(not result.provider_contract_sidecars for result in inspection.plugin_results)
+            all(
+                not result.provider_contract_sidecars
+                for result in inspection.plugin_results
+            )
         )
         self.assertEqual(
             fresh["active_provider_ids"],
-            [AGENT_PROVIDER_ID, COMPOSITE_PROVIDER_ID],
+            [
+                AGENT_PROVIDER_ID,
+                MEMORY_AWARE_AGENT_PROVIDER_ID,
+                COMPOSITE_PROVIDER_ID,
+            ],
         )
         self.assertEqual(fresh["manifest_digest"], new_identity.manifest_digest)
         self.assertEqual(
@@ -347,6 +374,20 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                     "available_contract_digest": MODEL_CONTRACT_DIGEST,
                     "reference_resolved": True,
                     "failure_codes": [],
+                }
+            ],
+        )
+        self.assertEqual(
+            fresh["memory_aware_requirements"],
+            [
+                {
+                    "provider_id": MEMORY_AWARE_AGENT_PROVIDER_ID,
+                    "provider_plugin_id": PLUGIN_ID,
+                    "execution_profile": "agent.run.single_move.memory_aware.v1",
+                    "digest": MEMORY_AWARE_REQUIREMENT_DIGEST,
+                    "accepted_base_block_registration_attempts": 1,
+                    "accepted_bound_recall_callback_attempts": 1,
+                    "accepted_bound_model_callback_attempts": 1,
                 }
             ],
         )
@@ -445,7 +486,9 @@ def _only_identity(runtime, plugin_id: str):
         if identity.plugin_id == plugin_id
     )
     if len(matches) != 1:
-        raise AssertionError(f"expected one identity for {plugin_id}, got {len(matches)}")
+        raise AssertionError(
+            f"expected one identity for {plugin_id}, got {len(matches)}"
+        )
     return matches[0]
 
 
@@ -456,7 +499,9 @@ def _only_sidecar(runtime, provider_id: str):
         if sidecar.provider_id == provider_id
     )
     if len(matches) != 1:
-        raise AssertionError(f"expected one sidecar for {provider_id}, got {len(matches)}")
+        raise AssertionError(
+            f"expected one sidecar for {provider_id}, got {len(matches)}"
+        )
     return matches[0]
 
 
