@@ -23,8 +23,8 @@ Production capability status: **absent and inactive**
 > agent ancestry, keep supervised standalone materialization eligible, and gate
 > captured streams separately from generated workspace-file snapshots. Those
 > historical artifact and isolation gates do not govern the ADR-122 macOS
-> trusted-host source stage. This read-only workspace candidate remains rejected
-> and supplies no current macOS conformance evidence.
+> provider-private mechanics stage. This read-only workspace candidate remains
+> rejected and supplies no current macOS conformance evidence.
 
 ## 1. Decision At This Checkpoint
 

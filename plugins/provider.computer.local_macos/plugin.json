@@ -1,13 +1,14 @@
 {
   "id": "ai.branespace.provider.computer.local_macos",
   "name": "Local macOS Computer Provider",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "provider",
   "entrypoints": {
     "python": "branespace_computer_local_macos.runtime:register"
   },
   "runtime_artifacts": [
     "branespace_computer_local_macos/__init__.py",
+    "branespace_computer_local_macos/execution.py",
     "branespace_computer_local_macos/runtime.py"
   ],
   "capabilities": {

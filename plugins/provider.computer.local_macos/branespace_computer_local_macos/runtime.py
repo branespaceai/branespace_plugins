@@ -27,10 +27,14 @@ def _require_supported_host() -> None:
         effective_uid = os.geteuid()
         gid = os.getgid()
         effective_gid = os.getegid()
-    except (AttributeError, OSError) as exc:
-        raise LocalMacOSProviderUnavailableError(
-            "local macOS provider is unavailable"
-        ) from exc
+    except (AttributeError, OSError):
+        principal_unavailable = True
+    else:
+        principal_unavailable = False
+    if principal_unavailable:
+        # Raise outside the except scope so private host diagnostics are not
+        # retained through ``__context__`` on the public fixed error.
+        raise LocalMacOSProviderUnavailableError("local macOS provider is unavailable")
     if uid == 0 or uid != effective_uid or gid != effective_gid:
         raise LocalMacOSProviderUnavailableError("local macOS provider is unavailable")
 

@@ -1,7 +1,7 @@
 # ADR-122 Local Provider-Family Transition (Not An ADR)
 
 Date: 2026-07-22
-Status: current repository implementation boundary; macOS source stage only
+Status: current repository implementation boundary; private macOS mechanics only
 Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
 
 Core ADR-122 is the sole architecture authority for current implementation.
@@ -9,11 +9,21 @@ This record does not amend it. The current first slice is one independently
 installable macOS current-user trusted-host provider declaring the exact
 `computer.execute.trusted_host.posix_argv.v1` package at critical risk.
 
-The source stage contributes one provider descriptor and one ADR-118 contract
-sidecar, but deliberately registers no handler. It defines no resource,
-binding, authority, idempotency, consent, execution-service, CLI, HTTP, or
-agent-role schema. It performs no OS work and cannot execute a command through
-Core.
+The current stage contributes one provider descriptor, one ADR-118 contract
+sidecar, and one provider-private executor runtime artifact. Native tests call
+that executor directly to exercise exact argv/process mechanics on the eligible
+Darwin host. The runtime entrypoint neither imports it nor registers a handler.
+This stage defines no resource, binding, authority, idempotency, consent,
+execution-service, CLI, HTTP, or agent-role schema, and no command can execute
+through Core.
+
+The current local native test observation assumes its dedicated test process
+exclusively owns process-wide child reaping during each executor call. Runtime
+composition does not yet prevent a competing `waitpid(-1)` reaper, so this
+observation cannot authorize handler registration and is not a durable,
+source-bound conformance receipt. The later accepted composition must enforce
+exclusive custody or adopt an equivalently safe mechanism before the executor
+becomes reachable.
 
 Future Linux and Windows providers are independently identified, installed,
 bound, and natively conformance-gated. Linux may declare the POSIX package only

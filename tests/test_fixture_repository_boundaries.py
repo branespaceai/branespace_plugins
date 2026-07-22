@@ -24,6 +24,7 @@ EXPECTED_RUNTIME_ROOT = (
 )
 EXPECTED_RUNTIME_FILES = {
     "plugins/provider.computer.local_macos/branespace_computer_local_macos/__init__.py",
+    "plugins/provider.computer.local_macos/branespace_computer_local_macos/execution.py",
     "plugins/provider.computer.local_macos/branespace_computer_local_macos/runtime.py",
 }
 EXPECTED_CONTRACT_DIGEST = (
@@ -59,7 +60,10 @@ def load_runtime_module() -> ModuleType:
 class RepositoryBoundaryTests(unittest.TestCase):
     def test_core_pin_remains_exact_and_read_only(self) -> None:
         pin = (PROJECT_ROOT / "CORE_PIN").read_text(encoding="utf-8")
-        self.assertIn(f"commit: {EXPECTED_CORE_PIN}", pin)
+        self.assertEqual(
+            [EXPECTED_CORE_PIN],
+            re.findall(r"^commit:\s*([0-9a-f]{40})\s*$", pin, re.MULTILINE),
+        )
         self.assertIn("policy: read-only", pin)
 
     def test_public_plugin_scaffold_has_no_distribution_packaging_yet(self) -> None:
@@ -106,6 +110,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
     def test_manifest_declares_one_exact_critical_contract_reference(self) -> None:
         manifest = json.loads(EXPECTED_MANIFEST_PATH.read_text(encoding="utf-8"))
         self.assertEqual(EXPECTED_PLUGIN_ID, manifest["id"])
+        self.assertEqual("0.2.0", manifest["version"])
         self.assertEqual("provider", manifest["type"])
         self.assertEqual(
             "branespace_computer_local_macos.runtime:register",
@@ -114,6 +119,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
         self.assertEqual(
             [
                 "branespace_computer_local_macos/__init__.py",
+                "branespace_computer_local_macos/execution.py",
                 "branespace_computer_local_macos/runtime.py",
             ],
             manifest["runtime_artifacts"],
@@ -139,6 +145,17 @@ class RepositoryBoundaryTests(unittest.TestCase):
             manifest["capabilities"]["provides"],
         )
         self.assertEqual([], manifest["capabilities"]["requires"])
+        for section in (
+            "brane_types",
+            "relation_types",
+            "event_types",
+            "projections",
+            "streams",
+            "migrations",
+        ):
+            with self.subTest(section=section):
+                self.assertEqual([], manifest[section])
+        self.assertEqual({}, manifest["settings_schema"])
 
     def test_registration_publishes_descriptor_and_sidecar_without_handler(
         self,
@@ -265,7 +282,28 @@ class RepositoryBoundaryTests(unittest.TestCase):
                 str(raised.exception),
             )
 
-    def test_runtime_has_no_execution_or_handler_path(self) -> None:
+    def test_host_gate_does_not_retain_private_identity_failure(self) -> None:
+        runtime = load_runtime_module()
+        secret = "private principal lookup detail"
+        with (
+            patch.object(runtime.sys, "platform", "darwin"),
+            patch.object(runtime.os, "name", "posix"),
+            patch.object(
+                runtime.os,
+                "getuid",
+                side_effect=OSError(secret),
+                create=True,
+            ),
+            self.assertRaises(runtime.LocalMacOSProviderUnavailableError) as raised,
+        ):
+            runtime._require_supported_host()
+
+        self.assertEqual("local macOS provider is unavailable", str(raised.exception))
+        self.assertNotIn(secret, str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertIsNone(raised.exception.__context__)
+
+    def test_runtime_registration_has_no_execution_or_handler_path(self) -> None:
         source = (EXPECTED_RUNTIME_ROOT / "runtime.py").read_text(encoding="utf-8")
         for forbidden in (
             "subprocess",

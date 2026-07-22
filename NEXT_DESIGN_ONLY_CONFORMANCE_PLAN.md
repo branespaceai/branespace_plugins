@@ -1,7 +1,7 @@
 # ADR-122 Transition And Current Execution Order (Not An ADR)
 
 Date: 2026-07-22
-Status: macOS provider source stage in progress; no execution handler
+Status: private macOS mechanics locally exercised; no source-bound receipt or handler
 Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
 
 This current plan implements only the provider-owned side of the Accepted
@@ -16,13 +16,36 @@ idempotency, execution-service, surface, or agent-role schemas.
 3. Validate its exact plugin/provider identity, critical risk, runtime
    artifacts, and POSIX-package reference.
 4. Validate one provider descriptor and one exact ADR-118 sidecar.
-5. Validate zero provider handlers and zero production/provider
+5. Validate zero provider handlers and zero Core-reachable or registered
    process-execution paths.
 6. Preserve and run the historical Debian fixture evidence while labeling it
    historical rather than current product authority.
-7. Implement and natively test the real macOS executor next, but keep it
+7. Implement and natively test the real macOS executor while keeping it
    unregistered until a later Accepted Core companion defines the exact
-   binding, authority, cancellation, idempotency, and service membrane.
+   binding, authority, cancellation, idempotency, and service membrane. This
+   current working tree passes that local matrix on the recorded Darwin host,
+   but this is not a durable source-bound receipt, registration gate, readiness
+   result, or later composed conformance decision.
+
+The native matrix covers exact argv/cwd/environment/principal context, native
+shebang and `ENOEXEC` behavior, concurrent binary streams, exact cap and
+cap-plus-one retention, exit/signal observation, pre- and post-launch
+cancellation/deadline behavior, TERM-to-KILL ordering before exact reap,
+same-group best-effort cleanup, detached-descendant survival, and the positive
+proof that cwd is not containment. It authors no public resource or authority
+schema and makes no cross-host portability claim.
+
+The current local test observation was obtained on macOS 26.5.2 build 25F84,
+Darwin 25.5.0 arm64, Python 3.14.5, and Apple clang 21.0.0. It is not yet a
+durable source-bound receipt. Later release, architecture, race/stress, and
+dependency-provenance receipts remain separate evidence.
+
+This observation assumes the dedicated verifier process has no competing child
+reaper. The current SIGCHLD-disposition gate does not prove process-wide
+absence of another `waitpid(-1)` caller. Because the staged runtime does not
+enforce exclusive process-wide reaping custody, handler registration remains
+blocked until the accepted Core composition enforces that invariant or supplies
+an equivalently safe process-custody mechanism.
 
 ## Provider-family order
 

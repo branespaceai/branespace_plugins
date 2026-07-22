@@ -10,7 +10,7 @@ Each provider owns only its native platform mechanics and bounded transient
 observations. Agent engines may eventually consume typed host-bound roles; they
 do not import providers or acquire ambient computer authority.
 
-## Current source stage
+## Current provider-private mechanics stage
 
 Only one provider is currently source-staged:
 
@@ -28,10 +28,26 @@ contract sidecar. Registration fails before contribution off Darwin, for an
 effective root principal, or when real and effective user/group identities
 differ.
 
-The plugin deliberately registers **no handler**. It performs no process
-launch and is unreachable from generic invocation, CLI, HTTP, and agent
-callbacks. Installation or activation does not imply readiness, native
-conformance, execution authority, or a working computer resource.
+The plugin runtime deliberately registers **no handler** and does not import
+the provider-private executor. The executor is now a declared runtime artifact
+and is called only by tests; native mechanics run on an eligible Darwin host,
+while bounded source/unit tests may mock the host gate. It has one exact
+`Popen` attempt, literal POSIX argv transport, a sealed environment, bounded
+concurrent binary drains, finite cancellation/deadline escalation, and
+exclusive direct-child reap custody.
+
+That custody evidence currently relies on the dedicated native-test process
+having exclusive process-wide ownership of child reaping while the executor is
+active. The source-staged runtime composition does not yet enforce the absence
+of a competing `waitpid(-1)` reaper. Handler registration therefore remains
+blocked until the later accepted composition can enforce that invariant (or
+replace it with an equivalently safe custody mechanism).
+
+No execution path is reachable through Core, generic invocation, CLI, HTTP, or
+agent callbacks. Installation or activation does not imply readiness,
+execution authority, or a working computer resource. The current local native
+test observation is not a durable, source-bound conformance receipt and is not
+the later host-composed resource/binding/authority conformance decision.
 
 ## Provider family
 
@@ -78,6 +94,9 @@ paths are never artifacts by implication.
 
 ## Verification
 
-`python3 scripts/verify.py` checks the exact clean Core pin, the source-stage
-boundaries, and the preserved historical fixture tests. A successful result is
-not an execution-readiness or native-conformance claim.
+`python3 scripts/verify.py` checks the exact clean Core pin, handler-free runtime
+boundary, provider-private native Darwin mechanics, and preserved historical
+fixture tests. Its success message distinguishes an eligible native-evidence
+host from a source/historical-only pass. A successful result is not execution
+readiness or a complete computer-resource conformance claim. On any ineligible
+host, skipped native tests supply no macOS evidence.
