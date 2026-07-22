@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Verify the fixture-only conformance evidence repository.
+"""Verify the source-staged macOS provider and historical fixture evidence.
 
-This script is a developer/test entrypoint.  It does not expose a computer
-resource, register a provider, or invoke a production capability.
+This developer entrypoint verifies source declarations only.  It does not
+invoke a computer resource or make the staged provider execution-ready.
 """
 
 from __future__ import annotations
@@ -64,14 +64,15 @@ def main() -> int:
         return 1
 
     result = subprocess.run(
-        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"],
         cwd=project_root,
         check=False,
     )
     if result.returncode == 0:
         print(
-            "Fixture source verification passed; this is not a trusted-host "
-            "or isolated conformance PASS."
+            "Source-stage and historical fixture verification passed; the "
+            "macOS provider has no handler, and this is not execution "
+            "readiness or a conformance PASS."
         )
     return result.returncode
 

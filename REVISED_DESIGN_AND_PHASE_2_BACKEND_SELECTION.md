@@ -7,9 +7,11 @@ Core evidence pin: `ec13156926164922ad0b42b2cdce408e085ce6c8`
 ADR-117 package status: **not authored or frozen**
 Production capability status: **absent and inactive**
 
-> Historical backend evidence record. Its systemd-scope rejection remains
-> controlling. Its candidate synchronous CLI surface and deferred agent/artifact
-> sequencing are superseded by
+> Historical backend evidence record. Core ADR-122 at the exact revision in
+> `CORE_PIN` is now the sole current architecture authority. The
+> systemd-scope rejection remains controlling only for that exact historical
+> Debian isolated candidate. Its candidate synchronous CLI surface and
+> agent/artifact sequencing are superseded by the current transition sections in
 > [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md)
 > and
 > [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
@@ -19,12 +21,10 @@ Production capability status: **absent and inactive**
 > service, make transport authentication distinct from consent/authority,
 > require exact execution intent/terminal anchors with Run/Move only for genuine
 > agent ancestry, keep supervised standalone materialization eligible, and gate
-> captured streams separately from generated workspace-file snapshots. Their
-> first destination is the exact host-bound canonical ObjectStore with verified
-> write/readback; plugin destination identities are conditional. Their exact
-> target is Debian GNU/Linux 13.6 amd64, with no macOS/Windows claim and no
-> cross-OS provider fallback. This historical read-only workspace candidate does
-> not satisfy the generated-file gate.
+> captured streams separately from generated workspace-file snapshots. Those
+> historical artifact and isolation gates do not govern the ADR-122 macOS
+> trusted-host source stage. This read-only workspace candidate remains rejected
+> and supplies no current macOS conformance evidence.
 
 ## 1. Decision At This Checkpoint
 

@@ -1,4 +1,52 @@
-# Three-Track Computer-Resource Conformance Plan (Not An ADR)
+# ADR-122 Transition And Current Execution Order (Not An ADR)
+
+Date: 2026-07-22
+Status: macOS provider source stage in progress; no execution handler
+Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
+
+This current plan implements only the provider-owned side of the Accepted
+boundary. It does not allocate Core resource, binding, consent, delegation,
+idempotency, execution-service, surface, or agent-role schemas.
+
+## Immediate gates
+
+1. Pin one committed, clean Core revision containing ADR-122 and the exact
+   ADR-117 contract packages.
+2. Stage exactly one independently installable macOS provider root.
+3. Validate its exact plugin/provider identity, critical risk, runtime
+   artifacts, and POSIX-package reference.
+4. Validate one provider descriptor and one exact ADR-118 sidecar.
+5. Validate zero provider handlers and zero production/provider
+   process-execution paths.
+6. Preserve and run the historical Debian fixture evidence while labeling it
+   historical rather than current product authority.
+7. Implement and natively test the real macOS executor next, but keep it
+   unregistered until a later Accepted Core companion defines the exact
+   binding, authority, cancellation, idempotency, and service membrane.
+
+## Provider-family order
+
+The first-product local family is macOS current-user trusted-host, then an
+independently gated Linux current-user trusted-host provider, then an
+independently gated Windows current-user trusted-host provider. These are
+separate installable plugin roots and runtime identities. Shared test vectors
+are permitted; shared production runtime modules, universal platform dispatch,
+provider substitution, and cross-OS fallback are prohibited.
+
+Workspace isolation, administrator execution, artifact materialization,
+remote/cloud providers, PTY/session behavior, and computer-capable agent roles
+remain independent later tracks. Their guarantees are not weakened, but they
+are not conjunctive blockers for source-staging the first honest trusted-host
+provider.
+
+## Historical fixture evidence
+
+The record below is preserved verbatim except for this authority label. Its
+Debian target, working contract names, fixture-only status, and conjunctive
+trusted-host/isolation/artifact gate describe the pre-ADR-122 checkpoint, not
+the current implementation order.
+
+# Historical: Three-Track Computer-Resource Conformance Plan (Not An ADR)
 
 Date: 2026-07-14
 Evidence repinned: 2026-07-15

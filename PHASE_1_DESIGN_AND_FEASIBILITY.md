@@ -1,10 +1,11 @@
 # Phase 1: Default Local Computer-Resource Plugin Design And Feasibility
 
-> Historical record, accepted directionally on 2026-07-13. Its detailed
-> ownership, authority, gap decomposition, and backend-neutral claims are
-> superseded by the historical backend evidence in
+> Historical record, accepted directionally on 2026-07-13. Core ADR-122 at the
+> exact revision in `CORE_PIN` is now the sole current architecture authority.
+> Its detailed ownership, authority, gap decomposition, and backend-neutral
+> claims are superseded by the historical backend evidence in
 > [`REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md`](REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md)
-> and the governing decisions in
+> and by the current transition sections in
 > [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md)
 > and
 > [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
@@ -14,12 +15,9 @@
 > above govern current work. The historical revision rejects its selected backend
 > and does not authorize a runner spike. Acceptance of ADR-116's current bounded
 > model-only operation, now initiated through direct CLI or typed HTTP, is not
-> gated by this computer-resource work.
-> The governing records additionally make those two future computer surfaces
-> coequal, keep transport authentication separate from consent/authority, and
-> require both captured-stream and generated workspace-file artifact source
-> gates on the exact Debian GNU/Linux 13.6 amd64 target; this body is not current
-> authority for those subjects.
+> gated by this computer-resource work. Its former Debian-first conjunctive
+> isolation/artifact gate is historical and does not govern the ADR-122 macOS
+> trusted-host provider rollout.
 
 Date: 2026-07-12
 Evidence repinned: 2026-07-14

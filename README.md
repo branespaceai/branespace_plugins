@@ -1,66 +1,83 @@
-# Branespace local computer-resource plugin
+# Branespace local computer-resource provider family
 
-This repository is at a fixture-only conformance checkpoint for two distinct,
-immutable Day 1 local-execution contracts: explicit trusted-host/admin argv
-execution with no containment claim, and high-assurance workspace-isolated argv
-execution. They share only a small operation membrane, never downgrade into
-one another, and remain inactive pending independent conformance. Executable
-evidence is confined to test fixtures; it is unreachable from production and
-currently records both real execution gates as NO-GO. The membrane
-supports supervised authorization and explicitly user-approved finite
-run/session delegation through one transport-neutral application-service
-boundary. Direct CLI and typed HTTP are coequal Day 1 adapters to that service;
-transport authentication is actor/origin authentication, not critical consent
-or execution authority. Exact-byte artifact materialization is a separate
-mandatory Day 1 contract with independent captured-stream and generated
-workspace-file source gates. Stream-only materialization is not artifact-
-complete, and exact execution intent/terminal are always the source anchors;
-Run/Move apply only to genuinely agent-owned executions, so supervised
-standalone executions remain eligible.
+This repository is a source catalog for independently installable local
+computer-resource providers. Core ADR-122 at the exact revision in
+[`CORE_PIN`](CORE_PIN) is the governing architecture authority.
 
-This work does not gate Core's current ADR-116 bounded model-only operation,
-which has direct CLI and typed HTTP initiation. It gates only a future Day 1
-computer-capable product profile, and it does not integrate with ADR-116's
-current restricted provider context.
+Core owns stable contract identity, resource binding, critical authority,
+intent-before-effect ordering, cancellation custody, and durable provenance.
+Each provider owns only its native platform mechanics and bounded transient
+observations. Agent engines may eventually consume typed host-bound roles; they
+do not import providers or acquire ambient computer authority.
 
-The exact current conformance target is Debian GNU/Linux 13.6 (trixie), amd64.
-This repository makes no macOS or Windows support claim.
-OS-specific providers remain independent, explicitly bound, and separately
-conformance-gated; there is no cross-OS fallback or shared backend abstraction.
+## Current source stage
 
-The evaluated Debian 13/trixie amd64 Bubblewrap + static preflight
-verifier/launcher/trampoline + transient systemd user-scope/cgroup-v2 backend
-remains rejected because systemd v257's pidfd-input scope attachment performs
-a racy numeric cgroup move. `clone3(CLONE_INTO_CGROUP)` plus safely delegated
-cgroup v2 remains the leading unavailable full-backend direction in the
-required isolated track; only fixed-function P0 probes exist. It also requires
-a separately proven pre-payload-exec release barrier
-because clone does not order parent validation before child execution. No
-runner is authorized.
+Only one provider is currently source-staged:
 
-For the first local artifact slice, the exact host-bound canonical ObjectStore
-adapter is the accepted destination shape, subject to a verified write/readback
-receipt. Plugin/provider/runtime-artifact destination identity is required only
-when a real plugin-provided destination is explicitly selected. The rejected
-historical systemd candidate's read-only workspace cannot pass the Day 1
-generated-file gate. The current clone3 direction selects an operation-private
-bounded writable output area, but its confinement and the independent pre-
-terminal sealed-file source profile remain unproven P0s; the output mount and
-cgroup must be gone before the execution terminal.
+| Identity | Value |
+| --- | --- |
+| Plugin | `ai.branespace.provider.computer.local_macos` |
+| Provider | `ai.branespace.provider.computer.local_macos.current_user` |
+| Capability | `computer.execute` |
+| Risk | `critical` |
+| Contract | `computer.execute.trusted_host.posix_argv.v1` |
+| Trust | `trusted_host`; `containment=none` |
 
-- Core evidence is pinned read-only in [`CORE_PIN`](CORE_PIN).
-- The current two-contract decision, host authority modes, release-ordering
-  correction, independent artifact gate, and multi-resource agent-binding
-  requirements are in
-  [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md).
-- The executable fixture-evidence ledger and conformance plan for trusted-host,
-  clone3/cgroup-v2 isolated, and exact-byte artifact tracks is in
-  [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md).
-- The accepted rejected-systemd backend evidence record is
-  [`REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md`](REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md).
-- The earlier Phase 1 record is retained as historical context only.
+The plugin declares one capability descriptor and one exact ADR-118 provider
+contract sidecar. Registration fails before contribution off Darwin, for an
+effective root principal, or when real and effective user/group identities
+differ.
 
-There is currently no production runner, plugin manifest, contract package,
-provider handler, registered capability, or production activation in this
-repository. Fixed-function launchers and probes exist only under the test
-fixture tree and report both real execution gates as NO-GO on the current host.
+The plugin deliberately registers **no handler**. It performs no process
+launch and is unreachable from generic invocation, CLI, HTTP, and agent
+callbacks. Installation or activation does not imply readiness, native
+conformance, execution authority, or a working computer resource.
+
+## Provider family
+
+macOS, Linux, and Windows are separate installable plugins with separate
+provider identities, runtime artifacts, readiness, and native conformance
+gates. Linux may later reference the accepted POSIX argv package. Windows uses
+the independently accepted CreateProcess/MSVCRT package. There is no universal
+runtime entrypoint, platform substitution, or cross-OS fallback.
+
+Shared test vectors and build helpers are acceptable. Production runtime
+modules are not shared across OS providers.
+
+## Historical evidence
+
+The existing Debian 13.6 fixtures and rejected systemd/cgroup isolation
+candidate are retained as dated historical evidence. Their recorded
+`NO_GO` results remain true for those exact candidates, but they are not
+current architecture authority and do not prove or block macOS trusted-host
+conformance.
+
+See:
+
+- [`LOCAL_EXECUTION_CONTRACT_DECISION.md`](LOCAL_EXECUTION_CONTRACT_DECISION.md)
+  for the current repository boundary followed by the historical design record;
+- [`NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md`](NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md)
+  for current execution order followed by the historical fixture ledger;
+- [`REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md`](REVISED_DESIGN_AND_PHASE_2_BACKEND_SELECTION.md)
+  for the exact rejected historical isolated backend; and
+- [`PHASE_1_DESIGN_AND_FEASIBILITY.md`](PHASE_1_DESIGN_AND_FEASIBILITY.md)
+  for earlier non-authoritative exploration.
+
+## Deferred independent contracts
+
+The exact resource descriptor, resource binding, supervised authorization,
+finite Run delegation, idempotency and terminal state machine, dedicated Core
+service, CLI/HTTP adapters, and computer-capable agent profile require later
+Accepted Core authority before execution can be exposed.
+
+Administrator execution, workspace isolation, remote/cloud providers,
+PTY/background sessions, secret injection, file capture, and artifact
+materialization remain independent contracts. An unavailable isolated resource
+must never downgrade to trusted-host execution, and execution streams or host
+paths are never artifacts by implication.
+
+## Verification
+
+`python3 scripts/verify.py` checks the exact clean Core pin, the source-stage
+boundaries, and the preserved historical fixture tests. A successful result is
+not an execution-readiness or native-conformance claim.

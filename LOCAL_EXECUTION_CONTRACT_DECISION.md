@@ -1,4 +1,41 @@
-# Local Execution Contract Split — Design Decision (Not An ADR)
+# ADR-122 Local Provider-Family Transition (Not An ADR)
+
+Date: 2026-07-22
+Status: current repository implementation boundary; macOS source stage only
+Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
+
+Core ADR-122 is the sole architecture authority for current implementation.
+This record does not amend it. The current first slice is one independently
+installable macOS current-user trusted-host provider declaring the exact
+`computer.execute.trusted_host.posix_argv.v1` package at critical risk.
+
+The source stage contributes one provider descriptor and one ADR-118 contract
+sidecar, but deliberately registers no handler. It defines no resource,
+binding, authority, idempotency, consent, execution-service, CLI, HTTP, or
+agent-role schema. It performs no OS work and cannot execute a command through
+Core.
+
+Future Linux and Windows providers are independently identified, installed,
+bound, and natively conformance-gated. Linux may declare the POSIX package only
+after its own native proof. Windows uses the independently accepted
+`computer.execute.trusted_host.windows_create_process.v1` package. There is no
+platform fallback or provider substitution.
+
+Administrator execution, workspace isolation, artifact materialization,
+remote resources, PTY/session behavior, and computer-capable agent profiles
+remain independent later contracts. They are not conjunctive blockers for the
+first honest current-user trusted-host provider.
+
+## Historical-record disposition
+
+The record below is retained as historical design and fixture evidence. Its
+working contract names, exact Debian current-target claim, fixture-only
+repository claim, and conjunctive trusted-host/isolation/artifact product gate
+are superseded. Its exact Debian fixtures and rejected systemd/cgroup backend
+remain evidence only for those historical candidates and must not be presented
+as ADR-122 macOS conformance.
+
+# Historical: Local Execution Contract Split — Design Decision (Not An ADR)
 
 Date: 2026-07-13
 Amended: 2026-07-14 for direct-surface, artifact-source, destination, and platform clarification
