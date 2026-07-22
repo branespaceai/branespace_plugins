@@ -1,13 +1,14 @@
 {
   "id": "ai.branespace.memory.local_vector",
   "name": "Local Vector Memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "provider",
   "entrypoints": {
     "python": "memory_runtime.runtime:register"
   },
   "runtime_artifacts": [
     "memory_runtime/__init__.py",
+    "memory_runtime/revectorization.py",
     "memory_runtime/runtime.py",
     "memory_runtime/strategy.py"
   ],
@@ -80,7 +81,8 @@
   "projections": [],
   "streams": [],
   "migrations": [
-    "migrations/001_memory.sql"
+    "migrations/001_memory.sql",
+    "migrations/002_revectorization_invariants.sql"
   ],
   "settings_schema": {
     "type": "object",

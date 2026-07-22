@@ -19,7 +19,10 @@ from memory_runtime.strategy import (
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
-_MIGRATION = _ROOT / "migrations" / "001_memory.sql"
+_MIGRATIONS = (
+    _ROOT / "migrations" / "001_memory.sql",
+    _ROOT / "migrations" / "002_revectorization_invariants.sql",
+)
 
 _SCOPE_ID = "tests.memory.scope"
 _CAUSAL_ID = "tests.memory.causal"
@@ -68,7 +71,8 @@ class _ProviderDatabase:
     def __init__(self) -> None:
         self.connection = sqlite3.connect(":memory:", isolation_level=None)
         self.connection.execute("PRAGMA foreign_keys = ON")
-        self.connection.executescript(_MIGRATION.read_text(encoding="utf-8"))
+        for migration in _MIGRATIONS:
+            self.connection.executescript(migration.read_text(encoding="utf-8"))
         self.in_transaction = False
         self.current_statement_count = 0
         self.max_statement_count = 0
@@ -380,7 +384,7 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
         self.assertEqual(
             self.database.scalar("SELECT COUNT(*) FROM memory_mutations"), 1
         )
-        self.assertEqual(self.database.max_statement_count, 12)
+        self.assertEqual(self.database.max_statement_count, 13)
 
         generation_row = self.database.connection.execute(
             """
@@ -444,7 +448,7 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
         source_pin = self._pin_result()["generation_pin"]
         target_pin = str(uuid4())
         action_id = str(uuid4())
-        core_job_id = str(uuid4())
+        core_job_id = action_id
         target_settings_revision = "tests.settings.revision.2"
         high_water = self.database.scalar(
             "SELECT MAX(mutation_sequence) FROM memory_mutations WHERE memory_scope_id = ?",
@@ -452,6 +456,15 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
         )
         self.assertIs(type(high_water), int)
         assert isinstance(high_water, int)
+        last_memory_id = self.database.scalar(
+            """
+            SELECT memory_id FROM memory_revisions
+            WHERE memory_scope_id = ? AND mutation_sequence = ?
+            ORDER BY memory_id DESC LIMIT 1
+            """.strip(),
+            (_SCOPE_ID, high_water),
+        )
+        self.assertIs(type(last_memory_id), str)
 
         def create_build(database: _DatabaseFacade) -> None:
             database.execute(
@@ -571,10 +584,11 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
                 UPDATE memory_revectorizations
                 SET state = 'promoted',
                     checkpoint_mutation_sequence = ?,
+                    last_memory_id = ?,
                     promotion_high_water = ?
                 WHERE action_id = ? AND state = 'building'
                 """.strip(),
-                (high_water, high_water, action_id),
+                (high_water, last_memory_id, high_water, action_id),
             )
 
         self.database.with_transaction(promote)
@@ -887,7 +901,7 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
             propositions=initial,
             vectors=initial_vectors,
         )
-        self.assertEqual(self.database.max_statement_count, 30)
+        self.assertEqual(self.database.max_statement_count, 31)
         founding_pin = self._pin_result()["generation_pin"]
         late = "Late semantic match."
 

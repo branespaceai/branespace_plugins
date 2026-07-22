@@ -739,6 +739,10 @@ def _commit_retained(
             raise _failure()
         return "declined"
 
+    _require_revectorization_write_open(
+        database,
+        memory_scope_id=memory_scope_id,
+    )
     database.execute(
         """
         INSERT INTO memory_mutations (
@@ -823,6 +827,26 @@ def _commit_retained(
     if changed != 1:
         raise _failure()
     return "retained"
+
+
+def _require_revectorization_write_open(
+    database: Any,
+    *,
+    memory_scope_id: str,
+) -> None:
+    row = database.fetch_one(
+        """
+        SELECT 1
+        FROM memory_revectorizations
+        WHERE memory_scope_id = ? AND state = 'ready'
+        LIMIT 1
+        """.strip(),
+        (memory_scope_id,),
+    )
+    if row is not None:
+        if row != (1,):
+            raise _failure()
+        raise _failure()
 
 
 def _confirm_expected_generation(

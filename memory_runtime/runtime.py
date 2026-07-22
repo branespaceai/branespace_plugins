@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .revectorization import revectorize
 from .strategy import observe, recall, resolve_active_generation
 
 PLUGIN_ID = "ai.branespace.memory.local_vector"
@@ -24,10 +25,6 @@ MEMORY_REVECTORIZE_CONTRACT_DIGEST = (
 )
 
 
-class LocalVectorMemoryRevectorizationUnavailable(RuntimeError):
-    """Fixed failure until the ADR-121 durable worker context is available."""
-
-
 def handle_observe(request, context):
     return observe(request, context)
 
@@ -36,12 +33,8 @@ def handle_recall(request, context):
     return recall(request, context)
 
 
-def handle_revectorize(_request, _context):
-    # Registration and private schema are production-shaped, but Core does not
-    # yet expose the durable revectorization worker/context admitted by ADR-121.
-    raise LocalVectorMemoryRevectorizationUnavailable(
-        "local vector Memory revectorization is unavailable"
-    )
+def handle_revectorize(request, context):
+    return revectorize(request, context)
 
 
 def resolve_observe_active_generation(query, context):
@@ -49,6 +42,10 @@ def resolve_observe_active_generation(query, context):
 
 
 def resolve_recall_active_generation(query, context):
+    return resolve_active_generation(query, context)
+
+
+def resolve_revectorize_active_generation(query, context):
     return resolve_active_generation(query, context)
 
 
@@ -107,4 +104,8 @@ def register(context) -> None:
         contract_id=MEMORY_REVECTORIZE_CONTRACT_ID,
         contract_digest=MEMORY_REVECTORIZE_CONTRACT_DIGEST,
         handler=handle_revectorize,
+    )
+    context.declare_memory_active_generation_pin_resolver(
+        provider_id=REVECTORIZE_PROVIDER_ID,
+        resolver=resolve_revectorize_active_generation,
     )

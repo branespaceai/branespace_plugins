@@ -104,13 +104,18 @@ def _baseline() -> dict[str, Any]:
     )
 
     migrations = baseline["migration_checksums"]
-    if type(migrations) is not dict or set(migrations) != {"migrations/001_memory.sql"}:
+    expected_migrations = {
+        "migrations/001_memory.sql",
+        "migrations/002_revectorization_invariants.sql",
+    }
+    if type(migrations) is not dict or set(migrations) != expected_migrations:
         raise VerificationError("baseline migration checksums are not exact")
-    _required_digest(
-        migrations["migrations/001_memory.sql"],
-        name="migration_checksums.migrations/001_memory.sql",
-        prefix=False,
-    )
+    for migration_path in sorted(expected_migrations):
+        _required_digest(
+            migrations[migration_path],
+            name=f"migration_checksums.{migration_path}",
+            prefix=False,
+        )
 
     contracts = baseline["contract_digests"]
     if type(contracts) is not dict or set(contracts) != set(_CONTRACT_STEWARDS):

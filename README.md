@@ -16,6 +16,16 @@ Current working behavior:
   or FTS fallback.
 - completed observations are idempotent; declined observations retain no
   prompt or extraction content; retained replay cannot mutate accepted vectors.
+- `memory.revectorize.v1` builds a deterministic Job-owned shadow generation in
+  pages of at most eight current revisions, calls only the sealed target
+  embedding provider outside private transactions, catches up concurrent
+  observations, and atomically promotes only after exact current-revision
+  coverage. Committed pages and promotion markers survive restart; production
+  acceptance interrupts after one committed page and proves that a fresh
+  interpreter retries only the missing page before promotion.
+- cancellation and cutover share the host's Job fence. Cancellation abandons a
+  private build only through an explicit cancellation-reconciliation context;
+  a committed target-active marker is reconciled as completion instead.
 - the private corpus survives runtime and process restart. Production
   acceptance reloads Core and the plugin in a fresh interpreter and recalls
   using the durable grants created before restart.
@@ -26,12 +36,12 @@ Current working behavior:
 
 ## Current boundary
 
-The manifest and private schema reserve `memory.revectorize.v1`, and the
-settings action is declared, but its handler deliberately returns a fixed
-unavailable result. Core does not yet expose the narrow durable worker context
-needed to reacquire the exact source generation safely after restart. The
-Memory-aware agent profile and end-user CLI/HTTP flow are also later slices;
-this checkpoint must not be presented as their acceptance.
+Revectorization is implemented only through the narrow durable host context; it
+does not import Core or any concrete model provider. Core currently admits the
+first production slice only for an exact secretless `local_runtime` /
+`local_process` embedding target. Corpus-wide cloud-egress policy is later
+work. The Memory-aware agent profile and end-user CLI/HTTP flow are separate
+Core slices and are not established merely by this plugin implementation.
 
 ## Exact verification
 
@@ -39,8 +49,8 @@ The production compatibility pin is
 `acceptance/adr121-core-baseline.json`. It requires one exact Core checkout that
 is clean including ordinary untracked files, and verifies the canonical
 manifest digest, the sealed runtime artifact revision, migration checksums, all
-five contract digests, the complete Memory test suite, and fresh-process
-Recall.
+five contract digests, the complete Memory test suite, fresh-process Recall,
+and in-progress revectorization recovery.
 
 Run:
 

@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CORE_ROOT_VALUE = os.environ.get("BRANESPACE_CORE_ROOT")
@@ -15,14 +16,24 @@ if _CORE_ROOT_VALUE is not None:
     if str(_CORE_ROOT) not in sys.path:
         sys.path.insert(0, str(_CORE_ROOT))
 
-from memory_runtime import runtime  # noqa: E402
-
-from branespace.app.services.plugin_runtime.commands import RuntimeRegistrationContext  # noqa: E402
+from branespace.app.services.plugin_runtime.commands import (  # noqa: E402
+    RuntimeRegistrationContext,
+)
+from branespace.data_layer.sqlite.plugins.migrations import (  # noqa: E402
+    PluginMigration,
+    plugin_migration_authorizer,
+    split_plugin_sql_statements,
+)
 from branespace.kernel.domain.permissions import RiskClass  # noqa: E402
 from branespace.kernel.domain.plugins import PluginManifest  # noqa: E402
 
+from memory_runtime import runtime  # noqa: E402
+
 _MANIFEST_PATH = _ROOT / "plugin.json"
-_MIGRATION_PATH = _ROOT / "migrations" / "001_memory.sql"
+_MIGRATION_PATHS = (
+    _ROOT / "migrations" / "001_memory.sql",
+    _ROOT / "migrations" / "002_revectorization_invariants.sql",
+)
 
 _OBSERVE_DIGEST = (
     "sha256:2f1a14b811a5c8f20643c658260d7e383e6a9bd21eeb0541a28bb0aa0fd741b5"
@@ -41,6 +52,129 @@ _MODEL_EMBED_DIGEST = (
 )
 
 
+def _seed_legacy_revectorization(
+    connection: sqlite3.Connection,
+    *,
+    memory_scope_id: str,
+    action_id: str,
+    core_job_id: str,
+    checkpoint_mutation_sequence: int = 0,
+    last_memory_id: object | None = None,
+    proposition_count: int = 1,
+) -> tuple[str, str, str]:
+    observation_id = f"{memory_scope_id}.observation"
+    source_pin = f"{memory_scope_id}.source"
+    target_pin = f"{memory_scope_id}.target"
+    target_settings_revision = f"{memory_scope_id}.settings.target"
+    connection.execute(
+        """
+        INSERT INTO memory_observations (
+            observation_id, memory_scope_id, operation_binding_digest,
+            causal_exclusion_id, status, disposition, generation_pin,
+            proposition_count
+        ) VALUES (?, ?, ?, ?, 'completed', 'retained', ?, ?)
+        """,
+        (
+            observation_id,
+            memory_scope_id,
+            "sha256:" + ("a" * 64),
+            f"{memory_scope_id}.causal",
+            source_pin,
+            proposition_count,
+        ),
+    )
+    generation_sql = """
+        INSERT INTO memory_generations (
+            generation_pin, memory_scope_id, state,
+            embedding_provider_id, embedding_provider_plugin_id,
+            embedding_provider_artifact_digest, embedding_model_id,
+            embedding_revision_kind, embedding_revision_id,
+            vector_space_schema_id, vector_space_digest, dimensions,
+            query_preprocessing_id, document_preprocessing_id,
+            encoding, normalization, distance_metric,
+            desired_settings_revision, created_observation_id,
+            created_action_id
+        ) VALUES (?, ?, ?, 'legacy.embed', 'legacy.plugin', ?,
+                  'legacy.model', 'immutable', ?,
+                  'model.embed.vector_space.v1', ?, 3, 'query.v1',
+                  'document.v1', 'base64-f32le', 'none', 'cosine', ?, ?, ?)
+    """
+    connection.execute(
+        generation_sql,
+        (
+            source_pin,
+            memory_scope_id,
+            "active",
+            "sha256:" + ("b" * 64),
+            "weights.source",
+            "sha256:" + ("c" * 64),
+            f"{memory_scope_id}.settings.source",
+            observation_id,
+            None,
+        ),
+    )
+    connection.execute(
+        generation_sql,
+        (
+            target_pin,
+            memory_scope_id,
+            "building",
+            "sha256:" + ("d" * 64),
+            "weights.target",
+            "sha256:" + ("e" * 64),
+            target_settings_revision,
+            None,
+            action_id,
+        ),
+    )
+    connection.execute(
+        """
+        INSERT INTO memory_revectorizations (
+            action_id, core_job_id, memory_scope_id,
+            source_generation_pin, target_generation_pin,
+            desired_settings_revision, state, source_high_water,
+            checkpoint_mutation_sequence, last_memory_id,
+            promotion_high_water
+        ) VALUES (?, ?, ?, ?, ?, ?, 'building', ?, ?, ?, NULL)
+        """,
+        (
+            action_id,
+            core_job_id,
+            memory_scope_id,
+            source_pin,
+            target_pin,
+            target_settings_revision,
+            checkpoint_mutation_sequence,
+            checkpoint_mutation_sequence,
+            last_memory_id,
+        ),
+    )
+    return observation_id, source_pin, target_pin
+
+
+def _apply_second_migration_under_host_authorizer(
+    connection: sqlite3.Connection,
+) -> None:
+    migration = PluginMigration(
+        migration_path="migrations/002_revectorization_invariants.sql",
+        sql=_MIGRATION_PATHS[1].read_text(encoding="utf-8"),
+    )
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.set_authorizer(plugin_migration_authorizer)
+        try:
+            for statement in split_plugin_sql_statements(migration):
+                connection.execute(statement)
+        finally:
+            connection.set_authorizer(None)
+        connection.execute("COMMIT")
+    except BaseException:
+        connection.set_authorizer(None)
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+        raise
+
+
 class LocalVectorMemoryContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.source = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
@@ -55,11 +189,18 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             self.manifest.runtime_artifacts,
             (
                 "memory_runtime/__init__.py",
+                "memory_runtime/revectorization.py",
                 "memory_runtime/runtime.py",
                 "memory_runtime/strategy.py",
             ),
         )
-        self.assertEqual(self.manifest.migrations, ("migrations/001_memory.sql",))
+        self.assertEqual(
+            self.manifest.migrations,
+            (
+                "migrations/001_memory.sql",
+                "migrations/002_revectorization_invariants.sql",
+            ),
+        )
 
         provisions = {
             provision.name: (
@@ -127,7 +268,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             )
         )
 
-    def test_runtime_registers_three_exact_handlers_and_two_pin_resolvers(self) -> None:
+    def test_runtime_registers_three_exact_handlers_and_pin_resolvers(self) -> None:
         context = RuntimeRegistrationContext(plugin_id=runtime.PLUGIN_ID)
 
         runtime.register(context)
@@ -171,19 +312,17 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             (
                 (runtime.OBSERVE_PROVIDER_ID, "memory.observe"),
                 (runtime.RECALL_PROVIDER_ID, "memory.recall"),
+                (runtime.REVECTORIZE_PROVIDER_ID, "memory.revectorize"),
             ),
         )
 
-    def test_revectorization_placeholder_is_fixed_and_context_blind(self) -> None:
-        class Hostile:
-            def __getattribute__(self, _name: str) -> object:
-                raise AssertionError("placeholder inspected semantic context")
-
-        with self.assertRaisesRegex(
-            runtime.LocalVectorMemoryRevectorizationUnavailable,
-            "^local vector Memory revectorization is unavailable$",
-        ):
-            runtime.handle_revectorize(Hostile(), Hostile())
+    def test_revectorization_handler_delegates_to_private_strategy(self) -> None:
+        request = object()
+        context = object()
+        expected = {"schema_version": 1, "outcome": "activated"}
+        with patch.object(runtime, "revectorize", return_value=expected) as delegated:
+            self.assertEqual(runtime.handle_revectorize(request, context), expected)
+        delegated.assert_called_once_with(request, context)
 
     def test_runtime_has_no_core_provider_storage_network_or_hashing_imports(
         self,
@@ -214,17 +353,45 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
         self.assertTrue(imported_roots <= allowed_roots, imported_roots - allowed_roots)
 
     def test_private_migration_applies_cleanly_to_independent_databases(self) -> None:
-        migration = _MIGRATION_PATH.read_text(encoding="utf-8")
-        connections = [sqlite3.connect(":memory:") for _ in range(2)]
+        connections = [
+            sqlite3.connect(":memory:", isolation_level=None) for _ in range(2)
+        ]
         try:
             for connection in connections:
                 connection.execute("PRAGMA foreign_keys = ON")
-                connection.executescript(migration)
+                for migration in _MIGRATION_PATHS:
+                    connection.executescript(migration.read_text(encoding="utf-8"))
                 self.assertEqual(
                     connection.execute("PRAGMA integrity_check").fetchone(), ("ok",)
                 )
                 self.assertEqual(
                     connection.execute("PRAGMA foreign_key_check").fetchall(), []
+                )
+                self.assertEqual(
+                    {
+                        row[0]
+                        for row in connection.execute(
+                            "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+                        ).fetchall()
+                    },
+                    set(),
+                )
+                action_sql = connection.execute(
+                    """
+                    SELECT sql FROM sqlite_master
+                    WHERE type = 'table' AND name = 'memory_revectorizations'
+                    """
+                ).fetchone()[0]
+                self.assertIn("action_id = core_job_id", action_sql)
+                self.assertEqual(
+                    action_sql.count(
+                        "REFERENCES memory_revectorization_invariant_values (accepted)"
+                    ),
+                    2,
+                )
+                self.assertIn(
+                    "REFERENCES memory_revisions (revectorization_cursor_key)",
+                    action_sql,
                 )
             connections[0].execute(
                 """
@@ -253,9 +420,355 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                 .fetchone(),
                 (0,),
             )
+            connections[0].execute("BEGIN IMMEDIATE")
+            _seed_legacy_revectorization(
+                connections[0],
+                memory_scope_id="tests.identity.guard.scope",
+                action_id="tests.identity.action",
+                core_job_id="tests.identity.job",
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
+                connections[0].execute("COMMIT")
+            connections[0].execute("ROLLBACK")
+
+            connections[0].execute("BEGIN IMMEDIATE")
+            _seed_legacy_revectorization(
+                connections[0],
+                memory_scope_id="tests.cursor.guard.scope",
+                action_id="tests.cursor.job",
+                core_job_id="tests.cursor.job",
+                checkpoint_mutation_sequence=1,
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
+                connections[0].execute("COMMIT")
+            connections[0].execute("ROLLBACK")
         finally:
             for connection in connections:
                 connection.close()
+
+    def test_second_migration_normalizes_legacy_action_identity_atomically(
+        self,
+    ) -> None:
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            connection.executescript(_MIGRATION_PATHS[0].read_text(encoding="utf-8"))
+            connection.execute("BEGIN IMMEDIATE")
+            _seed_legacy_revectorization(
+                connection,
+                memory_scope_id="legacy.scope.one",
+                action_id="legacy.action",
+                core_job_id="legacy.job",
+            )
+            _seed_legacy_revectorization(
+                connection,
+                memory_scope_id="legacy.scope.two",
+                action_id="legacy.job",
+                core_job_id="legacy.job.2",
+            )
+            connection.execute("COMMIT")
+
+            _apply_second_migration_under_host_authorizer(connection)
+
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT action_id, core_job_id, memory_scope_id
+                    FROM memory_revectorizations
+                    ORDER BY action_id
+                    """
+                ).fetchall(),
+                [
+                    ("legacy.job", "legacy.job", "legacy.scope.one"),
+                    ("legacy.job.2", "legacy.job.2", "legacy.scope.two"),
+                ],
+            )
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT memory_scope_id, created_action_id
+                    FROM memory_generations
+                    WHERE created_action_id IS NOT NULL
+                    ORDER BY memory_scope_id
+                    """
+                ).fetchall(),
+                [
+                    ("legacy.scope.one", "legacy.job"),
+                    ("legacy.scope.two", "legacy.job.2"),
+                ],
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA foreign_key_check").fetchall(), []
+            )
+            self.assertIsNone(
+                connection.execute(
+                    """
+                    SELECT 1 FROM sqlite_master
+                    WHERE type = 'table'
+                      AND name = 'memory_revectorization_identity_migration'
+                    """
+                ).fetchone()
+            )
+        finally:
+            connection.close()
+
+    def test_second_migration_preserves_valid_nonzero_legacy_cursor(self) -> None:
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            connection.executescript(_MIGRATION_PATHS[0].read_text(encoding="utf-8"))
+            connection.execute("BEGIN IMMEDIATE")
+            observation_id, source_pin, target_pin = _seed_legacy_revectorization(
+                connection,
+                memory_scope_id="legacy.valid.cursor.scope",
+                action_id="legacy.valid.cursor.action",
+                core_job_id="legacy.valid.cursor.job",
+                checkpoint_mutation_sequence=1,
+                last_memory_id="legacy.valid.cursor.memory",
+            )
+            connection.execute(
+                """
+                INSERT INTO memory_mutations (
+                    mutation_sequence, memory_scope_id, observation_id,
+                    mutation_kind, generation_pin
+                ) VALUES (1, 'legacy.valid.cursor.scope', ?,
+                          'observation_retained', ?)
+                """,
+                (observation_id, source_pin),
+            )
+            connection.execute(
+                """
+                INSERT INTO memories (memory_id, memory_scope_id, current_revision)
+                VALUES ('legacy.valid.cursor.memory',
+                        'legacy.valid.cursor.scope', 1)
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO memory_revisions (
+                    memory_scope_id, memory_id, revision,
+                    created_observation_id, proposition_ordinal,
+                    causal_exclusion_id, proposition_text,
+                    mutation_sequence
+                ) VALUES (
+                    'legacy.valid.cursor.scope',
+                    'legacy.valid.cursor.memory', 1, ?, 0,
+                    'legacy.valid.cursor.scope.causal',
+                    'Valid legacy proposition.', 1
+                )
+                """,
+                (observation_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO memory_vectors (
+                    memory_scope_id, generation_pin, memory_id,
+                    memory_revision, vector_space_digest, dimensions,
+                    vector_data
+                ) VALUES (
+                    'legacy.valid.cursor.scope', ?,
+                    'legacy.valid.cursor.memory', 1, ?, 3, ?
+                )
+                """,
+                (target_pin, "sha256:" + ("e" * 64), bytes(12)),
+            )
+            connection.execute("COMMIT")
+
+            _apply_second_migration_under_host_authorizer(connection)
+
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT action_id, core_job_id,
+                           checkpoint_mutation_sequence, last_memory_id
+                    FROM memory_revectorizations
+                    """
+                ).fetchone(),
+                (
+                    "legacy.valid.cursor.job",
+                    "legacy.valid.cursor.job",
+                    1,
+                    "legacy.valid.cursor.memory",
+                ),
+            )
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT created_action_id
+                    FROM memory_generations
+                    WHERE generation_pin = ?
+                    """,
+                    (target_pin,),
+                ).fetchone(),
+                ("legacy.valid.cursor.job",),
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA foreign_key_check").fetchall(),
+                [],
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA integrity_check").fetchone(),
+                ("ok",),
+            )
+        finally:
+            connection.close()
+
+    def test_second_migration_rejects_ambiguous_sequence_only_cursor(self) -> None:
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            connection.executescript(_MIGRATION_PATHS[0].read_text(encoding="utf-8"))
+            connection.execute("BEGIN IMMEDIATE")
+            observation_id, source_pin, target_pin = _seed_legacy_revectorization(
+                connection,
+                memory_scope_id="legacy.ambiguous.scope",
+                action_id="legacy.ambiguous.action",
+                core_job_id="legacy.ambiguous.job",
+                checkpoint_mutation_sequence=1,
+                proposition_count=2,
+            )
+            connection.execute(
+                """
+                INSERT INTO memory_mutations (
+                    mutation_sequence, memory_scope_id, observation_id,
+                    mutation_kind, generation_pin
+                ) VALUES (1, 'legacy.ambiguous.scope', ?,
+                          'observation_retained', ?)
+                """,
+                (observation_id, source_pin),
+            )
+            for ordinal, memory_id in enumerate(
+                ("legacy.ambiguous.memory.a", "legacy.ambiguous.memory.b")
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO memories (memory_id, memory_scope_id, current_revision)
+                    VALUES (?, 'legacy.ambiguous.scope', 1)
+                    """,
+                    (memory_id,),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO memory_revisions (
+                        memory_scope_id, memory_id, revision,
+                        created_observation_id, proposition_ordinal,
+                        causal_exclusion_id, proposition_text,
+                        mutation_sequence
+                    ) VALUES (
+                        'legacy.ambiguous.scope', ?, 1, ?, ?,
+                        'legacy.ambiguous.scope.causal', ?, 1
+                    )
+                    """,
+                    (memory_id, observation_id, ordinal, f"Proposition {ordinal}."),
+                )
+            connection.execute(
+                """
+                INSERT INTO memory_vectors (
+                    memory_scope_id, generation_pin, memory_id,
+                    memory_revision, vector_space_digest, dimensions,
+                    vector_data
+                ) VALUES (
+                    'legacy.ambiguous.scope', ?,
+                    'legacy.ambiguous.memory.a', 1, ?, 3, ?
+                )
+                """,
+                (target_pin, "sha256:" + ("e" * 64), bytes(12)),
+            )
+            connection.execute("COMMIT")
+
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
+                _apply_second_migration_under_host_authorizer(connection)
+
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT action_id, core_job_id,
+                           checkpoint_mutation_sequence, last_memory_id
+                    FROM memory_revectorizations
+                    """
+                ).fetchone(),
+                ("legacy.ambiguous.action", "legacy.ambiguous.job", 1, None),
+            )
+            self.assertNotIn(
+                "checkpoint_cursor_guard",
+                {
+                    row[1]
+                    for row in connection.execute(
+                        "PRAGMA table_xinfo(memory_revectorizations)"
+                    ).fetchall()
+                },
+            )
+        finally:
+            connection.close()
+
+    def test_second_migration_rejects_other_invalid_legacy_cursors_atomically(
+        self,
+    ) -> None:
+        cases = (
+            ("zero_with_id", 0, "legacy.cursor.memory"),
+            ("nonzero_empty", 1, ""),
+            ("nonzero_non_text", 1, sqlite3.Binary(b"legacy.cursor.memory")),
+            ("nonzero_orphan", 1, "legacy.cursor.missing"),
+        )
+        for label, checkpoint_sequence, last_memory_id in cases:
+            with self.subTest(label=label):
+                connection = sqlite3.connect(":memory:", isolation_level=None)
+                connection.execute("PRAGMA foreign_keys = ON")
+                try:
+                    connection.executescript(
+                        _MIGRATION_PATHS[0].read_text(encoding="utf-8")
+                    )
+                    connection.execute("BEGIN IMMEDIATE")
+                    _seed_legacy_revectorization(
+                        connection,
+                        memory_scope_id=f"legacy.cursor.{label}.scope",
+                        action_id=f"legacy.cursor.{label}.action",
+                        core_job_id=f"legacy.cursor.{label}.job",
+                        checkpoint_mutation_sequence=checkpoint_sequence,
+                        last_memory_id=last_memory_id,
+                    )
+                    connection.execute("COMMIT")
+                    self.assertEqual(
+                        connection.execute("PRAGMA foreign_key_check").fetchall(),
+                        [],
+                    )
+
+                    with self.assertRaisesRegex(
+                        sqlite3.IntegrityError,
+                        "FOREIGN KEY",
+                    ):
+                        _apply_second_migration_under_host_authorizer(connection)
+
+                    self.assertEqual(
+                        connection.execute(
+                            """
+                            SELECT action_id, core_job_id,
+                                   checkpoint_mutation_sequence, last_memory_id
+                            FROM memory_revectorizations
+                            """
+                        ).fetchone(),
+                        (
+                            f"legacy.cursor.{label}.action",
+                            f"legacy.cursor.{label}.job",
+                            checkpoint_sequence,
+                            last_memory_id,
+                        ),
+                    )
+                    self.assertNotIn(
+                        "checkpoint_cursor_guard",
+                        {
+                            row[1]
+                            for row in connection.execute(
+                                "PRAGMA table_xinfo(memory_revectorizations)"
+                            ).fetchall()
+                        },
+                    )
+                    self.assertEqual(
+                        connection.execute("PRAGMA foreign_key_check").fetchall(),
+                        [],
+                    )
+                finally:
+                    connection.close()
 
 
 if __name__ == "__main__":
