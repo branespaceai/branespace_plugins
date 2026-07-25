@@ -1,7 +1,7 @@
 # ADR-122 Local Provider-Family Transition (Not An ADR)
 
 Date: 2026-07-22
-Status: current repository implementation boundary; private macOS mechanics only
+Status: current execution-ready macOS provider boundary; surfaces and agent role pending
 Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
 
 Core ADR-122 is the sole architecture authority for current implementation.
@@ -9,21 +9,49 @@ This record does not amend it. The current first slice is one independently
 installable macOS current-user trusted-host provider declaring the exact
 `computer.execute.trusted_host.posix_argv.v1` package at critical risk.
 
-The current stage contributes one provider descriptor, one ADR-118 contract
-sidecar, and one provider-private executor runtime artifact. Native tests call
-that executor directly to exercise exact argv/process mechanics on the eligible
-Darwin host. The runtime entrypoint neither imports it nor registers a handler.
-This stage defines no resource, binding, authority, idempotency, consent,
-execution-service, CLI, HTTP, or agent-role schema, and no command can execute
-through Core.
+The current stage contributes one critical capability descriptor, one exact
+contract sidecar, one provider-owned resource resolver, and one context-aware
+two-argument execution handler. The resolver owns its opaque principal drift
+sentinel and exact shell revision; neither duplicates nor compares Core's
+private principal algorithm. The runtime fails before contribution outside the
+exact qualified Darwin/POSIX principal and non-debug CPython 3.14.5
+version/build/ABI tuple, the exact private launcher source/signature/closure
+shape, and detachable `Popen` custody state. Detachment is fail-closed: the
+provider must actually assign `_child_created = False` and read back exact
+`False` before it can contribute or execute.
 
-The current local native test observation assumes its dedicated test process
-exclusively owns process-wide child reaping during each executor call. Runtime
-composition does not yet prevent a competing `waitpid(-1)` reaper, so this
-observation cannot authorize handler registration and is not a durable,
-source-bound conformance receipt. The later accepted composition must enforce
-exclusive custody or adopt an equivalently safe mechanism before the executor
-becomes reachable.
+Core keeps the handler out of generic invocation and mounts it only as the
+typed computer facet for the verified staged artifact. Its dedicated supervisor
+owns the exact callback and direct-child custody, freezes one proxy before
+effect, and converts any later supervisor/custody loss into outcome uncertainty
+without redispatch. The public mount, resource listing, supervised local
+presenter, direct service, durable terminal inspection, and bounded shutdown
+path have completed one native operation against the exact pinned Core. A
+separate mounted proof kills the exact application parent during a real
+long-lived payload and observes normal sealed cancellation, payload cleanup,
+and worker exit without a production lifecycle hook.
+
+Provider-private launch supervision clones only the exact qualified
+`Popen._execute_child` method per attempt and gives that clone a nonblocking
+error-pipe facade; neither process-global `subprocess.os` nor the `Popen` class
+is mutated. Clean pre-intervention EOF hands the exact child to ordinary
+supervision. Child-reported launch failure requires exact-PID/raw-status reap;
+all post-fork control, framing, or identity uncertainty stays
+`outcome_unknown`. Once an exact PID is adopted, the callback retains that
+immutable custody synchronously and does not return while it remains owned.
+Non-`ECHILD` control or reap failures keep retrying synchronously in the live
+callback, including beyond the nominal cleanup grace, until exact raw-status
+reap or proven custody loss. `ECHILD` or wrong identity proves custody loss,
+preserves `outcome_unknown`, and makes the one-shot supervisor worker exit
+closed. Core's independently accepted parent-channel-loss boundary remains
+bounded: after its bounded cleanup attempt it may end the whole worker, and the
+trusted-host contract makes no containment or no-survivor claim under
+persistent OS-primitive failure.
+
+This repository still defines no CLI, HTTP, or computer-capable agent adapter.
+Install, enable, and activate operations create no execution authority; the
+native proof exercises Core's existing explicit supervised authority path and
+is scoped only to the exact source, pin, host, and interpreter qualification.
 
 Future Linux and Windows providers are independently identified, installed,
 bound, and natively conformance-gated. Linux may declare the POSIX package only

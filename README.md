@@ -10,7 +10,7 @@ Each provider owns only its native platform mechanics and bounded transient
 observations. Agent engines may eventually consume typed host-bound roles; they
 do not import providers or acquire ambient computer authority.
 
-## Current provider-private mechanics stage
+## Current execution-ready macOS slice
 
 Only one provider is currently source-staged:
 
@@ -23,31 +23,61 @@ Only one provider is currently source-staged:
 | Contract | `computer.execute.trusted_host.posix_argv.v1` |
 | Trust | `trusted_host`; `containment=none` |
 
-The plugin declares one capability descriptor and one exact ADR-118 provider
-contract sidecar. Registration fails before contribution off Darwin, for an
-effective root principal, or when real and effective user/group identities
-differ.
+The plugin registers one critical context-aware execution handler, one
+zero-argument resource resolver, and one exact provider-contract sidecar. It
+declares one provider-owned current-user resource with a domain-separated
+principal drift sentinel and a no-follow, content-bound `/bin/sh` revision.
+Registration fails before contribution unless the host is Darwin/POSIX, the
+principal is non-root with matching real/effective user and group identities,
+and the interpreter is the exact qualified non-debug CPython 3.14.5 build and
+ABI recorded by the runtime gate. The gate also binds the exact private
+`Popen._execute_child` source digest, signature, closure shape, and detachable
+`Popen` custody state before publishing any contribution. Detachment is an
+actual `_child_created = False` assignment followed by an exact-`False`
+readback; either step failing rejects the runtime. The provider repeats that
+launcher and custody check before execution.
 
-The plugin runtime deliberately registers **no handler** and does not import
-the provider-private executor. The executor is now a declared runtime artifact
-and is called only by tests; native mechanics run on an eligible Darwin host,
-while bounded source/unit tests may mock the host gate. It has one exact
-`Popen` attempt, literal POSIX argv transport, a sealed environment, bounded
-concurrent binary drains, finite cancellation/deadline escalation, and
-exclusive direct-child reap custody.
+The provider owns one exact `Popen` attempt, literal POSIX argv transport, a
+sealed environment, bounded concurrent binary drains, finite
+cancellation/deadline escalation, and exclusive exact-child reap custody. Core
+loads only the verified staged artifact into the dedicated computer-provider
+supervisor, freezes that exact proxy before effect, and treats any post-freeze
+supervisor or custody loss as outcome uncertainty without substitution or
+retry.
 
-That custody evidence currently relies on the dedicated native-test process
-having exclusive process-wide ownership of child reaping while the executor is
-active. The source-staged runtime composition does not yet enforce the absence
-of a competing `waitpid(-1)` reaper. Handler registration therefore remains
-blocked until the later accepted composition can enforce that invariant (or
-replace it with an equivalently safe custody mechanism).
+The post-fork CPython error-pipe wait is bounded by a per-attempt clone of the
+qualified launcher with a private nonblocking selector facade; it does not
+mutate process-global `subprocess.os` or the `Popen` class. Clean EOF before
+intervention is the only handoff to normal supervision. A valid child error
+frame becomes `launch_failed` only after one exact-PID wait returns its raw
+status. Deadline, sealed cancellation/parent loss, malformed framing, `ECHILD`,
+or impossible identity after fork is permanently uncertain. Cleanup uses the
+immutable exact PID. Once that PID is adopted, the callback retains synchronous
+ownership and does not return while custody remains owned. Non-`ECHILD` control
+or reap failures are retried synchronously by the live callback, including
+beyond the nominal cleanup grace, until exact raw-status reap or proven custody
+loss. `ECHILD` or wrong identity proves custody loss, remains
+`outcome_unknown`, and makes the one-shot supervisor worker exit closed. This
+does not widen Core's separate, accepted bounded parent-channel-loss teardown:
+after its bounded cleanup attempt Core may end the whole worker, and this
+trusted-host contract makes no containment or no-survivor claim under
+persistent OS-primitive failure.
 
-No execution path is reachable through Core, generic invocation, CLI, HTTP, or
-agent callbacks. Installation or activation does not imply readiness,
-execution authority, or a working computer resource. The current local native
-test observation is not a durable, source-bound conformance receipt and is not
-the later host-composed resource/binding/authority conformance decision.
+The handler is intentionally absent from Core's generic invocation table even
+though the typed computer facet records it: `provider_handler_count == 1` and
+`provider_handlers == ()` are the expected boundary. Generic capability
+invocation remains denied. On the exact qualified local host, the public Core
+mount, resource listing, supervised prepare/presenter flow, execution service,
+durable terminal inspection, and clean shutdown path complete one real
+`/usr/bin/printf` operation through the dedicated supervisor. A separate
+mounted proof kills the exact application parent while a real long-lived
+payload is active and observes normal sealed cancellation, payload cleanup,
+and worker exit without a production lifecycle hook.
+
+Installation, enablement, or activation alone still grants no execution
+authority. CLI, HTTP, and computer-capable agent adapters are not present in
+this repository slice, and the native proof makes no claim for another host,
+interpreter build, macOS release, or platform.
 
 ## Provider family
 
@@ -81,10 +111,10 @@ See:
 
 ## Deferred independent contracts
 
-The exact resource descriptor, resource binding, supervised authorization,
-finite Run delegation, idempotency and terminal state machine, dedicated Core
-service, CLI/HTTP adapters, and computer-capable agent profile require later
-Accepted Core authority before execution can be exposed.
+CLI and HTTP adapters plus the computer-capable agent role remain the next
+composition work over Core's existing dedicated supervised service. Finite Run
+delegation remains a separate authority path and is not implied by the direct
+local approval proof.
 
 Administrator execution, workspace isolation, remote/cloud providers,
 PTY/background sessions, secret injection, file capture, and artifact
@@ -94,9 +124,11 @@ paths are never artifacts by implication.
 
 ## Verification
 
-`python3 scripts/verify.py` checks the exact clean Core pin, handler-free runtime
-boundary, provider-private native Darwin mechanics, and preserved historical
-fixture tests. Its success message distinguishes an eligible native-evidence
-host from a source/historical-only pass. A successful result is not execution
-readiness or a complete computer-resource conformance claim. On any ineligible
-host, skipped native tests supply no macOS evidence.
+Run `scripts/verify.py` with the exact pinned Core virtual-environment Python.
+It checks the clean Core pin, registration boundary, preserved historical
+fixtures, the exact native-mechanics test set, and a separate zero-skip public
+Core mount/supervision execution proof. Only the qualified host can produce the
+native execution-readiness message. An ineligible runtime on which the source
+suite can run receives an explicit source-only result that is not readiness
+evidence. Even the native result does not verify CLI, HTTP, agent roles,
+another host, or another platform.

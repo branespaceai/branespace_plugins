@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
+import fcntl
 import os
 import pwd
+import selectors
 import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -33,15 +37,13 @@ def import_private_executor():
 
 def native_host_is_eligible() -> bool:
     try:
+        execution = import_private_executor()
+        execution._require_supported_host()
         return (
-            sys.platform == "darwin"
-            and os.name == "posix"
-            and os.getuid() != 0
-            and os.getuid() == os.geteuid()
-            and os.getgid() == os.getegid()
+            execution._qualified_popen_launch_implementation()
             and signal.getsignal(signal.SIGCHLD) is signal.SIG_DFL
         )
-    except (AttributeError, OSError, ValueError):
+    except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
         return False
 
 
@@ -86,7 +88,7 @@ def wait_for_process_exit(pid: int, *, timeout_seconds: float) -> bool:
 
 @unittest.skipUnless(
     native_host_is_eligible(),
-    "an eligible non-root Darwin host is required; a skip is not conformance evidence",
+    "the qualified non-root macOS runtime is required; a skip is not evidence",
 )
 class MacOSPrivateExecutorNativeTests(unittest.TestCase):
     @classmethod
@@ -351,6 +353,134 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
         self.assertEqual("completed", shebang_response.outcome)
         self.assertEqual(b"shebang-ok", shebang_response.stdout_bytes)
 
+    def test_missing_executable_is_launch_failed_only_after_exact_raw_reap(
+        self,
+    ) -> None:
+        evidences = []
+        waits: list[tuple[int, int, int, int]] = []
+
+        def captured_spawn(spec, policy, cancellation_requested):
+            def traced_waitpid(pid: int, options: int):
+                waited_pid, raw_status = os.waitpid(pid, options)
+                waits.append((pid, options, waited_pid, raw_status))
+                return waited_pid, raw_status
+
+            launch_operations = dataclasses.replace(
+                self.execution._REAL_LAUNCH_OPERATIONS,
+                waitpid=traced_waitpid,
+            )
+            try:
+                return self.execution._spawn_process(
+                    spec,
+                    policy,
+                    cancellation_requested,
+                    _launch_operations=launch_operations,
+                )
+            except self.execution._DefinitiveLaunchFailure as exc:
+                evidences.append(exc.evidence)
+                raise
+
+        operations = dataclasses.replace(
+            self.execution._REAL_OPERATIONS,
+            spawn=captured_spawn,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = Path(directory).resolve()
+            response = self.execution.execute(
+                self.request([], cwd=cwd, executable=cwd / "missing"),
+                policy=self.policy(),
+                cancellation_requested=lambda: False,
+                _operations=operations,
+            )
+
+        self.assertEqual("launch_failed", response.outcome)
+        self.assertEqual(
+            frozenset(("schema_version", "outcome")),
+            frozenset(response.payload),
+        )
+        self.assertEqual(1, len(evidences))
+        evidence = evidences[0]
+        self.assertEqual("REAPED", evidence.state)
+        self.assertEqual(evidence.exact_pid, evidence.wait_requested_pid)
+        self.assertEqual(evidence.exact_pid, evidence.wait_returned_pid)
+        self.assertEqual(65_280, evidence.raw_wait_status)
+        self.assertEqual(
+            [(evidence.exact_pid, 0, evidence.exact_pid, 65_280)],
+            waits,
+        )
+        self.assertTrue(os.WIFEXITED(evidence.raw_wait_status))
+        self.assertEqual(255, os.WEXITSTATUS(evidence.raw_wait_status))
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(evidence.exact_pid, os.WNOHANG)
+
+    def test_malformed_child_error_frame_is_unknown_after_exact_raw_reap(
+        self,
+    ) -> None:
+        captured = []
+        waits: list[tuple[int, int, int, int]] = []
+
+        def captured_spawn(spec, policy, cancellation_requested):
+            injected = False
+
+            def malformed_then_real_read(fd: int, count: int) -> bytes:
+                nonlocal injected
+                if not injected:
+                    injected = True
+                    return b"Malformed"
+                return os.read(fd, count)
+
+            def traced_waitpid(pid: int, options: int):
+                waited_pid, raw_status = os.waitpid(pid, options)
+                waits.append((pid, options, waited_pid, raw_status))
+                return waited_pid, raw_status
+
+            launch_operations = dataclasses.replace(
+                self.execution._REAL_LAUNCH_OPERATIONS,
+                read=malformed_then_real_read,
+                waitpid=traced_waitpid,
+            )
+            try:
+                return self.execution._spawn_process(
+                    spec,
+                    policy,
+                    cancellation_requested,
+                    _launch_operations=launch_operations,
+                )
+            except self.execution._UncertainLaunchFailure as exc:
+                captured.append((exc.evidence, exc.custody))
+                raise
+
+        operations = dataclasses.replace(
+            self.execution._REAL_OPERATIONS,
+            spawn=captured_spawn,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = Path(directory).resolve()
+            with self.assertRaises(
+                self.execution.LocalMacOSExecutionOutcomeUnknownError
+            ) as raised:
+                self.execution.execute(
+                    self.request([], cwd=cwd, executable=cwd / "missing"),
+                    policy=self.policy(),
+                    cancellation_requested=lambda: False,
+                    _operations=operations,
+                )
+
+        self.assertEqual("spawn_uncertain", raised.exception.code)
+        self.assertEqual(1, len(captured))
+        evidence, custody = captured[0]
+        self.assertIsNone(custody)
+        self.assertEqual("REAPED", evidence.state)
+        self.assertEqual(65_280, evidence.raw_wait_status)
+        self.assertEqual(
+            [(evidence.exact_pid, 0, evidence.exact_pid, 65_280)],
+            waits,
+        )
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(evidence.exact_pid, os.WNOHANG)
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertIsNone(raised.exception.__context__)
+
     def test_concurrent_binary_stdout_and_stderr_are_exact(self) -> None:
         byte_count = 262_144
         with tempfile.TemporaryDirectory() as directory:
@@ -462,8 +592,21 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
             clock_state["after_deadline_ns"] += 100
             return clock_state["after_deadline_ns"]
 
+        def captured_spawn(spec, policy, cancellation_requested):
+            launch_operations = dataclasses.replace(
+                self.execution._REAL_LAUNCH_OPERATIONS,
+                monotonic_ns=monotonic_ns,
+            )
+            return self.execution._spawn_process(
+                spec,
+                policy,
+                cancellation_requested,
+                _launch_operations=launch_operations,
+            )
+
         operations = dataclasses.replace(
             self.execution._REAL_OPERATIONS,
+            spawn=captured_spawn,
             monotonic_ns=monotonic_ns,
             selector_factory=DelayedSelector,
         )
@@ -572,7 +715,10 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
             {"kind": "signal", "code": signal.SIGKILL},
             dict(response.payload["termination"]),
         )
-        self.assertEqual(1, sum(name == "waitpid" for name, _value in trace))
+        self.assertGreaterEqual(
+            sum(name == "waitpid" for name, _value in trace),
+            1,
+        )
         self.assertEqual(
             [signal.SIGTERM, signal.SIGKILL],
             [value for name, value in trace if name == "killpg"],
@@ -727,14 +873,16 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
 
     def test_signal_failure_waits_for_exact_later_direct_termination(self) -> None:
         trace: list[tuple[str, int]] = []
+        waits: list[tuple[int, int, int, int]] = []
 
         def denied_signal(_pid: int, signal_number: int) -> None:
             trace.append(("killpg", signal_number))
             raise PermissionError("private signal detail")
 
         def traced_waitpid(pid: int, options: int):
-            trace.append(("waitpid", options))
-            return self.execution._REAL_OPERATIONS.waitpid(pid, options)
+            waited_pid, raw_status = os.waitpid(pid, options)
+            waits.append((pid, options, waited_pid, raw_status))
+            return waited_pid, raw_status
 
         operations = dataclasses.replace(
             self.execution._REAL_OPERATIONS,
@@ -758,16 +906,27 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
             {"kind": "exit_code", "code": 0},
             dict(response.payload["termination"]),
         )
-        self.assertEqual([("killpg", signal.SIGTERM), ("waitpid", 0)], trace)
+        self.assertEqual([("killpg", signal.SIGTERM)], trace)
+        self.assertEqual(1, len(waits))
+        self.assertEqual(0, waits[0][1])
+        self.assertEqual(waits[0][0], waits[0][2])
+        self.assertTrue(os.WIFEXITED(waits[0][3]))
+        self.assertEqual(0, os.WEXITSTATUS(waits[0][3]))
 
-    def test_signal_failure_without_direct_terminal_is_unknown_and_not_retried(
+    def test_signal_failure_keeps_exact_pid_custody_for_bounded_fallback_cleanup(
         self,
     ) -> None:
         trace: list[tuple[str, int]] = []
+        waits: list[tuple[int, int, int, int]] = []
         processes = []
+        safety_cleanup_used = False
 
-        def captured_spawn(spec):
-            process = self.execution._spawn_process(spec)
+        def captured_spawn(spec, policy, cancellation_requested):
+            process = self.execution._spawn_process(
+                spec,
+                policy,
+                cancellation_requested,
+            )
             processes.append(process)
             return process
 
@@ -775,13 +934,19 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
             trace.append(("killpg", signal_number))
             raise PermissionError("private signal detail")
 
+        def traced_kill(pid: int, signal_number: int) -> None:
+            trace.append(("kill", signal_number))
+            self.execution._REAL_OPERATIONS.kill(pid, signal_number)
+
         def traced_waitpid(pid: int, options: int):
-            trace.append(("waitpid", options))
-            return self.execution._REAL_OPERATIONS.waitpid(pid, options)
+            waited_pid, raw_status = os.waitpid(pid, options)
+            waits.append((pid, options, waited_pid, raw_status))
+            return waited_pid, raw_status
 
         operations = dataclasses.replace(
             self.execution._REAL_OPERATIONS,
             spawn=captured_spawn,
+            kill=traced_kill,
             killpg=denied_signal,
             waitpid=traced_waitpid,
         )
@@ -796,7 +961,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                         ["ready-sleep", os.fspath(ready), "5000", "0", "0"],
                         cwd=cwd,
                         policy=self.policy(
-                            deadline_ms=150,
+                            deadline_ms=500,
                             term_grace_ms=50,
                             cleanup_grace_ms=200,
                         ),
@@ -804,123 +969,298 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                     )
                 ready_observed = ready.exists()
             finally:
-                if processes and processes[0].returncode is None:
+                if processes:
                     process = processes[0]
                     try:
-                        self.execution._REAL_OPERATIONS.killpg(
+                        waited_pid, _raw_status = os.waitpid(
                             process.pid,
-                            signal.SIGKILL,
+                            os.WNOHANG,
                         )
-                    except (ProcessLookupError, PermissionError):
-                        pass
-                    try:
-                        waited_pid, raw_status = os.waitpid(process.pid, 0)
                     except ChildProcessError:
                         pass
                     else:
-                        self.assertEqual(process.pid, waited_pid)
-                        process.returncode = os.waitstatus_to_exitcode(raw_status)
+                        safety_cleanup_used = True
+                        if waited_pid == 0:
+                            os.kill(process.pid, signal.SIGKILL)
+                            os.waitpid(process.pid, 0)
 
         self.assertTrue(ready_observed)
         self.assertEqual("termination_unobserved", raised.exception.code)
-        self.assertEqual([("killpg", signal.SIGTERM)], trace)
+        self.assertFalse(safety_cleanup_used)
+        self.assertEqual(("killpg", signal.SIGTERM), trace[0])
+        self.assertIn(("kill", signal.SIGKILL), trace)
+        exact_waits = [item for item in waits if item[2] == processes[0].pid]
+        self.assertEqual(1, len(exact_waits))
+        self.assertTrue(os.WIFSIGNALED(exact_waits[0][3]))
+        self.assertEqual(signal.SIGKILL, os.WTERMSIG(exact_waits[0][3]))
         self.assertIsNone(raised.exception.__cause__)
         self.assertIsNone(raised.exception.__context__)
 
-    def test_parent_side_postfork_spawn_failure_is_unknown_after_effect(self) -> None:
-        secret = "private post-fork error-pipe detail"
-        real_subprocess_read = self.execution.subprocess.os.read
-
-        def failed_error_pipe_read(_fd: int, _count: int) -> bytes:
-            time.sleep(0.1)
-            raise OSError(secret)
-
-        with tempfile.TemporaryDirectory() as directory:
-            cwd = Path(directory).resolve()
-            effect = cwd / "post-fork-effect"
-            with (
-                patch.object(
-                    self.execution.subprocess.os,
-                    "read",
-                    failed_error_pipe_read,
-                ),
-                self.assertRaises(
-                    self.execution.LocalMacOSExecutionOutcomeUnknownError
-                ) as raised,
-            ):
-                self.run_probe(
-                    ["ready-sleep", os.fspath(effect), "5000", "0", "0"],
-                    cwd=cwd,
-                    policy=self.policy(
-                        deadline_ms=5_000,
-                        term_grace_ms=100,
-                        cleanup_grace_ms=600,
-                    ),
-                )
-            effect_observed = effect.exists()
-
-        self.assertIs(real_subprocess_read, self.execution._REAL_OPERATIONS.read)
-        self.assertTrue(effect_observed)
-        self.assertEqual("spawn_uncertain", raised.exception.code)
-        self.assertEqual(
-            "local macOS execution outcome is unknown",
-            str(raised.exception),
-        )
-        self.assertNotIn(secret, str(raised.exception))
-        self.assertIsNone(raised.exception.__cause__)
-        self.assertIsNone(raised.exception.__context__)
-
-    def test_immediate_postfork_failure_stops_and_reaps_exact_partial_child(
+    def test_transient_wait_failure_keeps_cleanup_retryable_until_exact_reap(
         self,
     ) -> None:
-        secret = "private immediate post-fork detail"
-        processes = []
+        secret = "private transient wait detail"
         trace: list[tuple[str, int]] = []
+        waits: list[tuple[int, int, int, int]] = []
+        processes = []
+        waitid_calls = 0
+        waitpid_calls = 0
+        safety_cleanup_used = False
 
-        def captured_spawn(spec):
-            try:
-                return self.execution._spawn_process(spec)
-            except self.execution._UncertainLaunchFailure as exc:
-                processes.append(exc.process)
-                raise
+        def captured_spawn(spec, policy, cancellation_requested):
+            process = self.execution._spawn_process(
+                spec,
+                policy,
+                cancellation_requested,
+            )
+            processes.append(process)
+            return process
+
+        def flaky_waitid(idtype: int, pid: int, flags: int):
+            nonlocal waitid_calls
+            waitid_calls += 1
+            if waitid_calls == 1:
+                raise OSError(errno.EIO, secret)
+            return self.execution._REAL_OPERATIONS.waitid(idtype, pid, flags)
 
         def traced_kill(pid: int, signal_number: int) -> None:
             trace.append(("kill", signal_number))
             self.execution._REAL_OPERATIONS.kill(pid, signal_number)
 
-        def traced_killpg(pid: int, signal_number: int) -> None:
-            trace.append(("killpg", signal_number))
-            self.execution._REAL_OPERATIONS.killpg(pid, signal_number)
+        def traced_waitpid(pid: int, options: int):
+            nonlocal waitpid_calls
+            waitpid_calls += 1
+            if waitpid_calls <= 2:
+                raise OSError(errno.EIO, secret)
+            waited_pid, raw_status = os.waitpid(pid, options)
+            waits.append((pid, options, waited_pid, raw_status))
+            return waited_pid, raw_status
+
+        operations = dataclasses.replace(
+            self.execution._REAL_OPERATIONS,
+            spawn=captured_spawn,
+            waitid=flaky_waitid,
+            kill=traced_kill,
+            waitpid=traced_waitpid,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = Path(directory).resolve()
+            try:
+                with self.assertRaises(
+                    self.execution.LocalMacOSExecutionOutcomeUnknownError
+                ) as raised:
+                    self.run_probe(
+                        ["ready-sleep", os.fspath(cwd / "ready"), "5000", "0", "0"],
+                        cwd=cwd,
+                        policy=self.policy(
+                            deadline_ms=5_000,
+                            term_grace_ms=50,
+                            cleanup_grace_ms=300,
+                        ),
+                        operations=operations,
+                    )
+            finally:
+                if processes:
+                    process = processes[0]
+                    try:
+                        waited_pid, _raw_status = os.waitpid(
+                            process.pid,
+                            os.WNOHANG,
+                        )
+                    except ChildProcessError:
+                        pass
+                    else:
+                        safety_cleanup_used = True
+                        if waited_pid == 0:
+                            os.kill(process.pid, signal.SIGKILL)
+                            os.waitpid(process.pid, 0)
+
+        self.assertEqual("child_status_failed", raised.exception.code)
+        self.assertFalse(safety_cleanup_used)
+        self.assertGreaterEqual(waitid_calls, 1)
+        self.assertGreaterEqual(waitpid_calls, 3)
+        self.assertIn(("kill", signal.SIGKILL), trace)
+        exact_waits = [item for item in waits if item[2] == processes[0].pid]
+        self.assertEqual(1, len(exact_waits))
+        self.assertTrue(os.WIFSIGNALED(exact_waits[0][3]))
+        self.assertEqual(signal.SIGKILL, os.WTERMSIG(exact_waits[0][3]))
+        self.assertNotIn(secret, str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertIsNone(raised.exception.__context__)
+
+    def test_non_echild_cleanup_failures_keep_callback_owned_until_exact_reap(
+        self,
+    ) -> None:
+        secret = "private delayed cleanup recovery detail"
+        processes = []
+        waits: list[tuple[int, int, int, int]] = []
+        exact_signal_attempts = 0
+        group_signal_attempts = 0
+        waitid_calls = 0
+        waitpid_calls = 0
+        safety_cleanup_used = False
+        recovery_at: float | None = None
+        ready: Path | None = None
+
+        def captured_spawn(spec, policy, cancellation_requested):
+            process = self.execution._spawn_process(
+                spec,
+                policy,
+                cancellation_requested,
+            )
+            processes.append(process)
+            return process
+
+        def failed_waitid(_idtype: int, _pid: int, _flags: int):
+            nonlocal recovery_at, waitid_calls
+            waitid_calls += 1
+            ready_observed = ready is not None and wait_for_path(
+                ready,
+                timeout_seconds=2.0,
+            )
+            recovery_at = time.monotonic() + 0.15
+            if not ready_observed:
+                raise AssertionError("real child did not publish its ready marker")
+            raise OSError(errno.EIO, secret)
+
+        def delayed_killpg(pid: int, signal_number: int) -> None:
+            nonlocal group_signal_attempts
+            group_signal_attempts += 1
+            if recovery_at is None or time.monotonic() < recovery_at:
+                raise OSError(errno.EIO, secret)
+            os.killpg(pid, signal_number)
+
+        def delayed_kill(pid: int, signal_number: int) -> None:
+            nonlocal exact_signal_attempts
+            exact_signal_attempts += 1
+            if recovery_at is None or time.monotonic() < recovery_at:
+                raise OSError(errno.EIO, secret)
+            os.kill(pid, signal_number)
+
+        def delayed_waitpid(pid: int, options: int):
+            nonlocal waitpid_calls
+            waitpid_calls += 1
+            if recovery_at is None or time.monotonic() < recovery_at:
+                raise OSError(errno.EIO, secret)
+            waited_pid, raw_status = os.waitpid(pid, options)
+            waits.append((pid, options, waited_pid, raw_status))
+            return waited_pid, raw_status
+
+        operations = dataclasses.replace(
+            self.execution._REAL_OPERATIONS,
+            spawn=captured_spawn,
+            waitid=failed_waitid,
+            waitpid=delayed_waitpid,
+            kill=delayed_kill,
+            killpg=delayed_killpg,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = Path(directory).resolve()
+            ready = cwd / "ready"
+            started_at = time.monotonic()
+            try:
+                with self.assertRaises(
+                    self.execution.LocalMacOSExecutionOutcomeUnknownError
+                ) as raised:
+                    self.run_probe(
+                        ["ready-sleep", os.fspath(ready), "5000", "0", "0"],
+                        cwd=cwd,
+                        policy=self.policy(
+                            deadline_ms=5_000,
+                            term_grace_ms=10,
+                            cleanup_grace_ms=50,
+                        ),
+                        operations=operations,
+                    )
+                elapsed = time.monotonic() - started_at
+                ready_observed = ready.exists()
+            finally:
+                if processes:
+                    process = processes[0]
+                    try:
+                        waited_pid, _raw_status = os.waitpid(
+                            process.pid,
+                            os.WNOHANG,
+                        )
+                    except ChildProcessError:
+                        pass
+                    else:
+                        safety_cleanup_used = True
+                        if waited_pid == 0:
+                            os.kill(process.pid, signal.SIGKILL)
+                            os.waitpid(process.pid, 0)
+
+        self.assertEqual("child_status_failed", raised.exception.code)
+        self.assertTrue(ready_observed)
+        self.assertFalse(safety_cleanup_used)
+        self.assertGreaterEqual(elapsed, 0.12)
+        self.assertLess(elapsed, 1.0)
+        self.assertEqual(1, waitid_calls)
+        self.assertGreater(waitpid_calls, 10)
+        self.assertGreater(exact_signal_attempts, 10)
+        self.assertEqual(1, group_signal_attempts)
+        exact_waits = [item for item in waits if item[2] == processes[0].pid]
+        self.assertEqual(1, len(exact_waits))
+        self.assertTrue(os.WIFSIGNALED(exact_waits[0][3]))
+        self.assertEqual(signal.SIGKILL, os.WTERMSIG(exact_waits[0][3]))
+        self.assertNotIn(secret, str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertIsNone(raised.exception.__context__)
+
+    def test_parent_side_postfork_read_failure_is_unknown_and_exactly_reaped(
+        self,
+    ) -> None:
+        secret = "private post-fork error-pipe detail"
+        original_os = self.execution.subprocess.os
+        original_read = original_os.read
+        original_execute_child = self.execution.subprocess.Popen._execute_child
+        captured = []
+        kills: list[tuple[int, int]] = []
+        waits: list[tuple[int, int, int, int]] = []
+
+        def captured_spawn(spec, policy, cancellation_requested):
+            def failed_error_pipe_read(_fd: int, _count: int) -> bytes:
+                time.sleep(0.05)
+                raise OSError(secret)
+
+            launch_operations = dataclasses.replace(
+                self.execution._REAL_LAUNCH_OPERATIONS,
+                read=failed_error_pipe_read,
+            )
+            try:
+                return self.execution._spawn_process(
+                    spec,
+                    policy,
+                    cancellation_requested,
+                    _launch_operations=launch_operations,
+                )
+            except self.execution._UncertainLaunchFailure as exc:
+                captured.append((exc.evidence, exc.custody))
+                raise
+
+        def traced_kill(pid: int, signal_number: int) -> None:
+            kills.append((pid, signal_number))
+            os.kill(pid, signal_number)
 
         def traced_waitpid(pid: int, options: int):
-            trace.append(("waitpid", options))
-            return self.execution._REAL_OPERATIONS.waitpid(pid, options)
-
-        def failed_error_pipe_read(_fd: int, _count: int) -> bytes:
-            raise OSError(secret)
+            waited_pid, raw_status = os.waitpid(pid, options)
+            waits.append((pid, options, waited_pid, raw_status))
+            return waited_pid, raw_status
 
         operations = dataclasses.replace(
             self.execution._REAL_OPERATIONS,
             spawn=captured_spawn,
             kill=traced_kill,
-            killpg=traced_killpg,
             waitpid=traced_waitpid,
         )
+
         with tempfile.TemporaryDirectory() as directory:
             cwd = Path(directory).resolve()
-            marker = cwd / "possibly-started"
-            with (
-                patch.object(
-                    self.execution.subprocess.os,
-                    "read",
-                    failed_error_pipe_read,
-                ),
-                self.assertRaises(
-                    self.execution.LocalMacOSExecutionOutcomeUnknownError
-                ) as raised,
-            ):
+            with self.assertRaises(
+                self.execution.LocalMacOSExecutionOutcomeUnknownError
+            ) as raised:
                 self.run_probe(
-                    ["ready-sleep", os.fspath(marker), "5000", "0", "0"],
+                    ["ready-sleep", os.fspath(cwd / "ready"), "5000", "0", "0"],
                     cwd=cwd,
                     policy=self.policy(
                         deadline_ms=5_000,
@@ -931,15 +1271,304 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 )
 
         self.assertEqual("spawn_uncertain", raised.exception.code)
-        self.assertEqual(1, len(processes))
-        self.assertIsNotNone(processes[0])
-        self.assertEqual(-signal.SIGKILL, processes[0].returncode)
-        self.assertEqual(("kill", signal.SIGKILL), trace[0])
-        self.assertEqual(1, sum(name == "kill" for name, _value in trace))
-        self.assertEqual(1, sum(name == "waitpid" for name, _value in trace))
-        self.assertEqual("waitpid", trace[-1][0])
+        self.assertEqual(1, len(captured))
+        evidence, custody = captured[0]
+        self.assertIsNotNone(custody)
+        self.assertTrue(custody.reaped)
+        self.assertEqual(evidence.exact_pid, custody.pid)
+        self.assertIsNotNone(custody.raw_wait_status)
+        self.assertTrue(os.WIFSIGNALED(custody.raw_wait_status))
+        self.assertEqual(signal.SIGKILL, os.WTERMSIG(custody.raw_wait_status))
+        self.assertEqual([(evidence.exact_pid, signal.SIGKILL)], kills)
+        exact_waits = [item for item in waits if item[2] == evidence.exact_pid]
+        self.assertEqual(1, len(exact_waits))
+        self.assertEqual(custody.raw_wait_status, exact_waits[0][3])
+        self.assertTrue(evidence.selector_closed)
+        self.assertTrue(evidence.process.stdout.closed)
+        self.assertTrue(evidence.process.stderr.closed)
+        self.assertNotIn("_execute_child", evidence.process.__dict__)
+        for fd in (evidence.error_pipe_read_fd, evidence.error_pipe_write_fd):
+            self.assertIn(fd, evidence.closed_fds)
+            with self.assertRaises(OSError) as closed:
+                os.fstat(fd)
+            self.assertEqual(errno.EBADF, closed.exception.errno)
+        self.assertIs(original_os, self.execution.subprocess.os)
+        self.assertIs(original_read, self.execution.subprocess.os.read)
+        self.assertIs(
+            original_execute_child,
+            self.execution.subprocess.Popen._execute_child,
+        )
+        self.assertEqual(
+            "local macOS execution outcome is unknown",
+            str(raised.exception),
+        )
+        self.assertNotIn(secret, str(raised.exception))
         self.assertIsNone(raised.exception.__cause__)
         self.assertIsNone(raised.exception.__context__)
+
+    def test_stalled_error_pipe_obeys_sealed_control_without_global_mutation_or_residue(
+        self,
+    ) -> None:
+        from branespace.kernel.domain.computer_execution_provider_context import (
+            seal_computer_execution_provider_context,
+        )
+        from branespace.kernel.domain.computer_resource_bindings import (
+            COMPUTER_EXECUTION_LIMITS_SCHEMA_ID,
+            ComputerExecutionLimits,
+        )
+
+        limits = ComputerExecutionLimits(
+            schema_id=COMPUTER_EXECUTION_LIMITS_SCHEMA_ID,
+            deadline_milliseconds=5_000,
+            stdout_bytes=786_432,
+            stderr_bytes=786_432,
+            argument_count=128,
+            argument_bytes=8_192,
+            aggregate_argument_bytes=65_536,
+            command_line_limit=None,
+            command_line_unit="none",
+            concurrency=1,
+        )
+        original_os = self.execution.subprocess.os
+        original_read = original_os.read
+        original_execute_child = self.execution.subprocess.Popen._execute_child
+
+        for case_index, cause in enumerate(("cancelled", "deadline_exceeded"), 1):
+            captured = []
+            kills: list[tuple[int, int]] = []
+            waits: list[tuple[int, int, int, int]] = []
+            global_identity_checks: list[bool] = []
+            selector_polls: list[float | None] = []
+            postfork = threading.Event()
+            host_errors: list[BaseException] = []
+            safety_cleanup_used = False
+            deadline_ns = time.monotonic_ns() + 5_000_000_000
+            control = seal_computer_execution_provider_context(
+                operation_id=f"00000000-0000-4000-8000-{case_index:012d}",
+                observed_monotonic_ns=time.monotonic_ns(),
+                deadline_monotonic_ns=deadline_ns,
+                limits=limits,
+            )
+            policy = self.execution._MacOSExecutionPolicy(
+                deadline_monotonic_ns=deadline_ns,
+                termination_grace_ns=100_000_000,
+                cleanup_grace_ns=600_000_000,
+                selector_quantum_ns=10_000_000,
+            )
+
+            def captured_spawn(spec, sealed_policy, cancellation_requested):
+                launch_clock_calls = 0
+
+                class TracedSelector:
+                    def __init__(self) -> None:
+                        self._delegate = selectors.DefaultSelector()
+
+                    def register(self, fileobj, events):
+                        return self._delegate.register(fileobj, events)
+
+                    def select(self, timeout=None):
+                        selector_polls.append(timeout)
+                        return self._delegate.select(timeout)
+
+                    def close(self) -> None:
+                        self._delegate.close()
+
+                def high_error_pipe() -> tuple[int, int]:
+                    read_fd, write_fd = os.pipe()
+                    high_read: int | None = None
+                    try:
+                        high_read = fcntl.fcntl(
+                            read_fd,
+                            fcntl.F_DUPFD_CLOEXEC,
+                            2_048,
+                        )
+                        high_write = fcntl.fcntl(
+                            write_fd,
+                            fcntl.F_DUPFD_CLOEXEC,
+                            high_read + 1,
+                        )
+                    except BaseException:
+                        if high_read is not None:
+                            os.close(high_read)
+                        raise
+                    finally:
+                        os.close(read_fd)
+                        os.close(write_fd)
+                    return high_read, high_write
+
+                def launch_clock() -> int:
+                    nonlocal launch_clock_calls
+                    launch_clock_calls += 1
+                    if cause == "deadline_exceeded":
+                        if launch_clock_calls <= 3:
+                            return sealed_policy.deadline_monotonic_ns - 1
+                        return sealed_policy.deadline_monotonic_ns
+                    return time.monotonic_ns()
+
+                def stalled_read(_fd: int, _count: int) -> bytes:
+                    global_identity_checks.append(
+                        self.execution.subprocess.os is original_os
+                        and self.execution.subprocess.os.read is original_read
+                        and self.execution.subprocess.Popen._execute_child
+                        is original_execute_child
+                    )
+                    postfork.set()
+                    raise BlockingIOError(errno.EAGAIN, "launch remains unresolved")
+
+                launch_operations = dataclasses.replace(
+                    self.execution._REAL_LAUNCH_OPERATIONS,
+                    monotonic_ns=launch_clock,
+                    selector_factory=TracedSelector,
+                    pipe=(
+                        high_error_pipe
+                        if cause == "deadline_exceeded"
+                        else self.execution._REAL_LAUNCH_OPERATIONS.pipe
+                    ),
+                    read=stalled_read,
+                )
+                try:
+                    return self.execution._spawn_process(
+                        spec,
+                        sealed_policy,
+                        cancellation_requested,
+                        _launch_operations=launch_operations,
+                    )
+                except self.execution._UncertainLaunchFailure as exc:
+                    captured.append((exc.evidence, exc.custody))
+                    raise
+
+            def traced_kill(pid: int, signal_number: int) -> None:
+                kills.append((pid, signal_number))
+                os.kill(pid, signal_number)
+
+            def traced_waitpid(pid: int, options: int):
+                waited_pid, raw_status = os.waitpid(pid, options)
+                waits.append((pid, options, waited_pid, raw_status))
+                return waited_pid, raw_status
+
+            operations = dataclasses.replace(
+                self.execution._REAL_OPERATIONS,
+                spawn=captured_spawn,
+                kill=traced_kill,
+                waitpid=traced_waitpid,
+            )
+
+            def request_cancellation_after_fork() -> None:
+                if not postfork.wait(timeout=2):
+                    host_errors.append(
+                        AssertionError("post-fork launch was not reached")
+                    )
+                    return
+                try:
+                    control.request_cancellation()
+                except BaseException as exc:
+                    host_errors.append(exc)
+
+            host_thread = None
+            if cause == "cancelled":
+                host_thread = threading.Thread(
+                    target=request_cancellation_after_fork,
+                    name="sealed-provider-cancellation",
+                )
+                host_thread.start()
+
+            started = time.monotonic()
+            try:
+                with control as context:
+                    with self.assertRaises(
+                        self.execution.LocalMacOSExecutionOutcomeUnknownError
+                    ) as raised:
+                        with tempfile.TemporaryDirectory() as directory:
+                            cwd = Path(directory).resolve()
+                            self.execution.execute(
+                                self.request(
+                                    [
+                                        "ready-sleep",
+                                        os.fspath(cwd / "ready"),
+                                        "5000",
+                                        "0",
+                                        "0",
+                                    ],
+                                    cwd=cwd,
+                                ),
+                                policy=policy,
+                                cancellation_requested=context.cancellation_requested,
+                                _operations=operations,
+                            )
+            finally:
+                if host_thread is not None:
+                    host_thread.join(timeout=2)
+                if captured:
+                    evidence, custody = captured[0]
+                    if custody is not None and not custody.reaped:
+                        try:
+                            waited_pid, _raw_status = os.waitpid(
+                                evidence.exact_pid,
+                                os.WNOHANG,
+                            )
+                        except ChildProcessError:
+                            pass
+                        else:
+                            safety_cleanup_used = True
+                            if waited_pid == 0:
+                                os.kill(evidence.exact_pid, signal.SIGKILL)
+                                os.waitpid(evidence.exact_pid, 0)
+            elapsed = time.monotonic() - started
+
+            with self.subTest(cause=cause):
+                self.assertEqual([], host_errors)
+                self.assertFalse(safety_cleanup_used)
+                self.assertLess(elapsed, 2.0)
+                self.assertEqual("spawn_uncertain", raised.exception.code)
+                self.assertEqual(1, len(captured))
+                evidence, custody = captured[0]
+                self.assertEqual(cause, evidence.interruption)
+                self.assertIsNotNone(custody)
+                self.assertTrue(custody.reaped)
+                self.assertEqual(evidence.exact_pid, custody.pid)
+                self.assertIsNotNone(custody.raw_wait_status)
+                self.assertTrue(os.WIFSIGNALED(custody.raw_wait_status))
+                self.assertEqual(
+                    signal.SIGKILL,
+                    os.WTERMSIG(custody.raw_wait_status),
+                )
+                self.assertEqual([(evidence.exact_pid, signal.SIGKILL)], kills)
+                self.assertTrue(global_identity_checks)
+                self.assertTrue(all(global_identity_checks))
+                self.assertTrue(selector_polls)
+                self.assertTrue(
+                    all(
+                        timeout is not None
+                        and 0 <= timeout <= policy.selector_quantum_ns / 1_000_000_000
+                        for timeout in selector_polls
+                    )
+                )
+                exact_waits = [item for item in waits if item[2] == evidence.exact_pid]
+                self.assertEqual(1, len(exact_waits))
+                self.assertEqual(custody.raw_wait_status, exact_waits[0][3])
+                self.assertTrue(evidence.selector_closed)
+                self.assertTrue(evidence.process.stdout.closed)
+                self.assertTrue(evidence.process.stderr.closed)
+                self.assertNotIn("_execute_child", evidence.process.__dict__)
+                for fd in (
+                    evidence.error_pipe_read_fd,
+                    evidence.error_pipe_write_fd,
+                ):
+                    self.assertIn(fd, evidence.closed_fds)
+                    with self.assertRaises(OSError) as closed:
+                        os.fstat(fd)
+                    self.assertEqual(errno.EBADF, closed.exception.errno)
+                if cause == "deadline_exceeded":
+                    self.assertGreaterEqual(evidence.error_pipe_read_fd, 2_048)
+                    self.assertGreaterEqual(evidence.error_pipe_write_fd, 2_048)
+                self.assertIs(original_os, self.execution.subprocess.os)
+                self.assertIs(original_read, self.execution.subprocess.os.read)
+                self.assertIs(
+                    original_execute_child,
+                    self.execution.subprocess.Popen._execute_child,
+                )
+                self.assertIsNone(raised.exception.__cause__)
+                self.assertIsNone(raised.exception.__context__)
 
 
 if __name__ == "__main__":

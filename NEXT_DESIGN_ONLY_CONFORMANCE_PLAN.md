@@ -1,51 +1,78 @@
 # ADR-122 Transition And Current Execution Order (Not An ADR)
 
 Date: 2026-07-22
-Status: private macOS mechanics locally exercised; no source-bound receipt or handler
+Status: exact macOS provider mounted and natively executed; CLI/HTTP and agent role next
 Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
 
-This current plan implements only the provider-owned side of the Accepted
-boundary. It does not allocate Core resource, binding, consent, delegation,
-idempotency, execution-service, surface, or agent-role schemas.
+This record tracks implementation order under the existing Accepted Core
+boundary. It allocates no Core schema or authority. The provider-owned native
+slice and its exact pinned-Core composition gate are now implemented; inbound
+surfaces and the computer-capable agent role remain next.
 
 ## Immediate gates
 
-1. Pin one committed, clean Core revision containing ADR-122 and the exact
-   ADR-117 contract packages.
+1. Pin one committed, clean Core revision containing ADR-122 and its exact
+   normative contract companion.
 2. Stage exactly one independently installable macOS provider root.
-3. Validate its exact plugin/provider identity, critical risk, runtime
+3. Validate exact plugin/provider identity, critical risk, complete runtime
    artifacts, and POSIX-package reference.
-4. Validate one provider descriptor and one exact ADR-118 sidecar.
-5. Validate zero provider handlers and zero Core-reachable or registered
-   process-execution paths.
-6. Preserve and run the historical Debian fixture evidence while labeling it
+4. Register one context-aware execution handler, one resource resolver, and one
+   exact contract sidecar while keeping generic invocation closed.
+5. Fail closed outside the exact qualified host, principal, interpreter build,
+   ABI, private-launcher source/signature/closure shape, custody detachment by
+   actual `_child_created = False` assignment plus exact-`False` readback, safe
+   shell identity, and provider-owned principal sentinel.
+6. Pass the complete dedicated native argv/process/custody matrix with zero
+   skips on the qualified host.
+7. Mount the exact staged artifact through pinned Core, expose one
+   execution-ready resource, and pass public prepare/present/execute/durable
+   inspection/shutdown with zero skips.
+8. Preserve and run the historical Debian fixture evidence while labeling it
    historical rather than current product authority.
-7. Implement and natively test the real macOS executor while keeping it
-   unregistered until a later Accepted Core companion defines the exact
-   binding, authority, cancellation, idempotency, and service membrane. This
-   current working tree passes that local matrix on the recorded Darwin host,
-   but this is not a durable source-bound receipt, registration gate, readiness
-   result, or later composed conformance decision.
 
-The native matrix covers exact argv/cwd/environment/principal context, native
-shebang and `ENOEXEC` behavior, concurrent binary streams, exact cap and
-cap-plus-one retention, exit/signal observation, pre- and post-launch
-cancellation/deadline behavior, TERM-to-KILL ordering before exact reap,
-same-group best-effort cleanup, detached-descendant survival, and the positive
-proof that cwd is not containment. It authors no public resource or authority
-schema and makes no cross-host portability claim.
+The dedicated native matrix covers exact argv/cwd/environment/principal
+context, native shebang and `ENOEXEC` behavior, concurrent binary streams,
+exact cap and cap-plus-one retention, exit/signal observation, pre- and
+post-launch cancellation/deadline behavior, bounded high-FD error-pipe
+observation, exact raw-wait launch-failure evidence, malformed launch framing,
+no process-global launcher mutation, retained cleanup custody, TERM-to-KILL
+ordering before exact reap, same-group best-effort cleanup,
+detached-descendant survival, and the positive proof that cwd is not
+containment. The separate Core integration proof covers the mounted supervisor
+and public authority/service path plus real parent-loss propagation through a
+long-lived payload; neither makes a cross-host portability claim.
 
-The current local test observation was obtained on macOS 26.5.2 build 25F84,
-Darwin 25.5.0 arm64, Python 3.14.5, and Apple clang 21.0.0. It is not yet a
-durable source-bound receipt. Later release, architecture, race/stress, and
-dependency-provenance receipts remain separate evidence.
+The provider registers only on the exact qualified non-debug CPython 3.14.5
+build and ABI for which its private `Popen` certainty invariant is
+source-bound. Its per-attempt launcher clone replaces only that clone's `os`
+global with a private nonblocking selector facade. Post-fork control
+intervention is a permanent uncertainty taint; `Popen.returncode` is never
+custody evidence. Once an exact PID is adopted, the callback retains immutable
+exact-child custody synchronously and does not return while custody remains
+owned. Non-`ECHILD` control or reap failures keep retrying synchronously in the
+live callback, including beyond the nominal cleanup grace, until exact
+raw-status reap or proven custody loss. `ECHILD` or wrong identity proves
+custody loss, preserves `outcome_unknown`, and makes the one-shot supervisor
+worker exit closed. Core's independently accepted parent-channel-loss boundary
+remains bounded: after its bounded cleanup attempt it may end the whole worker,
+and the trusted-host contract makes no containment or no-survivor claim under
+persistent OS-primitive failure.
 
-This observation assumes the dedicated verifier process has no competing child
-reaper. The current SIGCHLD-disposition gate does not prove process-wide
-absence of another `waitpid(-1)` caller. Because the staged runtime does not
-enforce exclusive process-wide reaping custody, handler registration remains
-blocked until the accepted Core composition enforces that invariant or supplies
-an equivalently safe process-custody mechanism.
+The dedicated Core provider supervisor supplies the exclusive callback and
+direct-child ownership boundary that the earlier in-process observation lacked.
+The verifier treats an altered test set, any skip in either dedicated macOS
+suite, Core-pin drift, host/runtime ineligibility, or either dedicated-suite
+failure as absence of native readiness evidence; source-only success cannot be
+promoted to readiness. Historical Debian skips remain expected non-evidence.
+
+## Next composition order
+
+1. Expose the existing direct-supervised service through matched CLI and HTTP
+   adapters without creating a second execution path.
+2. Bind the independently accepted computer-resource role into the agentic
+   engine without provider imports or ambient authority.
+3. Run the all-four-plugin CLI and HTTP proof before beginning Linux and Windows
+   provider implementations.
 
 ## Provider-family order
 

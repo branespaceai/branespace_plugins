@@ -22,7 +22,9 @@ import subprocess
 import threading
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
+
 SENTINEL_PATH = Path("/etc/branespace-fixture-disposable")
 SENTINEL_CONTENT = b"BRANESPACE DISPOSABLE CONFORMANCE VM\n"
 MAX_ARGV = 128
@@ -76,12 +78,8 @@ def exact_platform_preflight() -> PlatformReceipt:
         )
     if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
         raise FixtureUnavailable("bare_disposable_vm_required")
-    debian_version = Path("/etc/debian_version").read_text(
-        encoding="utf-8"
-    ).strip()
-    release = _parse_os_release(
-        Path("/etc/os-release").read_text(encoding="utf-8")
-    )
+    debian_version = Path("/etc/debian_version").read_text(encoding="utf-8").strip()
+    release = _parse_os_release(Path("/etc/os-release").read_text(encoding="utf-8"))
     if (
         debian_version != "13.6"
         or release.get("ID") != "debian"
@@ -352,7 +350,7 @@ class FixtureEvidenceLedger:
 
     def __init__(self, database_path: Path):
         self._database_path = database_path
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS fixture_execution_evidence (
@@ -403,7 +401,7 @@ class FixtureEvidenceLedger:
         runtime_artifact_sha256: str,
     ) -> str:
         operation_id = f"fixture-op-{uuid.uuid4()}"
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 """
@@ -456,7 +454,7 @@ class FixtureEvidenceLedger:
             or stderr_observed_bytes < 0
         ):
             raise ValueError("invalid_terminal_evidence")
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """
@@ -483,7 +481,7 @@ class FixtureEvidenceLedger:
             connection.commit()
 
     def read(self, operation_id: str) -> dict[str, object]:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.row_factory = sqlite3.Row
             row = connection.execute(
                 "SELECT * FROM fixture_execution_evidence WHERE operation_id = ?",
@@ -549,9 +547,7 @@ class TrustedHostFixtureHarness:
         self._binding = binding
 
     def _sealed_runtime_snapshot(self) -> int:
-        source_fd = os.open(
-            self._launcher, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW
-        )
+        source_fd = os.open(self._launcher, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
         try:
             before = os.fstat(source_fd)
             chunks: list[bytes] = []
@@ -585,15 +581,12 @@ class TrustedHostFixtureHarness:
             or not stat.S_ISREG(after.st_mode)
             or after.st_dev != self._binding.runtime_artifact_device
             or after.st_ino != self._binding.runtime_artifact_inode
-            or hashlib.sha256(data).hexdigest()
-            != self._binding.runtime_artifact_sha256
+            or hashlib.sha256(data).hexdigest() != self._binding.runtime_artifact_sha256
         ):
             raise FixtureUnavailable("runtime_artifact_binding_drift")
         snapshot_fd = os.memfd_create(
             "brane-trusted-host-fixture-launcher",
-            os.MFD_CLOEXEC
-            | os.MFD_ALLOW_SEALING
-            | getattr(os, "MFD_EXEC", 0),
+            os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING | getattr(os, "MFD_EXEC", 0),
         )
         try:
             offset = 0
@@ -848,9 +841,9 @@ class TrustedHostFixtureHarness:
                 assert replacement is not None
                 try:
                     replacement_lstat = os.lstat(replacement)
-                    if stat.S_ISLNK(
+                    if stat.S_ISLNK(replacement_lstat.st_mode) or not stat.S_ISREG(
                         replacement_lstat.st_mode
-                    ) or not stat.S_ISREG(replacement_lstat.st_mode):
+                    ):
                         raise OSError("invalid fixed replacement object")
                     os.replace(replacement, plan.executable)
                 except OSError:

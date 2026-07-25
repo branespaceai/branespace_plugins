@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import errno
+import hashlib
+import inspect
 import os
 import pwd
 import selectors
@@ -9,11 +11,15 @@ import signal
 import subprocess
 import threading
 import time
+import types
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from branespace.kernel.domain.computer_execution_provider_context import (
+    ComputerExecutionProviderContext,
+)
 from branespace.kernel.domain.computer_resources import (
     COMPUTER_EXECUTE_MAX_STREAM_BYTES,
     COMPUTER_EXECUTE_RESPONSE_SCHEMA_VERSION,
@@ -34,7 +40,17 @@ _MAX_TERMINATION_GRACE_NS = 5_000_000_000
 _MAX_CLEANUP_GRACE_NS = 30_000_000_000
 _MAX_SELECTOR_QUANTUM_NS = 100_000_000
 _MAX_WAITPID_INTERRUPTS = 128
+_REAPED_POPEN_RETURN_CODE_SENTINEL = (1 << 63) - 1
 _CONCURRENCY_SLOT = threading.BoundedSemaphore(value=1)
+_QUALIFIED_EXECUTE_CHILD_SOURCE_SHA256 = (
+    "24f9a8b9d50920707c5443e82a29a2dc2731c2bc819bcb2eed21aaadfb4226a2"
+)
+_QUALIFIED_EXECUTE_CHILD_SIGNATURE = (
+    "(self, args, executable, preexec_fn, close_fds, pass_fds, cwd, env, "
+    "startupinfo, creationflags, shell, p2cread, p2cwrite, c2pread, c2pwrite, "
+    "errread, errwrite, restore_signals, gid, gids, uid, umask, "
+    "start_new_session, process_group)"
+)
 
 
 class LocalMacOSExecutionBusyError(RuntimeError):
@@ -49,14 +65,44 @@ class LocalMacOSExecutionOutcomeUnknownError(RuntimeError):
         super().__init__("local macOS execution outcome is unknown")
 
 
+def handle(
+    request: ComputerExecutionRequest,
+    context: ComputerExecutionProviderContext,
+) -> ComputerExecutionResponse:
+    """Adapt one host-sealed callback context to provider-private mechanics."""
+
+    if type(request) is not ComputerExecutionRequest:
+        raise TypeError("local macOS execution requires a computer execution request")
+    if type(context) is not ComputerExecutionProviderContext:
+        raise TypeError("local macOS execution requires a provider context")
+    limits = context.limits
+    policy = _MacOSExecutionPolicy(
+        deadline_monotonic_ns=context.deadline_monotonic_ns,
+        stdout_limit_bytes=limits.stdout_bytes,
+        stderr_limit_bytes=limits.stderr_bytes,
+    )
+    return execute(
+        request,
+        policy=policy,
+        cancellation_requested=context.cancellation_requested,
+    )
+
+
 class _DefinitiveLaunchFailure(Exception):
-    pass
+    def __init__(self, evidence: Any | None = None) -> None:
+        self.evidence = evidence
+        super().__init__()
 
 
 class _UncertainLaunchFailure(Exception):
-    def __init__(self, process: subprocess.Popen[bytes] | None) -> None:
-        self.process = process
+    def __init__(self, custody: Any | None, evidence: Any | None = None) -> None:
+        self.custody = custody
+        self.evidence = evidence
         super().__init__()
+
+    @property
+    def process(self) -> subprocess.Popen[bytes] | None:
+        return None if self.custody is None else self.custody.process
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +166,14 @@ class _LaunchSpec:
 
 @dataclass(frozen=True, slots=True)
 class _ProcessOperations:
-    spawn: Callable[[_LaunchSpec], subprocess.Popen[bytes]]
+    spawn: Callable[
+        [
+            _LaunchSpec,
+            _MacOSExecutionPolicy,
+            Callable[[], bool],
+        ],
+        subprocess.Popen[bytes],
+    ]
     monotonic_ns: Callable[[], int]
     selector_factory: Callable[[], selectors.BaseSelector]
     waitid: Callable[[int, int, int], Any]
@@ -130,6 +183,16 @@ class _ProcessOperations:
     set_blocking: Callable[[int, bool], None]
     kill: Callable[[int, int], None]
     killpg: Callable[[int, int], None]
+
+
+@dataclass(frozen=True, slots=True)
+class _LaunchOperations:
+    monotonic_ns: Callable[[], int]
+    selector_factory: Callable[[], selectors.BaseSelector]
+    pipe: Callable[[], tuple[int, int]]
+    read: Callable[[int, int], bytes]
+    set_blocking: Callable[[int, bool], None]
+    waitpid: Callable[[int, int], tuple[int, int]]
 
 
 @dataclass(slots=True)
@@ -156,31 +219,312 @@ class _StreamState:
         }
 
 
+class _CustodyAdoptionFailure(Exception):
+    def __init__(self, custody: _ProcessCustody) -> None:
+        self.custody = custody
+        super().__init__()
+
+
 @dataclass(slots=True)
 class _ProcessCustody:
     process: subprocess.Popen[bytes]
     session_established: bool = True
     termination: dict[str, object] | None = None
-    custody_lost: bool = False
-    signalling_closed: bool = False
-    reaped: bool = False
+    raw_wait_status: int | None = None
+    group_signalling_closed: bool = False
+    _exact_pid: int = field(init=False, repr=False)
+    _state: str = field(init=False, default="OWNED_RUNNING")
+
+    def __post_init__(self) -> None:
+        pid = getattr(self.process, "pid", None)
+        if type(pid) is not int or pid <= 0:
+            raise LocalMacOSExecutionOutcomeUnknownError("child_identity_invalid")
+        self._exact_pid = pid
+        if self.termination is not None:
+            self._state = "TERMINATION_OBSERVED"
+        # The qualified provider owns every exact-PID wait.  Prevent Popen's
+        # destructor or subprocess._cleanup from becoming another reaper.
+        try:
+            self.process._child_created = False
+            if self.process._child_created is not False:
+                raise RuntimeError("Popen custody detachment was not retained")
+        except BaseException:
+            raise _CustodyAdoptionFailure(self) from None
 
     @property
     def pid(self) -> int:
-        return self.process.pid
+        return self._exact_pid
+
+    @property
+    def custody_lost(self) -> bool:
+        return self._state == "LOST"
+
+    @property
+    def reaped(self) -> bool:
+        return self._state == "REAPED"
 
 
-def _spawn_process(spec: _LaunchSpec) -> subprocess.Popen[bytes]:
-    # CPython 3.14 sets ``_child_created`` immediately after ``_fork_exec``.
-    # On an OSError caused by child-reported pre-exec failure, it also performs
-    # the exact wait and sets ``returncode`` before raising. A parent-side
-    # failure after fork instead leaves a created child with no return code.
-    # The current local native test observation exercises this private
-    # stdlib-state invariant; registration and later Python releases require a
-    # fresh source-bound qualification gate.
-    process: subprocess.Popen[bytes] | None = None
+class _LaunchControlInterrupted(Exception):
+    pass
+
+
+class _LaunchCustodyLost(Exception):
+    pass
+
+
+@dataclass(slots=True)
+class _LaunchEvidence:
+    process: subprocess.Popen[bytes]
+    exact_pid: int | None = None
+    raw_wait_status: int | None = None
+    wait_requested_pid: int | None = None
+    wait_returned_pid: int | None = None
+    error_pipe_read_fd: int | None = None
+    error_pipe_write_fd: int | None = None
+    error_pipe_eof: bool = False
+    selector_closed: bool = False
+    interruption: str | None = None
+    state: str = "NO_CHILD"
+    closed_fds: set[int] = field(default_factory=set)
+
+    def adopt_exact_pid(self) -> int:
+        if self.exact_pid is not None:
+            return self.exact_pid
+        pid = getattr(self.process, "pid", None)
+        if type(pid) is not int or pid <= 0:
+            self.state = "LOST"
+            raise _LaunchCustodyLost
+        self.exact_pid = pid
+        self.state = "OWNED_RUNNING"
+        return pid
+
+    def taint(self, cause: str) -> None:
+        if self.interruption is None:
+            self.interruption = cause
+
+
+class _BoundedLaunchOS:
+    """Per-attempt OS facade used only by a cloned qualified launcher."""
+
+    def __init__(
+        self,
+        *,
+        evidence: _LaunchEvidence,
+        policy: _MacOSExecutionPolicy,
+        cancellation_requested: Callable[[], bool],
+        operations: _LaunchOperations,
+    ) -> None:
+        self._evidence = evidence
+        self._policy = policy
+        self._cancellation_requested = cancellation_requested
+        self._operations = operations
+        self._selector: selectors.BaseSelector | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(os, name)
+
+    def pipe(self) -> tuple[int, int]:
+        if self._evidence.error_pipe_read_fd is not None:
+            raise RuntimeError("qualified launcher created multiple error pipes")
+        read_fd, write_fd = self._operations.pipe()
+        selector: selectors.BaseSelector | None = None
+        try:
+            self._operations.set_blocking(read_fd, False)
+            selector = self._operations.selector_factory()
+            selector.register(read_fd, selectors.EVENT_READ)
+        except BaseException:
+            if selector is not None:
+                with suppress(BaseException):
+                    selector.close()
+            with suppress(BaseException):
+                os.close(read_fd)
+            with suppress(BaseException):
+                os.close(write_fd)
+            raise
+        self._selector = selector
+        self._evidence.error_pipe_read_fd = read_fd
+        self._evidence.error_pipe_write_fd = write_fd
+        return read_fd, write_fd
+
+    def close(self, fd: int) -> None:
+        os.close(fd)
+        self._evidence.closed_fds.add(fd)
+
+    def read(self, fd: int, count: int) -> bytes:
+        if fd != self._evidence.error_pipe_read_fd:
+            return self._operations.read(fd, count)
+        self._evidence.adopt_exact_pid()
+        while True:
+            self._raise_if_interrupted()
+            try:
+                part = self._operations.read(fd, count)
+            except InterruptedError:
+                continue
+            except BlockingIOError:
+                self._wait_until_readable()
+                continue
+            except OSError as exc:
+                if exc.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    raise
+                self._wait_until_readable()
+                continue
+            if type(part) is not bytes:
+                raise TypeError("qualified launcher error-pipe read was not bytes")
+            if part == b"":
+                self._evidence.error_pipe_eof = True
+            return part
+
+    def waitpid(self, pid: int, options: int) -> tuple[int, int]:
+        exact_pid = self._evidence.adopt_exact_pid()
+        self._evidence.wait_requested_pid = pid
+        if type(pid) is not int or pid != exact_pid or options != 0:
+            self._evidence.state = "LOST"
+            raise _LaunchCustodyLost
+        try:
+            result = self._operations.waitpid(pid, options)
+        except BaseException as exc:
+            if _is_echild(exc):
+                self._evidence.state = "LOST"
+            raise
+        try:
+            waited_pid, raw_status = result
+        except BaseException:
+            self._evidence.state = "LOST"
+            raise _LaunchCustodyLost from None
+        self._evidence.wait_returned_pid = waited_pid
+        if type(waited_pid) is not int or waited_pid != exact_pid:
+            self._evidence.state = "LOST"
+            return result
+        self._evidence.state = "REAPED"
+        if type(raw_status) is int and raw_status >= 0:
+            self._evidence.raw_wait_status = raw_status
+        return result
+
+    def close_selector(self) -> None:
+        if self._selector is None:
+            return
+        self._selector.close()
+        self._evidence.selector_closed = True
+
+    def _raise_if_interrupted(self) -> None:
+        try:
+            cancelled = _sample_cancellation(self._cancellation_requested)
+            now_ns = self._operations.monotonic_ns()
+            if type(now_ns) is not int or now_ns < 0:
+                raise ValueError
+        except BaseException:
+            self._evidence.taint("launch_control_failed")
+            raise _LaunchControlInterrupted from None
+        if cancelled:
+            self._evidence.taint("cancelled")
+            raise _LaunchControlInterrupted
+        if now_ns >= self._policy.deadline_monotonic_ns:
+            self._evidence.taint("deadline_exceeded")
+            raise _LaunchControlInterrupted
+
+    def _wait_until_readable(self) -> None:
+        if self._selector is None:
+            raise RuntimeError("qualified launcher error-pipe selector is absent")
+        self._raise_if_interrupted()
+        now_ns = self._operations.monotonic_ns()
+        if type(now_ns) is not int or now_ns < 0:
+            self._evidence.taint("launch_control_failed")
+            raise _LaunchControlInterrupted
+        timeout_ns = min(
+            self._policy.selector_quantum_ns,
+            max(0, self._policy.deadline_monotonic_ns - now_ns),
+        )
+        try:
+            self._selector.select(timeout_ns / 1_000_000_000)
+        except InterruptedError:
+            return
+
+
+_REAL_LAUNCH_OPERATIONS = _LaunchOperations(
+    monotonic_ns=time.monotonic_ns,
+    selector_factory=selectors.DefaultSelector,
+    pipe=os.pipe,
+    read=os.read,
+    set_blocking=os.set_blocking,
+    waitpid=os.waitpid,
+)
+
+
+def _qualified_popen_launch_implementation() -> bool:
+    """Recognize the one private CPython launcher this provider clones."""
+
     try:
-        process = subprocess.Popen.__new__(subprocess.Popen)
+        implementation = subprocess.Popen._execute_child
+        probe = subprocess.Popen.__new__(subprocess.Popen)
+        probe._child_created = False
+        detach_supported = probe._child_created is False
+        del probe._child_created
+        return detach_supported and _qualified_execute_child(implementation)
+    except BaseException:
+        return False
+
+
+def _qualified_execute_child(implementation: object) -> bool:
+    try:
+        source = inspect.getsource(implementation)
+        return (
+            type(implementation) is types.FunctionType
+            and str(inspect.signature(implementation))
+            == _QUALIFIED_EXECUTE_CHILD_SIGNATURE
+            and implementation.__code__.co_freevars == ()
+            and hashlib.sha256(source.encode("utf-8")).hexdigest()
+            == _QUALIFIED_EXECUTE_CHILD_SOURCE_SHA256
+        )
+    except BaseException:
+        return False
+
+
+def _clone_qualified_execute_child(
+    launch_os: _BoundedLaunchOS,
+) -> types.FunctionType:
+    implementation = subprocess.Popen._execute_child
+    if not _qualified_execute_child(implementation):
+        raise RuntimeError("qualified launcher implementation drifted")
+    globals_copy = dict(implementation.__globals__)
+    globals_copy["os"] = launch_os
+    clone = types.FunctionType(
+        implementation.__code__,
+        globals_copy,
+        implementation.__name__,
+        implementation.__defaults__,
+        implementation.__closure__,
+    )
+    clone.__kwdefaults__ = implementation.__kwdefaults__
+    return clone
+
+
+def _spawn_process(
+    spec: _LaunchSpec,
+    policy: _MacOSExecutionPolicy,
+    cancellation_requested: Callable[[], bool],
+    *,
+    _launch_operations: _LaunchOperations | None = None,
+) -> subprocess.Popen[bytes]:
+    launch_operations = (
+        _REAL_LAUNCH_OPERATIONS if _launch_operations is None else _launch_operations
+    )
+    if type(launch_operations) is not _LaunchOperations:
+        raise TypeError("local macOS launch operations are invalid")
+
+    process = subprocess.Popen.__new__(subprocess.Popen)
+    evidence = _LaunchEvidence(process=process)
+    launch_os = _BoundedLaunchOS(
+        evidence=evidence,
+        policy=policy,
+        cancellation_requested=cancellation_requested,
+        operations=launch_operations,
+    )
+    failure: BaseException | None = None
+    override_installed = False
+    try:
+        cloned = _clone_qualified_execute_child(launch_os)
+        process._execute_child = types.MethodType(cloned, process)
+        override_installed = True
         subprocess.Popen.__init__(
             process,
             spec.argv,
@@ -199,19 +543,92 @@ def _spawn_process(spec: _LaunchSpec) -> subprocess.Popen[bytes]:
             bufsize=0,
             umask=_EXECUTION_UMASK,
         )
-    except OSError as exc:
-        child_created = bool(
-            process is not None and getattr(process, "_child_created", False)
-        )
-        if not child_created or getattr(process, "returncode", None) is not None:
-            raise _DefinitiveLaunchFailure from exc
-        raise _UncertainLaunchFailure(process) from exc
     except BaseException as exc:
-        child_created = bool(
-            process is not None and getattr(process, "_child_created", False)
-        )
-        raise _UncertainLaunchFailure(process if child_created else None) from exc
+        failure = exc
+    finally:
+        if override_installed:
+            try:
+                del process._execute_child
+            except BaseException as exc:
+                evidence.taint("launch_override_restore_failed")
+                if failure is None:
+                    failure = exc
+        try:
+            launch_os.close_selector()
+        except BaseException as exc:
+            evidence.taint("launch_selector_close_failed")
+            if failure is None:
+                failure = exc
+
+    if failure is not None:
+        _raise_classified_launch_failure(failure, evidence=evidence)
+    if (
+        evidence.interruption is not None
+        or evidence.state != "OWNED_RUNNING"
+        or not evidence.error_pipe_eof
+    ):
+        _raise_uncertain_launch(evidence)
     return process
+
+
+def _raise_classified_launch_failure(
+    failure: BaseException,
+    *,
+    evidence: _LaunchEvidence,
+) -> None:
+    pid = getattr(evidence.process, "pid", None)
+    child_created = bool(getattr(evidence.process, "_child_created", False))
+    if evidence.exact_pid is None and type(pid) is int and pid > 0:
+        try:
+            evidence.adopt_exact_pid()
+        except _LaunchCustodyLost:
+            pass
+    elif evidence.exact_pid is None and child_created:
+        evidence.state = "LOST"
+
+    if (
+        evidence.interruption is None
+        and isinstance(failure, OSError)
+        and evidence.state == "REAPED"
+        and evidence.exact_pid is not None
+        and evidence.wait_requested_pid == evidence.exact_pid
+        and evidence.wait_returned_pid == evidence.exact_pid
+        and type(evidence.raw_wait_status) is int
+        and evidence.raw_wait_status >= 0
+    ):
+        with suppress(BaseException):
+            evidence.process._child_created = False
+        raise _DefinitiveLaunchFailure(evidence) from None
+    if (
+        evidence.interruption is None
+        and evidence.state == "NO_CHILD"
+        and isinstance(failure, OSError)
+    ):
+        raise _DefinitiveLaunchFailure(evidence) from None
+    _raise_uncertain_launch(evidence)
+
+
+def _raise_uncertain_launch(evidence: _LaunchEvidence) -> None:
+    custody: _ProcessCustody | None = None
+    if evidence.state == "OWNED_RUNNING" and evidence.exact_pid is not None:
+        try:
+            custody = _ProcessCustody(
+                process=evidence.process,
+                session_established=False,
+            )
+        except _CustodyAdoptionFailure as exc:
+            custody = exc.custody
+        except LocalMacOSExecutionOutcomeUnknownError:
+            evidence.state = "LOST"
+        if custody is not None:
+            if custody.pid != evidence.exact_pid:
+                _mark_custody_lost(custody)
+                evidence.state = "LOST"
+                custody = None
+    if custody is None:
+        with suppress(BaseException):
+            evidence.process._child_created = False
+    raise _UncertainLaunchFailure(custody, evidence) from None
 
 
 _REAL_OPERATIONS = _ProcessOperations(
@@ -235,11 +652,11 @@ def execute(
     cancellation_requested: Callable[[], bool],
     _operations: _ProcessOperations | None = None,
 ) -> ComputerExecutionResponse:
-    """Exercise the provider-private Darwin mechanics without Core registration.
+    """Execute the provider-private Darwin mechanics behind the public adapter.
 
-    This function is intentionally absent from ``runtime.register``. It does not
-    receive authority, bind a resource, persist intent, or constitute a public
-    provider handler.
+    The registered two-argument ``handle`` callback snapshots Core's sealed
+    context and delegates here. This private function receives no authority,
+    resource-binding service, persistence port, or generic capability invoker.
     """
 
     if type(request) is not ComputerExecutionRequest:
@@ -312,23 +729,24 @@ def _execute_with_slot(
         return _prelaunch_response("deadline_exceeded")
 
     process: subprocess.Popen[bytes] | None = None
-    uncertain_process: subprocess.Popen[bytes] | None = None
+    uncertain_custody: _ProcessCustody | None = None
     try:
-        process = operations.spawn(launch_spec)
+        process = operations.spawn(
+            launch_spec,
+            policy,
+            cancellation_requested,
+        )
     except _DefinitiveLaunchFailure:
         return _prelaunch_response("launch_failed")
     except _UncertainLaunchFailure as exc:
-        uncertain_process = exc.process
+        uncertain_custody = exc.custody
     except BaseException:
         raise LocalMacOSExecutionOutcomeUnknownError("spawn_boundary_failed") from None
 
     if process is None:
-        if uncertain_process is not None:
+        if uncertain_custody is not None:
             _emergency_cleanup(
-                _ProcessCustody(
-                    process=uncertain_process,
-                    session_established=False,
-                ),
+                uncertain_custody,
                 selector=None,
                 streams=None,
                 policy=policy,
@@ -336,7 +754,19 @@ def _execute_with_slot(
             )
         raise LocalMacOSExecutionOutcomeUnknownError("spawn_uncertain")
 
-    custody = _ProcessCustody(process=process)
+    try:
+        custody = _ProcessCustody(process=process)
+    except _CustodyAdoptionFailure as exc:
+        _emergency_cleanup(
+            exc.custody,
+            selector=None,
+            streams=None,
+            policy=policy,
+            operations=operations,
+        )
+        raise LocalMacOSExecutionOutcomeUnknownError(
+            "popen_custody_detach_failed"
+        ) from None
     streams: tuple[_StreamState, _StreamState] | None = None
     selector: selectors.BaseSelector | None = None
     try:
@@ -376,6 +806,10 @@ def _execute_with_slot(
 
 def _require_execution_host() -> None:
     _require_supported_host()
+    if not _qualified_popen_launch_implementation():
+        raise LocalMacOSExecutionOutcomeUnknownError(
+            "launch_implementation_unqualified"
+        )
     required_os_members = (
         "waitid",
         "waitpid",
@@ -539,7 +973,7 @@ def _supervise(
             now_ns = _monotonic_ns(operations)
             if (
                 not kill_sent
-                and not custody.signalling_closed
+                and not custody.group_signalling_closed
                 and now_ns >= stop_started_ns + policy.termination_grace_ns
             ):
                 _attempt_supervised_group_signal(
@@ -551,7 +985,7 @@ def _supervise(
             _observe_direct_termination(custody, operations=operations)
 
             if (
-                kill_sent or custody.signalling_closed
+                kill_sent or custody.group_signalling_closed
             ) and custody.termination is not None:
                 if all(stream.eof_observed for stream in streams):
                     outcome = stop_cause
@@ -575,7 +1009,7 @@ def _supervise(
         else:
             if stop_started_ns is None or cleanup_deadline_ns is None:
                 raise LocalMacOSExecutionOutcomeUnknownError("stop_state_invalid")
-            if not kill_sent and not custody.signalling_closed:
+            if not kill_sent and not custody.group_signalling_closed:
                 timeout_ns = min(
                     timeout_ns,
                     max(0, stop_started_ns + policy.termination_grace_ns - now_ns),
@@ -584,7 +1018,7 @@ def _supervise(
         ready_events = _select_ready(selector, timeout_ns=timeout_ns)
 
     # Once this bit flips, the strict executor path cannot signal this PGID again.
-    custody.signalling_closed = True
+    custody.group_signalling_closed = True
     for stream in streams:
         if not stream.eof_observed and not stream.forcibly_closed:
             _close_stream(selector, stream, forced=True)
@@ -709,8 +1143,10 @@ def _observe_direct_termination(
     *,
     operations: _ProcessOperations,
 ) -> None:
-    if custody.termination is not None:
+    if custody.reaped or custody.termination is not None:
         return
+    if custody.custody_lost:
+        raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost")
     flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
     while True:
         try:
@@ -718,28 +1154,45 @@ def _observe_direct_termination(
             break
         except InterruptedError:
             return
-        except ChildProcessError:
-            custody.custody_lost = True
-            custody.signalling_closed = True
-            raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost") from None
-        except BaseException:
+        except BaseException as exc:
+            if _is_echild(exc):
+                _mark_custody_lost(custody)
+                raise LocalMacOSExecutionOutcomeUnknownError(
+                    "child_custody_lost"
+                ) from None
             raise LocalMacOSExecutionOutcomeUnknownError(
                 "child_status_failed"
             ) from None
-    if result is None or getattr(result, "si_pid", 0) == 0:
+    if result is None:
         return
-    if result.si_pid != custody.pid:
-        raise LocalMacOSExecutionOutcomeUnknownError("child_status_mismatch")
-    if result.si_code == os.CLD_EXITED:
-        termination = {"kind": "exit_code", "code": result.si_status}
-    elif result.si_code in (os.CLD_KILLED, os.CLD_DUMPED):
-        termination = {"kind": "signal", "code": result.si_status}
+    try:
+        observed_pid = result.si_pid
+    except BaseException:
+        raise LocalMacOSExecutionOutcomeUnknownError("child_status_failed") from None
+    if type(observed_pid) is not int:
+        _mark_custody_lost(custody)
+        raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost")
+    if observed_pid == 0:
+        return
+    if observed_pid != custody.pid:
+        _mark_custody_lost(custody)
+        raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost")
+    try:
+        status_code = result.si_code
+        status_value = result.si_status
+    except BaseException:
+        raise LocalMacOSExecutionOutcomeUnknownError("child_status_failed") from None
+    if status_code == os.CLD_EXITED:
+        termination = {"kind": "exit_code", "code": status_value}
+    elif status_code in (os.CLD_KILLED, os.CLD_DUMPED):
+        termination = {"kind": "signal", "code": status_value}
     else:
         raise LocalMacOSExecutionOutcomeUnknownError("child_status_unsupported")
     code = termination["code"]
     if type(code) is not int or code < 0:
         raise LocalMacOSExecutionOutcomeUnknownError("child_status_invalid")
     custody.termination = termination
+    custody._state = "TERMINATION_OBSERVED"
 
 
 def _signal_group(
@@ -748,7 +1201,7 @@ def _signal_group(
     *,
     operations: _ProcessOperations,
 ) -> None:
-    if custody.reaped or custody.signalling_closed or custody.custody_lost:
+    if custody.reaped or custody.group_signalling_closed or custody.custody_lost:
         raise LocalMacOSExecutionOutcomeUnknownError("signal_custody_invalid")
     try:
         operations.killpg(custody.pid, signal_number)
@@ -774,7 +1227,7 @@ def _attempt_supervised_group_signal(
         # A missing or inaccessible group is not treated as a successful
         # signal. Close all future PGID signalling and require the exact direct
         # child to become observable before any provider response is possible.
-        custody.signalling_closed = True
+        custody.group_signalling_closed = True
 
 
 def _reap_direct_process(
@@ -782,7 +1235,7 @@ def _reap_direct_process(
     *,
     operations: _ProcessOperations,
 ) -> None:
-    if not custody.signalling_closed or custody.reaped or custody.custody_lost:
+    if not custody.group_signalling_closed or custody.reaped or custody.custody_lost:
         raise LocalMacOSExecutionOutcomeUnknownError("reap_custody_invalid")
     if custody.termination is None:
         raise LocalMacOSExecutionOutcomeUnknownError("reap_before_termination")
@@ -797,14 +1250,23 @@ def _reap_direct_process(
                 raise LocalMacOSExecutionOutcomeUnknownError(
                     "reap_interrupted"
                 ) from None
-        except BaseException:
+        except BaseException as exc:
+            if _is_echild(exc):
+                _mark_custody_lost(custody)
+                raise LocalMacOSExecutionOutcomeUnknownError(
+                    "child_custody_lost"
+                ) from None
             raise LocalMacOSExecutionOutcomeUnknownError("reap_failed") from None
-    if waited_pid != custody.pid:
-        raise LocalMacOSExecutionOutcomeUnknownError("reap_pid_mismatch")
+    if type(waited_pid) is not int or waited_pid != custody.pid:
+        _mark_custody_lost(custody)
+        raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost")
+    _record_exact_reap(custody, raw_status)
     try:
         normalized = operations.waitstatus_to_exitcode(raw_status)
     except BaseException:
         raise LocalMacOSExecutionOutcomeUnknownError("reap_status_invalid") from None
+    if type(normalized) is not int:
+        raise LocalMacOSExecutionOutcomeUnknownError("reap_status_invalid")
     observed = (
         {"kind": "exit_code", "code": normalized}
         if normalized >= 0
@@ -812,7 +1274,6 @@ def _reap_direct_process(
     )
     if observed != custody.termination:
         raise LocalMacOSExecutionOutcomeUnknownError("reap_status_mismatch")
-    custody.reaped = True
     custody.process.returncode = normalized
 
 
@@ -824,46 +1285,112 @@ def _emergency_cleanup(
     policy: _MacOSExecutionPolicy,
     operations: _ProcessOperations,
 ) -> None:
+    _close_emergency_streams(selector, streams, process=custody.process)
     if custody.reaped or custody.custody_lost:
-        _close_emergency_streams(selector, streams, process=custody.process)
+        return
+    exact_kill_sent = False
+    retry_seconds = min(0.005, policy.selector_quantum_ns / 1_000_000_000)
+    # The Core worker is deliberately one-shot.  Once this callback adopts an
+    # exact child PID, returning with unresolved custody would forget a
+    # potentially live child when that worker exits.  The nominal cleanup
+    # grace bounds escalation policy, not a voluntary custody handoff:
+    # non-ECHILD primitive failures remain synchronously retryable for this
+    # live callback until exact reap or proven loss.  Core separately owns the
+    # accepted bounded parent-channel-loss teardown of the whole worker.
+    while not custody.reaped and not custody.custody_lost:
+        try:
+            _poll_exact_reap(custody, operations=operations)
+        except BaseException:
+            pass
+        if custody.reaped or custody.custody_lost:
+            break
+        if not custody.group_signalling_closed:
+            if custody.session_established:
+                with suppress(BaseException):
+                    operations.killpg(custody.pid, signal.SIGKILL)
+            custody.group_signalling_closed = True
+        if not exact_kill_sent:
+            try:
+                operations.kill(custody.pid, signal.SIGKILL)
+            except BaseException:
+                pass
+            else:
+                exact_kill_sent = True
+        try:
+            time.sleep(retry_seconds)
+        except BaseException:
+            pass
+
+
+def _poll_exact_reap(
+    custody: _ProcessCustody,
+    *,
+    operations: _ProcessOperations,
+) -> None:
+    if custody.reaped or custody.custody_lost:
         return
     try:
-        try:
-            _observe_direct_termination(custody, operations=operations)
-        except BaseException:
-            _close_emergency_streams(selector, streams, process=custody.process)
-            return
-        if custody.custody_lost:
-            _close_emergency_streams(selector, streams, process=custody.process)
-            return
-        if not custody.signalling_closed:
-            if not custody.session_established:
-                # A parent-side Popen failure may occur after fork but before
-                # the child completed start_new_session. The exact unreaped PID
-                # is still owned under the private exclusive-reaper invariant,
-                # so stop it before attempting best-effort group cleanup.
-                with suppress(BaseException):
-                    operations.kill(custody.pid, signal.SIGKILL)
-            with suppress(BaseException):
-                operations.killpg(custody.pid, signal.SIGKILL)
-        _close_emergency_streams(selector, streams, process=custody.process)
-        cleanup_deadline = time.monotonic_ns() + policy.cleanup_grace_ns
-        while custody.termination is None and time.monotonic_ns() < cleanup_deadline:
-            try:
-                _observe_direct_termination(custody, operations=operations)
-            except BaseException:
-                return
-            if custody.termination is None:
-                time.sleep(0.005)
-        if custody.termination is None:
-            return
-        custody.signalling_closed = True
-        try:
-            _reap_direct_process(custody, operations=operations)
-        except BaseException:
-            return
-    except BaseException:
+        waited_pid, raw_status = operations.waitpid(custody.pid, os.WNOHANG)
+    except InterruptedError:
         return
+    except BaseException as exc:
+        if _is_echild(exc):
+            _mark_custody_lost(custody)
+            raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost") from None
+        raise LocalMacOSExecutionOutcomeUnknownError("cleanup_wait_failed") from None
+    if waited_pid == 0:
+        if type(raw_status) is not int or raw_status != 0:
+            _mark_custody_lost(custody)
+            raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost") from None
+        return
+    if type(waited_pid) is not int or waited_pid != custody.pid:
+        _mark_custody_lost(custody)
+        raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost")
+    _record_exact_reap(custody, raw_status)
+    try:
+        normalized = operations.waitstatus_to_exitcode(raw_status)
+    except BaseException:
+        raise LocalMacOSExecutionOutcomeUnknownError("reap_status_invalid") from None
+    if type(normalized) is not int:
+        raise LocalMacOSExecutionOutcomeUnknownError("reap_status_invalid")
+    observed = (
+        {"kind": "exit_code", "code": normalized}
+        if normalized >= 0
+        else {"kind": "signal", "code": -normalized}
+    )
+    if custody.termination is not None and observed != custody.termination:
+        raise LocalMacOSExecutionOutcomeUnknownError("reap_status_mismatch")
+    custody.termination = observed
+    custody.process.returncode = normalized
+
+
+def _record_exact_reap(custody: _ProcessCustody, raw_status: object) -> None:
+    # Exact waitpid has irreversibly consumed this child even if status decoding
+    # or comparison fails afterward.  No later signal or wait is safe.
+    custody.group_signalling_closed = True
+    custody._state = "REAPED"
+    # Keep Popen's destructor from attempting a redundant convenience wait if
+    # actual custody detachment failed and any later status step raises.  This
+    # lifecycle sentinel is never execution evidence and is replaced by the
+    # normalized exact raw status on the successful path.
+    with suppress(BaseException):
+        custody.process._child_created = False
+    with suppress(BaseException):
+        custody.process.returncode = _REAPED_POPEN_RETURN_CODE_SENTINEL
+    if type(raw_status) is not int or raw_status < 0:
+        raise LocalMacOSExecutionOutcomeUnknownError("reap_status_invalid")
+    custody.raw_wait_status = raw_status
+
+
+def _mark_custody_lost(custody: _ProcessCustody) -> None:
+    custody.group_signalling_closed = True
+    custody._state = "LOST"
+
+
+def _is_echild(exc: BaseException) -> bool:
+    return isinstance(exc, ChildProcessError) or (
+        isinstance(exc, OSError) and exc.errno == errno.ECHILD
+    )
 
 
 def _close_emergency_streams(
@@ -881,7 +1408,10 @@ def _close_emergency_streams(
                 stream.pipe.close()
             stream.forcibly_closed = True
     elif process is not None:
-        for pipe in (process.stdout, process.stderr):
+        for pipe in (
+            getattr(process, "stdout", None),
+            getattr(process, "stderr", None),
+        ):
             if pipe is not None:
                 with suppress(BaseException):
                     pipe.close()
