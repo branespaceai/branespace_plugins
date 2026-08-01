@@ -59,19 +59,21 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
                 staged,
                 {
                     "core.models/plugin.json",
+                    "core.agent_runtime/plugin.json",
                     "core.local_model_caller/plugin.json",
                     "provider.ollama/plugin.json",
                     "provider.ollama/ollama_provider.py",
                     "agentic_engine/plugin.json",
                     "agentic_engine/agentic_engine_runtime/__init__.py",
                     "agentic_engine/agentic_engine_runtime/runtime.py",
+                    "agentic_engine/agentic_engine_runtime/sequential.py",
                 },
             )
             self.assertEqual(
                 (config.catalog_root / "agentic_engine" / "plugin.json").read_bytes(),
                 (PROJECT_ROOT / "plugin.json").read_bytes(),
             )
-            for filename in ("__init__.py", "runtime.py"):
+            for filename in ("__init__.py", "runtime.py", "sequential.py"):
                 self.assertEqual(
                     (
                         config.catalog_root

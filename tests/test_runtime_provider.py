@@ -12,6 +12,7 @@ PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PROVIDER_ID = f"{PLUGIN_ID}.default"
 AGENT_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
 MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
+SEQUENTIAL_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.sequential_trusted_host"
 
 
 class ProductionCompositeRuntimeTests(unittest.TestCase):
@@ -108,7 +109,7 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
             self.assertNotIn(forbidden, handler_source)
         self.assertNotIn("branespace.app.services", source)
 
-    def test_registration_preserves_existing_providers_and_adds_memory_aware_agent(
+    def test_registration_preserves_existing_providers_and_adds_worker_only_agent(
         self,
     ) -> None:
         from agentic_engine_runtime.runtime import (
@@ -143,6 +144,11 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     "risk_class": "high",
                     "handler": handle_memory_aware_agent_run,
                 },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "capability_name": "agent.run",
+                    "risk_class": "high",
+                },
             ],
         )
         self.assertEqual(
@@ -166,7 +172,15 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     "contract_digest": (
                         "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
                     ),
-                }
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.trusted_host.v1",
+                    "contract_digest": (
+                        "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
+                    ),
+                },
             ],
         )
         self.assertNotEqual(
@@ -197,6 +211,17 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                 {
                     "provider_id": MEMORY_AWARE_AGENT_PROVIDER_ID,
                     "execution_profile": "agent.run.single_move.memory_aware.v1",
+                }
+            ],
+        )
+        self.assertEqual(
+            registration.sequential_agent_run_workers,
+            [
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "execution_profile": "agent.run.sequential.trusted_host.v1",
+                    "staged_module_name": "agentic_engine_runtime.sequential",
+                    "handler_name": "handle",
                 }
             ],
         )
@@ -506,6 +531,7 @@ class RecordingRegistration:
         self.downstream_requirements: list[dict[str, Any]] = []
         self.agent_run_requirements: list[dict[str, Any]] = []
         self.memory_aware_agent_run_requirements: list[dict[str, Any]] = []
+        self.sequential_agent_run_workers: list[dict[str, Any]] = []
 
     def provide_capability(self, **kwargs: Any) -> None:
         self.providers.append(kwargs)
@@ -524,6 +550,9 @@ class RecordingRegistration:
 
     def declare_agent_run_memory_aware_requirement(self, **kwargs: Any) -> None:
         self.memory_aware_agent_run_requirements.append(kwargs)
+
+    def declare_agent_run_worker_handler(self, **kwargs: Any) -> None:
+        self.sequential_agent_run_workers.append(kwargs)
 
 
 if __name__ == "__main__":

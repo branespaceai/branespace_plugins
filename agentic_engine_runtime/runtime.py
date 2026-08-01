@@ -7,6 +7,9 @@ AGENT_RUN_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run"
 MEMORY_AWARE_AGENT_RUN_PROVIDER_ID = (
     "ai.branespace.core.agentic_engine.agent_run.memory_aware"
 )
+SEQUENTIAL_AGENT_RUN_PROVIDER_ID = (
+    "ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host"
+)
 MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE = (
     "model.infer.composite.single_hop.v1"
 )
@@ -14,10 +17,16 @@ AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE = (
     "agent.run.single_move.model_only.v1"
 )
 AGENT_RUN_MEMORY_AWARE_EXECUTION_PROFILE = "agent.run.single_move.memory_aware.v1"
+AGENT_RUN_SEQUENTIAL_EXECUTION_PROFILE = "agent.run.sequential.trusted_host.v1"
 MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 MODEL_INFER_CONTRACT_ID = "model.infer.v1"
 MODEL_INFER_CONTRACT_DIGEST = (
     "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+)
+AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
+AGENT_RUN_SEQUENTIAL_CONTRACT_ID = "agent.run.sequential.trusted_host.v1"
+AGENT_RUN_SEQUENTIAL_CONTRACT_DIGEST = (
+    "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
 )
 
 
@@ -129,4 +138,21 @@ def register(registration: Any) -> None:
     registration.declare_agent_run_memory_aware_requirement(
         provider_id=MEMORY_AWARE_AGENT_RUN_PROVIDER_ID,
         execution_profile=AGENT_RUN_MEMORY_AWARE_EXECUTION_PROFILE,
+    )
+    registration.provide_capability(
+        provider_id=SEQUENTIAL_AGENT_RUN_PROVIDER_ID,
+        capability_name="agent.run",
+        risk_class="high",
+    )
+    registration.declare_agent_run_worker_handler(
+        provider_id=SEQUENTIAL_AGENT_RUN_PROVIDER_ID,
+        execution_profile=AGENT_RUN_SEQUENTIAL_EXECUTION_PROFILE,
+        staged_module_name="agentic_engine_runtime.sequential",
+        handler_name="handle",
+    )
+    registration.declare_provider_contract(
+        provider_id=SEQUENTIAL_AGENT_RUN_PROVIDER_ID,
+        steward_plugin_id=AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID,
+        contract_id=AGENT_RUN_SEQUENTIAL_CONTRACT_ID,
+        contract_digest=AGENT_RUN_SEQUENTIAL_CONTRACT_DIGEST,
     )

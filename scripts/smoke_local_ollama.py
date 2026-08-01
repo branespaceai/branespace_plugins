@@ -575,6 +575,7 @@ def _stage_catalog(config: SmokeConfig) -> None:
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
     for dirname in (
         "core.models",
+        "core.agent_runtime",
         "core.local_model_caller",
         "provider.ollama",
     ):
@@ -595,6 +596,10 @@ def _stage_catalog(config: SmokeConfig) -> None:
         PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py",
         runtime / "runtime.py",
     )
+    shutil.copy2(
+        PROJECT_ROOT / "agentic_engine_runtime" / "sequential.py",
+        runtime / "sequential.py",
+    )
 
     staged = {
         path.relative_to(catalog).as_posix()
@@ -603,12 +608,14 @@ def _stage_catalog(config: SmokeConfig) -> None:
     }
     expected = {
         "core.models/plugin.json",
+        "core.agent_runtime/plugin.json",
         "core.local_model_caller/plugin.json",
         "provider.ollama/plugin.json",
         "provider.ollama/ollama_provider.py",
         "agentic_engine/plugin.json",
         "agentic_engine/agentic_engine_runtime/__init__.py",
         "agentic_engine/agentic_engine_runtime/runtime.py",
+        "agentic_engine/agentic_engine_runtime/sequential.py",
     }
     if staged != expected:
         raise SmokeFailure("The isolated production source catalog is not exact.")

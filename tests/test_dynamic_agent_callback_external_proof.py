@@ -25,12 +25,15 @@ from tests.test_agentic_engine_plugin import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PRODUCTION_HASHES = {
-    "plugin.json": "ad32878982e0e8821c6832544d398ce80123ecde09548a0d962f44da5b424050",
+    "plugin.json": "8c9a142d74145fefcdf349207dea9a9b4a61c121fced98bffc5bd6a5ca921d42",
     "agentic_engine_runtime/__init__.py": (
         "ce7398fa4820367dc92bb4ac8a324e2599b0edc3120ba2fdb09a1cc2f05388de"
     ),
     "agentic_engine_runtime/runtime.py": (
-        "136da96fa2519977c606f5e12c874c28f094ff8ca183314c698dd120dd1c29de"
+        "a8a85bd2aa00a8733dc3c47e2187b747195ae373d67fa09b6ecda8fb5a4b99b1"
+    ),
+    "agentic_engine_runtime/sequential.py": (
+        "ca7fb47180e9266d003ca78a14c5caa974e3f6eaa7e72c5118bdbbe1694ef2bb"
     ),
     "agentic_engine_plugin/__init__.py": (
         "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a"
@@ -374,10 +377,18 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             and isinstance(_keyword(node, "capability_name"), ast.Constant)
             and _keyword(node, "capability_name").value == "agent.run"
         )
-        self.assertEqual(len(agent_provider_calls), 2)
+        self.assertEqual(len(agent_provider_calls), 3)
         self.assertEqual(
-            {ast.unparse(_keyword(call, "handler")) for call in agent_provider_calls},
+            {
+                ast.unparse(handler_keyword)
+                for call in agent_provider_calls
+                if (handler_keyword := _keyword(call, "handler")) is not None
+            },
             {"handle_agent_run", "handle_memory_aware_agent_run"},
+        )
+        self.assertEqual(
+            sum(_keyword(call, "handler") is None for call in agent_provider_calls),
+            1,
         )
         requirement_calls = tuple(
             node
@@ -403,6 +414,22 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             ast.unparse(_keyword(memory_requirement_calls[0], "execution_profile")),
             "AGENT_RUN_MEMORY_AWARE_EXECUTION_PROFILE",
         )
+        worker_handler_calls = tuple(
+            node
+            for node in ast.walk(register)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "declare_agent_run_worker_handler"
+        )
+        self.assertEqual(len(worker_handler_calls), 1)
+        self.assertEqual(
+            ast.unparse(_keyword(worker_handler_calls[0], "execution_profile")),
+            "AGENT_RUN_SEQUENTIAL_EXECUTION_PROFILE",
+        )
+        self.assertEqual(
+            ast.unparse(_keyword(worker_handler_calls[0], "staged_module_name")),
+            "'agentic_engine_runtime.sequential'",
+        )
         profiles = {
             node.value
             for node in ast.walk(tree)
@@ -415,6 +442,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             {
                 "agent.run.single_move.model_only.v1",
                 "agent.run.single_move.memory_aware.v1",
+                "agent.run.sequential.trusted_host.v1",
             },
         )
 

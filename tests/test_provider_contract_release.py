@@ -29,6 +29,7 @@ PLUGIN_ID = "ai.branespace.core.agentic_engine"
 COMPOSITE_PROVIDER_ID = f"{PLUGIN_ID}.default"
 AGENT_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
 MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
+SEQUENTIAL_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.sequential_trusted_host"
 PREDECESSOR_RELEASE_COMMIT = "7858d5a7f24d17e314540c31a8f3136f1ba5d583"
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 MODEL_CONTRACT_ID = "model.infer.v1"
@@ -37,6 +38,11 @@ MODEL_CONTRACT_DIGEST = (
 )
 MEMORY_AWARE_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
+)
+AGENT_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
+AGENT_CONTRACT_ID = "agent.run.sequential.trusted_host.v1"
+AGENT_CONTRACT_DIGEST = (
+    "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
 )
 RESTART_PROBE = PROJECT_ROOT / "tests" / "provider_contract_restart_probe.py"
 
@@ -49,26 +55,30 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
     def test_release_replacement_reauthorizes_and_republishes_identity_after_restart(
         self,
     ) -> None:
-        from branespace.app.services.agent_runs import grant_agent_run_authority
-        from branespace.app.services.model_inference import (
+        from branespace.app.services.agent_runs.core.authority_commands import (
+            grant_agent_run_authority,
+        )
+        from branespace.app.services.models.inference.authority_commands import (
             grant_model_inference_authority,
         )
-        from branespace.app.services.plugin_contracts.queries import (
+        from branespace.app.services.plugin_management.contract_inspection.queries import (
             list_plugin_contracts,
         )
         from branespace.app.services.plugin_runtime import (
             inspect_plugin_runtime_loading,
             load_plugin_runtime_providers,
         )
-        from branespace.app.services.plugins.commands import (
+        from branespace.app.services.plugin_management.lifecycle.commands import (
             activate_plugin,
             enable_plugin,
             install_plugin,
         )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
-        from branespace.kernel.domain.plugins import PluginLifecycleState
+        from branespace.kernel.domain.extensions.plugins import PluginLifecycleState
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -238,7 +248,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.1.3")
+        self.assertEqual(replacement.version, "0.2.0")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -271,11 +281,29 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(
             _contract_reference_identity(
+                _only_plugin_contract_reference(
+                    new_contracts,
+                    direction="provides",
+                    capability_name="agent.run",
+                )
+            ),
+            (
+                "agent.run",
+                AGENT_CONTRACT_STEWARD_PLUGIN_ID,
+                AGENT_CONTRACT_ID,
+                AGENT_CONTRACT_DIGEST,
+                AGENT_CONTRACT_DIGEST,
+                True,
+                (),
+            ),
+        )
+        self.assertEqual(
+            _contract_reference_identity(
                 _only_plugin_contract_reference(new_contracts, direction="requires")
             ),
             _expected_contract_reference_identity(),
         )
-        self.assertEqual(len(new_runtime.provider_contract_sidecars), 1)
+        self.assertEqual(len(new_runtime.provider_contract_sidecars), 2)
         self.assertEqual(sidecar.provider_id, COMPOSITE_PROVIDER_ID)
         self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
         self.assertEqual(sidecar.capability_name, "model.infer")
@@ -297,6 +325,26 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             MEMORY_AWARE_AGENT_PROVIDER_ID,
             {item.provider_id for item in new_runtime.provider_contract_sidecars},
         )
+        sequential_sidecar = _only_sidecar(
+            new_runtime,
+            SEQUENTIAL_AGENT_PROVIDER_ID,
+        )
+        self.assertEqual(
+            (
+                sequential_sidecar.provider_plugin_id,
+                sequential_sidecar.capability_name,
+                sequential_sidecar.steward_plugin_id,
+                sequential_sidecar.contract_id,
+                sequential_sidecar.contract_digest,
+            ),
+            (
+                PLUGIN_ID,
+                "agent.run",
+                AGENT_CONTRACT_STEWARD_PLUGIN_ID,
+                AGENT_CONTRACT_ID,
+                AGENT_CONTRACT_DIGEST,
+            ),
+        )
         self.assertEqual(stale_grant_invocation.invocation_state, "admission_denied")
         self.assertEqual(
             stale_grant_invocation.invocation_reason,
@@ -315,7 +363,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(new_invocation.invocation_state, "succeeded")
         self.assertEqual(call_lines, ["called", "called"])
 
-        self.assertEqual(inspection.provider_contract_sidecar_count, 1)
+        self.assertEqual(inspection.provider_contract_sidecar_count, 2)
         self.assertEqual(inspection.provider_contract_sidecar_omitted_count, 0)
         self.assertEqual(
             {
@@ -326,6 +374,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             {
                 AGENT_PROVIDER_ID,
                 MEMORY_AWARE_AGENT_PROVIDER_ID,
+                SEQUENTIAL_AGENT_PROVIDER_ID,
                 COMPOSITE_PROVIDER_ID,
             },
         )
@@ -340,6 +389,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             [
                 AGENT_PROVIDER_ID,
                 MEMORY_AWARE_AGENT_PROVIDER_ID,
+                SEQUENTIAL_AGENT_PROVIDER_ID,
                 COMPOSITE_PROVIDER_ID,
             ],
         )
@@ -352,6 +402,16 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             fresh["sidecars"],
             [
                 {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "provider_plugin_id": PLUGIN_ID,
+                    "capability_name": "agent.run",
+                    "activated_manifest_digest": new_identity.manifest_digest,
+                    "runtime_artifact_revision": new_identity.runtime_artifact_revision,
+                    "steward_plugin_id": AGENT_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": AGENT_CONTRACT_ID,
+                    "contract_digest": AGENT_CONTRACT_DIGEST,
+                },
+                {
                     "provider_id": COMPOSITE_PROVIDER_ID,
                     "provider_plugin_id": PLUGIN_ID,
                     "capability_name": "model.infer",
@@ -360,7 +420,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                     "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
                     "contract_id": MODEL_CONTRACT_ID,
                     "contract_digest": MODEL_CONTRACT_DIGEST,
-                }
+                },
             ],
         )
         self.assertEqual(
@@ -394,8 +454,8 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
 
 
 def _invoke_agent_run(app_home: Path, source_root: Path, text: str):
-    from branespace.app.services.agent_runs import invoke_agent_run
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.app.services.agent_runs.core.commands import invoke_agent_run
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     return invoke_agent_run(
         home=app_home,
@@ -422,8 +482,17 @@ def _plugin_contract_references(catalog, *, direction: str):
     )
 
 
-def _only_plugin_contract_reference(catalog, *, direction: str):
-    matches = _plugin_contract_references(catalog, direction=direction)
+def _only_plugin_contract_reference(
+    catalog,
+    *,
+    direction: str,
+    capability_name: str = "model.infer",
+):
+    matches = tuple(
+        reference
+        for reference in _plugin_contract_references(catalog, direction=direction)
+        if reference.capability_name == capability_name
+    )
     if len(matches) != 1:
         raise AssertionError(
             f"expected one {direction} contract reference, got {len(matches)}"

@@ -3,17 +3,20 @@
 This is the standalone plugin project for `ai.branespace.core.agentic_engine`.
 It is intentionally separate from the Branespace host repository.
 
-The existing composite `model.infer` provider and model-only `agent.run`
-provider remain compatibility surfaces. Release `0.1.3` adds a second,
-distinct high-risk Memory-aware `agent.run` provider. Each agent provider is
-eligible only for its exact pinned single-Move profile and immutable host-owned
-evidence.
+The existing composite `model.infer`, model-only `agent.run`, and Memory-aware
+`agent.run` providers remain compatibility surfaces. Release `0.2.0` adds one
+distinct high-risk worker-only provider for
+`agent.run.sequential.trusted_host.v1`. This release publishes its source,
+contract identity, and clean-exec launch recipe; it is not production-eligible
+until real trusted-presenter consent, computer execution, public eligibility,
+the exact Core pin, and the full ADR-123 conformance matrix are complete.
 
 - `plugin.json` provides `model.infer` and `agent.run` and keeps
   `requires: ["model.infer"]`.
-- Release `0.1.3` declares exactly
-  `agentic_engine_runtime/__init__.py` and
-  `agentic_engine_runtime/runtime.py` as `runtime_artifacts`.
+- Release `0.2.0` declares exactly
+  `agentic_engine_runtime/__init__.py`,
+  `agentic_engine_runtime/runtime.py`, and
+  `agentic_engine_runtime/sequential.py` as `runtime_artifacts`.
 - Its exact `capabilities.contract_requirements` entry accepts only
   `ai.branespace.core.models` / `model.infer.v1` /
   `sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391`.
@@ -28,6 +31,23 @@ evidence.
   `ai.branespace.core.agentic_engine.agent_run.memory_aware` provider calls
   `declare_agent_run_memory_aware_requirement(...)` for
   `agent.run.single_move.memory_aware.v1`.
+- The distinct
+  `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host`
+  provider has no ordinary in-process handler. Registration calls
+  `declare_agent_run_worker_handler(...)` for
+  `agent.run.sequential.trusted_host.v1`, naming only the staged
+  `agentic_engine_runtime.sequential:handle` worker entrypoint.
+- The parent runtime never imports the worker strategy. Its exact
+  `agent.run.sequential.trusted_host.v1` provider reference and runtime
+  sidecar use steward `ai.branespace.core.agent_runtime` and package digest
+  `sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6`.
+- The current-Core private fixture proof clean-execs and invokes the exact
+  staged strategy through bounded typed IPC, confirms the module never enters
+  the parent process, and mediates sealing, optional one-shot Recall, and
+  repeatable bound-model callbacks through real SQLite just-in-time Moves.
+- The first-party settings schema owns one optional positive integer
+  `max_moves`. Absence maps inside the strategy to `max_moves=None`; JSON null
+  and non-positive values are invalid.
 - The Memory-aware provider seals the original goal, calls bound Recall once,
   selects recalled handles in sealed order with exact-text deduplication, puts
   selected Memory before the original goal, and calls the final bound model
@@ -38,8 +58,12 @@ evidence.
 - No handler discovers, selects, or overrides a model or Memory provider.
 - Core, not plugin code, owns the single agent Job, Run, Move, model attempt,
   terminalization, authority, provenance, and durable metadata.
-- The agent provider has no tools, retry, continuation, second Move, loop,
-  migration, HTTP route, or Web Shell control.
+- The compatibility providers still have no tools, retry, continuation,
+  second Move, loop, migration, HTTP route, or Web Shell control. The new
+  worker strategy performs optional single Recall and one or more structural
+  bound-model callbacks under its private `max_moves` policy. Computer use,
+  real challenge/presenter consent, public CLI/HTTP eligibility, immutable
+  pins, and the complete conformance matrix remain gated follow-on work.
 
 ## Source Catalog Shape
 
@@ -62,17 +86,29 @@ The host repository should not be edited to develop this plugin.
 
 ## Verify
 
-Run the standalone tests against a clean Branespace checkout at the canonical
+The focused `0.2.0` source and registration tests can run against the current
+Core working tree:
+
+```bash
+BRANESPACE_REPO=/path/to/branespace \
+  /path/to/branespace/.venv/bin/python -m unittest \
+  tests.test_runtime_provider tests.test_sequential_runtime_provider
+```
+
+The historical complete acceptance harness still requires the exact clean Core
 commit declared in `acceptance/adr116-core-baseline.json`:
 
 ```bash
 BRANESPACE_REPO=/path/to/clean/branespace python3 scripts/verify.py
 ```
 
-Verification rejects a commit mismatch or any tracked or untracked Core status
-entry before running the complete standalone suite. It validates:
+That verifier rejects a commit mismatch or any tracked or untracked Core status
+entry before running its legacy `0.1.3` matrix. It is intentionally not release
+evidence for `0.2.0` until the pin and matrix are replaced together. The legacy
+matrix validates:
 
-- all three active provider registrations and their runtime-owned requirements;
+- the three compatibility provider registrations and their runtime-owned
+  requirements;
 - success, denial, provider failure, invalid response, retained-context
   revocation, and provider-override rejection in a deployment-shaped plugin
   fixture;
@@ -100,7 +136,7 @@ entry before running the complete standalone suite. It validates:
 - caller and provider authority revocation, zero/two callback attempts, agent
   provider failure/invalid result, relation failure, retained agent context,
   malformed child facts, and same-plugin/composite model rejection;
-- an exact three-file staged package and the complete forbidden-source audit.
+- the historical exact three-file staged package and forbidden-source audit;
 - release replacement from frozen `0.1.2` commit `7858d5a` through enablement,
   activation, explicit reauthorization, and restart;
 - fresh-process provider identity inspection and exact resolved
@@ -126,8 +162,8 @@ already installed. It never starts or stops Ollama and never pulls a model.
 `--ollama-base-url` accepts only an unambiguous loopback HTTP root.
 
 The smoke creates an isolated temporary source catalog and home, stages only
-Core Models, Local Model Caller, Ollama, and the three production Agentic
-Engine files, and then proves:
+Core Models, the inert Core Agent Runtime steward, Local Model Caller, Ollama,
+and the four production Agentic Engine files, and then proves:
 
 - authority denial before any agent Job, Run, or Move exists;
 - real direct `model.infer` through CLI;
@@ -159,10 +195,12 @@ typed agent command.
 
 ## Composite Provider Boundary
 
-The runtime remains deliberately narrow:
+The parent runtime remains deliberately narrow:
 
-- `agentic_engine_runtime/runtime.py` is the only deployable Python runtime
-  module and contains all three admitted handlers and registration declarations.
+- `agentic_engine_runtime/runtime.py` contains the three compatibility handlers
+  and all parent registration declarations. The separately staged
+  `agentic_engine_runtime/sequential.py` is worker-only and is never imported
+  by that parent entrypoint.
 - `bindings.py` aligns to the Branespace planner roles `model.infer.primary_provider` and `model.infer.downstream_provider`; it can read an explicit host-supplied downstream provider binding from `context.operation_binding_context` and rejects self-recursive provider ids.
 - `provider_contract.py` records the single-hop execution profile, composite
   authority classification, verified host guarantees, deployment proof, and
@@ -250,19 +288,28 @@ failures remain transient. External acceptance scans SQLite and proves its
 unique content markers are absent while content-free Recall, selection, model,
 terminal, relation, and outer-trace provenance remains inspectable.
 
+The `0.2.0` sequential provider is a separate ADR-123 identity. Its plain
+`handle(request, context)` function uses only the structural worker ABI: it
+seals the original goal, may recall bound Memory once in its own callback
+order, deduplicates recalled text, places selected Memory before the base goal,
+and invokes the bound model one or more times with `generation={}` according to
+its private `max_moves` policy. It does not import Core or another plugin. This
+minimal strategy proves worker packaging and mediation boundaries; it does not
+yet claim the complete dynamic computer-using alpha.
+
 ## Runtime Identity Sidecar
 
-Release `0.1.3` retains the steward-authored `model.infer.v1` provider reference
+Release `0.2.0` retains the steward-authored `model.infer.v1` provider reference
 and its exact consumer requirement for the same package. It continues to
 publish one matching sidecar for
 `ai.branespace.core.agentic_engine.default` through
 `declare_provider_contract(...)`. The host derives the provider plugin,
 capability, activated manifest digest, and runtime artifact revision.
 
-There is no `agent.run` or engine-protocol contract reference or sidecar. The
-Memory-aware fixed runtime profile does not invent one. A general dynamic,
-multi-Move engine protocol remains outside this release until its own accepted
-contract exists.
+It also publishes exactly one provider-specific `agent.run` sidecar for
+`ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host`, matching
+the accepted Core-stewarded `agent.run.sequential.trusted_host.v1` package.
+Neither compatibility `agent.run` provider claims that identity.
 
 Sidecars remain inspectable identity facts only. Routing and binding
 enforcement are still deferred. The unchanged model and agent invocation
@@ -271,9 +318,11 @@ does not use sidecars for provider selection or admission.
 
 ## Commit-Pinned Acceptance
 
-`acceptance/adr116-core-baseline.json` is the single source of truth for the
-Core commit and required `clean_including_untracked` status. Neither tests nor
-documentation carry a second pin constant.
+`acceptance/adr116-core-baseline.json` remains the single source of truth for
+the historical `clean_including_untracked` Core acceptance coordinate. It is stale for `0.2.0` and
+must not be presented as current release evidence. A replacement pin belongs
+only after the corresponding Core implementation is committed and the complete
+matrix passes from a clean checkout.
 
 On 2026-07-21, `python3 scripts/verify.py` completed successfully against the
 exact fully clean checkout selected by `BRANESPACE_REPO`. Evidence includes

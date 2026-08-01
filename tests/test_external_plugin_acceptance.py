@@ -486,18 +486,20 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "plugin.json",
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
+                "agentic_engine_runtime/sequential.py",
             },
         )
         self.assertEqual(
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.1.3")
+        self.assertEqual(manifest["version"], "0.2.0")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
+                "agentic_engine_runtime/sequential.py",
             ],
         )
         self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
@@ -531,14 +533,35 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertNotIn("contract_references", agent_provider)
+        self.assertEqual(
+            agent_provider["contract_references"],
+            [
+                {
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.trusted_host.v1",
+                    "contract_digest": (
+                        "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
+                    ),
+                }
+            ],
+        )
         self.assertEqual(manifest["brane_types"], [])
         self.assertEqual(manifest["relation_types"], [])
         self.assertEqual(manifest["event_types"], [])
         self.assertEqual(manifest["projections"], [])
         self.assertEqual(manifest["streams"], [])
         self.assertEqual(manifest["migrations"], [])
-        self.assertEqual(manifest["settings_schema"], {})
+        self.assertEqual(
+            manifest["settings_schema"],
+            {
+                "type": "object",
+                "properties": {
+                    "max_moves": {"type": "integer", "minimum": 1},
+                },
+                "required": [],
+                "additionalProperties": False,
+            },
+        )
         self.assertNotIn("connection_types", manifest)
 
         module = ast.parse(runtime_source)
@@ -557,7 +580,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             if isinstance(node, ast.Import)
             for alias in node.names
         )
-        self.assertEqual(imported_modules, {"__future__", "typing"})
+        self.assertEqual(imported_modules, {"__future__", "collections.abc", "typing"})
         for forbidden in (
             "from branespace",
             "import branespace",
@@ -583,7 +606,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined_source)
-        self.assertEqual(combined_source.count("declare_provider_contract("), 1)
+        self.assertEqual(combined_source.count("declare_provider_contract("), 2)
         banned_calls = {"open", "exec", "eval", "compile", "__import__", "print"}
         self.assertFalse(
             {

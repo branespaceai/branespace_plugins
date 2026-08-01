@@ -21,7 +21,9 @@ def main() -> int:
     ).resolve()
     sys.path.insert(0, str(branespace_repo))
 
-    from branespace.app.services.plugin_contracts.queries import list_plugin_contracts
+    from branespace.app.services.plugin_management.contract_inspection.queries import (
+        list_plugin_contracts,
+    )
     from branespace.app.services.plugin_runtime import (
         inspect_plugin_runtime_loading,
         load_plugin_runtime_providers,

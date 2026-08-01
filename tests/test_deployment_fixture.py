@@ -36,7 +36,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
     def test_fixture_handlers_use_context_once_without_retention_or_routing_inputs(
         self,
     ) -> None:
-        manifest = json.loads((FIXTURE_ROOT / "plugin.json").read_text(encoding="utf-8"))
+        manifest = json.loads(
+            (FIXTURE_ROOT / "plugin.json").read_text(encoding="utf-8")
+        )
         runtime_path = FIXTURE_ROOT / "fixture_runtime.py"
         runtime_source = runtime_path.read_text(encoding="utf-8")
         module = ast.parse(runtime_source)
@@ -52,7 +54,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         )
 
         self.assertEqual(manifest["id"], PLUGIN_ID)
-        self.assertEqual(manifest["entrypoints"], {"python": "fixture_runtime:register"})
+        self.assertEqual(
+            manifest["entrypoints"], {"python": "fixture_runtime:register"}
+        )
         self.assertEqual(
             manifest["capabilities"],
             {
@@ -63,7 +67,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 "requires": [MODEL_INFER],
             },
         )
-        self.assertEqual([argument.arg for argument in handler.args.args], ["request", "context"])
+        self.assertEqual(
+            [argument.arg for argument in handler.args.args], ["request", "context"]
+        )
 
         context_names = [
             node
@@ -158,7 +164,19 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                         }
                     ],
                 },
-                {"name": "agent.run", "risk_class": "high"},
+                {
+                    "name": "agent.run",
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                            "contract_id": "agent.run.sequential.trusted_host.v1",
+                            "contract_digest": (
+                                "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
+                            ),
+                        }
+                    ],
+                },
             ],
         )
         self.assertEqual(
@@ -183,20 +201,25 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
             [
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
+                "agentic_engine_runtime/sequential.py",
             ],
         )
 
     def test_deployed_agent_fixture_runs_one_bound_model_move(self) -> None:
-        from branespace.app.services.agent_runs import (
+        from branespace.app.services.agent_runs.core import (
             grant_agent_run_authority,
             inspect_agent_run,
             invoke_agent_run,
         )
-        from branespace.app.services.model_inference import grant_model_inference_authority
+        from branespace.app.services.models.inference import (
+            grant_model_inference_authority,
+        )
         from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -366,9 +389,13 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         relation = provenance.relations[0]
         self.assertIsNone(relation.relation_error)
         self.assertIsNotNone(relation.delegation_intent_event_id)
-        self.assertEqual(relation.parent_model_invocation_event.selected_provider_id, PROVIDER_ID)
+        self.assertEqual(
+            relation.parent_model_invocation_event.selected_provider_id, PROVIDER_ID
+        )
         self.assertEqual(relation.child_trace_event.caller_plugin_id, PLUGIN_ID)
-        self.assertEqual(relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID)
+        self.assertEqual(
+            relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID
+        )
         intent = relation.delegation_intent_event
         self.assertTrue(intent.found)
         self.assertIsNone(intent.event_error)
@@ -472,10 +499,16 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         self.assertEqual(provenance.relation_count, 1)
         relation = provenance.relations[0]
         self.assertIsNone(relation.relation_error)
-        self.assertEqual(relation.child_trace_event.invocation_state, "admission_denied")
-        self.assertEqual(relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID)
+        self.assertEqual(
+            relation.child_trace_event.invocation_state, "admission_denied"
+        )
+        self.assertEqual(
+            relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID
+        )
 
-    def test_deployed_fixture_reports_invalid_downstream_response_without_details(self) -> None:
+    def test_deployed_fixture_reports_invalid_downstream_response_without_details(
+        self,
+    ) -> None:
         leaked_detail = "invalid-response-secret-token-123"
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -589,7 +622,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 )
             self.assertEqual(callback_payloads, [_model_request("retention probe")])
 
-    def test_deployed_override_probe_is_rejected_before_downstream_invocation(self) -> None:
+    def test_deployed_override_probe_is_rejected_before_downstream_invocation(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             downstream_call_log = root / "downstream-calls.log"
@@ -947,12 +982,12 @@ def _write_manifest(
 
 
 def _install_enable_activate(app_home: Path, source_root: Path, plugin_id: str) -> None:
-    from branespace.app.services.plugins.commands import (
+    from branespace.app.services.plugin_management.lifecycle.commands import (
         activate_plugin,
         enable_plugin,
         install_plugin,
     )
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     install_plugin(
         home=app_home,
