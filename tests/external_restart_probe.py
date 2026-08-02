@@ -22,14 +22,14 @@ def main() -> int:
     )
     sys.path.insert(0, str(branespace_repo))
 
-    from branespace.app.services.model_inference import (
+    from branespace.app.services.models.inference import (
         inspect_model_invocation_delegated_model_inference_links,
         invoke_model_inference_with_trace,
         read_model_invocation_terminal_event_after,
     )
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.data_layer.sqlite.database.manager import database_path
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     runtime = load_plugin_runtime_providers(
         home=app_home,
@@ -78,9 +78,9 @@ def main() -> int:
             {
                 "runtime_state": plugin_result.state.value,
                 "invocation_state": traced.invocation_result.invocation_state,
-                "output_text": traced.invocation_result.response_envelope.data["output"][0][
-                    "text"
-                ],
+                "output_text": traced.invocation_result.response_envelope.data[
+                    "output"
+                ][0]["text"],
                 "relation_count": provenance.relation_count,
                 "relation_error": relation.relation_error,
                 "intent_precedes_child": intent_sequence < child_sequence,

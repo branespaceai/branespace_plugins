@@ -24,7 +24,9 @@ class RunConfig:
     workspace: Path
     model: str
     max_steps: int = 20
-    computer_resource: ComputerResourceConfig = field(default_factory=ComputerResourceConfig)
+    computer_resource: ComputerResourceConfig = field(
+        default_factory=ComputerResourceConfig
+    )
 
 
 @dataclass(frozen=True, slots=True)

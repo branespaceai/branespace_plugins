@@ -27,7 +27,7 @@ def main() -> int:
     job_id = sys.argv[3]
     sys.path.insert(0, str(core_repo))
 
-    from branespace.app.services.agent_runs import inspect_agent_run
+    from branespace.app.services.agent_runs.core import inspect_agent_run
     from branespace.data_layer.sqlite.database.manager import (
         connect_readonly_database,
         database_path,
@@ -35,7 +35,7 @@ def main() -> int:
     from branespace.data_layer.sqlite.events.store import SQLiteEventStore
     from branespace.data_layer.sqlite.relations.store import SQLiteRelationStore
     from branespace.data_layer.sqlite.runtime.store import SQLiteRuntimeStore
-    from branespace.kernel.domain.memory_aware_agent_runs import (
+    from branespace.kernel.domain.agents.memory_aware_facts import (
         parse_agent_run_memory_aware_job_metadata_payload,
     )
     from branespace.kernel.services.agent_runs import validate_agent_run_facts

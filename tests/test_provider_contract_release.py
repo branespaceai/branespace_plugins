@@ -30,7 +30,7 @@ COMPOSITE_PROVIDER_ID = f"{PLUGIN_ID}.default"
 AGENT_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
 MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
 SEQUENTIAL_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.sequential_trusted_host"
-PREDECESSOR_RELEASE_COMMIT = "7858d5a7f24d17e314540c31a8f3136f1ba5d583"
+PREDECESSOR_RELEASE_COMMIT = "c1bb9d2a6e127def7b5c12bf68a89ef481f5cbf5"
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 MODEL_CONTRACT_ID = "model.infer.v1"
 MODEL_CONTRACT_DIGEST = (
@@ -124,6 +124,10 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             )
             old_identity = _only_identity(old_runtime, PLUGIN_ID)
             old_sidecar = _only_sidecar(old_runtime, COMPOSITE_PROVIDER_ID)
+            old_sequential_sidecar = _only_sidecar(
+                old_runtime,
+                SEQUENTIAL_AGENT_PROVIDER_ID,
+            )
             model_grant = grant_model_inference_authority(
                 home=app_home,
                 caller_plugin_id=PLUGIN_ID,
@@ -207,7 +211,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             call_lines = call_log.read_text(encoding="utf-8").splitlines()
 
         self.assertEqual(old_install.state, PluginLifecycleState.INSTALLED.value)
-        self.assertEqual(old_install.version, "0.1.2")
+        self.assertEqual(old_install.version, "0.2.0")
         self.assertFalse(old_install.release_replaced)
         self.assertEqual(old_enable.state, PluginLifecycleState.ENABLED.value)
         self.assertTrue(old_activation.activated)
@@ -222,6 +226,27 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(
             old_sidecar.runtime_artifact_revision,
             old_identity.runtime_artifact_revision,
+        )
+        self.assertEqual(len(old_runtime.provider_contract_sidecars), 2)
+        self.assertEqual(
+            (
+                old_sequential_sidecar.provider_plugin_id,
+                old_sequential_sidecar.capability_name,
+                old_sequential_sidecar.steward_plugin_id,
+                old_sequential_sidecar.contract_id,
+                old_sequential_sidecar.contract_digest,
+                old_sequential_sidecar.activated_manifest_digest,
+                old_sequential_sidecar.runtime_artifact_revision,
+            ),
+            (
+                PLUGIN_ID,
+                "agent.run",
+                AGENT_CONTRACT_STEWARD_PLUGIN_ID,
+                AGENT_CONTRACT_ID,
+                AGENT_CONTRACT_DIGEST,
+                old_identity.manifest_digest,
+                old_identity.runtime_artifact_revision,
+            ),
         )
         self.assertEqual(
             _contract_reference_identity(
@@ -241,14 +266,19 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 for descriptor in old_runtime.active_capabilities.descriptors()
                 if descriptor.provider_plugin_id == PLUGIN_ID
             },
-            {AGENT_PROVIDER_ID, COMPOSITE_PROVIDER_ID},
+            {
+                AGENT_PROVIDER_ID,
+                MEMORY_AWARE_AGENT_PROVIDER_ID,
+                SEQUENTIAL_AGENT_PROVIDER_ID,
+                COMPOSITE_PROVIDER_ID,
+            },
         )
         self.assertFalse(model_grant.already_granted)
         self.assertFalse(old_agent_grant.already_granted)
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.2.0")
+        self.assertEqual(replacement.version, "0.3.0")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -525,16 +555,19 @@ def _expected_contract_reference_identity() -> tuple[object, ...]:
 
 
 def stage_release_from_commit(source_root: Path, commit: str) -> Path:
-    shutil.copytree(
-        branespace_repo() / "plugins" / "core.models",
-        source_root / "core.models",
-        dirs_exist_ok=True,
-    )
+    for steward_dirname in ("core.models", "core.agent_runtime"):
+        shutil.copytree(
+            branespace_repo() / "plugins" / steward_dirname,
+            source_root / steward_dirname,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
     plugin_dir = source_root / "agentic_engine"
     for relative_path in (
         "plugin.json",
         "agentic_engine_runtime/__init__.py",
         "agentic_engine_runtime/runtime.py",
+        "agentic_engine_runtime/sequential.py",
     ):
         destination = plugin_dir / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)

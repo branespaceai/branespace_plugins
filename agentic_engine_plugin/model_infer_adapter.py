@@ -47,14 +47,18 @@ def agentic_run_input_from_model_infer_request(
 
 def _validated_model_infer_request(request_payload: Mapping[str, Any]) -> Any:
     try:
-        from branespace.kernel.domain.model_inference import ModelInferenceRequest
+        from branespace.kernel.domain.models.model_inference import (
+            ModelInferenceRequest,
+        )
 
         return ModelInferenceRequest.from_payload(request_payload)
     except Exception as exc:
         raise ModelInferAdapterError(str(exc)) from exc
 
 
-def _computer_resource_from_binding(binding: AgenticModelInferBinding) -> ComputerResourceConfig:
+def _computer_resource_from_binding(
+    binding: AgenticModelInferBinding,
+) -> ComputerResourceConfig:
     data = dict(binding.computer_resource)
     return ComputerResourceConfig(
         backend=str(data.get("backend", "auto")),

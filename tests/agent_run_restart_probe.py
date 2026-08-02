@@ -22,7 +22,7 @@ def main() -> int:
     ).resolve()
     sys.path.insert(0, str(branespace_repo))
 
-    from branespace.app.services.agent_runs import inspect_agent_run
+    from branespace.app.services.agent_runs.core import inspect_agent_run
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
 
     runtime = load_plugin_runtime_providers(

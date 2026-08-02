@@ -38,7 +38,11 @@ class BranespaceDownstreamInferenceProvider:
         object.__setattr__(
             self,
             "redacted_values",
-            tuple(value for value in self.redacted_values if isinstance(value, str) and value),
+            tuple(
+                value
+                for value in self.redacted_values
+                if isinstance(value, str) and value
+            ),
         )
 
     def infer(self, request: InferenceRequest) -> ModelTurn:
@@ -58,7 +62,9 @@ class BranespaceDownstreamInferenceProvider:
         try:
             text_outputs = _validated_text_outputs(response_data)
         except Exception:
-            return ModelTurn(warnings=["downstream model inference response was invalid"])
+            return ModelTurn(
+                warnings=["downstream model inference response was invalid"]
+            )
         return ModelTurn(output_text="\n\n".join(text_outputs))
 
 
@@ -75,7 +81,9 @@ def _model_infer_payload_from_request(request: InferenceRequest) -> dict[str, An
     }
 
 
-def _text_blocks_from_input_items(input_items: list[dict[str, Any]]) -> list[dict[str, str]]:
+def _text_blocks_from_input_items(
+    input_items: list[dict[str, Any]],
+) -> list[dict[str, str]]:
     blocks: list[dict[str, str]] = []
     for item in input_items:
         content = item.get("content")
@@ -93,12 +101,14 @@ def _text_blocks_from_input_items(input_items: list[dict[str, Any]]) -> list[dic
             if isinstance(text, str) and text:
                 blocks.append({"type": "text", "text": text})
     if not blocks:
-        raise DownstreamProviderError("inference request requires at least one text input.")
+        raise DownstreamProviderError(
+            "inference request requires at least one text input."
+        )
     return blocks
 
 
 def _validated_text_outputs(response_data: Any) -> tuple[str, ...]:
-    from branespace.kernel.domain.model_inference import ModelInferenceResponse
+    from branespace.kernel.domain.models.model_inference import ModelInferenceResponse
 
     return ModelInferenceResponse.from_payload(response_data).text_outputs
 
@@ -108,6 +118,8 @@ def _safe_token(value: Any, *, fallback: str) -> str:
         return fallback
     if not value or value != value.strip():
         return fallback
-    if not all(character.isalnum() or character in {"_", "-", "."} for character in value):
+    if not all(
+        character.isalnum() or character in {"_", "-", "."} for character in value
+    ):
         return fallback
     return value

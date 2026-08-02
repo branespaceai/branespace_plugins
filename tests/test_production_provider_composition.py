@@ -30,6 +30,7 @@ AGENT_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run"
 MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
 COMPOSITE_PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
 CORE_MODELS_PLUGIN_ID = "ai.branespace.core.models"
+CORE_AGENT_RUNTIME_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 LOCAL_MODEL_CALLER_PLUGIN_ID = "ai.branespace.core.local_model_caller"
 OPENAI_PLUGIN_ID = "ai.branespace.provider.openai"
 OPENAI_PROVIDER_ID = "ai.branespace.provider.openai.default"
@@ -55,8 +56,8 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
     def test_real_agentic_openai_and_ollama_compose_without_fallback(self) -> None:
         from fastapi.testclient import TestClient
 
-        from branespace.app.server.main import create_server_app
-        from branespace.app.services.model_inference import (
+        from branespace.app.server.application.main import create_server_app
+        from branespace.app.services.models.inference import (
             inspect_model_invocation_delegated_model_inference_links,
             invoke_model_inference_with_trace,
             read_model_invocation_terminal_event_after,
@@ -107,7 +108,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     )
 
                 with patch(
-                    "branespace.app.server.main.generate_local_http_command_authority_token",
+                    "branespace.app.server.application.main.generate_local_http_command_authority_token",
                     return_value="production-composition-http-secret",
                 ):
                     app = create_server_app(
@@ -331,11 +332,13 @@ def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, ob
         create_connection,
         set_global_default_connection,
     )
-    from branespace.app.services.model_inference import grant_model_inference_authority
+    from branespace.app.services.models.inference import (
+        grant_model_inference_authority,
+    )
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import initialize_database
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
     _stage_real_agentic_plugin(source_root)
@@ -514,23 +517,25 @@ def _assert_production_deployment(
     runtime = deployment["runtime"]
     lifecycle_outputs = deployment["lifecycle_outputs"]
     grants = deployment["grants"]
-    expected_plugins = {
+    expected_lifecycle_plugins = {
         AGENTIC_PLUGIN_ID,
-        CORE_MODELS_PLUGIN_ID,
         LOCAL_MODEL_CALLER_PLUGIN_ID,
         OPENAI_PLUGIN_ID,
         OLLAMA_PLUGIN_ID,
+    }
+    expected_discovered_plugins = {
+        CORE_AGENT_RUNTIME_PLUGIN_ID,
+        CORE_MODELS_PLUGIN_ID,
+        *expected_lifecycle_plugins,
     }
 
     testcase.assertEqual(discovery.errors, ())
     testcase.assertEqual(discovery.conflicts, ())
     testcase.assertEqual(
         {record.manifest.id for record in discovery.records},
-        expected_plugins,
+        expected_discovered_plugins,
     )
-    testcase.assertEqual(
-        set(lifecycle_outputs), expected_plugins - {CORE_MODELS_PLUGIN_ID}
-    )
+    testcase.assertEqual(set(lifecycle_outputs), expected_lifecycle_plugins)
     testcase.assertEqual(
         {handler.provider_id for handler in runtime.provider_handlers},
         {

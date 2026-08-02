@@ -23,7 +23,7 @@ def main() -> int:
     ).resolve()
     sys.path.insert(0, str(branespace_repo))
 
-    from branespace.app.services.agent_runs import inspect_agent_run
+    from branespace.app.services.agent_runs.core import inspect_agent_run
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.data_layer.sqlite.database.manager import (
         connect_readonly_database,
@@ -36,14 +36,14 @@ def main() -> int:
         read_moves_for_run,
         read_runs_for_job,
     )
-    from branespace.kernel.domain.agent_runs import (
+    from branespace.kernel.domain.agents.agent_run_primitives import (
         AGENT_RUN_MODEL_INFERENCE_INTENT_EVENT_TYPE,
         AGENT_RUN_MODEL_INFERENCE_RELATION_TYPE,
     )
-    from branespace.kernel.domain.capability_invocation_traces import (
+    from branespace.kernel.domain.agents.capability_invocation_traces import (
         CAPABILITY_INVOCATION_TRACED_EVENT_TYPE,
     )
-    from branespace.kernel.domain.model_invocations import (
+    from branespace.kernel.domain.models.model_invocations import (
         MODEL_INVOCATION_STARTED_EVENT_TYPE,
     )
 
@@ -64,7 +64,9 @@ def main() -> int:
     if inspection.outer_trace_event_id is None:
         raise AssertionError("completed inspection is missing outer trace identity")
 
-    jobs = tuple(job for job in read_jobs(database_path(app_home), limit=20) if job.id == job_id)
+    jobs = tuple(
+        job for job in read_jobs(database_path(app_home), limit=20) if job.id == job_id
+    )
     runs = read_runs_for_job(database_path(app_home), job_id=job_id, limit=20)
     moves = read_moves_for_run(
         database_path(app_home),
@@ -76,9 +78,7 @@ def main() -> int:
 
     with closing(connect_readonly_database(database_path(app_home))) as connection:
         events = SQLiteEventStore(connection).list_events()
-        relations = SQLiteRelationStore(
-            connection
-        ).list_relations_for_target_by_types(
+        relations = SQLiteRelationStore(connection).list_relations_for_target_by_types(
             target_type="move",
             target_id=inspection.move_id,
             relation_types=(AGENT_RUN_MODEL_INFERENCE_RELATION_TYPE,),
@@ -105,7 +105,9 @@ def main() -> int:
         and event.payload.get("invocation_id") == inspection.agent_run_invocation_id
     )
     if len(intents) != 1 or len(child_starts) != 1 or len(outer_traces) != 1:
-        raise AssertionError("agent run durable provenance cardinality is not exactly one")
+        raise AssertionError(
+            "agent run durable provenance cardinality is not exactly one"
+        )
     if len(relations) != 1:
         raise AssertionError("agent run child relation cardinality is not exactly one")
     if outer_traces[0].id != inspection.outer_trace_event_id:

@@ -20,7 +20,7 @@ class ProductionMemoryAwareAcceptanceTests(unittest.TestCase):
     def test_real_staged_provider_matrix_and_fresh_process_facts(self) -> None:
         core_repo = branespace_repo()
         baseline = load_core_baseline()
-        self.assertEqual(baseline["adr"], "ADR-116")
+        self.assertEqual(baseline["adr"], "ADR-123")
         self.assertEqual(baseline["core_status"], "clean_including_untracked")
 
         env = os.environ.copy()

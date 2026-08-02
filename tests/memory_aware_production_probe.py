@@ -21,6 +21,7 @@ MODEL_OUTPUT = "production Memory-aware model output 4d2ab"
 SHARED_MEMORY = "memory-0-shared-4d2ab"
 PROVIDER_ONE_MEMORY = "memory-1-provider-one-4d2ab"
 PROVIDER_TWO_MEMORY = "memory-2-provider-two-4d2ab"
+_CASE_ENV = "BRANESPACE_MEMORY_AWARE_PROBE_CASE"
 
 
 def main() -> int:
@@ -39,88 +40,129 @@ def main() -> int:
         expected_commit=expected_core_commit,
     )
     sys.path.insert(0, str(core_repo))
-    _import_core_fixtures()
+    common = {
+        "core_repo": core_repo,
+        "plugin_repo": plugin_repo,
+        "restart_probe": restart_probe,
+    }
+    case_arguments = {
+        "zero_participants": {
+            **common,
+            "name": "zero_participants",
+            "recall_count": 0,
+            "observe_count": 0,
+            "seeds": (),
+            "expected_layout": (PROMPT,),
+            "expected_slot_states": (),
+            "expected_recalled_counts": (),
+            "expected_selected_counts": (),
+        },
+        "valid_empty": {
+            **common,
+            "name": "valid_empty",
+            "recall_count": 1,
+            "observe_count": 1,
+            "seeds": (),
+            "expected_layout": (PROMPT,),
+            "expected_slot_states": ("valid_empty",),
+            "expected_recalled_counts": (0,),
+            "expected_selected_counts": (0,),
+        },
+        "one_contributor": {
+            **common,
+            "name": "one_contributor",
+            "recall_count": 1,
+            "observe_count": 1,
+            "seeds": ((1, PROVIDER_ONE_MEMORY),),
+            "expected_layout": (PROVIDER_ONE_MEMORY, PROMPT),
+            "expected_slot_states": ("contributed",),
+            "expected_recalled_counts": (1,),
+            "expected_selected_counts": (1,),
+        },
+        "two_contributors_deduplicated": {
+            **common,
+            "name": "two_contributors_deduplicated",
+            "recall_count": 2,
+            "observe_count": 2,
+            "seeds": (
+                (1, SHARED_MEMORY),
+                (1, PROVIDER_ONE_MEMORY),
+                (2, SHARED_MEMORY),
+                (2, PROVIDER_TWO_MEMORY),
+            ),
+            "expected_layout": (
+                SHARED_MEMORY,
+                PROVIDER_ONE_MEMORY,
+                PROVIDER_TWO_MEMORY,
+                PROMPT,
+            ),
+            "expected_slot_states": ("contributed", "contributed"),
+            "expected_recalled_counts": (2, 2),
+            "expected_selected_counts": (2, 1),
+            "capture_retained_context": True,
+            "run_restart": True,
+        },
+        "optional_failure": {
+            **common,
+            "name": "optional_failure",
+            "recall_count": 2,
+            "observe_count": 2,
+            "seeds": ((1, PROVIDER_ONE_MEMORY),),
+            "recall_behaviors": {2: "raise"},
+            "expected_layout": (PROVIDER_ONE_MEMORY, PROMPT),
+            "expected_slot_states": ("contributed", "optional_failed"),
+            "expected_recalled_counts": (1, 0),
+            "expected_selected_counts": (1, 0),
+        },
+    }
+    worker_case = os.environ.get(_CASE_ENV)
+    if worker_case:
+        _import_core_fixtures()
+        if worker_case == "reentrant":
+            result = _run_reentrant_case(
+                core_repo=core_repo,
+                plugin_repo=plugin_repo,
+            )
+        else:
+            arguments = case_arguments.get(worker_case)
+            if arguments is None:
+                raise AssertionError("production Memory-aware worker case is unknown")
+            result = _run_case(**arguments)
+        print(json.dumps(result, sort_keys=True))
+        return 0
 
-    cases: dict[str, dict[str, Any]] = {}
-    cases["zero_participants"] = _run_case(
-        core_repo=core_repo,
-        plugin_repo=plugin_repo,
-        restart_probe=restart_probe,
-        name="zero_participants",
-        recall_count=0,
-        observe_count=0,
-        seeds=(),
-        expected_layout=(PROMPT,),
-        expected_slot_states=(),
-        expected_recalled_counts=(),
-        expected_selected_counts=(),
-    )
-    cases["valid_empty"] = _run_case(
-        core_repo=core_repo,
-        plugin_repo=plugin_repo,
-        restart_probe=restart_probe,
-        name="valid_empty",
-        recall_count=1,
-        observe_count=1,
-        seeds=(),
-        expected_layout=(PROMPT,),
-        expected_slot_states=("valid_empty",),
-        expected_recalled_counts=(0,),
-        expected_selected_counts=(0,),
-    )
-    cases["one_contributor"] = _run_case(
-        core_repo=core_repo,
-        plugin_repo=plugin_repo,
-        restart_probe=restart_probe,
-        name="one_contributor",
-        recall_count=1,
-        observe_count=1,
-        seeds=((1, PROVIDER_ONE_MEMORY),),
-        expected_layout=(PROVIDER_ONE_MEMORY, PROMPT),
-        expected_slot_states=("contributed",),
-        expected_recalled_counts=(1,),
-        expected_selected_counts=(1,),
-    )
-    cases["two_contributors_deduplicated"] = _run_case(
-        core_repo=core_repo,
-        plugin_repo=plugin_repo,
-        restart_probe=restart_probe,
-        name="two_contributors_deduplicated",
-        recall_count=2,
-        observe_count=2,
-        seeds=(
-            (1, SHARED_MEMORY),
-            (1, PROVIDER_ONE_MEMORY),
-            (2, SHARED_MEMORY),
-            (2, PROVIDER_TWO_MEMORY),
-        ),
-        expected_layout=(
-            SHARED_MEMORY,
-            PROVIDER_ONE_MEMORY,
-            PROVIDER_TWO_MEMORY,
-            PROMPT,
-        ),
-        expected_slot_states=("contributed", "contributed"),
-        expected_recalled_counts=(2, 2),
-        expected_selected_counts=(2, 1),
-        capture_retained_context=True,
-        run_restart=True,
-    )
-    cases["optional_failure"] = _run_case(
-        core_repo=core_repo,
-        plugin_repo=plugin_repo,
-        restart_probe=restart_probe,
-        name="optional_failure",
-        recall_count=2,
-        observe_count=2,
-        seeds=((1, PROVIDER_ONE_MEMORY),),
-        recall_behaviors={2: "raise"},
-        expected_layout=(PROVIDER_ONE_MEMORY, PROMPT),
-        expected_slot_states=("contributed", "optional_failed"),
-        expected_recalled_counts=(1, 0),
-        expected_selected_counts=(1, 0),
-    )
-    reentrant = _run_reentrant_case(plugin_repo=plugin_repo)
+    processes: dict[str, subprocess.Popen[str]] = {}
+    for case_name in (*case_arguments, "reentrant"):
+        env = os.environ.copy()
+        env[_CASE_ENV] = case_name
+        processes[case_name] = subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                str(core_repo),
+                str(plugin_repo),
+                str(restart_probe),
+                expected_core_commit,
+            ],
+            cwd=core_repo,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    worker_results: dict[str, dict[str, Any]] = {}
+    for case_name, process in processes.items():
+        stdout, stderr = process.communicate(timeout=285)
+        if process.returncode != 0:
+            raise AssertionError(
+                f"production Memory-aware {case_name} worker failed: {stderr!r}"
+            )
+        value = json.loads(stdout)
+        if not isinstance(value, dict):
+            raise AssertionError("production Memory-aware worker result is invalid")
+        worker_results[case_name] = value
+    cases = {name: worker_results[name] for name in case_arguments}
+    reentrant = worker_results["reentrant"]
 
     registration = cases["two_contributors_deduplicated"]["registration"]
     print(
@@ -170,29 +212,31 @@ def _import_core_fixtures() -> None:
     global _build_profile_fixture
     global _seed_private_item
 
-    from branespace.app.services.agent_runs import commands as imported_commands
-    from branespace.app.services.agent_runs import (
-        memory_aware_bindings as imported_bindings,
+    from branespace.app.services.agent_runs.core import commands as imported_commands
+    from branespace.app.services.agent_runs.memory_aware import (
+        bindings as imported_bindings,
     )
-    from branespace.app.services.agent_runs.memory_aware_context import (
+    from branespace.app.services.agent_runs.memory_aware.context import (
         AgentRunMemoryAwareContextUnavailable as ImportedContextUnavailable,
     )
     from branespace.data_layer.sqlite.database.manager import (
         database_path as imported_database_path,
     )
-    from tests import test_memory_aware_agent_coordinator as imported_coordinator
-    from tests import (
+    from tests.integration.agents.memory_aware import (
+        test_memory_aware_agent_coordinator as imported_coordinator,
+    )
+    from tests.integration.agents.memory_aware import (
         test_memory_aware_agent_execution_preparation as imported_execution,
     )
-    from tests import test_memory_operation_plans as imported_plans
-    from tests import test_memory_profile_operation_fanout as imported_fanout
-    from tests import (
-        test_memory_profile_scoped_caller_evidence as imported_profiles,
+    from tests.integration.memory.operations import (
+        test_memory_operation_plans as imported_plans,
     )
-    from tests.test_memory_profile_operation_fanout import (
+    from tests.support.memory import profile_fanout as imported_fanout
+    from tests.support.memory import profile_scoped_callers as imported_profiles
+    from tests.support.memory.profile_fanout import (
         _build_profile_fixture as imported_build_profile_fixture,
     )
-    from tests.test_memory_profile_operation_fanout import (
+    from tests.support.memory.profile_fanout import (
         _seed_private_item as imported_seed_private_item,
     )
 
@@ -245,6 +289,7 @@ def _run_case(
         with _production_identity():
             joined = _build_production_fixture(
                 root=root,
+                core_repo=core_repo,
                 plugin_repo=plugin_repo,
                 model_calls=model_calls,
                 recall_count=recall_count,
@@ -374,13 +419,14 @@ def _run_case(
             }
 
 
-def _run_reentrant_case(*, plugin_repo: Path) -> dict[str, Any]:
+def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="agentic-memory-reentrant-") as tmpdir:
         root = Path(tmpdir)
         model_calls = root / "model-calls.log"
         with _production_identity():
             joined = _build_production_fixture(
                 root=root,
+                core_repo=core_repo,
                 plugin_repo=plugin_repo,
                 model_calls=model_calls,
                 recall_count=1,
@@ -483,6 +529,7 @@ def _run_reentrant_case(*, plugin_repo: Path) -> dict[str, Any]:
 def _build_production_fixture(
     *,
     root: Path,
+    core_repo: Path,
     plugin_repo: Path,
     model_calls: Path,
     recall_count: int,
@@ -503,6 +550,10 @@ def _build_production_fixture(
             plugin_repo / "agentic_engine_runtime",
             production_agent / "agentic_engine_runtime",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        shutil.copytree(
+            core_repo / "plugins" / "core.agent_runtime",
+            source_root / "core.agent_runtime",
         )
         _install_strict_model_handler(
             source_root / "memory_profile_model" / "runtime.py",

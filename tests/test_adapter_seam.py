@@ -23,7 +23,9 @@ FIXTURE_BINDING_DIGEST = (
 def import_branespace_host() -> None:
     repo = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_BRANESPACE_REPO)).resolve()
     if not (repo / "branespace").is_dir():
-        raise AssertionError(f"BRANESPACE_REPO does not point at a branespace checkout: {repo}")
+        raise AssertionError(
+            f"BRANESPACE_REPO does not point at a branespace checkout: {repo}"
+        )
     repo_text = str(repo)
     if repo_text not in sys.path:
         sys.path.insert(0, repo_text)
@@ -36,7 +38,9 @@ class AgenticModelInferBindingTests(unittest.TestCase):
             MODEL_INFER_PRIMARY_PROVIDER_ROLE,
         )
 
-        self.assertEqual(MODEL_INFER_PRIMARY_PROVIDER_ROLE, "model.infer.primary_provider")
+        self.assertEqual(
+            MODEL_INFER_PRIMARY_PROVIDER_ROLE, "model.infer.primary_provider"
+        )
         self.assertEqual(
             MODEL_INFER_DOWNSTREAM_PROVIDER_ROLE,
             "model.infer.downstream_provider",
@@ -54,10 +58,16 @@ class AgenticModelInferBindingTests(unittest.TestCase):
             )
 
             self.assertEqual(binding.downstream_provider_id, DOWNSTREAM_PROVIDER_ID)
-            self.assertEqual(binding.primary_provider_id, "ai.branespace.core.agentic_engine.default")
-            self.assertEqual(binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID)
+            self.assertEqual(
+                binding.primary_provider_id, "ai.branespace.core.agentic_engine.default"
+            )
+            self.assertEqual(
+                binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID
+            )
             self.assertEqual(binding.requested_model_id, "deterministic.echo")
-            self.assertEqual(binding.workspace, (Path(tmpdir) / "workspace").expanduser())
+            self.assertEqual(
+                binding.workspace, (Path(tmpdir) / "workspace").expanduser()
+            )
             self.assertEqual(binding.max_steps, 20)
             self.assertEqual(binding.computer_resource, {})
 
@@ -116,7 +126,9 @@ class AgenticModelInferBindingTests(unittest.TestCase):
 
 
 class AgenticCompositeProviderFixtureContractTests(unittest.TestCase):
-    def test_fixture_contract_is_context_aware_and_declares_downstream_requirement(self) -> None:
+    def test_fixture_contract_is_context_aware_and_declares_downstream_requirement(
+        self,
+    ) -> None:
         from agentic_engine_plugin.provider_contract import (
             agentic_composite_model_infer_provider_contract,
         )
@@ -138,7 +150,9 @@ class AgenticCompositeProviderFixtureContractTests(unittest.TestCase):
         self.assertEqual(requirement.role, "model.infer.downstream_provider")
         self.assertEqual(requirement.execution_profile, EXECUTION_PROFILE)
 
-    def test_fixture_contract_records_gate_evidence_and_active_registration(self) -> None:
+    def test_fixture_contract_records_gate_evidence_and_active_registration(
+        self,
+    ) -> None:
         from agentic_engine_plugin.provider_contract import (
             agentic_composite_model_infer_provider_contract,
         )
@@ -185,7 +199,9 @@ class AgenticProviderContextBindingTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         import_branespace_host()
 
-    def test_provider_context_operation_binding_context_maps_to_agentic_binding(self) -> None:
+    def test_provider_context_operation_binding_context_maps_to_agentic_binding(
+        self,
+    ) -> None:
         from agentic_engine_plugin.bindings import (
             agentic_model_infer_binding_from_provider_context,
         )
@@ -201,9 +217,13 @@ class AgenticProviderContextBindingTests(unittest.TestCase):
 
             self.assertEqual(binding.primary_provider_id, AGENTIC_PROVIDER_ID)
             self.assertEqual(binding.downstream_provider_id, DOWNSTREAM_PROVIDER_ID)
-            self.assertEqual(binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID)
+            self.assertEqual(
+                binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID
+            )
             self.assertEqual(binding.requested_model_id, "deterministic.echo")
-            self.assertEqual(binding.workspace, (Path(tmpdir) / "workspace").expanduser())
+            self.assertEqual(
+                binding.workspace, (Path(tmpdir) / "workspace").expanduser()
+            )
 
     def test_missing_operation_binding_context_is_rejected(self) -> None:
         from agentic_engine_plugin.bindings import (
@@ -211,7 +231,9 @@ class AgenticProviderContextBindingTests(unittest.TestCase):
             agentic_model_infer_binding_from_provider_context,
         )
 
-        with self.assertRaisesRegex(BindingValidationError, "operation_binding_context"):
+        with self.assertRaisesRegex(
+            BindingValidationError, "operation_binding_context"
+        ):
             agentic_model_infer_binding_from_provider_context(
                 provider_context=SimpleNamespace(operation_binding_context=None),
                 requested_model_id="deterministic.echo",
@@ -285,7 +307,9 @@ class AgenticRunInputMappingTests(unittest.TestCase):
             self.assertEqual(run_input.config.model, "deterministic.echo")
             self.assertEqual(run_input.config.max_steps, 20)
             self.assertFalse(run_input.config.computer_resource.allow_network)
-            self.assertFalse(run_input.config.computer_resource.dangerously_allow_full_host_access)
+            self.assertFalse(
+                run_input.config.computer_resource.dangerously_allow_full_host_access
+            )
             self.assertEqual(run_input.context_items, ())
             self.assertEqual(run_input.memory_items, ())
             self.assertEqual(run_input.inference_tool_capabilities, ())
@@ -331,7 +355,9 @@ class AgenticRunInputMappingTests(unittest.TestCase):
                 input_text_blocks=("hello",),
                 model_id="deterministic.echo",
             )
-            request_payload["metadata"] = {"downstream_provider_id": DOWNSTREAM_PROVIDER_ID}
+            request_payload["metadata"] = {
+                "downstream_provider_id": DOWNSTREAM_PROVIDER_ID
+            }
 
             with self.assertRaisesRegex(ModelInferAdapterError, "metadata"):
                 agentic_run_input_from_model_infer_request(
@@ -353,7 +379,9 @@ class AgenticRunInputMappingTests(unittest.TestCase):
                 workspace=Path(tmpdir) / "workspace",
             )
 
-            with self.assertRaisesRegex(ModelInferAdapterError, "request input is required"):
+            with self.assertRaisesRegex(
+                ModelInferAdapterError, "request input is required"
+            ):
                 agentic_run_input_from_model_infer_request(
                     request_payload={"schema_version": 1},
                     binding=binding,
@@ -381,13 +409,15 @@ def ready_operation_binding_context(
     downstream_provider_id: str = DOWNSTREAM_PROVIDER_ID,
     downstream_provider_plugin_id: str = DOWNSTREAM_PROVIDER_PLUGIN_ID,
 ) -> Any:
-    from branespace.app.services.model_inference import (
+    from branespace.app.services.models.inference import (
         MODEL_INFER_DOWNSTREAM_PROVIDER_ROLE,
         MODEL_INFER_PRIMARY_PROVIDER_ROLE,
         ModelInferenceProviderBindingContext,
         ModelInferenceProviderBindingContextBinding,
     )
-    from branespace.kernel.domain.model_inference import MODEL_INFER_CAPABILITY_NAME
+    from branespace.kernel.domain.models.model_inference import (
+        MODEL_INFER_CAPABILITY_NAME,
+    )
 
     primary = ModelInferenceProviderBindingContextBinding(
         role=MODEL_INFER_PRIMARY_PROVIDER_ROLE,
@@ -415,12 +445,14 @@ def ready_operation_binding_context(
 
 
 def primary_only_operation_binding_context() -> Any:
-    from branespace.app.services.model_inference import (
+    from branespace.app.services.models.inference import (
         MODEL_INFER_PRIMARY_PROVIDER_ROLE,
         ModelInferenceProviderBindingContext,
         ModelInferenceProviderBindingContextBinding,
     )
-    from branespace.kernel.domain.model_inference import MODEL_INFER_CAPABILITY_NAME
+    from branespace.kernel.domain.models.model_inference import (
+        MODEL_INFER_CAPABILITY_NAME,
+    )
 
     primary = ModelInferenceProviderBindingContextBinding(
         role=MODEL_INFER_PRIMARY_PROVIDER_ROLE,
@@ -453,7 +485,9 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
         import_branespace_host()
 
     def test_bound_context_method_is_used_without_provider_id_input(self) -> None:
-        from agentic_engine_plugin.downstream import BranespaceDownstreamInferenceProvider
+        from agentic_engine_plugin.downstream import (
+            BranespaceDownstreamInferenceProvider,
+        )
         from agentic_engine_plugin.engine_contracts import InferenceRequest, RunConfig
 
         payloads: list[dict[str, Any]] = []
@@ -499,20 +533,26 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             DownstreamProviderError,
         )
 
-        with self.assertRaisesRegex(DownstreamProviderError, "invoke_bound_model_inference"):
+        with self.assertRaisesRegex(
+            DownstreamProviderError, "invoke_bound_model_inference"
+        ):
             BranespaceDownstreamInferenceProvider(
                 provider_context=SimpleNamespace(
                     operation_binding_context=ready_operation_binding_context()
                 ),
             )
 
-    def test_missing_operation_binding_context_is_rejected_before_invocation(self) -> None:
+    def test_missing_operation_binding_context_is_rejected_before_invocation(
+        self,
+    ) -> None:
         from agentic_engine_plugin.downstream import (
             BranespaceDownstreamInferenceProvider,
             DownstreamProviderError,
         )
 
-        with self.assertRaisesRegex(DownstreamProviderError, "operation_binding_context"):
+        with self.assertRaisesRegex(
+            DownstreamProviderError, "operation_binding_context"
+        ):
             BranespaceDownstreamInferenceProvider(
                 provider_context=SimpleNamespace(
                     invoke_bound_model_inference=lambda payload: self.fail(
@@ -557,7 +597,9 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             )
 
     def test_scratch_style_input_items_become_branespace_text_blocks(self) -> None:
-        from agentic_engine_plugin.downstream import BranespaceDownstreamInferenceProvider
+        from agentic_engine_plugin.downstream import (
+            BranespaceDownstreamInferenceProvider,
+        )
         from agentic_engine_plugin.engine_contracts import InferenceRequest, RunConfig
 
         payloads: list[dict[str, Any]] = []
@@ -604,7 +646,9 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             )
 
     def test_downstream_failure_becomes_redacted_warning(self) -> None:
-        from agentic_engine_plugin.downstream import BranespaceDownstreamInferenceProvider
+        from agentic_engine_plugin.downstream import (
+            BranespaceDownstreamInferenceProvider,
+        )
         from agentic_engine_plugin.engine_contracts import InferenceRequest, RunConfig
 
         secret_value = "secret-token-123"
@@ -638,12 +682,18 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
             warning_text = "\n".join(turn.warnings)
             self.assertEqual(turn.output_text, "")
-            self.assertIn("downstream model inference failed: admission_denied", warning_text)
+            self.assertIn(
+                "downstream model inference failed: admission_denied", warning_text
+            )
             self.assertNotIn(secret_value, warning_text)
             self.assertNotIn(raw_prompt, warning_text)
 
-    def test_callback_exception_becomes_generic_warning_without_raw_details(self) -> None:
-        from agentic_engine_plugin.downstream import BranespaceDownstreamInferenceProvider
+    def test_callback_exception_becomes_generic_warning_without_raw_details(
+        self,
+    ) -> None:
+        from agentic_engine_plugin.downstream import (
+            BranespaceDownstreamInferenceProvider,
+        )
         from agentic_engine_plugin.engine_contracts import InferenceRequest, RunConfig
 
         secret_value = "host-callback-secret"
@@ -675,7 +725,9 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             self.assertNotIn(secret_value, "\n".join(turn.warnings))
 
     def test_tool_capabilities_are_not_written_to_branespace_metadata(self) -> None:
-        from agentic_engine_plugin.downstream import BranespaceDownstreamInferenceProvider
+        from agentic_engine_plugin.downstream import (
+            BranespaceDownstreamInferenceProvider,
+        )
         from agentic_engine_plugin.engine_contracts import (
             InferenceRequest,
             InferenceToolCapability,
@@ -716,8 +768,12 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             self.assertEqual(payloads[0]["metadata"], {})
             self.assertNotIn("tool_capabilities", payloads[0])
 
-    def test_sanitized_result_surface_does_not_leak_host_preparation_internals(self) -> None:
-        from agentic_engine_plugin.downstream import BranespaceDownstreamInferenceProvider
+    def test_sanitized_result_surface_does_not_leak_host_preparation_internals(
+        self,
+    ) -> None:
+        from agentic_engine_plugin.downstream import (
+            BranespaceDownstreamInferenceProvider,
+        )
         from agentic_engine_plugin.engine_contracts import InferenceRequest, RunConfig
 
         def fake_invoke_bound_model_inference(payload: dict[str, Any]) -> Any:
@@ -725,7 +781,10 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             return SimpleNamespace(
                 **vars(result),
                 preparation="internal-preflight-secret",
-                request_envelope={"payload": payload, "secret": "internal-request-secret"},
+                request_envelope={
+                    "payload": payload,
+                    "secret": "internal-request-secret",
+                },
             )
 
         with tempfile.TemporaryDirectory() as tmpdir:

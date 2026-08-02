@@ -40,8 +40,9 @@ class AgenticCompositeModelInferProviderContract:
     downstream_requirements: tuple[DownstreamRequirementContract, ...]
 
 
-def agentic_composite_model_infer_provider_contract(
-) -> AgenticCompositeModelInferProviderContract:
+def agentic_composite_model_infer_provider_contract() -> (
+    AgenticCompositeModelInferProviderContract
+):
     return AgenticCompositeModelInferProviderContract(
         provider_id=DEFAULT_AGENTIC_PROVIDER_ID,
         plugin_id=AGENTIC_ENGINE_PLUGIN_ID,
@@ -76,7 +77,9 @@ def assert_bound_downstream_route_targets_non_self_provider(
     primary_provider_id: str,
     downstream_provider_id: str,
 ) -> None:
-    primary_provider_id = _non_empty_provider_id("primary_provider_id", primary_provider_id)
+    primary_provider_id = _non_empty_provider_id(
+        "primary_provider_id", primary_provider_id
+    )
     downstream_provider_id = _non_empty_provider_id(
         "downstream_provider_id",
         downstream_provider_id,

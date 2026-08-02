@@ -60,7 +60,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         ).stdout.strip()
         baseline = load_core_baseline()
 
-        self.assertEqual(baseline["adr"], "ADR-116")
+        self.assertEqual(baseline["adr"], "ADR-123")
         self.assertEqual(baseline["core_status"], "clean_including_untracked")
         self.assertEqual(commit, baseline["core_commit"])
         self.assertEqual(status, "")
@@ -70,7 +70,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 not path.is_file()
                 or ".git" in path.parts
                 or "__pycache__" in path.parts
-                or path == PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
+                or path.parent == PROJECT_ROOT / "acceptance"
             ):
                 continue
             try:
@@ -83,13 +83,15 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
 
     def test_real_plugin_lifecycle_invocation_restart_and_provenance(self) -> None:
         from branespace.app.runtime.plugin_sources import discover_source_plugins
-        from branespace.app.services.model_inference import (
+        from branespace.app.services.models.inference import (
             grant_model_inference_authority,
         )
         from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -151,6 +153,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(
             discovered_ids,
             {
+                "ai.branespace.core.agent_runtime",
                 "ai.branespace.core.models",
                 DOWNSTREAM_PLUGIN_ID,
                 PLUGIN_ID,
@@ -232,7 +235,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(restarted["child_provider_id"], DOWNSTREAM_PROVIDER_ID)
 
     def test_real_agent_run_success_restart_provenance_and_content_policy(self) -> None:
-        from branespace.app.services.agent_runs import inspect_agent_run
+        from branespace.app.services.agent_runs.core import inspect_agent_run
         from branespace.data_layer.sqlite.database.manager import (
             connect_readonly_database,
             database_path,
@@ -286,6 +289,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(
             {record.manifest.id for record in discovery.records},
             {
+                "ai.branespace.core.agent_runtime",
                 "ai.branespace.core.models",
                 DOWNSTREAM_PLUGIN_ID,
                 PLUGIN_ID,
@@ -374,7 +378,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
     def test_real_agent_run_model_failures_close_canonical_failed_lifecycle(
         self,
     ) -> None:
-        from branespace.app.services.agent_runs import inspect_agent_run
+        from branespace.app.services.agent_runs.core import inspect_agent_run
         from branespace.data_layer.sqlite.database.manager import database_path
 
         cases = (
@@ -493,7 +497,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.2.0")
+        self.assertEqual(manifest["version"], "0.3.0")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -580,7 +584,10 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             if isinstance(node, ast.Import)
             for alias in node.names
         )
-        self.assertEqual(imported_modules, {"__future__", "collections.abc", "typing"})
+        self.assertEqual(
+            imported_modules,
+            {"__future__", "collections.abc", "json", "typing"},
+        )
         for forbidden in (
             "from branespace",
             "import branespace",
@@ -749,12 +756,14 @@ def _prepare_real_agent_run_deployment(
     grant_agent_authority: bool,
 ) -> tuple[Path, Path, object, dict[str, str], object, object, object | None]:
     from branespace.app.runtime.plugin_sources import discover_source_plugins
-    from branespace.app.services.agent_runs import grant_agent_run_authority
-    from branespace.app.services.model_inference import grant_model_inference_authority
+    from branespace.app.services.agent_runs.core import grant_agent_run_authority
+    from branespace.app.services.models.inference import (
+        grant_model_inference_authority,
+    )
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import initialize_database
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
     _stage_real_agentic_plugin(source_root)
@@ -808,8 +817,8 @@ def _prepare_real_agent_run_deployment(
 
 
 def _invoke_real_agent_run(app_home: Path, source_root: Path, *, goal: str) -> object:
-    from branespace.app.services.agent_runs import invoke_agent_run
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.app.services.agent_runs.core import invoke_agent_run
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     return invoke_agent_run(
         home=app_home,

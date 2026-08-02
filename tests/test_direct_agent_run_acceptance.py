@@ -28,6 +28,7 @@ from tests.test_external_plugin_acceptance import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RESTART_PROBE = PROJECT_ROOT / "tests" / "direct_agent_run_restart_probe.py"
 CORE_MODELS_PLUGIN_ID = "ai.branespace.core.models"
+CORE_AGENT_RUNTIME_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AUTHORIZATION = {"Authorization": "Bearer external-direct-agent-secret"}
 IDEMPOTENCY_KEY = "external-direct-agent-run-1"
 IDEMPOTENCY = {"Idempotency-Key": IDEMPOTENCY_KEY}
@@ -86,8 +87,8 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
     ) -> None:
         from fastapi.testclient import TestClient
 
-        from branespace.app.server.main import create_server_app
-        from branespace.app.services.model_inference import (
+        from branespace.app.server.application.main import create_server_app
+        from branespace.app.services.models.inference import (
             grant_model_inference_authority,
         )
         from branespace.data_layer.sqlite.database.manager import (
@@ -98,7 +99,9 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             read_scoped_permission_grants,
         )
         from branespace.data_layer.sqlite.runtime.store import read_jobs
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         goal = "transient-direct-http-agent-goal"
         expected_output = f"deterministic downstream: {goal}"
@@ -112,7 +115,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             )
             request_body = _http_agent_run_body(goal=goal)
             with patch(
-                "branespace.app.server.main.generate_local_http_command_authority_token",
+                "branespace.app.server.application.main.generate_local_http_command_authority_token",
                 return_value="external-direct-agent-secret",
             ):
                 app = create_server_app(
@@ -205,7 +208,9 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             self.assertEqual(first_body["initiator_kind"], "local_operator")
             self.assertEqual(first_body["initiator_id"], "local.node.operator")
             self.assertNotIn("caller_plugin_id", first_body)
-            self.assertEqual(first_body["response"]["output"][0]["text"], expected_output)
+            self.assertEqual(
+                first_body["response"]["output"][0]["text"], expected_output
+            )
 
             self.assertEqual(duplicate.status_code, 200, duplicate.text)
             duplicate_body = duplicate.json()
@@ -225,7 +230,9 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
 
             jobs = read_jobs(database_path(app_home), limit=20)
             self.assertEqual(len(jobs), 1)
-            with closing(connect_readonly_database(database_path(app_home))) as connection:
+            with closing(
+                connect_readonly_database(database_path(app_home))
+            ) as connection:
                 idempotency_count = connection.execute(
                     "SELECT COUNT(*) AS count FROM command_idempotency"
                 ).fetchone()["count"]
@@ -252,7 +259,9 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
         self.assertEqual(model_grant.model_id, MODEL_ID)
         self.assertEqual(len(model_grants), 1)
         self.assertEqual(model_grants[0].caller_plugin_id, PLUGIN_ID)
-        self.assertEqual(model_grants[0].authority_scope_digest, model_grant.authority_scope_digest)
+        self.assertEqual(
+            model_grants[0].authority_scope_digest, model_grant.authority_scope_digest
+        )
         self.assertEqual(agent_grants, ())
         self.assertEqual(idempotency_count, 1)
         self.assertEqual(call_lines, ["called"])
@@ -275,7 +284,12 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
         self.assertEqual(discovery.conflicts, ())
         self.assertEqual(
             {record.manifest.id for record in discovery.records},
-            {CORE_MODELS_PLUGIN_ID, DOWNSTREAM_PLUGIN_ID, PLUGIN_ID},
+            {
+                CORE_AGENT_RUNTIME_PLUGIN_ID,
+                CORE_MODELS_PLUGIN_ID,
+                DOWNSTREAM_PLUGIN_ID,
+                PLUGIN_ID,
+            },
         )
         self.assertNotIn(CALLER_PLUGIN_ID, lifecycle_plugin_ids)
         self.assertEqual(
@@ -383,7 +397,9 @@ def _prepare_direct_deployment(
     grant_model_authority: bool,
 ) -> tuple[Path, Path, dict[str, object]]:
     from branespace.app.runtime.plugin_sources import discover_source_plugins
-    from branespace.app.services.model_inference import grant_model_inference_authority
+    from branespace.app.services.models.inference import (
+        grant_model_inference_authority,
+    )
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import (
@@ -391,7 +407,7 @@ def _prepare_direct_deployment(
         initialize_database,
     )
     from branespace.data_layer.sqlite.plugins.store import read_plugin_lifecycle_records
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
     _stage_real_agentic_plugin(source_root)
@@ -427,13 +443,17 @@ def _prepare_direct_deployment(
         record.plugin_id
         for record in read_plugin_lifecycle_records(database_path(app_home))
     }
-    return app_home, source_root, {
-        "discovery": discovery,
-        "lifecycle_outputs": lifecycle_outputs,
-        "lifecycle_plugin_ids": lifecycle_plugin_ids,
-        "runtime": runtime,
-        "model_grant": model_grant,
-    }
+    return (
+        app_home,
+        source_root,
+        {
+            "discovery": discovery,
+            "lifecycle_outputs": lifecycle_outputs,
+            "lifecycle_plugin_ids": lifecycle_plugin_ids,
+            "runtime": runtime,
+            "model_grant": model_grant,
+        },
+    )
 
 
 def _direct_cli_args(app_home: Path, source_root: Path, *, goal: str) -> list[str]:

@@ -40,14 +40,17 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         import_branespace_host()
 
     def test_zero_and_two_attempts_fail_with_host_enforced_cardinality(self) -> None:
-        from branespace.app.services.agent_runs import inspect_agent_run
+        from branespace.app.services.agent_runs.core import inspect_agent_run
 
         cases = (
             ("zero", "bound_model_not_attempted", 0),
             ("two", "bound_model_cardinality_violated", 1),
         )
         for behavior, expected_reason, expected_model_calls in cases:
-            with self.subTest(behavior=behavior), tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                self.subTest(behavior=behavior),
+                tempfile.TemporaryDirectory() as tmpdir,
+            ):
                 root = Path(tmpdir)
                 call_log = root / f"{behavior}-model-calls.log"
                 app_home, source_root = _prepare_agent_probe_deployment(
@@ -70,14 +73,17 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
             self.assertEqual(inspection.errors, ())
 
     def test_agent_provider_failure_and_invalid_result_close_canonically(self) -> None:
-        from branespace.app.services.agent_runs import inspect_agent_run
+        from branespace.app.services.agent_runs.core import inspect_agent_run
 
         cases = (
             ("provider_failure", "agent_provider_failed", 0),
             ("invalid_result", "agent_provider_result_invalid", 1),
         )
         for behavior, expected_reason, expected_model_calls in cases:
-            with self.subTest(behavior=behavior), tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                self.subTest(behavior=behavior),
+                tempfile.TemporaryDirectory() as tmpdir,
+            ):
                 root = Path(tmpdir)
                 call_log = root / f"{behavior}-model-calls.log"
                 app_home, source_root = _prepare_agent_probe_deployment(
@@ -100,7 +106,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
             self.assertEqual(inspection.errors, ())
 
     def test_retained_agent_context_is_revoked_without_late_host_work(self) -> None:
-        from branespace.app.services.agent_runs import (
+        from branespace.app.services.agent_runs.core import (
             AgentRunContextUnavailable,
             inspect_agent_run,
         )
@@ -145,14 +151,21 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         self.assertEqual(after.errors, ())
 
     def test_revoking_either_exact_authority_denies_before_lifecycle(self) -> None:
-        from branespace.app.services.agent_runs import revoke_agent_run_authority
-        from branespace.app.services.model_inference import revoke_model_inference_authority
+        from branespace.app.services.agent_runs.core import revoke_agent_run_authority
+        from branespace.app.services.models.inference import (
+            revoke_model_inference_authority,
+        )
         from branespace.data_layer.sqlite.database.manager import database_path
         from branespace.data_layer.sqlite.runtime.store import read_jobs
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         for revoked_scope in ("caller_agent", "provider_model"):
-            with self.subTest(scope=revoked_scope), tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                self.subTest(scope=revoked_scope),
+                tempfile.TemporaryDirectory() as tmpdir,
+            ):
                 root = Path(tmpdir)
                 call_log = root / f"{revoked_scope}-model-calls.log"
                 app_home, source_root, _, _, _, _, _ = (
@@ -196,8 +209,8 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
             self.assertFalse(call_log.exists())
 
     def test_relation_write_failure_fails_without_provider_reinvocation(self) -> None:
-        from branespace.app.services.agent_runs import inspect_agent_run
-        from branespace.kernel.domain.agent_runs import (
+        from branespace.app.services.agent_runs.core import inspect_agent_run
+        from branespace.kernel.domain.agents.agent_run_primitives import (
             AGENT_RUN_MODEL_INFERENCE_RELATION_TYPE,
         )
         from branespace.kernel.services.branes.service import BraneRegistryService
@@ -242,8 +255,10 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         self.assertEqual(inspection.errors, ())
 
     def test_malformed_child_fact_fails_provenance_without_relation(self) -> None:
-        from branespace.app.services.agent_runs import commands as agent_run_commands
-        from branespace.app.services.agent_runs import inspect_agent_run
+        from branespace.app.services.agent_runs.core import (
+            commands as agent_run_commands,
+        )
+        from branespace.app.services.agent_runs.core import inspect_agent_run
         from branespace.data_layer.sqlite.database.manager import (
             connect_database,
             database_path,
@@ -304,14 +319,16 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         )
 
     def test_same_plugin_and_composite_model_bindings_are_rejected(self) -> None:
-        from branespace.app.services.agent_runs import invoke_agent_run
+        from branespace.app.services.agent_runs.core import invoke_agent_run
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import (
             database_path,
             initialize_database,
         )
         from branespace.data_layer.sqlite.runtime.store import read_jobs
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -382,11 +399,13 @@ def _prepare_agent_probe_deployment(
     behavior: str,
     model_call_log: Path,
 ) -> tuple[Path, Path]:
-    from branespace.app.services.agent_runs import grant_agent_run_authority
-    from branespace.app.services.model_inference import grant_model_inference_authority
+    from branespace.app.services.agent_runs.core import grant_agent_run_authority
+    from branespace.app.services.models.inference import (
+        grant_model_inference_authority,
+    )
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import initialize_database
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
     _write_downstream_fixture(
@@ -422,8 +441,8 @@ def _prepare_agent_probe_deployment(
 
 
 def _invoke_agent_probe(app_home: Path, source_root: Path):
-    from branespace.app.services.agent_runs import invoke_agent_run
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.app.services.agent_runs.core import invoke_agent_run
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     return invoke_agent_run(
         home=app_home,

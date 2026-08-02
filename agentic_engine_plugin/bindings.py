@@ -38,8 +38,12 @@ class AgenticModelInferBinding:
             "downstream_provider_id",
             self.downstream_provider_id,
         )
-        requested_model_id = _non_empty_string("requested_model_id", self.requested_model_id)
-        primary_provider_id = _non_empty_string("primary_provider_id", self.primary_provider_id)
+        requested_model_id = _non_empty_string(
+            "requested_model_id", self.requested_model_id
+        )
+        primary_provider_id = _non_empty_string(
+            "primary_provider_id", self.primary_provider_id
+        )
         if downstream_provider_id == primary_provider_id:
             raise BindingValidationError(
                 "recursive downstream provider binding is not allowed "
@@ -83,7 +87,9 @@ def agentic_model_infer_binding_from_provider_context(
     computer_resource: Mapping[str, Any] | None = None,
 ) -> AgenticModelInferBinding:
     return agentic_model_infer_binding_from_operation_context(
-        operation_binding_context=getattr(provider_context, "operation_binding_context", None),
+        operation_binding_context=getattr(
+            provider_context, "operation_binding_context", None
+        ),
         requested_model_id=requested_model_id,
         workspace=workspace,
         max_steps=max_steps,

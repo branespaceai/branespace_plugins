@@ -16,7 +16,7 @@ def main() -> int:
     env.setdefault("BRANESPACE_REPO", DEFAULT_BRANESPACE_REPO)
     core_repo = Path(env["BRANESPACE_REPO"]).resolve()
     baseline = json.loads(
-        (project_root / "acceptance" / "adr116-core-baseline.json").read_text(
+        (project_root / "acceptance" / "adr123-core-baseline.json").read_text(
             encoding="utf-8"
         )
     )

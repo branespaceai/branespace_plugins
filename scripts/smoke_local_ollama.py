@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
+BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 
 LOCAL_MODEL_CALLER_PLUGIN_ID = "ai.branespace.core.local_model_caller"
 OLLAMA_PLUGIN_ID = "ai.branespace.provider.ollama"

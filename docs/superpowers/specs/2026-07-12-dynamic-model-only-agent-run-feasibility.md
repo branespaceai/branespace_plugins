@@ -2,18 +2,21 @@
 
 Date: 2026-07-12
 
-Updated: 2026-07-16
+Updated: 2026-08-01 for ADR-123 release-pin routing
 
 Baselines:
 
-- Core: the single source of truth is `acceptance/adr116-core-baseline.json`
-- Agentic engine: `cf5fd3972fa3b736a26e7dbcb59e31ff0ab44c30`
+- Current release verification: `acceptance/adr123-core-baseline.json`
+- Historical feasibility snapshot: `acceptance/adr116-core-baseline.json` and
+  Agentic Engine commit `cf5fd3972fa3b736a26e7dbcb59e31ff0ab44c30`
 
 ## Status
 
-Design and feasibility evidence only. This document does not allocate an ADR,
-reserve a contract identity, authorize a Core change, or make a dynamic
-provider production-eligible. The accepted
+Design and feasibility evidence only. This document predates the accepted
+ADR-123 sequential trusted-host contract; its no-go findings describe the Core
+boundary available at the time and are not current release authority. This
+document does not allocate an ADR, reserve a contract identity, authorize a
+Core change, or make a dynamic provider production-eligible. The then-accepted
 `agent.run.single_move.model_only.v1` provider, manifest, runtime artifacts,
 schemas, authority, and external proof remain unchanged.
 

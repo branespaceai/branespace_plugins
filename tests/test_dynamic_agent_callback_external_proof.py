@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import importlib
 import importlib.util
 import inspect
 import json
@@ -24,34 +25,35 @@ from tests.test_agentic_engine_plugin import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+CORE_PROOF_RELATIVE_DIRECTORY = Path("tests/system/agents/runs")
 PRODUCTION_HASHES = {
-    "plugin.json": "8c9a142d74145fefcdf349207dea9a9b4a61c121fced98bffc5bd6a5ca921d42",
+    "plugin.json": "28b035bd5e6a652846f738eb4fb88a0a30ddd16d72afd5a9a35efacf82cbe665",
     "agentic_engine_runtime/__init__.py": (
-        "ce7398fa4820367dc92bb4ac8a324e2599b0edc3120ba2fdb09a1cc2f05388de"
+        "621cb0d5e13e0b1f3eca5193c30d2a0a4ca4ab5d65ba4b2c8d8a73a52e53a84c"
     ),
     "agentic_engine_runtime/runtime.py": (
-        "a8a85bd2aa00a8733dc3c47e2187b747195ae373d67fa09b6ecda8fb5a4b99b1"
+        "5779fd23f3da164e4daac76f739c6318c51125f8f0d538ad4624ff2f5108b5a1"
     ),
     "agentic_engine_runtime/sequential.py": (
-        "ca7fb47180e9266d003ca78a14c5caa974e3f6eaa7e72c5118bdbbe1694ef2bb"
+        "cca0ff71f9a6a578abd7ca31fa89141a5b4b68728c01c59aa24aa79996b7bfeb"
     ),
     "agentic_engine_plugin/__init__.py": (
         "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a"
     ),
     "agentic_engine_plugin/bindings.py": (
-        "310be5fb2267bfbb0af6132255ada1c6a9bde4f8b6516db9f8fec716b3d3f40b"
+        "595696dc79c649575ab310131a5c84cfb2f0e85466106770fbcd27c0269066ed"
     ),
     "agentic_engine_plugin/downstream.py": (
-        "0bc7b9eea53d092bb70a3f4f072558e67008f5756e6da975688be4c3447cdd0c"
+        "873cd01da7d3e946f6c9b7cdd7a4323c1c896996e47c2313da83b177e694be33"
     ),
     "agentic_engine_plugin/engine_contracts.py": (
-        "76b896ff4bcb42a511d95534b890251a14a9871a96118ee859cd71cada8b0ee3"
+        "878ee782c1525077432f78853a2f8a49f785ac85221fee2c05aaf7cc5300223b"
     ),
     "agentic_engine_plugin/model_infer_adapter.py": (
-        "092c7d2489d3927f6460c6a71621bb7a09dc5ba15ed9918a9277e1e57bcfec57"
+        "cc80cb1c87fd7931a77b5879a286851eb12d9d7c7554fd9b41f6513ca8e62b99"
     ),
     "agentic_engine_plugin/provider_contract.py": (
-        "21b34e8be5fe5d8bb263d35f0609e4fd8267473466d2806a793003508744aa81"
+        "304f95d38ef0dd57881bf1423389417148ac7b57e8c00324338a8ecda1b6a9d5"
     ),
 }
 FORBIDDEN_POLICY_KEYS = {
@@ -69,7 +71,43 @@ FORBIDDEN_POLICY_KEYS = {
 }
 
 
-def _load_exact_core_test_module(stem: str) -> ModuleType:
+def _assert_exact_core_system_test_modules(repo: Path) -> None:
+    core_tests = (repo / "tests").resolve()
+    for module_name, module in tuple(sys.modules.items()):
+        if module_name != "tests.system" and not module_name.startswith(
+            "tests.system."
+        ):
+            continue
+        module_file = getattr(module, "__file__", None)
+        if not isinstance(module_file, str) or not Path(
+            module_file
+        ).resolve().is_relative_to(core_tests):
+            raise AssertionError("Core proof dependency identity is inconsistent.")
+
+
+def _mount_exact_core_tests_package(repo: Path) -> None:
+    tests_package = sys.modules.get("tests")
+    package_path = getattr(tests_package, "__path__", None)
+    if not isinstance(tests_package, ModuleType) or package_path is None:
+        raise AssertionError("External tests namespace is unavailable.")
+
+    external_tests = (PROJECT_ROOT / "tests").resolve()
+    core_tests = (repo / "tests").resolve()
+    if (external_tests / "system").exists() or (external_tests / "system.py").exists():
+        raise AssertionError("External tests shadow the pinned Core system package.")
+    allowed_paths = {external_tests, core_tests}
+    mounted_paths = {Path(item).resolve() for item in package_path}
+    if external_tests not in mounted_paths or not mounted_paths.issubset(allowed_paths):
+        raise AssertionError("Tests namespace contains an unexpected search path.")
+    if core_tests not in mounted_paths:
+        package_path.append(str(core_tests))
+        mounted_paths = {Path(item).resolve() for item in package_path}
+    if mounted_paths != allowed_paths:
+        raise AssertionError("Exact Core tests namespace could not be mounted.")
+    _assert_exact_core_system_test_modules(repo)
+
+
+def _exact_clean_core_checkout() -> tuple[Path, str]:
     import_branespace_host()
     repo = branespace_repo()
     baseline = load_core_baseline()
@@ -89,9 +127,15 @@ def _load_exact_core_test_module(stem: str) -> ModuleType:
     ).stdout.strip()
     if commit != baseline["core_commit"] or status:
         raise AssertionError("Core checkout does not match the exact clean baseline.")
+    return repo, commit
 
-    path = (repo / "tests" / f"{stem}.py").resolve()
-    module_name = f"_branespace_adr116_{stem}_{baseline['core_commit']}"
+
+def _load_exact_core_test_module(stem: str) -> ModuleType:
+    repo, commit = _exact_clean_core_checkout()
+
+    _mount_exact_core_tests_package(repo)
+    path = (repo / CORE_PROOF_RELATIVE_DIRECTORY / f"{stem}.py").resolve()
+    module_name = f"_branespace_adr123_{stem}_{commit}"
     loaded = sys.modules.get(module_name)
     if loaded is not None:
         if (
@@ -99,6 +143,7 @@ def _load_exact_core_test_module(stem: str) -> ModuleType:
             or Path(loaded.__file__).resolve() != path
         ):
             raise AssertionError("Core proof module identity is inconsistent.")
+        _assert_exact_core_system_test_modules(repo)
         return loaded
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
@@ -112,6 +157,19 @@ def _load_exact_core_test_module(stem: str) -> ModuleType:
         raise
     if Path(module.__file__).resolve() != path or module.__name__.startswith("tests."):
         raise AssertionError("Core proof module was loaded through an unsafe identity.")
+    _assert_exact_core_system_test_modules(repo)
+    return module
+
+
+def _load_exact_core_support_module(stem: str) -> ModuleType:
+    repo, _commit = _exact_clean_core_checkout()
+    _mount_exact_core_tests_package(repo)
+    module_name = f"tests.system.agents.runs.{stem}"
+    module = importlib.import_module(module_name)
+    path = (repo / CORE_PROOF_RELATIVE_DIRECTORY / f"{stem}.py").resolve()
+    if not isinstance(module, ModuleType) or Path(module.__file__).resolve() != path:
+        raise AssertionError("Core support module identity is inconsistent.")
+    _assert_exact_core_system_test_modules(repo)
     return module
 
 
@@ -124,14 +182,27 @@ def _scripted_response(decision: str) -> dict[str, object]:
     }
 
 
-def _inspect_result(
-    proof: ModuleType, inspector: ModuleType, result: Any
-) -> dict[str, Any]:
+def _core_database_path(app_home: Path) -> Path:
+    from branespace.data_layer.sqlite.database.manager import database_path
+
+    module = sys.modules.get(database_path.__module__)
+    expected = (
+        branespace_repo() / "branespace/data_layer/sqlite/database/manager.py"
+    ).resolve()
+    if (
+        not isinstance(module, ModuleType)
+        or Path(module.__file__).resolve() != expected
+    ):
+        raise AssertionError("Core database manager identity is inconsistent.")
+    return database_path(app_home)
+
+
+def _inspect_result(inspector: ModuleType, result: Any) -> dict[str, Any]:
     if not isinstance(result.job_id, str) or not isinstance(result.run_id, str):
         raise AssertionError("Core proof did not return durable parent ids.")
     return dict(
         inspector.inspect_database(
-            proof.database_path(result.app_home),
+            _core_database_path(result.app_home),
             job_id=result.job_id,
             run_id=result.run_id,
         )
@@ -186,9 +257,19 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
         cls.inspector = _load_exact_core_test_module(
             "dynamic_agent_callback_restart_probe"
         )
+        cls.preparation = _load_exact_core_support_module(
+            "dynamic_agent_preparation_fixture"
+        )
+        cls.operation = _load_exact_core_support_module("dynamic_agent_operation")
+        cls.readback = _load_exact_core_support_module("dynamic_agent_proof_readback")
 
-    def test_exact_pinned_loader_avoids_the_external_tests_package(self) -> None:
+    def test_exact_pinned_loader_keeps_all_module_identities_in_core(self) -> None:
         repo = branespace_repo()
+        tests_package = sys.modules["tests"]
+        self.assertEqual(
+            {Path(item).resolve() for item in tests_package.__path__},
+            {(PROJECT_ROOT / "tests").resolve(), (repo / "tests").resolve()},
+        )
         for module, stem in (
             (self.proof, "dynamic_agent_callback_proof"),
             (self.inspector, "dynamic_agent_callback_restart_probe"),
@@ -196,10 +277,23 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             with self.subTest(stem=stem):
                 self.assertEqual(
                     Path(module.__file__).resolve(),
-                    (repo / "tests" / f"{stem}.py").resolve(),
+                    (repo / CORE_PROOF_RELATIVE_DIRECTORY / f"{stem}.py").resolve(),
                 )
                 self.assertFalse(module.__name__.startswith("tests."))
                 self.assertIs(sys.modules[module.__name__], module)
+        for module, stem in (
+            (self.preparation, "dynamic_agent_preparation_fixture"),
+            (self.operation, "dynamic_agent_operation"),
+            (self.readback, "dynamic_agent_proof_readback"),
+        ):
+            with self.subTest(stem=stem):
+                self.assertEqual(
+                    Path(module.__file__).resolve(),
+                    (repo / CORE_PROOF_RELATIVE_DIRECTORY / f"{stem}.py").resolve(),
+                )
+                self.assertEqual(module.__name__, f"tests.system.agents.runs.{stem}")
+                self.assertIs(sys.modules[module.__name__], module)
+        _assert_exact_core_system_test_modules(repo)
 
     def test_default_engine_continuation_is_output_driven_under_one_binding(
         self,
@@ -214,12 +308,12 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                     raise RuntimeError("script exhausted")
                 return _scripted_response(script.popleft())
 
-            core_fixture = self.proof.build_dynamic_agent_preparation_fixture(
+            core_fixture = self.preparation.build_dynamic_agent_preparation_fixture(
                 Path(tmpdir),
                 model_handler=model_handler,
             )
-            self.proof.grant_dynamic_agent_operation_authorities(core_fixture)
-            prepared = self.proof.prepare_fixture_operation(core_fixture)
+            self.operation.grant_dynamic_agent_operation_authorities(core_fixture)
+            prepared = self.operation.prepare_fixture_operation(core_fixture)
             engine = DynamicAgentCallbackFixture()
             self.assertIsNone(engine.max_moves)
 
@@ -234,7 +328,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                         agent_handler=engine,
                         request={"prompt": f"transient engine prompt {callback_count}"},
                     )
-                    inspection = _inspect_result(self.proof, self.inspector, result)
+                    inspection = _inspect_result(self.inspector, result)
 
                     self.assertEqual(result.invocation_state, "completed")
                     self.assertEqual(result.completed_move_count, callback_count)
@@ -248,7 +342,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                     )
                     self.assertEqual(
                         _job_binding_digest(
-                            self.proof.database_path(result.app_home),
+                            _core_database_path(result.app_home),
                             result.job_id,
                         ),
                         prepared.binding_digest,
@@ -263,12 +357,12 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 provider_calls.append(payload)
                 return _scripted_response(script.popleft())
 
-            core_fixture = self.proof.build_dynamic_agent_preparation_fixture(
+            core_fixture = self.preparation.build_dynamic_agent_preparation_fixture(
                 Path(tmpdir),
                 model_handler=model_handler,
             )
-            self.proof.grant_dynamic_agent_operation_authorities(core_fixture)
-            prepared = self.proof.prepare_fixture_operation(core_fixture)
+            self.operation.grant_dynamic_agent_operation_authorities(core_fixture)
+            prepared = self.operation.prepare_fixture_operation(core_fixture)
             engine = DynamicAgentCallbackFixture(max_moves=2)
             result = self.proof.invoke_dynamic_agent_callback_proof(
                 core_fixture,
@@ -276,8 +370,8 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 agent_handler=engine,
                 request={"prompt": "transient plugin-local limit prompt"},
             )
-            inspection = _inspect_result(self.proof, self.inspector, result)
-            database = self.proof.database_path(result.app_home)
+            inspection = _inspect_result(self.inspector, result)
+            database = _core_database_path(result.app_home)
             durable_payloads = _durable_payloads(database)
             durable_bytes = database.read_bytes()
 
@@ -285,7 +379,9 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             self.assertEqual(len(provider_calls), 2)
             self.assertEqual(tuple(script), ("complete",))
             self.assertEqual(result.invocation_state, "failed")
-            self.assertEqual(result.invocation_reason, self.proof.PROOF_FAILED_REASON)
+            self.assertEqual(
+                result.invocation_reason, self.readback.PROOF_FAILED_REASON
+            )
             self.assertEqual(result.completed_move_count, 2)
             self.assertEqual(inspection["job"]["state"], "failed")
             self.assertEqual(inspection["run"]["state"], "failed")
@@ -294,7 +390,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             self.assertIsNone(inspection["active_move_state"])
             self.assertEqual(
                 inspection["closure"]["event_type"],
-                self.proof.PROOF_FAILURE_EVENT_TYPE,
+                self.readback.PROOF_FAILURE_EVENT_TYPE,
             )
             self.assertTrue(
                 _recursive_keys(durable_payloads).isdisjoint(FORBIDDEN_POLICY_KEYS)

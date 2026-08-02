@@ -300,7 +300,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
     def test_deployed_fixture_routes_only_to_bound_downstream_and_records_valid_provenance(
         self,
     ) -> None:
-        from branespace.app.services.model_inference import (
+        from branespace.app.services.models.inference import (
             grant_model_inference_authority,
             inspect_model_invocation_delegated_model_inference_links,
             invoke_model_inference_with_trace,
@@ -312,7 +312,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
             database_path,
             initialize_database,
         )
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -427,13 +429,15 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         )
 
     def test_deployed_fixture_observes_only_sanitized_downstream_failure(self) -> None:
-        from branespace.app.services.model_inference import (
+        from branespace.app.services.models.inference import (
             grant_model_inference_authority,
             invoke_model_inference_with_trace,
         )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         leaked_detail = "private-host-path secret-token-123"
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -538,20 +542,22 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
     def test_deployment_loaded_retention_probe_is_revoked_after_handler_completion(
         self,
     ) -> None:
-        from branespace.app.services.capability_invocation_envelopes.dtos import (
+        from branespace.app.services.capabilities.invocation_envelopes.dtos import (
             CapabilityInvocationEnvelopePreparationResult,
         )
-        from branespace.app.services.capability_invocations.queries import (
+        from branespace.app.services.capabilities.invocations.queries import (
             invoke_provider_handler,
         )
         from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
         from branespace.app.services.runtime_connection_context import (
             RuntimeConnectionResolutionError,
         )
-        from branespace.kernel.domain.capability_invocations import (
+        from branespace.kernel.domain.capabilities.capability_invocations import (
             CapabilityInvocationRequestEnvelope,
         )
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
 
         callback_payloads: list[object] = []
 
@@ -817,10 +823,12 @@ def _prepare_fixture_deployment(
     primary_probe: str | None = None,
     grant_downstream_authority: bool = True,
 ) -> tuple[Path, Path]:
-    from branespace.app.services.model_inference import grant_model_inference_authority
+    from branespace.app.services.models.inference import (
+        grant_model_inference_authority,
+    )
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import initialize_database
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = _stage_fixture_catalog(
         root,
@@ -867,13 +875,13 @@ def _invoke_fixture_and_inspect(
     *,
     text: str,
 ) -> tuple[object, object]:
-    from branespace.app.services.model_inference import (
+    from branespace.app.services.models.inference import (
         inspect_model_invocation_delegated_model_inference_links,
         invoke_model_inference_with_trace,
         read_model_invocation_terminal_event_after,
     )
     from branespace.data_layer.sqlite.database.manager import database_path
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     traced = invoke_model_inference_with_trace(
         home=app_home,
@@ -900,7 +908,7 @@ def _invoke_fixture_and_inspect(
 
 
 def _ready_binding_context() -> object:
-    from branespace.app.services.model_inference import (
+    from branespace.app.services.models.inference import (
         MODEL_INFER_DOWNSTREAM_PROVIDER_ROLE,
         MODEL_INFER_PRIMARY_PROVIDER_ROLE,
         ModelInferenceProviderBindingContext,

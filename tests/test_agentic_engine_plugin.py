@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr116-core-baseline.json"
+CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.2.0"
+PLUGIN_VERSION = "0.3.0"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
@@ -255,6 +255,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "plugin-private downstream provider settings",
             "no Job",
             "ADR-116",
+            "ADR-123",
             "agent.run.single_move.model_only.v1",
             "declare_agent_run_model_requirement",
             "agent.run.single_move.memory_aware.v1",
@@ -265,12 +266,12 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "five-participant",
             "content non-persistence",
             "agentic_engine_runtime.runtime:register",
-            "adr116-core-baseline.json",
+            "adr123-core-baseline.json",
             "clean_including_untracked",
             "zero/two",
             "same-plugin",
             "forbidden-source audit",
-            "0.2.0",
+            "0.3.0",
             "runtime_artifacts",
             "model.infer.v1",
             "declare_provider_contract",
@@ -283,6 +284,8 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "agent.run.sequential.trusted_host.v1",
             "max_moves",
             "worker-only",
+            "computer→model→computer",
+            "Public CLI, HTTP, and Web Shell eligibility",
         )
         for phrase in required_phrases:
             with self.subTest(phrase=phrase):
