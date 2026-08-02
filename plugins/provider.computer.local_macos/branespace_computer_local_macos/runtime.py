@@ -6,17 +6,21 @@ import sys
 import sysconfig
 from typing import Any
 
-from branespace.kernel.domain.permissions import RiskClass
+from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
+    COMPUTER_EXECUTE_CAPABILITY_NAME,
+    COMPUTER_EXECUTE_CONTRACT_STEWARD_PLUGIN_ID,
+    COMPUTER_EXECUTE_REQUIRED_RISK_CLASS,
+    COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_DIGEST,
+    COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
+)
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_macos"
 PROVIDER_ID = f"{PLUGIN_ID}.current_user"
 
-CAPABILITY_NAME = "computer.execute"
-CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.computer_resources"
-CONTRACT_ID = "computer.execute.trusted_host.posix_argv.v1"
-CONTRACT_DIGEST = (
-    "sha256:5f3e7cc852e6b57e0b670d3bb3b52aaac0d50364a1ef3c06c7618f07617c267c"
-)
+CAPABILITY_NAME = COMPUTER_EXECUTE_CAPABILITY_NAME
+CONTRACT_STEWARD_PLUGIN_ID = COMPUTER_EXECUTE_CONTRACT_STEWARD_PLUGIN_ID
+CONTRACT_ID = COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID
+CONTRACT_DIGEST = COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_DIGEST
 
 _QUALIFIED_IMPLEMENTATION = "cpython"
 _QUALIFIED_VERSION = (3, 14, 5, "final", 0)
@@ -107,7 +111,7 @@ def register(context: Any) -> None:
     context.provide_capability(
         provider_id=PROVIDER_ID,
         capability_name=CAPABILITY_NAME,
-        risk_class=RiskClass.CRITICAL,
+        risk_class=COMPUTER_EXECUTE_REQUIRED_RISK_CLASS,
         handler=handle,
     )
     context.declare_computer_resource_resolver(

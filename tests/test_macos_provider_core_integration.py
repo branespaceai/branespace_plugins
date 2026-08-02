@@ -343,7 +343,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
     )
     def test_real_core_mount_executes_through_exact_supervised_facet(self) -> None:
         from branespace.app.runtime.plugin_sources import discover_source_plugins
-        from branespace.app.services.capability_invocation_preflights import (
+        from branespace.app.services.capabilities.invocation_preflights import (
             inspect_capability_invocation_preflight,
         )
         from branespace.app.services.computer_executions import (
@@ -371,22 +371,28 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             mount_plugin_runtime,
             runtime_inspection_from_loading_result,
         )
-        from branespace.app.services.plugins import (
+        from branespace.app.services.plugin_management.lifecycle import (
             activate_plugin,
             enable_plugin,
             install_plugin,
         )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
-        from branespace.kernel.domain.capability_contracts import canonical_json_bytes
-        from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
-        from branespace.kernel.domain.computer_execution_supervision import (
+        from branespace.kernel.domain.capabilities.contract_encoding import (
+            canonical_json_bytes,
+        )
+        from branespace.kernel.domain.computer.executions.supervision_plans import (
+            ComputerExecutionPrepareResult,
+        )
+        from branespace.kernel.domain.computer.executions.supervision_primitives import (
             COMPUTER_EXECUTION_PREPARE_REQUEST_SCHEMA_ID,
             ComputerExecutionDirectResultState,
             ComputerExecutionOperationState,
-            ComputerExecutionPrepareResult,
         )
-        from branespace.kernel.domain.computer_resources import (
+        from branespace.kernel.domain.governance.commands import (
+            LOCAL_CLI_COMMAND_ORIGIN,
+        )
+        from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
             COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_DIGEST,
             COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
         )

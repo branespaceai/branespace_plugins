@@ -17,15 +17,15 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
-from branespace.kernel.domain.computer_execution_provider_context import (
-    ComputerExecutionProviderContext,
-)
-from branespace.kernel.domain.computer_resources import (
+from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
     COMPUTER_EXECUTE_MAX_STREAM_BYTES,
     COMPUTER_EXECUTE_RESPONSE_SCHEMA_VERSION,
     COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
     ComputerExecutionRequest,
     ComputerExecutionResponse,
+)
+from branespace.plugin_api.runtime.computer.execution_v1 import (
+    ComputerExecutionProviderContext,
 )
 
 from .runtime import _require_supported_host

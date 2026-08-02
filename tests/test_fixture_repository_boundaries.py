@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import importlib
 import json
 import os
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_CORE_PIN = "a0f2c83b037a53528dd57c826c11103fd2b9206f"
+EXPECTED_CORE_PIN = "3e20434fea0f2bae90dec8aa5a17798273cee213"
 DEFAULT_CORE_REPO = "/Users/ivansivak/dev/projects/branespace"
 CORE_REPO = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_CORE_REPO)).resolve()
 EXPECTED_PLUGIN_ID = "ai.branespace.provider.computer.local_macos"
@@ -59,16 +60,28 @@ def load_runtime_module():
         *(entry for entry in sys.path if entry not in prioritized),
     ]
     runtime = importlib.import_module("branespace_computer_local_macos.runtime")
-    permissions_module = sys.modules[runtime.RiskClass.__module__]
+    plugin_api_module = importlib.import_module(
+        "branespace.plugin_api.contracts.computer.trusted_host_v1"
+    )
     expected_path = (
-        CORE_REPO / "branespace" / "kernel" / "domain" / "permissions.py"
+        CORE_REPO
+        / "branespace"
+        / "plugin_api"
+        / "contracts"
+        / "computer"
+        / "trusted_host_v1.py"
     ).resolve(strict=True)
     try:
-        actual_path = Path(permissions_module.__file__).resolve(strict=True)
+        actual_path = Path(plugin_api_module.__file__).resolve(strict=True)
     except (AttributeError, OSError, RuntimeError) as exc:
-        raise AssertionError("Core permissions provenance is unavailable") from exc
+        raise AssertionError("Core plugin API provenance is unavailable") from exc
     if actual_path != expected_path:
-        raise AssertionError("Core permissions did not load from the selected checkout")
+        raise AssertionError("Core plugin API did not load from the selected checkout")
+    if (
+        runtime.COMPUTER_EXECUTE_REQUIRED_RISK_CLASS
+        is not plugin_api_module.COMPUTER_EXECUTE_REQUIRED_RISK_CLASS
+    ):
+        raise AssertionError("Core plugin API risk alias identity was not exact")
     return runtime
 
 
@@ -83,13 +96,24 @@ class RepositoryBoundaryTests(unittest.TestCase):
 
     def test_core_imports_resolve_from_the_selected_checkout(self) -> None:
         runtime = load_runtime_module()
-        permissions_module = sys.modules[runtime.RiskClass.__module__]
-        module_path = Path(permissions_module.__file__).resolve()
+        plugin_api_module = sys.modules[
+            "branespace.plugin_api.contracts.computer.trusted_host_v1"
+        ]
+        module_path = Path(plugin_api_module.__file__).resolve()
         self.assertEqual(
-            (CORE_REPO / "branespace" / "kernel" / "domain" / "permissions.py").resolve(
-                strict=True
-            ),
+            (
+                CORE_REPO
+                / "branespace"
+                / "plugin_api"
+                / "contracts"
+                / "computer"
+                / "trusted_host_v1.py"
+            ).resolve(strict=True),
             module_path,
+        )
+        self.assertIs(
+            plugin_api_module.COMPUTER_EXECUTE_REQUIRED_RISK_CLASS,
+            runtime.COMPUTER_EXECUTE_REQUIRED_RISK_CLASS,
         )
 
     def test_public_plugin_scaffold_has_no_distribution_packaging_yet(self) -> None:
@@ -139,7 +163,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
     def test_manifest_declares_one_exact_critical_contract_reference(self) -> None:
         manifest = json.loads(EXPECTED_MANIFEST_PATH.read_text(encoding="utf-8"))
         self.assertEqual(EXPECTED_PLUGIN_ID, manifest["id"])
-        self.assertEqual("0.3.0", manifest["version"])
+        self.assertEqual("0.3.1", manifest["version"])
         self.assertEqual("provider", manifest["type"])
         self.assertEqual(
             "branespace_computer_local_macos.runtime:register",
@@ -208,7 +232,10 @@ class RepositoryBoundaryTests(unittest.TestCase):
         provider = registration.providers[0]
         self.assertEqual(EXPECTED_PROVIDER_ID, provider["provider_id"])
         self.assertEqual("computer.execute", provider["capability_name"])
-        self.assertIs(runtime.RiskClass.CRITICAL, provider["risk_class"])
+        self.assertIs(
+            runtime.COMPUTER_EXECUTE_REQUIRED_RISK_CLASS,
+            provider["risk_class"],
+        )
         handler = provider["handler"]
         self.assertEqual(
             "branespace_computer_local_macos.execution", handler.__module__
@@ -524,21 +551,41 @@ class RepositoryBoundaryTests(unittest.TestCase):
     def test_provider_runtime_has_no_core_service_or_cross_plugin_coupling(
         self,
     ) -> None:
-        sources = tuple(
-            path.read_text(encoding="utf-8")
-            for path in EXPECTED_RUNTIME_ROOT.glob("*.py")
-        )
+        source_paths = tuple(sorted(EXPECTED_RUNTIME_ROOT.glob("*.py")))
+        sources = tuple(path.read_text(encoding="utf-8") for path in source_paths)
         combined = "\n".join(sources)
         for forbidden in (
             "branespace.app",
             "branespace.bootstrap",
             "branespace.data_layer",
+            "branespace.kernel",
             "agentic_engine",
             "plugins.",
             "os.system(",
             "shell=True",
         ):
             self.assertNotIn(forbidden, combined)
+        approved_core_imports = {
+            "branespace.plugin_api.contracts.computer.trusted_host_v1",
+            "branespace.plugin_api.runtime.computer.execution_v1",
+        }
+        observed_core_imports: list[str] = []
+        for path, source in zip(source_paths, sources, strict=True):
+            for node in ast.walk(ast.parse(source, filename=str(path))):
+                if isinstance(node, ast.Import):
+                    observed_core_imports.extend(
+                        alias.name
+                        for alias in node.names
+                        if alias.name == "branespace"
+                        or alias.name.startswith("branespace.")
+                    )
+                elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                    if node.module == "branespace" or node.module.startswith(
+                        "branespace."
+                    ):
+                        observed_core_imports.append(node.module)
+        self.assertTrue(observed_core_imports)
+        self.assertEqual(approved_core_imports, set(observed_core_imports))
         runtime_source = (EXPECTED_RUNTIME_ROOT / "runtime.py").read_text(
             encoding="utf-8"
         )

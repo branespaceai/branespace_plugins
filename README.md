@@ -2,7 +2,9 @@
 
 This repository is a source catalog for independently installable local
 computer-resource providers. Core ADR-122 at the exact revision in
-[`CORE_PIN`](CORE_PIN) is the governing architecture authority.
+[`CORE_PIN`](CORE_PIN) governs computer execution; ADR-004 governs the closed
+plugin-author import facade, and ADR-117/ADR-118 govern contract references and
+verified runtime artifacts.
 
 Core owns stable contract identity, resource binding, critical authority,
 intent-before-effect ordering, cancellation custody, and durable provenance.
@@ -17,6 +19,7 @@ Only one provider is currently source-staged:
 | Identity | Value |
 | --- | --- |
 | Plugin | `ai.branespace.provider.computer.local_macos` |
+| Plugin version | `0.3.1` |
 | Provider | `ai.branespace.provider.computer.local_macos.current_user` |
 | Capability | `computer.execute` |
 | Risk | `critical` |
@@ -111,10 +114,11 @@ See:
 
 ## Deferred independent contracts
 
-CLI and HTTP adapters plus the computer-capable agent role remain the next
-composition work over Core's existing dedicated supervised service. Finite Run
-delegation remains a separate authority path and is not implied by the direct
-local approval proof.
+Core now owns the direct CLI/HTTP composition paths and ADR-123's distinct
+finite Run-delegated computer role. They remain outside this provider-only
+repository: its native proof establishes neither those public surfaces nor the
+agent composition path, and direct local approval does not imply Run
+delegation.
 
 Administrator execution, workspace isolation, remote/cloud providers,
 PTY/background sessions, secret injection, file capture, and artifact

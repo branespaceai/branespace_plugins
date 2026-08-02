@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from branespace.kernel.domain.computer_resource_bindings import (
+from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
     COMPUTER_EXECUTION_LIMITS_SCHEMA_ID,
     COMPUTER_RESOURCE_DECLARATION_SCHEMA_ID,
     ComputerExecutionLimits,

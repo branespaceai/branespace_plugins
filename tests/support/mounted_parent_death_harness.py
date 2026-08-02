@@ -117,19 +117,23 @@ def _run(
         load_plugin_runtime_providers,
         mount_plugin_runtime,
     )
-    from branespace.app.services.plugins import (
+    from branespace.app.services.plugin_management.lifecycle import (
         activate_plugin,
         enable_plugin,
         install_plugin,
     )
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import initialize_database
-    from branespace.kernel.domain.capability_contracts import canonical_json_bytes
-    from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
-    from branespace.kernel.domain.computer_execution_supervision import (
-        COMPUTER_EXECUTION_PREPARE_REQUEST_SCHEMA_ID,
+    from branespace.kernel.domain.capabilities.contract_encoding import (
+        canonical_json_bytes,
+    )
+    from branespace.kernel.domain.computer.executions.supervision_plans import (
         ComputerExecutionPrepareResult,
     )
+    from branespace.kernel.domain.computer.executions.supervision_primitives import (
+        COMPUTER_EXECUTION_PREPARE_REQUEST_SCHEMA_ID,
+    )
+    from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_roots = (core_plugin_source_root, provider_source_root)
     discovery = discover_source_plugins(source_roots)

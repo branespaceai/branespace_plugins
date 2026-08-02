@@ -94,7 +94,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.execution = import_private_executor()
-        from branespace.kernel.domain.computer_resources import (
+        from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
             COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
             ComputerExecutionRequest,
         )
@@ -1309,10 +1309,10 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
     def test_stalled_error_pipe_obeys_sealed_control_without_global_mutation_or_residue(
         self,
     ) -> None:
-        from branespace.kernel.domain.computer_execution_provider_context import (
+        from branespace.kernel.domain.computer.resources.computer_execution_provider_context import (
             seal_computer_execution_provider_context,
         )
-        from branespace.kernel.domain.computer_resource_bindings import (
+        from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
             COMPUTER_EXECUTION_LIMITS_SCHEMA_ID,
             ComputerExecutionLimits,
         )
