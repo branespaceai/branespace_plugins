@@ -12,3 +12,4 @@ dist/
 # Native fixture binaries and evidence receipts are generated, never committed.
 tests/.build/
 tests/evidence/
+.idea
