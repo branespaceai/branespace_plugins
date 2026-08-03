@@ -109,9 +109,8 @@ BRANESPACE_REPO=/path/to/clean/branespace python3 scripts/verify.py
 ```
 
 That verifier rejects a commit mismatch or any tracked or untracked Core status
-entry before running the complete matrix. The ADR-123 pin temporarily retains
-the prior coordinate while the corresponding Core work is uncommitted; replace
-that one value with the final Core commit before citing `0.3.0` release evidence.
+entry before running the complete matrix. The ADR-123 pin names the final
+merged Core coordinate used for `0.3.0` release evidence.
 The matrix validates:
 
 - all four provider registrations and their runtime-owned requirements;
