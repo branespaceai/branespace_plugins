@@ -6,11 +6,12 @@ It is intentionally separate from the Branespace host repository.
 The existing composite `model.infer`, model-only `agent.run`, and Memory-aware
 `agent.run` providers remain compatibility surfaces. Release `0.3.0` expands
 the distinct high-risk worker-only
-`agent.run.sequential.trusted_host.v1` provider with a private, host-mediated
-computer→model→computer path. Its exact staged source now has an end-to-end
-current-Core proof under ADR-123. Public CLI, HTTP, and Web Shell eligibility
-for this profile remains gated pending the final Core pin, release matrix,
-public presenter work, and a production operating-system provider.
+`agent.run.sequential.trusted_host.v1` provider with a host-mediated
+computer→model→computer path. Its exact staged source has an end-to-end
+current-Core proof under ADR-123, and the pinned Core now supplies the public
+CLI, authenticated HTTP, and host-owned Web Shell presenter surfaces.
+Production eligibility still requires the final clean-pin release matrix and
+a real leaf model plus production operating-system computer provider proof.
 
 - `plugin.json` provides `model.infer` and `agent.run` and keeps
   `requires: ["model.infer"]`.
@@ -42,7 +43,7 @@ public presenter work, and a production operating-system provider.
   `agent.run.sequential.trusted_host.v1` provider reference and runtime
   sidecar use steward `ai.branespace.core.agent_runtime` and package digest
   `sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6`.
-- The current-Core private fixture proof clean-execs and invokes the exact
+- The current-Core exact-source fixture proof clean-execs and invokes the exact
   staged strategy through bounded typed IPC, confirms the module never enters
   the parent process, and mediates sealing, optional one-shot Recall,
   repeatable bound-model callbacks, and a computer→model→computer sequence
@@ -68,8 +69,9 @@ public presenter work, and a production operating-system provider.
   second Move, loop, migration, HTTP route, or Web Shell control. The worker
   strategy performs optional single Recall and one or more structural
   bound-model callbacks under its private `max_moves` policy, plus only the
-  explicit private computer→model→computer workflow schema. General computer
-  use and public CLI, HTTP, or Web Shell exposure remain gated follow-on work.
+  explicit closed computer→model→computer workflow schema. General computer
+  use remains outside this provider; the public CLI, HTTP, and Web Shell
+  presenter boundaries are host-owned Core surfaces rather than plugin routes.
 
 ## Source Catalog Shape
 
@@ -142,7 +144,7 @@ The matrix validates:
   provider failure/invalid result, relation failure, retained agent context,
   malformed child facts, and same-plugin/composite model rejection;
 - the exact three-file staged runtime package and forbidden-source audit;
-- the private exact-source computer→model→computer proof with three ordered
+- the exact-source computer→model→computer proof with three ordered
   Moves, two terminal computer-operation records, deferred output delivery,
   parent-process isolation, and durable-content non-persistence;
 - release replacement from frozen `0.2.0` commit `c1bb9d2` through enablement,
@@ -302,13 +304,15 @@ The `0.3.0` sequential provider is a separate ADR-123 identity. Its plain
 seals the original goal, may recall bound Memory once in its own callback
 order, deduplicates recalled text, places selected Memory before the base goal,
 and invokes the bound model one or more times with `generation={}` according to
-its private `max_moves` policy. For the exact private workflow schema it invokes
+its private `max_moves` policy. For the exact closed workflow schema it invokes
 one bound computer operation, seals only the provider-free, structurally
 validated, content-unredacted callback result for one bound model inference,
 validates the model-selected second request, and invokes the second bound
 computer operation. It does not import Core or another plugin.
-The proof establishes the trusted-host computer mediation boundary, not public
-CLI, HTTP, or Web Shell eligibility.
+The exact-source proof establishes the trusted-host computer mediation
+boundary. Public-surface eligibility additionally depends on Core's scoped
+CLI, HTTP, presenter, authority, persistence, and real-provider acceptance
+matrix against the final clean pins.
 
 ## Runtime Identity Sidecar
 

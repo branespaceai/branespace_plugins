@@ -285,7 +285,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             "max_moves",
             "worker-only",
             "computer→model→computer",
-            "Public CLI, HTTP, and Web Shell eligibility",
+            "host-owned Web Shell presenter surfaces",
         )
         for phrase in required_phrases:
             with self.subTest(phrase=phrase):
