@@ -1,7 +1,7 @@
 # ADR-122 Local Provider-Family Transition (Not An ADR)
 
 Date: 2026-07-22
-Status: current execution-ready macOS provider boundary; surfaces and agent role pending
+Status: current execution-ready macOS provider boundary; Core public surfaces and finite agent role implemented; cross-repository live proof pending
 Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
 
 Core ADR-122 is the sole architecture authority for current implementation.
@@ -49,9 +49,13 @@ trusted-host contract makes no containment or no-survivor claim under
 persistent OS-primitive failure.
 
 This repository still defines no CLI, HTTP, or computer-capable agent adapter.
-Install, enable, and activate operations create no execution authority; the
-native proof exercises Core's existing explicit supervised authority path and
-is scoped only to the exact source, pin, host, and interpreter qualification.
+Core owns the public CLI/authenticated HTTP surfaces and ADR-123 finite
+Run-delegated computer role outside this provider repository. The
+provider-native proof verifies neither those public surfaces nor their Agentic
+Engine composition. Install, enable, and activate operations create no
+execution authority; the native proof exercises Core's existing explicit
+supervised authority path and is scoped only to the exact source, pin, host,
+and interpreter qualification.
 
 Future Linux and Windows providers are independently identified, installed,
 bound, and natively conformance-gated. Linux may declare the POSIX package only
@@ -60,9 +64,10 @@ after its own native proof. Windows uses the independently accepted
 platform fallback or provider substitution.
 
 Administrator execution, workspace isolation, artifact materialization,
-remote resources, PTY/session behavior, and computer-capable agent profiles
-remain independent later contracts. They are not conjunctive blockers for the
-first honest current-user trusted-host provider.
+remote resources, PTY/session behavior, and additional and multi-resource
+computer-capable agent profiles remain independent later contracts. They are
+not conjunctive blockers for the first honest current-user trusted-host
+provider.
 
 ## Historical-record disposition
 

@@ -1,13 +1,15 @@
 # ADR-122 Transition And Current Execution Order (Not An ADR)
 
 Date: 2026-07-22
-Status: exact macOS provider mounted and natively executed; CLI/HTTP and agent role next
+Status: exact macOS provider mounted and natively executed; Core CLI/HTTP and finite agent role implemented; cross-repository live proof next
 Governing authority: Core ADR-122 at the exact commit in `CORE_PIN`
 
 This record tracks implementation order under the existing Accepted Core
 boundary. It allocates no Core schema or authority. The provider-owned native
-slice and its exact pinned-Core composition gate are now implemented; inbound
-surfaces and the computer-capable agent role remain next.
+slice and its exact pinned-Core composition gate are implemented. Core owns the
+inbound CLI/authenticated HTTP surfaces and ADR-123 finite Run-delegated
+computer role outside this repository; their real cross-repository composition
+proof is next.
 
 ## Immediate gates
 
@@ -67,12 +69,13 @@ promoted to readiness. Historical Debian skips remain expected non-evidence.
 
 ## Next composition order
 
-1. Expose the existing direct-supervised service through matched CLI and HTTP
-   adapters without creating a second execution path.
-2. Bind the independently accepted computer-resource role into the agentic
-   engine without provider imports or ambient authority.
-3. Run the all-four-plugin CLI and HTTP proof before beginning Linux and Windows
-   provider implementations.
+1. **Complete in Core:** Expose the existing direct-supervised service through
+   matched CLI and HTTP adapters without creating a second execution path.
+2. **Complete in Core and the Agentic Engine contract:** Bind the independently
+   accepted computer-resource role into the agentic engine without provider
+   imports or ambient authority.
+3. **Next:** Run the all-four-plugin CLI and HTTP proof before beginning Linux
+   and Windows provider implementations.
 
 ## Provider-family order
 
@@ -84,10 +87,10 @@ are permitted; shared production runtime modules, universal platform dispatch,
 provider substitution, and cross-OS fallback are prohibited.
 
 Workspace isolation, administrator execution, artifact materialization,
-remote/cloud providers, PTY/session behavior, and computer-capable agent roles
-remain independent later tracks. Their guarantees are not weakened, but they
-are not conjunctive blockers for source-staging the first honest trusted-host
-provider.
+remote/cloud providers, PTY/session behavior, and additional and multi-resource
+computer-capable agent roles remain independent later tracks. Their guarantees
+are not weakened, but they are not conjunctive blockers for source-staging the
+first honest trusted-host provider.
 
 ## Historical fixture evidence
 
