@@ -27,10 +27,10 @@ def main() -> int:
     if type(job_id) is not str or not job_id:
         raise AssertionError("restart probe Job identity is invalid")
 
-    from branespace.app.services.memory_revectorizations.driver import (
+    from branespace.app.services.memory.revectorizations.driver import (
         _MemoryRevectorizationDriver,
     )
-    from branespace.app.services.memory_revectorizations.queries import (
+    from branespace.app.services.memory.revectorizations.queries import (
         get_memory_revectorization_status,
     )
     from branespace.app.services.plugin_runtime import (

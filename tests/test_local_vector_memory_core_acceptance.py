@@ -18,54 +18,54 @@ if _CORE_ROOT_VALUE is not None:
     if str(_CORE_ROOT) not in sys.path:
         sys.path.insert(0, str(_CORE_ROOT))
 
-from branespace.app.services.memory_operations.active_generation_pin_values import (  # noqa: E402
+from branespace.app.services.memory.operation_contracts.active_generation_pin_values import (  # noqa: E402
     _MemoryActiveGenerationPinState,
     _MemoryObservePrebindingPlan,
     _MemoryObservePrebindingSelection,
     _MemoryRecallPrebindingPlan,
     _MemoryRecallPrebindingSelection,
 )
-from branespace.app.services.memory_operations.active_generation_pins import (  # noqa: E402
+from branespace.app.services.memory.operation_coordination.active_generation.plan_admission import (  # noqa: E402
     _admit_memory_observe_plan,
     _admit_memory_recall_plan,
 )
-from branespace.app.services.memory_operations.authority_commands import (  # noqa: E402
+from branespace.app.services.memory.operation_authority.authority_commands import (  # noqa: E402
     grant_memory_observe_authority,
     grant_memory_recall_authority,
 )
-from branespace.app.services.memory_operations.bindings import (  # noqa: E402
+from branespace.app.services.memory.operation_contracts.bindings import (  # noqa: E402
     MemoryRetentionInferenceDependency,
 )
-from branespace.app.services.memory_operations.coordinator import (  # noqa: E402
+from branespace.app.services.memory.operation_invocations.coordinator import (  # noqa: E402
     _coordinate_memory_observe_plan,
     _coordinate_memory_recall_plan,
 )
-from branespace.app.services.memory_operations.dtos import (  # noqa: E402
+from branespace.app.services.memory.operation_contracts.dtos import (  # noqa: E402
     MemoryDownstreamFlowProfile,
     MemoryLimitsProfile,
     MemoryPolicyProfile,
     MemoryRecipientProfile,
     MemoryScopeProfile,
 )
-from branespace.app.services.memory_operations.observations import (  # noqa: E402
+from branespace.app.services.memory.operation_contracts.observations import (  # noqa: E402
     _seal_memory_observe_envelope,
 )
-from branespace.app.services.memory_revectorizations.commands import (  # noqa: E402
+from branespace.app.services.memory.revectorizations.commands import (  # noqa: E402
     start_memory_revectorization_from_local_operator,
 )
-from branespace.app.services.memory_revectorizations.driver import (  # noqa: E402
+from branespace.app.services.memory.revectorizations.driver import (  # noqa: E402
     _MemoryRevectorizationDriver,
 )
-from branespace.app.services.memory_revectorizations.queries import (  # noqa: E402
+from branespace.app.services.memory.revectorizations.queries import (  # noqa: E402
     get_memory_revectorization_status,
 )
-from branespace.app.services.model_embedding.authority_commands import (  # noqa: E402
+from branespace.app.services.models.embedding.authority_commands import (  # noqa: E402
     grant_model_embedding_authority,
 )
-from branespace.app.services.model_inference.authority_commands import (  # noqa: E402
+from branespace.app.services.models.inference.authority_commands import (  # noqa: E402
     grant_model_inference_authority,
 )
-from branespace.app.services.model_inference.bindings import (  # noqa: E402
+from branespace.app.services.models.inference.bindings import (  # noqa: E402
     model_inference_provider_binding_context_from_plan,
     plan_model_inference_provider_bindings,
 )
@@ -74,48 +74,48 @@ from branespace.app.services.plugin_runtime import (  # noqa: E402
     load_plugin_runtime_providers,
     mount_plugin_runtime,
 )
-from branespace.app.services.plugin_settings import replace_plugin_settings  # noqa: E402
-from branespace.app.services.plugin_settings.queries import (  # noqa: E402
+from branespace.app.services.plugin_management.settings import (  # noqa: E402
     get_plugin_settings,
+    replace_plugin_settings,
 )
 from branespace.data_layer.sqlite.database.manager import database_path  # noqa: E402
 from branespace.data_layer.sqlite.plugins.migrations import (  # noqa: E402
     connect_plugin_database,
     plugin_database_path,
 )
-from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN  # noqa: E402
-from branespace.kernel.domain.model_inference import (  # noqa: E402
+from branespace.kernel.domain.governance.commands import (  # noqa: E402
+    LOCAL_CLI_COMMAND_ORIGIN,
+)
+from branespace.kernel.domain.models.model_inference import (  # noqa: E402
     MODEL_INFER_CAPABILITY_NAME,
     MODEL_INFER_CONTRACT_DIGEST,
     MODEL_INFER_CONTRACT_ID,
     MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
 )
-from branespace.kernel.domain.model_inference_authority import (  # noqa: E402
+from branespace.kernel.domain.models.model_inference_authority import (  # noqa: E402
     ModelInferenceAuthorityScope,
 )
-from tests.model_embedding_provider_fixture import (  # noqa: E402
+from tests.support.models.embedding_provider import (  # noqa: E402
     FIXTURE_MODEL_ID as EMBEDDING_MODEL_ID,
 )
-from tests.model_embedding_provider_fixture import (  # noqa: E402
+from tests.support.models.embedding_provider import (  # noqa: E402
     FIXTURE_PROVIDER_ID as EMBEDDING_PROVIDER_ID,
 )
-from tests.model_embedding_provider_fixture import (  # noqa: E402
+from tests.support.models.embedding_provider import (  # noqa: E402
     FIXTURE_PROVIDER_PLUGIN_ID as EMBEDDING_PROVIDER_PLUGIN_ID,
 )
-from tests.model_embedding_provider_fixture import (  # noqa: E402
+from tests.support.models.embedding_provider import (  # noqa: E402
     MODEL_EMBED_CONTRACT_DIGEST,
     MODEL_EMBED_CONTRACT_ID,
     MODEL_EMBED_CONTRACT_STEWARD_PLUGIN_ID,
 )
-from tests.model_embedding_provider_fixture import (  # noqa: E402
+from tests.support.models.embedding_provider import (  # noqa: E402
     _copy_contract_steward,
     _write_provider_plugin,
 )
-from tests.test_capability_admission_inspection import (  # noqa: E402
-    initialized_home,
-    install_enable_activate_plugin,
-)
-from tests.test_memory_active_generation_pin_materialization import (  # noqa: E402
+from tests.support.plugins.lifecycle import install_enable_activate_plugin  # noqa: E402
+from tests.support.substrate.home import initialized_home  # noqa: E402
+from tests.support.memory.plugin import (  # noqa: E402
     CORE_MEMORY_MANIFEST,
 )
 

@@ -43,26 +43,35 @@ first production slice only for an exact secretless `local_runtime` /
 work. The Memory-aware agent profile and end-user CLI/HTTP flow are separate
 Core slices and are not established merely by this plugin implementation.
 
-## Exact verification
+## Verification tiers
 
-The production compatibility pin is
-`acceptance/adr121-core-baseline.json`. It requires one exact Core checkout that
-is clean including ordinary untracked files, and verifies the canonical
-manifest digest, the sealed runtime artifact revision, migration checksums, all
-five contract digests, the complete Memory test suite, fresh-process Recall,
-and in-progress revectorization recovery.
+During Sub-goal 4, current Core compatibility is an explicitly unpinned
+candidate gate. It verifies the canonical manifest digest, sealed runtime
+artifact revision, migration checksums, all five contract references, the
+complete current-production Memory suite, fresh-process Recall, and
+in-progress revectorization recovery. It accepts an explicitly supplied Core
+checkout and reports its HEAD and worktree state, but it cannot produce release
+compatibility evidence.
 
-Run:
+Run the candidate gate:
 
 ```bash
 BRANESPACE_CORE_ROOT=/path/to/branespace \
-  /path/to/branespace/.venv/bin/python -B scripts/verify.py
+  /path/to/branespace/.venv/bin/python -B scripts/verify_candidate.py
 ```
 
-The historical `CORE_BASELINE`, `PROOF_CORE_BASELINE`, and
-`MEMORY_GATE_A_TEST_ONLY_ACCEPTANCE.md` remain frozen feasibility evidence.
-They are not the production compatibility pin and are not production
-authority.
+The pinned release gate remains deliberately closed until Core's Sub-goal 4
+runtime commit is frozen and a separate
+`acceptance/production-core-baseline.json` is reviewed. `scripts/verify.py`
+fails closed while that record is absent; candidate success cannot substitute
+for it.
+
+`acceptance/adr121-core-baseline.json` remains byte-frozen at the earlier
+`aa10c5d3e82f9c416affa5cc2777d14c63511bd7` proof. The historical
+`CORE_BASELINE`, `PROOF_CORE_BASELINE`,
+`MEMORY_GATE_A_TEST_ONLY_ACCEPTANCE.md`, and four tests under
+`historical_tests/` are frozen feasibility evidence. They are outside current
+production discovery and are not current release authority.
 
 ## Private-data lifecycle
 

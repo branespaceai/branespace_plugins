@@ -6,14 +6,14 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
-from branespace.app.services.memory_operations.active_generation_pin_values import (
+from branespace.app.services.memory.operation_contracts.active_generation_pin_values import (
     _MemoryRecallPrebindingPlan,
     _MemoryRecallPrebindingSelection,
 )
-from branespace.app.services.memory_operations.coordinator import (
+from branespace.app.services.memory.operation_invocations.coordinator import (
     _coordinate_memory_recall_plan,
 )
-from branespace.app.services.memory_operations.dtos import (
+from branespace.app.services.memory.operation_contracts.dtos import (
     MemoryDownstreamFlowProfile,
     MemoryLimitsProfile,
     MemoryPolicyProfile,
@@ -24,7 +24,7 @@ from branespace.app.services.plugin_runtime import (
     load_plugin_runtime_providers,
     mount_plugin_runtime,
 )
-from branespace.kernel.domain.commands import LOCAL_CLI_COMMAND_ORIGIN
+from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
 
 def _required_text(payload: dict[str, object], name: str) -> str:

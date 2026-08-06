@@ -24,8 +24,8 @@ from branespace.data_layer.sqlite.plugins.migrations import (  # noqa: E402
     plugin_migration_authorizer,
     split_plugin_sql_statements,
 )
-from branespace.kernel.domain.permissions import RiskClass  # noqa: E402
-from branespace.kernel.domain.plugins import PluginManifest  # noqa: E402
+from branespace.kernel.domain.extensions.plugins import PluginManifest  # noqa: E402
+from branespace.kernel.domain.governance.permissions import RiskClass  # noqa: E402
 
 from memory_runtime import runtime  # noqa: E402
 

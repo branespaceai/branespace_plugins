@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Local Vector Memory against its exact accepted Core baseline."""
+"""Verify Local Vector Memory against a frozen release Core baseline."""
 
 from __future__ import annotations
 
@@ -12,10 +12,13 @@ from pathlib import Path
 from typing import Any
 
 _ROOT = Path(__file__).resolve().parents[1]
-_BASELINE_PATH = _ROOT / "acceptance" / "adr121-core-baseline.json"
+_FROZEN_ADR121_BASELINE_PATH = _ROOT / "acceptance" / "adr121-core-baseline.json"
+_RELEASE_BASELINE_PATH = _ROOT / "acceptance" / "production-core-baseline.json"
+_PRODUCTION_TEST_PATTERN = "test_local_vector_memory_*.py"
 _BASELINE_FIELDS = frozenset(
     {
         "adr",
+        "verification_tier",
         "core_commit",
         "core_status",
         "plugin_id",
@@ -83,14 +86,21 @@ def _required_digest(value: Any, *, name: str, prefix: bool = True) -> str:
     return digest
 
 
-def _baseline() -> dict[str, Any]:
-    baseline = _closed_json_object(_BASELINE_PATH)
+def _release_baseline() -> dict[str, Any]:
+    if not _RELEASE_BASELINE_PATH.is_file():
+        raise VerificationError(
+            "the production release baseline is not frozen; "
+            "candidate verification cannot substitute for a release pin"
+        )
+    baseline = _closed_json_object(_RELEASE_BASELINE_PATH)
     if frozenset(baseline) != _BASELINE_FIELDS:
-        raise VerificationError("ADR-121 baseline fields are not exact")
+        raise VerificationError("production release baseline fields are not exact")
     if baseline["adr"] != "ADR-121":
-        raise VerificationError("ADR-121 baseline identity is invalid")
+        raise VerificationError("production release baseline authority is invalid")
+    if baseline["verification_tier"] != "release_pinned":
+        raise VerificationError("production release baseline tier is invalid")
     if baseline["core_status"] != "clean_including_untracked":
-        raise VerificationError("ADR-121 baseline clean-tree policy is invalid")
+        raise VerificationError("production release clean-tree policy is invalid")
     core_commit = _required_string(baseline["core_commit"], name="core_commit")
     if len(core_commit) != 40 or any(c not in "0123456789abcdef" for c in core_commit):
         raise VerificationError("baseline field core_commit is not a full Git commit")
@@ -155,18 +165,32 @@ def _git(core_root: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]
         raise VerificationError("Core Git inspection failed") from error
 
 
-def _require_exact_clean_core(core_root: Path, baseline: dict[str, Any]) -> None:
+def _core_head(core_root: Path) -> str:
     head = _git(core_root, "rev-parse", "--verify", "HEAD")
     if head.returncode != 0:
         raise VerificationError("Core HEAD could not be read")
-    if head.stdout.decode("ascii", errors="strict").strip() != baseline["core_commit"]:
-        raise VerificationError(
-            "Core HEAD does not equal the ADR-121 production baseline"
-        )
+    try:
+        value = head.stdout.decode("ascii", errors="strict").strip()
+    except UnicodeError as error:
+        raise VerificationError("Core HEAD is not ASCII") from error
+    if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
+        raise VerificationError("Core HEAD is not a full Git commit")
+    return value
+
+
+def _core_status(core_root: Path) -> bytes:
     status = _git(core_root, "status", "--porcelain=v1", "--untracked-files=all")
     if status.returncode != 0:
         raise VerificationError("Core worktree status could not be read")
-    if status.stdout:
+    return status.stdout
+
+
+def _require_exact_clean_core(core_root: Path, baseline: dict[str, Any]) -> None:
+    if _core_head(core_root) != baseline["core_commit"]:
+        raise VerificationError(
+            "Core HEAD does not equal the production release baseline"
+        )
+    if _core_status(core_root):
         raise VerificationError(
             "Core worktree must be clean, including untracked files"
         )
@@ -175,11 +199,11 @@ def _require_exact_clean_core(core_root: Path, baseline: dict[str, Any]) -> None
 def _require_equal(actual: Any, expected: Any, *, name: str) -> None:
     if actual != expected:
         raise VerificationError(
-            f"{name} does not match the ADR-121 production baseline"
+            f"{name} does not match the production release baseline"
         )
 
 
-def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
+def _artifact_evidence(core_root: Path) -> dict[str, Any]:
     if str(core_root) not in sys.path:
         sys.path.insert(0, str(core_root))
 
@@ -188,8 +212,10 @@ def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
         stage_plugin_runtime_artifacts,
     )
     from branespace.data_layer.sqlite.plugins.migrations import load_plugin_migrations
-    from branespace.kernel.domain.capability_contracts import capability_contract_digest
-    from branespace.kernel.domain.plugins import ManifestValidationPhase
+    from branespace.kernel.domain.capabilities.contract_manifests import (
+        capability_contract_digest,
+    )
+    from branespace.kernel.domain.extensions.plugins import ManifestValidationPhase
     from branespace.kernel.services.plugins.activation import manifest_contract_digest
 
     import branespace
@@ -204,13 +230,7 @@ def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
         _ROOT / "plugin.json",
         phase=ManifestValidationPhase.ACTIVATION,
     )
-    _require_equal(manifest.id, baseline["plugin_id"], name="plugin id")
-    _require_equal(manifest.version, baseline["plugin_version"], name="plugin version")
-    _require_equal(
-        manifest_contract_digest(manifest),
-        baseline["manifest_contract_digest"],
-        name="manifest contract digest",
-    )
+    actual_manifest_contract_digest = manifest_contract_digest(manifest)
 
     with tempfile.TemporaryDirectory() as temporary:
         stage = stage_plugin_runtime_artifacts(
@@ -219,11 +239,6 @@ def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
             source_root=_ROOT,
             artifact_paths=manifest.runtime_artifacts,
         )
-    _require_equal(
-        stage.runtime_artifact_revision,
-        baseline["runtime_artifact_revision"],
-        name="runtime artifact revision",
-    )
 
     migrations = {
         migration.migration_path: migration.checksum
@@ -232,11 +247,6 @@ def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
             migration_paths=manifest.migrations,
         )
     }
-    _require_equal(
-        migrations,
-        baseline["migration_checksums"],
-        name="migration checksums",
-    )
 
     steward_manifests: dict[str, Any] = {}
     actual_contracts: dict[str, str] = {}
@@ -262,12 +272,6 @@ def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
             steward_plugin_id=steward.id,
             package=package,
         )
-    _require_equal(
-        actual_contracts,
-        baseline["contract_digests"],
-        name="Core contract digests",
-    )
-
     manifest_references = {
         reference.contract_id: reference.contract_digest
         for provided in manifest.capabilities.provides
@@ -280,11 +284,31 @@ def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
             for reference in requirement.accepts
         }
     )
-    _require_equal(
-        manifest_references,
-        baseline["contract_digests"],
-        name="plugin contract references",
-    )
+    if manifest_references != actual_contracts:
+        raise VerificationError(
+            "plugin contract references do not match the supplied Core checkout"
+        )
+    return {
+        "plugin_id": manifest.id,
+        "plugin_version": manifest.version,
+        "manifest_contract_digest": actual_manifest_contract_digest,
+        "runtime_artifact_revision": stage.runtime_artifact_revision,
+        "migration_checksums": migrations,
+        "contract_digests": actual_contracts,
+    }
+
+
+def _verify_artifacts(core_root: Path, baseline: dict[str, Any]) -> None:
+    evidence = _artifact_evidence(core_root)
+    for name in (
+        "plugin_id",
+        "plugin_version",
+        "manifest_contract_digest",
+        "runtime_artifact_revision",
+        "migration_checksums",
+        "contract_digests",
+    ):
+        _require_equal(evidence[name], baseline[name], name=name.replace("_", " "))
 
 
 def _run_tests(core_root: Path) -> None:
@@ -304,6 +328,8 @@ def _run_tests(core_root: Path) -> None:
                 "discover",
                 "-s",
                 "tests",
+                "-p",
+                _PRODUCTION_TEST_PATTERN,
                 "-v",
             ),
             cwd=_ROOT,
@@ -319,16 +345,44 @@ def _run_tests(core_root: Path) -> None:
 
 def main() -> int:
     try:
-        baseline = _baseline()
+        baseline = _release_baseline()
         core_root = _core_root()
         _require_exact_clean_core(core_root, baseline)
         _verify_artifacts(core_root, baseline)
         _run_tests(core_root)
         _require_exact_clean_core(core_root, baseline)
     except VerificationError as error:
-        sys.stderr.write(f"Memory verification failed: {error}\n")
+        sys.stderr.write(f"Memory release verification failed: {error}\n")
         return 1
-    sys.stdout.write("Local Vector Memory ADR-121 verification passed.\n")
+    sys.stdout.write("Local Vector Memory pinned release verification passed.\n")
+    return 0
+
+
+def candidate_main() -> int:
+    try:
+        core_root = _core_root()
+        core_commit = _core_head(core_root)
+        evidence = _artifact_evidence(core_root)
+        _run_tests(core_root)
+        if _core_head(core_root) != core_commit:
+            raise VerificationError("Core HEAD changed during candidate verification")
+        evidence.update(
+            {
+                "core_commit": core_commit,
+                "core_status": (
+                    "dirty_unpinned" if _core_status(core_root) else "clean_unpinned"
+                ),
+                "verification_tier": "candidate_unpinned",
+            }
+        )
+    except VerificationError as error:
+        sys.stderr.write(f"Memory candidate verification failed: {error}\n")
+        return 1
+    sys.stdout.write(
+        "NON-RELEASE: Local Vector Memory candidate verification passed; "
+        "this does not satisfy pinned release verification.\n"
+    )
+    sys.stdout.write(json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n")
     return 0
 
 
