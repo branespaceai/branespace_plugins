@@ -6,8 +6,8 @@ import shutil
 import tempfile
 import unittest
 import urllib.error
-import urllib.request
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -75,15 +75,11 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
-            app_home, source_root, deployment = _prepare_production_deployment(root)
-
             with (
                 patch.dict(os.environ, {"OPENAI_API_KEY": OPENAI_SECRET}),
-                patch(
-                    "urllib.request.build_opener",
-                    side_effect=router.build_opener,
-                ),
+                _patched_snapshot_provider_transports(router),
             ):
+                app_home, source_root, deployment = _prepare_production_deployment(root)
                 for provider_name, provider_id, model_id in cases:
                     goal = f"transient production CLI goal for {provider_name}"
                     expected_output = _expected_output(provider_name, goal)
@@ -283,12 +279,6 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
         )
         self.assertTrue(router.responses)
         self.assertTrue(all(response.closed for response in router.responses))
-        self.assertTrue(
-            any("_RejectOpenAIRedirects" in names for names in router.handler_names)
-        )
-        self.assertTrue(
-            any("_RejectOllamaRedirects" in names for names in router.handler_names)
-        )
         openai_calls = [
             call for call in router.calls if call["provider_id"] == OPENAI_PROVIDER_ID
         ]
@@ -558,12 +548,7 @@ class ProductionProviderHTTPRouter:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
         self.responses: list[ProviderHTTPResponse] = []
-        self.handler_names: list[set[str]] = []
         self.fail_provider_id: str | None = None
-
-    def build_opener(self, *handlers):
-        self.handler_names.append({type(handler).__name__ for handler in handlers})
-        return self
 
     def open(self, request, *, timeout: int):
         body = {} if request.data is None else json.loads(request.data.decode("utf-8"))
@@ -653,6 +638,76 @@ class ProviderHTTPResponse:
 
     def read(self, amount: int = -1) -> bytes:
         return self._body if amount < 0 else self._body[:amount]
+
+
+@contextmanager
+def _patched_snapshot_provider_transports(router: ProductionProviderHTTPRouter):
+    """Replace only retained snapshot handlers' process transport boundary."""
+
+    from branespace.app.services.plugin_runtime import contribution_materialization
+
+    original_retain = (
+        contribution_materialization.retained_handler_with_runtime_import_scope
+    )
+    originals: list[tuple[dict[str, object], str, object, object]] = []
+    patched_globals: set[tuple[int, str]] = set()
+
+    def retain(handler, *, module_name, manifest_path, runtime_artifact_snapshot):
+        handler_globals = getattr(handler, "__globals__", None)
+        if type(handler_globals) is dict:
+            for transport_name, error_name in (
+                (
+                    "_run_openai_http_transport_process",
+                    "OpenAIHttpTransportError",
+                ),
+                (
+                    "_run_ollama_http_transport_process",
+                    "OllamaHttpTransportError",
+                ),
+            ):
+                identity = (id(handler_globals), transport_name)
+                if identity in patched_globals or transport_name not in handler_globals:
+                    continue
+                error_type = handler_globals.get(error_name)
+                if not isinstance(error_type, type) or not issubclass(
+                    error_type, RuntimeError
+                ):
+                    raise AssertionError("provider transport error type is unavailable")
+
+                def run(request, *, timeout, _error_type=error_type):
+                    try:
+                        with router.open(request, timeout=timeout) as response:
+                            body = response.read()
+                    except urllib.error.URLError:
+                        raise _error_type("provider network failure") from None
+                    if type(body) is not bytes:
+                        raise _error_type("provider response body was invalid")
+                    return body
+
+                original = handler_globals[transport_name]
+                handler_globals[transport_name] = run
+                originals.append((handler_globals, transport_name, original, run))
+                patched_globals.add(identity)
+        return original_retain(
+            handler,
+            module_name=module_name,
+            manifest_path=manifest_path,
+            runtime_artifact_snapshot=runtime_artifact_snapshot,
+        )
+
+    try:
+        with patch.object(
+            contribution_materialization,
+            "retained_handler_with_runtime_import_scope",
+            retain,
+        ):
+            yield
+    finally:
+        for handler_globals, transport_name, original, replacement in reversed(
+            originals
+        ):
+            if handler_globals.get(transport_name) is replacement:
+                handler_globals[transport_name] = original
 
 
 if __name__ == "__main__":

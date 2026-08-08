@@ -611,6 +611,7 @@ def _stage_catalog(config: SmokeConfig) -> None:
         "core.agent_runtime/plugin.json",
         "core.local_model_caller/plugin.json",
         "provider.ollama/plugin.json",
+        "provider.ollama/branespace_ollama_http_transport.py",
         "provider.ollama/ollama_provider.py",
         "agentic_engine/plugin.json",
         "agentic_engine/agentic_engine_runtime/__init__.py",
