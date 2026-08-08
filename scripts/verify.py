@@ -81,7 +81,7 @@ def _isolated_supervisor_uses_selected_core(core_repo: Path) -> bool:
     )
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
+            [sys.executable, "-I", "-B", "-c", probe],
             cwd=core_repo,
             check=False,
             capture_output=True,

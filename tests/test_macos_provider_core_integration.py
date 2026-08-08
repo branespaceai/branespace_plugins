@@ -160,6 +160,7 @@ def _spawn_isolated_parent_death_harness(
     arguments = (
         sys.executable,
         "-I",
+        "-B",
         os.fspath(PARENT_DEATH_HARNESS),
         "--core-root",
         os.fspath(CORE_REPO),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import contextlib
 import importlib.util
 import io
@@ -174,12 +175,45 @@ class VerifyReportingTests(unittest.TestCase):
                         returncode=0,
                         stdout="".join(f"{path}\n" for path in imported_paths),
                     ),
-                ),
+                ) as run,
             ):
                 self.assertIs(
                     expected,
                     self.verify._isolated_supervisor_uses_selected_core(core_repo),
                 )
+                self.assertEqual(
+                    run.call_args.args[0][1:4],
+                    ["-I", "-B", "-c"],
+                )
+
+        integration_path = (
+            PROJECT_ROOT / "tests" / "test_macos_provider_core_integration.py"
+        )
+        integration_tree = ast.parse(integration_path.read_text(encoding="utf-8"))
+        spawn_function = next(
+            node
+            for node in integration_tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_spawn_isolated_parent_death_harness"
+        )
+        arguments_assignment = next(
+            node
+            for node in spawn_function.body
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "arguments"
+                for target in node.targets
+            )
+        )
+        self.assertIsInstance(arguments_assignment.value, ast.Tuple)
+        assert isinstance(arguments_assignment.value, ast.Tuple)
+        self.assertEqual(
+            tuple(
+                element.value if isinstance(element, ast.Constant) else None
+                for element in arguments_assignment.value.elts[1:3]
+            ),
+            ("-I", "-B"),
+        )
 
     def test_loaded_core_provenance_requires_exact_selected_paths(self) -> None:
         core_repo = Path(
