@@ -45,13 +45,25 @@ Core slices and are not established merely by this plugin implementation.
 
 ## Verification tiers
 
-During Sub-goal 4, current Core compatibility is an explicitly unpinned
-candidate gate. It verifies the canonical manifest digest, sealed runtime
-artifact revision, migration checksums, all five contract references, the
-complete current-production Memory suite, fresh-process Recall, and
-in-progress revectorization recovery. It accepts an explicitly supplied Core
-checkout and reports its HEAD and worktree state, but it cannot produce release
-compatibility evidence.
+Current production compatibility is frozen under ADR-121 in
+`acceptance/production-core-baseline.json`. The pinned release gate requires
+the supplied Core checkout to equal commit
+`b51736117529ad7308891355fb52b9c60b05fd61` and remain clean, including
+untracked files, before and after verification. It verifies the canonical
+manifest digest, sealed runtime artifact revision, migration checksums, all
+five contract references, the complete current-production Memory suite,
+fresh-process Recall, and in-progress revectorization recovery.
+
+Run the pinned release gate:
+
+```bash
+BRANESPACE_CORE_ROOT=/path/to/exact-clean-branespace \
+  /path/to/qualified/python -B scripts/verify.py
+```
+
+The candidate gate remains available for explicitly non-release development
+checks. It reports the supplied Core HEAD and worktree state as unpinned;
+candidate success cannot substitute for the pinned release gate.
 
 Run the candidate gate:
 
@@ -59,12 +71,6 @@ Run the candidate gate:
 BRANESPACE_CORE_ROOT=/path/to/branespace \
   /path/to/branespace/.venv/bin/python -B scripts/verify_candidate.py
 ```
-
-The pinned release gate remains deliberately closed until Core's Sub-goal 4
-runtime commit is frozen and a separate
-`acceptance/production-core-baseline.json` is reviewed. `scripts/verify.py`
-fails closed while that record is absent; candidate success cannot substitute
-for it.
 
 `acceptance/adr121-core-baseline.json` remains byte-frozen at the earlier
 `aa10c5d3e82f9c416affa5cc2777d14c63511bd7` proof. The historical
