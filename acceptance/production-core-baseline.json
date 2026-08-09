@@ -1,7 +1,7 @@
 {
   "adr": "ADR-121",
   "verification_tier": "release_pinned",
-  "core_commit": "05dc89e6fab2ffb591ef64e78403751ed481ba46",
+  "core_commit": "f42c6239a42905084d09ab6622d019336e1e14d2",
   "core_status": "clean_including_untracked",
   "plugin_id": "ai.branespace.memory.local_vector",
   "plugin_version": "0.2.1",
