@@ -48,7 +48,7 @@ Core slices and are not established merely by this plugin implementation.
 Current production compatibility is frozen under ADR-121 in
 `acceptance/production-core-baseline.json`. The pinned release gate requires
 the supplied Core checkout to equal commit
-`4a88fa0ce46a57df30d232ec9b3dd06be0030d09` and remain clean, including
+`5ec32a5f05e7bc6f86cbc3271cf8c870f5819891` and remain clean, including
 untracked files, before and after verification. It verifies the canonical
 manifest digest, sealed runtime artifact revision, migration checksums, all
 five contract references, the complete current-production Memory suite,
