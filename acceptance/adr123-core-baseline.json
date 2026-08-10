@@ -1,5 +1,5 @@
 {
   "adr": "ADR-123",
-  "core_commit": "d4e2ad6301947aeab70b0de945aa2eaec2cc815f",
+  "core_commit": "5aa2e92ac4538f59813daa6fbdf8a2e59d749f1b",
   "core_status": "clean_including_untracked"
 }
