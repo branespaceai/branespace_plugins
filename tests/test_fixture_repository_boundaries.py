@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_CORE_PIN = "0dce2930ccf60a29402d64b6ec60c9bea19624fc"
+EXPECTED_CORE_PIN = "610afc05187f902919be2d1c499323ffc8ae776b"
 DEFAULT_CORE_REPO = "/Users/ivansivak/dev/projects/branespace"
 CORE_REPO = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_CORE_REPO)).resolve()
 EXPECTED_PLUGIN_ID = "ai.branespace.provider.computer.local_macos"
