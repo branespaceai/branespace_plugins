@@ -35,7 +35,7 @@ PRODUCTION_HASHES = {
         "5779fd23f3da164e4daac76f739c6318c51125f8f0d538ad4624ff2f5108b5a1"
     ),
     "agentic_engine_runtime/sequential.py": (
-        "cca0ff71f9a6a578abd7ca31fa89141a5b4b68728c01c59aa24aa79996b7bfeb"
+        "0204fef39cb2927b389d885214f13cd991a9c1763cb121d3b32472463ede4b3e"
     ),
     "agentic_engine_plugin/__init__.py": (
         "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a"

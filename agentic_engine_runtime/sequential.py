@@ -110,7 +110,8 @@ def _computer_request(value: Any) -> dict[str, Any]:
     cwd = value["cwd"]
     arguments = value["arguments"]
     if (
-        value["schema_version"] != 1
+        type(value["schema_version"]) is not int
+        or value["schema_version"] != 1
         or type(executable) is not str
         or not executable
         or type(cwd) is not str
@@ -148,8 +149,10 @@ def _computer_model_computer_workflow(request: Any) -> dict[str, Any] | None:
         _COMPUTER_MODEL_COMPUTER_SCHEMA_ID
     ):
         return None
-    if set(decoded) != {"schema_id", "schema_version", "first_request"} or (
-        decoded["schema_version"] != 1
+    if (
+        set(decoded) != {"schema_id", "schema_version", "first_request"}
+        or type(decoded["schema_version"]) is not int
+        or decoded["schema_version"] != 1
     ):
         raise RuntimeError("agent strategy computer workflow is invalid.")
     return _computer_request(decoded["first_request"])
@@ -168,6 +171,7 @@ def _validated_computer_result(result: Any) -> Mapping[str, Any]:
             "response",
         }
         or result["schema_id"] != "agent.run.sequential.computer_callback_result.v1"
+        or type(result["schema_version"]) is not int
         or result["schema_version"] != 1
         or not isinstance(result["response"], Mapping)
         or result["response"].get("outcome") != "completed"
@@ -181,7 +185,7 @@ def _second_request_from_model(result: Any) -> dict[str, Any]:
     if len(output) != 1:
         raise RuntimeError("agent strategy model computer request is invalid.")
     try:
-        decoded = _decode_json(output[0]["text"])
+        decoded = _decode_json(_model_json_document(output[0]["text"]))
     except (TypeError, ValueError, RecursionError):
         raise RuntimeError(
             "agent strategy model computer request is invalid."
@@ -190,10 +194,31 @@ def _second_request_from_model(result: Any) -> dict[str, Any]:
         not isinstance(decoded, Mapping)
         or set(decoded) != {"schema_id", "schema_version", "request"}
         or decoded["schema_id"] != _MODEL_COMPUTER_REQUEST_SCHEMA_ID
+        or type(decoded["schema_version"]) is not int
         or decoded["schema_version"] != 1
     ):
         raise RuntimeError("agent strategy model computer request is invalid.")
     return _computer_request(decoded["request"])
+
+
+def _model_json_document(value: str) -> str:
+    if value.startswith("```json\r\n"):
+        line_endings = ("\r\n",)
+    elif value.startswith("```json\n"):
+        line_endings = ("\n",)
+    else:
+        line_endings = ()
+    for line_ending in line_endings:
+        prefix = f"```json{line_ending}"
+        suffix = f"{line_ending}```"
+        if value.startswith(prefix) and value.endswith(suffix):
+            document = value[len(prefix) : -len(suffix)]
+            if document and not document.endswith("\r") and "```" not in document:
+                return document
+            raise ValueError("invalid model JSON fence")
+    if "```" in value:
+        raise ValueError("invalid model JSON fence")
+    return value
 
 
 def _execute_computer_model_computer(

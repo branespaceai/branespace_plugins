@@ -688,6 +688,31 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         self.assertEqual(final["allowance_remaining"], 0)
         self.assertEqual(final["delegation_state"], "exhausted")
 
+    def test_model_computer_request_accepts_raw_or_one_exact_json_fence(self) -> None:
+        second_request = _computer_request("second")
+        document = _model_computer_request_document(second_request)
+        for text in (
+            document,
+            f"```json\n{document}\n```",
+            f"```json\r\n{document}\r\n```",
+        ):
+            with self.subTest(text=text[:12]):
+                context = RecordingSequentialContext(
+                    memory_mode="disabled",
+                    settings={},
+                    model_results=(_model_result(text),),
+                )
+
+                _strategy_module().handle(
+                    _computer_workflow(_computer_request("first")), context
+                )
+
+                self.assertEqual(context.move_roles, ["computer", "model", "computer"])
+                self.assertEqual(
+                    context.computer_calls,
+                    [_computer_request("first"), second_request],
+                )
+
     def test_computer_workflow_move_limit_fails_before_any_host_operation(self) -> None:
         context = RecordingSequentialContext(
             memory_mode="disabled",
@@ -730,33 +755,54 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
     def test_invalid_model_computer_request_never_dispatches_second_effect(
         self,
     ) -> None:
-        context = RecordingSequentialContext(
-            memory_mode="disabled",
-            settings={},
-            model_results=(
-                MappingProxyType(
-                    {
-                        "schema_id": "agent.run.sequential.model_callback_result.v1",
-                        "schema_version": 1,
-                        "output": (
-                            MappingProxyType({"type": "text", "text": "not-json"}),
-                        ),
-                        "stop_reason": "complete",
-                    }
-                ),
+        valid = _model_computer_request_document(_computer_request("second"))
+        invalid_documents = {
+            "not JSON": "not-json",
+            "prose prefix": f"result: {valid}",
+            "prose suffix": f"{valid} done",
+            "unlabelled fence": f"```\n{valid}\n```",
+            "uppercase fence": f"```JSON\n{valid}\n```",
+            "multiple fences": f"```json\n{valid}\n```\n```json\n{valid}\n```",
+            "mixed LF CRLF fence": f"```json\n{valid}\r\n```",
+            "mixed CRLF LF fence": f"```json\r\n{valid}\n```",
+            "trailing fence newline": f"```json\n{valid}\n```\n",
+            "duplicate key": (
+                '{"request":{},"request":{},"schema_id":"agentic_engine.strategy.'
+                'model_computer_request.v1","schema_version":1}'
             ),
-        )
+            "non-finite": valid.replace(
+                '"schema_version":1', '"schema_version":NaN', 1
+            ),
+            "boolean envelope version": valid.rsplit('"schema_version":1', 1)[0]
+            + '"schema_version":true}',
+            "boolean request version": valid.replace(
+                '"schema_version":1},"schema_id"',
+                '"schema_version":true},"schema_id"',
+                1,
+            ),
+            "extra envelope key": valid[:-1] + ',"extra":null}',
+            "extra request key": valid.replace(
+                '"cwd":"/tmp"', '"cwd":"/tmp","extra":null'
+            ),
+        }
+        for label, text in invalid_documents.items():
+            with self.subTest(label=label):
+                context = RecordingSequentialContext(
+                    memory_mode="disabled",
+                    settings={},
+                    model_results=(_model_result(text),),
+                )
 
-        with self.assertRaisesRegex(
-            RuntimeError,
-            "^agent strategy model computer request is invalid\\.$",
-        ):
-            _strategy_module().handle(
-                _computer_workflow(_computer_request("first")), context
-            )
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "^agent strategy (?:model )?computer request is invalid\\.$",
+                ):
+                    _strategy_module().handle(
+                        _computer_workflow(_computer_request("first")), context
+                    )
 
-        self.assertEqual(context.move_roles, ["computer", "model"])
-        self.assertEqual(context.computer_calls, [_computer_request("first")])
+                self.assertEqual(context.move_roles, ["computer", "model"])
+                self.assertEqual(context.computer_calls, [_computer_request("first")])
 
     def test_bound_limit_seventeen_is_exact_and_uses_only_previous_output(self) -> None:
         context = RecordingSequentialContext(
@@ -1050,6 +1096,29 @@ def _computer_workflow(first_request: dict[str, Any]) -> MappingProxyType[str, A
             sort_keys=True,
             separators=(",", ":"),
         )
+    )
+
+
+def _model_computer_request_document(request: dict[str, Any]) -> str:
+    return json.dumps(
+        {
+            "schema_id": "agentic_engine.strategy.model_computer_request.v1",
+            "schema_version": 1,
+            "request": request,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _model_result(text: str) -> MappingProxyType[str, Any]:
+    return MappingProxyType(
+        {
+            "schema_id": "agent.run.sequential.model_callback_result.v1",
+            "schema_version": 1,
+            "output": (MappingProxyType({"type": "text", "text": text}),),
+            "stop_reason": "complete",
+        }
     )
 
 
