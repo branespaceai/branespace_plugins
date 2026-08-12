@@ -1,4 +1,4 @@
 Branespace Core read-only evidence pin
 
-commit: ba1340c614afddb380dad83651800b05fa7d6fa1
+commit: c4110bbb66fa0abe425eaa4f7ac70fcd248db693
 policy: read-only; this plugin repository must not modify Core
