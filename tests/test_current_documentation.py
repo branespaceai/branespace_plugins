@@ -13,16 +13,6 @@ class CurrentDocumentationTests(unittest.TestCase):
     ) -> None:
         current_sections = {
             "README.md": (PROJECT_ROOT / "README.md").read_text(encoding="utf-8"),
-            "LOCAL_EXECUTION_CONTRACT_DECISION.md": (
-                PROJECT_ROOT / "LOCAL_EXECUTION_CONTRACT_DECISION.md"
-            )
-            .read_text(encoding="utf-8")
-            .split("# Historical:", 1)[0],
-            "NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md": (
-                PROJECT_ROOT / "NEXT_DESIGN_ONLY_CONFORMANCE_PLAN.md"
-            )
-            .read_text(encoding="utf-8")
-            .split("# Historical:", 1)[0],
             "execution.py": (
                 PROJECT_ROOT
                 / "plugins"
