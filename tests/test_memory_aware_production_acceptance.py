@@ -7,6 +7,10 @@ import sys
 import unittest
 from pathlib import Path
 
+from tests.memory_aware_production_harness import (
+    load_memory_aware_production_timeouts,
+    run_isolated_process_group,
+)
 from tests.test_agentic_engine_plugin import branespace_repo, load_core_baseline
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -23,24 +27,28 @@ class ProductionMemoryAwareAcceptanceTests(unittest.TestCase):
         self.assertEqual(baseline["adr"], "ADR-123")
         self.assertEqual(baseline["core_status"], "clean_including_untracked")
 
+        timeouts = load_memory_aware_production_timeouts()
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        completed = subprocess.run(
-            [
-                sys.executable,
-                str(PRODUCTION_PROBE),
-                str(core_repo),
-                str(PROJECT_ROOT),
-                str(RESTART_PROBE),
-                baseline["core_commit"],
-            ],
-            cwd=core_repo,
-            env=env,
-            text=True,
-            capture_output=True,
-            timeout=300,
-            check=False,
-        )
+        try:
+            completed = run_isolated_process_group(
+                [
+                    sys.executable,
+                    str(PRODUCTION_PROBE),
+                    str(core_repo),
+                    str(PROJECT_ROOT),
+                    str(RESTART_PROBE),
+                    baseline["core_commit"],
+                ],
+                cwd=core_repo,
+                environ=env,
+                timeout_seconds=timeouts.probe_seconds,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail(
+                "production Memory-aware probe exceeded its "
+                f"{timeouts.probe_seconds}-second timeout"
+            )
         if completed.returncode != 0:
             self.fail(
                 "production Memory-aware probe failed: "

@@ -13,6 +13,11 @@ from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
+from memory_aware_production_harness import (
+    load_memory_aware_production_timeouts,
+    run_memory_aware_worker_batch,
+)
+
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 MEMORY_AWARE_PROVIDER_ID = f"{PLUGIN_ID}.agent_run.memory_aware"
 MEMORY_AWARE_PROFILE = "agent.run.single_move.memory_aware.v1"
@@ -39,11 +44,13 @@ def main() -> int:
         core_repo=core_repo,
         expected_commit=expected_core_commit,
     )
+    timeouts = load_memory_aware_production_timeouts()
     sys.path.insert(0, str(core_repo))
     common = {
         "core_repo": core_repo,
         "plugin_repo": plugin_repo,
         "restart_probe": restart_probe,
+        "restart_timeout_seconds": timeouts.restart_seconds,
     }
     case_arguments = {
         "zero_participants": {
@@ -131,36 +138,21 @@ def main() -> int:
         print(json.dumps(result, sort_keys=True))
         return 0
 
-    processes: dict[str, subprocess.Popen[str]] = {}
-    for case_name in (*case_arguments, "reentrant"):
-        env = os.environ.copy()
-        env[_CASE_ENV] = case_name
-        processes[case_name] = subprocess.Popen(
-            [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                str(core_repo),
-                str(plugin_repo),
-                str(restart_probe),
-                expected_core_commit,
-            ],
-            cwd=core_repo,
-            env=env,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    worker_results: dict[str, dict[str, Any]] = {}
-    for case_name, process in processes.items():
-        stdout, stderr = process.communicate(timeout=285)
-        if process.returncode != 0:
-            raise AssertionError(
-                f"production Memory-aware {case_name} worker failed: {stderr!r}"
-            )
-        value = json.loads(stdout)
-        if not isinstance(value, dict):
-            raise AssertionError("production Memory-aware worker result is invalid")
-        worker_results[case_name] = value
+    worker_results = run_memory_aware_worker_batch(
+        case_names=(*case_arguments, "reentrant"),
+        command=[
+            sys.executable,
+            str(Path(__file__).resolve()),
+            str(core_repo),
+            str(plugin_repo),
+            str(restart_probe),
+            expected_core_commit,
+        ],
+        cwd=core_repo,
+        environ=os.environ,
+        case_environment_name=_CASE_ENV,
+        timeout_seconds=timeouts.worker_batch_seconds,
+    )
     cases = {name: worker_results[name] for name in case_arguments}
     reentrant = worker_results["reentrant"]
 
@@ -279,6 +271,7 @@ def _run_case(
     expected_slot_states: tuple[str, ...],
     expected_recalled_counts: tuple[int, ...],
     expected_selected_counts: tuple[int, ...],
+    restart_timeout_seconds: int,
     recall_behaviors: dict[int, str] | None = None,
     capture_retained_context: bool = False,
     run_restart: bool = False,
@@ -394,6 +387,7 @@ def _run_case(
                     restart_probe=restart_probe,
                     app_home=joined.fixture.memory.app_home,
                     job_id=result.job_id,
+                    timeout_seconds=restart_timeout_seconds,
                 )
                 _assert_restart_matches(
                     restart,
@@ -677,6 +671,7 @@ def _run_restart_probe(
     restart_probe: Path,
     app_home: Path,
     job_id: str,
+    timeout_seconds: int,
 ) -> dict[str, Any]:
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -692,7 +687,7 @@ def _run_restart_probe(
         env=env,
         text=True,
         capture_output=True,
-        timeout=60,
+        timeout=timeout_seconds,
         check=False,
     )
     if completed.returncode != 0:

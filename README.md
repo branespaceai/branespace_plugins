@@ -83,7 +83,12 @@ BRANESPACE_REPO=/path/to/exact-clean-branespace python3 scripts/verify.py
 ```
 
 Run this gate only after focused and integrated development checks pass and
-the release candidate is frozen.
+the release candidate is frozen. Prefer a qualification host with no loaded
+local LLMs or competing model workload. Core qualification preflight owns any
+load-state warning; this plugin harness does not inspect Ollama. An approved
+external rehearsal that must share a contended host may set
+`BRANESPACE_AGENTIC_ENGINE_TEST_TIMEOUT_MULTIPLIER=5`; the variable may
+otherwise be absent or exactly `1`, and no other value is accepted.
 
 For an optional live local Ollama rehearsal, see
 `scripts/smoke_local_ollama.py --help`. The harness requires an already-running
