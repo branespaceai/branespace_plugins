@@ -29,17 +29,25 @@ PYTHONPATH="$BRANESPACE_CORE_ROOT" "$BRANESPACE_CORE_ROOT/.venv/bin/python" -B -
 "$BRANESPACE_CORE_ROOT/.venv/bin/ruff" format --check --no-cache .
 ```
 
-After both repositories are clean immutable candidates, the canonical
-provider gate is one of:
+The standalone provider conformance commands are:
 
 ```text
 python scripts/verify.py --core-root /absolute/path/to/branespace --core-commit 0123456789abcdef0123456789abcdef01234567
 python scripts/verify.py --installed-core
 ```
 
-Source mode requires the supplied exact Core commit and captures the clean
-provider HEAD as its provider pin. Installed mode rejects Core source-path
-environment and requires `branespace` to resolve beneath the selected Python's
-prefix. Both modes require the exact 58-test provider-owned suite with zero
-skips, expected failures, unexpected successes, failures, or errors; run Ruff
-without a cache; and recheck repository currentness after the gate.
+Source mode is an R&D lane: it requires the supplied exact Core commit and a
+clean provider HEAD, but may ignore only material beneath Core's exact lexical
+`.venv/` directory so the selected interpreter can live there. Provider ignored
+material and every other ignored Core path remain forbidden. Installed mode
+rejects Core source-path environment and requires `branespace` to resolve
+beneath the selected Python's prefix. Both modes require the exact 58-test
+provider-owned suite with zero skips, expected failures, unexpected successes,
+failures, or errors; run Ruff without a cache; and recheck repository
+currentness after the gate.
+
+The installed command is provider-owned conformance evidence, not a standalone
+production-readiness classification. Production classification additionally
+requires the Branespace release wrapper to bind the exact provider commit and
+installed Core artifact in the compatibility lock and canonical artifact
+receipt.
