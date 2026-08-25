@@ -25,7 +25,7 @@ def _load_verify_module() -> ModuleType:
 
 
 class VerifyScriptTests(unittest.TestCase):
-    def test_ruff_resolution_preserves_invoked_virtual_environment_path(self) -> None:
+    def test_verifier_custody_and_exact_owned_suite_fence(self) -> None:
         verify = _load_verify_module()
         original_executable = Path(sys.executable).resolve(strict=True)
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -46,6 +46,36 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 58)
+
+        def execute_test_result_fence(tests_run: int) -> None:
+            result = mock.Mock(testsRun=tests_run)
+            result.wasSuccessful.return_value = True
+            counts = {
+                "core_modules": 1,
+                "errors": 0,
+                "expected_failures": 0,
+                "failures": 0,
+                "skipped": 0,
+                "tests_run": tests_run,
+                "unexpected_successes": 0,
+            }
+            exec(
+                verify.TEST_RESULT_FENCE,
+                {
+                    "counts": counts,
+                    "expected_test_count": verify.EXPECTED_TEST_COUNT,
+                    "result": result,
+                },
+            )
+
+        execute_test_result_fence(58)
+        for drifted_count in (57, 59):
+            with (
+                self.subTest(drifted_count=drifted_count),
+                self.assertRaises(SystemExit),
+            ):
+                execute_test_result_fence(drifted_count)
 
 
 if __name__ == "__main__":

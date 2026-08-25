@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
+EXPECTED_TEST_COUNT = 58
 PROVIDER_ROOT = Path(__file__).resolve().parents[1]
 INSTALLED_CORE_ENV_FORBIDDEN = (
     "BRANESPACE_CORE_COMMIT",
@@ -34,7 +35,19 @@ class RepositoryState:
     tracked_digest: str
 
 
-TEST_RUNNER = r"""
+TEST_RESULT_FENCE = r"""
+failure_counts = {
+    key: value for key, value in counts.items() if key not in ("core_modules", "tests_run")
+}
+if result.testsRun != expected_test_count or any(failure_counts.values()):
+    raise SystemExit(1)
+if not result.wasSuccessful():
+    raise SystemExit(1)
+"""
+
+
+TEST_RUNNER = (
+    r"""
 import json
 import pathlib
 import sys
@@ -44,6 +57,7 @@ if sys.version_info[:2] != (3, 14):
     raise AssertionError(f"Python 3.14 is required, got {sys.version_info.major}.{sys.version_info.minor}")
 
 payload = json.loads(sys.argv[1])
+expected_test_count = payload["expected_test_count"]
 provider_root = pathlib.Path(payload["provider_root"]).resolve(strict=True)
 tests_root = provider_root / "tests"
 core_root_value = payload["core_root"]
@@ -111,14 +125,9 @@ counts = {
     "unexpected_successes": len(result.unexpectedSuccesses),
 }
 print(json.dumps({"core_origin": str(core_origin), **counts}, sort_keys=True))
-failure_counts = {
-    key: value for key, value in counts.items() if key not in ("core_modules", "tests_run")
-}
-if result.testsRun <= 0 or any(failure_counts.values()):
-    raise SystemExit(1)
-if not result.wasSuccessful():
-    raise SystemExit(1)
 """
+    + TEST_RESULT_FENCE
+)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -294,6 +303,7 @@ def verify(args: argparse.Namespace) -> dict[str, str]:
     payload = json.dumps(
         {
             "core_root": None if core_root is None else str(core_root),
+            "expected_test_count": EXPECTED_TEST_COUNT,
             "provider_root": str(provider_root),
         },
         sort_keys=True,

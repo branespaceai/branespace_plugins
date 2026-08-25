@@ -40,6 +40,6 @@ python scripts/verify.py --installed-core
 Source mode requires the supplied exact Core commit and captures the clean
 provider HEAD as its provider pin. Installed mode rejects Core source-path
 environment and requires `branespace` to resolve beneath the selected Python's
-prefix. Both modes require a non-empty suite with zero skips, expected
-failures, unexpected successes, failures, or errors; run Ruff without a cache;
-and recheck repository currentness after the gate.
+prefix. Both modes require the exact 58-test provider-owned suite with zero
+skips, expected failures, unexpected successes, failures, or errors; run Ruff
+without a cache; and recheck repository currentness after the gate.
