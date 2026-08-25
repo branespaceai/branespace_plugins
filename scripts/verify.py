@@ -16,6 +16,7 @@ from types import ModuleType
 
 _COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 _SOURCE_ENVIRONMENT_KEYS = ("BRANESPACE_CORE_ROOT", "PYTHONPATH", "PYTHONHOME")
+_EXPECTED_TEST_COUNT = 67
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -124,6 +125,18 @@ def _assert_loaded_branespace_origins(expected_root: Path) -> None:
         )
 
 
+def _unittest_result_passes(result: unittest.TestResult) -> bool:
+    return (
+        result.testsRun == _EXPECTED_TEST_COUNT
+        and not result.errors
+        and not result.failures
+        and not result.skipped
+        and not result.expectedFailures
+        and not result.unexpectedSuccesses
+        and result.wasSuccessful()
+    )
+
+
 def _run_unittest_child(
     *,
     mode: str,
@@ -163,7 +176,7 @@ def _run_unittest_child(
     }
     summary = {"tests_run": result.testsRun, **exceptional_counts}
     print("verify-unittest-summary=" + json.dumps(summary, sort_keys=True), flush=True)
-    if result.testsRun <= 0 or any(exceptional_counts.values()) or not result.wasSuccessful():
+    if not _unittest_result_passes(result):
         return 1
     _assert_loaded_branespace_origins(expected_core_root)
     return 0

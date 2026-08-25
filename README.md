@@ -32,6 +32,10 @@ an explicit clean Core checkout and exact 40-hex commit; installed mode rejects
 Core source-path environment and requires `branespace` to resolve under the
 active interpreter prefix.
 
+Both modes require the exact 67-test provider-owned suite with zero failures,
+errors, skips, expected failures, or unexpected successes. This prevents a
+silently reduced suite from qualifying merely because its remaining tests pass.
+
 ```console
 python scripts/verify.py \
   --core-root /absolute/path/to/branespace \
