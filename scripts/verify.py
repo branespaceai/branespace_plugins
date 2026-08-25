@@ -178,10 +178,22 @@ def _require_installed_mode_environment() -> None:
 
 
 def _tool_path(interpreter: Path, name: str) -> Path:
-    candidate = interpreter.parent / name
+    candidate = (interpreter.parent / name).absolute()
     if not candidate.is_file() or not os.access(candidate, os.X_OK):
         raise SystemExit(f"required tool is unavailable beside the interpreter: {candidate}")
-    return candidate.resolve()
+    return candidate
+
+
+def _selected_interpreter_path(executable: Path, *, prefix: Path) -> Path:
+    candidate = executable.absolute()
+    selected_prefix = prefix.absolute()
+    if not candidate.is_file() or not os.access(candidate, os.X_OK):
+        raise SystemExit(f"selected Python is unavailable: {candidate}")
+    try:
+        candidate.relative_to(selected_prefix)
+    except ValueError as exc:
+        raise SystemExit(f"selected Python is outside its interpreter prefix: {candidate}") from exc
+    return candidate
 
 
 def _verify_parent(arguments: argparse.Namespace) -> int:
@@ -193,8 +205,12 @@ def _verify_parent(arguments: argparse.Namespace) -> int:
         if arguments.core_commit is not None:
             raise SystemExit("--core-commit is valid only with --core-root")
         _require_installed_mode_environment()
-        interpreter = Path(sys.executable).resolve()
-        expected_core_root = Path(sys.prefix).resolve()
+        selected_prefix = Path(sys.prefix).absolute()
+        interpreter = _selected_interpreter_path(
+            Path(sys.executable),
+            prefix=selected_prefix,
+        )
+        expected_core_root = selected_prefix.resolve()
         child_mode = "installed"
         isolation_flags = ["-I", "-B"]
     elif arguments.core_root is not None:
@@ -208,7 +224,11 @@ def _verify_parent(arguments: argparse.Namespace) -> int:
             raise SystemExit("--core-root must be absolute")
         expected_core_root = expected_core_root.resolve()
         _require_clean_checkout(expected_core_root, expected_commit=arguments.core_commit)
-        interpreter = _tool_path(expected_core_root / ".venv" / "bin" / "python", "python")
+        source_prefix = expected_core_root / ".venv"
+        interpreter = _selected_interpreter_path(
+            source_prefix / "bin" / "python",
+            prefix=source_prefix,
+        )
         child_mode = "source"
         isolation_flags = ["-S", "-B"]
     else:
