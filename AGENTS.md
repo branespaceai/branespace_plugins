@@ -57,5 +57,7 @@ the evidence and return to R&D mode.
 
 Use the smallest relevant Memory strategy or lifecycle test during R&D.
 `scripts/verify_candidate.py` is an integrated unpinned check.
-`scripts/verify.py` is the exhaustive exact-Core release gate. Report precisely
-what was and was not run.
+`scripts/verify.py --installed-core` is the canonical installed-artifact
+release gate. Candidate mode is the only source regression and cannot
+substitute for installed-artifact classification. Report precisely what was
+and was not run.

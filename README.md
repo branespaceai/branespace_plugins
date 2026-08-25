@@ -78,18 +78,45 @@ BRANESPACE_CORE_ROOT=/path/to/branespace \
 
 Candidate success is not release evidence.
 
+Candidate mode includes the three private Core integration tests. Those tests
+remain an R&D source regression and are deliberately unavailable as a second
+release-classification path.
+
 ## Qualify a release
 
-The exhaustive release gate accepts only the exact clean Core coordinate and
-artifact identities recorded in `acceptance/production-core-baseline.json`:
+The canonical repository-owned gate runs against a fresh noneditable Core
+artifact installed under the selected interpreter:
 
 ```bash
-BRANESPACE_CORE_ROOT=/path/to/exact-clean-branespace \
-  /path/to/qualified/python -B scripts/verify.py
+/path/to/qualified-installed-core/bin/python -I -B \
+  scripts/verify.py --installed-core
 ```
 
-Run this gate only after focused and integrated development checks pass and
-the release candidate is frozen.
+Installed mode requires Python `-I -B`, rejects Core source-path environment,
+and internally derives the canonical `purelib/branespace` package root. The
+selected import spec, package origin, and every loaded `branespace` module must
+resolve there without symlink or path aliases. It runs the exact 42-test
+artifact-compatible inventory with no skips or expected failures, checks the
+production Python files with the repository's Ruff policy, and performs Git
+identity/currentness checks through a canonical system executable and closed
+environment. Tests and Ruff run with fixed phase timeouts, a private temporary
+root, and process-group cleanup. The three tests that require private Core test
+support remain in the 45-test source/candidate inventory; the release profile
+separately exercises installed end-to-end Memory behavior.
+
+A standalone success is repository conformance evidence, not production
+classification. Production classification requires the Core release wrapper to
+run this verifier against the exact compatibility-lock coordinate and installed
+artifact, retain its artifact receipt, and complete the wrapper's 7,200-second
+outer gate.
+
+The Core compatibility lock owns the exact Core/Memory commit tuple. The
+repository does not select a new Core coordinate during R&D, and the existing
+`acceptance/production-core-baseline.json` is prior evidence from the retired
+source-pinned gate; the new verifier does not read it as a currentness selector.
+Run the canonical gate only after focused and integrated development checks
+pass and the release candidate is committed and clean, including ignored
+material.
 
 The annotated tag `docs-baseline-2026-08-13` preserves the superseded phase
 designs and Gate-A documentation removed from the default branch after this

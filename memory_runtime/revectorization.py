@@ -1230,7 +1230,7 @@ def _target_vectors_from_response(
             raise _failure()
         try:
             vector_data = struct.pack(f"<{target.dimensions}f", *vector)
-        except (OverflowError, struct.error):
+        except OverflowError, struct.error:
             raise _failure() from None
         decoded = tuple(item[0] for item in struct.iter_unpack("<f", vector_data))
         norm = math.sqrt(math.fsum(item * item for item in decoded))
