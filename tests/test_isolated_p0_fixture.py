@@ -8,7 +8,6 @@ import sys
 import unittest
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_DIR = PROJECT_ROOT / "tests" / "fixtures" / "isolated_p0"
 
@@ -50,20 +49,16 @@ class IsolatedP0FixtureTests(unittest.TestCase):
         self.assertEqual("NO_GO", evidence["overall"])
 
     def test_clone_probe_has_one_atomic_clone_site_and_no_numeric_migration(self) -> None:
-        source = (FIXTURE_DIR / "clone_barrier_probe.c").read_text(
-            encoding="utf-8"
-        )
+        source = (FIXTURE_DIR / "clone_barrier_probe.c").read_text(encoding="utf-8")
         self.assertEqual(1, source.count("SYS_clone3"))
         self.assertIn("CLONE_INTO_CGROUP | CLONE_PIDFD", source)
         self.assertNotIn('openat(leaf_fd, "cgroup.procs", O_WR', source)
-        self.assertNotIn('write(member_fd', source)
+        self.assertNotIn("write(member_fd", source)
         self.assertIn("payload_marker_seen", source)
 
     def test_barrier_requires_ready_pidfd_exact_release_and_eof(self) -> None:
         trampoline = (FIXTURE_DIR / "trampoline.c").read_text(encoding="utf-8")
-        probe = (FIXTURE_DIR / "clone_barrier_probe.c").read_text(
-            encoding="utf-8"
-        )
+        probe = (FIXTURE_DIR / "clone_barrier_probe.c").read_text(encoding="utf-8")
         self.assertIn("SCM_RIGHTS", trampoline)
         self.assertIn("SYS_pidfd_open", trampoline)
         self.assertIn("release.magic != RELEASE_MAGIC", trampoline)
@@ -92,9 +87,7 @@ class IsolatedP0FixtureTests(unittest.TestCase):
         self.assertNotIn("accept(", source)
 
     def test_lifecycle_unit_has_exact_supervision_properties(self) -> None:
-        unit = (FIXTURE_DIR / "fixture-lifecycle.service.in").read_text(
-            encoding="utf-8"
-        )
+        unit = (FIXTURE_DIR / "fixture-lifecycle.service.in").read_text(encoding="utf-8")
         self.assertEqual(
             (FIXTURE_DIR / "fixture-lifecycle.service.in").read_bytes(),
             p0.LIFECYCLE_UNIT_TEMPLATE,
@@ -135,7 +128,7 @@ class IsolatedP0FixtureTests(unittest.TestCase):
 
     def test_lifecycle_pass_is_emitted_only_after_aggregated_cleanup(self) -> None:
         source = (FIXTURE_DIR / "fixture.py").read_text(encoding="utf-8")
-        cleanup_guard = source.index('if cleanup_errors:')
+        cleanup_guard = source.index("if cleanup_errors:")
         result_print = source.index(
             'print(json.dumps(result, sort_keys=True, separators=(",", ":")))'
         )
@@ -165,7 +158,7 @@ class IsolatedP0FixtureTests(unittest.TestCase):
         with self.assertRaises(p0.P0Unavailable):
             p0._one_json_object("[]", "test")
         with self.assertRaises(p0.P0Unavailable):
-            p0._one_json_object('{}\n{}', "test")
+            p0._one_json_object("{}\n{}", "test")
 
     def test_native_sources_compile_to_non_linux_unavailable_stubs(self) -> None:
         if platform.system() == "Linux":

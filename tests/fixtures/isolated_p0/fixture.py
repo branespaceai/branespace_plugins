@@ -20,7 +20,6 @@ import subprocess
 import time
 from pathlib import Path
 
-
 FIXTURE_DIR = Path(__file__).resolve().parent
 SENTINEL = Path("/etc/branespace-fixture-disposable")
 SENTINEL_CONTENT = b"BRANESPACE DISPOSABLE CONFORMANCE VM\n"
@@ -91,7 +90,7 @@ def _os_release() -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        values[key] = value.strip('"\'')
+        values[key] = value.strip("\"'")
     return values
 
 
@@ -115,9 +114,7 @@ def exact_p0_platform() -> P0Platform:
         raise P0Unavailable("bare_disposable_vm_required")
     if container_probe.returncode != 1:
         raise P0Unavailable("container_detection_uncertain")
-    debian_version = Path("/etc/debian_version").read_text(
-        encoding="utf-8"
-    ).strip()
+    debian_version = Path("/etc/debian_version").read_text(encoding="utf-8").strip()
     release = _os_release()
     if (
         debian_version != "13.6"
@@ -190,11 +187,7 @@ def _require_root_owned_components(path: Path, *, include_final: bool) -> None:
 
 
 def _source_paths() -> list[Path]:
-    return [
-        path
-        for path in sorted(FIXTURE_DIR.iterdir())
-        if path.suffix in {".c", ".in", ".py"}
-    ]
+    return [path for path in sorted(FIXTURE_DIR.iterdir()) if path.suffix in {".c", ".in", ".py"}]
 
 
 def _regular_file_receipt(
@@ -353,9 +346,7 @@ def _read_verified_build_receipt(build_dir: Path) -> VerifiedBuild:
         raise P0Unavailable("invalid_build_receipt") from exc
     binaries_receipt = receipt.get("binaries") if isinstance(receipt, dict) else None
     source_records = receipt.get("source_records") if isinstance(receipt, dict) else None
-    snapshot_records = (
-        receipt.get("source_snapshot_records") if isinstance(receipt, dict) else None
-    )
+    snapshot_records = receipt.get("source_snapshot_records") if isinstance(receipt, dict) else None
     if (
         not isinstance(receipt, dict)
         or not isinstance(binaries_receipt, dict)
@@ -367,9 +358,7 @@ def _read_verified_build_receipt(build_dir: Path) -> VerifiedBuild:
         or set(snapshot_records) != set(source_records)
     ):
         raise P0Unavailable("build_receipt_scope_mismatch")
-    current_source_records = {
-        path.name: _regular_file_receipt(path)[0] for path in _source_paths()
-    }
+    current_source_records = {path.name: _regular_file_receipt(path)[0] for path in _source_paths()}
     if current_source_records != source_records or receipt.get("source_sha256") != {
         name: record["sha256"] for name, record in current_source_records.items()
     }:
@@ -493,16 +482,12 @@ def build_native(build_dir: Path, *, compiler: str = "/usr/bin/cc") -> dict[str,
             "device": compiler_stat.st_dev,
             "inode": compiler_stat.st_ino,
         },
-        "source_sha256": {
-            name: record["sha256"] for name, record in source_records.items()
-        },
+        "source_sha256": {name: record["sha256"] for name, record in source_records.items()},
         "source_records": source_records,
         "source_snapshot_records": source_snapshot_records,
         "binaries": outputs,
     }
-    receipt_bytes = json.dumps(
-        receipt, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    receipt_bytes = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
     receipt_fd = os.open(
         build_dir / BUILD_RECEIPT_NAME,
         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
@@ -550,9 +535,7 @@ def run_admission_primitive(build_dir: Path) -> int:
     if os.geteuid() != 0:
         raise P0Unavailable("root_fixture_required")
     verified_build = _read_verified_build_receipt(build_dir)
-    completed = _run_fixed_binary(
-        verified_build.binaries["p0_admission_probe"]
-    )
+    completed = _run_fixed_binary(verified_build.binaries["p0_admission_probe"])
     receipt = _one_json_object(completed.stdout, "admission")
     expected = {
         "probe": "ISO-D01-admission-primitive",
@@ -623,10 +606,7 @@ def _verify_delegated_root(delegated_root: Path, root_fd: int) -> None:
         if stat.S_ISLNK(os.lstat(cursor).st_mode):
             raise P0Unavailable("delegated_root_symlink_component")
     root_stat = os.fstat(root_fd)
-    if (
-        root_stat.st_uid != os.geteuid()
-        or root_stat.st_dev != os.stat("/sys/fs/cgroup").st_dev
-    ):
+    if root_stat.st_uid != os.geteuid() or root_stat.st_dev != os.stat("/sys/fs/cgroup").st_dev:
         raise P0Unavailable("delegated_root_identity_mismatch")
     unified = Path("/proc/self/cgroup").read_text(encoding="ascii").splitlines()
     if len(unified) != 1 or not unified[0].startswith("0::/"):
@@ -634,11 +614,7 @@ def _verify_delegated_root(delegated_root: Path, root_fd: int) -> None:
     current = Path("/sys/fs/cgroup") / unified[0][3:].lstrip("/")
     if current != delegated_root:
         raise P0Unavailable("caller_not_in_exact_delegated_root")
-    controls = (
-        Path("/sys/fs/cgroup/cgroup.controllers")
-        .read_text(encoding="ascii")
-        .split()
-    )
+    controls = Path("/sys/fs/cgroup/cgroup.controllers").read_text(encoding="ascii").split()
     if not {"cpu", "memory", "pids"}.issubset(controls):
         raise P0Unavailable("required_cgroup_controllers_absent")
 
@@ -809,9 +785,7 @@ def _write_unit_exclusive(path: Path, rendered: str) -> None:
         os.fsync(fd)
         os.close(fd)
         fd = -1
-        directory_fd = os.open(
-            path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
-        )
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             os.fsync(directory_fd)
         finally:
@@ -824,9 +798,7 @@ def _write_unit_exclusive(path: Path, rendered: str) -> None:
         if created:
             try:
                 path.unlink()
-                directory_fd = os.open(
-                    path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
-                )
+                directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
                 try:
                     os.fsync(directory_fd)
                 finally:
@@ -834,9 +806,7 @@ def _write_unit_exclusive(path: Path, rendered: str) -> None:
                 path_may_exist = False
             except BaseException:
                 path_may_exist = True
-        raise UnitWriteFailure(
-            "fixture_unit_write_failed", path_may_exist=path_may_exist
-        ) from exc
+        raise UnitWriteFailure("fixture_unit_write_failed", path_may_exist=path_may_exist) from exc
     finally:
         if fd >= 0:
             os.close(fd)
@@ -853,9 +823,7 @@ def _pidfds_all_exited(pidfds: dict[int, int], timeout: float) -> bool:
             if not events:
                 continue
             mask = events[0][1]
-            if mask & (select.POLLERR | select.POLLNVAL) or not (
-                mask & select.POLLIN
-            ):
+            if mask & (select.POLLERR | select.POLLNVAL) or not (mask & select.POLLIN):
                 raise P0Unavailable("pidfd_observation_invalid")
             if mask & select.POLLIN:
                 pending.remove(pid)
@@ -889,9 +857,7 @@ def run_lifecycle_primitive(build_dir: Path, mode: str) -> int:
         raise P0Unavailable("unsafe_fixture_build_path")
     unit = "branespace-isolated-p0-fixture.service"
     unit_path = Path("/run/systemd/system") / unit
-    template_bytes = verified_build.source_snapshots[
-        "fixture-lifecycle.service.in"
-    ]
+    template_bytes = verified_build.source_snapshots["fixture-lifecycle.service.in"]
     if template_bytes != LIFECYCLE_UNIT_TEMPLATE:
         raise P0Unavailable("lifecycle_template_scope_mismatch")
     template = template_bytes.decode("ascii")
@@ -929,9 +895,7 @@ def run_lifecycle_primitive(build_dir: Path, mode: str) -> int:
             "UMask": "0077",
             "FragmentPath": os.fspath(unit_path),
         }
-        observed_properties = {
-            name: _unit_property(unit, name) for name in expected_properties
-        }
+        observed_properties = {name: _unit_property(unit, name) for name in expected_properties}
         if observed_properties != expected_properties:
             raise P0Unavailable("lifecycle_unit_property_mismatch")
         if _unit_property(unit, "DropInPaths"):
@@ -968,9 +932,7 @@ def run_lifecycle_primitive(build_dir: Path, mode: str) -> int:
             or _unit_property(unit, "ExecStartEx") != expected_exec_ex
         ):
             raise P0Unavailable("lifecycle_execstart_mismatch")
-        if _unit_property(unit, "Environment") != (
-            f"BRANE_P0_LIFECYCLE_MODE={mode}"
-        ):
+        if _unit_property(unit, "Environment") != (f"BRANE_P0_LIFECYCLE_MODE={mode}"):
             raise P0Unavailable("lifecycle_environment_mismatch")
         if set(_unit_property(unit, "DelegateControllers").split()) != {
             "cpu",
@@ -1101,9 +1063,7 @@ def run_lifecycle_primitive(build_dir: Path, mode: str) -> int:
 
 def unavailable_evidence() -> dict[str, object]:
     try:
-        platform_receipt: dict[str, object] | None = dataclasses.asdict(
-            exact_p0_platform()
-        )
+        platform_receipt: dict[str, object] | None = dataclasses.asdict(exact_p0_platform())
         reason = "root_and_delegated_fixtures_not_executed"
     except (OSError, P0Unavailable) as exc:
         platform_receipt = None
@@ -1111,9 +1071,7 @@ def unavailable_evidence() -> dict[str, object]:
     probes = {
         "ISO-P01": {
             "status": "FAIL" if platform_receipt is None else "NOT_RUN",
-            "platform_preflight": (
-                "FAIL" if platform_receipt is None else "PRIMITIVE_PASS"
-            ),
+            "platform_preflight": ("FAIL" if platform_receipt is None else "PRIMITIVE_PASS"),
             "remaining_gap": "complete_F0_manifest_and_TCB_matrix_unproven",
         },
         "ISO-D01": {
@@ -1156,11 +1114,7 @@ def main() -> int:
     arguments = parser.parse_args()
     try:
         if arguments.command in {None, "status"}:
-            print(
-                json.dumps(
-                    unavailable_evidence(), sort_keys=True, separators=(",", ":")
-                )
-            )
+            print(json.dumps(unavailable_evidence(), sort_keys=True, separators=(",", ":")))
             return 2
         if arguments.command == "build":
             receipt = build_native(arguments.build_dir)
@@ -1180,9 +1134,7 @@ def main() -> int:
         if arguments.command == "run-admission":
             return run_admission_primitive(arguments.build_dir)
         if arguments.command == "run-clone-barrier":
-            return run_clone_barrier_primitives(
-                arguments.build_dir, arguments.delegated_root
-            )
+            return run_clone_barrier_primitives(arguments.build_dir, arguments.delegated_root)
         if arguments.command == "run-lifecycle":
             return run_lifecycle_primitive(arguments.build_dir, arguments.mode)
         raise AssertionError(arguments.command)

@@ -147,13 +147,9 @@ class _MacOSExecutionPolicy:
             if type(value) is not int or value <= 0:
                 raise ValueError(f"local macOS execution {field_name} must be positive")
             if maximum is not None and value > maximum:
-                raise ValueError(
-                    f"local macOS execution {field_name} exceeds its private bound"
-                )
+                raise ValueError(f"local macOS execution {field_name} exceeds its private bound")
         if self.cleanup_grace_ns <= self.termination_grace_ns:
-            raise ValueError(
-                "local macOS execution cleanup grace must exceed termination grace"
-            )
+            raise ValueError("local macOS execution cleanup grace must exceed termination grace")
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,8 +465,7 @@ def _qualified_execute_child(implementation: object) -> bool:
         source = inspect.getsource(implementation)
         return (
             type(implementation) is types.FunctionType
-            and str(inspect.signature(implementation))
-            == _QUALIFIED_EXECUTE_CHILD_SIGNATURE
+            and str(inspect.signature(implementation)) == _QUALIFIED_EXECUTE_CHILD_SIGNATURE
             and implementation.__code__.co_freevars == ()
             and hashlib.sha256(source.encode("utf-8")).hexdigest()
             == _QUALIFIED_EXECUTE_CHILD_SOURCE_SHA256
@@ -579,10 +574,8 @@ def _raise_classified_launch_failure(
     pid = getattr(evidence.process, "pid", None)
     child_created = bool(getattr(evidence.process, "_child_created", False))
     if evidence.exact_pid is None and type(pid) is int and pid > 0:
-        try:
+        with suppress(_LaunchCustodyLost):
             evidence.adopt_exact_pid()
-        except _LaunchCustodyLost:
-            pass
     elif evidence.exact_pid is None and child_created:
         evidence.state = "LOST"
 
@@ -620,11 +613,10 @@ def _raise_uncertain_launch(evidence: _LaunchEvidence) -> None:
             custody = exc.custody
         except LocalMacOSExecutionOutcomeUnknownError:
             evidence.state = "LOST"
-        if custody is not None:
-            if custody.pid != evidence.exact_pid:
-                _mark_custody_lost(custody)
-                evidence.state = "LOST"
-                custody = None
+        if custody is not None and custody.pid != evidence.exact_pid:
+            _mark_custody_lost(custody)
+            evidence.state = "LOST"
+            custody = None
     if custody is None:
         with suppress(BaseException):
             evidence.process._child_created = False
@@ -764,9 +756,7 @@ def _execute_with_slot(
             policy=policy,
             operations=operations,
         )
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "popen_custody_detach_failed"
-        ) from None
+        raise LocalMacOSExecutionOutcomeUnknownError("popen_custody_detach_failed") from None
     streams: tuple[_StreamState, _StreamState] | None = None
     selector: selectors.BaseSelector | None = None
     try:
@@ -807,9 +797,7 @@ def _execute_with_slot(
 def _require_execution_host() -> None:
     _require_supported_host()
     if not _qualified_popen_launch_implementation():
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "launch_implementation_unqualified"
-        )
+        raise LocalMacOSExecutionOutcomeUnknownError("launch_implementation_unqualified")
     required_os_members = (
         "waitid",
         "waitpid",
@@ -828,10 +816,8 @@ def _require_execution_host() -> None:
         raise LocalMacOSExecutionOutcomeUnknownError("host_primitives_unavailable")
     try:
         disposition = signal.getsignal(signal.SIGCHLD)
-    except (OSError, ValueError):
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "signal_disposition_unavailable"
-        ) from None
+    except OSError, ValueError:
+        raise LocalMacOSExecutionOutcomeUnknownError("signal_disposition_unavailable") from None
     if disposition is not signal.SIG_DFL:
         raise LocalMacOSExecutionOutcomeUnknownError("signal_disposition_unsupported")
 
@@ -844,10 +830,8 @@ def _launch_spec(request: ComputerExecutionRequest) -> _LaunchSpec:
         account = pwd.getpwuid(os.getuid())
         username = account.pw_name.encode("utf-8")
         home = account.pw_dir.encode("utf-8")
-    except (KeyError, OSError, UnicodeError, AttributeError):
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "principal_context_unavailable"
-        ) from None
+    except KeyError, OSError, UnicodeError, AttributeError:
+        raise LocalMacOSExecutionOutcomeUnknownError("principal_context_unavailable") from None
     environment = {
         b"HOME": home,
         b"LANG": _FIXED_LOCALE,
@@ -984,9 +968,7 @@ def _supervise(
                 kill_sent = True
             _observe_direct_termination(custody, operations=operations)
 
-            if (
-                kill_sent or custody.group_signalling_closed
-            ) and custody.termination is not None:
+            if (kill_sent or custody.group_signalling_closed) and custody.termination is not None:
                 if all(stream.eof_observed for stream in streams):
                     outcome = stop_cause
                     break
@@ -1043,9 +1025,7 @@ def _supervise(
             contract_id=COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
         )
     except BaseException:
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "response_validation_failed"
-        ) from None
+        raise LocalMacOSExecutionOutcomeUnknownError("response_validation_failed") from None
 
 
 def _select_ready(
@@ -1094,13 +1074,9 @@ def _read_ready_streams(
                 if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
                     chunk = None
                     break
-                raise LocalMacOSExecutionOutcomeUnknownError(
-                    "stream_read_failed"
-                ) from None
+                raise LocalMacOSExecutionOutcomeUnknownError("stream_read_failed") from None
             except BaseException:
-                raise LocalMacOSExecutionOutcomeUnknownError(
-                    "stream_read_failed"
-                ) from None
+                raise LocalMacOSExecutionOutcomeUnknownError("stream_read_failed") from None
         if chunk is None:
             continue
         if chunk == b"":
@@ -1127,9 +1103,7 @@ def _close_stream(
     except KeyError:
         pass
     except BaseException:
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "stream_unregister_failed"
-        ) from None
+        raise LocalMacOSExecutionOutcomeUnknownError("stream_unregister_failed") from None
     try:
         stream.pipe.close()
     except BaseException:
@@ -1157,12 +1131,8 @@ def _observe_direct_termination(
         except BaseException as exc:
             if _is_echild(exc):
                 _mark_custody_lost(custody)
-                raise LocalMacOSExecutionOutcomeUnknownError(
-                    "child_custody_lost"
-                ) from None
-            raise LocalMacOSExecutionOutcomeUnknownError(
-                "child_status_failed"
-            ) from None
+                raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost") from None
+            raise LocalMacOSExecutionOutcomeUnknownError("child_status_failed") from None
     if result is None:
         return
     try:
@@ -1205,10 +1175,10 @@ def _signal_group(
         raise LocalMacOSExecutionOutcomeUnknownError("signal_custody_invalid")
     try:
         operations.killpg(custody.pid, signal_number)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError, PermissionError:
         _observe_direct_termination(custody, operations=operations)
         if custody.termination is None:
-            raise LocalMacOSExecutionOutcomeUnknownError("group_signal_uncertain")
+            raise LocalMacOSExecutionOutcomeUnknownError("group_signal_uncertain") from None
     except BaseException:
         raise LocalMacOSExecutionOutcomeUnknownError("group_signal_failed") from None
 
@@ -1247,15 +1217,11 @@ def _reap_direct_process(
         except InterruptedError:
             interrupted += 1
             if interrupted >= _MAX_WAITPID_INTERRUPTS:
-                raise LocalMacOSExecutionOutcomeUnknownError(
-                    "reap_interrupted"
-                ) from None
+                raise LocalMacOSExecutionOutcomeUnknownError("reap_interrupted") from None
         except BaseException as exc:
             if _is_echild(exc):
                 _mark_custody_lost(custody)
-                raise LocalMacOSExecutionOutcomeUnknownError(
-                    "child_custody_lost"
-                ) from None
+                raise LocalMacOSExecutionOutcomeUnknownError("child_custody_lost") from None
             raise LocalMacOSExecutionOutcomeUnknownError("reap_failed") from None
     if type(waited_pid) is not int or waited_pid != custody.pid:
         _mark_custody_lost(custody)
@@ -1298,10 +1264,8 @@ def _emergency_cleanup(
     # live callback until exact reap or proven loss.  Core separately owns the
     # accepted bounded parent-channel-loss teardown of the whole worker.
     while not custody.reaped and not custody.custody_lost:
-        try:
+        with suppress(BaseException):
             _poll_exact_reap(custody, operations=operations)
-        except BaseException:
-            pass
         if custody.reaped or custody.custody_lost:
             break
         if not custody.group_signalling_closed:
@@ -1316,10 +1280,8 @@ def _emergency_cleanup(
                 pass
             else:
                 exact_kill_sent = True
-        try:
+        with suppress(BaseException):
             time.sleep(retry_seconds)
-        except BaseException:
-            pass
 
 
 def _poll_exact_reap(
@@ -1424,9 +1386,7 @@ def _sample_cancellation(cancellation_requested: Callable[[], bool]) -> bool:
     try:
         value = cancellation_requested()
     except BaseException:
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "cancellation_probe_failed"
-        ) from None
+        raise LocalMacOSExecutionOutcomeUnknownError("cancellation_probe_failed") from None
     if type(value) is not bool:
         raise LocalMacOSExecutionOutcomeUnknownError("cancellation_probe_invalid")
     return value
@@ -1452,6 +1412,4 @@ def _prelaunch_response(outcome: str) -> ComputerExecutionResponse:
             contract_id=COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
         )
     except BaseException:
-        raise LocalMacOSExecutionOutcomeUnknownError(
-            "response_validation_failed"
-        ) from None
+        raise LocalMacOSExecutionOutcomeUnknownError("response_validation_failed") from None

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import os
-import sys
+import sysconfig
 from pathlib import Path
 from unittest.mock import patch
-
 
 STEWARD_PLUGIN_ID = "ai.branespace.core.computer_resources"
 PLUGIN_ID = "ai.branespace.provider.computer.local_macos"
@@ -72,14 +72,16 @@ def _exact_prepared_worker_pid(catalog: object) -> int:
 
 def _run(
     *,
-    core_root: Path,
+    core_catalog_root: Path,
     provider_root: Path,
     probe: Path,
     state_dir: Path,
 ) -> None:
-    expected_core_package = (core_root / "branespace" / "__init__.py").resolve()
+    expected_core_package = (
+        Path(sysconfig.get_path("purelib")) / "branespace" / "__init__.py"
+    ).resolve(strict=True)
     provider_source_root = (provider_root / "plugins").resolve()
-    core_plugin_source_root = (core_root / "plugins").resolve()
+    core_plugin_source_root = core_catalog_root.resolve()
     for required in (
         expected_core_package,
         provider_source_root / "provider.computer.local_macos" / "plugin.json",
@@ -89,7 +91,6 @@ def _run(
         if not required.is_file():
             raise RuntimeError("exact parent-death harness input was unavailable")
 
-    sys.path.insert(0, os.fspath(core_root))
     import branespace
 
     if Path(branespace.__file__).resolve() != expected_core_package:
@@ -113,14 +114,14 @@ def _run(
     from branespace.app.services.computer_executions.queries import (
         list_mounted_computer_resources,
     )
-    from branespace.app.services.plugin_runtime import (
-        load_plugin_runtime_providers,
-        mount_plugin_runtime,
-    )
     from branespace.app.services.plugin_management.lifecycle import (
         activate_plugin,
         enable_plugin,
         install_plugin,
+    )
+    from branespace.app.services.plugin_runtime import (
+        load_plugin_runtime_providers,
+        mount_plugin_runtime,
     )
     from branespace.bootstrap.home.paths import ensure_home
     from branespace.data_layer.sqlite.database.manager import initialize_database
@@ -173,9 +174,7 @@ def _run(
         home=app_home,
         plugin_source_roots=source_roots,
     )
-    if runtime.active_capabilities.provided_by_plugin(PLUGIN_ID) != (
-        "computer.execute",
-    ):
+    if runtime.active_capabilities.provided_by_plugin(PLUGIN_ID) != ("computer.execute",):
         raise RuntimeError("exact provider runtime load failed")
     mounted = mount_plugin_runtime(
         home=app_home,
@@ -242,8 +241,7 @@ def _run(
                 app_home=app_home,
             )
         if (
-            presenter_state
-            is not computer_presenter.LocalComputerExecutionPresenterState.APPROVED
+            presenter_state is not computer_presenter.LocalComputerExecutionPresenterState.APPROVED
             or not terminal.closed
         ):
             raise RuntimeError("exact execution approval failed")
@@ -257,9 +255,7 @@ def _run(
                 idempotency_key=None,
             )
         )
-        raise RuntimeError(
-            f"execution returned before harness loss: {result.state.value}"
-        )
+        raise RuntimeError(f"execution returned before harness loss: {result.state.value}")
     finally:
         if service is not None:
             service.finish_shutdown(timeout_seconds=5.0)
@@ -268,7 +264,7 @@ def _run(
 
 def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--core-root", type=Path, required=True)
+    parser.add_argument("--core-catalog-root", type=Path, required=True)
     parser.add_argument("--provider-root", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -280,19 +276,17 @@ def main() -> int:
     state_dir = arguments.state_dir.resolve()
     try:
         _run(
-            core_root=arguments.core_root.resolve(),
+            core_catalog_root=arguments.core_catalog_root.resolve(),
             provider_root=arguments.provider_root.resolve(),
             probe=arguments.probe.resolve(),
             state_dir=state_dir,
         )
     except BaseException as exception:
-        try:
+        with contextlib.suppress(BaseException):
             _write_exclusive(
                 state_dir / "error.txt",
                 f"{type(exception).__name__}: {exception}\n",
             )
-        except BaseException:
-            pass
         return 1
     return 0
 

@@ -16,20 +16,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from support.system_compiler import run_system_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORE_REPO = "/Users/ivansivak/dev/projects/branespace"
-CORE_REPO = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_CORE_REPO)).resolve()
 PLUGIN_IMPORT_ROOT = PROJECT_ROOT / "plugins" / "provider.computer.local_macos"
 PROBE_SOURCE = PROJECT_ROOT / "tests" / "fixtures" / "macos_native" / "darwin_probe.c"
 STREAM_LIMIT = 786_432
 
 
 def import_private_executor():
-    for path in (CORE_REPO, PLUGIN_IMPORT_ROOT):
-        resolved = os.fspath(path)
-        if resolved not in sys.path:
-            sys.path.insert(0, resolved)
+    resolved = os.fspath(PLUGIN_IMPORT_ROOT)
+    if resolved not in sys.path:
+        sys.path.insert(0, resolved)
     from branespace_computer_local_macos import execution
 
     return execution
@@ -43,7 +41,7 @@ def native_host_is_eligible() -> bool:
             execution._qualified_popen_launch_implementation()
             and signal.getsignal(signal.SIGCHLD) is signal.SIG_DFL
         )
-    except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
+    except AttributeError, ImportError, OSError, RuntimeError, ValueError:
         return False
 
 
@@ -101,19 +99,11 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
 
         cls.contract_id = COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID
         cls.request_type = ComputerExecutionRequest
-        compiler = shutil.which(os.environ.get("CC", "cc"))
-        if compiler is None:
-            raise unittest.SkipTest(
-                "a C compiler is required; a skip is not conformance evidence"
-            )
         cls.build_directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.build_directory.cleanup)
         cls.probe = (Path(cls.build_directory.name) / "darwin-probe").resolve()
-        import subprocess
-
-        built = subprocess.run(
-            [
-                compiler,
+        built = run_system_compiler(
+            (
                 "-std=c17",
                 "-O2",
                 "-Wall",
@@ -123,10 +113,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 "-o",
                 os.fspath(cls.probe),
                 os.fspath(PROBE_SOURCE),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
+            )
         )
         if built.returncode != 0:
             raise AssertionError(f"Darwin probe failed to compile:\n{built.stderr}")
@@ -141,9 +128,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
         return self.request_type.from_payload(
             {
                 "schema_version": 1,
-                "executable": os.fspath(
-                    self.probe if executable is None else executable
-                ),
+                "executable": os.fspath(self.probe if executable is None else executable),
                 "arguments": arguments,
                 "cwd": os.fspath(cwd.resolve()),
             },
@@ -177,9 +162,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
             self.request(arguments, cwd=cwd),
             policy=self.policy() if policy is None else policy,
             cancellation_requested=(
-                (lambda: False)
-                if cancellation_requested is None
-                else cancellation_requested
+                (lambda: False) if cancellation_requested is None else cancellation_requested
             ),
             _operations=operations,
         )
@@ -213,9 +196,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 os.close(write_fd)
 
         self.assertEqual("completed", response.outcome)
-        self.assertEqual(
-            {"kind": "exit_code", "code": 0}, dict(response.payload["termination"])
-        )
+        self.assertEqual({"kind": "exit_code", "code": 0}, dict(response.payload["termination"]))
         self.assertEqual(b"", response.stderr_bytes)
         records: dict[str, list[str]] = {}
         for line in (response.stdout_bytes or b"").decode("ascii").splitlines():
@@ -231,10 +212,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
         self.assertEqual(str(len(expected_argv)), records["ARGC"][0])
         self.assertEqual(
             expected_argv,
-            [
-                bytes.fromhex(records[f"ARGV_{index}"][0])
-                for index in range(len(expected_argv))
-            ],
+            [bytes.fromhex(records[f"ARGV_{index}"][0]) for index in range(len(expected_argv))],
         )
         self.assertEqual(os.fsencode(cwd), bytes.fromhex(records["CWD"][0]))
         account = pwd.getpwuid(os.getuid())
@@ -251,10 +229,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
         observed_environment = {bytes.fromhex(value) for value in records["ENV"]}
         self.assertEqual(expected_environment, observed_environment)
         self.assertFalse(
-            any(
-                b"BRANESPACE_PARENT_SECRET_SENTINEL" in item
-                for item in observed_environment
-            )
+            any(b"BRANESPACE_PARENT_SECRET_SENTINEL" in item for item in observed_environment)
         )
         self.assertEqual(str(os.getuid()), records["UID"][0])
         self.assertEqual(str(os.geteuid()), records["EUID"][0])
@@ -456,9 +431,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             cwd = Path(directory).resolve()
-            with self.assertRaises(
-                self.execution.LocalMacOSExecutionOutcomeUnknownError
-            ) as raised:
+            with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
                 self.execution.execute(
                     self.request([], cwd=cwd, executable=cwd / "missing"),
                     policy=self.policy(),
@@ -548,9 +521,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 cwd=cwd,
             )
         self.assertEqual("completed", nonzero.outcome)
-        self.assertEqual(
-            {"kind": "exit_code", "code": 23}, dict(nonzero.payload["termination"])
-        )
+        self.assertEqual({"kind": "exit_code", "code": 23}, dict(nonzero.payload["termination"]))
         self.assertEqual("completed", signalled.outcome)
         self.assertEqual(
             {"kind": "signal", "code": signal.SIGUSR1},
@@ -723,9 +694,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
             [signal.SIGTERM, signal.SIGKILL],
             [value for name, value in trace if name == "killpg"],
         )
-        wait_index = next(
-            index for index, item in enumerate(trace) if item[0] == "waitpid"
-        )
+        wait_index = next(index for index, item in enumerate(trace) if item[0] == "waitpid")
         self.assertTrue(all(item[0] == "killpg" for item in trace[:wait_index]))
         self.assertEqual("waitpid", trace[-1][0])
 
@@ -849,9 +818,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 self.execution._REAL_OPERATIONS,
                 read=failed_read,
             )
-            with self.assertRaises(
-                self.execution.LocalMacOSExecutionOutcomeUnknownError
-            ) as raised:
+            with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
                 self.run_probe(
                     ["duplex", "1", "1", "5000", "0"],
                     cwd=cwd,
@@ -1256,9 +1223,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             cwd = Path(directory).resolve()
-            with self.assertRaises(
-                self.execution.LocalMacOSExecutionOutcomeUnknownError
-            ) as raised:
+            with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
                 self.run_probe(
                     ["ready-sleep", os.fspath(cwd / "ready"), "5000", "0", "0"],
                     cwd=cwd,
@@ -1356,7 +1321,17 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 selector_quantum_ns=10_000_000,
             )
 
-            def captured_spawn(spec, sealed_policy, cancellation_requested):
+            def captured_spawn(
+                spec,
+                sealed_policy,
+                cancellation_requested,
+                *,
+                captured=captured,
+                cause=cause,
+                global_identity_checks=global_identity_checks,
+                postfork=postfork,
+                selector_polls=selector_polls,
+            ):
                 launch_clock_calls = 0
 
                 class TracedSelector:
@@ -1409,8 +1384,7 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                     global_identity_checks.append(
                         self.execution.subprocess.os is original_os
                         and self.execution.subprocess.os.read is original_read
-                        and self.execution.subprocess.Popen._execute_child
-                        is original_execute_child
+                        and self.execution.subprocess.Popen._execute_child is original_execute_child
                     )
                     postfork.set()
                     raise BlockingIOError(errno.EAGAIN, "launch remains unresolved")
@@ -1437,11 +1411,16 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                     captured.append((exc.evidence, exc.custody))
                     raise
 
-            def traced_kill(pid: int, signal_number: int) -> None:
+            def traced_kill(
+                pid: int,
+                signal_number: int,
+                *,
+                kills=kills,
+            ) -> None:
                 kills.append((pid, signal_number))
                 os.kill(pid, signal_number)
 
-            def traced_waitpid(pid: int, options: int):
+            def traced_waitpid(pid: int, options: int, *, waits=waits):
                 waited_pid, raw_status = os.waitpid(pid, options)
                 waits.append((pid, options, waited_pid, raw_status))
                 return waited_pid, raw_status
@@ -1453,11 +1432,14 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 waitpid=traced_waitpid,
             )
 
-            def request_cancellation_after_fork() -> None:
+            def request_cancellation_after_fork(
+                *,
+                control=control,
+                host_errors=host_errors,
+                postfork=postfork,
+            ) -> None:
                 if not postfork.wait(timeout=2):
-                    host_errors.append(
-                        AssertionError("post-fork launch was not reached")
-                    )
+                    host_errors.append(AssertionError("post-fork launch was not reached"))
                     return
                 try:
                     control.request_cancellation()
@@ -1474,27 +1456,29 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
 
             started = time.monotonic()
             try:
-                with control as context:
-                    with self.assertRaises(
+                with (
+                    control as context,
+                    self.assertRaises(
                         self.execution.LocalMacOSExecutionOutcomeUnknownError
-                    ) as raised:
-                        with tempfile.TemporaryDirectory() as directory:
-                            cwd = Path(directory).resolve()
-                            self.execution.execute(
-                                self.request(
-                                    [
-                                        "ready-sleep",
-                                        os.fspath(cwd / "ready"),
-                                        "5000",
-                                        "0",
-                                        "0",
-                                    ],
-                                    cwd=cwd,
-                                ),
-                                policy=policy,
-                                cancellation_requested=context.cancellation_requested,
-                                _operations=operations,
-                            )
+                    ) as raised,
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    cwd = Path(directory).resolve()
+                    self.execution.execute(
+                        self.request(
+                            [
+                                "ready-sleep",
+                                os.fspath(cwd / "ready"),
+                                "5000",
+                                "0",
+                                "0",
+                            ],
+                            cwd=cwd,
+                        ),
+                        policy=policy,
+                        cancellation_requested=context.cancellation_requested,
+                        _operations=operations,
+                    )
             finally:
                 if host_thread is not None:
                     host_thread.join(timeout=2)
@@ -1538,9 +1522,9 @@ class MacOSPrivateExecutorNativeTests(unittest.TestCase):
                 self.assertTrue(selector_polls)
                 self.assertTrue(
                     all(
-                        timeout is not None
-                        and 0 <= timeout <= policy.selector_quantum_ns / 1_000_000_000
-                        for timeout in selector_polls
+                        poll_timeout is not None
+                        and 0 <= poll_timeout <= policy.selector_quantum_ns / 1_000_000_000
+                        for poll_timeout in selector_polls
                     )
                 )
                 exact_waits = [item for item in waits if item[2] == evidence.exact_pid]

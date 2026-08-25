@@ -8,18 +8,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORE_REPO = "/Users/ivansivak/dev/projects/branespace"
-CORE_REPO = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_CORE_REPO)).resolve()
 PLUGIN_IMPORT_ROOT = PROJECT_ROOT / "plugins" / "provider.computer.local_macos"
 
 
 def import_resources():
-    for path in (CORE_REPO, PLUGIN_IMPORT_ROOT):
-        value = str(path)
-        if value not in sys.path:
-            sys.path.insert(0, value)
+    value = str(PLUGIN_IMPORT_ROOT)
+    if value not in sys.path:
+        sys.path.insert(0, value)
     from branespace_computer_local_macos import resources
 
     return resources
@@ -68,9 +64,7 @@ class MacOSResourceResolverTests(unittest.TestCase):
         self.assertEqual("trusted_host", first.trust_class)
         self.assertEqual("none", first.containment)
         self.assertEqual("/bin/sh", first.shell_profiles[0].executable)
-        self.assertRegex(
-            first.shell_profiles[0].executable_revision, r"^sha256:[0-9a-f]{64}$"
-        )
+        self.assertRegex(first.shell_profiles[0].executable_revision, r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(120_000, first.limits.deadline_milliseconds)
         self.assertEqual(786_432, first.limits.stdout_bytes)
         self.assertEqual(786_432, first.limits.stderr_bytes)
@@ -86,15 +80,11 @@ class MacOSResourceResolverTests(unittest.TestCase):
                 "_principal_authority_tuple",
                 side_effect=OSError(secret),
             ),
-            self.assertRaises(
-                self.resources.LocalMacOSComputerResourceUnavailableError
-            ) as raised,
+            self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError) as raised,
         ):
             self.resources.resolve_local_macos_current_user_resource()
 
-        self.assertEqual(
-            "local macOS computer resource is unavailable", str(raised.exception)
-        )
+        self.assertEqual("local macOS computer resource is unavailable", str(raised.exception))
         self.assertNotIn(secret, str(raised.exception))
         self.assertIsNone(raised.exception.__cause__)
         self.assertIsNone(raised.exception.__context__)
@@ -125,9 +115,7 @@ class MacOSResourceResolverTests(unittest.TestCase):
                 "_shell_executable_revision",
                 return_value="sha256:" + ("1" * 64),
             ),
-            self.assertRaises(
-                self.resources.LocalMacOSComputerResourceUnavailableError
-            ),
+            self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError),
         ):
             self.resources.resolve_local_macos_current_user_resource()
 
@@ -176,15 +164,11 @@ class MacOSResourceResolverTests(unittest.TestCase):
                 self.assertNotEqual(first, changed)
 
                 executable.chmod(0o775)
-                with self.assertRaises(
-                    self.resources.LocalMacOSComputerResourceUnavailableError
-                ):
+                with self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError):
                     self.resources._shell_executable_revision(str(executable))
 
                 executable.chmod(0o644)
-                with self.assertRaises(
-                    self.resources.LocalMacOSComputerResourceUnavailableError
-                ):
+                with self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError):
                     self.resources._shell_executable_revision(str(executable))
 
     def test_shell_revision_rejects_unsafe_or_unusable_system_shell_profile(
@@ -220,9 +204,7 @@ class MacOSResourceResolverTests(unittest.TestCase):
                         "fstat",
                         side_effect=(snapshot, snapshot),
                     ),
-                    self.assertRaises(
-                        self.resources.LocalMacOSComputerResourceUnavailableError
-                    ),
+                    self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError),
                 ):
                     self.resources._shell_executable_revision(str(executable))
 
@@ -234,18 +216,14 @@ class MacOSResourceResolverTests(unittest.TestCase):
             link = Path(directory) / "link"
             link.symlink_to(target)
 
-            with self.assertRaises(
-                self.resources.LocalMacOSComputerResourceUnavailableError
-            ):
+            with self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError):
                 self.resources._shell_executable_revision(str(link))
 
             for flag_name in ("O_CLOEXEC", "O_NONBLOCK", "O_NOFOLLOW"):
                 with (
                     self.subTest(flag=flag_name),
                     patch.object(self.resources.os, flag_name, 0, create=True),
-                    self.assertRaises(
-                        self.resources.LocalMacOSComputerResourceUnavailableError
-                    ),
+                    self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError),
                 ):
                     self.resources._shell_executable_revision(str(target))
 
@@ -264,18 +242,14 @@ class MacOSResourceResolverTests(unittest.TestCase):
                 "fstat",
                 side_effect=root_owned_fstat,
             ):
-                with self.assertRaises(
-                    self.resources.LocalMacOSComputerResourceUnavailableError
-                ):
+                with self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError):
                     self.resources._shell_executable_revision(str(executable))
 
                 executable.write_bytes(b"x")
                 executable.chmod(0o755)
                 with executable.open("r+b") as stream:
                     stream.truncate(self.resources._SHELL_EXECUTABLE_MAX_BYTES + 1)
-                with self.assertRaises(
-                    self.resources.LocalMacOSComputerResourceUnavailableError
-                ):
+                with self.assertRaises(self.resources.LocalMacOSComputerResourceUnavailableError):
                     self.resources._shell_executable_revision(str(executable))
 
     def test_shell_revision_rejects_identity_races_and_closes_descriptor(self) -> None:

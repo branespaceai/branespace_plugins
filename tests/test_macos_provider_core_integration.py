@@ -1,48 +1,57 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import os
-import shutil
 import signal
-import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from support.system_compiler import run_system_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORE_REPO = "/Users/ivansivak/dev/projects/branespace"
-CORE_REPO = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_CORE_REPO)).resolve()
 PLUGIN_SOURCE_ROOT = PROJECT_ROOT / "plugins"
-CORE_PLUGIN_SOURCE_ROOT = CORE_REPO / "plugins"
 PLUGIN_IMPORT_ROOT = PLUGIN_SOURCE_ROOT / "provider.computer.local_macos"
 PROBE_SOURCE = PROJECT_ROOT / "tests" / "fixtures" / "macos_native" / "darwin_probe.c"
-PARENT_DEATH_HARNESS = (
-    PROJECT_ROOT / "tests" / "support" / "mounted_parent_death_harness.py"
-)
+PARENT_DEATH_HARNESS = PROJECT_ROOT / "tests" / "support" / "mounted_parent_death_harness.py"
 
 STEWARD_PLUGIN_ID = "ai.branespace.core.computer_resources"
 PLUGIN_ID = "ai.branespace.provider.computer.local_macos"
 PROVIDER_ID = f"{PLUGIN_ID}.current_user"
 CONTRACT_ID = "computer.execute.trusted_host.posix_argv.v1"
-CONTRACT_DIGEST = (
-    "sha256:5f3e7cc852e6b57e0b670d3bb3b52aaac0d50364a1ef3c06c7618f07617c267c"
-)
+CONTRACT_DIGEST = "sha256:5f3e7cc852e6b57e0b670d3bb3b52aaac0d50364a1ef3c06c7618f07617c267c"
 
 
-def import_pinned_core() -> None:
-    resolved = str(CORE_REPO)
-    if resolved not in sys.path:
-        sys.path.insert(0, resolved)
+def import_installed_core() -> None:
+    import branespace
+
+    expected = (Path(sysconfig.get_path("purelib")) / "branespace" / "__init__.py").resolve(
+        strict=True
+    )
+    if Path(branespace.__file__).resolve(strict=True) != expected:
+        raise RuntimeError("Core did not resolve from the installed artifact")
+
+
+def core_plugin_source_root() -> Path:
+    selected = os.environ.get("BRANESPACE_CORE_CATALOG_ROOT")
+    if not selected:
+        raise RuntimeError("exact Core contract catalog root was not supplied")
+    candidate = Path(selected)
+    root = candidate.resolve(strict=True)
+    if not candidate.is_absolute() or candidate.absolute() != root:
+        raise RuntimeError("exact Core contract catalog root is not canonical")
+    return root
 
 
 def native_core_integration_eligible() -> bool:
     try:
-        import_pinned_core()
+        import_installed_core()
         resolved = os.fspath(PLUGIN_IMPORT_ROOT)
         if resolved not in sys.path:
             sys.path.insert(0, resolved)
@@ -59,7 +68,7 @@ def native_core_integration_eligible() -> bool:
             and hasattr(signal, "SIGCHLD")
             and signal.getsignal(signal.SIGCHLD) is signal.SIG_DFL
         )
-    except (AttributeError, ImportError, OSError, ValueError):
+    except AttributeError, ImportError, OSError, ValueError:
         return False
 
 
@@ -122,14 +131,8 @@ def _kill_exact_if_present(pid: int | None) -> None:
 
 
 def _compile_darwin_probe(output: Path) -> None:
-    compiler = shutil.which(os.environ.get("CC", "cc"))
-    if compiler is None:
-        raise unittest.SkipTest(
-            "a C compiler is required; a skip is not conformance evidence"
-        )
-    built = subprocess.run(
-        [
-            compiler,
+    built = run_system_compiler(
+        (
             "-std=c17",
             "-O2",
             "-Wall",
@@ -139,10 +142,7 @@ def _compile_darwin_probe(output: Path) -> None:
             "-o",
             os.fspath(output),
             os.fspath(PROBE_SOURCE),
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
+        )
     )
     if built.returncode != 0:
         raise AssertionError(f"Darwin probe failed to compile:\n{built.stderr}")
@@ -153,17 +153,14 @@ def _spawn_isolated_parent_death_harness(
     probe: Path,
     state_dir: Path,
 ) -> int:
-    environment = dict(os.environ)
-    environment.pop("PYTHONHOME", None)
-    environment.pop("PYTHONPATH", None)
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    environment = _isolated_parent_death_environment()
     arguments = (
         sys.executable,
         "-I",
         "-B",
         os.fspath(PARENT_DEATH_HARNESS),
-        "--core-root",
-        os.fspath(CORE_REPO),
+        "--core-catalog-root",
+        os.fspath(core_plugin_source_root()),
         "--provider-root",
         os.fspath(PROJECT_ROOT),
         "--probe",
@@ -186,6 +183,16 @@ def _spawn_isolated_parent_death_harness(
         )
     finally:
         os.close(null_descriptor)
+
+
+def _isolated_parent_death_environment() -> dict[str, str]:
+    return {
+        "LANG": "C",
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TMPDIR": "/private/tmp",
+    }
 
 
 class _ApprovedTerminal:
@@ -219,7 +226,7 @@ class _ApprovedTerminal:
 class MacOSProviderCoreIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import_pinned_core()
+        import_installed_core()
 
     @unittest.skipUnless(
         native_core_integration_eligible(),
@@ -243,9 +250,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                 )
                 setup_deadline = time.monotonic() + 30.0
                 while time.monotonic() < setup_deadline:
-                    recorded_harness_pid = _read_exact_pid_marker(
-                        state_dir / "harness.pid"
-                    )
+                    recorded_harness_pid = _read_exact_pid_marker(state_dir / "harness.pid")
                     worker_pid = _read_exact_pid_marker(state_dir / "worker.pid")
                     payload_pid = _read_exact_pid_marker(state_dir / "payload.pid")
                     approved = (
@@ -280,9 +285,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                         if error_path.is_file()
                         else "no harness diagnostic"
                     )
-                    self.fail(
-                        f"mounted parent-death harness did not become ready: {error}"
-                    )
+                    self.fail(f"mounted parent-death harness did not become ready: {error}")
 
                 assert type(harness_pid) is int
                 assert type(worker_pid) is int
@@ -311,20 +314,20 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                     worker_present = _process_exists(worker_pid)
                     payload_present = _process_exists(payload_pid)
                 self.assertFalse(worker_present, "prepared worker survived its parent")
-                self.assertFalse(
-                    payload_present, "provider payload survived parent loss"
-                )
+                self.assertFalse(payload_present, "provider payload survived parent loss")
                 lifecycle_proven = True
             finally:
                 if harness_pid is not None and harness_raw_status is None:
                     _kill_exact_if_present(harness_pid)
-                    try:
+                    with contextlib.suppress(
+                        AssertionError,
+                        ChildProcessError,
+                        OSError,
+                    ):
                         harness_raw_status = _wait_exact_child(
                             harness_pid,
                             timeout_seconds=5.0,
                         )
-                    except (AssertionError, ChildProcessError, OSError):
-                        pass
                 if not lifecycle_proven:
                     _kill_exact_if_present(payload_pid)
                     _kill_exact_if_present(worker_pid)
@@ -366,16 +369,16 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             inspect_computer_execution_operation,
             list_mounted_computer_resources,
         )
+        from branespace.app.services.plugin_management.lifecycle import (
+            activate_plugin,
+            enable_plugin,
+            install_plugin,
+        )
         from branespace.app.services.plugin_runtime import (
             PluginRuntimeLoadState,
             load_plugin_runtime_providers,
             mount_plugin_runtime,
             runtime_inspection_from_loading_result,
-        )
-        from branespace.app.services.plugin_management.lifecycle import (
-            activate_plugin,
-            enable_plugin,
-            install_plugin,
         )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
@@ -398,7 +401,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
         )
 
-        source_roots = (CORE_PLUGIN_SOURCE_ROOT, PLUGIN_SOURCE_ROOT)
+        source_roots = (core_plugin_source_root(), PLUGIN_SOURCE_ROOT)
         self.assertEqual(
             CONTRACT_ID,
             COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
@@ -463,9 +466,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                 ("computer.execute",),
                 runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
             )
-            descriptors = runtime.active_capabilities.descriptors_for(
-                "computer.execute"
-            )
+            descriptors = runtime.active_capabilities.descriptors_for("computer.execute")
             self.assertEqual(1, len(descriptors))
             self.assertEqual(PROVIDER_ID, descriptors[0].provider_id)
             self.assertEqual(PLUGIN_ID, descriptors[0].provider_plugin_id)
@@ -496,9 +497,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             )
 
             matching_inspections = tuple(
-                item
-                for item in inspection.active_providers
-                if item.provider_id == PROVIDER_ID
+                item for item in inspection.active_providers if item.provider_id == PROVIDER_ID
             )
             self.assertEqual(1, len(matching_inspections))
             self.assertEqual("critical", matching_inspections[0].risk_class)
@@ -541,9 +540,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                     PrepareSupervisedComputerCommand(
                         prepare_request_payload={
                             "schema_id": COMPUTER_EXECUTION_PREPARE_REQUEST_SCHEMA_ID,
-                            "resource_reference": (
-                                resource.descriptor.resource_reference
-                            ),
+                            "resource_reference": (resource.descriptor.resource_reference),
                             "request": {
                                 "schema_version": 1,
                                 "executable": "/usr/bin/printf",
@@ -559,9 +556,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                     prepared.state,
                     PrepareSupervisedComputerCommandState.PREPARED,
                 )
-                self.assertIs(
-                    type(prepared.prepare_result), ComputerExecutionPrepareResult
-                )
+                self.assertIs(type(prepared.prepare_result), ComputerExecutionPrepareResult)
                 prepare_result = prepared.prepare_result
                 assert type(prepare_result) is ComputerExecutionPrepareResult
 
@@ -572,7 +567,8 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                     "open_local_computer_execution_controlling_terminal",
                     return_value=terminal,
                 ):
-                    presenter_state = computer_presenter.approve_supervised_computer_execution_from_local_controlling_terminal(
+                    approve = computer_presenter.approve_supervised_computer_execution_from_local_controlling_terminal
+                    presenter_state = approve(
                         app_home=app_home,
                     )
 

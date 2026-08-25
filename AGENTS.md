@@ -2,8 +2,9 @@
 
 ## Read for the task
 
-1. Read `README.md`, `CORE_PIN`, the macOS `plugin.json`, and the directly
-   affected source and tests.
+1. Read `README.md`, the macOS `plugin.json`, and the directly affected source
+   and tests. `CORE_PIN` is retained only as historical source-rehearsal
+   metadata; it is not a current compatibility coordinate or verifier input.
 2. For product philosophy, read `../../branespace/VISION.md`.
 3. For architecture changes, read the Core `docs/adr/README.md`, then only the
    governing Accepted ADRs, especially ADR-122, ADR-123, and their companions.
@@ -56,6 +57,12 @@ the evidence and return to R&D mode.
 ## Verification
 
 Use the smallest source, native-mechanics, or Core-integration test during R&D.
-`scripts/verify.py` is the exhaustive exact-Core release gate and must
-distinguish source-only success from native readiness. Report precisely what was
-and was not run.
+`scripts/verify.py --installed-core` is the exhaustive installed-artifact
+release gate. It requires the exact inert Core computer-contract catalog,
+proves Core imports resolve from the selected interpreter's installed package,
+and reports native readiness only after the fixed source, native-mechanics, and
+Core-integration inventories pass under bounded child-process custody. A direct
+verifier pass is provider conformance, not a production-readiness claim.
+Production requires the exact compatibility lock, Core-owned wrapper, frozen
+installed artifacts, and canonical receipt. The final compatibility lock owns
+the exact Core coordinate. Report precisely what was and was not run.

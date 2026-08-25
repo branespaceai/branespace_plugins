@@ -47,9 +47,7 @@ def _qualified_interpreter() -> bool:
     """Recognize only the runtime qualified for private Popen certainty state."""
 
     try:
-        implementation, version, build, soabi, py_debug = (
-            _observe_interpreter_identity()
-        )
+        implementation, version, build, soabi, py_debug = _observe_interpreter_identity()
     except Exception:
         return False
     return (
@@ -70,11 +68,7 @@ def _qualified_interpreter() -> bool:
 def _require_supported_host() -> None:
     unavailable = False
     try:
-        if (
-            sys.platform != "darwin"
-            or os.name != "posix"
-            or not _qualified_interpreter()
-        ):
+        if sys.platform != "darwin" or os.name != "posix" or not _qualified_interpreter():
             unavailable = True
         else:
             uid = os.getuid()
@@ -93,9 +87,7 @@ def _require_supported_host() -> None:
     if unavailable:
         # Raise outside the except scope so private runtime or host diagnostics
         # are not retained through ``__context__`` on the fixed public error.
-        raise LocalMacOSProviderUnavailableError(
-            "local macOS provider is unavailable"
-        ) from None
+        raise LocalMacOSProviderUnavailableError("local macOS provider is unavailable") from None
 
 
 def register(context: Any) -> None:
@@ -104,9 +96,7 @@ def register(context: Any) -> None:
     from .resources import resolve_local_macos_current_user_resource
 
     if not _qualified_popen_launch_implementation():
-        raise LocalMacOSProviderUnavailableError(
-            "local macOS provider is unavailable"
-        ) from None
+        raise LocalMacOSProviderUnavailableError("local macOS provider is unavailable") from None
 
     context.provide_capability(
         provider_id=PROVIDER_ID,

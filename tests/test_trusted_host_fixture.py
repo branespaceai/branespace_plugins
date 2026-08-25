@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import importlib.util
+import json
 import os
 import platform
 import sys
@@ -10,9 +11,9 @@ import tempfile
 import threading
 import time
 import unittest
-import json
 from pathlib import Path
 
+from support.system_compiler import run_system_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_DIR = PROJECT_ROOT / "tests" / "fixtures" / "trusted_host"
@@ -91,9 +92,7 @@ class TrustedHostFixtureUnitTests(unittest.TestCase):
     def test_argv_is_canonicalized_as_literal_vector_with_exact_bounds(self) -> None:
         plan = self.plan()
         plan.validate()
-        self.assertEqual(
-            ("observe", "literal;$(touch nope)", "", "-option"), plan.argv
-        )
+        self.assertEqual(("observe", "literal;$(touch nope)", "", "-option"), plan.argv)
         with self.assertRaisesRegex(ValueError, "argv_count_exceeded"):
             self.plan(argv=tuple("x" for _ in range(fixture.MAX_ARGV))).validate()
         with self.assertRaisesRegex(ValueError, "argv_bytes_exceeded"):
@@ -103,9 +102,8 @@ class TrustedHostFixtureUnitTests(unittest.TestCase):
 
     def test_paths_are_absolute_canonical_and_do_not_normalize_authority(self) -> None:
         for path in ("relative", "/tmp/../bin/x", "/tmp//x", "/tmp/x/"):
-            with self.subTest(path=path):
-                with self.assertRaises(ValueError):
-                    self.plan(executable=path).validate()
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.plan(executable=path).validate()
         self.assertTrue(fixture.canonical_path("/", allow_root=True))
         self.assertFalse(fixture.canonical_path("/", allow_root=False))
 
@@ -184,9 +182,7 @@ class TrustedHostFixtureUnitTests(unittest.TestCase):
         self.assertNotIn("concurrency_limit", scope)
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
             outcomes = list(
-                executor.map(
-                    lambda _: _consume_delegation(delegation, plan, binding), range(12)
-                )
+                executor.map(lambda _: _consume_delegation(delegation, plan, binding), range(12))
             )
         self.assertEqual(3, outcomes.count("admitted"))
         self.assertEqual(9, outcomes.count("denied"))
@@ -214,9 +210,7 @@ class TrustedHostFixtureUnitTests(unittest.TestCase):
             operation_limit=1,
         )
         terminal.terminalize_subject()
-        with self.assertRaisesRegex(
-            fixture.AdmissionDenied, "delegation_subject_terminal"
-        ):
+        with self.assertRaisesRegex(fixture.AdmissionDenied, "delegation_subject_terminal"):
             terminal.consume(plan, binding)
 
     def test_expired_approval_fails_before_consumption(self) -> None:
@@ -264,9 +258,7 @@ class TrustedHostFixtureUnitTests(unittest.TestCase):
             terminal = ledger.read(operation_id)
             self.assertEqual("terminal", terminal["state"])
             self.assertEqual("completed", terminal["outcome"])
-            with self.assertRaisesRegex(
-                RuntimeError, "terminal_identity_or_state_mismatch"
-            ):
+            with self.assertRaisesRegex(RuntimeError, "terminal_identity_or_state_mismatch"):
                 ledger.record_terminal(
                     operation_id,
                     outcome="completed",
@@ -323,14 +315,12 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
         build = Path(cls.temporary.name)
         cls.launcher = build / "launcher"
         cls.observer = build / "observer"
-        compiler = os.environ.get("CC", "/usr/bin/cc")
         for source, output in (
             (FIXTURE_DIR / "launcher.c", cls.launcher),
             (FIXTURE_DIR / "observer.c", cls.observer),
         ):
-            completed = __import__("subprocess").run(
-                [
-                    compiler,
+            completed = run_system_compiler(
+                (
                     "-std=c17",
                     "-O2",
                     "-Wall",
@@ -339,10 +329,7 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
                     "-o",
                     os.fspath(output),
                     os.fspath(source),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
+                )
             )
             if completed.returncode != 0:
                 raise AssertionError(completed.stderr)
@@ -366,12 +353,8 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
             expires_at_ns=time.time_ns() + 5_000_000_000,
             binding=binding,
         )
-        ledger = fixture.FixtureEvidenceLedger(
-            Path(self.temporary.name) / "evidence.sqlite3"
-        )
-        return fixture.TrustedHostFixtureHarness(
-            self.launcher, ledger, binding
-        ).execute(
+        ledger = fixture.FixtureEvidenceLedger(Path(self.temporary.name) / "evidence.sqlite3")
+        return fixture.TrustedHostFixtureHarness(self.launcher, ledger, binding).execute(
             plan, approval
         )
 
@@ -391,9 +374,7 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
         self.assertFalse(result.cleanup_guarantee)
 
     def test_output_limit_and_deadline_are_bounded(self) -> None:
-        result = self.execute(
-            "flood", "4097", "4097", stdout_limit=4096, stderr_limit=4096
-        )
+        result = self.execute("flood", "4097", "4097", stdout_limit=4096, stderr_limit=4096)
         self.assertEqual("output_limit_exceeded", result.outcome)
         self.assertEqual(4096, len(result.stdout))
         self.assertEqual(4096, len(result.stderr))
@@ -415,9 +396,7 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
         self.assertEqual("deadline_exceeded", result.outcome)
         self.assertTrue(result.direct_child_signal_attempted)
 
-        result = self.execute(
-            "close-output-then-sleep", "10000", deadline_seconds=0.1
-        )
+        result = self.execute("close-output-then-sleep", "10000", deadline_seconds=0.1)
         self.assertEqual("deadline_exceeded", result.outcome)
         self.assertTrue(result.direct_child_signal_attempted)
 
@@ -440,12 +419,10 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
         timer = threading.Timer(0.05, cancel.set)
         timer.start()
         try:
-            ledger = fixture.FixtureEvidenceLedger(
-                Path(self.temporary.name) / "evidence.sqlite3"
+            ledger = fixture.FixtureEvidenceLedger(Path(self.temporary.name) / "evidence.sqlite3")
+            result = fixture.TrustedHostFixtureHarness(self.launcher, ledger, binding).execute(
+                plan, approval, cancel=cancel
             )
-            result = fixture.TrustedHostFixtureHarness(
-                self.launcher, ledger, binding
-            ).execute(plan, approval, cancel=cancel)
         finally:
             timer.cancel()
         self.assertEqual("cancelled", result.outcome)
@@ -468,24 +445,18 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
         )
         cancel = threading.Event()
         cancel.set()
-        ledger = fixture.FixtureEvidenceLedger(
-            Path(self.temporary.name) / "evidence.sqlite3"
-        )
-        with self.assertRaisesRegex(
-            fixture.AdmissionDenied, "cancelled_before_admission"
-        ):
-            fixture.TrustedHostFixtureHarness(
-                self.launcher, ledger, binding
-            ).execute(plan, approval, cancel=cancel)
+        ledger = fixture.FixtureEvidenceLedger(Path(self.temporary.name) / "evidence.sqlite3")
+        with self.assertRaisesRegex(fixture.AdmissionDenied, "cancelled_before_admission"):
+            fixture.TrustedHostFixtureHarness(self.launcher, ledger, binding).execute(
+                plan, approval, cancel=cancel
+            )
         approval.consume(plan, binding)
 
     def test_execveat_failure_after_acceptance_is_provider_rejection(self) -> None:
         non_executable = Path(self.temporary.name) / "non-executable-elf"
         non_executable.write_bytes(self.observer.read_bytes())
         non_executable.chmod(0o644)
-        result = self.execute(
-            "observe", executable=os.fspath(non_executable)
-        )
+        result = self.execute("observe", executable=os.fspath(non_executable))
         self.assertEqual("provider_rejected", result.outcome)
         self.assertIn("ERROR code=execveat_failed", result.provenance["launcher_receipt"])
 
@@ -510,12 +481,8 @@ class TrustedHostDebianIntegrationTests(unittest.TestCase):
             binding=binding,
         )
 
-        ledger = fixture.FixtureEvidenceLedger(
-            Path(self.temporary.name) / "evidence.sqlite3"
-        )
-        result = fixture.TrustedHostFixtureHarness(
-            self.launcher, ledger, binding
-        ).execute(
+        ledger = fixture.FixtureEvidenceLedger(Path(self.temporary.name) / "evidence.sqlite3")
+        result = fixture.TrustedHostFixtureHarness(self.launcher, ledger, binding).execute(
             plan, approval, pre_exec_replace_with=replacement_stage
         )
         self.assertEqual("provider_rejected", result.outcome)

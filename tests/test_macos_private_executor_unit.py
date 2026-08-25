@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import errno
 import os
@@ -11,21 +12,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, sentinel
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CORE_REPO = "/Users/ivansivak/dev/projects/branespace"
-CORE_REPO = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_CORE_REPO)).resolve()
 PLUGIN_IMPORT_ROOT = PROJECT_ROOT / "plugins" / "provider.computer.local_macos"
-EXECUTION_SOURCE = (
-    PLUGIN_IMPORT_ROOT / "branespace_computer_local_macos" / "execution.py"
-)
+EXECUTION_SOURCE = PLUGIN_IMPORT_ROOT / "branespace_computer_local_macos" / "execution.py"
 
 
 def import_private_executor():
-    for path in (CORE_REPO, PLUGIN_IMPORT_ROOT):
-        resolved = os.fspath(path)
-        if resolved not in sys.path:
-            sys.path.insert(0, resolved)
+    resolved = os.fspath(PLUGIN_IMPORT_ROOT)
+    if resolved not in sys.path:
+        sys.path.insert(0, resolved)
     from branespace_computer_local_macos import execution
 
     return execution
@@ -141,9 +136,8 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
         with self.assertRaises(ComputerExecutionProviderContextUnavailableError):
             cancellation_probe()
 
-        with patch.object(self.execution, "execute") as forbidden:
-            with self.assertRaises(TypeError):
-                self.execution.handle(object(), object())
+        with patch.object(self.execution, "execute") as forbidden, self.assertRaises(TypeError):
+            self.execution.handle(object(), object())
         forbidden.assert_not_called()
 
     def test_prelaunch_cancellation_and_deadline_never_call_spawn(self) -> None:
@@ -193,9 +187,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
                 "_qualified_popen_launch_implementation",
                 return_value=False,
             ),
-            self.assertRaises(
-                self.execution.LocalMacOSExecutionOutcomeUnknownError
-            ) as raised,
+            self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised,
         ):
             self.execution.execute(
                 self.request(),
@@ -292,9 +284,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
             waitid=lambda _idtype, _pid, _flags: None,
         )
         unobserved_custody = self.execution._ProcessCustody(process=process)
-        with self.assertRaises(
-            self.execution.LocalMacOSExecutionOutcomeUnknownError
-        ) as raised:
+        with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
             self.execution._signal_group(
                 unobserved_custody,
                 signal.SIGTERM,
@@ -353,9 +343,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
             )
             with (
                 self.subTest(waitid=waitid),
-                self.assertRaises(
-                    self.execution.LocalMacOSExecutionOutcomeUnknownError
-                ) as raised,
+                self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised,
             ):
                 self.execution._observe_direct_termination(
                     custody,
@@ -380,9 +368,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
                 ValueError("private status detail")
             ),
         )
-        with self.assertRaises(
-            self.execution.LocalMacOSExecutionOutcomeUnknownError
-        ) as raised:
+        with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
             self.execution._reap_direct_process(custody, operations=operations)
         self.assertEqual("reap_status_invalid", raised.exception.code)
         self.assertTrue(custody.reaped)
@@ -435,10 +421,8 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
                 cancellation_requested=lambda: False,
                 operations=launch_operations,
             )
-            try:
+            with contextlib.suppress(ChildProcessError, RawEchild):
                 proxy.waitpid(process.pid, 0)
-            except (ChildProcessError, RawEchild):
-                pass
 
             with self.subTest(name=name):
                 self.assertEqual(expected_state, evidence.state)
@@ -447,18 +431,14 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
                 if name == "exact":
                     self.assertEqual(process.pid, evidence.wait_returned_pid)
                     self.assertEqual(65_280, evidence.raw_wait_status)
-                    with self.assertRaises(
-                        self.execution._DefinitiveLaunchFailure
-                    ) as raised:
+                    with self.assertRaises(self.execution._DefinitiveLaunchFailure) as raised:
                         self.execution._raise_classified_launch_failure(
                             FileNotFoundError(),
                             evidence=evidence,
                         )
                     self.assertIs(evidence, raised.exception.evidence)
                 else:
-                    with self.assertRaises(
-                        self.execution._UncertainLaunchFailure
-                    ) as raised:
+                    with self.assertRaises(self.execution._UncertainLaunchFailure) as raised:
                         self.execution._raise_classified_launch_failure(
                             FileNotFoundError(),
                             evidence=evidence,
@@ -540,9 +520,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
             self.execution._REAL_OPERATIONS,
             waitpid=lambda _pid, _options: (54321, 0),
         )
-        with self.assertRaises(
-            self.execution.LocalMacOSExecutionOutcomeUnknownError
-        ) as raised:
+        with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
             self.execution._reap_direct_process(custody, operations=operations)
         self.assertEqual("child_custody_lost", raised.exception.code)
         self.assertTrue(custody.custody_lost)
@@ -697,9 +675,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
                 AssertionError("a reaped child must not be signalled")
             ),
         )
-        with self.assertRaises(
-            self.execution.LocalMacOSExecutionOutcomeUnknownError
-        ) as raised:
+        with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
             self.execution._observe_direct_termination(
                 custody,
                 operations=operations,
@@ -827,9 +803,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
             ),
         )
 
-        with self.assertRaises(
-            self.execution.LocalMacOSExecutionOutcomeUnknownError
-        ) as raised:
+        with self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised:
             self.execution._poll_exact_reap(
                 adopted.exception.custody,
                 operations=operations,
@@ -878,9 +852,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
 
         with (
             patch.object(self.execution, "_require_execution_host"),
-            self.assertRaises(
-                self.execution.LocalMacOSExecutionOutcomeUnknownError
-            ) as raised,
+            self.assertRaises(self.execution.LocalMacOSExecutionOutcomeUnknownError) as raised,
         ):
             self.execution.execute(
                 self.request(),
@@ -906,9 +878,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
         try:
             with (
                 patch.object(self.execution, "_require_execution_host"),
-                self.assertRaises(
-                    self.execution.LocalMacOSExecutionBusyError
-                ) as raised,
+                self.assertRaises(self.execution.LocalMacOSExecutionBusyError) as raised,
             ):
                 self.execution.execute(
                     self.request(),
@@ -919,9 +889,7 @@ class MacOSPrivateExecutorUnitTests(unittest.TestCase):
         finally:
             self.execution._CONCURRENCY_SLOT.release()
         self.assertEqual([], calls)
-        self.assertEqual(
-            "local macOS execution provider is busy", str(raised.exception)
-        )
+        self.assertEqual("local macOS execution provider is busy", str(raised.exception))
 
     def test_source_has_one_exact_spawn_and_no_forbidden_execution_shortcuts(
         self,

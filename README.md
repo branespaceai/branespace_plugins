@@ -64,7 +64,9 @@ plugins/provider.computer.local_macos/
   branespace_computer_local_macos/
 ```
 
-`CORE_PIN` identifies the exact read-only Core compatibility coordinate.
+`CORE_PIN` preserves the last source-checkout rehearsal coordinate as historical
+metadata only. The final Branespace compatibility lock owns the current Core
+coordinate; the release verifier does not read a plugin-local Core pin.
 Historical Debian isolation fixtures remain explicit `NO_GO` test evidence for
 those candidates. In particular, the rejected systemd design could not close a
 numeric-PID cgroup-attachment race without risking collateral movement after
@@ -77,22 +79,41 @@ Run the smallest relevant source or integration test for the behavior being
 changed. The source suites can exercise validation and fail-closed behavior on
 an ineligible host, but they cannot qualify native execution there.
 
+`pyproject.toml` fixes the repository policy at Python 3.14 with Ruff `E`, `F`,
+`I`, `B`, `UP`, and `SIM`, plus deterministic formatting. There are no
+per-file suppressions or excluded provider/fixture paths; the release verifier
+runs both checks without a cache.
+
 ## Qualify a release
 
-Run the exhaustive verifier with the virtual-environment Python from the exact
-clean Core checkout recorded in `CORE_PIN`:
+Run the exhaustive verifier with the Python from the fresh, noneditable Core
+artifact environment and an exact one-manifest contract-data catalog
+materialized by Core release tooling:
 
 ```bash
-BRANESPACE_REPO=/path/to/exact-clean-branespace \
-  /path/to/exact-clean-branespace/.venv/bin/python scripts/verify.py
+BRANESPACE_CORE_CATALOG_ROOT=/path/to/exact-core-contract-catalog \
+  /path/to/artifact-venv/bin/python -I -B \
+  scripts/verify.py --installed-core
 ```
 
-The verifier distinguishes source-only success from native readiness and
-requires zero skips in the native provider and Core mount/supervision suites
-before it reports readiness. Run it only after focused development checks pass
-and the release candidate is frozen. Even native readiness does not by itself
-qualify CLI, HTTP, Web Shell, agent composition, another host, or another
-platform.
+The catalog's recursive inventory is exactly
+`core.computer_resources/plugin.json`; it is admitted only as inert contract
+data, never as executable Core source. The verifier rejects Core source-path
+environment variables, requires every loaded `branespace.*` module beneath the
+selected interpreter's installed package, binds repository custody to the
+root-owned `/usr/bin/git`, binds fixture compilation to the root-owned
+`/usr/bin/cc`, and runs Ruff plus the exact 94-source, 24-native, and
+2-Core-integration inventories as bounded process groups under one private
+verifier temp root. The seven fixed Debian source-fixture skips remain the only
+source skips; both native inventories require zero skips.
+
+Running this repository-owned verifier directly establishes provider
+conformance only. Production readiness additionally requires the exact
+compatibility lock, the Core-owned wrapper gate, the frozen installed artifacts,
+and the canonical release receipt. Run the direct verifier only after focused
+development checks pass and the candidate is frozen. Even provider conformance
+does not by itself qualify CLI, HTTP, Web Shell, agent composition, another
+host, or another platform.
 
 ## Not provided
 

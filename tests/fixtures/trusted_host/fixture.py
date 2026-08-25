@@ -73,9 +73,7 @@ def exact_platform_preflight() -> PlatformReceipt:
     system = platform.system()
     machine = platform.machine()
     if system != "Linux" or machine != "x86_64":
-        raise FixtureUnavailable(
-            f"unsupported_platform:{system.lower()}:{machine.lower()}"
-        )
+        raise FixtureUnavailable(f"unsupported_platform:{system.lower()}:{machine.lower()}")
     if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
         raise FixtureUnavailable("bare_disposable_vm_required")
     debian_version = Path("/etc/debian_version").read_text(encoding="utf-8").strip()
@@ -205,9 +203,9 @@ class FixtureBinding:
             raise AdmissionDenied("invalid_runtime_artifact_binding")
 
     def canonical_bytes(self) -> bytes:
-        return json.dumps(
-            dataclasses.asdict(self), sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        return json.dumps(dataclasses.asdict(self), sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
 
     def digest(self) -> str:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
@@ -268,11 +266,7 @@ class BoundedDelegationAdmission:
         expires_at_ns: int,
         operation_limit: int,
     ):
-        if (
-            not subject
-            or operation_limit <= 0
-            or binding.authority_kind != "bounded_delegation"
-        ):
+        if not subject or operation_limit <= 0 or binding.authority_kind != "bounded_delegation":
             raise ValueError("invalid_delegation")
         self.subject = subject
         self.expires_at_ns = expires_at_ns
@@ -518,7 +512,7 @@ def _signal_process(
     try:
         signal.pidfd_send_signal(pidfd, sig, None, 0)
         direct = True
-    except (ProcessLookupError, OSError):
+    except ProcessLookupError, OSError:
         pass
     try:
         os.killpg(process.pid, sig)
@@ -538,9 +532,7 @@ class TrustedHostFixtureHarness:
         if os.fspath(launcher) != binding.runtime_artifact_path:
             raise FixtureUnavailable("runtime_artifact_path_mismatch")
         launcher_lstat = os.lstat(launcher)
-        if stat.S_ISLNK(launcher_lstat.st_mode) or not stat.S_ISREG(
-            launcher_lstat.st_mode
-        ):
+        if stat.S_ISLNK(launcher_lstat.st_mode) or not stat.S_ISREG(launcher_lstat.st_mode):
             raise FixtureUnavailable("untrusted_fixture_launcher")
         self._launcher = launcher
         self._evidence_ledger = evidence_ledger
@@ -599,10 +591,7 @@ class TrustedHostFixtureHarness:
             fcntl.fcntl(
                 snapshot_fd,
                 fcntl.F_ADD_SEALS,
-                fcntl.F_SEAL_WRITE
-                | fcntl.F_SEAL_GROW
-                | fcntl.F_SEAL_SHRINK
-                | fcntl.F_SEAL_SEAL,
+                fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL,
             )
             os.lseek(snapshot_fd, 0, os.SEEK_SET)
         except BaseException:
@@ -721,10 +710,8 @@ class TrustedHostFixtureHarness:
             return finish_without_process("cancelled", "cancelled_after_intent")
         try:
             runtime_snapshot_fd = self._sealed_runtime_snapshot()
-        except (OSError, FixtureUnavailable):
-            return finish_without_process(
-                "provider_rejected", "runtime_artifact_validation_failed"
-            )
+        except OSError, FixtureUnavailable:
+            return finish_without_process("provider_rejected", "runtime_artifact_validation_failed")
 
         status_read, status_write = os.pipe()
         ready_read = ready_write = release_read = release_write = -1
@@ -904,9 +891,7 @@ class TrustedHostFixtureHarness:
             now = time.monotonic()
             elapsed = (time.monotonic_ns() - started_ns) / 1_000_000_000
             cancellation = cancel is not None and cancel.is_set()
-            if termination_started is None and (
-                cancellation or elapsed >= plan.deadline_seconds
-            ):
+            if termination_started is None and (cancellation or elapsed >= plan.deadline_seconds):
                 outcome = "cancelled" if cancellation else "deadline_exceeded"
                 termination_trigger = outcome
                 attempted = _signal_process(process, pidfd, signal.SIGTERM)
@@ -950,9 +935,7 @@ class TrustedHostFixtureHarness:
                 stream_remaining = max(0, limit - len(buffers[name]))
                 response_remaining = max(
                     0,
-                    plan.response_limit
-                    - len(buffers["stdout"])
-                    - len(buffers["stderr"]),
+                    plan.response_limit - len(buffers["stdout"]) - len(buffers["stderr"]),
                 )
                 retained = min(len(chunk), stream_remaining, response_remaining)
                 buffers[name].extend(chunk[:retained])

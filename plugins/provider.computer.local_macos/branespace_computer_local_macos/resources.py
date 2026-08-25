@@ -25,18 +25,14 @@ _SHELL_EXECUTABLE = "/bin/sh"
 _SHELL_EXECUTABLE_MAX_BYTES = 8_388_608
 _READ_CHUNK_BYTES = 65_536
 _UNAVAILABLE_REASON = "local macOS computer resource is unavailable"
-_PRINCIPAL_REVISION_PROTOCOL = (
-    "ai.branespace.provider.computer.local_macos.principal_revision.v1"
-)
+_PRINCIPAL_REVISION_PROTOCOL = "ai.branespace.provider.computer.local_macos.principal_revision.v1"
 
 
 class LocalMacOSComputerResourceUnavailableError(RuntimeError):
     """A fixed provider-private failure for an unprovable resource snapshot."""
 
 
-def resolve_local_macos_current_user_resource() -> (
-    ComputerResourceDescriptorDeclaration
-):
+def resolve_local_macos_current_user_resource() -> ComputerResourceDescriptorDeclaration:
     """Resolve one immutable current-user macOS trusted-host declaration."""
 
     try:

@@ -9,7 +9,6 @@ import json
 import sys
 from pathlib import Path
 
-
 FIXTURE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = FIXTURE_DIR.parents[2]
 
@@ -34,19 +33,13 @@ def main() -> int:
         platform_receipt = None
         reason = str(exc)
     evidence_sources = [
-        *(
-            path
-            for path in sorted(FIXTURE_DIR.iterdir())
-            if path.suffix in {".py", ".c"}
-        ),
+        *(path for path in sorted(FIXTURE_DIR.iterdir()) if path.suffix in {".py", ".c"}),
         PROJECT_ROOT / "tests" / "test_trusted_host_fixture.py",
         PROJECT_ROOT / "tests" / "test_native_fixture_build.py",
         PROJECT_ROOT / "scripts" / "verify.py",
     ]
     source_sha256 = {
-        path.relative_to(PROJECT_ROOT).as_posix(): hashlib.sha256(
-            path.read_bytes()
-        ).hexdigest()
+        path.relative_to(PROJECT_ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in evidence_sources
     }
     evidence = {
