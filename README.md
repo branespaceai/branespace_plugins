@@ -32,6 +32,11 @@ an explicit clean Core checkout and exact 40-hex commit; installed mode rejects
 Core source-path environment and requires `branespace` to resolve under the
 active interpreter prefix.
 
+Source mode is R&D/conformance only. It permits ignored toolchain files solely
+under the exact lexical Core `.venv/` directory required to run that lane; those
+toolchain bytes are not qualified evidence. The provider candidate itself and
+installed mode remain zero-ignored.
+
 Both modes require the exact 67-test provider-owned suite with zero failures,
 errors, skips, expected failures, or unexpected successes. This prevents a
 silently reduced suite from qualifying merely because its remaining tests pass.
@@ -44,6 +49,11 @@ python scripts/verify.py \
 python scripts/verify.py --installed-core
 ```
 
-The compatibility lock, rather than this repository, owns the final exact
-Core/provider coordinate pair. There is deliberately no sibling-checkout
-fallback or embedded Core pin.
+The direct installed verifier is provider-owned conformance evidence; passing
+it alone does not classify a candidate as production-qualified. Production
+classification additionally requires the exact Core/provider coordinates in
+the compatibility lock and the enclosing release-wrapper artifact receipt,
+which executes a privately materialized locked checkout. This standalone lane
+does not claim continuous custody against a malicious same-user process that
+mutates, uses, and restores candidate bytes during execution. There is
+deliberately no sibling-checkout fallback or embedded Core pin.
