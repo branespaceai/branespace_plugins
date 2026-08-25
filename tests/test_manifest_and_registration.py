@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from branespace.plugin_api.contracts.models.embed_v1 import (
+    MODEL_EMBED_CAPABILITY_NAME,
+    MODEL_EMBED_CONTRACT_DIGEST,
+    MODEL_EMBED_CONTRACT_ID,
+    MODEL_EMBED_CONTRACT_STEWARD_PLUGIN_ID,
+)
+from branespace.plugin_api.contracts.models.infer_contextual_v1 import (
+    MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_CONTRACT_ID,
+)
+from branespace.plugin_api.contracts.models.infer_v1 import (
+    MODEL_INFER_CAPABILITY_NAME,
+    MODEL_INFER_CONTRACT_DIGEST,
+    MODEL_INFER_CONTRACT_ID,
+    MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+)
+from openai_contract_fixtures import (
+    OPENAI_CONNECTION_TYPE_ID,
+    OPENAI_EMBEDDING_PROVIDER_ID,
+    OPENAI_INFERENCE_PROVIDER_ID,
+    OPENAI_PLUGIN_ID,
+    RecordingRegistrationContext,
+)
+
+import openai_provider
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
+
+class ManifestConformanceTests(unittest.TestCase):
+    def test_manifest_declares_exact_provider_contracts_and_account_connection(self) -> None:
+        manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(manifest["id"], OPENAI_PLUGIN_ID)
+        self.assertEqual(manifest["version"], "0.1.12")
+        self.assertEqual(
+            manifest["capabilities"]["provides"],
+            [
+                {
+                    "name": MODEL_INFER_CAPABILITY_NAME,
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_INFER_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_CONTRACT_DIGEST,
+                        },
+                        {
+                            "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_INFER_CONTEXTUAL_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
+                        },
+                    ],
+                },
+                {
+                    "name": MODEL_EMBED_CAPABILITY_NAME,
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": MODEL_EMBED_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_EMBED_CONTRACT_ID,
+                            "contract_digest": MODEL_EMBED_CONTRACT_DIGEST,
+                        }
+                    ],
+                },
+            ],
+        )
+        self.assertEqual(
+            manifest["connection_types"],
+            [
+                {
+                    "id": OPENAI_CONNECTION_TYPE_ID,
+                    "display_name": "OpenAI",
+                    "aliases": ["openai"],
+                    "settings_schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"organization_id": {"type": "string"}},
+                        "required": [],
+                    },
+                    "secret_requirements": {
+                        "api_key": {
+                            "kind": "api_key",
+                            "required": True,
+                            "display_name": "API key",
+                        }
+                    },
+                    "advertised_roles": [MODEL_INFER_CAPABILITY_NAME],
+                    "default_recommended": True,
+                }
+            ],
+        )
+
+
+class RuntimeRegistrationConformanceTests(unittest.TestCase):
+    def test_register_declares_exact_handlers_contracts_authorities_and_resolvers(self) -> None:
+        context = RecordingRegistrationContext()
+
+        openai_provider.register(context)
+
+        self.assertEqual(
+            [
+                {key: value for key, value in call.items() if key != "handler"}
+                for call in context.capabilities
+            ],
+            [
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "capability_name": MODEL_INFER_CAPABILITY_NAME,
+                    "risk_class": "high",
+                },
+                {
+                    "provider_id": OPENAI_EMBEDDING_PROVIDER_ID,
+                    "capability_name": MODEL_EMBED_CAPABILITY_NAME,
+                    "risk_class": "high",
+                },
+            ],
+        )
+        self.assertIs(context.capabilities[0]["handler"], openai_provider.handle_model_infer)
+        self.assertIs(context.capabilities[1]["handler"], openai_provider.handle_model_embed)
+        self.assertEqual(
+            context.contracts,
+            [
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_INFER_CONTRACT_ID,
+                    "contract_digest": MODEL_INFER_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_INFER_CONTEXTUAL_CONTRACT_ID,
+                    "contract_digest": MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_EMBEDDING_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_EMBED_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_EMBED_CONTRACT_ID,
+                    "contract_digest": MODEL_EMBED_CONTRACT_DIGEST,
+                },
+            ],
+        )
+        self.assertEqual(
+            context.inference_authorities,
+            [
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "provider_class": "cloud_api",
+                    "data_egress_class": "external_provider",
+                    "connection_type_id": OPENAI_CONNECTION_TYPE_ID,
+                }
+            ],
+        )
+        self.assertEqual(
+            context.embedding_authorities,
+            [
+                {
+                    "provider_id": OPENAI_EMBEDDING_PROVIDER_ID,
+                    "provider_class": "cloud_api",
+                    "data_egress_class": "external_provider",
+                    "connection_type_id": OPENAI_CONNECTION_TYPE_ID,
+                }
+            ],
+        )
+        self.assertEqual(
+            [call["provider_id"] for call in context.options],
+            [OPENAI_INFERENCE_PROVIDER_ID, OPENAI_EMBEDDING_PROVIDER_ID],
+        )
+        self.assertIs(
+            context.options[0]["resolver"],
+            openai_provider.resolve_openai_inference_options,
+        )
+        self.assertIs(
+            context.options[1]["resolver"],
+            openai_provider.resolve_openai_embedding_options,
+        )
+        self.assertEqual(
+            context.account_catalogs,
+            [
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "resolver": openai_provider.resolve_openai_account_catalog,
+                }
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

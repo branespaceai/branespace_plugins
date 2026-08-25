@@ -1,0 +1,418 @@
+from __future__ import annotations
+
+import io
+import os
+import subprocess
+import threading
+import unittest
+import urllib.request
+from pathlib import Path
+from time import monotonic
+from unittest.mock import patch
+
+import branespace_openai_http_transport as transport
+
+OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
+PRIVATE_MARKER = "transport-private-marker"
+
+
+def openai_request(url: str = OPENAI_RESPONSES_URL) -> urllib.request.Request:
+    return urllib.request.Request(
+        url,
+        data=b'{"input":"deadline probe","model":"test"}',
+        headers={
+            "Authorization": "Bearer not-a-real-credential",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+
+def open_file_descriptor_count() -> int | None:
+    for directory in (Path("/dev/fd"), Path("/proc/self/fd")):
+        try:
+            return len(tuple(directory.iterdir()))
+        except OSError:
+            continue
+    return None
+
+
+class StaticOutputProcess:
+    args = ("transport-child",)
+    returncode = 0
+
+    def __init__(self, output: bytes) -> None:
+        self.output = output
+        self.communicate_calls = 0
+
+    def communicate(self, *, input=None, timeout=None):
+        del input, timeout
+        self.communicate_calls += 1
+        return self.output, b""
+
+    def poll(self) -> int:
+        return 0
+
+
+class StreamingOutputProcess:
+    args = ("transport-child",)
+    returncode = 0
+
+    def __init__(self, output: bytes) -> None:
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO(output)
+        self.kill_calls = 0
+        self.wait_calls = 0
+
+    def communicate(self, *, input=None, timeout=None):
+        del input, timeout
+        return b"", b""
+
+    def poll(self) -> int:
+        return 0
+
+    def kill(self) -> None:
+        self.kill_calls += 1
+
+    def wait(self, *, timeout=None) -> int:
+        del timeout
+        self.wait_calls += 1
+        return 0
+
+
+class CallbackFailureProcess:
+    args = ("transport-child",)
+
+    def __init__(self, output: bytes) -> None:
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO(output)
+        self.returncode: int | None = None
+        self.kill_calls = 0
+        self.communicate_calls = 0
+        self.wait_calls = 0
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def kill(self) -> None:
+        self.kill_calls += 1
+        self.returncode = -9
+
+    def communicate(self, *, input=None, timeout=None):
+        del input, timeout
+        self.communicate_calls += 1
+        return b"", b""
+
+    def wait(self, *, timeout=None) -> int:
+        del timeout
+        self.wait_calls += 1
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+
+class KillRaceProcess:
+    args = ("transport-child",)
+    returncode = 0
+
+    def __init__(self) -> None:
+        self.communicate_calls = 0
+        self.poll_calls = 0
+        self.kill_calls = 0
+
+    def communicate(self, *, input=None, timeout=None):
+        del input
+        self.communicate_calls += 1
+        if self.communicate_calls == 1:
+            raise subprocess.TimeoutExpired(self.args, timeout)
+        return b"", b""
+
+    def poll(self) -> int | None:
+        self.poll_calls += 1
+        return None if self.poll_calls == 1 else 0
+
+    def kill(self) -> None:
+        self.kill_calls += 1
+        raise ProcessLookupError
+
+
+class LateSpawnProcess:
+    args = ("transport-child",)
+
+    def __init__(self) -> None:
+        self.returncode: int | None = None
+        self.kill_calls = 0
+        self.communicate_inputs: list[bytes | None] = []
+        self.reaped = threading.Event()
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def kill(self) -> None:
+        self.kill_calls += 1
+        self.returncode = -9
+
+    def communicate(self, *, input=None, timeout=None):
+        del timeout
+        self.communicate_inputs.append(input)
+        self.reaped.set()
+        return b"", b""
+
+    def wait(self) -> int:
+        self.reaped.set()
+        return -9
+
+
+class OpenAIHTTPTransportParentTests(unittest.TestCase):
+    def test_malformed_and_oversized_child_frames_are_sanitized(self) -> None:
+        frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        malformed_outputs = (
+            b"",
+            frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, 2) + b"x",
+            frame_header.pack(b"?", 0),
+        )
+        for output in malformed_outputs:
+            process = StaticOutputProcess(output)
+            with (
+                self.subTest(output=output[:16]),
+                patch.object(transport.subprocess, "Popen", return_value=process),
+                self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+            ):
+                transport.run_openai_http_transport_process(
+                    openai_request(),
+                    timeout=1,
+                )
+            self.assertEqual(raised.exception.failure_code, "provider_failed")
+            self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
+            self.assertEqual(process.communicate_calls, 1)
+
+        oversized_body = b"12345"
+        process = StaticOutputProcess(
+            frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, len(oversized_body))
+            + oversized_body
+        )
+        with (
+            patch.object(transport, "HTTP_MAX_RESPONSE_BYTES", 4),
+            patch.object(transport.subprocess, "Popen", return_value=process),
+            self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+        ):
+            transport.run_openai_http_transport_process(
+                openai_request(),
+                timeout=1,
+                max_response_bytes=4,
+            )
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+
+    def test_streaming_frames_are_relayed_in_order_on_invoking_thread(self) -> None:
+        frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        output = b"".join(
+            (
+                frame_header.pack(transport._HTTP_TRANSPORT_CHUNK, 5) + b"first",
+                frame_header.pack(transport._HTTP_TRANSPORT_CHUNK, 6) + b"second",
+                frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, 0),
+            )
+        )
+        process = StreamingOutputProcess(output)
+        invoking_thread = threading.get_ident()
+        observed: list[tuple[int, bytes]] = []
+
+        with patch.object(transport.subprocess, "Popen", return_value=process):
+            response = transport.run_openai_http_transport_process(
+                openai_request(),
+                timeout=1,
+                on_chunk=lambda chunk: observed.append((threading.get_ident(), chunk)),
+            )
+
+        self.assertEqual(response, b"firstsecond")
+        self.assertEqual(
+            observed,
+            [(invoking_thread, b"first"), (invoking_thread, b"second")],
+        )
+        self.assertEqual(process.wait_calls, 1)
+        self.assertEqual(process.kill_calls, 0)
+
+    def test_callback_failure_is_sanitized_and_kills_reaps_without_retry(self) -> None:
+        frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        process = CallbackFailureProcess(
+            b"".join(
+                (
+                    frame_header.pack(transport._HTTP_TRANSPORT_CHUNK, 5) + b"first",
+                    frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, 0),
+                )
+            )
+        )
+        before_fds = open_file_descriptor_count()
+        launches = 0
+
+        def launch(*args, **kwargs):
+            nonlocal launches
+            del args, kwargs
+            launches += 1
+            return process
+
+        def fail_callback(chunk: bytes) -> None:
+            self.assertEqual(chunk, b"first")
+            raise RuntimeError(PRIVATE_MARKER)
+
+        with (
+            patch.object(transport.subprocess, "Popen", side_effect=launch),
+            self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+        ):
+            transport.run_openai_http_transport_process(
+                openai_request(),
+                timeout=1,
+                on_chunk=fail_callback,
+            )
+
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+        self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
+        self.assertNotIn(PRIVATE_MARKER, repr(raised.exception))
+        self.assertEqual(launches, 1)
+        self.assertEqual(process.kill_calls, 1)
+        self.assertEqual(process.communicate_calls, 1)
+        self.assertIsNotNone(process.poll())
+        after_fds = open_file_descriptor_count()
+        if before_fds is not None and after_fds is not None:
+            self.assertLessEqual(after_fds, before_fds)
+
+    def test_spawn_failure_is_sanitized_without_descriptor_leak(self) -> None:
+        before_fds = open_file_descriptor_count()
+        with (
+            patch.object(
+                transport.subprocess,
+                "Popen",
+                side_effect=OSError(f"spawn failed: {PRIVATE_MARKER}"),
+            ),
+            self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+        ):
+            transport.run_openai_http_transport_process(openai_request(), timeout=1)
+        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
+        after_fds = open_file_descriptor_count()
+        if before_fds is not None and after_fds is not None:
+            self.assertLessEqual(after_fds, before_fds)
+
+    def test_stalled_spawn_times_out_and_reaps_late_child_without_request(self) -> None:
+        entered = threading.Event()
+        release = threading.Event()
+        captured_read_fds: list[int] = []
+        process = LateSpawnProcess()
+
+        def stalled_spawn(custody_read_fd: int) -> LateSpawnProcess:
+            captured_read_fds.append(custody_read_fd)
+            entered.set()
+            release.wait(timeout=2)
+            return process
+
+        try:
+            started = monotonic()
+            with (
+                patch.object(
+                    transport,
+                    "_spawn_transport_process",
+                    side_effect=stalled_spawn,
+                ),
+                self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+            ):
+                transport.run_openai_http_transport_process(
+                    openai_request(),
+                    timeout=0.05,
+                )
+            elapsed = monotonic() - started
+
+            self.assertEqual(raised.exception.failure_code, "timeout")
+            self.assertTrue(entered.is_set())
+            self.assertLess(elapsed, 0.5)
+            self.assertEqual(process.communicate_inputs, [])
+            release.set()
+            self.assertTrue(process.reaped.wait(1.0))
+            self.assertEqual(process.kill_calls, 1)
+            self.assertEqual(process.communicate_inputs, [None])
+            self.assertEqual(len(captured_read_fds), 1)
+            with self.assertRaises(OSError):
+                os.fstat(captured_read_fds[0])
+        finally:
+            release.set()
+
+    def test_post_thread_start_interruption_abandons_before_spawn(self) -> None:
+        exact_start = threading.Thread.start
+        before_fds = open_file_descriptor_count()
+        spawn_called = threading.Event()
+
+        def start_then_interrupt(thread: threading.Thread) -> None:
+            exact_start(thread)
+            raise KeyboardInterrupt("injected post-start interruption")
+
+        with (
+            patch.object(
+                transport.threading.Thread,
+                "start",
+                autospec=True,
+                side_effect=start_then_interrupt,
+            ),
+            patch.object(
+                transport,
+                "_spawn_transport_process",
+                side_effect=lambda _: spawn_called.set(),
+            ),
+            self.assertRaisesRegex(KeyboardInterrupt, "post-start interruption"),
+        ):
+            transport.run_openai_http_transport_process(openai_request(), timeout=1)
+
+        self.assertFalse(spawn_called.wait(0.1))
+        after_fds = open_file_descriptor_count()
+        if before_fds is not None and after_fds is not None:
+            self.assertLessEqual(after_fds, before_fds)
+
+    def test_timeout_kill_race_is_sanitized_and_cleanup_is_idempotent(self) -> None:
+        process = KillRaceProcess()
+        with (
+            patch.object(transport.subprocess, "Popen", return_value=process),
+            self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+        ):
+            transport.run_openai_http_transport_process(openai_request(), timeout=1)
+        self.assertEqual(raised.exception.failure_code, "timeout")
+        self.assertEqual(process.communicate_calls, 2)
+        self.assertEqual(process.kill_calls, 1)
+        self.assertGreaterEqual(process.poll_calls, 2)
+
+    def test_parent_rejects_invalid_urls_methods_bodies_limits_and_callbacks_before_spawn(
+        self,
+    ) -> None:
+        cases = (
+            urllib.request.Request(
+                "https://attacker.invalid/v1/responses",
+                data=b"{}",
+                method="POST",
+            ),
+            urllib.request.Request(OPENAI_RESPONSES_URL, data=b"{}", method="PUT"),
+            urllib.request.Request(OPENAI_RESPONSES_URL, method="POST"),
+            urllib.request.Request(OPENAI_RESPONSES_URL, data=b"{}", method="GET"),
+        )
+        for request in cases:
+            with (
+                self.subTest(url=request.full_url, method=request.method),
+                patch.object(transport.subprocess, "Popen") as popen,
+                self.assertRaises(transport.OpenAIHttpTransportError),
+            ):
+                transport.run_openai_http_transport_process(request, timeout=1)
+            popen.assert_not_called()
+
+        for kwargs in (
+            {"timeout": 0},
+            {"timeout": float("nan")},
+            {"timeout": 1, "max_response_bytes": 0},
+            {"timeout": 1, "max_response_bytes": transport.HTTP_MAX_RESPONSE_BYTES + 1},
+            {"timeout": 1, "on_chunk": object()},
+        ):
+            with (
+                self.subTest(kwargs=kwargs),
+                patch.object(transport.subprocess, "Popen") as popen,
+                self.assertRaises(transport.OpenAIHttpTransportError),
+            ):
+                transport.run_openai_http_transport_process(openai_request(), **kwargs)
+            popen.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,534 @@
+from __future__ import annotations
+
+import base64
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from time import monotonic, sleep
+from unittest.mock import patch
+
+from test_http_transport_parent import open_file_descriptor_count, openai_request
+from transport_test_peer import RawHTTPStallServer
+
+import branespace_openai_http_transport as transport
+
+OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
+PRIVATE_MARKER = "child-private-response-marker"
+PROCESS_TIMEOUT_SECONDS = 0.6
+PROCESS_TIMEOUT_MAX_ELAPSED_SECONDS = 1.4
+STALL_SCENARIOS = (
+    "accepted_no_headers",
+    "slow_headers",
+    "slow_body",
+    "accepted_no_headers",
+)
+
+
+@contextmanager
+def loopback_child_program(url: str) -> Iterator[None]:
+    child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
+    if child_program.count(OPENAI_RESPONSES_URL) != 1:
+        raise AssertionError("OpenAI child URL pin changed unexpectedly")
+    with (
+        patch.object(transport, "_ALLOWED_URLS", frozenset((url,))),
+        patch.object(
+            transport,
+            "_HTTP_TRANSPORT_CHILD_PROGRAM",
+            child_program.replace(OPENAI_RESPONSES_URL, url),
+        ),
+    ):
+        yield
+
+
+@contextmanager
+def capture_transport_processes() -> Iterator[list[subprocess.Popen[bytes]]]:
+    processes: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
+
+    def launch(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    with patch.object(transport.subprocess, "Popen", new=launch):
+        yield processes
+
+
+class ResponseServer:
+    def __init__(
+        self,
+        *,
+        status: int = 200,
+        body: bytes = b"{}",
+        redirect_path: str | None = None,
+        streaming: bool = False,
+    ) -> None:
+        self.status = status
+        self.body = body
+        self.redirect_path = redirect_path
+        self.streaming = streaming
+        self.requests: list[str] = []
+        self.peer_disconnected = threading.Event()
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                owner.requests.append(self.path)
+                content_length = int(self.headers.get("Content-Length", "0"))
+                if content_length:
+                    self.rfile.read(content_length)
+                if owner.redirect_path is not None:
+                    self.send_response(302)
+                    self.send_header(
+                        "Location",
+                        owner.url(owner.redirect_path),
+                    )
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(owner.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(owner.body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if owner.streaming:
+                    for chunk in (owner.body[:5], owner.body[5:]):
+                        try:
+                            self.wfile.write(chunk)
+                            self.wfile.flush()
+                        except BrokenPipeError, ConnectionResetError:
+                            owner.peer_disconnected.set()
+                            return
+                        sleep(0.05)
+                else:
+                    try:
+                        self.wfile.write(owner.body)
+                    except BrokenPipeError, ConnectionResetError:
+                        owner.peer_disconnected.set()
+
+            def log_message(self, format: str, *args: object) -> None:
+                del format, args
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def __enter__(self) -> ResponseServer:
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> bool:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=1)
+        return False
+
+    def url(self, path: str = "/v1/responses") -> str:
+        host, port = self._server.server_address
+        return f"http://{host}:{port}{path}"
+
+
+class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
+    def test_child_enforces_one_deadline_and_parent_reaps_every_process(self) -> None:
+        before_fds = open_file_descriptor_count()
+        with capture_transport_processes() as processes:
+            for scenario in STALL_SCENARIOS:
+                server = RawHTTPStallServer(scenario)
+                with self.subTest(scenario=scenario), server:
+                    url = server.url("/v1/responses")
+                    with loopback_child_program(url):
+                        started = monotonic()
+                        with self.assertRaises(transport.OpenAIHttpTransportError) as raised:
+                            transport.run_openai_http_transport_process(
+                                openai_request(url),
+                                timeout=PROCESS_TIMEOUT_SECONDS,
+                            )
+                        elapsed = monotonic() - started
+                    self.assertEqual(raised.exception.failure_code, "timeout")
+                    self.assertGreaterEqual(elapsed, PROCESS_TIMEOUT_SECONDS * 0.75)
+                    self.assertLess(elapsed, PROCESS_TIMEOUT_MAX_ELAPSED_SECONDS)
+                    self.assertTrue(server.wait_for_request())
+                    self.assertTrue(server.wait_for_peer_disconnect())
+                server.assert_clean()
+
+        self.assertEqual(len(processes), len(STALL_SCENARIOS))
+        self.assertEqual(
+            [process.args[:4] for process in processes],
+            [(sys.executable, "-I", "-B", "-c")] * len(STALL_SCENARIOS),
+        )
+        self.assertTrue(all(process.poll() is not None for process in processes))
+        after_fds = open_file_descriptor_count()
+        if before_fds is not None and after_fds is not None:
+            self.assertLessEqual(after_fds, before_fds)
+
+    def test_child_classifies_http_status_without_reading_private_error_body(self) -> None:
+        cases = (
+            (400, "request_rejected"),
+            (409, "request_rejected"),
+            (422, "request_rejected"),
+            (401, "authentication_failed"),
+            (403, "access_denied"),
+            (404, "resource_unavailable"),
+            (429, "rate_or_quota_limited"),
+            (500, "provider_unavailable"),
+            (503, "provider_unavailable"),
+            (599, "provider_unavailable"),
+            (418, "provider_failed"),
+        )
+        self.assertNotIn("error.read(", transport._HTTP_TRANSPORT_CHILD_PROGRAM)
+
+        for status, expected_code in cases:
+            with ResponseServer(
+                status=status,
+                body=PRIVATE_MARKER.encode("ascii"),
+            ) as server:
+                url = server.url()
+                with (
+                    self.subTest(status=status),
+                    loopback_child_program(url),
+                    self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+                ):
+                    transport.run_openai_http_transport_process(
+                        openai_request(url),
+                        timeout=1,
+                    )
+            self.assertEqual(raised.exception.failure_code, expected_code)
+            self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
+            self.assertEqual(server.requests, ["/v1/responses"])
+
+    def test_child_rejects_redirect_without_a_second_request(self) -> None:
+        with ResponseServer(redirect_path="/collect") as server:
+            url = server.url()
+            with (
+                loopback_child_program(url),
+                self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+            ):
+                transport.run_openai_http_transport_process(
+                    openai_request(url),
+                    timeout=1,
+                )
+
+        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertEqual(server.requests, ["/v1/responses"])
+
+    def test_child_rejects_oversized_body_and_parent_rejects_malformed_frame(self) -> None:
+        with ResponseServer(body=b"x" * 9) as server:
+            url = server.url()
+            with (
+                loopback_child_program(url),
+                self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+            ):
+                transport.run_openai_http_transport_process(
+                    openai_request(url),
+                    timeout=1,
+                    max_response_bytes=8,
+                )
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+
+        child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
+        exact = "        write_frame(status, body)"
+        self.assertEqual(child_program.count(exact), 1)
+        malformed_program = child_program.replace(
+            exact,
+            '        sys.stdout.buffer.write(b"malformed")\n        sys.stdout.buffer.flush()',
+        )
+        with (
+            patch.object(transport, "_HTTP_TRANSPORT_CHILD_PROGRAM", malformed_program),
+            self.assertRaises(transport.OpenAIHttpTransportError) as malformed,
+        ):
+            transport.run_openai_http_transport_process(
+                openai_request(),
+                timeout=1,
+            )
+        self.assertEqual(malformed.exception.failure_code, "provider_failed")
+
+    def test_child_allowlist_is_independent_of_parent_allowlist(self) -> None:
+        parent_only_url = "http://127.0.0.1:9/v1/responses"
+        with (
+            patch.object(transport, "_ALLOWED_URLS", frozenset((parent_only_url,))),
+            capture_transport_processes() as processes,
+            self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+        ):
+            transport.run_openai_http_transport_process(
+                openai_request(parent_only_url),
+                timeout=1,
+            )
+
+        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_real_child_callback_failure_is_sanitized_and_reaped_once(self) -> None:
+        body = b"first-second-stream-body"
+        with ResponseServer(body=body, streaming=True) as server:
+            url = server.url()
+            calls: list[bytes] = []
+
+            def fail_callback(chunk: bytes) -> None:
+                calls.append(chunk)
+                raise RuntimeError(PRIVATE_MARKER)
+
+            with (
+                loopback_child_program(url),
+                capture_transport_processes() as processes,
+                self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+            ):
+                transport.run_openai_http_transport_process(
+                    openai_request(url),
+                    timeout=1,
+                    on_chunk=fail_callback,
+                )
+
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+        self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_real_child_fatal_callback_propagates_only_after_reap(self) -> None:
+        with ResponseServer(body=b"fatal-callback-body", streaming=True) as server:
+            url = server.url()
+            calls: list[bytes] = []
+
+            def interrupt_callback(chunk: bytes) -> None:
+                calls.append(chunk)
+                raise KeyboardInterrupt("intentional callback interruption")
+
+            with (
+                loopback_child_program(url),
+                capture_transport_processes() as processes,
+                self.assertRaisesRegex(
+                    KeyboardInterrupt,
+                    "intentional callback interruption",
+                ),
+            ):
+                transport.run_openai_http_transport_process(
+                    openai_request(url),
+                    timeout=1,
+                    on_chunk=interrupt_callback,
+                )
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_real_child_ignores_ambient_proxy_environment(self) -> None:
+        with (
+            ResponseServer(body=b"{}") as target,
+            ResponseServer(body=b"proxy must not receive the request") as proxy,
+        ):
+            target_url = target.url()
+            proxy_url = proxy.url("/").removesuffix("/")
+            proxy_environment = {
+                "ALL_PROXY": proxy_url,
+                "HTTP_PROXY": proxy_url,
+                "HTTPS_PROXY": proxy_url,
+                "NO_PROXY": "",
+                "all_proxy": proxy_url,
+                "http_proxy": proxy_url,
+                "https_proxy": proxy_url,
+                "no_proxy": "",
+            }
+            with (
+                patch.dict(os.environ, proxy_environment),
+                loopback_child_program(target_url),
+            ):
+                response = transport.run_openai_http_transport_process(
+                    openai_request(target_url),
+                    timeout=1,
+                )
+
+        self.assertEqual(response, b"{}")
+        self.assertEqual(target.requests, ["/v1/responses"])
+        self.assertEqual(proxy.requests, [])
+
+    def test_child_constructs_proxy_free_redirect_rejecting_opener(self) -> None:
+        self.assertIn(
+            "urllib.request.ProxyHandler({})",
+            transport._HTTP_TRANSPORT_CHILD_PROGRAM,
+        )
+        child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM.removesuffix(
+            "\nraise SystemExit(main())\n"
+        )
+        namespace: dict[str, object] = {}
+        exec(child_program, namespace)
+        captured_handlers: list[object] = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback) -> bool:
+                return False
+
+            def read1(self, amount: int) -> bytes:
+                del amount
+                if hasattr(self, "read"):
+                    return b""
+                self.read = True
+                return b"{}"
+
+        class Opener:
+            def open(self, request, *, timeout):
+                del request, timeout
+                return Response()
+
+        def build_opener(*handlers):
+            captured_handlers.extend(handlers)
+            return Opener()
+
+        with patch("urllib.request.build_opener", side_effect=build_opener):
+            status, body = namespace["perform"](
+                {
+                    "url": OPENAI_RESPONSES_URL,
+                    "method": "POST",
+                    "headers": {},
+                    "body_present": True,
+                    "body_base64": base64.b64encode(b"{}").decode("ascii"),
+                    "timeout_seconds": 1,
+                    "max_response_bytes": 8,
+                    "stream_response": False,
+                }
+            )
+
+        self.assertEqual(status, namespace["SUCCESS"])
+        self.assertEqual(body, b"{}")
+        self.assertEqual(len(captured_handlers), 2)
+        self.assertIsInstance(captured_handlers[0], urllib.request.ProxyHandler)
+        self.assertEqual(captured_handlers[0].proxies, {})
+        self.assertEqual(type(captured_handlers[1]).__name__, "RejectRedirects")
+
+
+HARD_CRASH_PARENT_PROGRAM = r"""
+import importlib.util
+import pathlib
+import subprocess
+import sys
+import urllib.request
+
+transport_path, url, pid_path = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("hard_crash_transport", transport_path)
+if spec is None or spec.loader is None:
+    raise SystemExit(2)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+original_url = "https://api.openai.com/v1/responses"
+module._ALLOWED_URLS = frozenset((url,))
+module._HTTP_TRANSPORT_CHILD_PROGRAM = (
+    module._HTTP_TRANSPORT_CHILD_PROGRAM.replace(original_url, url)
+)
+request = urllib.request.Request(
+    url,
+    data=b'{"input":"hard crash"}',
+    headers={"Authorization": "Bearer not-a-real-credential"},
+    method="POST",
+)
+real_popen = subprocess.Popen
+def launch(*args, **kwargs):
+    process = real_popen(*args, **kwargs)
+    pathlib.Path(pid_path).write_text(str(process.pid), encoding="ascii")
+    return process
+module.subprocess.Popen = launch
+module.run_openai_http_transport_process(request, timeout=30)
+"""
+
+
+class OpenAIHTTPTransportParentDeathTests(unittest.TestCase):
+    def test_transport_child_exits_when_parent_is_killed(self) -> None:
+        transport_path = Path(transport.__file__).resolve()
+        initial_bytecode = self._bytecode_inventory(transport_path.parent)
+        server = RawHTTPStallServer("accepted_no_headers")
+        with server, tempfile.TemporaryDirectory() as tmpdir:
+            url = server.url("/v1/responses")
+            pid_path = Path(tmpdir) / "transport-child.pid"
+            command = (
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                HARD_CRASH_PARENT_PROGRAM,
+                str(transport_path),
+                url,
+                str(pid_path),
+            )
+            with subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                close_fds=True,
+            ) as parent:
+                child_pid: int | None = None
+                try:
+                    child_pid = self._wait_for_child_pid(parent, pid_path)
+                    self.assertTrue(server.wait_for_request(3.0))
+                    parent.kill()
+                    parent.wait(timeout=2.0)
+                    self.assertTrue(server.wait_for_peer_disconnect(3.0))
+                    self.assertTrue(wait_for_pid_to_exit(child_pid, timeout_seconds=3.0))
+                finally:
+                    if parent.poll() is None:
+                        parent.kill()
+                        parent.wait(timeout=2.0)
+                    if child_pid is not None and pid_exists(child_pid):
+                        os.kill(child_pid, 9)
+        server.assert_clean()
+        self.assertEqual(self._bytecode_inventory(transport_path.parent), initial_bytecode)
+
+    def _wait_for_child_pid(
+        self,
+        parent: subprocess.Popen[bytes],
+        path: Path,
+    ) -> int:
+        deadline = monotonic() + 3.0
+        while monotonic() < deadline:
+            try:
+                return int(path.read_text(encoding="ascii"))
+            except FileNotFoundError:
+                pass
+            if parent.poll() is not None:
+                stderr = parent.stderr.read().decode("utf-8", errors="replace")
+                self.fail(f"hard-crash parent exited before transport spawn: {stderr}")
+            sleep(0.02)
+        self.fail("hard-crash parent did not publish transport child pid")
+
+    @staticmethod
+    def _bytecode_inventory(root: Path) -> tuple[str, ...]:
+        return tuple(
+            sorted(
+                path.relative_to(root).as_posix()
+                for path in root.rglob("*")
+                if path.name == "__pycache__" or path.suffix == ".pyc"
+            )
+        )
+
+
+def pid_exists(process_id: int) -> bool:
+    try:
+        os.kill(process_id, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def wait_for_pid_to_exit(process_id: int, *, timeout_seconds: float) -> bool:
+    deadline = monotonic() + timeout_seconds
+    while monotonic() < deadline:
+        if not pid_exists(process_id):
+            return True
+        sleep(0.02)
+    return not pid_exists(process_id)
+
+
+if __name__ == "__main__":
+    unittest.main()
