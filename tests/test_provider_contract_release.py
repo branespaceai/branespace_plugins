@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.verify import command_bytes
 from tests.test_agentic_engine_plugin import (
     PROJECT_ROOT,
     branespace_repo,
@@ -33,17 +34,17 @@ SEQUENTIAL_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.sequential_trusted_host"
 PREDECESSOR_RELEASE_COMMIT = "c1bb9d2a6e127def7b5c12bf68a89ef481f5cbf5"
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 MODEL_CONTRACT_ID = "model.infer.v1"
-MODEL_CONTRACT_DIGEST = (
-    "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+MODEL_CONTRACT_DIGEST = "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+MODEL_CONTEXTUAL_CONTRACT_ID = "model.infer.contextual.v1"
+MODEL_CONTEXTUAL_CONTRACT_DIGEST = (
+    "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"
 )
 MEMORY_AWARE_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENT_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AGENT_CONTRACT_ID = "agent.run.sequential.trusted_host.v1"
-AGENT_CONTRACT_DIGEST = (
-    "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
-)
+AGENT_CONTRACT_DIGEST = "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
 RESTART_PROBE = PROJECT_ROOT / "tests" / "provider_contract_restart_probe.py"
 
 
@@ -64,14 +65,14 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         from branespace.app.services.plugin_management.contract_inspection.queries import (
             list_plugin_contracts,
         )
-        from branespace.app.services.plugin_runtime import (
-            inspect_plugin_runtime_loading,
-            load_plugin_runtime_providers,
-        )
         from branespace.app.services.plugin_management.lifecycle.commands import (
             activate_plugin,
             enable_plugin,
             install_plugin,
+        )
+        from branespace.app.services.plugin_runtime import (
+            inspect_plugin_runtime_loading,
+            load_plugin_runtime_providers,
         )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
@@ -278,7 +279,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.3.0")
+        self.assertEqual(replacement.version, "0.3.2")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -305,9 +306,31 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(new_identity.manifest_digest, new_activation.manifest_digest)
         self.assertEqual(
             _contract_reference_identity(
-                _only_plugin_contract_reference(new_contracts, direction="provides")
+                _only_plugin_contract_reference(
+                    new_contracts,
+                    direction="provides",
+                    contract_id=MODEL_CONTRACT_ID,
+                )
             ),
             _expected_contract_reference_identity(),
+        )
+        self.assertEqual(
+            _contract_reference_identity(
+                _only_plugin_contract_reference(
+                    new_contracts,
+                    direction="requires",
+                    contract_id=MODEL_CONTEXTUAL_CONTRACT_ID,
+                )
+            ),
+            (
+                "model.infer",
+                MODEL_CONTRACT_STEWARD_PLUGIN_ID,
+                MODEL_CONTEXTUAL_CONTRACT_ID,
+                MODEL_CONTEXTUAL_CONTRACT_DIGEST,
+                MODEL_CONTEXTUAL_CONTRACT_DIGEST,
+                True,
+                (),
+            ),
         )
         self.assertEqual(
             _contract_reference_identity(
@@ -329,7 +352,11 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(
             _contract_reference_identity(
-                _only_plugin_contract_reference(new_contracts, direction="requires")
+                _only_plugin_contract_reference(
+                    new_contracts,
+                    direction="requires",
+                    contract_id=MODEL_CONTRACT_ID,
+                )
             ),
             _expected_contract_reference_identity(),
         )
@@ -340,9 +367,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(sidecar.steward_plugin_id, MODEL_CONTRACT_STEWARD_PLUGIN_ID)
         self.assertEqual(sidecar.contract_id, MODEL_CONTRACT_ID)
         self.assertEqual(sidecar.contract_digest, MODEL_CONTRACT_DIGEST)
-        self.assertEqual(
-            sidecar.activated_manifest_digest, new_identity.manifest_digest
-        )
+        self.assertEqual(sidecar.activated_manifest_digest, new_identity.manifest_digest)
         self.assertEqual(
             sidecar.runtime_artifact_revision,
             new_identity.runtime_artifact_revision,
@@ -409,10 +434,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             },
         )
         self.assertTrue(
-            all(
-                not result.provider_contract_sidecars
-                for result in inspection.plugin_results
-            )
+            all(not result.provider_contract_sidecars for result in inspection.plugin_results)
         )
         self.assertEqual(
             fresh["active_provider_ids"],
@@ -459,12 +481,21 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 {
                     "capability_name": "model.infer",
                     "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_CONTEXTUAL_CONTRACT_ID,
+                    "declared_contract_digest": MODEL_CONTEXTUAL_CONTRACT_DIGEST,
+                    "available_contract_digest": MODEL_CONTEXTUAL_CONTRACT_DIGEST,
+                    "reference_resolved": True,
+                    "failure_codes": [],
+                },
+                {
+                    "capability_name": "model.infer",
+                    "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
                     "contract_id": MODEL_CONTRACT_ID,
                     "declared_contract_digest": MODEL_CONTRACT_DIGEST,
                     "available_contract_digest": MODEL_CONTRACT_DIGEST,
                     "reference_resolved": True,
                     "failure_codes": [],
-                }
+                },
             ],
         )
         self.assertEqual(
@@ -507,8 +538,7 @@ def _plugin_contract_references(catalog, *, direction: str):
     return tuple(
         reference
         for reference in catalog.capability_contract_references
-        if reference.declaring_plugin_id == PLUGIN_ID
-        and reference.direction == direction
+        if reference.declaring_plugin_id == PLUGIN_ID and reference.direction == direction
     )
 
 
@@ -517,16 +547,16 @@ def _only_plugin_contract_reference(
     *,
     direction: str,
     capability_name: str = "model.infer",
+    contract_id: str | None = None,
 ):
     matches = tuple(
         reference
         for reference in _plugin_contract_references(catalog, direction=direction)
         if reference.capability_name == capability_name
+        and (contract_id is None or reference.contract_id == contract_id)
     )
     if len(matches) != 1:
-        raise AssertionError(
-            f"expected one {direction} contract reference, got {len(matches)}"
-        )
+        raise AssertionError(f"expected one {direction} contract reference, got {len(matches)}")
     return matches[0]
 
 
@@ -571,12 +601,12 @@ def stage_release_from_commit(source_root: Path, commit: str) -> Path:
     ):
         destination = plugin_dir / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        content = subprocess.run(
-            ["git", "show", f"{commit}:{relative_path}"],
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            check=True,
-        ).stdout
+        content = command_bytes(
+            "-C",
+            str(PROJECT_ROOT),
+            "show",
+            f"{commit}:{relative_path}",
+        )
         destination.write_bytes(content)
     return plugin_dir
 
@@ -588,9 +618,7 @@ def _only_identity(runtime, plugin_id: str):
         if identity.plugin_id == plugin_id
     )
     if len(matches) != 1:
-        raise AssertionError(
-            f"expected one identity for {plugin_id}, got {len(matches)}"
-        )
+        raise AssertionError(f"expected one identity for {plugin_id}, got {len(matches)}")
     return matches[0]
 
 
@@ -601,9 +629,7 @@ def _only_sidecar(runtime, provider_id: str):
         if sidecar.provider_id == provider_id
     )
     if len(matches) != 1:
-        raise AssertionError(
-            f"expected one sidecar for {provider_id}, got {len(matches)}"
-        )
+        raise AssertionError(f"expected one sidecar for {provider_id}, got {len(matches)}")
     return matches[0]
 
 

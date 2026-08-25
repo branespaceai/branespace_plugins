@@ -18,9 +18,7 @@ SEMANTIC_SENTINELS = (
 
 def main() -> int:
     if len(sys.argv) != 4:
-        raise SystemExit(
-            "usage: memory_aware_restart_probe.py CORE_REPO APP_HOME JOB_ID"
-        )
+        raise SystemExit("usage: memory_aware_restart_probe.py CORE_REPO APP_HOME JOB_ID")
 
     core_repo = Path(sys.argv[1]).resolve()
     app_home = Path(sys.argv[2]).resolve()
@@ -95,12 +93,8 @@ def main() -> int:
                 "recall_event_count": len(facts.memory_recall_events),
                 "selection_present": selection is not None,
                 "selection_slot_states": [slot["slot_state"] for slot in slots],
-                "selection_recalled_counts": [
-                    slot["recalled_item_count"] for slot in slots
-                ],
-                "selection_selected_counts": [
-                    slot["selected_item_count"] for slot in slots
-                ],
+                "selection_recalled_counts": [slot["recalled_item_count"] for slot in slots],
+                "selection_selected_counts": [slot["selected_item_count"] for slot in slots],
                 "intent_present": facts.intent_event is not None,
                 "relation_present": facts.relation is not None,
                 "outer_trace_present": facts.outer_trace_event is not None,

@@ -1,27 +1,29 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from contextlib import closing
 from pathlib import Path
 
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tests.core_runtime_mode import (  # noqa: E402
+    assert_loaded_core_origins,
+    prepare_core_import,
+)
 
 
 def main() -> int:
     if len(sys.argv) != 4:
-        raise SystemExit(
-            "usage: direct_agent_run_restart_probe.py APP_HOME SOURCE_ROOT JOB_ID"
-        )
+        raise SystemExit("usage: direct_agent_run_restart_probe.py APP_HOME SOURCE_ROOT JOB_ID")
 
     app_home = Path(sys.argv[1])
     source_root = Path(sys.argv[2])
     job_id = sys.argv[3]
-    branespace_repo = Path(
-        os.environ.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace")
-    ).resolve()
-    sys.path.insert(0, str(branespace_repo))
+    prepare_core_import()
 
     from branespace.app.services.agent_runs.core import inspect_agent_run
     from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
@@ -64,9 +66,7 @@ def main() -> int:
     if inspection.outer_trace_event_id is None:
         raise AssertionError("completed inspection is missing outer trace identity")
 
-    jobs = tuple(
-        job for job in read_jobs(database_path(app_home), limit=20) if job.id == job_id
-    )
+    jobs = tuple(job for job in read_jobs(database_path(app_home), limit=20) if job.id == job_id)
     runs = read_runs_for_job(database_path(app_home), job_id=job_id, limit=20)
     moves = read_moves_for_run(
         database_path(app_home),
@@ -89,8 +89,7 @@ def main() -> int:
         event
         for event in events
         if event.event_type == AGENT_RUN_MODEL_INFERENCE_INTENT_EVENT_TYPE
-        and event.payload.get("child_model_invocation_id")
-        == inspection.child_model_invocation_id
+        and event.payload.get("child_model_invocation_id") == inspection.child_model_invocation_id
     )
     child_starts = tuple(
         event
@@ -105,9 +104,7 @@ def main() -> int:
         and event.payload.get("invocation_id") == inspection.agent_run_invocation_id
     )
     if len(intents) != 1 or len(child_starts) != 1 or len(outer_traces) != 1:
-        raise AssertionError(
-            "agent run durable provenance cardinality is not exactly one"
-        )
+        raise AssertionError("agent run durable provenance cardinality is not exactly one")
     if len(relations) != 1:
         raise AssertionError("agent run child relation cardinality is not exactly one")
     if outer_traces[0].id != inspection.outer_trace_event_id:
@@ -120,13 +117,12 @@ def main() -> int:
     child_start = child_starts[0]
     outer_trace = outer_traces[0]
 
+    assert_loaded_core_origins()
     print(
         json.dumps(
             {
                 "runtime_state": plugin_result.state.value,
-                "active_capabilities": runtime.active_capabilities.provided_by_plugin(
-                    PLUGIN_ID
-                ),
+                "active_capabilities": runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
                 "inspection_state": inspection.inspection_state,
                 "inspection_errors": inspection.errors,
                 "agent_run_invocation_id": inspection.agent_run_invocation_id,
@@ -147,15 +143,11 @@ def main() -> int:
                 "intent_initiator": dict(intent.payload["initiator"]),
                 "intent_agent_provider_id": intent.payload["agent_provider_id"],
                 "intent_model_provider_id": intent.payload["model_provider_id"],
-                "intent_model_provider_plugin_id": intent.payload[
-                    "model_provider_plugin_id"
-                ],
+                "intent_model_provider_plugin_id": intent.payload["model_provider_plugin_id"],
                 "intent_selected_model_id": intent.payload["selected_model_id"],
                 "child_caller_plugin_id": child_start.payload["caller_plugin_id"],
                 "child_provider_id": child_start.payload["selected_provider_id"],
-                "child_provider_plugin_id": child_start.payload[
-                    "selected_provider_plugin_id"
-                ],
+                "child_provider_plugin_id": child_start.payload["selected_provider_plugin_id"],
                 "child_model_id": child_start.payload["selected_model_id"],
                 "child_command_origin": child_start.payload["command_origin"],
                 "outer_trace_schema_version": outer_trace.payload["schema_version"],

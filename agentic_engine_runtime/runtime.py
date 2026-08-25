@@ -1,20 +1,22 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 COMPOSITE_PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
 AGENT_RUN_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run"
-MEMORY_AWARE_AGENT_RUN_PROVIDER_ID = (
-    "ai.branespace.core.agentic_engine.agent_run.memory_aware"
-)
+MEMORY_AWARE_AGENT_RUN_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run.memory_aware"
 SEQUENTIAL_AGENT_RUN_PROVIDER_ID = (
     "ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host"
 )
-MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE = (
-    "model.infer.composite.single_hop.v1"
+MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE = "model.infer.composite.single_hop.v1"
+AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
+AGENT_RUN_SINGLE_MOVE_CONTEXTUAL_EXECUTION_PROFILE = "agent.run.single_move.contextual.v1"
+AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE = (
+    "agent.run.single_move.conversation_history.model_only.v1"
 )
-AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE = (
-    "agent.run.single_move.model_only.v1"
+AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE = (
+    "agent.run.single_move.conversation_history.contextual.v1"
 )
 AGENT_RUN_MEMORY_AWARE_EXECUTION_PROFILE = "agent.run.single_move.memory_aware.v1"
 AGENT_RUN_SEQUENTIAL_EXECUTION_PROFILE = "agent.run.sequential.trusted_host.v1"
@@ -27,6 +29,26 @@ AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AGENT_RUN_SEQUENTIAL_CONTRACT_ID = "agent.run.sequential.trusted_host.v1"
 AGENT_RUN_SEQUENTIAL_CONTRACT_DIGEST = (
     "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
+)
+_CONTEXTUAL_AGENT_RUN_EXECUTION_PROFILES = frozenset(
+    (
+        AGENT_RUN_SINGLE_MOVE_CONTEXTUAL_EXECUTION_PROFILE,
+        AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE,
+    )
+)
+_CONVERSATION_HISTORY_AGENT_RUN_EXECUTION_PROFILES = frozenset(
+    (
+        AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE,
+        AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE,
+    )
+)
+_SUPPORTED_AGENT_RUN_EXECUTION_PROFILES = frozenset(
+    (
+        AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE,
+        AGENT_RUN_SINGLE_MOVE_CONTEXTUAL_EXECUTION_PROFILE,
+        AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE,
+        AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE,
+    )
 )
 
 
@@ -49,13 +71,45 @@ def handle(request: Any, context: Any) -> Any:
 
 
 def handle_agent_run(request: Any, context: Any) -> Any:
+    execution_profile = context.operation_binding_context.execution_profile
+    if execution_profile not in _SUPPORTED_AGENT_RUN_EXECUTION_PROFILES:
+        raise AgentRunInvocationError("agent run execution profile unavailable")
+
+    goal = request.payload["goal"]
+    attachments = request.payload.get("attachments", ())
+    history_handles: tuple[str, ...] = ()
+    if execution_profile in _CONVERSATION_HISTORY_AGENT_RUN_EXECUTION_PROFILES:
+        history = context.read_bounded_conversation_history()
+        history_handles = tuple(message.handle for message in history.messages)
+        model_input = _conversation_history_model_input(
+            history_messages=history.messages,
+            current_goal=goal,
+            current_attachments=(
+                attachments if execution_profile in _CONTEXTUAL_AGENT_RUN_EXECUTION_PROFILES else ()
+            ),
+        )
+    elif execution_profile in _CONTEXTUAL_AGENT_RUN_EXECUTION_PROFILES:
+        model_input = [*goal, *attachments]
+    else:
+        model_input = goal
+
+    _emit_reasoning_summary(
+        context,
+        "Prepared the exact bounded model request for this turn.",
+    )
     narrowed = {
         "schema_version": 1,
-        "input": request.payload["goal"],
+        "input": model_input,
         "generation": {},
         "metadata": {},
     }
-    delegated = context.invoke_bound_model_inference(narrowed)
+    invocation_kwargs = (
+        {"conversation_history_handles": history_handles}
+        if execution_profile in _CONVERSATION_HISTORY_AGENT_RUN_EXECUTION_PROFILES
+        else {}
+    )
+    delegated = context.invoke_bound_model_inference(narrowed, **invocation_kwargs)
+    _emit_status(context, "Processing the model response.")
     response_envelope = getattr(delegated, "response_envelope", None)
     response_data = getattr(response_envelope, "data", None)
     if getattr(delegated, "invocation_state", None) != "succeeded":
@@ -68,9 +122,55 @@ def handle_agent_run(request: Any, context: Any) -> Any:
     }
 
 
+def _conversation_history_model_input(
+    *,
+    history_messages: tuple[Any, ...],
+    current_goal: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]],
+    current_attachments: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    protected_blocks = (
+        tuple(block for message in history_messages for block in message.content)
+        + tuple(current_goal)
+        + tuple(current_attachments)
+    )
+    role_markers = {
+        role: _collision_safe_role_marker(role, protected_blocks) for role in ("user", "assistant")
+    }
+    model_input: list[Mapping[str, Any]] = []
+    for message in history_messages:
+        marker_text = role_markers.get(message.role)
+        if marker_text is None:
+            raise AgentRunInvocationError("conversation history unavailable")
+        model_input.append({"type": "text", "text": marker_text})
+        model_input.extend(message.content)
+    model_input.append({"type": "text", "text": role_markers["user"]})
+    model_input.extend(current_goal)
+    model_input.extend(current_attachments)
+    return model_input
+
+
+def _collision_safe_role_marker(
+    role: str,
+    protected_blocks: tuple[Mapping[str, Any], ...],
+) -> str:
+    base = f"[Branespace conversation role: {role}]"
+    for discriminator in range(len(protected_blocks) + 1):
+        marker = base if discriminator == 0 else f"{base} ({discriminator})"
+        if all(
+            block.get("type") != "text" or block.get("text") != marker for block in protected_blocks
+        ):
+            return marker
+    raise AgentRunInvocationError("conversation history unavailable")
+
+
 def handle_memory_aware_agent_run(request: Any, context: Any) -> Any:
+    _emit_status(context, "Preparing session context.")
     base = context.seal_base_blocks(tuple(request.payload["goal"]))
     recalled = context.recall_bound_memory()
+    _emit_reasoning_summary(
+        context,
+        "Prepared the bounded model context from the selected session memory.",
+    )
 
     seen_texts: set[str] = set()
     selected_handles = []
@@ -84,6 +184,7 @@ def handle_memory_aware_agent_run(request: Any, context: Any) -> Any:
         layout=tuple(selected_handles) + base,
         generation={},
     )
+    _emit_status(context, "Processing the model response.")
     response_envelope = getattr(delegated, "response_envelope", None)
     response_data = getattr(response_envelope, "data", None)
     if getattr(delegated, "invocation_state", None) != "succeeded":
@@ -94,6 +195,24 @@ def handle_memory_aware_agent_run(request: Any, context: Any) -> Any:
         "schema_version": 1,
         "output": response_data["output"],
     }
+
+
+def _emit_status(context: Any, message: str) -> None:
+    if getattr(context, "activity_available", False) is True:
+        try:
+            context.emit_activity("status", {"message": message})
+        except Exception:
+            # Activity is transient and cannot change the durable operation.
+            return
+
+
+def _emit_reasoning_summary(context: Any, summary: str) -> None:
+    if getattr(context, "activity_available", False) is True:
+        try:
+            context.emit_activity("reasoning_summary", {"summary": summary})
+        except Exception:
+            # Activity is transient and cannot change the durable operation.
+            return
 
 
 def register(registration: Any) -> None:
@@ -128,6 +247,18 @@ def register(registration: Any) -> None:
     registration.declare_agent_run_model_requirement(
         provider_id=AGENT_RUN_PROVIDER_ID,
         execution_profile=AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE,
+    )
+    registration.declare_agent_run_model_requirement(
+        provider_id=AGENT_RUN_PROVIDER_ID,
+        execution_profile=AGENT_RUN_SINGLE_MOVE_CONTEXTUAL_EXECUTION_PROFILE,
+    )
+    registration.declare_agent_run_model_requirement(
+        provider_id=AGENT_RUN_PROVIDER_ID,
+        execution_profile=(AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE),
+    )
+    registration.declare_agent_run_model_requirement(
+        provider_id=AGENT_RUN_PROVIDER_ID,
+        execution_profile=(AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE),
     )
     registration.provide_capability(
         provider_id=MEMORY_AWARE_AGENT_RUN_PROVIDER_ID,

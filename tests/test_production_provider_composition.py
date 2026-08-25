@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import tempfile
 import unittest
 import urllib.error
@@ -12,7 +13,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.test_agentic_engine_plugin import (
-    branespace_repo,
     import_branespace_host,
     run_cli,
 )
@@ -31,7 +31,7 @@ MEMORY_AWARE_AGENT_PROVIDER_ID = f"{AGENT_PROVIDER_ID}.memory_aware"
 COMPOSITE_PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
 CORE_MODELS_PLUGIN_ID = "ai.branespace.core.models"
 CORE_AGENT_RUNTIME_PLUGIN_ID = "ai.branespace.core.agent_runtime"
-LOCAL_MODEL_CALLER_PLUGIN_ID = "ai.branespace.core.local_model_caller"
+MODEL_CALLER_PLUGIN_ID = "ai.branespace.test.agentic_engine.model_caller"
 OPENAI_PLUGIN_ID = "ai.branespace.provider.openai"
 OPENAI_PROVIDER_ID = "ai.branespace.provider.openai.default"
 OPENAI_EMBEDDING_PROVIDER_ID = "ai.branespace.provider.openai.embedding"
@@ -46,6 +46,16 @@ OLLAMA_MODEL_DIGEST = "1" * 64
 AGENT_RUN_PATH = "/api/v1/agent-runs"
 OPENAI_SECRET = "cross-repository-openai-secret"
 FAILURE_DETAIL = "sensitive production-provider failure marker"
+OPENAI_PROVIDER_REPOSITORY_ENV = "BRANESPACE_OPENAI_PROVIDER_REPOSITORY"
+OLLAMA_PROVIDER_REPOSITORY_ENV = "BRANESPACE_OLLAMA_PROVIDER_REPOSITORY"
+# Core retains seven handler snapshots per provider; every cloned transport
+# global must be intercepted before the first invocation can be admitted.
+EXPECTED_PATCHED_PROVIDER_TRANSPORTS = Counter(
+    {
+        "_run_openai_http_transport_process": 7,
+        "_run_ollama_http_transport_process": 7,
+    }
+)
 
 
 class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
@@ -72,14 +82,27 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
         goals: list[str] = []
         expected_outputs: list[str] = []
         restart_cases: list[tuple[str, str, str]] = []
+        openai_provider_repository = _required_external_provider_repository(
+            OPENAI_PROVIDER_REPOSITORY_ENV,
+            label="OpenAI provider",
+        )
+        ollama_provider_repository = _required_external_provider_repository(
+            OLLAMA_PROVIDER_REPOSITORY_ENV,
+            label="Ollama provider",
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             with (
                 patch.dict(os.environ, {"OPENAI_API_KEY": OPENAI_SECRET}),
-                _patched_snapshot_provider_transports(router),
+                _patched_snapshot_provider_transports(router) as patched_transports,
             ):
-                app_home, source_root, deployment = _prepare_production_deployment(root)
+                app_home, source_root, deployment = _prepare_production_deployment(
+                    root,
+                    openai_provider_repository=openai_provider_repository,
+                    ollama_provider_repository=ollama_provider_repository,
+                )
+                self.assertEqual(patched_transports, EXPECTED_PATCHED_PROVIDER_TRANSPORTS)
                 for provider_name, provider_id, model_id in cases:
                     goal = f"transient production CLI goal for {provider_name}"
                     expected_output = _expected_output(provider_name, goal)
@@ -113,9 +136,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     )
 
                 with TestClient(app) as client:
-                    for index, (provider_name, provider_id, model_id) in enumerate(
-                        cases
-                    ):
+                    for index, (provider_name, provider_id, model_id) in enumerate(cases):
                         goal = f"transient production HTTP goal for {provider_name}"
                         expected_output = _expected_output(provider_name, goal)
                         idempotency_key = f"production-composition-http-{index}"
@@ -131,12 +152,8 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                             "Idempotency-Key": idempotency_key,
                         }
                         before = len(router.calls)
-                        first = client.post(
-                            AGENT_RUN_PATH, headers=headers, json=request
-                        )
-                        duplicate = client.post(
-                            AGENT_RUN_PATH, headers=headers, json=request
-                        )
+                        first = client.post(AGENT_RUN_PATH, headers=headers, json=request)
+                        duplicate = client.post(AGENT_RUN_PATH, headers=headers, json=request)
 
                         self.assertEqual(first.status_code, 200, first.text)
                         self.assertEqual(first.json()["result_state"], "completed")
@@ -151,16 +168,12 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                             "duplicate_completed",
                         )
                         self.assertIsNone(duplicate.json()["response"])
-                        expected_provider_calls = (
-                            4 if provider_id == OLLAMA_PROVIDER_ID else 1
-                        )
+                        expected_provider_calls = 4 if provider_id == OLLAMA_PROVIDER_ID else 1
                         self.assertEqual(
                             len(router.calls),
                             before + expected_provider_calls,
                         )
-                        restart_cases.append(
-                            ("local.http", provider_id, first.json()["job_id"])
-                        )
+                        restart_cases.append(("local.http", provider_id, first.json()["job_id"]))
 
                 for provider_name, provider_id, model_id in cases:
                     goal = f"transient composite model goal for {provider_name}"
@@ -169,7 +182,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     expected_outputs.append(expected_output)
                     traced = invoke_model_inference_with_trace(
                         home=app_home,
-                        caller_plugin_id=LOCAL_MODEL_CALLER_PLUGIN_ID,
+                        caller_plugin_id=MODEL_CALLER_PLUGIN_ID,
                         command_origin="local.cli",
                         payload=_model_request(model_id=model_id, goal=goal),
                         provider_id=COMPOSITE_PROVIDER_ID,
@@ -189,9 +202,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     response = traced.invocation_result.response_envelope
                     self.assertIsNotNone(response)
                     assert response is not None
-                    self.assertEqual(
-                        response.data["output"][0]["text"], expected_output
-                    )
+                    self.assertEqual(response.data["output"][0]["text"], expected_output)
                     request = traced.invocation_result.request_envelope
                     self.assertIsNotNone(request)
                     assert request is not None
@@ -202,11 +213,9 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     )
                     self.assertIsNotNone(terminal)
                     assert terminal is not None
-                    provenance = (
-                        inspect_model_invocation_delegated_model_inference_links(
-                            home=app_home,
-                            model_invocation_event_id=terminal.event_id,
-                        )
+                    provenance = inspect_model_invocation_delegated_model_inference_links(
+                        home=app_home,
+                        model_invocation_event_id=terminal.event_id,
                     )
                     self.assertEqual(provenance.relation_count, 1)
                     relation = provenance.relations[0]
@@ -279,12 +288,8 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
         )
         self.assertTrue(router.responses)
         self.assertTrue(all(response.closed for response in router.responses))
-        openai_calls = [
-            call for call in router.calls if call["provider_id"] == OPENAI_PROVIDER_ID
-        ]
-        ollama_calls = [
-            call for call in router.calls if call["provider_id"] == OLLAMA_PROVIDER_ID
-        ]
+        openai_calls = [call for call in router.calls if call["provider_id"] == OPENAI_PROVIDER_ID]
+        ollama_calls = [call for call in router.calls if call["provider_id"] == OLLAMA_PROVIDER_ID]
         self.assertTrue(
             all(
                 call["headers"]["authorization"] == f"Bearer {OPENAI_SECRET}"
@@ -292,14 +297,9 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            all(
-                call["headers"]["openai-organization"] == "org_production"
-                for call in openai_calls
-            )
+            all(call["headers"]["openai-organization"] == "org_production" for call in openai_calls)
         )
-        self.assertTrue(
-            all("authorization" not in call["headers"] for call in ollama_calls)
-        )
+        self.assertTrue(all("authorization" not in call["headers"] for call in ollama_calls))
 
         for command_origin, provider_id, facts in restarted:
             self.assertEqual(facts["inspection_state"], "completed")
@@ -316,7 +316,12 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
             self.assertNotIn(forbidden.encode("utf-8"), durable_database)
 
 
-def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, object]]:
+def _prepare_production_deployment(
+    root: Path,
+    *,
+    openai_provider_repository: Path,
+    ollama_provider_repository: Path,
+) -> tuple[Path, Path, dict[str, object]]:
     from branespace.app.runtime.plugin_sources import discover_source_plugins
     from branespace.app.services.connections import (
         create_connection,
@@ -332,12 +337,27 @@ def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, ob
 
     source_root = root / "plugins"
     _stage_real_agentic_plugin(source_root)
-    for plugin_dirname in (
-        "core.local_model_caller",
-        "provider.openai",
-        "provider.ollama",
-    ):
-        _stage_core_plugin(source_root, plugin_dirname)
+    _stage_model_caller(source_root)
+    _stage_external_provider(
+        source_root,
+        repository=openai_provider_repository,
+        plugin_dirname="provider.openai",
+        source_files=(
+            "plugin.json",
+            "openai_provider.py",
+            "branespace_openai_http_transport.py",
+        ),
+    )
+    _stage_external_provider(
+        source_root,
+        repository=ollama_provider_repository,
+        plugin_dirname="provider.ollama",
+        source_files=(
+            "plugin.json",
+            "ollama_provider.py",
+            "branespace_ollama_http_transport.py",
+        ),
+    )
     discovery = discover_source_plugins((source_root,))
 
     app_home = ensure_home(root / ".branespace")
@@ -348,7 +368,7 @@ def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, ob
             OPENAI_PLUGIN_ID,
             OLLAMA_PLUGIN_ID,
             AGENTIC_PLUGIN_ID,
-            LOCAL_MODEL_CALLER_PLUGIN_ID,
+            MODEL_CALLER_PLUGIN_ID,
         )
     }
     openai_connection = create_connection(
@@ -404,7 +424,7 @@ def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, ob
         grants.append(
             grant_model_inference_authority(
                 home=app_home,
-                caller_plugin_id=LOCAL_MODEL_CALLER_PLUGIN_ID,
+                caller_plugin_id=MODEL_CALLER_PLUGIN_ID,
                 provider_id=COMPOSITE_PROVIDER_ID,
                 model_id=model_id,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -414,7 +434,7 @@ def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, ob
         grants.append(
             grant_model_inference_authority(
                 home=app_home,
-                caller_plugin_id=LOCAL_MODEL_CALLER_PLUGIN_ID,
+                caller_plugin_id=MODEL_CALLER_PLUGIN_ID,
                 provider_id=provider_id,
                 model_id=model_id,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -433,12 +453,81 @@ def _prepare_production_deployment(root: Path) -> tuple[Path, Path, dict[str, ob
     )
 
 
-def _stage_core_plugin(source_root: Path, plugin_dirname: str) -> None:
-    shutil.copytree(
-        branespace_repo() / "plugins" / plugin_dirname,
-        source_root / plugin_dirname,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+def _required_external_provider_repository(environment_name: str, *, label: str) -> Path:
+    configured = os.environ.get(environment_name)
+    if configured is None or not configured or configured != configured.strip():
+        raise AssertionError(f"{label} repository is not explicitly configured")
+    candidate = Path(configured)
+    if not candidate.is_absolute():
+        raise AssertionError(f"{label} repository path is not absolute")
+    try:
+        status = candidate.lstat()
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise AssertionError(f"{label} repository is unavailable") from exc
+    if candidate != resolved or not stat.S_ISDIR(status.st_mode):
+        raise AssertionError(f"{label} repository path is not canonical")
+    return resolved
+
+
+def _stage_external_provider(
+    source_root: Path,
+    *,
+    repository: Path,
+    plugin_dirname: str,
+    source_files: tuple[str, ...],
+) -> None:
+    destination = source_root / plugin_dirname
+    destination.mkdir()
+    for relative in source_files:
+        source = repository / relative
+        try:
+            status = source.lstat()
+        except OSError as exc:
+            raise AssertionError("required external provider source is unavailable") from exc
+        if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+            raise AssertionError("external provider source is not a regular single-link file")
+        shutil.copy2(source, destination / relative, follow_symlinks=False)
+
+
+def _stage_model_caller(source_root: Path) -> None:
+    plugin_dir = source_root / "test.model_caller"
+    plugin_dir.mkdir()
+    manifest = {
+        "id": MODEL_CALLER_PLUGIN_ID,
+        "name": "Agentic Engine Model Caller Fixture",
+        "version": "0.1.0",
+        "type": "feature",
+        "entrypoints": {},
+        "capabilities": {
+            "provides": [],
+            "requires": ["model.infer"],
+            "contract_requirements": [
+                {
+                    "name": "model.infer",
+                    "accepts": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.models",
+                            "contract_id": "model.infer.v1",
+                            "contract_digest": (
+                                "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+                            ),
+                        }
+                    ],
+                }
+            ],
+        },
+        "brane_types": [],
+        "relation_types": [],
+        "event_types": [],
+        "projections": [],
+        "streams": [],
+        "migrations": [],
+        "settings_schema": {},
+    }
+    (plugin_dir / "plugin.json").write_text(
+        json.dumps(manifest, indent=2) + "\n",
+        encoding="utf-8",
     )
 
 
@@ -509,7 +598,7 @@ def _assert_production_deployment(
     grants = deployment["grants"]
     expected_lifecycle_plugins = {
         AGENTIC_PLUGIN_ID,
-        LOCAL_MODEL_CALLER_PLUGIN_ID,
+        MODEL_CALLER_PLUGIN_ID,
         OPENAI_PLUGIN_ID,
         OLLAMA_PLUGIN_ID,
     }
@@ -538,10 +627,18 @@ def _assert_production_deployment(
             OLLAMA_PROVIDER_ID,
         },
     )
-    testcase.assertTrue(
-        all(handler.accepts_context for handler in runtime.provider_handlers)
+    testcase.assertTrue(all(handler.accepts_context for handler in runtime.provider_handlers))
+    testcase.assertEqual(
+        {(grant.caller_plugin_id, grant.provider_id, grant.model_id) for grant in grants},
+        {
+            (AGENTIC_PLUGIN_ID, OPENAI_PROVIDER_ID, OPENAI_MODEL_ID),
+            (AGENTIC_PLUGIN_ID, OLLAMA_PROVIDER_ID, OLLAMA_MODEL_ID),
+            (MODEL_CALLER_PLUGIN_ID, COMPOSITE_PROVIDER_ID, OPENAI_MODEL_ID),
+            (MODEL_CALLER_PLUGIN_ID, COMPOSITE_PROVIDER_ID, OLLAMA_MODEL_ID),
+            (MODEL_CALLER_PLUGIN_ID, OPENAI_PROVIDER_ID, OPENAI_MODEL_ID),
+            (MODEL_CALLER_PLUGIN_ID, OLLAMA_PROVIDER_ID, OLLAMA_MODEL_ID),
+        },
     )
-    testcase.assertEqual(len(grants), 6)
 
 
 class ProductionProviderHTTPRouter:
@@ -646,11 +743,10 @@ def _patched_snapshot_provider_transports(router: ProductionProviderHTTPRouter):
 
     from branespace.app.services.plugin_runtime import contribution_materialization
 
-    original_retain = (
-        contribution_materialization.retained_handler_with_runtime_import_scope
-    )
+    original_retain = contribution_materialization.retained_handler_with_runtime_import_scope
     originals: list[tuple[dict[str, object], str, object, object]] = []
     patched_globals: set[tuple[int, str]] = set()
+    patched_transports: Counter[str] = Counter()
 
     def retain(handler, *, module_name, manifest_path, runtime_artifact_snapshot):
         handler_globals = getattr(handler, "__globals__", None)
@@ -669,9 +765,7 @@ def _patched_snapshot_provider_transports(router: ProductionProviderHTTPRouter):
                 if identity in patched_globals or transport_name not in handler_globals:
                     continue
                 error_type = handler_globals.get(error_name)
-                if not isinstance(error_type, type) or not issubclass(
-                    error_type, RuntimeError
-                ):
+                if not isinstance(error_type, type) or not issubclass(error_type, RuntimeError):
                     raise AssertionError("provider transport error type is unavailable")
 
                 def run(request, *, timeout, _error_type=error_type):
@@ -688,6 +782,7 @@ def _patched_snapshot_provider_transports(router: ProductionProviderHTTPRouter):
                 handler_globals[transport_name] = run
                 originals.append((handler_globals, transport_name, original, run))
                 patched_globals.add(identity)
+                patched_transports[transport_name] += 1
         return original_retain(
             handler,
             module_name=module_name,
@@ -701,11 +796,9 @@ def _patched_snapshot_provider_transports(router: ProductionProviderHTTPRouter):
             "retained_handler_with_runtime_import_scope",
             retain,
         ):
-            yield
+            yield patched_transports
     finally:
-        for handler_globals, transport_name, original, replacement in reversed(
-            originals
-        ):
+        for handler_globals, transport_name, original, replacement in reversed(originals):
             if handler_globals.get(transport_name) is replacement:
                 handler_globals[transport_name] = original
 

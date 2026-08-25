@@ -10,6 +10,13 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.core_runtime_mode import (
+    CORE_IMPORT_ROOT_ENV,
+    CORE_MODE_ENV,
+    INSTALLED_CORE_MODE,
+    core_mode,
+    source_core_repository,
+)
 from tests.test_agentic_engine_plugin import import_branespace_host, run_cli
 from tests.test_deployment_fixture import (
     AGENT_PROVIDER_ID,
@@ -208,9 +215,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             self.assertEqual(first_body["initiator_kind"], "local_operator")
             self.assertEqual(first_body["initiator_id"], "local.node.operator")
             self.assertNotIn("caller_plugin_id", first_body)
-            self.assertEqual(
-                first_body["response"]["output"][0]["text"], expected_output
-            )
+            self.assertEqual(first_body["response"]["output"][0]["text"], expected_output)
 
             self.assertEqual(duplicate.status_code, 200, duplicate.text)
             duplicate_body = duplicate.json()
@@ -230,9 +235,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
 
             jobs = read_jobs(database_path(app_home), limit=20)
             self.assertEqual(len(jobs), 1)
-            with closing(
-                connect_readonly_database(database_path(app_home))
-            ) as connection:
+            with closing(connect_readonly_database(database_path(app_home))) as connection:
                 idempotency_count = connection.execute(
                     "SELECT COUNT(*) AS count FROM command_idempotency"
                 ).fetchone()["count"]
@@ -259,9 +262,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
         self.assertEqual(model_grant.model_id, MODEL_ID)
         self.assertEqual(len(model_grants), 1)
         self.assertEqual(model_grants[0].caller_plugin_id, PLUGIN_ID)
-        self.assertEqual(
-            model_grants[0].authority_scope_digest, model_grant.authority_scope_digest
-        )
+        self.assertEqual(model_grants[0].authority_scope_digest, model_grant.authority_scope_digest)
         self.assertEqual(agent_grants, ())
         self.assertEqual(idempotency_count, 1)
         self.assertEqual(call_lines, ["called"])
@@ -440,8 +441,7 @@ def _prepare_direct_deployment(
             plugin_source_roots=(source_root,),
         )
     lifecycle_plugin_ids = {
-        record.plugin_id
-        for record in read_plugin_lifecycle_records(database_path(app_home))
+        record.plugin_id for record in read_plugin_lifecycle_records(database_path(app_home))
     }
     return (
         app_home,
@@ -490,11 +490,7 @@ def _http_agent_run_body(*, goal: str) -> dict[str, object]:
 
 def _output_value(stdout: str, label: str) -> str:
     prefix = f"{label}: "
-    values = [
-        line.removeprefix(prefix)
-        for line in stdout.splitlines()
-        if line.startswith(prefix)
-    ]
+    values = [line.removeprefix(prefix) for line in stdout.splitlines() if line.startswith(prefix)]
     if len(values) != 1 or values[0] in {"none", "invalid"}:
         raise AssertionError(f"expected one concrete {label}, found {values!r}")
     return values[0]
@@ -506,14 +502,12 @@ def _run_direct_restart_probe(
     *,
     job_id: str,
 ) -> dict[str, object]:
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["BRANESPACE_REPO"] = str(
-        Path(env.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace"))
-    )
+    env = _restart_probe_environment()
     completed = subprocess.run(
         [
             sys.executable,
+            "-I",
+            "-B",
             str(RESTART_PROBE),
             str(app_home),
             str(source_root),
@@ -533,6 +527,26 @@ def _run_direct_restart_probe(
             f"stdout={completed.stdout!r}"
         )
     return json.loads(completed.stdout)
+
+
+def _restart_probe_environment() -> dict[str, str]:
+    if core_mode() == INSTALLED_CORE_MODE:
+        allowed = (
+            "LANG",
+            "LC_ALL",
+            "PATH",
+            "TMPDIR",
+            CORE_IMPORT_ROOT_ENV,
+            CORE_MODE_ENV,
+        )
+        env = {name: os.environ[name] for name in allowed if name in os.environ}
+    else:
+        env = os.environ.copy()
+        env["BRANESPACE_REPO"] = str(source_core_repository())
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONHASHSEED"] = "0"
+    env["PYTHONNOUSERSITE"] = "1"
+    return env
 
 
 if __name__ == "__main__":

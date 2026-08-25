@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-
 JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 
 
@@ -24,9 +23,7 @@ class RunConfig:
     workspace: Path
     model: str
     max_steps: int = 20
-    computer_resource: ComputerResourceConfig = field(
-        default_factory=ComputerResourceConfig
-    )
+    computer_resource: ComputerResourceConfig = field(default_factory=ComputerResourceConfig)
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,13 +10,9 @@ DEFAULT_AGENT_RUN_PROVIDER_ID = "ai.branespace.core.agentic_engine.agent_run"
 MODEL_INFER_PRIMARY_PROVIDER_ROLE = "model.infer.primary_provider"
 MODEL_INFER_DOWNSTREAM_PROVIDER_ROLE = "model.infer.downstream_provider"
 MODEL_INFER_CAPABILITY_NAME = "model.infer"
-MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE = (
-    "model.infer.composite.single_hop.v1"
-)
+MODEL_INFER_COMPOSITE_SINGLE_HOP_EXECUTION_PROFILE = "model.infer.composite.single_hop.v1"
 AGENT_RUN_CAPABILITY_NAME = "agent.run"
-AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE = (
-    "agent.run.single_move.model_only.v1"
-)
+AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
 
 
 class BindingValidationError(ValueError):
@@ -38,16 +34,11 @@ class AgenticModelInferBinding:
             "downstream_provider_id",
             self.downstream_provider_id,
         )
-        requested_model_id = _non_empty_string(
-            "requested_model_id", self.requested_model_id
-        )
-        primary_provider_id = _non_empty_string(
-            "primary_provider_id", self.primary_provider_id
-        )
+        requested_model_id = _non_empty_string("requested_model_id", self.requested_model_id)
+        primary_provider_id = _non_empty_string("primary_provider_id", self.primary_provider_id)
         if downstream_provider_id == primary_provider_id:
             raise BindingValidationError(
-                "recursive downstream provider binding is not allowed "
-                "for agentic model inference."
+                "recursive downstream provider binding is not allowed for agentic model inference."
             )
         if self.downstream_provider_plugin_id is not None:
             object.__setattr__(
@@ -87,9 +78,7 @@ def agentic_model_infer_binding_from_provider_context(
     computer_resource: Mapping[str, Any] | None = None,
 ) -> AgenticModelInferBinding:
     return agentic_model_infer_binding_from_operation_context(
-        operation_binding_context=getattr(
-            provider_context, "operation_binding_context", None
-        ),
+        operation_binding_context=getattr(provider_context, "operation_binding_context", None),
         requested_model_id=requested_model_id,
         workspace=workspace,
         max_steps=max_steps,
@@ -156,8 +145,7 @@ def require_agentic_model_infer_downstream_binding_context(
     downstream_provider_id = _context_binding_string(downstream, "provider_id")
     if downstream_provider_id == primary_provider_id:
         raise BindingValidationError(
-            "recursive downstream provider binding is not allowed "
-            "for agentic model inference."
+            "recursive downstream provider binding is not allowed for agentic model inference."
         )
 
     return primary, downstream

@@ -1,34 +1,24 @@
 from __future__ import annotations
 
-import os
-import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+from tests.core_runtime_mode import prepare_core_import
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BRANESPACE_REPO = "/Users/ivansivak/dev/projects/branespace"
 AGENTIC_PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
 DOWNSTREAM_PROVIDER_ID = "ai.branespace.provider.fake.default"
 DOWNSTREAM_PROVIDER_PLUGIN_ID = "ai.branespace.provider.fake"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 EXECUTION_PROFILE = "model.infer.composite.single_hop.v1"
-FIXTURE_BINDING_DIGEST = (
-    "sha256:89d54013ee763196688e292019a5f2f36f43f59269ee7c82f36a451f1f8c703f"
-)
+FIXTURE_BINDING_DIGEST = "sha256:89d54013ee763196688e292019a5f2f36f43f59269ee7c82f36a451f1f8c703f"
 
 
 def import_branespace_host() -> None:
-    repo = Path(os.environ.get("BRANESPACE_REPO", DEFAULT_BRANESPACE_REPO)).resolve()
-    if not (repo / "branespace").is_dir():
-        raise AssertionError(
-            f"BRANESPACE_REPO does not point at a branespace checkout: {repo}"
-        )
-    repo_text = str(repo)
-    if repo_text not in sys.path:
-        sys.path.insert(0, repo_text)
+    prepare_core_import()
 
 
 class AgenticModelInferBindingTests(unittest.TestCase):
@@ -38,9 +28,7 @@ class AgenticModelInferBindingTests(unittest.TestCase):
             MODEL_INFER_PRIMARY_PROVIDER_ROLE,
         )
 
-        self.assertEqual(
-            MODEL_INFER_PRIMARY_PROVIDER_ROLE, "model.infer.primary_provider"
-        )
+        self.assertEqual(MODEL_INFER_PRIMARY_PROVIDER_ROLE, "model.infer.primary_provider")
         self.assertEqual(
             MODEL_INFER_DOWNSTREAM_PROVIDER_ROLE,
             "model.infer.downstream_provider",
@@ -61,13 +49,9 @@ class AgenticModelInferBindingTests(unittest.TestCase):
             self.assertEqual(
                 binding.primary_provider_id, "ai.branespace.core.agentic_engine.default"
             )
-            self.assertEqual(
-                binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID
-            )
+            self.assertEqual(binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID)
             self.assertEqual(binding.requested_model_id, "deterministic.echo")
-            self.assertEqual(
-                binding.workspace, (Path(tmpdir) / "workspace").expanduser()
-            )
+            self.assertEqual(binding.workspace, (Path(tmpdir) / "workspace").expanduser())
             self.assertEqual(binding.max_steps, 20)
             self.assertEqual(binding.computer_resource, {})
 
@@ -217,13 +201,9 @@ class AgenticProviderContextBindingTests(unittest.TestCase):
 
             self.assertEqual(binding.primary_provider_id, AGENTIC_PROVIDER_ID)
             self.assertEqual(binding.downstream_provider_id, DOWNSTREAM_PROVIDER_ID)
-            self.assertEqual(
-                binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID
-            )
+            self.assertEqual(binding.downstream_provider_plugin_id, DOWNSTREAM_PROVIDER_PLUGIN_ID)
             self.assertEqual(binding.requested_model_id, "deterministic.echo")
-            self.assertEqual(
-                binding.workspace, (Path(tmpdir) / "workspace").expanduser()
-            )
+            self.assertEqual(binding.workspace, (Path(tmpdir) / "workspace").expanduser())
 
     def test_missing_operation_binding_context_is_rejected(self) -> None:
         from agentic_engine_plugin.bindings import (
@@ -231,9 +211,7 @@ class AgenticProviderContextBindingTests(unittest.TestCase):
             agentic_model_infer_binding_from_provider_context,
         )
 
-        with self.assertRaisesRegex(
-            BindingValidationError, "operation_binding_context"
-        ):
+        with self.assertRaisesRegex(BindingValidationError, "operation_binding_context"):
             agentic_model_infer_binding_from_provider_context(
                 provider_context=SimpleNamespace(operation_binding_context=None),
                 requested_model_id="deterministic.echo",
@@ -307,9 +285,7 @@ class AgenticRunInputMappingTests(unittest.TestCase):
             self.assertEqual(run_input.config.model, "deterministic.echo")
             self.assertEqual(run_input.config.max_steps, 20)
             self.assertFalse(run_input.config.computer_resource.allow_network)
-            self.assertFalse(
-                run_input.config.computer_resource.dangerously_allow_full_host_access
-            )
+            self.assertFalse(run_input.config.computer_resource.dangerously_allow_full_host_access)
             self.assertEqual(run_input.context_items, ())
             self.assertEqual(run_input.memory_items, ())
             self.assertEqual(run_input.inference_tool_capabilities, ())
@@ -355,9 +331,7 @@ class AgenticRunInputMappingTests(unittest.TestCase):
                 input_text_blocks=("hello",),
                 model_id="deterministic.echo",
             )
-            request_payload["metadata"] = {
-                "downstream_provider_id": DOWNSTREAM_PROVIDER_ID
-            }
+            request_payload["metadata"] = {"downstream_provider_id": DOWNSTREAM_PROVIDER_ID}
 
             with self.assertRaisesRegex(ModelInferAdapterError, "metadata"):
                 agentic_run_input_from_model_infer_request(
@@ -379,9 +353,7 @@ class AgenticRunInputMappingTests(unittest.TestCase):
                 workspace=Path(tmpdir) / "workspace",
             )
 
-            with self.assertRaisesRegex(
-                ModelInferAdapterError, "request input is required"
-            ):
+            with self.assertRaisesRegex(ModelInferAdapterError, "request input is required"):
                 agentic_run_input_from_model_infer_request(
                     request_payload={"schema_version": 1},
                     binding=binding,
@@ -498,9 +470,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             provider = BranespaceDownstreamInferenceProvider(
-                provider_context=bound_model_inference_context(
-                    fake_invoke_bound_model_inference
-                ),
+                provider_context=bound_model_inference_context(fake_invoke_bound_model_inference),
             )
             turn = provider.infer(
                 InferenceRequest(
@@ -533,9 +503,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             DownstreamProviderError,
         )
 
-        with self.assertRaisesRegex(
-            DownstreamProviderError, "invoke_bound_model_inference"
-        ):
+        with self.assertRaisesRegex(DownstreamProviderError, "invoke_bound_model_inference"):
             BranespaceDownstreamInferenceProvider(
                 provider_context=SimpleNamespace(
                     operation_binding_context=ready_operation_binding_context()
@@ -550,9 +518,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
             DownstreamProviderError,
         )
 
-        with self.assertRaisesRegex(
-            DownstreamProviderError, "operation_binding_context"
-        ):
+        with self.assertRaisesRegex(DownstreamProviderError, "operation_binding_context"):
             BranespaceDownstreamInferenceProvider(
                 provider_context=SimpleNamespace(
                     invoke_bound_model_inference=lambda payload: self.fail(
@@ -610,9 +576,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             provider = BranespaceDownstreamInferenceProvider(
-                provider_context=bound_model_inference_context(
-                    fake_invoke_bound_model_inference
-                ),
+                provider_context=bound_model_inference_context(fake_invoke_bound_model_inference),
             )
             provider.infer(
                 InferenceRequest(
@@ -665,9 +629,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             provider = BranespaceDownstreamInferenceProvider(
-                provider_context=bound_model_inference_context(
-                    fake_invoke_bound_model_inference
-                ),
+                provider_context=bound_model_inference_context(fake_invoke_bound_model_inference),
                 redacted_values=(secret_value, raw_prompt),
             )
             turn = provider.infer(
@@ -682,9 +644,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
             warning_text = "\n".join(turn.warnings)
             self.assertEqual(turn.output_text, "")
-            self.assertIn(
-                "downstream model inference failed: admission_denied", warning_text
-            )
+            self.assertIn("downstream model inference failed: admission_denied", warning_text)
             self.assertNotIn(secret_value, warning_text)
             self.assertNotIn(raw_prompt, warning_text)
 
@@ -703,9 +663,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             provider = BranespaceDownstreamInferenceProvider(
-                provider_context=bound_model_inference_context(
-                    fake_invoke_bound_model_inference
-                ),
+                provider_context=bound_model_inference_context(fake_invoke_bound_model_inference),
             )
             turn = provider.infer(
                 InferenceRequest(
@@ -743,9 +701,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             provider = BranespaceDownstreamInferenceProvider(
-                provider_context=bound_model_inference_context(
-                    fake_invoke_bound_model_inference
-                ),
+                provider_context=bound_model_inference_context(fake_invoke_bound_model_inference),
             )
             provider.infer(
                 InferenceRequest(
@@ -789,9 +745,7 @@ class BranespaceDownstreamInferenceProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             provider = BranespaceDownstreamInferenceProvider(
-                provider_context=bound_model_inference_context(
-                    fake_invoke_bound_model_inference
-                ),
+                provider_context=bound_model_inference_context(fake_invoke_bound_model_inference),
             )
             turn = provider.infer(
                 InferenceRequest(

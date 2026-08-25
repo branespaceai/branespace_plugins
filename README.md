@@ -10,17 +10,20 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.0`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.2`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
 | `ai.branespace.core.agentic_engine.default` | `model.infer` | `model.infer.composite.single_hop.v1` |
 | `ai.branespace.core.agentic_engine.agent_run` | `agent.run` | `agent.run.single_move.model_only.v1` |
+| `ai.branespace.core.agentic_engine.agent_run` | `agent.run` | `agent.run.single_move.contextual.v1` |
+| `ai.branespace.core.agentic_engine.agent_run` | `agent.run` | `agent.run.single_move.conversation_history.model_only.v1` |
+| `ai.branespace.core.agentic_engine.agent_run` | `agent.run` | `agent.run.single_move.conversation_history.contextual.v1` |
 | `ai.branespace.core.agentic_engine.agent_run.memory_aware` | `agent.run` | `agent.run.single_move.memory_aware.v1` |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.trusted_host.v1` |
 
-The first three providers are narrow compatibility profiles. The sequential
-provider is a separately staged worker strategy and supports a finite,
+The composite and single-move providers are narrow compatibility profiles.
+The sequential provider is a separately staged worker strategy and supports a finite,
 host-mediated computer→model→computer workflow. Its optional `max_moves`
 setting must be a positive integer. If omitted, the plugin imposes no private
 Move ceiling; the admitted host operation and available bound roles still
@@ -32,6 +35,12 @@ constrain execution.
   cannot supply provider identities, routes, or authority overrides.
 - The plugin uses only the narrow callbacks supplied for the admitted
   operation. It never imports a model, Memory, or computer provider.
+- The conversation-history profiles read Core's already-authorized, bounded
+  completed-turn text snapshot exactly once, preserve its issued order and
+  object custody, add explicit user/assistant framing, and pass the complete
+  ordered history-handle tuple to the one-shot model callback. Historical
+  attachments, failed or unfinished turns, summarization, and ambient history
+  are not admitted.
 - Core owns Jobs, Runs, Moves, operation lifetime, consent, authority,
   terminalization, and durable provenance.
 - Goals, recalled text, prompts, model output, computer command bytes, and raw
@@ -75,12 +84,60 @@ checkout. They are feedback for development, not release evidence.
 
 ## Qualify a release
 
-`scripts/verify.py` is the exhaustive compatibility gate. It accepts only the
-exact clean Core commit recorded in `acceptance/adr123-core-baseline.json`:
+`scripts/verify.py` has two frozen release tiers. Both require byte-clean
+Agentic Engine, OpenAI-provider, and Ollama-provider repositories, including no
+ignored files or bytecode; exact test cardinality; zero failures, errors,
+skips, expected failures, or unexpected successes; and Ruff check/format.
+
+The default source/freeze tier runs all 133 tests against the exact clean Core
+commit recorded in `acceptance/adr123-core-baseline.json`:
 
 ```bash
-BRANESPACE_REPO=/path/to/exact-clean-branespace python3 scripts/verify.py
+BRANESPACE_REPO=/path/to/exact-clean-branespace \
+BRANESPACE_OPENAI_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.openai \
+BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
+  python3 scripts/verify.py
 ```
+
+The installed-artifact tier runs 27 installed-compatible tests: 19 production
+runtime tests, seven production-harness tests, and the one fully qualified real
+OpenAI/Ollama composition proof. The ten verifier self-tests remain in the
+source/freeze tier and the focused R&D loop; they do not expand the installed
+artifact boundary. The installed tier derives the
+`branespace` package root from the selected Python's canonical `purelib`
+beneath `sys.prefix`, rejects every Core source-path environment variable, and
+proves every loaded `branespace.*` module—including restart-probe modules—came
+from beneath that package root.
+
+Core release tooling must materialize a closed contract-data catalog from the
+same frozen Core input. Its recursive inventory is exactly:
+
+```text
+<catalog>/
+  core.agent_runtime/plugin.json
+  core.models/plugin.json
+```
+
+Those two files are admitted only as inert contract-steward data; no Python
+source from that catalog is imported or executed. Run the installed tier with:
+
+```bash
+BRANESPACE_AGENTIC_ENGINE_CORE_CONTRACT_CATALOG=/path/to/exact-two-file-catalog \
+BRANESPACE_OPENAI_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.openai \
+BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
+  /path/to/artifact-venv/bin/python -I -B scripts/verify.py --installed-core
+```
+
+The catalog and provider paths may equivalently be supplied with
+`--core-contract-catalog`, `--openai-provider-repository`, and
+`--ollama-provider-repository`. The verifier never discovers sibling
+repositories. Canonical release tooling separately locks and revalidates the
+exact source commits and must preserve the reported catalog digest.
+
+Passing the installed verifier is standalone conformance evidence, not by
+itself a production classification. Production classification additionally
+requires the exact compatibility-lock wrapper to bind the artifact digest and
+record its qualification receipt.
 
 Run this gate only after focused and integrated development checks pass and
 the release candidate is frozen. Prefer a qualification host with no loaded
@@ -92,8 +149,9 @@ otherwise be absent or exactly `1`, and no other value is accepted.
 
 For an optional live local Ollama rehearsal, see
 `scripts/smoke_local_ollama.py --help`. The harness requires an already-running
-loopback Ollama daemon and an already-installed model; it neither starts Ollama
-nor downloads a model.
+loopback Ollama daemon, an already-installed model, and an explicit canonical
+`provider.ollama` source-repository path; it neither discovers sibling
+repositories, starts Ollama, nor downloads a model.
 
 ## Current limitations
 

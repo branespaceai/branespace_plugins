@@ -9,6 +9,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,6 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 
-LOCAL_MODEL_CALLER_PLUGIN_ID = "ai.branespace.core.local_model_caller"
 OLLAMA_PLUGIN_ID = "ai.branespace.provider.ollama"
 OLLAMA_PROVIDER_ID = "ai.branespace.provider.ollama.local"
 OLLAMA_CONNECTION_TYPE_ID = "ai.branespace.provider.ollama.connection.runtime"
@@ -72,6 +72,7 @@ class SmokeFailure(RuntimeError):
 @dataclass(frozen=True)
 class SmokeConfig:
     core_repo: Path
+    ollama_provider_repo: Path
     branespace_python: Path
     model_id: str
     ollama_base_url: str
@@ -121,9 +122,7 @@ class SmokeMarkers:
                 f"Transient missing-model content {content_nonce}; do not persist this text."
             ),
             missing_model_id=f"branespace-smoke-missing-{metadata_nonce}:latest",
-            unauthorized_idempotency_key=(
-                f"branespace-smoke-unauthorized-{metadata_nonce}"
-            ),
+            unauthorized_idempotency_key=(f"branespace-smoke-unauthorized-{metadata_nonce}"),
             agent_idempotency_key=f"branespace-smoke-agent-{metadata_nonce}",
         )
 
@@ -193,9 +192,7 @@ class _ServerCapture:
         try:
             value = self._handoff_codes.get(timeout=timeout)
         except queue.Empty as exc:
-            raise SmokeFailure(
-                "HTTP server did not publish a handoff in time."
-            ) from exc
+            raise SmokeFailure("HTTP server did not publish a handoff in time.") from exc
         if value is None:
             raise SmokeFailure("HTTP server exited before publishing a handoff.")
         return value
@@ -216,9 +213,7 @@ class _ServerCapture:
                         "Trusted Web Shell launch URL: [invalid handoff redacted]"
                     )
                 else:
-                    self._public_lines.append(
-                        "Trusted Web Shell launch URL: [handoff redacted]"
-                    )
+                    self._public_lines.append("Trusted Web Shell launch URL: [handoff redacted]")
                     self._handoff_codes.put(handoff_code)
                     published = True
                 continue
@@ -232,11 +227,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         core_repo = _default_core_repo()
+        ollama_provider_repo = _required_source_repository(
+            args.ollama_provider_repository,
+            label="Ollama provider",
+        )
         branespace_python = _default_branespace_python(core_repo)
         ollama_base_url = _require_loopback_ollama_root(args.ollama_base_url)
         with _isolated_workspace(keep=args.keep_workspace) as workspace:
             config = SmokeConfig(
                 core_repo=core_repo,
+                ollama_provider_repo=ollama_provider_repo,
                 branespace_python=branespace_python,
                 model_id=_require_unpadded("model", args.model),
                 ollama_base_url=ollama_base_url,
@@ -284,7 +284,6 @@ def run_smoke(config: SmokeConfig) -> SmokeOutcome:
     _onboard_ollama_connection(config)
 
     print("[3/8] Proving authority denial before agent lifecycle creation...")
-    _grant_model(config, LOCAL_MODEL_CALLER_PLUGIN_ID, config.model_id)
     before_denial = _runtime_counts(config.home)
     denied = _invoke_agent_cli(
         config,
@@ -338,9 +337,7 @@ def run_smoke(config: SmokeConfig) -> SmokeOutcome:
         if unauthorized.status != 401:
             raise SmokeFailure("HTTP agent route accepted a request without authority.")
         if _runtime_counts(config.home) != counts_before_http:
-            raise SmokeFailure(
-                "Unauthorized HTTP agent invocation changed durable runtime counts."
-            )
+            raise SmokeFailure("Unauthorized HTTP agent invocation changed durable runtime counts.")
 
         headers = {
             "Authorization": f"Bearer {session.authority_token}",
@@ -408,9 +405,7 @@ def run_smoke(config: SmokeConfig) -> SmokeOutcome:
         moves=3,
         idempotency_records=1,
     ):
-        raise SmokeFailure(
-            "Final durable runtime or idempotency counts are unexpected."
-        )
+        raise SmokeFailure("Final durable runtime or idempotency counts are unexpected.")
     _assert_sqlite_integrity(config.home)
     _assert_content_absent(
         config.home,
@@ -448,6 +443,12 @@ def _argument_parser() -> argparse.ArgumentParser:
         help="Exact model name already present in local Ollama.",
     )
     parser.add_argument(
+        "--ollama-provider-repository",
+        required=True,
+        type=Path,
+        help="Canonical absolute provider.ollama source repository path.",
+    )
+    parser.add_argument(
         "--ollama-base-url",
         default=DEFAULT_OLLAMA_BASE_URL,
         help="Loopback Ollama root. Defaults to http://127.0.0.1:11434.",
@@ -471,6 +472,21 @@ def _default_core_repo() -> Path:
     return resolved
 
 
+def _required_source_repository(value: Path, *, label: str) -> Path:
+    if not value.is_absolute():
+        raise SmokeFailure(f"{label} repository path is not canonical.")
+    expanded = value.expanduser()
+    absolute = expanded.absolute()
+    try:
+        resolved = expanded.resolve(strict=True)
+        status = resolved.lstat()
+    except OSError as exc:
+        raise SmokeFailure(f"{label} repository is unavailable.") from exc
+    if absolute != resolved or not stat.S_ISDIR(status.st_mode):
+        raise SmokeFailure(f"{label} repository path is not canonical.")
+    return resolved
+
+
 def _default_branespace_python(core_repo: Path) -> Path:
     configured = os.environ.get("BRANESPACE_PYTHON")
     candidate = (
@@ -478,17 +494,13 @@ def _default_branespace_python(core_repo: Path) -> Path:
     ).expanduser()
     resolved = candidate.resolve()
     if not resolved.is_file() or not os.access(resolved, os.X_OK):
-        raise SmokeFailure(
-            "Branespace Python is unavailable; set BRANESPACE_PYTHON explicitly."
-        )
+        raise SmokeFailure("Branespace Python is unavailable; set BRANESPACE_PYTHON explicitly.")
     return resolved
 
 
 @contextmanager
 def _isolated_workspace(*, keep: bool) -> Iterator[Path]:
-    workspace = Path(
-        tempfile.mkdtemp(prefix="branespace-agentic-ollama-smoke-")
-    ).resolve()
+    workspace = Path(tempfile.mkdtemp(prefix="branespace-agentic-ollama-smoke-")).resolve()
     try:
         yield workspace
     finally:
@@ -504,9 +516,7 @@ def _remove_workspace(workspace: Path) -> None:
             os.chmod(directory, 0o700)
         shutil.rmtree(workspace)
     except OSError as exc:
-        raise SmokeFailure(
-            "The temporary smoke workspace could not be removed."
-        ) from exc
+        raise SmokeFailure("The temporary smoke workspace could not be removed.") from exc
 
 
 def _preflight_core(config: SmokeConfig) -> None:
@@ -514,9 +524,7 @@ def _preflight_core(config: SmokeConfig) -> None:
     expected_commit = _required_string(baseline, "core_commit")
     expected_status = _required_string(baseline, "core_status")
     if expected_status != "clean_including_untracked":
-        raise SmokeFailure(
-            "The external acceptance baseline has an unsupported status."
-        )
+        raise SmokeFailure("The external acceptance baseline has an unsupported status.")
 
     commit = _run_process(
         ["git", "rev-parse", "HEAD"],
@@ -576,13 +584,24 @@ def _stage_catalog(config: SmokeConfig) -> None:
     for dirname in (
         "core.models",
         "core.agent_runtime",
-        "core.local_model_caller",
-        "provider.ollama",
     ):
         source = config.core_repo / "plugins" / dirname
         if not source.is_dir():
             raise SmokeFailure("A required Core source plugin is unavailable.")
         shutil.copytree(source, catalog / dirname, ignore=ignore)
+
+    ollama = catalog / "provider.ollama"
+    ollama.mkdir()
+    for relative in (
+        "plugin.json",
+        "branespace_ollama_http_transport.py",
+        "ollama_provider.py",
+    ):
+        _copy_regular_source_file(
+            config.ollama_provider_repo / relative,
+            ollama / relative,
+            label="Ollama provider source",
+        )
 
     agentic = catalog / "agentic_engine"
     runtime = agentic / "agentic_engine_runtime"
@@ -601,15 +620,10 @@ def _stage_catalog(config: SmokeConfig) -> None:
         runtime / "sequential.py",
     )
 
-    staged = {
-        path.relative_to(catalog).as_posix()
-        for path in catalog.rglob("*")
-        if path.is_file()
-    }
+    staged = {path.relative_to(catalog).as_posix() for path in catalog.rglob("*") if path.is_file()}
     expected = {
         "core.models/plugin.json",
         "core.agent_runtime/plugin.json",
-        "core.local_model_caller/plugin.json",
         "provider.ollama/plugin.json",
         "provider.ollama/branespace_ollama_http_transport.py",
         "provider.ollama/ollama_provider.py",
@@ -622,11 +636,23 @@ def _stage_catalog(config: SmokeConfig) -> None:
         raise SmokeFailure("The isolated production source catalog is not exact.")
 
 
+def _copy_regular_source_file(source: Path, destination: Path, *, label: str) -> None:
+    try:
+        status = source.lstat()
+    except OSError as exc:
+        raise SmokeFailure(f"{label} is unavailable.") from exc
+    if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+        raise SmokeFailure(f"{label} is not a regular single-link file.")
+    try:
+        shutil.copy2(source, destination, follow_symlinks=False)
+    except OSError as exc:
+        raise SmokeFailure(f"{label} could not be staged.") from exc
+
+
 def _activate_plugins(config: SmokeConfig) -> None:
     for plugin_id in (
         OLLAMA_PLUGIN_ID,
         AGENTIC_PLUGIN_ID,
-        LOCAL_MODEL_CALLER_PLUGIN_ID,
     ):
         _run_cli(
             config,
@@ -735,7 +761,7 @@ def _invoke_model_cli(config: SmokeConfig, *, goal: str) -> CliResult:
             str(config.home),
             *_source_root_args(config),
             "--caller-plugin-id",
-            LOCAL_MODEL_CALLER_PLUGIN_ID,
+            AGENTIC_PLUGIN_ID,
             "--provider-id",
             OLLAMA_PROVIDER_ID,
             "--model-id",
@@ -793,9 +819,7 @@ def _inspect_agent_job(
         raise SmokeFailure("Fresh agent inspection returned the wrong Job identity.")
     for label in ("job_state", "run_state", "move_state"):
         if _output_value(result.stdout, label) != expected_state:
-            raise SmokeFailure(
-                "Fresh agent inspection has inconsistent lifecycle state."
-            )
+            raise SmokeFailure("Fresh agent inspection has inconsistent lifecycle state.")
     if _output_value(result.stdout, "validation_error_count") != "0":
         raise SmokeFailure("Fresh agent inspection reported validation errors.")
 
@@ -916,7 +940,7 @@ def _assert_cli_agent_failed(
 def _is_canonical_uuid4(value: str) -> bool:
     try:
         parsed = uuid.UUID(value)
-    except (ValueError, AttributeError):
+    except ValueError, AttributeError:
         return False
     return parsed.version == 4 and str(parsed) == value
 
@@ -945,8 +969,7 @@ def _assert_http_agent_success(
     if body.get("selected_model_id") != model_id:
         raise SmokeFailure("HTTP agent run selected the wrong model.")
     lifecycle_ids = {
-        label: _required_mapping_string(body, label)
-        for label in ("job_id", "run_id", "move_id")
+        label: _required_mapping_string(body, label) for label in ("job_id", "run_id", "move_id")
     }
     _required_mapping_string(body, "child_model_invocation_id")
     response = _required_mapping(body.get("response"), "HTTP agent payload")
@@ -964,13 +987,9 @@ def _assert_http_agent_success(
 def _assert_http_duplicate(duplicate: HttpResult, first: HttpResult) -> None:
     duplicate_body = _required_mapping(duplicate.body, "HTTP duplicate response")
     first_body = _required_mapping(first.body, "HTTP first response")
-    if duplicate.status != 200 or duplicate_body.get("result_state") != (
-        "duplicate_completed"
-    ):
+    if duplicate.status != 200 or duplicate_body.get("result_state") != ("duplicate_completed"):
         raise SmokeFailure("HTTP duplicate was not suppressed.")
-    if duplicate_body.get("agent_run_invocation_id") != first_body.get(
-        "agent_run_invocation_id"
-    ):
+    if duplicate_body.get("agent_run_invocation_id") != first_body.get("agent_run_invocation_id"):
         raise SmokeFailure("HTTP duplicate changed the invocation identity.")
     if duplicate_body.get("response") is not None:
         raise SmokeFailure("HTTP duplicate replayed transient response content.")
@@ -1122,9 +1141,7 @@ def _http_json(
     try:
         decoded = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise SmokeFailure(
-            "A required local HTTP response was not valid JSON."
-        ) from exc
+        raise SmokeFailure("A required local HTTP response was not valid JSON.") from exc
     return HttpResult(status=status, body=decoded)
 
 
@@ -1301,11 +1318,7 @@ def _marker_goal(marker: str) -> str:
 
 def _output_value(stdout: str, label: str) -> str:
     prefix = f"{label}: "
-    values = [
-        line.removeprefix(prefix)
-        for line in stdout.splitlines()
-        if line.startswith(prefix)
-    ]
+    values = [line.removeprefix(prefix) for line in stdout.splitlines() if line.startswith(prefix)]
     if len(values) != 1 or not values[0]:
         raise SmokeFailure("CLI output is missing a required field.")
     return values[0]
@@ -1352,11 +1365,7 @@ def _required_mapping(value: object, label: str) -> dict[str, object]:
 
 def _required_mapping_string(value: dict[str, object], key: str) -> str:
     candidate = value.get(key)
-    if (
-        not isinstance(candidate, str)
-        or not candidate
-        or candidate != candidate.strip()
-    ):
+    if not isinstance(candidate, str) or not candidate or candidate != candidate.strip():
         raise SmokeFailure("A required HTTP response field is invalid.")
     return candidate
 
@@ -1377,14 +1386,8 @@ def _read_json_object(path: Path) -> dict[str, object]:
 
 
 def _require_unpadded(label: str, value: str) -> str:
-    if (
-        not value
-        or value != value.strip()
-        or any(character.isspace() for character in value)
-    ):
-        raise SmokeFailure(
-            f"{label} must be non-empty, unpadded, and contain no whitespace."
-        )
+    if not value or value != value.strip() or any(character.isspace() for character in value):
+        raise SmokeFailure(f"{label} must be non-empty, unpadded, and contain no whitespace.")
     return value
 
 

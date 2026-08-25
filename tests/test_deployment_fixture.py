@@ -23,9 +23,7 @@ MODEL_ID = "deterministic.echo"
 MODEL_INFER = "model.infer"
 EXECUTION_PROFILE = "model.infer.composite.single_hop.v1"
 AGENT_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
-FIXTURE_BINDING_DIGEST = (
-    "sha256:89d54013ee763196688e292019a5f2f36f43f59269ee7c82f36a451f1f8c703f"
-)
+FIXTURE_BINDING_DIGEST = "sha256:89d54013ee763196688e292019a5f2f36f43f59269ee7c82f36a451f1f8c703f"
 
 
 class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
@@ -36,9 +34,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
     def test_fixture_handlers_use_context_once_without_retention_or_routing_inputs(
         self,
     ) -> None:
-        manifest = json.loads(
-            (FIXTURE_ROOT / "plugin.json").read_text(encoding="utf-8")
-        )
+        manifest = json.loads((FIXTURE_ROOT / "plugin.json").read_text(encoding="utf-8"))
         runtime_path = FIXTURE_ROOT / "fixture_runtime.py"
         runtime_source = runtime_path.read_text(encoding="utf-8")
         module = ast.parse(runtime_source)
@@ -54,9 +50,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         )
 
         self.assertEqual(manifest["id"], PLUGIN_ID)
-        self.assertEqual(
-            manifest["entrypoints"], {"python": "fixture_runtime:register"}
-        )
+        self.assertEqual(manifest["entrypoints"], {"python": "fixture_runtime:register"})
         self.assertEqual(
             manifest["capabilities"],
             {
@@ -67,9 +61,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 "requires": [MODEL_INFER],
             },
         )
-        self.assertEqual(
-            [argument.arg for argument in handler.args.args], ["request", "context"]
-        )
+        self.assertEqual([argument.arg for argument in handler.args.args], ["request", "context"])
 
         context_names = [
             node
@@ -141,9 +133,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden_term, agent_handler_source)
 
-        production_manifest = json.loads(
-            (PROJECT_ROOT / "plugin.json").read_text(encoding="utf-8")
-        )
+        production_manifest = json.loads((PROJECT_ROOT / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(
             production_manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
@@ -161,7 +151,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                             "contract_digest": (
                                 "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
                             ),
-                        }
+                        },
                     ],
                 },
                 {
@@ -191,7 +181,14 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                             "contract_digest": (
                                 "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
                             ),
-                        }
+                        },
+                        {
+                            "steward_plugin_id": "ai.branespace.core.models",
+                            "contract_id": "model.infer.contextual.v1",
+                            "contract_digest": (
+                                "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"
+                            ),
+                        },
                     ],
                 }
             ],
@@ -391,13 +388,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         relation = provenance.relations[0]
         self.assertIsNone(relation.relation_error)
         self.assertIsNotNone(relation.delegation_intent_event_id)
-        self.assertEqual(
-            relation.parent_model_invocation_event.selected_provider_id, PROVIDER_ID
-        )
+        self.assertEqual(relation.parent_model_invocation_event.selected_provider_id, PROVIDER_ID)
         self.assertEqual(relation.child_trace_event.caller_plugin_id, PLUGIN_ID)
-        self.assertEqual(
-            relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID
-        )
+        self.assertEqual(relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID)
         intent = relation.delegation_intent_event
         self.assertTrue(intent.found)
         self.assertIsNone(intent.event_error)
@@ -503,12 +496,8 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
         self.assertEqual(provenance.relation_count, 1)
         relation = provenance.relations[0]
         self.assertIsNone(relation.relation_error)
-        self.assertEqual(
-            relation.child_trace_event.invocation_state, "admission_denied"
-        )
-        self.assertEqual(
-            relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID
-        )
+        self.assertEqual(relation.child_trace_event.invocation_state, "admission_denied")
+        self.assertEqual(relation.child_trace_event.selected_provider_id, DOWNSTREAM_PROVIDER_ID)
 
     def test_deployed_fixture_reports_invalid_downstream_response_without_details(
         self,

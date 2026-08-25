@@ -168,13 +168,11 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
             ):
                 root = Path(tmpdir)
                 call_log = root / f"{revoked_scope}-model-calls.log"
-                app_home, source_root, _, _, _, _, _ = (
-                    _prepare_real_agent_run_deployment(
-                        root,
-                        downstream_behavior="success",
-                        downstream_call_log_path=call_log,
-                        grant_agent_authority=True,
-                    )
+                app_home, source_root, _, _, _, _, _ = _prepare_real_agent_run_deployment(
+                    root,
+                    downstream_behavior="success",
+                    downstream_call_log_path=call_log,
+                    grant_agent_authority=True,
                 )
                 if revoked_scope == "caller_agent":
                     revoked = revoke_agent_run_authority(

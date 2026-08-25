@@ -6,6 +6,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -167,10 +168,8 @@ def _terminate_and_reap_processes(
     pending = tuple(processes)
     for process in pending:
         if process.poll() is None:
-            try:
+            with suppress(ProcessLookupError):
                 process.terminate()
-            except ProcessLookupError:
-                pass
 
     reap_deadline = time.monotonic() + PROCESS_CLEANUP_TIMEOUT_SECONDS
     stubborn: list[subprocess.Popen[str]] = []
@@ -182,10 +181,8 @@ def _terminate_and_reap_processes(
 
     for process in stubborn:
         if process.poll() is None:
-            try:
+            with suppress(ProcessLookupError):
                 process.kill()
-            except ProcessLookupError:
-                pass
 
     kill_deadline = time.monotonic() + PROCESS_CLEANUP_TIMEOUT_SECONDS
     for process in stubborn:
@@ -201,10 +198,8 @@ def _terminate_and_reap_process_group(process: subprocess.Popen[str]) -> None:
     process_group_id = process.pid
     if process.poll() is None:
         _signal_process_group(process_group_id, signal.SIGTERM)
-        try:
+        with suppress(subprocess.TimeoutExpired):
             process.communicate(timeout=PROCESS_CLEANUP_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            pass
 
     # The group leader may already be reaped while one of its descendants remains.
     _signal_process_group(process_group_id, signal.SIGKILL)
@@ -218,7 +213,5 @@ def _terminate_and_reap_process_group(process: subprocess.Popen[str]) -> None:
 
 
 def _signal_process_group(process_group_id: int, signal_number: int) -> None:
-    try:
+    with suppress(ProcessLookupError):
         os.killpg(process_group_id, signal_number)
-    except ProcessLookupError:
-        pass

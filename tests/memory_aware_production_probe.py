@@ -13,7 +13,12 @@ from typing import Any
 from unittest.mock import patch
 from uuid import uuid4
 
-from memory_aware_production_harness import (
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.verify import command_output  # noqa: E402
+from tests.memory_aware_production_harness import (  # noqa: E402
     load_memory_aware_production_timeouts,
     run_memory_aware_worker_batch,
 )
@@ -171,20 +176,20 @@ def main() -> int:
 
 
 def _assert_exact_clean_core(*, core_repo: Path, expected_commit: str) -> None:
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=core_repo,
-        text=True,
-        capture_output=True,
-        check=True,
-    ).stdout.strip()
-    status = subprocess.run(
-        ["git", "status", "--porcelain=v1", "--untracked-files=all"],
-        cwd=core_repo,
-        text=True,
-        capture_output=True,
-        check=True,
-    ).stdout.strip()
+    commit = command_output(
+        "-C",
+        str(core_repo),
+        "rev-parse",
+        "--verify",
+        "HEAD^{commit}",
+    ).strip()
+    status = command_output(
+        "-C",
+        str(core_repo),
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+    ).strip()
     if commit != expected_commit or status:
         raise AssertionError(
             "production Memory-aware probe requires the exact clean pinned Core checkout"
@@ -301,38 +306,34 @@ def _run_case(
             invocation_id = str(uuid4())
             captured_contexts: list[Any] = []
             with coordinator_fixtures._prepared_execution(joined) as prepared:
-                original_invoke = memory_aware_bindings._AgentRunMemoryAwareOuterPrebinding._invoke_agent_handler_for_outer_invocation_custody
+                prebinding_type = memory_aware_bindings._AgentRunMemoryAwareOuterPrebinding
+                original_invoke = prebinding_type._invoke_agent_handler_for_outer_invocation_custody
 
                 def capture_context(owner: Any, **kwargs: Any) -> Any:
                     captured_contexts.append(kwargs["context"])
                     return original_invoke(owner, **kwargs)
 
                 with patch.object(
-                    memory_aware_bindings._AgentRunMemoryAwareOuterPrebinding,
+                    prebinding_type,
                     "_invoke_agent_handler_for_outer_invocation_custody",
                     new=capture_context,
                 ):
-                    result, observations = (
-                        coordinator_fixtures._coordinate_with_observe_probe(
-                            joined=joined,
-                            prepared=prepared,
-                            invocation_id=invocation_id,
-                        )
+                    result, observations = coordinator_fixtures._coordinate_with_observe_probe(
+                        joined=joined,
+                        prepared=prepared,
+                        invocation_id=invocation_id,
                     )
 
             if result.invocation_state != "succeeded":
                 raise AssertionError(
-                    f"{name} did not succeed: "
-                    f"{result.invocation_state} {result.invocation_reason}"
+                    f"{name} did not succeed: {result.invocation_state} {result.invocation_reason}"
                 )
             if result.response_envelope.text_outputs != (MODEL_OUTPUT,):
                 raise AssertionError(f"{name} returned an unexpected model output")
             if observations != (("completed", (PROMPT,), invocation_id),):
                 raise AssertionError(f"{name} did not Observe only the original prompt")
             if len(captured_contexts) != 1:
-                raise AssertionError(
-                    f"{name} did not invoke one production handler context"
-                )
+                raise AssertionError(f"{name} did not invoke one production handler context")
 
             layout = _read_model_layout(model_calls)
             if layout != expected_layout:
@@ -354,13 +355,9 @@ def _run_case(
             if slot_states != expected_slot_states:
                 raise AssertionError(f"{name} slot states mismatch: {slot_states!r}")
             if recalled_counts != expected_recalled_counts:
-                raise AssertionError(
-                    f"{name} recalled counts mismatch: {recalled_counts!r}"
-                )
+                raise AssertionError(f"{name} recalled counts mismatch: {recalled_counts!r}")
             if selected_counts != expected_selected_counts:
-                raise AssertionError(
-                    f"{name} selected counts mismatch: {selected_counts!r}"
-                )
+                raise AssertionError(f"{name} selected counts mismatch: {selected_counts!r}")
             if (
                 facts.intent_event is None
                 or facts.relation is None
@@ -376,9 +373,7 @@ def _run_case(
             semantic_values = {PROMPT, MODEL_OUTPUT, *(text for _, text in seeds)}
             durable = database_path(joined.fixture.memory.app_home).read_bytes()
             if any(value.encode() in durable for value in semantic_values):
-                raise AssertionError(
-                    f"{name} persisted semantic content in the Core database"
-                )
+                raise AssertionError(f"{name} persisted semantic content in the Core database")
 
             restart = None
             if run_restart:
@@ -435,7 +430,8 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
             invocation_id = str(uuid4())
             reentrant_denials = 0
             with coordinator_fixtures._prepared_execution(joined) as prepared:
-                original_invoke = memory_aware_bindings._AgentRunMemoryAwareOuterPrebinding._invoke_agent_handler_for_outer_invocation_custody
+                prebinding_type = memory_aware_bindings._AgentRunMemoryAwareOuterPrebinding
+                original_invoke = prebinding_type._invoke_agent_handler_for_outer_invocation_custody
 
                 def install_reentrant_callback(owner: Any, **kwargs: Any) -> Any:
                     nonlocal reentrant_denials
@@ -464,22 +460,18 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
                     return original_invoke(owner, **kwargs)
 
                 with patch.object(
-                    memory_aware_bindings._AgentRunMemoryAwareOuterPrebinding,
+                    prebinding_type,
                     "_invoke_agent_handler_for_outer_invocation_custody",
                     new=install_reentrant_callback,
                 ):
-                    result, observations = (
-                        coordinator_fixtures._coordinate_with_observe_probe(
-                            joined=joined,
-                            prepared=prepared,
-                            invocation_id=invocation_id,
-                        )
+                    result, observations = coordinator_fixtures._coordinate_with_observe_probe(
+                        joined=joined,
+                        prepared=prepared,
+                        invocation_id=invocation_id,
                     )
 
             if result.invocation_state != "failed":
-                raise AssertionError(
-                    "reentrant production invocation did not fail closed"
-                )
+                raise AssertionError("reentrant production invocation did not fail closed")
             if result.invocation_reason != "memory_aware_context_invalid":
                 raise AssertionError(
                     f"unexpected reentrant failure reason: {result.invocation_reason}"
@@ -489,9 +481,7 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
             if model_calls.exists():
                 raise AssertionError("reentrant Recall reached the model provider")
             if observations != (("failed", (PROMPT,), invocation_id),):
-                raise AssertionError(
-                    "reentrant failure did not Observe the original prompt"
-                )
+                raise AssertionError("reentrant failure did not Observe the original prompt")
             facts = agent_run_commands.read_agent_run_facts(
                 app_home=joined.fixture.memory.app_home,
                 job_id=result.job_id,
@@ -506,9 +496,7 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
             durable = database_path(joined.fixture.memory.app_home).read_bytes()
             for semantic in (PROMPT, PROVIDER_ONE_MEMORY, MODEL_OUTPUT):
                 if semantic.encode() in durable:
-                    raise AssertionError(
-                        "reentrant invocation persisted semantic content in Core"
-                    )
+                    raise AssertionError("reentrant invocation persisted semantic content in Core")
             return {
                 "state": result.invocation_state,
                 "reason": result.invocation_reason,
@@ -650,9 +638,7 @@ def _assert_retained_context_denied(context: Any) -> bool:
     denied = 0
     for operation in (
         context.recall_bound_memory,
-        lambda: context.seal_base_blocks(
-            tuple(execution_fixtures._request().payload["goal"])
-        ),
+        lambda: context.seal_base_blocks(tuple(execution_fixtures._request().payload["goal"])),
     ):
         try:
             operation()

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
 import tempfile
@@ -11,31 +10,41 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
+from tests.core_runtime_mode import (
+    core_contract_catalog,
+    prepare_core_import,
+    source_core_repository,
+)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.0"
+PLUGIN_VERSION = "0.3.2"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
     "steward_plugin_id": "ai.branespace.core.models",
     "contract_id": "model.infer.v1",
-    "contract_digest": (
-        "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
-    ),
+    "contract_digest": ("sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"),
+}
+MODEL_INFER_CONTEXTUAL_CONTRACT_REFERENCE = {
+    "steward_plugin_id": "ai.branespace.core.models",
+    "contract_id": "model.infer.contextual.v1",
+    "contract_digest": ("sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"),
 }
 MODEL_INFER_CONTRACT_REQUIREMENT = {
     "name": MODEL_INFER_CAPABILITY,
-    "accepts": [MODEL_INFER_CONTRACT_REFERENCE],
+    "accepts": [
+        MODEL_INFER_CONTRACT_REFERENCE,
+        MODEL_INFER_CONTEXTUAL_CONTRACT_REFERENCE,
+    ],
 }
 MODEL_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.models"
 AGENT_RUN_CONTRACT_REFERENCE = {
     "steward_plugin_id": "ai.branespace.core.agent_runtime",
     "contract_id": "agent.run.sequential.trusted_host.v1",
-    "contract_digest": (
-        "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
-    ),
+    "contract_digest": ("sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"),
 }
 AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AGENT_RUN_CAPABILITY = "agent.run"
@@ -43,12 +52,18 @@ AGENT_RUN_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
 MEMORY_AWARE_AGENT_RUN_PROVIDER_ID = f"{AGENT_RUN_PROVIDER_ID}.memory_aware"
 SEQUENTIAL_AGENT_RUN_PROVIDER_ID = f"{AGENT_RUN_PROVIDER_ID}.sequential_trusted_host"
 AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.model_only.v1"
+AGENT_RUN_CONTEXTUAL_EXECUTION_PROFILE = "agent.run.single_move.contextual.v1"
+AGENT_RUN_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE = (
+    "agent.run.single_move.conversation_history.model_only.v1"
+)
+AGENT_RUN_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE = (
+    "agent.run.single_move.conversation_history.contextual.v1"
+)
 MEMORY_AWARE_AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.memory_aware.v1"
 SEQUENTIAL_AGENT_RUN_EXECUTION_PROFILE = "agent.run.sequential.trusted_host.v1"
 MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
-DEFAULT_BRANESPACE_REPO = "/Users/ivansivak/dev/projects/branespace"
 
 
 def load_root_manifest() -> dict[str, Any]:
@@ -60,28 +75,26 @@ def load_core_baseline() -> dict[str, str]:
 
 
 def branespace_repo() -> Path:
-    return Path(os.environ.get("BRANESPACE_REPO", DEFAULT_BRANESPACE_REPO)).resolve()
+    return source_core_repository()
 
 
 def import_branespace_host() -> None:
-    repo = branespace_repo()
-    if not (repo / "branespace").is_dir():
-        raise AssertionError(
-            f"BRANESPACE_REPO does not point at a branespace checkout: {repo}"
+    prepare_core_import()
+
+
+def stage_core_contract_stewards(source_root: Path) -> None:
+    catalog = core_contract_catalog()
+    for steward_dirname in ("core.models", "core.agent_runtime"):
+        plugin_dir = source_root / steward_dirname
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            catalog / steward_dirname / "plugin.json",
+            plugin_dir / "plugin.json",
         )
-    repo_text = str(repo)
-    if repo_text not in sys.path:
-        sys.path.insert(0, repo_text)
 
 
 def stage_plugin(source_root: Path) -> Path:
-    for steward_dirname in ("core.models", "core.agent_runtime"):
-        shutil.copytree(
-            branespace_repo() / "plugins" / steward_dirname,
-            source_root / steward_dirname,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
+    stage_core_contract_stewards(source_root)
     plugin_dir = source_root / PLUGIN_DIRNAME
     plugin_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PROJECT_ROOT / "plugin.json", plugin_dir / "plugin.json")
@@ -174,9 +187,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             {path.name for path in package_root.iterdir() if path.is_file()},
             {"__init__.py", "runtime.py", "sequential.py"},
         )
-        self.assertFalse(
-            (PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists()
-        )
+        self.assertFalse((PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists())
         for forbidden_name in ("agentic_provider.py", "inference.py", "loop.py"):
             self.assertFalse((package_root / forbidden_name).exists())
 
@@ -204,9 +215,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             )
             for term in forbidden_terms:
                 if term in source:
-                    offenders.append(
-                        f"{path.relative_to(PROJECT_ROOT)} contains {term}"
-                    )
+                    offenders.append(f"{path.relative_to(PROJECT_ROOT)} contains {term}")
 
         self.assertEqual(offenders, [])
 
@@ -223,7 +232,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            source_root = Path(tmpdir) / "plugins"
+            source_root = (Path(tmpdir) / "plugins").resolve()
             plugin_dir = stage_plugin(source_root)
 
             discovery = discover_source_plugins([source_root])
@@ -252,25 +261,37 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
             )
             self.assertEqual(
                 {
-                    (reference.direction, reference.capability_name)
+                    (
+                        reference.direction,
+                        reference.capability_name,
+                        reference.contract_id,
+                    )
                     for reference in plugin_references
                 },
                 {
-                    ("provides", AGENT_RUN_CAPABILITY),
-                    ("provides", MODEL_INFER_CAPABILITY),
-                    ("requires", MODEL_INFER_CAPABILITY),
+                    ("provides", AGENT_RUN_CAPABILITY, AGENT_RUN_CONTRACT_REFERENCE["contract_id"]),
+                    (
+                        "provides",
+                        MODEL_INFER_CAPABILITY,
+                        MODEL_INFER_CONTRACT_REFERENCE["contract_id"],
+                    ),
+                    (
+                        "requires",
+                        MODEL_INFER_CAPABILITY,
+                        MODEL_INFER_CONTRACT_REFERENCE["contract_id"],
+                    ),
+                    (
+                        "requires",
+                        MODEL_INFER_CAPABILITY,
+                        MODEL_INFER_CONTEXTUAL_CONTRACT_REFERENCE["contract_id"],
+                    ),
                 },
             )
-            self.assertTrue(
-                all(reference.reference_resolved for reference in plugin_references)
-            )
-            self.assertTrue(
-                all(reference.failure_codes == () for reference in plugin_references)
-            )
+            self.assertTrue(all(reference.reference_resolved for reference in plugin_references))
+            self.assertTrue(all(reference.failure_codes == () for reference in plugin_references))
             self.assertTrue(
                 all(
-                    reference.declared_contract_digest
-                    == reference.available_contract_digest
+                    reference.declared_contract_digest == reference.available_contract_digest
                     for reference in plugin_references
                 )
             )
@@ -281,14 +302,14 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
         from branespace.app.runtime.agent_run_worker import (
             launch_agent_run_sequential_worker,
         )
-        from branespace.app.services.plugin_runtime import (
-            PluginRuntimeLoadState,
-            load_plugin_runtime_providers,
-        )
         from branespace.app.services.plugin_management.lifecycle.commands import (
             activate_plugin,
             enable_plugin,
             install_plugin,
+        )
+        from branespace.app.services.plugin_runtime import (
+            PluginRuntimeLoadState,
+            load_plugin_runtime_providers,
         )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import initialize_database
@@ -325,9 +346,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             runtime_result = next(
-                result
-                for result in runtime.plugin_results
-                if result.plugin_id == PLUGIN_ID
+                result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
             )
 
             self.assertEqual(installed.plugin_id, PLUGIN_ID)
@@ -359,9 +378,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
             self.assertTrue(all(handler.accepts_context for handler in plugin_handlers))
             self.assertEqual(len(runtime.agent_run_sequential_worker_facets), 1)
             sequential_facet = runtime.agent_run_sequential_worker_facets[0]
-            self.assertEqual(
-                sequential_facet.provider_id, SEQUENTIAL_AGENT_RUN_PROVIDER_ID
-            )
+            self.assertEqual(sequential_facet.provider_id, SEQUENTIAL_AGENT_RUN_PROVIDER_ID)
             self.assertEqual(
                 sequential_facet.runtime_requirement.execution_profile,
                 SEQUENTIAL_AGENT_RUN_EXECUTION_PROFILE,
@@ -370,9 +387,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 sequential_facet.worker_launch_recipe.staged_module_name,
                 "agentic_engine_runtime.sequential",
             )
-            self.assertEqual(
-                sequential_facet.worker_launch_recipe.handler_name, "handle"
-            )
+            self.assertEqual(sequential_facet.worker_launch_recipe.handler_name, "handle")
             self.assertEqual(len(runtime.model_inference_authorities), 1)
             authority = runtime.model_inference_authorities[0]
             self.assertEqual(authority.provider_id, f"{PLUGIN_ID}.default")
@@ -386,20 +401,24 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 requirement.execution_profile,
                 "model.infer.composite.single_hop.v1",
             )
-            self.assertEqual(len(runtime.agent_run_model_requirements), 1)
-            agent_requirement = runtime.agent_run_model_requirements[0]
-            self.assertEqual(agent_requirement.provider_id, AGENT_RUN_PROVIDER_ID)
-            self.assertEqual(agent_requirement.provider_plugin_id, PLUGIN_ID)
+            self.assertEqual(len(runtime.agent_run_model_requirements), 4)
+            agent_requirements = {
+                item.execution_profile: item for item in runtime.agent_run_model_requirements
+            }
             self.assertEqual(
-                agent_requirement.execution_profile,
-                AGENT_RUN_EXECUTION_PROFILE,
+                set(agent_requirements),
+                {
+                    AGENT_RUN_EXECUTION_PROFILE,
+                    AGENT_RUN_CONTEXTUAL_EXECUTION_PROFILE,
+                    AGENT_RUN_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE,
+                    AGENT_RUN_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE,
+                },
             )
-            self.assertEqual(
-                agent_requirement.required_capability, MODEL_INFER_CAPABILITY
-            )
-            self.assertEqual(
-                agent_requirement.accepted_bound_model_callback_attempts, 1
-            )
+            for agent_requirement in agent_requirements.values():
+                self.assertEqual(agent_requirement.provider_id, AGENT_RUN_PROVIDER_ID)
+                self.assertEqual(agent_requirement.provider_plugin_id, PLUGIN_ID)
+                self.assertEqual(agent_requirement.required_capability, MODEL_INFER_CAPABILITY)
+                self.assertEqual(agent_requirement.accepted_bound_model_callback_attempts, 1)
             self.assertEqual(len(runtime.agent_run_memory_aware_requirements), 1)
             memory_requirement = runtime.agent_run_memory_aware_requirements[0]
             self.assertEqual(
@@ -411,42 +430,27 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 memory_requirement.execution_profile,
                 MEMORY_AWARE_AGENT_RUN_EXECUTION_PROFILE,
             )
-            self.assertEqual(
-                memory_requirement.required_model_capability, MODEL_INFER_CAPABILITY
-            )
-            self.assertEqual(
-                memory_requirement.memory_recall_capability, "memory.recall"
-            )
-            self.assertEqual(
-                memory_requirement.memory_observe_capability, "memory.observe"
-            )
+            self.assertEqual(memory_requirement.required_model_capability, MODEL_INFER_CAPABILITY)
+            self.assertEqual(memory_requirement.memory_recall_capability, "memory.recall")
+            self.assertEqual(memory_requirement.memory_observe_capability, "memory.observe")
             self.assertEqual(memory_requirement.memory_recall_minimum_participants, 0)
             self.assertEqual(memory_requirement.memory_recall_maximum_participants, 64)
             self.assertEqual(memory_requirement.memory_observe_minimum_participants, 0)
             self.assertEqual(memory_requirement.memory_observe_maximum_participants, 64)
-            self.assertEqual(
-                memory_requirement.accepted_base_block_registration_attempts, 1
-            )
-            self.assertEqual(
-                memory_requirement.accepted_bound_recall_callback_attempts, 1
-            )
-            self.assertEqual(
-                memory_requirement.accepted_bound_model_callback_attempts, 1
-            )
+            self.assertEqual(memory_requirement.accepted_base_block_registration_attempts, 1)
+            self.assertEqual(memory_requirement.accepted_bound_recall_callback_attempts, 1)
+            self.assertEqual(memory_requirement.accepted_bound_model_callback_attempts, 1)
             self.assertEqual(
                 memory_requirement.digest,
                 MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST,
             )
             self.assertEqual(len(runtime.provider_contract_sidecars), 2)
             sidecars = {
-                sidecar.provider_id: sidecar
-                for sidecar in runtime.provider_contract_sidecars
+                sidecar.provider_id: sidecar for sidecar in runtime.provider_contract_sidecars
             }
             sidecar = sidecars[f"{PLUGIN_ID}.default"]
             identity = next(
-                item
-                for item in runtime.activated_manifest_digests
-                if item.plugin_id == PLUGIN_ID
+                item for item in runtime.activated_manifest_digests if item.plugin_id == PLUGIN_ID
             )
             self.assertEqual(sidecar.provider_id, f"{PLUGIN_ID}.default")
             self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
@@ -463,9 +467,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 sidecar.contract_digest,
                 MODEL_INFER_CONTRACT_REFERENCE["contract_digest"],
             )
-            self.assertEqual(
-                sidecar.activated_manifest_digest, identity.manifest_digest
-            )
+            self.assertEqual(sidecar.activated_manifest_digest, identity.manifest_digest)
             self.assertEqual(
                 sidecar.runtime_artifact_revision,
                 identity.runtime_artifact_revision,

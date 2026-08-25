@@ -40,8 +40,18 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
         ).resolve()
         with tempfile.TemporaryDirectory() as tmpdir:
             workspace = Path(tmpdir)
+            ollama_provider_repo = workspace / "ollama-provider"
+            ollama_provider_repo.mkdir()
+            provider_source = {
+                "plugin.json": b"fixture manifest\n",
+                "branespace_ollama_http_transport.py": b"fixture transport\n",
+                "ollama_provider.py": b"fixture provider\n",
+            }
+            for relative, content in provider_source.items():
+                (ollama_provider_repo / relative).write_bytes(content)
             config = smoke.SmokeConfig(
                 core_repo=core_repo,
+                ollama_provider_repo=ollama_provider_repo,
                 branespace_python=Path(sys.executable),
                 model_id="fixture:model",
                 ollama_base_url="http://127.0.0.1:11434",
@@ -60,7 +70,6 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
                 {
                     "core.models/plugin.json",
                     "core.agent_runtime/plugin.json",
-                    "core.local_model_caller/plugin.json",
                     "provider.ollama/plugin.json",
                     "provider.ollama/branespace_ollama_http_transport.py",
                     "provider.ollama/ollama_provider.py",
@@ -77,21 +86,19 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
             for filename in ("__init__.py", "runtime.py", "sequential.py"):
                 self.assertEqual(
                     (
-                        config.catalog_root
-                        / "agentic_engine"
-                        / "agentic_engine_runtime"
-                        / filename
+                        config.catalog_root / "agentic_engine" / "agentic_engine_runtime" / filename
                     ).read_bytes(),
                     (PROJECT_ROOT / "agentic_engine_runtime" / filename).read_bytes(),
                 )
+            for relative, content in provider_source.items():
+                self.assertEqual(
+                    (config.catalog_root / "provider.ollama" / relative).read_bytes(),
+                    content,
+                )
             self.assertFalse(
-                (
-                    config.catalog_root / "agentic_engine" / "agentic_engine_plugin"
-                ).exists()
+                (config.catalog_root / "agentic_engine" / "agentic_engine_plugin").exists()
             )
-            self.assertFalse(
-                (config.catalog_root / "agentic_engine" / "tests").exists()
-            )
+            self.assertFalse((config.catalog_root / "agentic_engine" / "tests").exists())
 
     def test_accepts_only_unambiguous_loopback_ollama_roots(self) -> None:
         accepted = {
@@ -115,6 +122,16 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
         for value in rejected:
             with self.subTest(value=value), self.assertRaises(smoke.SmokeFailure):
                 smoke._require_loopback_ollama_root(value)
+
+    def test_source_repository_requires_a_canonical_absolute_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repository = Path(tmpdir).resolve()
+            self.assertEqual(
+                smoke._required_source_repository(repository, label="fixture"),
+                repository,
+            )
+            with self.assertRaises(smoke.SmokeFailure):
+                smoke._required_source_repository(Path("relative"), label="fixture")
 
     def test_subprocess_environment_excludes_credentials_and_routing(self) -> None:
         parent = {
@@ -232,6 +249,7 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
     def test_job_inspection_requires_the_requested_identity(self) -> None:
         config = smoke.SmokeConfig(
             core_repo=Path("/unused/core"),
+            ollama_provider_repo=Path("/unused/provider.ollama"),
             branespace_python=Path(sys.executable),
             model_id="fixture:model",
             ollama_base_url="http://127.0.0.1:11434",
@@ -246,9 +264,7 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
             patch.object(smoke, "_run_cli", return_value=result),
             self.assertRaisesRegex(smoke.SmokeFailure, "wrong Job identity"),
         ):
-            smoke._inspect_agent_job(
-                config, "requested-job", expected_state="completed"
-            )
+            smoke._inspect_agent_job(config, "requested-job", expected_state="completed")
 
     def test_http_success_requires_correlated_lifecycle_identities(self) -> None:
         body = _http_success_body("HTTP_AGENT_MARKER")
@@ -293,13 +309,15 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
             read_only.chmod(0o500)
         self.assertFalse(removed.exists())
 
-        with patch.object(smoke.shutil, "rmtree", side_effect=OSError):
-            with self.assertRaisesRegex(
+        with (
+            patch.object(smoke.shutil, "rmtree", side_effect=OSError),
+            self.assertRaisesRegex(
                 smoke.SmokeFailure,
                 "temporary smoke workspace could not be removed",
-            ):
-                with smoke._isolated_workspace(keep=False) as workspace:
-                    failed_cleanup = workspace
+            ),
+            smoke._isolated_workspace(keep=False) as workspace,
+        ):
+            failed_cleanup = workspace
         shutil.rmtree(failed_cleanup)
 
         output = io.StringIO()
@@ -440,6 +458,7 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             config = smoke.SmokeConfig(
                 core_repo=Path(tmpdir),
+                ollama_provider_repo=Path(tmpdir) / "provider.ollama",
                 branespace_python=Path(sys.executable),
                 model_id="fixture:model",
                 ollama_base_url="http://127.0.0.1:11434",
@@ -456,9 +475,7 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
                 patch.object(smoke, "_stage_catalog"),
                 patch.object(smoke.SmokeMarkers, "create", return_value=markers),
                 patch.object(smoke, "_run_cli", side_effect=fake_cli),
-                patch.object(
-                    smoke, "_runtime_counts", side_effect=lambda home: next(counts)
-                ),
+                patch.object(smoke, "_runtime_counts", side_effect=lambda home: next(counts)),
                 patch.object(smoke, "_running_http_server", fake_server),
                 patch.object(smoke, "_http_json", side_effect=fake_http),
                 patch.object(smoke, "_assert_sqlite_integrity"),
@@ -513,7 +530,6 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
                 for args in grant_args
             ],
             [
-                (smoke.LOCAL_MODEL_CALLER_PLUGIN_ID, config.model_id),
                 (smoke.AGENTIC_PLUGIN_ID, config.model_id),
                 (smoke.AGENTIC_PLUGIN_ID, markers.missing_model_id),
             ],

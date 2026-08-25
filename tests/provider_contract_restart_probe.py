@@ -1,24 +1,24 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tests.core_runtime_mode import source_core_repository  # noqa: E402
 
 
 def main() -> int:
     if len(sys.argv) != 3:
-        raise SystemExit(
-            "usage: provider_contract_restart_probe.py APP_HOME SOURCE_ROOT"
-        )
+        raise SystemExit("usage: provider_contract_restart_probe.py APP_HOME SOURCE_ROOT")
 
     app_home = Path(sys.argv[1])
     source_root = Path(sys.argv[2])
-    branespace_repo = Path(
-        os.environ.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace")
-    ).resolve()
+    branespace_repo = source_core_repository()
     sys.path.insert(0, str(branespace_repo))
 
     from branespace.app.services.plugin_management.contract_inspection.queries import (
@@ -37,9 +37,7 @@ def main() -> int:
         home=app_home,
         plugin_source_roots=(source_root,),
     )
-    identity = next(
-        item for item in inspection.activated_plugins if item.plugin_id == PLUGIN_ID
-    )
+    identity = next(item for item in inspection.activated_plugins if item.plugin_id == PLUGIN_ID)
     sidecars = tuple(
         item
         for item in inspection.provider_contract_sidecars

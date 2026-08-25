@@ -7,7 +7,6 @@ import importlib.util
 import inspect
 import json
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +16,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from scripts.verify import command_output
 from tests.dynamic_agent_callback_fixture import DynamicAgentCallbackFixture
 from tests.test_agentic_engine_plugin import (
     branespace_repo,
@@ -27,12 +27,12 @@ from tests.test_agentic_engine_plugin import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_PROOF_RELATIVE_DIRECTORY = Path("tests/system/agents/runs")
 PRODUCTION_HASHES = {
-    "plugin.json": "28b035bd5e6a652846f738eb4fb88a0a30ddd16d72afd5a9a35efacf82cbe665",
+    "plugin.json": "0a249d73a91cf50074ad92f4705fe95ff2202bbc0dc935457f1c938291f7ebb9",
     "agentic_engine_runtime/__init__.py": (
         "621cb0d5e13e0b1f3eca5193c30d2a0a4ca4ab5d65ba4b2c8d8a73a52e53a84c"
     ),
     "agentic_engine_runtime/runtime.py": (
-        "5779fd23f3da164e4daac76f739c6318c51125f8f0d538ad4624ff2f5108b5a1"
+        "04d091e6f953e04e0f505839bb17fc5416d7a00ce954bf2479685897e9afac0d"
     ),
     "agentic_engine_runtime/sequential.py": (
         "0204fef39cb2927b389d885214f13cd991a9c1763cb121d3b32472463ede4b3e"
@@ -74,14 +74,12 @@ FORBIDDEN_POLICY_KEYS = {
 def _assert_exact_core_system_test_modules(repo: Path) -> None:
     core_tests = (repo / "tests").resolve()
     for module_name, module in tuple(sys.modules.items()):
-        if module_name != "tests.system" and not module_name.startswith(
-            "tests.system."
-        ):
+        if module_name != "tests.system" and not module_name.startswith("tests.system."):
             continue
         module_file = getattr(module, "__file__", None)
-        if not isinstance(module_file, str) or not Path(
-            module_file
-        ).resolve().is_relative_to(core_tests):
+        if not isinstance(module_file, str) or not Path(module_file).resolve().is_relative_to(
+            core_tests
+        ):
             raise AssertionError("Core proof dependency identity is inconsistent.")
 
 
@@ -111,20 +109,14 @@ def _exact_clean_core_checkout() -> tuple[Path, str]:
     import_branespace_host()
     repo = branespace_repo()
     baseline = load_core_baseline()
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=repo,
-        text=True,
-        capture_output=True,
-        check=True,
-    ).stdout.strip()
-    status = subprocess.run(
-        ["git", "status", "--porcelain=v1", "--untracked-files=all"],
-        cwd=repo,
-        text=True,
-        capture_output=True,
-        check=True,
-    ).stdout.strip()
+    commit = command_output("-C", str(repo), "rev-parse", "--verify", "HEAD^{commit}").strip()
+    status = command_output(
+        "-C",
+        str(repo),
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+    ).strip()
     if commit != baseline["core_commit"] or status:
         raise AssertionError("Core checkout does not match the exact clean baseline.")
     return repo, commit
@@ -138,10 +130,7 @@ def _load_exact_core_test_module(stem: str) -> ModuleType:
     module_name = f"_branespace_adr123_{stem}_{commit}"
     loaded = sys.modules.get(module_name)
     if loaded is not None:
-        if (
-            not isinstance(loaded, ModuleType)
-            or Path(loaded.__file__).resolve() != path
-        ):
+        if not isinstance(loaded, ModuleType) or Path(loaded.__file__).resolve() != path:
             raise AssertionError("Core proof module identity is inconsistent.")
         _assert_exact_core_system_test_modules(repo)
         return loaded
@@ -186,13 +175,8 @@ def _core_database_path(app_home: Path) -> Path:
     from branespace.data_layer.sqlite.database.manager import database_path
 
     module = sys.modules.get(database_path.__module__)
-    expected = (
-        branespace_repo() / "branespace/data_layer/sqlite/database/manager.py"
-    ).resolve()
-    if (
-        not isinstance(module, ModuleType)
-        or Path(module.__file__).resolve() != expected
-    ):
+    expected = (branespace_repo() / "branespace/data_layer/sqlite/database/manager.py").resolve()
+    if not isinstance(module, ModuleType) or Path(module.__file__).resolve() != expected:
         raise AssertionError("Core database manager identity is inconsistent.")
     return database_path(app_home)
 
@@ -225,9 +209,7 @@ def _durable_payloads(database: Path) -> tuple[object, ...]:
     documents: list[object] = []
     with closing(sqlite3.connect(database)) as connection:
         for table_name in ("jobs", "moves", "events"):
-            rows = connection.execute(
-                f"SELECT payload_json FROM {table_name}"
-            ).fetchall()
+            rows = connection.execute(f"SELECT payload_json FROM {table_name}").fetchall()
             documents.extend(json.loads(row[0]) for row in rows)
     return tuple(documents)
 
@@ -254,12 +236,8 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.proof = _load_exact_core_test_module("dynamic_agent_callback_proof")
-        cls.inspector = _load_exact_core_test_module(
-            "dynamic_agent_callback_restart_probe"
-        )
-        cls.preparation = _load_exact_core_support_module(
-            "dynamic_agent_preparation_fixture"
-        )
+        cls.inspector = _load_exact_core_test_module("dynamic_agent_callback_restart_probe")
+        cls.preparation = _load_exact_core_support_module("dynamic_agent_preparation_fixture")
         cls.operation = _load_exact_core_support_module("dynamic_agent_operation")
         cls.readback = _load_exact_core_support_module("dynamic_agent_proof_readback")
 
@@ -379,9 +357,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             self.assertEqual(len(provider_calls), 2)
             self.assertEqual(tuple(script), ("complete",))
             self.assertEqual(result.invocation_state, "failed")
-            self.assertEqual(
-                result.invocation_reason, self.readback.PROOF_FAILED_REASON
-            )
+            self.assertEqual(result.invocation_reason, self.readback.PROOF_FAILED_REASON)
             self.assertEqual(result.completed_move_count, 2)
             self.assertEqual(inspection["job"]["state"], "failed")
             self.assertEqual(inspection["run"]["state"], "failed")
@@ -392,9 +368,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 inspection["closure"]["event_type"],
                 self.readback.PROOF_FAILURE_EVENT_TYPE,
             )
-            self.assertTrue(
-                _recursive_keys(durable_payloads).isdisjoint(FORBIDDEN_POLICY_KEYS)
-            )
+            self.assertTrue(_recursive_keys(durable_payloads).isdisjoint(FORBIDDEN_POLICY_KEYS))
             serialized = json.dumps(durable_payloads, sort_keys=True)
             self.assertNotIn("budget_exhausted", serialized)
             self.assertNotIn("dynamic agent fixture stopped", serialized)
@@ -419,21 +393,17 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
         for relative_path, expected_digest in PRODUCTION_HASHES.items():
             with self.subTest(path=relative_path):
                 self.assertEqual(
-                    hashlib.sha256(
-                        (PROJECT_ROOT / relative_path).read_bytes()
-                    ).hexdigest(),
+                    hashlib.sha256((PROJECT_ROOT / relative_path).read_bytes()).hexdigest(),
                     expected_digest,
                 )
 
-    def test_production_runtime_keeps_model_only_one_shot_and_separates_memory_profile(
+    def test_production_runtime_keeps_bounded_one_shot_profiles_and_separates_memory(
         self,
     ) -> None:
         runtime_path = PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py"
         source = runtime_path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(runtime_path))
-        functions = {
-            node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
-        }
+        functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
         handler = functions["handle_agent_run"]
         memory_handler = functions["handle_memory_aware_agent_run"]
         register = functions["register"]
@@ -451,17 +421,22 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             ),
             1,
         )
-        self.assertFalse(
-            any(
-                isinstance(node, (ast.For, ast.While, ast.AsyncFor))
+        self.assertEqual(
+            sum(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "read_bounded_conversation_history"
                 for node in ast.walk(handler)
-            )
+            ),
+            1,
+        )
+        self.assertIn("operation_binding_context", ast.unparse(handler))
+        self.assertIn("conversation_history_handles", ast.unparse(handler))
+        self.assertFalse(
+            any(isinstance(node, (ast.For, ast.While, ast.AsyncFor)) for node in ast.walk(handler))
         )
         self.assertFalse(
-            any(
-                isinstance(node, (ast.Global, ast.Nonlocal))
-                for node in ast.walk(handler)
-            )
+            any(isinstance(node, (ast.Global, ast.Nonlocal)) for node in ast.walk(handler))
         )
 
         agent_provider_calls = tuple(
@@ -493,10 +468,15 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "declare_agent_run_model_requirement"
         )
-        self.assertEqual(len(requirement_calls), 1)
+        self.assertEqual(len(requirement_calls), 4)
         self.assertEqual(
-            ast.unparse(_keyword(requirement_calls[0], "execution_profile")),
-            "AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE",
+            {ast.unparse(_keyword(call, "execution_profile")) for call in requirement_calls},
+            {
+                "AGENT_RUN_SINGLE_MOVE_MODEL_ONLY_EXECUTION_PROFILE",
+                "AGENT_RUN_SINGLE_MOVE_CONTEXTUAL_EXECUTION_PROFILE",
+                "AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_MODEL_ONLY_EXECUTION_PROFILE",
+                "AGENT_RUN_SINGLE_MOVE_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE",
+            },
         )
         memory_requirement_calls = tuple(
             node
@@ -537,6 +517,9 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             profiles,
             {
                 "agent.run.single_move.model_only.v1",
+                "agent.run.single_move.contextual.v1",
+                "agent.run.single_move.conversation_history.model_only.v1",
+                "agent.run.single_move.conversation_history.contextual.v1",
                 "agent.run.single_move.memory_aware.v1",
                 "agent.run.sequential.trusted_host.v1",
             },
@@ -553,14 +536,11 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             if isinstance(node, ast.ImportFrom) and node.module is not None
         }
         self.assertFalse(
-            any(
-                name == "branespace" or name.startswith("branespace.")
-                for name in imported_modules
-            )
+            any(name == "branespace" or name.startswith("branespace.") for name in imported_modules)
         )
-        handler_names = {
-            node.id for node in ast.walk(handler) if isinstance(node, ast.Name)
-        } | {node.attr for node in ast.walk(handler) if isinstance(node, ast.Attribute)}
+        handler_names = {node.id for node in ast.walk(handler) if isinstance(node, ast.Name)} | {
+            node.attr for node in ast.walk(handler) if isinstance(node, ast.Attribute)
+        }
         forbidden_handler_names = {
             "max_moves",
             "move_limit",
@@ -606,11 +586,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
         )
         memory_handler_names = {
             node.id for node in ast.walk(memory_handler) if isinstance(node, ast.Name)
-        } | {
-            node.attr
-            for node in ast.walk(memory_handler)
-            if isinstance(node, ast.Attribute)
-        }
+        } | {node.attr for node in ast.walk(memory_handler) if isinstance(node, ast.Attribute)}
         self.assertTrue(
             memory_handler_names.isdisjoint(
                 {
@@ -649,9 +625,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
         self.assertEqual(imported_modules, {"__future__", "collections.abc", "typing"})
         self.assertEqual(DynamicAgentCallbackFixture.__slots__, ("max_moves",))
         self.assertIsNone(
-            inspect.signature(DynamicAgentCallbackFixture)
-            .parameters["max_moves"]
-            .default
+            inspect.signature(DynamicAgentCallbackFixture).parameters["max_moves"].default
         )
         callback_calls = tuple(
             node
@@ -669,9 +643,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                     and isinstance(target.value, ast.Name)
                     and target.value.id == "self"
                     and target.attr != "max_moves"
-                    for target in (
-                        node.targets if isinstance(node, ast.Assign) else (node.target,)
-                    )
+                    for target in (node.targets if isinstance(node, ast.Assign) else (node.target,))
                 )
                 for node in ast.walk(tree)
             )

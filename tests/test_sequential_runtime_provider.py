@@ -6,7 +6,6 @@ import importlib
 import importlib.util
 import inspect
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -16,11 +15,12 @@ from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import Any
 
+from tests.core_runtime_mode import source_core_repository
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_PATH = PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py"
 SEQUENTIAL_PATH = PROJECT_ROOT / "agentic_engine_runtime" / "sequential.py"
 _TEST_MODULE_NAME = "_agentic_engine_sequential_exact_source_tests"
-_DEFAULT_BRANESPACE_REPO = "/Users/ivansivak/dev/projects/branespace"
 
 
 def _core_sequential_runtime_support() -> ModuleType:
@@ -28,9 +28,7 @@ def _core_sequential_runtime_support() -> ModuleType:
     package_paths = getattr(tests_package, "__path__", None)
     if package_paths is None:
         raise AssertionError("tests package has no import path")
-    core_repo = Path(
-        os.environ.get("BRANESPACE_REPO", _DEFAULT_BRANESPACE_REPO)
-    ).resolve()
+    core_repo = source_core_repository()
     core_repo_path = str(core_repo)
     if core_repo_path not in sys.path:
         sys.path.append(core_repo_path)
@@ -121,9 +119,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 self.assertNotIn(module_name, sys.modules)
             self.assertFalse(_exact_strategy_source_loaded_in_parent())
 
-            with closing(
-                connect_existing_database(database_path(arranged.app_home))
-            ) as connection:
+            with closing(connect_existing_database(database_path(arranged.app_home))) as connection:
                 store = SQLiteRuntimeStore(connection)
                 job = store.get_job(result.job_id)
                 run = store.get_run(result.run_id)
@@ -329,10 +325,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 ).fetchone()[0]
 
             self.assertEqual(
-                [
-                    (row["sequence"], row["move_type"], row["state"])
-                    for row in move_rows
-                ],
+                [(row["sequence"], row["move_type"], row["state"]) for row in move_rows],
                 [
                     (
                         1,
@@ -353,10 +346,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
             )
             move_payloads = [json.loads(row["payload_json"]) for row in move_rows]
             self.assertEqual(
-                [
-                    payload["delegation_revision_at_admission"]
-                    for payload in move_payloads
-                ],
+                [payload["delegation_revision_at_admission"] for payload in move_payloads],
                 [2, 3, 4],
             )
             self.assertEqual(
@@ -373,9 +363,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                     (2, "terminal_recorded", "completed"),
                 ],
             )
-            terminal_payloads = [
-                json.loads(row["payload_json"]) for row in terminal_rows
-            ]
+            terminal_payloads = [json.loads(row["payload_json"]) for row in terminal_rows]
             self.assertEqual(
                 [
                     (
@@ -453,9 +441,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
             self.assertEqual(result.state, "failed", repr(result))
             self.assertFalse(arranged.model_call_log.exists())
-            with closing(
-                connect_existing_database(database_path(arranged.app_home))
-            ) as connection:
+            with closing(connect_existing_database(database_path(arranged.app_home))) as connection:
                 move_count = connection.execute(
                     "SELECT COUNT(*) FROM moves WHERE run_id = ?",
                     (result.run_id,),
@@ -648,8 +634,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                                     "text": json.dumps(
                                         {
                                             "schema_id": (
-                                                "agentic_engine.strategy."
-                                                "model_computer_request.v1"
+                                                "agentic_engine.strategy.model_computer_request.v1"
                                             ),
                                             "schema_version": 1,
                                             "request": second_request,
@@ -703,9 +688,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                     model_results=(_model_result(text),),
                 )
 
-                _strategy_module().handle(
-                    _computer_workflow(_computer_request("first")), context
-                )
+                _strategy_module().handle(_computer_workflow(_computer_request("first")), context)
 
                 self.assertEqual(context.move_roles, ["computer", "model", "computer"])
                 self.assertEqual(
@@ -723,9 +706,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             RuntimeError,
             "^agent strategy move limit is insufficient\\.$",
         ):
-            _strategy_module().handle(
-                _computer_workflow(_computer_request("first")), context
-            )
+            _strategy_module().handle(_computer_workflow(_computer_request("first")), context)
 
         self.assertEqual(context.events, [])
 
@@ -742,9 +723,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             RuntimeError,
             "^agent strategy computer allowance is insufficient\\.$",
         ):
-            _strategy_module().handle(
-                _computer_workflow(_computer_request("first")), context
-            )
+            _strategy_module().handle(_computer_workflow(_computer_request("first")), context)
 
         self.assertEqual(context.events, [])
         self.assertEqual(context.move_roles, [])
@@ -770,9 +749,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 '{"request":{},"request":{},"schema_id":"agentic_engine.strategy.'
                 'model_computer_request.v1","schema_version":1}'
             ),
-            "non-finite": valid.replace(
-                '"schema_version":1', '"schema_version":NaN', 1
-            ),
+            "non-finite": valid.replace('"schema_version":1', '"schema_version":NaN', 1),
             "boolean envelope version": valid.rsplit('"schema_version":1', 1)[0]
             + '"schema_version":true}',
             "boolean request version": valid.replace(
@@ -781,9 +758,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 1,
             ),
             "extra envelope key": valid[:-1] + ',"extra":null}',
-            "extra request key": valid.replace(
-                '"cwd":"/tmp"', '"cwd":"/tmp","extra":null'
-            ),
+            "extra request key": valid.replace('"cwd":"/tmp"', '"cwd":"/tmp","extra":null'),
         }
         for label, text in invalid_documents.items():
             with self.subTest(label=label):
@@ -857,9 +832,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             MappingProxyType({"output": ()}),
             MappingProxyType({"output": []}),
             MappingProxyType({"output": (MappingProxyType({"type": "text"}),)}),
-            MappingProxyType(
-                {"output": (MappingProxyType({"type": "text", "text": ""}),)}
-            ),
+            MappingProxyType({"output": (MappingProxyType({"type": "text", "text": ""}),)}),
         )
         for result in malformed:
             with self.subTest(result=result):
@@ -907,8 +880,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         )
         self.assertFalse(
             any(
-                isinstance(node, (ast.Import, ast.ImportFrom))
-                and "sequential" in ast.unparse(node)
+                isinstance(node, (ast.Import, ast.ImportFrom)) and "sequential" in ast.unparse(node)
                 for node in ast.walk(parent_tree)
             )
         )
@@ -918,9 +890,7 @@ def _request(*texts: str) -> MappingProxyType[str, Any]:
     return MappingProxyType(
         {
             "schema_version": 1,
-            "goal": tuple(
-                MappingProxyType({"type": "text", "text": text}) for text in texts
-            ),
+            "goal": tuple(MappingProxyType({"type": "text", "text": text}) for text in texts),
         }
     )
 
@@ -978,9 +948,7 @@ class RecordingSequentialContext:
         copied = tuple(dict(block) for block in blocks)
         seal_ordinal = len(self.transient_seals)
         self.transient_seals.append(copied)
-        return tuple(
-            f"transient:{seal_ordinal}:{index}" for index, _ in enumerate(copied)
-        )
+        return tuple(f"transient:{seal_ordinal}:{index}" for index, _ in enumerate(copied))
 
     def recall_bound_memory(self) -> MappingProxyType[str, Any]:
         self.events.append("memory")
@@ -992,15 +960,9 @@ class RecordingSequentialContext:
                 "schema_version": 1,
                 "state": "contributed",
                 "items": (
-                    MappingProxyType(
-                        {"item_ordinal": 0, "text": "remember", "handle": "memory:0"}
-                    ),
-                    MappingProxyType(
-                        {"item_ordinal": 1, "text": "remember", "handle": "memory:1"}
-                    ),
-                    MappingProxyType(
-                        {"item_ordinal": 2, "text": "distinct", "handle": "memory:2"}
-                    ),
+                    MappingProxyType({"item_ordinal": 0, "text": "remember", "handle": "memory:0"}),
+                    MappingProxyType({"item_ordinal": 1, "text": "remember", "handle": "memory:1"}),
+                    MappingProxyType({"item_ordinal": 2, "text": "distinct", "handle": "memory:2"}),
                 ),
             }
         )
@@ -1024,9 +986,7 @@ class RecordingSequentialContext:
                 "schema_id": "agent.run.sequential.model_callback_result.v1",
                 "schema_version": 1,
                 "output": (
-                    MappingProxyType(
-                        {"type": "text", "text": f"model result {call_ordinal}"}
-                    ),
+                    MappingProxyType({"type": "text", "text": f"model result {call_ordinal}"}),
                 ),
                 "stop_reason": "complete",
             }
@@ -1053,9 +1013,7 @@ class RecordingSequentialContext:
                     {
                         "schema_version": 1,
                         "outcome": "completed",
-                        "termination": MappingProxyType(
-                            {"kind": "exit_code", "code": 0}
-                        ),
+                        "termination": MappingProxyType({"kind": "exit_code", "code": 0}),
                         "stdout": MappingProxyType(
                             {
                                 "data_base64": "",

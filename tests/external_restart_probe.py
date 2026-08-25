@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -10,6 +9,11 @@ PROVIDER_ID = "ai.branespace.core.agentic_engine.default"
 DOWNSTREAM_PROVIDER_ID = "ai.branespace.fixture.bound_downstream.default"
 CALLER_PLUGIN_ID = "ai.branespace.fixture.agentic_caller"
 MODEL_ID = "deterministic.echo"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tests.core_runtime_mode import source_core_repository  # noqa: E402
 
 
 def main() -> int:
@@ -17,9 +21,7 @@ def main() -> int:
         raise SystemExit("usage: external_restart_probe.py APP_HOME SOURCE_ROOT")
     app_home = Path(sys.argv[1])
     source_root = Path(sys.argv[2])
-    branespace_repo = Path(
-        os.environ.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace")
-    )
+    branespace_repo = source_core_repository()
     sys.path.insert(0, str(branespace_repo))
 
     from branespace.app.services.models.inference import (
@@ -78,9 +80,7 @@ def main() -> int:
             {
                 "runtime_state": plugin_result.state.value,
                 "invocation_state": traced.invocation_result.invocation_state,
-                "output_text": traced.invocation_result.response_envelope.data[
-                    "output"
-                ][0]["text"],
+                "output_text": traced.invocation_result.response_envelope.data["output"][0]["text"],
                 "relation_count": provenance.relation_count,
                 "relation_error": relation.relation_error,
                 "intent_precedes_child": intent_sequence < child_sequence,
@@ -91,13 +91,9 @@ def main() -> int:
                 "intent_delegator_plugin_id": (
                     relation.delegation_intent_event.delegator_plugin_id
                 ),
-                "intent_execution_profile": (
-                    relation.delegation_intent_event.execution_profile
-                ),
+                "intent_execution_profile": (relation.delegation_intent_event.execution_profile),
                 "intent_binding_digest": relation.delegation_intent_event.binding_digest,
-                "intent_payload_persisted": (
-                    relation.delegation_intent_event.payload_persisted
-                ),
+                "intent_payload_persisted": (relation.delegation_intent_event.payload_persisted),
                 "intent_response_data_persisted": (
                     relation.delegation_intent_event.response_data_persisted
                 ),

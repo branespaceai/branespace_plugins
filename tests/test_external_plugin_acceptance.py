@@ -10,6 +10,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from scripts.verify import command_output
+from tests.core_runtime_mode import source_core_repository
 from tests.test_agentic_engine_plugin import (
     import_branespace_host,
     load_core_baseline,
@@ -44,20 +46,14 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         from tests.test_agentic_engine_plugin import branespace_repo
 
         repo = branespace_repo()
-        commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=repo,
-            text=True,
-            capture_output=True,
-            check=True,
-        ).stdout.strip()
-        status = subprocess.run(
-            ["git", "status", "--porcelain=v1", "--untracked-files=all"],
-            cwd=repo,
-            text=True,
-            capture_output=True,
-            check=True,
-        ).stdout.strip()
+        commit = command_output("-C", str(repo), "rev-parse", "--verify", "HEAD^{commit}").strip()
+        status = command_output(
+            "-C",
+            str(repo),
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ).strip()
         baseline = load_core_baseline()
 
         self.assertEqual(baseline["adr"], "ADR-123")
@@ -169,9 +165,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             ("agent.run", "model.infer"),
         )
         primary_handler = next(
-            handler
-            for handler in runtime.provider_handlers
-            if handler.provider_id == PROVIDER_ID
+            handler for handler in runtime.provider_handlers if handler.provider_id == PROVIDER_ID
         )
         self.assertTrue(primary_handler.accepts_context)
         self.assertEqual(first.invocation_result.invocation_state, "succeeded")
@@ -265,12 +259,8 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             assert result.job_id is not None
             assert result.move_id is not None
             inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
-            with closing(
-                connect_readonly_database(database_path(app_home))
-            ) as connection:
-                relations = SQLiteRelationStore(
-                    connection
-                ).list_relations_for_target_by_types(
+            with closing(connect_readonly_database(database_path(app_home))) as connection:
+                relations = SQLiteRelationStore(connection).list_relations_for_target_by_types(
                     target_type="move",
                     target_id=result.move_id,
                     relation_types=("core.move.attempted_model_inference",),
@@ -328,14 +318,10 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(agent_grant.selected_model_id, MODEL_ID)
         self.assertEqual(agent_grant.execution_profile, AGENT_EXECUTION_PROFILE)
         self.assertEqual(agent_grant.status, "active")
-        self.assertEqual(
-            agent_grant.authority_scope_schema_id, "agent.run.authority_scope.v1"
-        )
+        self.assertEqual(agent_grant.authority_scope_schema_id, "agent.run.authority_scope.v1")
         self.assertRegex(agent_grant.binding_digest, r"^sha256:[0-9a-f]{64}$")
         self.assertRegex(agent_grant.authority_scope_digest, r"^sha256:[0-9a-f]{64}$")
-        self.assertRegex(
-            agent_grant.model_authority_scope_digest, r"^sha256:[0-9a-f]{64}$"
-        )
+        self.assertRegex(agent_grant.model_authority_scope_digest, r"^sha256:[0-9a-f]{64}$")
 
         self.assertEqual(result.invocation_state, "succeeded")
         self.assertEqual(result.invocation_reason, "agent run completed.")
@@ -393,14 +379,12 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 root = Path(tmpdir)
                 call_log = root / f"{behavior}-calls.log"
                 private_detail = f"private-{behavior}-detail-adr116"
-                app_home, source_root, _, _, _, _, _ = (
-                    _prepare_real_agent_run_deployment(
-                        root,
-                        downstream_behavior=behavior,
-                        downstream_failure_detail=private_detail,
-                        downstream_call_log_path=call_log,
-                        grant_agent_authority=True,
-                    )
+                app_home, source_root, _, _, _, _, _ = _prepare_real_agent_run_deployment(
+                    root,
+                    downstream_behavior=behavior,
+                    downstream_failure_detail=private_detail,
+                    downstream_call_log_path=call_log,
+                    grant_agent_authority=True,
                 )
                 goal = f"transient-agent-goal-{behavior}"
                 result = _invoke_real_agent_run(app_home, source_root, goal=goal)
@@ -411,9 +395,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 self.assertEqual(result.invocation_state, "failed")
                 self.assertEqual(result.invocation_reason, expected_reason)
                 self.assertIsNone(result.response_envelope)
-                self.assertEqual(
-                    call_log.read_text(encoding="utf-8").splitlines(), ["called"]
-                )
+                self.assertEqual(call_log.read_text(encoding="utf-8").splitlines(), ["called"])
                 self.assertEqual(inspection.inspection_state, "failed")
                 self.assertEqual(inspection.inspection_reason, expected_reason)
                 self.assertEqual(inspection.job_state, "failed")
@@ -437,13 +419,11 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             call_log = root / "denied-calls.log"
-            app_home, source_root, _, _, _, _, agent_grant = (
-                _prepare_real_agent_run_deployment(
-                    root,
-                    downstream_behavior="success",
-                    downstream_call_log_path=call_log,
-                    grant_agent_authority=False,
-                )
+            app_home, source_root, _, _, _, _, agent_grant = _prepare_real_agent_run_deployment(
+                root,
+                downstream_behavior="success",
+                downstream_call_log_path=call_log,
+                grant_agent_authority=False,
             )
             result = _invoke_real_agent_run(app_home, source_root, goal=goal)
             jobs = read_jobs(database_path(app_home), limit=20)
@@ -451,9 +431,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
 
         self.assertIsNone(agent_grant)
         self.assertEqual(result.invocation_state, "admission_denied")
-        self.assertEqual(
-            result.invocation_reason, "exact agent run authority is required."
-        )
+        self.assertEqual(result.invocation_reason, "exact agent run authority is required.")
         self.assertIsNone(result.job_id)
         self.assertIsNone(result.run_id)
         self.assertIsNone(result.move_id)
@@ -474,14 +452,11 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 for path in plugin_dir.rglob("*")
                 if path.is_file()
             }
-            manifest = json.loads(
-                (plugin_dir / "plugin.json").read_text(encoding="utf-8")
-            )
+            manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
             runtime_path = plugin_dir / "agentic_engine_runtime" / "runtime.py"
             runtime_source = runtime_path.read_text(encoding="utf-8")
             python_sources = tuple(
-                path.read_text(encoding="utf-8")
-                for path in sorted(plugin_dir.rglob("*.py"))
+                path.read_text(encoding="utf-8") for path in sorted(plugin_dir.rglob("*.py"))
             )
 
         self.assertEqual(
@@ -497,7 +472,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertEqual(manifest["version"], "0.3.2")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -519,7 +494,14 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                             "contract_digest": (
                                 "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
                             ),
-                        }
+                        },
+                        {
+                            "steward_plugin_id": "ai.branespace.core.models",
+                            "contract_id": "model.infer.contextual.v1",
+                            "contract_digest": (
+                                "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"
+                            ),
+                        },
                     ],
                 }
             ],
@@ -534,7 +516,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                     "contract_digest": (
                         "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
                     ),
-                }
+                },
             ],
         )
         self.assertEqual(
@@ -632,11 +614,6 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         )
         handler_source = ast.get_source_segment(runtime_source, handler)
         assert handler_source is not None
-        context_names = [
-            node
-            for node in ast.walk(handler)
-            if isinstance(node, ast.Name) and node.id == "context"
-        ]
         bound_calls = [
             node
             for node in ast.walk(handler)
@@ -646,25 +623,34 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             and node.func.value.id == "context"
             and node.func.attr == "invoke_bound_model_inference"
         ]
-        self.assertEqual(
-            [argument.arg for argument in handler.args.args], ["request", "context"]
-        )
-        self.assertEqual(len(context_names), 1)
+        history_calls = [
+            node
+            for node in ast.walk(handler)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "context"
+            and node.func.attr == "read_bounded_conversation_history"
+        ]
+        self.assertEqual([argument.arg for argument in handler.args.args], ["request", "context"])
         self.assertEqual(len(bound_calls), 1)
+        self.assertEqual(len(history_calls), 1)
         self.assertEqual(len(bound_calls[0].args), 1)
-        self.assertEqual(bound_calls[0].keywords, [])
+        self.assertEqual(len(bound_calls[0].keywords), 1)
+        self.assertIn(
+            bound_calls[0].keywords[0].arg,
+            (None, "conversation_history_handles"),
+        )
+        self.assertIn("conversation_history_handles", handler_source)
+        self.assertIn("operation_binding_context", handler_source)
         self.assertFalse(
-            any(
-                isinstance(node, (ast.Global, ast.Nonlocal))
-                for node in ast.walk(handler)
-            )
+            any(isinstance(node, (ast.Global, ast.Nonlocal)) for node in ast.walk(handler))
         )
         for forbidden in (
             "provider_id",
             "plugin_id",
             "requested_model_id",
             "route",
-            "operation_binding_context",
             "workspace",
             "max_steps",
             "memory",
@@ -689,8 +675,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         memory_handler = next(
             node
             for node in module.body
-            if isinstance(node, ast.FunctionDef)
-            and node.name == "handle_memory_aware_agent_run"
+            if isinstance(node, ast.FunctionDef) and node.name == "handle_memory_aware_agent_run"
         )
         memory_handler_source = ast.get_source_segment(runtime_source, memory_handler)
         assert memory_handler_source is not None
@@ -711,10 +696,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             ),
         )
         self.assertFalse(
-            any(
-                isinstance(node, (ast.Global, ast.Nonlocal))
-                for node in ast.walk(memory_handler)
-            )
+            any(isinstance(node, (ast.Global, ast.Nonlocal)) for node in ast.walk(memory_handler))
         )
         for forbidden in (
             "provider_id",
@@ -873,9 +855,7 @@ def _run_cli_lifecycle(app_home: Path, source_root: Path, plugin_id: str) -> str
 def _run_restart_probe(app_home: Path, source_root: Path) -> dict[str, object]:
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["BRANESPACE_REPO"] = str(
-        Path(env.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace"))
-    )
+    env["BRANESPACE_REPO"] = str(source_core_repository())
     completed = subprocess.run(
         [
             sys.executable,
@@ -907,9 +887,7 @@ def _run_agent_run_restart_probe(
 ) -> dict[str, object]:
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["BRANESPACE_REPO"] = str(
-        Path(env.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace"))
-    )
+    env["BRANESPACE_REPO"] = str(source_core_repository())
     completed = subprocess.run(
         [
             sys.executable,

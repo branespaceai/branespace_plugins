@@ -1,25 +1,25 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tests.core_runtime_mode import source_core_repository  # noqa: E402
 
 
 def main() -> int:
     if len(sys.argv) != 4:
-        raise SystemExit(
-            "usage: agent_run_restart_probe.py APP_HOME SOURCE_ROOT JOB_ID"
-        )
+        raise SystemExit("usage: agent_run_restart_probe.py APP_HOME SOURCE_ROOT JOB_ID")
 
     app_home = Path(sys.argv[1])
     source_root = Path(sys.argv[2])
     job_id = sys.argv[3]
-    branespace_repo = Path(
-        os.environ.get("BRANESPACE_REPO", "/Users/ivansivak/dev/projects/branespace")
-    ).resolve()
+    branespace_repo = source_core_repository()
     sys.path.insert(0, str(branespace_repo))
 
     from branespace.app.services.agent_runs.core import inspect_agent_run
@@ -38,9 +38,7 @@ def main() -> int:
         json.dumps(
             {
                 "runtime_state": plugin_result.state.value,
-                "active_capabilities": runtime.active_capabilities.provided_by_plugin(
-                    PLUGIN_ID
-                ),
+                "active_capabilities": runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
                 "inspection_state": inspection.inspection_state,
                 "inspection_reason": inspection.inspection_reason,
                 "agent_run_invocation_id": inspection.agent_run_invocation_id,

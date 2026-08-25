@@ -6,10 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-
-_COMPUTER_MODEL_COMPUTER_SCHEMA_ID = (
-    "agentic_engine.strategy.computer_model_computer.v1"
-)
+_COMPUTER_MODEL_COMPUTER_SCHEMA_ID = "agentic_engine.strategy.computer_model_computer.v1"
 _MODEL_COMPUTER_REQUEST_SCHEMA_ID = "agentic_engine.strategy.model_computer_request.v1"
 
 
@@ -94,7 +91,7 @@ def _canonical_text(value: Any) -> str:
             sort_keys=True,
             separators=(",", ":"),
         )
-    except (TypeError, ValueError, UnicodeError, RecursionError):
+    except TypeError, ValueError, UnicodeError, RecursionError:
         raise RuntimeError("agent strategy value is not JSON-compatible.") from None
 
 
@@ -143,7 +140,7 @@ def _computer_model_computer_workflow(request: Any) -> dict[str, Any] | None:
         return None
     try:
         decoded = _decode_json(block["text"])
-    except (TypeError, ValueError, RecursionError):
+    except TypeError, ValueError, RecursionError:
         return None
     if not isinstance(decoded, Mapping) or decoded.get("schema_id") != (
         _COMPUTER_MODEL_COMPUTER_SCHEMA_ID
@@ -186,10 +183,8 @@ def _second_request_from_model(result: Any) -> dict[str, Any]:
         raise RuntimeError("agent strategy model computer request is invalid.")
     try:
         decoded = _decode_json(_model_json_document(output[0]["text"]))
-    except (TypeError, ValueError, RecursionError):
-        raise RuntimeError(
-            "agent strategy model computer request is invalid."
-        ) from None
+    except TypeError, ValueError, RecursionError:
+        raise RuntimeError("agent strategy model computer request is invalid.") from None
     if (
         not isinstance(decoded, Mapping)
         or set(decoded) != {"schema_id", "schema_version", "request"}
@@ -228,9 +223,7 @@ def _execute_computer_model_computer(
     fixed_layout: list[Any],
     context: Any,
 ) -> dict[str, Any]:
-    first_result = _validated_computer_result(
-        context.execute_bound_computer(request=first_request)
-    )
+    first_result = _validated_computer_result(context.execute_bound_computer(request=first_request))
     first_result_handles = context.seal_transient_blocks(
         (
             {

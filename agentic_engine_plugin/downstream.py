@@ -38,11 +38,7 @@ class BranespaceDownstreamInferenceProvider:
         object.__setattr__(
             self,
             "redacted_values",
-            tuple(
-                value
-                for value in self.redacted_values
-                if isinstance(value, str) and value
-            ),
+            tuple(value for value in self.redacted_values if isinstance(value, str) and value),
         )
 
     def infer(self, request: InferenceRequest) -> ModelTurn:
@@ -62,9 +58,7 @@ class BranespaceDownstreamInferenceProvider:
         try:
             text_outputs = _validated_text_outputs(response_data)
         except Exception:
-            return ModelTurn(
-                warnings=["downstream model inference response was invalid"]
-            )
+            return ModelTurn(warnings=["downstream model inference response was invalid"])
         return ModelTurn(output_text="\n\n".join(text_outputs))
 
 
@@ -101,9 +95,7 @@ def _text_blocks_from_input_items(
             if isinstance(text, str) and text:
                 blocks.append({"type": "text", "text": text})
     if not blocks:
-        raise DownstreamProviderError(
-            "inference request requires at least one text input."
-        )
+        raise DownstreamProviderError("inference request requires at least one text input.")
     return blocks
 
 
@@ -118,8 +110,6 @@ def _safe_token(value: Any, *, fallback: str) -> str:
         return fallback
     if not value or value != value.strip():
         return fallback
-    if not all(
-        character.isalnum() or character in {"_", "-", "."} for character in value
-    ):
+    if not all(character.isalnum() or character in {"_", "-", "."} for character in value):
         return fallback
     return value

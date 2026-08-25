@@ -12,12 +12,8 @@ from tests import memory_aware_production_harness as harness
 class MemoryAwareProductionTimeoutTests(unittest.TestCase):
     def test_timeout_multiplier_is_absent_or_exactly_one_or_five(self) -> None:
         default = harness.load_memory_aware_production_timeouts({})
-        one = harness.load_memory_aware_production_timeouts(
-            {harness.TIMEOUT_MULTIPLIER_ENV: "1"}
-        )
-        five = harness.load_memory_aware_production_timeouts(
-            {harness.TIMEOUT_MULTIPLIER_ENV: "5"}
-        )
+        one = harness.load_memory_aware_production_timeouts({harness.TIMEOUT_MULTIPLIER_ENV: "1"})
+        five = harness.load_memory_aware_production_timeouts({harness.TIMEOUT_MULTIPLIER_ENV: "5"})
 
         self.assertEqual(default, one)
         self.assertEqual(
@@ -77,9 +73,7 @@ class MemoryAwareWorkerBatchTests(unittest.TestCase):
             [284.0, 282.0, 279.0, 275.0, 270.0, 264.0],
         )
         self.assertTrue(
-            all(
-                arguments["env"]["BASE"] == "retained" for arguments in launch_arguments
-            )
+            all(arguments["env"]["BASE"] == "retained" for arguments in launch_arguments)
         )
         self.assertEqual(
             [arguments["env"]["CASE_ENV"] for arguments in launch_arguments],
@@ -106,9 +100,7 @@ class MemoryAwareWorkerBatchTests(unittest.TestCase):
                 environ={},
                 case_environment_name="CASE_ENV",
                 timeout_seconds=285,
-                _process_factory=lambda command, **kwargs: created[
-                    kwargs["env"]["CASE_ENV"]
-                ],
+                _process_factory=lambda command, **kwargs: created[kwargs["env"]["CASE_ENV"]],
                 _monotonic=iter((0.0, 1.0, 2.0)).__next__,
             )
 
@@ -133,7 +125,7 @@ class MemoryAwareWorkerBatchTests(unittest.TestCase):
                         environ={},
                         case_environment_name="CASE_ENV",
                         timeout_seconds=285,
-                        _process_factory=lambda command, **kwargs: processes[
+                        _process_factory=lambda command, processes=processes, **kwargs: processes[
                             kwargs["env"]["CASE_ENV"]
                         ],
                         _monotonic=iter((0.0, 1.0)).__next__,
@@ -200,9 +192,7 @@ class MemoryAwareOuterProcessGroupTests(unittest.TestCase):
 
         with patch.object(harness.os, "killpg") as killpg:
             killpg.side_effect = lambda pid, signal_number: (
-                process.terminate()
-                if signal_number == signal.SIGTERM
-                else process.kill()
+                process.terminate() if signal_number == signal.SIGTERM else process.kill()
             )
             with self.assertRaises(subprocess.TimeoutExpired):
                 harness.run_isolated_process_group(
