@@ -6,7 +6,7 @@ compatibility, and publication can be versioned independently.
 
 For local development, pass the parent `branespace_plugins` directory as an
 explicit plugin source root. This checkout has no public release coordinate
-until it has an origin, an immutable commit, a license, its own CI, and a
+until it has an origin, an immutable commit, its own CI, and a
 qualified registry publication.
 
 ## Provider-owned conformance
