@@ -6,7 +6,7 @@ and compatibility lifecycle.
 
 For local development, pass the parent `branespace_plugins` directory as an
 explicit plugin source root. This checkout is not a publishable registry
-release until an origin, immutable commit, license, CI, and publication
+release until an origin, immutable commit, CI, and publication
 qualification are established.
 
 Provider-owned conformance is deliberately Core-independent:
