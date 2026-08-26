@@ -472,7 +472,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.2")
+        self.assertEqual(manifest["version"], "0.3.3")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [

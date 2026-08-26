@@ -10,7 +10,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.2`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.3`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -152,6 +152,12 @@ For an optional live local Ollama rehearsal, see
 loopback Ollama daemon, an already-installed model, and an explicit canonical
 `provider.ollama` source-repository path; it neither discovers sibling
 repositories, starts Ollama, nor downloads a model.
+
+## License
+
+This official first-party Branespace plugin is licensed under the **GNU Affero
+General Public License, version 3 only** (`AGPL-3.0-only`). See
+[`LICENSE`](LICENSE).
 
 ## Current limitations
 
