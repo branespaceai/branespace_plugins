@@ -1,0 +1,213 @@
+{
+  "id": "ai.branespace.crm.simple",
+  "name": "Simple CRM",
+  "version": "0.1.1",
+  "type": "feature",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [
+    "crm.contact",
+    "crm.contact.version"
+  ],
+  "relation_types": [
+    "crm.contact.has_version",
+    "crm.contact.version.has_content_object"
+  ],
+  "event_types": [
+    "crm.contact.created",
+    "crm.contact.replaced",
+    "crm.contact.tombstoned"
+  ],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "runtime_artifacts": [
+    "web/simple_crm.js",
+    "web/simple_crm.css"
+  ],
+  "domain_record_types": [
+    {
+      "record_type_id": "crm.contact.v1",
+      "stable_brane_type": "crm.contact",
+      "version_brane_type": "crm.contact.version",
+      "has_version_relation_type": "crm.contact.has_version",
+      "version_content_relation_type": "crm.contact.version.has_content_object",
+      "created_event_type": "crm.contact.created",
+      "replaced_event_type": "crm.contact.replaced",
+      "tombstoned_event_type": "crm.contact.tombstoned",
+      "record_schema_id": "crm.contact.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "email": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "organization": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "job_title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "lifecycle_stage": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "opportunity",
+              "customer",
+              "other"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "required": [
+          "full_name"
+        ]
+      },
+      "display": {
+        "label_field": "/full_name",
+        "summary_fields": [
+          "/organization",
+          "/job_title",
+          "/lifecycle_stage"
+        ]
+      },
+      "semantic_fields": [
+        "/full_name",
+        "/organization",
+        "/job_title",
+        "/lifecycle_stage"
+      ]
+    }
+  ],
+  "domain_record_presentations": [
+    {
+      "id": "crm.contact.presentation.create.v1",
+      "domain_record_type_id": "crm.contact.v1",
+      "operation": "create",
+      "title": "Create contact",
+      "description": "Add a contact to the shared local CRM.",
+      "fields": [
+        {"name": "full_name", "label": "Full name", "control": "text"},
+        {"name": "email", "label": "Email", "control": "email"},
+        {"name": "phone", "label": "Phone", "control": "tel"},
+        {"name": "organization", "label": "Organization", "control": "text"},
+        {"name": "job_title", "label": "Job title", "control": "text"},
+        {
+          "name": "lifecycle_stage",
+          "label": "Lifecycle stage",
+          "control": "select"
+        },
+        {"name": "notes", "label": "Notes", "control": "multiline_text"},
+        {"name": "tags", "label": "Tags", "control": "tags"}
+      ],
+      "action_label": "Create contact"
+    },
+    {
+      "id": "crm.contact.presentation.read.v1",
+      "domain_record_type_id": "crm.contact.v1",
+      "operation": "read",
+      "title": "Contact details",
+      "description": "Review the current contact record.",
+      "fields": [
+        {"name": "full_name", "label": "Full name", "control": "text"},
+        {"name": "email", "label": "Email", "control": "email"},
+        {"name": "phone", "label": "Phone", "control": "tel"},
+        {"name": "organization", "label": "Organization", "control": "text"},
+        {"name": "job_title", "label": "Job title", "control": "text"},
+        {
+          "name": "lifecycle_stage",
+          "label": "Lifecycle stage",
+          "control": "select"
+        },
+        {"name": "notes", "label": "Notes", "control": "multiline_text"},
+        {"name": "tags", "label": "Tags", "control": "tags"}
+      ]
+    },
+    {
+      "id": "crm.contact.presentation.update.v1",
+      "domain_record_type_id": "crm.contact.v1",
+      "operation": "update",
+      "title": "Update contact",
+      "description": "Replace the current contact fields with the reviewed values.",
+      "fields": [
+        {"name": "full_name", "label": "Full name", "control": "text"},
+        {"name": "email", "label": "Email", "control": "email"},
+        {"name": "phone", "label": "Phone", "control": "tel"},
+        {"name": "organization", "label": "Organization", "control": "text"},
+        {"name": "job_title", "label": "Job title", "control": "text"},
+        {
+          "name": "lifecycle_stage",
+          "label": "Lifecycle stage",
+          "control": "select"
+        },
+        {"name": "notes", "label": "Notes", "control": "multiline_text"},
+        {"name": "tags", "label": "Tags", "control": "tags"}
+      ],
+      "action_label": "Save contact"
+    },
+    {
+      "id": "crm.contact.presentation.delete.v1",
+      "domain_record_type_id": "crm.contact.v1",
+      "operation": "delete",
+      "title": "Remove contact",
+      "description": "Remove this contact from active CRM results.",
+      "action_label": "Remove from active CRM",
+      "confirmation": "Remove this contact from active CRM results? Its append-only history remains for integrity."
+    }
+  ],
+  "view_types": [
+    {
+      "view_type_id": "crm.simple.contacts.view.v1",
+      "title": "Simple CRM",
+      "description": "Browse local contacts and open trusted CRUD forms.",
+      "script_path": "web/simple_crm.js",
+      "style_path": "web/simple_crm.css",
+      "record_access": [
+        {
+          "record_type_id": "crm.contact.v1",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        }
+      ]
+    }
+  ]
+}
