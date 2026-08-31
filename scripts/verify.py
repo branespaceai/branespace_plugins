@@ -62,21 +62,25 @@ _FORBIDDEN_INSTALLED_ENVIRONMENT = (
 )
 _TEST_FILES = (
     "test_local_lexical_provider.py",
+    "test_local_lexical_provider_v2.py",
     "test_verify.py",
 )
 _TEST_MODULES = (
     "tests.test_local_lexical_provider",
+    "tests.test_local_lexical_provider_v2",
     "tests.test_verify",
 )
-_EXPECTED_TEST_COUNT = 18
+_EXPECTED_TEST_COUNT = 27
 _MANIFEST_FILE = "plugin.json"
 _RUNTIME_FILE = "local_lexical_provider.py"
 _PLUGIN_ID = "ai.branespace.spatial.local_lexical"
 _PLUGIN_NAME = "Local Lexical Spatial Semantics"
-_PLUGIN_VERSION = "0.2.2"
+_PLUGIN_VERSION = "0.3.0"
 _PLUGIN_TYPE = "feature"
 _PROVIDER_ID = "ai.branespace.spatial.local_lexical.default"
 _RECORD_PROVIDER_ID = "ai.branespace.spatial.local_lexical.semantic_record"
+_V2_PROVIDER_ID = "ai.branespace.spatial.local_lexical.neighborhood_v2"
+_V2_RECORD_PROVIDER_ID = "ai.branespace.spatial.local_lexical.semantic_record_v2"
 
 
 class VerificationError(RuntimeError):
@@ -813,7 +817,13 @@ def _require_manifest_and_runtime(provider_root: Path) -> None:
             semantic_neighborhood_rank_v1 as contract,
         )
         from branespace.plugin_api.contracts.spatial import (
+            semantic_neighborhood_rank_v2 as contract_v2,
+        )
+        from branespace.plugin_api.contracts.spatial import (
             semantic_record_neighborhood_rank_v1 as record_contract,
+        )
+        from branespace.plugin_api.contracts.spatial import (
+            semantic_record_neighborhood_rank_v2 as record_contract_v2,
         )
 
         manifest = load_plugin_manifest(
@@ -835,11 +845,27 @@ def _require_manifest_and_runtime(provider_root: Path) -> None:
         record_contract.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_CONTRACT_ID,
         record_contract.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_CONTRACT_DIGEST,
     )
+    expected_v2_reference = (
+        contract_v2.SPATIAL_SEMANTIC_NEIGHBORHOOD_RANK_V2_CAPABILITY_NAME,
+        contract_v2.SPATIAL_SEMANTIC_NEIGHBORHOOD_RANK_V2_CONTRACT_STEWARD_PLUGIN_ID,
+        contract_v2.SPATIAL_SEMANTIC_NEIGHBORHOOD_RANK_V2_CONTRACT_ID,
+        contract_v2.SPATIAL_SEMANTIC_NEIGHBORHOOD_RANK_V2_CONTRACT_DIGEST,
+    )
+    expected_record_v2_reference = (
+        record_contract_v2.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_V2_CAPABILITY_NAME,
+        record_contract_v2.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_V2_CONTRACT_STEWARD_PLUGIN_ID,
+        record_contract_v2.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_V2_CONTRACT_ID,
+        record_contract_v2.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_V2_CONTRACT_DIGEST,
+    )
     expected_contracts = (
         ("provides", *expected_reference),
+        ("provides", *expected_v2_reference),
         ("provides", *expected_record_reference),
+        ("provides", *expected_record_v2_reference),
         ("requires", *expected_reference),
+        ("requires", *expected_v2_reference),
         ("requires", *expected_record_reference),
+        ("requires", *expected_record_v2_reference),
     )
     manifest_identity = (
         manifest.id,
@@ -900,28 +926,62 @@ def _require_manifest_and_runtime(provider_root: Path) -> None:
     )
     if runtime_record_contract != expected_record_reference:
         raise VerificationError("runtime semantic-record contract identity drifted")
+    runtime_v2_contract = (
+        runtime.SEMANTIC_NEIGHBORHOOD_CAPABILITY_NAME,
+        runtime.SEMANTIC_NEIGHBORHOOD_CONTRACT_STEWARD_PLUGIN_ID,
+        runtime.SPATIAL_SEMANTIC_NEIGHBORHOOD_RANK_V2_CONTRACT_ID,
+        runtime.SPATIAL_SEMANTIC_NEIGHBORHOOD_RANK_V2_CONTRACT_DIGEST,
+    )
+    if runtime_v2_contract != expected_v2_reference:
+        raise VerificationError("runtime v2 contract identity drifted")
+    runtime_record_v2_contract = (
+        runtime.SEMANTIC_RECORD_NEIGHBORHOOD_CAPABILITY_NAME,
+        runtime.SEMANTIC_NEIGHBORHOOD_CONTRACT_STEWARD_PLUGIN_ID,
+        runtime.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_V2_CONTRACT_ID,
+        runtime.SPATIAL_SEMANTIC_RECORD_NEIGHBORHOOD_RANK_V2_CONTRACT_DIGEST,
+    )
+    if runtime_record_v2_contract != expected_record_v2_reference:
+        raise VerificationError("runtime semantic-record v2 contract identity drifted")
     if (
         runtime.LOCAL_LEXICAL_PLUGIN_ID != _PLUGIN_ID
         or runtime.LOCAL_LEXICAL_PROVIDER_ID != _PROVIDER_ID
         or runtime.LOCAL_LEXICAL_RECORD_PROVIDER_ID != _RECORD_PROVIDER_ID
+        or runtime.LOCAL_LEXICAL_V2_PROVIDER_ID != _V2_PROVIDER_ID
+        or runtime.LOCAL_LEXICAL_RECORD_V2_PROVIDER_ID != _V2_RECORD_PROVIDER_ID
     ):
         raise VerificationError("runtime provider identity drifted")
     registration = _Registration()
     runtime.register(registration)
-    if registration.capabilities != [
+    expected_capability_metadata = [
         {
             "provider_id": _PROVIDER_ID,
             "capability_name": expected_reference[0],
             "risk_class": "low",
-            "handler": runtime.handle_semantic_neighborhood_rank,
         },
         {
             "provider_id": _RECORD_PROVIDER_ID,
             "capability_name": expected_record_reference[0],
             "risk_class": "low",
-            "handler": runtime.handle_semantic_record_neighborhood_rank,
         },
-    ] or registration.contracts != [
+        {
+            "provider_id": _V2_PROVIDER_ID,
+            "capability_name": expected_v2_reference[0],
+            "risk_class": "low",
+        },
+        {
+            "provider_id": _V2_RECORD_PROVIDER_ID,
+            "capability_name": expected_record_v2_reference[0],
+            "risk_class": "low",
+        },
+    ]
+    capability_metadata = [
+        {key: value for key, value in capability.items() if key != "handler"}
+        for capability in registration.capabilities
+    ]
+    handlers = [capability.get("handler") for capability in registration.capabilities]
+    v2_message_provider = getattr(handlers[2], "__self__", None) if len(handlers) == 4 else None
+    v2_record_provider = getattr(handlers[3], "__self__", None) if len(handlers) == 4 else None
+    expected_contract_registration = [
         {
             "provider_id": _PROVIDER_ID,
             "steward_plugin_id": expected_reference[1],
@@ -934,7 +994,32 @@ def _require_manifest_and_runtime(provider_root: Path) -> None:
             "contract_id": expected_record_reference[2],
             "contract_digest": expected_record_reference[3],
         },
-    ]:
+        {
+            "provider_id": _V2_PROVIDER_ID,
+            "steward_plugin_id": expected_v2_reference[1],
+            "contract_id": expected_v2_reference[2],
+            "contract_digest": expected_v2_reference[3],
+        },
+        {
+            "provider_id": _V2_RECORD_PROVIDER_ID,
+            "steward_plugin_id": expected_record_v2_reference[1],
+            "contract_id": expected_record_v2_reference[2],
+            "contract_digest": expected_record_v2_reference[3],
+        },
+    ]
+    if (
+        capability_metadata != expected_capability_metadata
+        or len(handlers) != 4
+        or handlers[0] is not runtime.handle_semantic_neighborhood_rank
+        or handlers[1] is not runtime.handle_semantic_record_neighborhood_rank
+        or type(v2_message_provider) is not runtime._LocalLexicalV2SnapshotProvider
+        or type(v2_record_provider) is not runtime._LocalLexicalV2SnapshotProvider
+        or v2_message_provider._lane != "message"
+        or v2_record_provider._lane != "record"
+        or getattr(handlers[2], "__name__", None) != "handle"
+        or getattr(handlers[3], "__name__", None) != "handle"
+        or registration.contracts != expected_contract_registration
+    ):
         raise VerificationError("runtime registration drifted")
 
 

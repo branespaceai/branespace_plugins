@@ -12,7 +12,12 @@ artifact is `local_lexical_provider.py`.
 - Production runtime code must perform no network, model, filesystem, process,
   secret, settings, or durable-state effects.
 - Core owns candidate selection, contract stewardship, response validation,
-  final rank assignment, lifecycle, authority, and the disposable projection.
+  lifecycle, authority, and the disposable projection. Under v1, Core assigns
+  final ranks. Under v2, the provider authors one diversified contiguous rank
+  and Core validates and preserves it.
+- The v2 runtime may retain only contract-bounded, process-local query state
+  with explicit expiry and capacity bounds. It must not retain raw focus text,
+  own durable state, or perform I/O.
 - The runtime may register only the exact low-risk spatial-neighborhood and
   semantic-record-neighborhood contracts declared in both directions in
   `plugin.json`.

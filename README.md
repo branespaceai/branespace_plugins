@@ -2,9 +2,10 @@
 
 This first-party Branespace plugin provides the built-in, first-run fallback for
 `spatial.semantic_neighborhood.rank` and
-`spatial.semantic_record_neighborhood.rank`. It ranks the bounded message or
-active plugin-authored domain-record candidates selected by Core using
-deterministic normalized token overlap.
+`spatial.semantic_record_neighborhood.rank`. It supports the frozen one-shot v1
+contracts and the additive whole-conversation v2 snapshot contracts. Core
+selects bounded message or active plugin-authored domain-record candidates; the
+provider ranks them using deterministic normalized token overlap.
 
 The provider is deliberately small:
 
@@ -15,18 +16,24 @@ The provider is deliberately small:
 - automatic conversation focus keeps each bounded message distinct, weighting
   the strongest lexical match with reinforcement from the best recurring
   matches, while an explicitly selected turn retains exact per-message scoring;
+- v2 streams the complete eligible focus through a bounded, text-free lexical
+  topic sketch, retaining only keyed evidence in 4,096 fixed hashed slots in at
+  most 16 process-local snapshots with a five-minute expiry;
+- v2 keeps only the latest append acknowledgement for immediate uncertain
+  response replay, never an unbounded message or batch history;
 - scores use deterministic integer millionths at the provider boundary;
-- ties follow the contract's stable Core ordering.
+- v1 ties follow the contract's stable Core ordering; v2 authors the
+  diversified contiguous rank that Core validates and preserves.
 
-Core remains the contract steward, selects the bounded snapshot, validates the
-response, assigns final ranks, and owns the resulting disposable spatial
-projection. The executable plugin lives in this independent repository in
-accordance with Branespace's first-party plugin ownership boundary.
+Core remains the contract steward, selects and streams the bounded inputs,
+validates every response, and owns the resulting disposable spatial projection.
+The executable plugin lives in this independent repository in accordance with
+Branespace's first-party plugin ownership boundary.
 
-Provider-owned conformance is deliberately Core-independent:
+Provider-owned conformance runs against the current public Core plugin API:
 
 ```console
-python3.14 -B -m unittest discover -s tests -t . -v
+<core-venv>/bin/python -B -m unittest discover -s tests -t . -v
 ruff check --no-cache .
 ruff format --check --no-cache .
 ```
@@ -43,7 +50,7 @@ material. It validates the manifest with the installed Core activation schema,
 binds the manifest and runtime artifact to their exact bytes and registration,
 checks the exact provided and required contract directions, fences every loaded
 `branespace` module to the canonical `purelib/branespace` package, runs the
-frozen 18-test inventory with no skipped or expected outcomes, and runs the
+frozen 27-test inventory with no skipped or expected outcomes, and runs the
 sibling Ruff executable with caches disabled. Repository inspection uses
 authenticated literal `/usr/bin/git`, a closed Git environment, and rejects Git
 metadata redirection, alternate object stores, grafts, and replacement refs.
