@@ -3,12 +3,12 @@
 
   var PROTOCOL = "branespace.sandbox_view.bridge.v1";
   var PLUGIN_ID = "ai.branespace.crm.simple";
-  var VIEW_TYPE_ID = "crm.simple.contacts.view.v1";
-  var RECORD_TYPE_ID = "crm.contact.v1";
+  var VIEW_TYPE_ID = "crm.simple.workspace.view.v2";
   var RECORD_REQUEST_TIMEOUT_MS = 30000;
   var PRESENTATION_REQUEST_TIMEOUT_MS = 31 * 60 * 1000;
   var MAX_PENDING_REQUESTS = 16;
   var MAX_STRING_LENGTH = 32768;
+  var MAX_DOCUMENT_NODES = 512;
   var SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
   var ERROR_CODES = Object.freeze([
     "invalid_request",
@@ -19,10 +19,44 @@
     "unavailable",
     "internal_error",
   ]);
+  var RECORD_TYPES = Object.freeze([
+    Object.freeze({
+      id: "crm.account.v1",
+      singular: "account",
+      plural: "Accounts",
+      empty: "No active accounts yet.",
+    }),
+    Object.freeze({
+      id: "crm.contact.v2",
+      singular: "contact",
+      plural: "Contacts",
+      empty: "No active contacts yet.",
+    }),
+    Object.freeze({
+      id: "crm.contact_account_relationship.v1",
+      singular: "relationship",
+      plural: "Relationships",
+      empty: "No active relationships yet.",
+    }),
+    Object.freeze({
+      id: "crm.opportunity.v1",
+      singular: "opportunity",
+      plural: "Opportunities",
+      empty: "No active opportunities yet.",
+    }),
+    Object.freeze({
+      id: "crm.activity.v1",
+      singular: "activity",
+      plural: "Activities",
+      empty: "No active activities yet.",
+    }),
+  ]);
+
   var port = null;
   var mountNonce = null;
   var nextRequestNumber = 1;
   var pending = new Map();
+  var currentTypeIndex = 0;
   var records = [];
   var selectedRecord = null;
   var currentCursor = null;
@@ -32,6 +66,7 @@
   var bridgeReady = false;
 
   var app;
+  var nav;
   var list;
   var listStatus;
   var detail;
@@ -40,26 +75,11 @@
   var refreshButton;
   var previousButton;
   var nextButton;
+  var navButtons = [];
 
-  var FIELD_LABELS = Object.freeze({
-    full_name: "Full name",
-    email: "Email",
-    phone: "Phone",
-    organization: "Organization",
-    job_title: "Job title",
-    lifecycle_stage: "Lifecycle stage",
-    notes: "Notes",
-    tags: "Tags",
-  });
-  var FIELD_LIMITS = Object.freeze({
-    full_name: 160,
-    email: 254,
-    phone: 64,
-    organization: 160,
-    job_title: 160,
-    lifecycle_stage: 11,
-    notes: 4096,
-  });
+  function currentType() {
+    return RECORD_TYPES[currentTypeIndex];
+  }
 
   function element(name, className, text) {
     var node = document.createElement(name);
@@ -86,12 +106,18 @@
     appReady = true;
     document.body.textContent = "";
     app = element("main", "crm-app");
-    app.setAttribute("aria-label", "Simple CRM contacts");
+    app.setAttribute("aria-label", "Simple CRM workspace");
 
     var toolbar = element("header", "crm-toolbar");
-    toolbar.appendChild(element("h1", "crm-heading", "Simple CRM"));
+    var titleGroup = element("div", "crm-title-group");
+    titleGroup.appendChild(element("h1", "crm-heading", "Simple CRM"));
+    titleGroup.appendChild(
+      element("p", "crm-subheading", "Accounts, people, pipeline, and activity"),
+    );
+    toolbar.appendChild(titleGroup);
+
     var toolbarActions = element("div", "crm-toolbar-actions");
-    createButton = button("Create contact", "crm-primary", function () {
+    createButton = button("Create account", "crm-primary", function () {
       presentOperation("domain_records.present_create");
     });
     refreshButton = button("Refresh", "", function () {
@@ -101,9 +127,20 @@
     toolbarActions.appendChild(refreshButton);
     toolbar.appendChild(toolbarActions);
 
+    nav = element("nav", "crm-type-nav");
+    nav.setAttribute("aria-label", "CRM record types");
+    RECORD_TYPES.forEach(function (typeValue, index) {
+      var navButton = button(typeValue.plural, "crm-type-button", function () {
+        switchType(index);
+      });
+      navButton.setAttribute("aria-pressed", index === currentTypeIndex ? "true" : "false");
+      navButtons.push(navButton);
+      nav.appendChild(navButton);
+    });
+
     var body = element("div", "crm-body");
     var listPanel = element("section", "crm-list-panel");
-    listPanel.setAttribute("aria-label", "Contacts");
+    listPanel.setAttribute("aria-label", "CRM records");
     listStatus = element("p", "crm-status", "Connecting to Branespace…");
     listStatus.setAttribute("role", "status");
     list = element("ul", "crm-list");
@@ -112,8 +149,7 @@
       if (!previousCursors.length) {
         return;
       }
-      var cursor = previousCursors.pop();
-      loadRecords(cursor, false);
+      loadRecords(previousCursors.pop(), false);
     });
     nextButton = button("Next", "", function () {
       if (!nextCursor) {
@@ -129,18 +165,19 @@
     listPanel.appendChild(pagination);
 
     detail = element("section", "crm-detail-panel");
-    detail.setAttribute("aria-label", "Contact details");
-    renderEmptyDetail("Select a contact to review its current record.");
+    detail.setAttribute("aria-label", "CRM record details");
+    renderEmptyDetail("Select an account to review its current record.");
     body.appendChild(listPanel);
     body.appendChild(detail);
 
-    status = element("p", "crm-status", "Waiting for the secure host bridge.");
+    status = element("p", "crm-status crm-global-status", "Waiting for the secure host bridge.");
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
-    toolbar.appendChild(status);
 
     app.appendChild(toolbar);
+    app.appendChild(nav);
     app.appendChild(body);
+    app.appendChild(status);
     document.body.appendChild(app);
     setControlsDisabled(true);
     if (bridgeReady) {
@@ -148,12 +185,33 @@
     }
   }
 
-  function setControlsDisabled(disabled) {
-    [createButton, refreshButton, previousButton, nextButton].forEach(function (node) {
-      if (node) {
-        node.disabled = disabled;
-      }
+  function switchType(index) {
+    if (!Number.isSafeInteger(index) || index < 0 || index >= RECORD_TYPES.length) {
+      return;
+    }
+    currentTypeIndex = index;
+    records = [];
+    selectedRecord = null;
+    currentCursor = null;
+    nextCursor = null;
+    previousCursors = [];
+    navButtons.forEach(function (node, itemIndex) {
+      node.setAttribute("aria-pressed", itemIndex === index ? "true" : "false");
     });
+    createButton.textContent = "Create " + currentType().singular;
+    renderEmptyDetail(
+      "Select a " + currentType().singular + " to review its current record.",
+    );
+    loadRecords(null, true);
+  }
+
+  function setControlsDisabled(disabled) {
+    [createButton, refreshButton, previousButton, nextButton].concat(navButtons)
+      .forEach(function (node) {
+        if (node) {
+          node.disabled = disabled;
+        }
+      });
     if (!disabled) {
       previousButton.disabled = previousCursors.length === 0;
       nextButton.disabled = !nextCursor;
@@ -162,7 +220,9 @@
 
   function setStatus(message, isError) {
     status.textContent = boundedText(message, "Status message");
-    status.className = isError ? "crm-error" : "crm-status";
+    status.className = isError
+      ? "crm-error crm-global-status"
+      : "crm-status crm-global-status";
   }
 
   function startApplication() {
@@ -175,15 +235,19 @@
   }
 
   function loadRecords(cursor, resetHistory) {
-    listStatus.textContent = "Loading contacts…";
+    var typeValue = currentType();
+    listStatus.textContent = "Loading " + typeValue.plural.toLowerCase() + "…";
     setControlsDisabled(true);
     var fields = { limit: 50 };
     if (cursor) {
       fields.cursor = cursor;
     }
-    request("domain_records.query", fields)
+    request("domain_records.query", typeValue.id, fields)
       .then(function (result) {
-        var page = parseQueryResult(result);
+        if (typeValue !== currentType()) {
+          return;
+        }
+        var page = result;
         records = page.records;
         currentCursor = cursor || null;
         nextCursor = page.next_cursor || null;
@@ -191,24 +255,31 @@
           previousCursors = [];
         }
         renderList();
-        setStatus("Showing " + records.length + " active contact records.", false);
+        setStatus(
+          "Showing " + records.length + " active " + typeValue.singular + " records.",
+          false,
+        );
       })
       .catch(function (error) {
-        listStatus.textContent = "Contacts are unavailable.";
+        if (typeValue !== currentType()) {
+          return;
+        }
+        listStatus.textContent = typeValue.plural + " are unavailable.";
         setStatus(error.message, true);
       })
       .finally(function () {
-        setControlsDisabled(port === null);
+        if (typeValue === currentType()) {
+          setControlsDisabled(port === null);
+        }
       });
   }
 
   function renderList() {
+    var typeValue = currentType();
     list.textContent = "";
-    if (!records.length) {
-      listStatus.textContent = "No active contacts yet.";
-    } else {
-      listStatus.textContent = records.length + " contacts";
-    }
+    listStatus.textContent = records.length
+      ? records.length + " " + typeValue.plural.toLowerCase()
+      : typeValue.empty;
     records.forEach(function (record) {
       var item = element("li", "");
       var recordButton = button("", "crm-record-button", function () {
@@ -232,20 +303,27 @@
   }
 
   function loadRecord(recordId) {
-    renderEmptyDetail("Loading contact…");
-    request("domain_records.read", { record_id: recordId })
+    var typeValue = currentType();
+    renderEmptyDetail("Loading " + typeValue.singular + "…");
+    request("domain_records.read", typeValue.id, { record_id: recordId })
       .then(function (result) {
-        var parsed = parseReadResult(result);
+        if (typeValue !== currentType()) {
+          return;
+        }
+        var parsed = result;
         if (parsed.record.record_id !== recordId) {
-          throw new Error("The host returned a different contact record.");
+          throw new Error("The host returned a different CRM record.");
         }
         selectedRecord = parsed;
         renderList();
         renderDetail();
       })
       .catch(function (error) {
+        if (typeValue !== currentType()) {
+          return;
+        }
         selectedRecord = null;
-        renderEmptyDetail("This contact is unavailable.", true);
+        renderEmptyDetail("This " + typeValue.singular + " is unavailable.", true);
         setStatus(error.message, true);
       });
   }
@@ -258,22 +336,26 @@
   function renderDetail() {
     detail.textContent = "";
     if (!selectedRecord) {
-      renderEmptyDetail("Select a contact to review its current record.");
+      renderEmptyDetail(
+        "Select a " + currentType().singular + " to review its current record.",
+      );
       return;
     }
     var record = selectedRecord.record;
     var documentValue = selectedRecord.document;
     var card = element("article", "crm-detail-card");
+    var eyebrow = element("p", "crm-eyebrow", currentType().singular);
+    card.appendChild(eyebrow);
     card.appendChild(element("h2", "crm-detail-title", record.label));
     if (record.summary) {
       card.appendChild(element("p", "crm-muted", record.summary));
     }
     var fields = element("dl", "crm-fields");
-    Object.keys(FIELD_LABELS).forEach(function (name) {
-      var field = element("div", "crm-field");
-      field.appendChild(element("dt", "", FIELD_LABELS[name]));
-      field.appendChild(element("dd", "", displayValue(documentValue[name])));
-      fields.appendChild(field);
+    Object.keys(documentValue).sort().forEach(function (name) {
+      var fieldNode = element("div", "crm-field");
+      fieldNode.appendChild(element("dt", "", humanize(name)));
+      fieldNode.appendChild(element("dd", "", displayValue(documentValue[name])));
+      fields.appendChild(fieldNode);
     });
     card.appendChild(fields);
     card.appendChild(
@@ -298,6 +380,12 @@
     detail.appendChild(card);
   }
 
+  function humanize(value) {
+    return value.replaceAll("_", " ").replace(/^./, function (first) {
+      return first.toUpperCase();
+    });
+  }
+
   function displayValue(value) {
     if (Array.isArray(value)) {
       return value.length ? value.join(", ") : "Not set";
@@ -305,27 +393,39 @@
     if (typeof value === "string" && value) {
       return value;
     }
+    if (typeof value === "number" && Number.isSafeInteger(value)) {
+      return String(value);
+    }
+    if (typeof value === "boolean") {
+      return value ? "Yes" : "No";
+    }
     return "Not set";
   }
 
   function presentOperation(method, recordId) {
+    var typeValue = currentType();
     var fields = {};
     if (recordId) {
       fields.record_id = recordId;
     }
     setStatus("Opening a trusted Branespace form…", false);
-    request(method, fields)
+    request(method, typeValue.id, fields)
       .then(function (response) {
+        if (typeValue !== currentType()) {
+          return;
+        }
         if (response.outcome === "completed") {
-          setStatus("The trusted operation completed. Refreshing contacts…", false);
+          setStatus("The trusted operation completed. Refreshing current records…", false);
           selectedRecord = null;
-          renderEmptyDetail("Select a contact to review its current record.");
+          renderEmptyDetail(
+            "Select a " + typeValue.singular + " to review its current record.",
+          );
           loadRecords(currentCursor, false);
           return;
         }
         var messages = {
           cancelled: "The trusted operation was cancelled.",
-          conflict: "The contact changed. Refresh before trying again.",
+          conflict: "The record changed. Refresh before trying again.",
           unavailable: "The trusted operation is currently unavailable.",
           outcome_unknown:
             "The operation outcome is unknown. Refresh exact state before deciding what to do.",
@@ -333,16 +433,21 @@
         setStatus(messages[response.outcome] || "The trusted operation did not complete.", true);
       })
       .catch(function (error) {
-        setStatus(error.message, true);
+        if (typeValue === currentType()) {
+          setStatus(error.message, true);
+        }
       });
   }
 
-  function request(method, fields) {
+  function request(method, recordTypeId, fields) {
     if (!port || !mountNonce) {
       return Promise.reject(new Error("The secure host bridge is unavailable."));
     }
+    if (!recordType(recordTypeId)) {
+      return Promise.reject(new Error("The CRM record type is unavailable."));
+    }
     if (pending.size >= MAX_PENDING_REQUESTS) {
-      return Promise.reject(new Error("Too many contact requests are already in progress."));
+      return Promise.reject(new Error("Too many CRM requests are already in progress."));
     }
     var requestId = "crm-request-" + nextRequestNumber;
     nextRequestNumber += 1;
@@ -353,7 +458,7 @@
         mount_nonce: mountNonce,
         request_id: requestId,
         method: method,
-        record_type_id: RECORD_TYPE_ID,
+        record_type_id: recordTypeId,
       },
       fields,
     );
@@ -364,10 +469,11 @@
           : PRESENTATION_REQUEST_TIMEOUT_MS;
       var timeout = window.setTimeout(function () {
         pending.delete(requestId);
-        reject(new Error("The contact request timed out."));
+        reject(new Error("The CRM request timed out."));
       }, timeoutMilliseconds);
       pending.set(requestId, {
         method: method,
+        recordTypeId: recordTypeId,
         resolve: resolve,
         reject: reject,
         timeout: timeout,
@@ -377,18 +483,21 @@
       } catch (_error) {
         window.clearTimeout(timeout);
         pending.delete(requestId);
-        reject(new Error("The contact request could not be sent."));
+        reject(new Error("The CRM request could not be sent."));
       }
+    });
+  }
+
+  function recordType(recordTypeId) {
+    return RECORD_TYPES.find(function (candidate) {
+      return candidate.id === recordTypeId;
     });
   }
 
   function onPortMessage(event) {
     var message = event.data;
-    if (!isObject(message)) {
-      closeBridge("The host bridge returned an invalid message.");
-      return;
-    }
     if (
+      !isObject(message) ||
       message.protocol !== PROTOCOL ||
       message.mount_nonce !== mountNonce ||
       typeof message.request_id !== "string" ||
@@ -453,7 +562,16 @@
         closeBridge("The host bridge returned an invalid record response.");
         return;
       }
-      active.resolve(message.result);
+      try {
+        active.resolve(
+          active.method === "domain_records.query"
+            ? parseQueryResult(message.result, active.recordTypeId)
+            : parseReadResult(message.result, active.recordTypeId),
+        );
+      } catch (error) {
+        active.reject(error);
+        closeBridge("The host bridge returned invalid CRM data.");
+      }
       return;
     }
     if (
@@ -528,12 +646,12 @@
     }
   }
 
-  function parseQueryResult(value) {
+  function parseQueryResult(value, expectedRecordTypeId) {
     if (
       !isObject(value) ||
       value.schema_version !== 1 ||
       value.declaring_plugin_id !== PLUGIN_ID ||
-      value.record_type_id !== RECORD_TYPE_ID ||
+      value.record_type_id !== expectedRecordTypeId ||
       typeof value.declaration_digest !== "string" ||
       !SHA256_DIGEST.test(value.declaration_digest) ||
       !Number.isSafeInteger(value.corpus_revision) ||
@@ -541,7 +659,7 @@
       !Array.isArray(value.records) ||
       value.records.length > 50
     ) {
-      throw new Error("The host returned an invalid contact page.");
+      throw new Error("The host returned an invalid CRM page.");
     }
     var allowed = [
       "schema_version",
@@ -556,15 +674,17 @@
       boundedText(value.next_cursor, "Next cursor", 512);
     }
     if (!hasExactKeys(value, allowed)) {
-      throw new Error("The host returned an invalid contact page.");
+      throw new Error("The host returned an invalid CRM page.");
     }
     return {
-      records: value.records.map(parseRecordSummary),
+      records: value.records.map(function (record) {
+        return parseRecordSummary(record, false);
+      }),
       next_cursor: value.next_cursor,
     };
   }
 
-  function parseReadResult(value) {
+  function parseReadResult(value, expectedRecordTypeId) {
     if (
       !isObject(value) ||
       !hasExactKeys(value, ["schema_version", "record", "document", "corpus_revision"]) ||
@@ -573,21 +693,24 @@
       value.corpus_revision < 0 ||
       !isObject(value.document)
     ) {
-      throw new Error("The host returned an invalid contact record.");
+      throw new Error("The host returned an invalid CRM record.");
     }
     var record = parseRecordSummary(value.record, true);
-    if (record.record_type_id !== RECORD_TYPE_ID) {
-      throw new Error("The host returned a contact from another record type.");
+    if (
+      record.record_type_id !== expectedRecordTypeId ||
+      record.declaring_plugin_id !== PLUGIN_ID
+    ) {
+      throw new Error("The host returned a record from another CRM type.");
     }
-    if (record.declaring_plugin_id !== PLUGIN_ID) {
-      throw new Error("The host returned a contact from another plugin.");
-    }
-    return { record: record, document: parseDocument(value.document) };
+    return {
+      record: record,
+      document: parseDocument(value.document),
+    };
   }
 
   function parseRecordSummary(value, extended) {
     if (!isObject(value)) {
-      throw new Error("The host returned an invalid contact summary.");
+      throw new Error("The host returned an invalid CRM summary.");
     }
     var keys = [
       "record_id",
@@ -604,11 +727,11 @@
       keys.push("declaring_plugin_id", "record_type_id", "declaration_digest");
     }
     if (!hasExactKeys(value, keys) || value.lifecycle_state !== "active") {
-      throw new Error("The host returned an invalid contact summary.");
+      throw new Error("The host returned an invalid CRM summary.");
     }
     boundedText(value.record_id, "Record identity", 255);
-    boundedText(value.label, "Record label", 160);
-    boundedText(value.summary, "Record summary", 512);
+    boundedText(value.label, "Record label", 4096);
+    boundedText(value.summary, "Record summary", 4096);
     boundedText(value.created_at, "Created time", 64);
     boundedText(value.changed_at, "Changed time", 64);
     if (
@@ -619,56 +742,61 @@
       !Number.isSafeInteger(value.changed_event_sequence) ||
       value.changed_event_sequence < value.created_event_sequence
     ) {
-      throw new Error("The host returned an invalid contact revision.");
+      throw new Error("The host returned an invalid CRM revision.");
     }
-    if (extended) {
-      if (
-        typeof value.declaration_digest !== "string" ||
-        !SHA256_DIGEST.test(value.declaration_digest)
-      ) {
-        throw new Error("The host returned an invalid declaration digest.");
-      }
+    if (
+      extended &&
+      (typeof value.declaration_digest !== "string" ||
+        !SHA256_DIGEST.test(value.declaration_digest))
+    ) {
+      throw new Error("The host returned an invalid declaration digest.");
     }
     return value;
   }
 
   function parseDocument(value) {
-    var allowed = Object.keys(FIELD_LABELS);
-    var keys = Object.keys(value);
-    if (
-      keys.indexOf("full_name") === -1 ||
-      keys.some(function (key) {
-        return allowed.indexOf(key) === -1;
-      })
-    ) {
-      throw new Error("The host returned an invalid contact document.");
-    }
-    keys.forEach(function (key) {
-      var item = value[key];
-      if (key === "tags") {
-        if (
-          !Array.isArray(item) ||
-          item.length > 16 ||
-          item.some(function (tag) {
-            return typeof tag !== "string" || tag.length === 0 || tag.length > 64;
-          })
-        ) {
-          throw new Error("The host returned invalid contact tags.");
-        }
-      } else {
-        boundedText(item, "Contact field", FIELD_LIMITS[key]);
-        if (item.length === 0) {
-          throw new Error("The host returned an empty contact field.");
-        }
-        if (
-          key === "lifecycle_stage" &&
-          ["lead", "opportunity", "customer", "other"].indexOf(item) === -1
-        ) {
-          throw new Error("The host returned an invalid lifecycle stage.");
-        }
-      }
-    });
+    var budget = { nodes: 0 };
+    validateJsonValue(value, 0, budget);
     return value;
+  }
+
+  function validateJsonValue(value, depth, budget) {
+    budget.nodes += 1;
+    if (budget.nodes > MAX_DOCUMENT_NODES || depth > 8) {
+      throw new Error("The host returned an excessive CRM document.");
+    }
+    if (
+      value === null ||
+      typeof value === "boolean" ||
+      (typeof value === "number" && Number.isSafeInteger(value))
+    ) {
+      return;
+    }
+    if (typeof value === "string") {
+      boundedText(value, "CRM field", MAX_STRING_LENGTH);
+      return;
+    }
+    if (Array.isArray(value)) {
+      if (value.length > 64) {
+        throw new Error("The host returned an excessive CRM list.");
+      }
+      value.forEach(function (item) {
+        validateJsonValue(item, depth + 1, budget);
+      });
+      return;
+    }
+    if (isObject(value)) {
+      var keys = Object.keys(value);
+      if (keys.length > 64) {
+        throw new Error("The host returned an excessive CRM object.");
+      }
+      keys.forEach(function (key) {
+        boundedText(key, "CRM field name", 128);
+        validateJsonValue(value[key], depth + 1, budget);
+      });
+      return;
+    }
+    throw new Error("The host returned an invalid CRM field.");
   }
 
   function boundedText(value, label, maximum) {

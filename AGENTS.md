@@ -3,14 +3,14 @@
 ## Scope
 
 These instructions apply to this independent official plugin repository. The
-plugin owns the `crm.contact` vocabulary, the contact document schema, contact
-labels and semantic fields, and its four declarative CRUD presentations.
+plugin owns all CRM vocabulary, record schemas, references, labels, semantic
+fields, and declarative CRUD presentations.
 
 ## Boundaries
 
-- Contact state is shared Branespace state. Core owns the canonical atomic
-  brane, object, relation, event, and projection transaction; this plugin must
-  not create a competing private contact database.
+- In local mode, CRM state is shared Branespace state. Core owns the canonical
+  atomic brane, object, relation, event, and projection transaction; this
+  plugin must not create a competing local CRM database.
 - The manifest is inert data. Presentation declarations may contain only the
   admitted closed declarative vocabulary; do not add HTML, CSS, JavaScript,
   URLs, import paths, or executable expressions.

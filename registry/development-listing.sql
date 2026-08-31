@@ -52,11 +52,11 @@ INSERT INTO plugins (
   'branespace-simple-crm',
   'ai.branespace',
   'Simple CRM',
-  'A local-first contact CRM with declarative CRUD forms and a sandboxed application view.',
-  'The official Simple CRM R&D example. Contact state is canonical Branespace record truth; the plugin owns its schema, semantic selectors, four CRUD presentations, and one bounded sandbox view. Install this development checkout from the explicit local plugin source root.',
+  'A local-first CRM workspace with typed relationships, declarative CRUD forms, and a sandboxed application view.',
+  'The official Simple CRM R&D example. Accounts, contacts, relationships, opportunities, and activities are canonical Branespace record truth; the plugin owns every domain schema, relation, semantic selector, CRUD presentation, and one bounded sandbox view. Install this development checkout from the explicit local plugin source root.',
   'sandbox-only',
   'official',
-  '0.1.1',
+  '0.2.0',
   'alpha',
   'AGPL-3.0-only',
   NULL,
@@ -68,7 +68,7 @@ INSERT INTO plugins (
   1,
   1,
   'published',
-  'ai.branespace.crm.simple simple crm local-first contact contacts canonical branespace records declarative crud forms sandboxed application view semantic crm & erp productivity ui visualization',
+  'ai.branespace.crm.simple simple crm local-first accounts contacts relationships opportunities activities pipeline canonical branespace records declarative crud forms sandboxed application view semantic crm & erp productivity ui visualization',
   '2026-08-29T00:00:00.000Z',
   '2026-08-29T00:00:00.000Z'
 )
@@ -109,8 +109,8 @@ INSERT INTO plugin_categories (plugin_id, category_id) VALUES
 INSERT INTO plugin_contributions (
   plugin_id, kind, contribution_count, label
 ) VALUES
-  ('ai.branespace.crm.simple', 'domain-record-type', 1, 'Contact record'),
-  ('ai.branespace.crm.simple', 'presentation', 4, 'Contact CRUD forms'),
+  ('ai.branespace.crm.simple', 'domain-record-type', 5, 'CRM record types'),
+  ('ai.branespace.crm.simple', 'presentation', 20, 'CRM CRUD forms'),
   ('ai.branespace.crm.simple', 'view', 1, 'Sandboxed Simple CRM application');
 
 INSERT INTO plugin_versions (
@@ -120,14 +120,14 @@ INSERT INTO plugin_versions (
   signature_status, compatibility_json, status
 ) VALUES (
   'ai.branespace.crm.simple',
-  '0.1.1',
+  '0.2.0',
   'alpha',
   '2026-08-29T00:00:00.000Z',
   'Local R&D catalog listing. Install from the explicit plugin source root; Registry acquisition is unavailable.',
-  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.1.1","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"sandbox-only","summary":"A local-first contact CRM with canonical Branespace records, declarative CRUD forms, and a sandboxed application view.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":[],"dependencies":[]}',
-  '6b7829f70ef0911af51f38933569c4472e6e25872ad70ee515a5a24bf893373b',
-  'development-unavailable/ai.branespace.crm.simple/0.1.1',
-  '440cd6957ffb61c99d730ec754dab0c7bbffa1a6c13d9a26e8b3d3c9232ced84',
+  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.2.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"sandbox-only","summary":"A local-first CRM workspace for accounts, contacts, relationships, opportunities, and activities.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":[],"dependencies":[]}',
+  '1b19514b534406488f7bd8990426050d81c18e866390a5e27178028fffc83ab8',
+  'development-unavailable/ai.branespace.crm.simple/0.2.0',
+  '985527b1e9a7c89c77ea59990359d1a13266e3e5e62690879b97a46ee2efc9c1',
   0,
   'prototype-unsigned',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
@@ -136,7 +136,7 @@ INSERT INTO plugin_versions (
 
 INSERT INTO registry_metadata (key, value, updated_at) VALUES (
   'catalog_revision',
-  'local-rnd-2026-08-30.crm-simple.2',
+  'local-rnd-2026-08-31.crm-simple.3',
   '2026-08-29T00:00:00.000Z'
 )
 ON CONFLICT(key) DO UPDATE SET

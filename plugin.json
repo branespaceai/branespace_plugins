@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.crm.simple",
   "name": "Simple CRM",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -9,17 +9,53 @@
     "requires": []
   },
   "brane_types": [
+    "crm.account",
+    "crm.account.version",
     "crm.contact",
-    "crm.contact.version"
+    "crm.contact.version",
+    "crm.contact_account_relationship",
+    "crm.contact_account_relationship.version",
+    "crm.opportunity",
+    "crm.opportunity.version",
+    "crm.activity",
+    "crm.activity.version"
   ],
   "relation_types": [
+    "crm.account.has_version",
+    "crm.account.version.has_content_object",
     "crm.contact.has_version",
-    "crm.contact.version.has_content_object"
+    "crm.contact.version.has_content_object",
+    "crm.contact.version.has_primary_account",
+    "crm.contact_account_relationship.has_version",
+    "crm.contact_account_relationship.version.has_content_object",
+    "crm.contact_account_relationship.version.has_account",
+    "crm.contact_account_relationship.version.has_contact",
+    "crm.opportunity.has_version",
+    "crm.opportunity.version.has_content_object",
+    "crm.opportunity.version.has_account",
+    "crm.opportunity.version.has_primary_contact",
+    "crm.activity.has_version",
+    "crm.activity.version.has_content_object",
+    "crm.activity.version.has_account",
+    "crm.activity.version.has_contact",
+    "crm.activity.version.has_opportunity"
   ],
   "event_types": [
+    "crm.account.created",
+    "crm.account.replaced",
+    "crm.account.tombstoned",
     "crm.contact.created",
     "crm.contact.replaced",
-    "crm.contact.tombstoned"
+    "crm.contact.tombstoned",
+    "crm.contact_account_relationship.created",
+    "crm.contact_account_relationship.replaced",
+    "crm.contact_account_relationship.tombstoned",
+    "crm.opportunity.created",
+    "crm.opportunity.replaced",
+    "crm.opportunity.tombstoned",
+    "crm.activity.created",
+    "crm.activity.replaced",
+    "crm.activity.tombstoned"
   ],
   "projections": [],
   "streams": [],
@@ -31,7 +67,91 @@
   ],
   "domain_record_types": [
     {
-      "record_type_id": "crm.contact.v1",
+      "record_type_id": "crm.account.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "version_content_relation_type": "crm.account.version.has_content_object",
+      "created_event_type": "crm.account.created",
+      "replaced_event_type": "crm.account.replaced",
+      "tombstoned_event_type": "crm.account.tombstoned",
+      "record_schema_id": "crm.account.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "website": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "industry": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "lifecycle_stage": {
+            "type": "string",
+            "enum": [
+              "prospect",
+              "customer",
+              "partner",
+              "inactive"
+            ]
+          },
+          "billing_city": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "billing_country": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "name",
+          "lifecycle_stage"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/industry",
+          "/lifecycle_stage",
+          "/billing_city"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/industry",
+        "/lifecycle_stage",
+        "/billing_city",
+        "/billing_country",
+        "/notes"
+      ]
+    },
+    {
+      "record_type_id": "crm.contact.v2",
       "stable_brane_type": "crm.contact",
       "version_brane_type": "crm.contact.version",
       "has_version_relation_type": "crm.contact.has_version",
@@ -39,7 +159,7 @@
       "created_event_type": "crm.contact.created",
       "replaced_event_type": "crm.contact.replaced",
       "tombstoned_event_type": "crm.contact.tombstoned",
-      "record_schema_id": "crm.contact.record.v1",
+      "record_schema_id": "crm.contact.record.v2",
       "record_schema": {
         "type": "object",
         "additionalProperties": false,
@@ -49,156 +169,1222 @@
             "minLength": 1,
             "maxLength": 160
           },
+          "primary_account_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
           "email": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 254
           },
           "phone": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 64
-          },
-          "organization": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 160
           },
           "job_title": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 160
           },
           "lifecycle_stage": {
             "type": "string",
             "enum": [
               "lead",
-              "opportunity",
+              "qualified",
               "customer",
               "other"
             ]
           },
           "notes": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 4096
           },
           "tags": {
             "type": "array",
-            "maxItems": 16,
             "items": {
               "type": "string",
               "minLength": 1,
               "maxLength": 64
-            }
+            },
+            "maxItems": 16
           }
         },
         "required": [
-          "full_name"
+          "full_name",
+          "lifecycle_stage"
         ]
       },
       "display": {
         "label_field": "/full_name",
         "summary_fields": [
-          "/organization",
           "/job_title",
           "/lifecycle_stage"
         ]
       },
       "semantic_fields": [
         "/full_name",
-        "/organization",
         "/job_title",
-        "/lifecycle_stage"
+        "/lifecycle_stage",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "primary_account_id",
+          "target_record_type_id": "crm.account.v1",
+          "relation_type": "crm.contact.version.has_primary_account"
+        }
+      ]
+    },
+    {
+      "record_type_id": "crm.contact_account_relationship.v1",
+      "stable_brane_type": "crm.contact_account_relationship",
+      "version_brane_type": "crm.contact_account_relationship.version",
+      "has_version_relation_type": "crm.contact_account_relationship.has_version",
+      "version_content_relation_type": "crm.contact_account_relationship.version.has_content_object",
+      "created_event_type": "crm.contact_account_relationship.created",
+      "replaced_event_type": "crm.contact_account_relationship.replaced",
+      "tombstoned_event_type": "crm.contact_account_relationship.tombstoned",
+      "record_schema_id": "crm.contact_account_relationship.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "relationship_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "account_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "contact_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "decision_maker",
+              "champion",
+              "influencer",
+              "billing",
+              "technical",
+              "other"
+            ]
+          },
+          "relationship_status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "relationship_name",
+          "account_id",
+          "contact_id",
+          "role",
+          "relationship_status"
+        ]
+      },
+      "display": {
+        "label_field": "/relationship_name",
+        "summary_fields": [
+          "/role",
+          "/relationship_status"
+        ]
+      },
+      "semantic_fields": [
+        "/relationship_name",
+        "/role",
+        "/relationship_status",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "account_id",
+          "target_record_type_id": "crm.account.v1",
+          "relation_type": "crm.contact_account_relationship.version.has_account"
+        },
+        {
+          "field": "contact_id",
+          "target_record_type_id": "crm.contact.v2",
+          "relation_type": "crm.contact_account_relationship.version.has_contact"
+        }
+      ]
+    },
+    {
+      "record_type_id": "crm.opportunity.v1",
+      "stable_brane_type": "crm.opportunity",
+      "version_brane_type": "crm.opportunity.version",
+      "has_version_relation_type": "crm.opportunity.has_version",
+      "version_content_relation_type": "crm.opportunity.version.has_content_object",
+      "created_event_type": "crm.opportunity.created",
+      "replaced_event_type": "crm.opportunity.replaced",
+      "tombstoned_event_type": "crm.opportunity.tombstoned",
+      "record_schema_id": "crm.opportunity.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "account_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "primary_contact_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "prospecting",
+              "qualification",
+              "proposal",
+              "negotiation",
+              "closed_won",
+              "closed_lost"
+            ]
+          },
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "probability_percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "expected_close_date": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "next_step": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "name",
+          "account_id",
+          "stage",
+          "amount_cents",
+          "probability_percent"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/stage",
+          "/expected_close_date",
+          "/next_step"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/stage",
+        "/next_step",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "account_id",
+          "target_record_type_id": "crm.account.v1",
+          "relation_type": "crm.opportunity.version.has_account"
+        },
+        {
+          "field": "primary_contact_id",
+          "target_record_type_id": "crm.contact.v2",
+          "relation_type": "crm.opportunity.version.has_primary_contact"
+        }
+      ]
+    },
+    {
+      "record_type_id": "crm.activity.v1",
+      "stable_brane_type": "crm.activity",
+      "version_brane_type": "crm.activity.version",
+      "has_version_relation_type": "crm.activity.has_version",
+      "version_content_relation_type": "crm.activity.version.has_content_object",
+      "created_event_type": "crm.activity.created",
+      "replaced_event_type": "crm.activity.replaced",
+      "tombstoned_event_type": "crm.activity.tombstoned",
+      "record_schema_id": "crm.activity.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "activity_type": {
+            "type": "string",
+            "enum": [
+              "note",
+              "call",
+              "email",
+              "meeting",
+              "task"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "account_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "contact_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "opportunity_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "due_at": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "subject",
+          "activity_type",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/subject",
+        "summary_fields": [
+          "/activity_type",
+          "/status",
+          "/due_at"
+        ]
+      },
+      "semantic_fields": [
+        "/subject",
+        "/activity_type",
+        "/status",
+        "/details"
+      ],
+      "record_references": [
+        {
+          "field": "account_id",
+          "target_record_type_id": "crm.account.v1",
+          "relation_type": "crm.activity.version.has_account"
+        },
+        {
+          "field": "contact_id",
+          "target_record_type_id": "crm.contact.v2",
+          "relation_type": "crm.activity.version.has_contact"
+        },
+        {
+          "field": "opportunity_id",
+          "target_record_type_id": "crm.opportunity.v1",
+          "relation_type": "crm.activity.version.has_opportunity"
+        }
       ]
     }
   ],
   "domain_record_presentations": [
     {
-      "id": "crm.contact.presentation.create.v1",
-      "domain_record_type_id": "crm.contact.v1",
+      "id": "crm.account.presentation.create.v1",
+      "domain_record_type_id": "crm.account.v1",
       "operation": "create",
-      "title": "Create contact",
-      "description": "Add a contact to the shared local CRM.",
+      "title": "Create account",
+      "description": "Add an organization to the CRM.",
       "fields": [
-        {"name": "full_name", "label": "Full name", "control": "text"},
-        {"name": "email", "label": "Email", "control": "email"},
-        {"name": "phone", "label": "Phone", "control": "tel"},
-        {"name": "organization", "label": "Organization", "control": "text"},
-        {"name": "job_title", "label": "Job title", "control": "text"},
+        {
+          "name": "name",
+          "label": "Account name",
+          "control": "text"
+        },
+        {
+          "name": "website",
+          "label": "Website",
+          "control": "text"
+        },
+        {
+          "name": "industry",
+          "label": "Industry",
+          "control": "text"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
         {
           "name": "lifecycle_stage",
           "label": "Lifecycle stage",
           "control": "select"
         },
-        {"name": "notes", "label": "Notes", "control": "multiline_text"},
-        {"name": "tags", "label": "Tags", "control": "tags"}
+        {
+          "name": "billing_city",
+          "label": "Billing city",
+          "control": "text"
+        },
+        {
+          "name": "billing_country",
+          "label": "Billing country",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Create account"
+    },
+    {
+      "id": "crm.account.presentation.read.v1",
+      "domain_record_type_id": "crm.account.v1",
+      "operation": "read",
+      "title": "Account details",
+      "description": "Review the current organization record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Account name",
+          "control": "text"
+        },
+        {
+          "name": "website",
+          "label": "Website",
+          "control": "text"
+        },
+        {
+          "name": "industry",
+          "label": "Industry",
+          "control": "text"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "lifecycle_stage",
+          "label": "Lifecycle stage",
+          "control": "select"
+        },
+        {
+          "name": "billing_city",
+          "label": "Billing city",
+          "control": "text"
+        },
+        {
+          "name": "billing_country",
+          "label": "Billing country",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ]
+    },
+    {
+      "id": "crm.account.presentation.update.v1",
+      "domain_record_type_id": "crm.account.v1",
+      "operation": "update",
+      "title": "Update account",
+      "description": "Replace the current account fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Account name",
+          "control": "text"
+        },
+        {
+          "name": "website",
+          "label": "Website",
+          "control": "text"
+        },
+        {
+          "name": "industry",
+          "label": "Industry",
+          "control": "text"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "lifecycle_stage",
+          "label": "Lifecycle stage",
+          "control": "select"
+        },
+        {
+          "name": "billing_city",
+          "label": "Billing city",
+          "control": "text"
+        },
+        {
+          "name": "billing_country",
+          "label": "Billing country",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Save account"
+    },
+    {
+      "id": "crm.account.presentation.delete.v1",
+      "domain_record_type_id": "crm.account.v1",
+      "operation": "delete",
+      "title": "Remove account",
+      "description": "Remove this account from active CRM results.",
+      "action_label": "Remove account",
+      "confirmation": "Remove this account from active CRM results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "crm.contact.presentation.create.v1",
+      "domain_record_type_id": "crm.contact.v2",
+      "operation": "create",
+      "title": "Create contact",
+      "description": "Add a person and optionally associate a primary account.",
+      "fields": [
+        {
+          "name": "full_name",
+          "label": "Full name",
+          "control": "text"
+        },
+        {
+          "name": "primary_account_id",
+          "label": "Primary account",
+          "control": "record_reference"
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "control": "email"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "job_title",
+          "label": "Job title",
+          "control": "text"
+        },
+        {
+          "name": "lifecycle_stage",
+          "label": "Lifecycle stage",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
       ],
       "action_label": "Create contact"
     },
     {
       "id": "crm.contact.presentation.read.v1",
-      "domain_record_type_id": "crm.contact.v1",
+      "domain_record_type_id": "crm.contact.v2",
       "operation": "read",
       "title": "Contact details",
-      "description": "Review the current contact record.",
+      "description": "Review the current person record.",
       "fields": [
-        {"name": "full_name", "label": "Full name", "control": "text"},
-        {"name": "email", "label": "Email", "control": "email"},
-        {"name": "phone", "label": "Phone", "control": "tel"},
-        {"name": "organization", "label": "Organization", "control": "text"},
-        {"name": "job_title", "label": "Job title", "control": "text"},
+        {
+          "name": "full_name",
+          "label": "Full name",
+          "control": "text"
+        },
+        {
+          "name": "primary_account_id",
+          "label": "Primary account",
+          "control": "record_reference"
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "control": "email"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "job_title",
+          "label": "Job title",
+          "control": "text"
+        },
         {
           "name": "lifecycle_stage",
           "label": "Lifecycle stage",
           "control": "select"
         },
-        {"name": "notes", "label": "Notes", "control": "multiline_text"},
-        {"name": "tags", "label": "Tags", "control": "tags"}
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
       ]
     },
     {
       "id": "crm.contact.presentation.update.v1",
-      "domain_record_type_id": "crm.contact.v1",
+      "domain_record_type_id": "crm.contact.v2",
       "operation": "update",
       "title": "Update contact",
-      "description": "Replace the current contact fields with the reviewed values.",
+      "description": "Replace the current contact fields.",
       "fields": [
-        {"name": "full_name", "label": "Full name", "control": "text"},
-        {"name": "email", "label": "Email", "control": "email"},
-        {"name": "phone", "label": "Phone", "control": "tel"},
-        {"name": "organization", "label": "Organization", "control": "text"},
-        {"name": "job_title", "label": "Job title", "control": "text"},
+        {
+          "name": "full_name",
+          "label": "Full name",
+          "control": "text"
+        },
+        {
+          "name": "primary_account_id",
+          "label": "Primary account",
+          "control": "record_reference"
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "control": "email"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "job_title",
+          "label": "Job title",
+          "control": "text"
+        },
         {
           "name": "lifecycle_stage",
           "label": "Lifecycle stage",
           "control": "select"
         },
-        {"name": "notes", "label": "Notes", "control": "multiline_text"},
-        {"name": "tags", "label": "Tags", "control": "tags"}
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
       ],
       "action_label": "Save contact"
     },
     {
       "id": "crm.contact.presentation.delete.v1",
-      "domain_record_type_id": "crm.contact.v1",
+      "domain_record_type_id": "crm.contact.v2",
       "operation": "delete",
       "title": "Remove contact",
       "description": "Remove this contact from active CRM results.",
-      "action_label": "Remove from active CRM",
+      "action_label": "Remove contact",
       "confirmation": "Remove this contact from active CRM results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "crm.contact_account_relationship.presentation.create.v1",
+      "domain_record_type_id": "crm.contact_account_relationship.v1",
+      "operation": "create",
+      "title": "Create relationship",
+      "description": "Associate a contact with an account and describe their role.",
+      "fields": [
+        {
+          "name": "relationship_name",
+          "label": "Relationship name",
+          "control": "text"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "contact_id",
+          "label": "Contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "role",
+          "label": "Role",
+          "control": "select"
+        },
+        {
+          "name": "relationship_status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create relationship"
+    },
+    {
+      "id": "crm.contact_account_relationship.presentation.read.v1",
+      "domain_record_type_id": "crm.contact_account_relationship.v1",
+      "operation": "read",
+      "title": "Relationship details",
+      "description": "Review this account-contact relationship.",
+      "fields": [
+        {
+          "name": "relationship_name",
+          "label": "Relationship name",
+          "control": "text"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "contact_id",
+          "label": "Contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "role",
+          "label": "Role",
+          "control": "select"
+        },
+        {
+          "name": "relationship_status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "crm.contact_account_relationship.presentation.update.v1",
+      "domain_record_type_id": "crm.contact_account_relationship.v1",
+      "operation": "update",
+      "title": "Update relationship",
+      "description": "Replace the current relationship fields.",
+      "fields": [
+        {
+          "name": "relationship_name",
+          "label": "Relationship name",
+          "control": "text"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "contact_id",
+          "label": "Contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "role",
+          "label": "Role",
+          "control": "select"
+        },
+        {
+          "name": "relationship_status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save relationship"
+    },
+    {
+      "id": "crm.contact_account_relationship.presentation.delete.v1",
+      "domain_record_type_id": "crm.contact_account_relationship.v1",
+      "operation": "delete",
+      "title": "Remove relationship",
+      "description": "Remove this relationship from active CRM results.",
+      "action_label": "Remove relationship",
+      "confirmation": "Remove this relationship from active CRM results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "crm.opportunity.presentation.create.v1",
+      "domain_record_type_id": "crm.opportunity.v1",
+      "operation": "create",
+      "title": "Create opportunity",
+      "description": "Add a qualified sales opportunity to the pipeline.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Opportunity name",
+          "control": "text"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "primary_contact_id",
+          "label": "Primary contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "stage",
+          "label": "Stage",
+          "control": "select"
+        },
+        {
+          "name": "amount_cents",
+          "label": "Amount in cents",
+          "control": "integer"
+        },
+        {
+          "name": "probability_percent",
+          "label": "Probability percent",
+          "control": "integer"
+        },
+        {
+          "name": "expected_close_date",
+          "label": "Expected close date",
+          "control": "text"
+        },
+        {
+          "name": "next_step",
+          "label": "Next step",
+          "control": "multiline_text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Create opportunity"
+    },
+    {
+      "id": "crm.opportunity.presentation.read.v1",
+      "domain_record_type_id": "crm.opportunity.v1",
+      "operation": "read",
+      "title": "Opportunity details",
+      "description": "Review the current pipeline record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Opportunity name",
+          "control": "text"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "primary_contact_id",
+          "label": "Primary contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "stage",
+          "label": "Stage",
+          "control": "select"
+        },
+        {
+          "name": "amount_cents",
+          "label": "Amount in cents",
+          "control": "integer"
+        },
+        {
+          "name": "probability_percent",
+          "label": "Probability percent",
+          "control": "integer"
+        },
+        {
+          "name": "expected_close_date",
+          "label": "Expected close date",
+          "control": "text"
+        },
+        {
+          "name": "next_step",
+          "label": "Next step",
+          "control": "multiline_text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ]
+    },
+    {
+      "id": "crm.opportunity.presentation.update.v1",
+      "domain_record_type_id": "crm.opportunity.v1",
+      "operation": "update",
+      "title": "Update opportunity",
+      "description": "Replace the current opportunity fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Opportunity name",
+          "control": "text"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "primary_contact_id",
+          "label": "Primary contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "stage",
+          "label": "Stage",
+          "control": "select"
+        },
+        {
+          "name": "amount_cents",
+          "label": "Amount in cents",
+          "control": "integer"
+        },
+        {
+          "name": "probability_percent",
+          "label": "Probability percent",
+          "control": "integer"
+        },
+        {
+          "name": "expected_close_date",
+          "label": "Expected close date",
+          "control": "text"
+        },
+        {
+          "name": "next_step",
+          "label": "Next step",
+          "control": "multiline_text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Save opportunity"
+    },
+    {
+      "id": "crm.opportunity.presentation.delete.v1",
+      "domain_record_type_id": "crm.opportunity.v1",
+      "operation": "delete",
+      "title": "Remove opportunity",
+      "description": "Remove this opportunity from active CRM results.",
+      "action_label": "Remove opportunity",
+      "confirmation": "Remove this opportunity from active CRM results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "crm.activity.presentation.create.v1",
+      "domain_record_type_id": "crm.activity.v1",
+      "operation": "create",
+      "title": "Create activity",
+      "description": "Record a note, communication, meeting, or task.",
+      "fields": [
+        {
+          "name": "subject",
+          "label": "Subject",
+          "control": "text"
+        },
+        {
+          "name": "activity_type",
+          "label": "Activity type",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "contact_id",
+          "label": "Contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "opportunity_id",
+          "label": "Opportunity",
+          "control": "record_reference"
+        },
+        {
+          "name": "due_at",
+          "label": "Due at",
+          "control": "text"
+        },
+        {
+          "name": "details",
+          "label": "Details",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create activity"
+    },
+    {
+      "id": "crm.activity.presentation.read.v1",
+      "domain_record_type_id": "crm.activity.v1",
+      "operation": "read",
+      "title": "Activity details",
+      "description": "Review the current activity record.",
+      "fields": [
+        {
+          "name": "subject",
+          "label": "Subject",
+          "control": "text"
+        },
+        {
+          "name": "activity_type",
+          "label": "Activity type",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "contact_id",
+          "label": "Contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "opportunity_id",
+          "label": "Opportunity",
+          "control": "record_reference"
+        },
+        {
+          "name": "due_at",
+          "label": "Due at",
+          "control": "text"
+        },
+        {
+          "name": "details",
+          "label": "Details",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "crm.activity.presentation.update.v1",
+      "domain_record_type_id": "crm.activity.v1",
+      "operation": "update",
+      "title": "Update activity",
+      "description": "Replace the current activity fields.",
+      "fields": [
+        {
+          "name": "subject",
+          "label": "Subject",
+          "control": "text"
+        },
+        {
+          "name": "activity_type",
+          "label": "Activity type",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "account_id",
+          "label": "Account",
+          "control": "record_reference"
+        },
+        {
+          "name": "contact_id",
+          "label": "Contact",
+          "control": "record_reference"
+        },
+        {
+          "name": "opportunity_id",
+          "label": "Opportunity",
+          "control": "record_reference"
+        },
+        {
+          "name": "due_at",
+          "label": "Due at",
+          "control": "text"
+        },
+        {
+          "name": "details",
+          "label": "Details",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save activity"
+    },
+    {
+      "id": "crm.activity.presentation.delete.v1",
+      "domain_record_type_id": "crm.activity.v1",
+      "operation": "delete",
+      "title": "Remove activity",
+      "description": "Remove this activity from active CRM results.",
+      "action_label": "Remove activity",
+      "confirmation": "Remove this activity from active CRM results? Its append-only history remains for integrity."
     }
   ],
   "view_types": [
     {
-      "view_type_id": "crm.simple.contacts.view.v1",
+      "view_type_id": "crm.simple.workspace.view.v2",
       "title": "Simple CRM",
-      "description": "Browse local contacts and open trusted CRUD forms.",
+      "description": "Manage accounts, contacts, relationships, opportunities, and activities.",
       "script_path": "web/simple_crm.js",
       "style_path": "web/simple_crm.css",
       "record_access": [
         {
-          "record_type_id": "crm.contact.v1",
+          "record_type_id": "crm.account.v1",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "crm.contact.v2",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "crm.contact_account_relationship.v1",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "crm.opportunity.v1",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "crm.activity.v1",
           "operations": [
             "query",
             "read",

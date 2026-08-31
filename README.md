@@ -4,48 +4,47 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-The plugin owns one primary record type, `crm.contact`, and its immutable
-`crm.contact.version` branes. It declares the contact document fields,
-validation limits, semantic text fields, and four host-rendered presentation
-descriptors:
-
-- Create contact
-- Read contact
-- Update contact
-- Remove contact (the CRUD delete operation is a logical tombstone)
+Version 0.2.0 owns five related record types without adding CRM vocabulary to
+Core: accounts, contacts, account-contact relationships, opportunities, and
+activities. Each type has immutable version branes, a closed bounded document
+schema, declared semantic fields, typed references, and four host-rendered CRUD
+presentations. Remove is a logical tombstone rather than physical erasure.
 
 Core interprets those declarations through its generic activated-plugin domain
-record contract. Every accepted mutation is committed atomically to canonical
-brane, content-object, relation, and event truth. The Shell renders only the
-closed declarative presentation vocabulary; this repository ships no frontend
-markup or same-realm module.
+record contract. Every accepted local mutation, including each present record
+reference, is committed atomically to canonical brane, content-object,
+relation, and event truth. The Shell renders only the closed declarative
+presentation vocabulary; this repository ships no frontend markup or
+same-realm module.
 
 The plugin also declares a **Simple CRM** application in the `+ View` picker.
 Its self-contained JavaScript and CSS run in the host's fixed opaque-origin
-sandbox. The app may query and read only this release's contact records and may
-ask the trusted Shell to open the same create, update, or logical-remove forms.
+sandbox. The app may query and read only this release's five declared record
+types and may ask the trusted Shell to open their create, update, or
+logical-remove forms.
 It receives no bearer, generic transport, direct mutation values, or external
 network access.
 
-## Contact fields
+## CRM model
 
-A contact has a required full name and optional email address, telephone
-number, organization, job title, lifecycle stage, notes, and tags. The
-declaration is closed: undeclared fields are rejected. Email and telephone
-values are deliberately bounded but are not rewritten into a lossy universal
-format.
+- Accounts represent organizations and carry lifecycle, industry, location,
+  notes, and tags.
+- Contacts represent people, with an optional primary account.
+- Relationship records admit multiple account roles for one contact without a
+  Core-level CRM join.
+- Opportunities provide pipeline stage, integer amount-in-cents, probability,
+  expected close date, next step, and optional primary contact.
+- Activities record notes, communications, meetings, and tasks associated with
+  any declared account, contact, or opportunity.
 
-The lifecycle stages are `lead`, `opportunity`, `customer`, and `other`.
-Only full name, organization, job title, and lifecycle stage participate in the
-bounded card summary and local semantic projection. Email, phone, notes, and
-tags remain available in the explicitly opened contact view but are excluded
-from the semantic snapshot. This allows the generic spatial projection to
-surface a relevant contact in another conversation without making every
-contact automatic model context or external model egress.
+The manifest declares every reference target and relation type. Core validates
+the generic graph; it does not know what an account, opportunity, or activity
+means. Private contact channels such as email and phone remain available in an
+explicit record read but are excluded from semantic projection.
 
 ## Runtime boundary
 
-Version 0.1.1 has no Python/backend runtime. The activated declarations are
+Version 0.2.0 has no Python/backend runtime. The activated declarations are
 interpreted by Core's generic domain-record substrate, and the trusted Shell
 renders the inert CRUD descriptions. The plugin does not register a backend
 handler, duplicate Core's transaction, or ship an unused CRM-specific ranker.
