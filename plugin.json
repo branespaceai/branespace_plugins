@@ -1,11 +1,25 @@
 {
   "id": "ai.branespace.crm.simple",
   "name": "Simple CRM",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "feature",
-  "entrypoints": {},
+  "entrypoints": {
+    "python": "crm_remote_authority:register"
+  },
   "capabilities": {
-    "provides": [],
+    "provides": [
+      {
+        "name": "domain.records.external_authority",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.domain_records",
+            "contract_id": "domain.records.external_authority.v1",
+            "contract_digest": "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
+          }
+        ]
+      }
+    ],
     "requires": []
   },
   "brane_types": [
@@ -60,11 +74,78 @@
   "projections": [],
   "streams": [],
   "migrations": [],
-  "settings_schema": {},
-  "runtime_artifacts": [
-    "web/simple_crm.js",
-    "web/simple_crm.css"
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "storage_mode": {
+        "type": "string",
+        "enum": [
+          "local",
+          "supabase"
+        ]
+      }
+    },
+    "required": [
+      "storage_mode"
+    ]
+  },
+  "connection_types": [
+    {
+      "id": "ai.branespace.crm.simple.connection.supabase",
+      "display_name": "Simple CRM Supabase",
+      "aliases": [
+        "crm_supabase"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_url"
+        ]
+      },
+      "secret_requirements": {
+        "secret_key": {
+          "kind": "api_key",
+          "required": true,
+          "display_name": "Secret key"
+        }
+      },
+      "advertised_roles": [
+        "domain.records.external_authority"
+      ],
+      "default_recommended": true
+    }
   ],
+  "runtime_artifacts": [
+    "crm_remote_authority.py",
+    "crm_supabase_adapter.py",
+    "crm_supabase_transport.py",
+    "web/simple_crm.js",
+    "web/simple_crm.css",
+    "supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql"
+  ],
+  "domain_record_authority": {
+    "selector_setting": "/storage_mode",
+    "default_mode": "local",
+    "modes": [
+      {
+        "id": "local",
+        "kind": "core_local"
+      },
+      {
+        "id": "supabase",
+        "kind": "external_provider",
+        "provider_id": "ai.branespace.crm.simple.supabase",
+        "connection_type_id": "ai.branespace.crm.simple.connection.supabase"
+      }
+    ]
+  },
   "domain_record_types": [
     {
       "record_type_id": "crm.account.v1",

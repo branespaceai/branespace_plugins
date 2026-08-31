@@ -4,7 +4,7 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-Version 0.2.0 owns five related record types without adding CRM vocabulary to
+Version 0.3.0 owns five related record types without adding CRM vocabulary to
 Core: accounts, contacts, account-contact relationships, opportunities, and
 activities. Each type has immutable version branes, a closed bounded document
 schema, declared semantic fields, typed references, and four host-rendered CRUD
@@ -42,15 +42,61 @@ the generic graph; it does not know what an account, opportunity, or activity
 means. Private contact channels such as email and phone remain available in an
 explicit record read but are excluded from semantic projection.
 
-## Runtime boundary
+## Record authority modes
 
-Version 0.2.0 has no Python/backend runtime. The activated declarations are
-interpreted by Core's generic domain-record substrate, and the trusted Shell
-renders the inert CRUD descriptions. The plugin does not register a backend
-handler, duplicate Core's transaction, or ship an unused CRM-specific ranker.
-The generic spatial semantic provider ranks the host-selected bounded semantic
-text declared here. The only executable artifacts are the verified local
-`web/simple_crm.js` and `web/simple_crm.css` sandbox assets.
+Local mode remains the default. Core's generic local domain-record substrate is
+canonical and the trusted Shell renders the inert CRUD descriptions.
+
+Version 0.3.0 also admits one explicitly selected `supabase` mode. In that mode,
+one already-provisioned Supabase database is the singular authority for all five
+record types. Branespace does not mirror, synchronize, cache, or fall back to
+local CRM records. Switching modes simply exposes another dataset; it copies,
+merges, or deletes nothing.
+
+The plugin's Python runtime implements only the public
+`domain.records.external_authority.v1` capability. Its strict stdlib HTTPS
+adapter can call six fixed functions in the fixed `branespace_crm_api` schema.
+It receives the exact selected connection and `secret_key` only for one bounded
+invocation. New `sb_secret_` keys are sent only in Supabase's `apikey` header;
+legacy service-role JWTs remain a transitional compatibility path. URLs,
+credentials, SQL, record content, and private diagnostics are never included in
+provider errors.
+
+Remote creates, replacements, and logical tombstones are atomic,
+compare-and-swap, and action-idempotent. Because a timeout or malformed response
+may occur after dispatch, the outcome is reported as unknown and is never
+automatically retried. The exact read-only action inspection operation is the
+only reconciliation path.
+
+The sandboxed CRM view remains unchanged: it receives neither connection nor
+credential material, performs no direct networking, and can access records only
+through the trusted host's bounded record bridge.
+
+## Provisioning Supabase
+
+Connection configuration never runs remote SQL. Provision the plugin-owned
+schemas separately by applying
+`supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql`
+with a Supabase database owner or migration role. Use a transactional migration
+runner such as `supabase db push` / `supabase db reset`, or invoke `psql` with
+`-v ON_ERROR_STOP=1 -f`; never execute the statements one by one. The migration
+owns an explicit transaction, temporarily relaxes private-table RLS only inside
+that transaction while it proves exact existing metadata, and rolls the entire
+change back on any mismatch. Then expose exactly the `branespace_crm_api`
+schema in the project's Data API settings.
+
+Create a Supabase secret key for a trusted server-side Branespace installation.
+Do not use an anon or publishable key and never place this key in the browser.
+In Branespace, create the **Simple CRM Supabase** connection with the project
+root URL (for example, `https://PROJECT_REF.supabase.co`) and the required
+`secret_key`. Selecting the external mode is a separate high-risk authorization
+ceremony; a working connection by itself grants no record egress or mutation.
+
+The bootstrap is idempotent for the exact schema and declaration bundle and
+fails closed on incompatible metadata. It is not a Core migration and is not an
+automatic remote upgrade mechanism. The manifest lists the SQL as an inert
+runtime artifact only so its exact bytes remain release-bound; Core never
+executes it.
 
 ## Development verification
 
@@ -60,7 +106,9 @@ From this checkout, with Python 3.14 and Ruff available:
 python3.14 -I -B scripts/verify.py
 ```
 
-This is focused R&D evidence. Canonical release qualification additionally
+The verifier covers source boundaries, strict transport, provider mapping,
+uncertain outcomes, and the SQL migration contract without contacting a real
+Supabase project. This is focused R&D evidence. Canonical release qualification additionally
 requires a committed clean checkout, an exact Core compatibility coordinate,
 immutable artifact digests, and explicit release-qualification approval.
 

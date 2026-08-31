@@ -23,20 +23,84 @@ def manifest() -> dict[str, object]:
 
 
 class ManifestContractTests(unittest.TestCase):
-    def test_manifest_has_no_backend_entrypoint_and_exact_sandbox_assets(self) -> None:
+    def test_manifest_has_exact_remote_authority_runtime_and_local_default(self) -> None:
         value = manifest()
 
         self.assertEqual(value["id"], PLUGIN_ID)
-        self.assertEqual(value["version"], "0.2.0")
+        self.assertEqual(value["version"], "0.3.0")
         self.assertEqual(value["type"], "feature")
-        self.assertEqual(value["entrypoints"], {})
+        self.assertEqual(value["entrypoints"], {"python": "crm_remote_authority:register"})
         self.assertEqual(
             value["runtime_artifacts"],
-            ["web/simple_crm.js", "web/simple_crm.css"],
+            [
+                "crm_remote_authority.py",
+                "crm_supabase_adapter.py",
+                "crm_supabase_transport.py",
+                "web/simple_crm.js",
+                "web/simple_crm.css",
+                "supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql",
+            ],
         )
-        self.assertEqual(value["capabilities"], {"provides": [], "requires": []})
+        (provided,) = value["capabilities"]["provides"]
+        self.assertEqual(provided["name"], "domain.records.external_authority")
+        self.assertEqual(provided["risk_class"], "high")
+        self.assertEqual(value["capabilities"]["requires"], [])
+        (reference,) = provided["contract_references"]
+        self.assertEqual(reference["steward_plugin_id"], "ai.branespace.core.domain_records")
+        self.assertEqual(reference["contract_id"], "domain.records.external_authority.v1")
+        self.assertEqual(
+            reference["contract_digest"],
+            "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8",
+        )
         self.assertEqual(value["migrations"], [])
-        self.assertEqual(value["settings_schema"], {})
+        settings = value["settings_schema"]
+        self.assertIs(settings["additionalProperties"], False)
+        self.assertEqual(settings["required"], ["storage_mode"])
+        self.assertEqual(
+            settings["properties"]["storage_mode"],
+            {"type": "string", "enum": ["local", "supabase"]},
+        )
+        authority = value["domain_record_authority"]
+        self.assertEqual(authority["selector_setting"], "/storage_mode")
+        self.assertEqual(authority["default_mode"], "local")
+        self.assertEqual(
+            authority["modes"],
+            [
+                {"id": "local", "kind": "core_local"},
+                {
+                    "id": "supabase",
+                    "kind": "external_provider",
+                    "provider_id": "ai.branespace.crm.simple.supabase",
+                    "connection_type_id": "ai.branespace.crm.simple.connection.supabase",
+                },
+            ],
+        )
+
+    def test_supabase_connection_is_closed_server_side_and_secret_referenced(self) -> None:
+        (connection,) = manifest()["connection_types"]
+
+        self.assertEqual(connection["id"], "ai.branespace.crm.simple.connection.supabase")
+        self.assertEqual(connection["advertised_roles"], ["domain.records.external_authority"])
+        self.assertTrue(connection["default_recommended"])
+        self.assertEqual(
+            connection["settings_schema"],
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"project_url": {"type": "string"}},
+                "required": ["project_url"],
+            },
+        )
+        self.assertEqual(
+            connection["secret_requirements"],
+            {
+                "secret_key": {
+                    "kind": "api_key",
+                    "required": True,
+                    "display_name": "Secret key",
+                }
+            },
+        )
 
     def test_five_record_types_own_all_domain_vocabulary_without_core_names(self) -> None:
         value = manifest()
@@ -259,6 +323,43 @@ class ManifestContractTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, serialized.casefold())
 
+    def test_python_runtime_uses_only_public_core_facades_and_closed_supabase_rpc(self) -> None:
+        runtime_sources = {
+            path.name: path.read_text(encoding="utf-8")
+            for path in (
+                REPOSITORY_ROOT / "crm_remote_authority.py",
+                REPOSITORY_ROOT / "crm_supabase_adapter.py",
+                REPOSITORY_ROOT / "crm_supabase_transport.py",
+            )
+        }
+        combined = "\n".join(runtime_sources.values())
+
+        self.assertIn(
+            "branespace.plugin_api.contracts.domain_records.external_authority_v1",
+            runtime_sources["crm_remote_authority.py"],
+        )
+        self.assertIn(
+            "branespace.plugin_api.runtime.domain_records.external_authority_v1",
+            runtime_sources["crm_remote_authority.py"],
+        )
+        self.assertNotIn("branespace.kernel", combined)
+        self.assertNotIn("branespace.app", combined)
+        self.assertNotIn("branespace.data_layer", combined)
+        self.assertNotIn("branespace.surfaces", combined)
+        self.assertNotIn("psycopg", combined.casefold())
+        self.assertNotIn("requests", combined.casefold())
+        self.assertNotIn("sqlalchemy", combined.casefold())
+        self.assertIn('CRM_SUPABASE_API_SCHEMA = "branespace_crm_api"', combined)
+        for rpc in (
+            "authority_status",
+            "query_records",
+            "read_record",
+            "apply_record_command",
+            "inspect_action",
+            "semantic_snapshot",
+        ):
+            self.assertIn(f'"{rpc}"', combined)
+
     def test_local_registry_listing_is_metadata_only_and_exact(self) -> None:
         registry_manifest = (
             (REPOSITORY_ROOT / "registry" / "development-registry-manifest.json")
@@ -271,16 +372,28 @@ class ManifestContractTests(unittest.TestCase):
         registry_value = json.loads(registry_manifest)
 
         self.assertEqual(registry_value["id"], PLUGIN_ID)
-        self.assertEqual(registry_value["version"], "0.2.0")
+        self.assertEqual(registry_value["version"], "0.3.0")
         self.assertEqual(registry_value["publisher"], "ai.branespace")
         self.assertEqual(registry_value["license"], "AGPL-3.0-only")
-        self.assertEqual(registry_value["trust"], "sandbox-only")
+        self.assertEqual(registry_value["trust"], "trusted-native")
+        self.assertEqual(
+            registry_value["permissions"],
+            [
+                "backend.trusted-native",
+                "domain.records.external-authority",
+                "network.configured-supabase",
+                "secrets.supabase",
+            ],
+        )
         self.assertIn(registry_manifest, listing)
         self.assertIn("'branespace-simple-crm'", listing)
         self.assertIn(hashlib.sha256(registry_manifest.encode()).hexdigest(), listing)
-        sentinel = b"development-unavailable:ai.branespace.crm.simple@0.2.0"
+        sentinel = b"development-unavailable:ai.branespace.crm.simple@0.3.0"
         self.assertIn(hashlib.sha256(sentinel).hexdigest(), listing)
-        self.assertIn("development-unavailable/ai.branespace.crm.simple/0.2.0", listing)
+        self.assertIn("development-unavailable/ai.branespace.crm.simple/0.3.0", listing)
+        self.assertIn("'trusted-native'", listing)
+        for permission in registry_value["permissions"]:
+            self.assertIn(f"'{permission}'", listing)
         self.assertIn("Registry acquisition is unavailable", listing)
         self.assertIn("'prototype-unsigned'", listing)
         self.assertNotIn("'registry-signed'", listing)

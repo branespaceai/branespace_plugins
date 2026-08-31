@@ -8,22 +8,43 @@ fields, and declarative CRUD presentations.
 
 ## Boundaries
 
-- In local mode, CRM state is shared Branespace state. Core owns the canonical
+- In local mode, CRM state is private local Branespace state. Core owns the canonical
   atomic brane, object, relation, event, and projection transaction; this
   plugin must not create a competing local CRM database.
+- In the optional `supabase` mode, the exact provisioned CRM Supabase schema is
+  singularly authoritative. Do not mirror, synchronize, cache, queue, or fall
+  back to local record truth. Changing modes exposes another dataset and copies
+  nothing.
 - The manifest is inert data. Presentation declarations may contain only the
   admitted closed declarative vocabulary; do not add HTML, CSS, JavaScript,
   URLs, import paths, or executable expressions.
-- This release has no Python/backend runtime. Its browser runtime is exactly
-  the declared verified JS/CSS pair and runs only in the ADR-153 opaque-origin
-  iframe. Do not add a backend handler, normalizer, ranker, or pseudo-authority.
+- The Python runtime is exactly the high-risk external-authority provider,
+  strict stdlib HTTPS transport, and Supabase adapter declared by the manifest.
+  It must use only the public Branespace plugin API, the selected same-plugin
+  connection, and its exact `secret_key` requirement. It receives no generic
+  connection selector, SQL surface, Core store, event writer, or cross-plugin
+  capability invoker.
+- The browser runtime remains the declared verified JS/CSS pair in the ADR-153
+  opaque-origin iframe. It never receives the Supabase URL or secret and must
+  never perform direct browser networking.
 - Browser code must use only `branespace.sandbox_view.bridge.v1`. It receives
   no raw transport or bearer, performs no direct fetch, and asks the trusted
   host to present create/update/delete forms rather than sending mutations.
 - Do not import another plugin or a Core-private module. Add a public plugin API
   import only when an Accepted Core contract explicitly requires it.
-- Deletion is a logical tombstone in Core's canonical event history, not a
-  promise that append-only historical evidence is physically erased.
+- Remote writes are atomic, compare-and-swap, and action-idempotent. Preserve
+  `outcome_unknown` after a request may have been dispatched; never retry a
+  mutation automatically. Reconciliation uses only the exact read-only action
+  inspection RPC serialized with that action.
+- `supabase/migrations/` provisions the plugin-owned remote schema explicitly.
+  It is not a Core or plugin-private SQLite migration, is never run merely by
+  configuring a connection, and must stay idempotent and declaration-fenced.
+- New Supabase `sb_secret_` keys are sent only as `apikey`. A legacy JWT is
+  accepted transitionally only when it carries `service_role`; do not log,
+  serialize, inspect, or expose either credential.
+- Deletion is a logical tombstone in the selected authority's canonical
+  lifecycle history, not a promise that append-only historical evidence is
+  physically erased.
 - `registry/development-listing.sql` is local-D1 browsing metadata only. It
   must not claim a remote source, downloadable package, Registry acquisition,
   signature, immutable release, or production publication. Core installation

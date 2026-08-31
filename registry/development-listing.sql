@@ -52,23 +52,23 @@ INSERT INTO plugins (
   'branespace-simple-crm',
   'ai.branespace',
   'Simple CRM',
-  'A local-first CRM workspace with typed relationships, declarative CRUD forms, and a sandboxed application view.',
-  'The official Simple CRM R&D example. Accounts, contacts, relationships, opportunities, and activities are canonical Branespace record truth; the plugin owns every domain schema, relation, semantic selector, CRUD presentation, and one bounded sandbox view. Install this development checkout from the explicit local plugin source root.',
-  'sandbox-only',
+  'A local-first CRM with typed relationships, declarative CRUD, a sandboxed view, and an optional Supabase authority.',
+  'The official Simple CRM R&D example. The plugin owns every CRM schema, relation, semantic selector, CRUD presentation, and its bounded sandbox view. Local mode uses private local Branespace record truth. The optional Supabase mode uses trusted backend code and, only after exact authorization, makes one configured remote database authoritative without synchronization or fallback. The browser view remains sandboxed. Install this development checkout from the explicit local plugin source root.',
+  'trusted-native',
   'official',
-  '0.2.0',
+  '0.3.0',
   'alpha',
   'AGPL-3.0-only',
   NULL,
   NULL,
   '/icons/crm.svg',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
-  '["crm","contacts","local-first","semantic","sandboxed-view"]',
+  '["crm","contacts","local-first","supabase","remote-authority","semantic","sandboxed-view"]',
   '[]',
   1,
   1,
   'published',
-  'ai.branespace.crm.simple simple crm local-first accounts contacts relationships opportunities activities pipeline canonical branespace records declarative crud forms sandboxed application view semantic crm & erp productivity ui visualization',
+  'ai.branespace.crm.simple simple crm local-first optional supabase remote authority accounts contacts relationships opportunities activities pipeline canonical records declarative crud forms sandboxed application view trusted backend semantic crm & erp productivity ui visualization',
   '2026-08-29T00:00:00.000Z',
   '2026-08-29T00:00:00.000Z'
 )
@@ -106,12 +106,21 @@ INSERT INTO plugin_categories (plugin_id, category_id) VALUES
   ('ai.branespace.crm.simple', 'productivity'),
   ('ai.branespace.crm.simple', 'ui-and-visualization');
 
+INSERT INTO plugin_permissions (
+  plugin_id, permission_id, title, description, risk
+) VALUES
+  ('ai.branespace.crm.simple', 'backend.trusted-native', 'Trusted backend runtime', 'Loads the exact verified Python provider inside the local Branespace process.', 'high'),
+  ('ai.branespace.crm.simple', 'domain.records.external-authority', 'Remote CRM record authority', 'May make one explicitly selected remote database authoritative for this plugin record set after exact authorization.', 'high'),
+  ('ai.branespace.crm.simple', 'network.configured-supabase', 'Configured Supabase network access', 'Connects only to the user-configured Supabase project endpoint through the fixed CRM API schema.', 'high'),
+  ('ai.branespace.crm.simple', 'secrets.supabase', 'Supabase secret', 'Reads the user-managed server-side credential only inside one bounded provider invocation.', 'high');
+
 INSERT INTO plugin_contributions (
   plugin_id, kind, contribution_count, label
 ) VALUES
   ('ai.branespace.crm.simple', 'domain-record-type', 5, 'CRM record types'),
   ('ai.branespace.crm.simple', 'presentation', 20, 'CRM CRUD forms'),
-  ('ai.branespace.crm.simple', 'view', 1, 'Sandboxed Simple CRM application');
+  ('ai.branespace.crm.simple', 'view', 1, 'Sandboxed Simple CRM application'),
+  ('ai.branespace.crm.simple', 'external-authority-provider', 1, 'Optional Supabase CRM authority');
 
 INSERT INTO plugin_versions (
   plugin_id, version, channel, published_at, changelog,
@@ -120,14 +129,14 @@ INSERT INTO plugin_versions (
   signature_status, compatibility_json, status
 ) VALUES (
   'ai.branespace.crm.simple',
-  '0.2.0',
+  '0.3.0',
   'alpha',
   '2026-08-29T00:00:00.000Z',
-  'Local R&D catalog listing. Install from the explicit plugin source root; Registry acquisition is unavailable.',
-  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.2.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"sandbox-only","summary":"A local-first CRM workspace for accounts, contacts, relationships, opportunities, and activities.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":[],"dependencies":[]}',
-  '1b19514b534406488f7bd8990426050d81c18e866390a5e27178028fffc83ab8',
-  'development-unavailable/ai.branespace.crm.simple/0.2.0',
-  '985527b1e9a7c89c77ea59990359d1a13266e3e5e62690879b97a46ee2efc9c1',
+  'Local R&D catalog listing for the local and optional Supabase authority modes. Install from the explicit plugin source root; Registry acquisition is unavailable.',
+  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.3.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with an optional explicitly authorized Supabase record authority.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","secrets.supabase"],"dependencies":[]}',
+  '69f48752940fff90e2e663f9e44088415246e53e272adc2defd2b4acbca9773c',
+  'development-unavailable/ai.branespace.crm.simple/0.3.0',
+  '5b6460f70bfd49eb9d3824290e41eb0a68468a62de278ae6ba2ad99ef26e69c3',
   0,
   'prototype-unsigned',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
@@ -136,7 +145,7 @@ INSERT INTO plugin_versions (
 
 INSERT INTO registry_metadata (key, value, updated_at) VALUES (
   'catalog_revision',
-  'local-rnd-2026-08-31.crm-simple.3',
+  'local-rnd-2026-08-31.crm-simple.4',
   '2026-08-29T00:00:00.000Z'
 )
 ON CONFLICT(key) DO UPDATE SET
