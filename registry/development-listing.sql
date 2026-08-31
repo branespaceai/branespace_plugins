@@ -56,7 +56,7 @@ INSERT INTO plugins (
   'The official Simple CRM R&D example. The plugin owns every CRM schema, relation, semantic selector, CRUD presentation, and its bounded sandbox view. Local mode uses private local Branespace record truth. The optional Supabase mode uses trusted backend code and, only after exact authorization, makes one configured remote database authoritative without synchronization or fallback. The browser view remains sandboxed. Install this development checkout from the explicit local plugin source root.',
   'trusted-native',
   'official',
-  '0.3.0',
+  '0.3.1',
   'alpha',
   'AGPL-3.0-only',
   NULL,
@@ -70,7 +70,7 @@ INSERT INTO plugins (
   'published',
   'ai.branespace.crm.simple simple crm local-first optional supabase remote authority accounts contacts relationships opportunities activities pipeline canonical records declarative crud forms sandboxed application view trusted backend semantic crm & erp productivity ui visualization',
   '2026-08-29T00:00:00.000Z',
-  '2026-08-29T00:00:00.000Z'
+  '2026-08-31T00:00:00.000Z'
 )
 ON CONFLICT(id) DO UPDATE SET
   slug = excluded.slug,
@@ -129,14 +129,14 @@ INSERT INTO plugin_versions (
   signature_status, compatibility_json, status
 ) VALUES (
   'ai.branespace.crm.simple',
-  '0.3.0',
+  '0.3.1',
   'alpha',
-  '2026-08-29T00:00:00.000Z',
-  'Local R&D catalog listing for the local and optional Supabase authority modes. Install from the explicit plugin source root; Registry acquisition is unavailable.',
-  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.3.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with an optional explicitly authorized Supabase record authority.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","secrets.supabase"],"dependencies":[]}',
-  '69f48752940fff90e2e663f9e44088415246e53e272adc2defd2b4acbca9773c',
-  'development-unavailable/ai.branespace.crm.simple/0.3.0',
-  '5b6460f70bfd49eb9d3824290e41eb0a68468a62de278ae6ba2ad99ef26e69c3',
+  '2026-08-31T00:00:00.000Z',
+  'Adds a compact searchable record grid and concise per-row actions while preserving the local and optional Supabase authority modes. Install from the explicit plugin source root; Registry acquisition is unavailable.',
+  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.3.1","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with an optional explicitly authorized Supabase record authority.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","secrets.supabase"],"dependencies":[]}',
+  'fefb130b9369b4662e362a6ea00d766649bd5481709e40007ffe74e58ebdd6cf',
+  'development-unavailable/ai.branespace.crm.simple/0.3.1',
+  '9aac5f42f8433925251715534fe126196d10f38720203d1d7baef1f4387ab87d',
   0,
   'prototype-unsigned',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
@@ -145,8 +145,8 @@ INSERT INTO plugin_versions (
 
 INSERT INTO registry_metadata (key, value, updated_at) VALUES (
   'catalog_revision',
-  'local-rnd-2026-08-31.crm-simple.4',
-  '2026-08-29T00:00:00.000Z'
+  'local-rnd-2026-08-31.crm-simple.5',
+  '2026-08-31T00:00:00.000Z'
 )
 ON CONFLICT(key) DO UPDATE SET
   value = excluded.value,

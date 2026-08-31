@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_TESTS = 32
+EXPECTED_TESTS = 35
 
 
 def _parse_args() -> argparse.Namespace:

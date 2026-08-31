@@ -3,12 +3,13 @@
 
   var PROTOCOL = "branespace.sandbox_view.bridge.v1";
   var PLUGIN_ID = "ai.branespace.crm.simple";
-  var VIEW_TYPE_ID = "crm.simple.workspace.view.v2";
-  var RECORD_REQUEST_TIMEOUT_MS = 30000;
+  var VIEW_TYPE_ID = "crm.simple.workspace.view.v3";
+  // The host owns a 30-second record-query deadline. Keep the iframe timer
+  // slightly longer so the host's typed deadline response wins the race.
+  var RECORD_REQUEST_TIMEOUT_MS = 31000;
   var PRESENTATION_REQUEST_TIMEOUT_MS = 31 * 60 * 1000;
   var MAX_PENDING_REQUESTS = 16;
   var MAX_STRING_LENGTH = 32768;
-  var MAX_DOCUMENT_NODES = 512;
   var SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
   var ERROR_CODES = Object.freeze([
     "invalid_request",
@@ -24,30 +25,40 @@
       id: "crm.account.v1",
       singular: "account",
       plural: "Accounts",
+      labelColumn: "Account",
+      summaryColumn: "Industry, lifecycle & location",
       empty: "No active accounts yet.",
     }),
     Object.freeze({
       id: "crm.contact.v2",
       singular: "contact",
       plural: "Contacts",
+      labelColumn: "Contact",
+      summaryColumn: "Role & lifecycle",
       empty: "No active contacts yet.",
     }),
     Object.freeze({
       id: "crm.contact_account_relationship.v1",
       singular: "relationship",
       plural: "Relationships",
+      labelColumn: "Relationship",
+      summaryColumn: "Role & status",
       empty: "No active relationships yet.",
     }),
     Object.freeze({
       id: "crm.opportunity.v1",
       singular: "opportunity",
       plural: "Opportunities",
+      labelColumn: "Opportunity",
+      summaryColumn: "Pipeline details",
       empty: "No active opportunities yet.",
     }),
     Object.freeze({
       id: "crm.activity.v1",
       singular: "activity",
       plural: "Activities",
+      labelColumn: "Activity",
+      summaryColumn: "Type, status & due date",
       empty: "No active activities yet.",
     }),
   ]);
@@ -58,18 +69,23 @@
   var pending = new Map();
   var currentTypeIndex = 0;
   var records = [];
-  var selectedRecord = null;
   var currentCursor = null;
   var nextCursor = null;
   var previousCursors = [];
   var appReady = false;
   var bridgeReady = false;
+  var presentationPending = false;
+  var loadGeneration = 0;
+  var controlsDisabled = true;
 
   var app;
   var nav;
-  var list;
+  var grid;
+  var gridHead;
+  var gridBody;
   var listStatus;
-  var detail;
+  var searchInput;
+  var clearSearchButton;
   var status;
   var createButton;
   var refreshButton;
@@ -138,13 +154,42 @@
       nav.appendChild(navButton);
     });
 
-    var body = element("div", "crm-body");
-    var listPanel = element("section", "crm-list-panel");
-    listPanel.setAttribute("aria-label", "CRM records");
+    var body = element("section", "crm-content");
+    body.setAttribute("aria-label", "CRM records");
+
+    var gridToolbar = element("div", "crm-grid-toolbar");
+    var searchLabel = element("label", "crm-search");
+    searchLabel.appendChild(element("span", "crm-search-label", "Search this page"));
+    searchInput = element("input", "crm-search-input");
+    searchInput.type = "search";
+    searchInput.autocomplete = "off";
+    searchInput.placeholder = "Search loaded accounts";
+    searchInput.addEventListener("input", renderGrid);
+    searchLabel.appendChild(searchInput);
+    clearSearchButton = button("Clear", "crm-quiet", function () {
+      searchInput.value = "";
+      searchInput.focus();
+      renderGrid();
+    });
+    clearSearchButton.setAttribute("aria-label", "Clear record search");
+    var searchGroup = element("div", "crm-search-group");
+    searchGroup.appendChild(searchLabel);
+    searchGroup.appendChild(clearSearchButton);
     listStatus = element("p", "crm-status", "Connecting to Branespace…");
     listStatus.setAttribute("role", "status");
-    list = element("ul", "crm-list");
-    var pagination = element("div", "crm-toolbar-actions");
+    gridToolbar.appendChild(searchGroup);
+    gridToolbar.appendChild(listStatus);
+
+    var gridScroll = element("div", "crm-grid-scroll");
+    grid = element("table", "crm-data-grid");
+    grid.appendChild(element("caption", "crm-visually-hidden", "Current CRM records"));
+    gridHead = element("thead", "");
+    gridBody = element("tbody", "");
+    grid.appendChild(gridHead);
+    grid.appendChild(gridBody);
+    gridScroll.appendChild(grid);
+
+    var pagination = element("div", "crm-pagination");
     previousButton = button("Previous", "", function () {
       if (!previousCursors.length) {
         return;
@@ -160,17 +205,12 @@
     });
     pagination.appendChild(previousButton);
     pagination.appendChild(nextButton);
-    listPanel.appendChild(listStatus);
-    listPanel.appendChild(list);
-    listPanel.appendChild(pagination);
+    body.appendChild(gridToolbar);
+    body.appendChild(gridScroll);
+    body.appendChild(pagination);
+    renderGridHeader();
 
-    detail = element("section", "crm-detail-panel");
-    detail.setAttribute("aria-label", "CRM record details");
-    renderEmptyDetail("Select an account to review its current record.");
-    body.appendChild(listPanel);
-    body.appendChild(detail);
-
-    status = element("p", "crm-status crm-global-status", "Waiting for the secure host bridge.");
+    status = element("p", "crm-status crm-global-status", "Connecting to Branespace…");
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
 
@@ -191,7 +231,6 @@
     }
     currentTypeIndex = index;
     records = [];
-    selectedRecord = null;
     currentCursor = null;
     nextCursor = null;
     previousCursors = [];
@@ -199,14 +238,20 @@
       node.setAttribute("aria-pressed", itemIndex === index ? "true" : "false");
     });
     createButton.textContent = "Create " + currentType().singular;
-    renderEmptyDetail(
-      "Select a " + currentType().singular + " to review its current record.",
-    );
+    searchInput.value = "";
+    searchInput.placeholder = "Search loaded " + currentType().plural.toLowerCase();
+    renderGridHeader();
+    renderGrid();
     loadRecords(null, true);
   }
 
   function setControlsDisabled(disabled) {
-    [createButton, refreshButton, previousButton, nextButton].concat(navButtons)
+    controlsDisabled = disabled;
+    var rowActions = gridBody
+      ? Array.from(gridBody.querySelectorAll(".crm-row-action"))
+      : [];
+    [createButton, refreshButton, previousButton, nextButton, searchInput]
+      .concat(navButtons, rowActions)
       .forEach(function (node) {
         if (node) {
           node.disabled = disabled;
@@ -215,6 +260,9 @@
     if (!disabled) {
       previousButton.disabled = previousCursors.length === 0;
       nextButton.disabled = !nextCursor;
+    }
+    if (clearSearchButton) {
+      clearSearchButton.disabled = disabled || searchInput.value.length === 0;
     }
   }
 
@@ -230,12 +278,13 @@
       return;
     }
     setControlsDisabled(false);
-    setStatus("Connected through the bounded Branespace record bridge.", false);
+    setStatus("Ready.", false);
     loadRecords(null, true);
   }
 
   function loadRecords(cursor, resetHistory) {
     var typeValue = currentType();
+    var generation = ++loadGeneration;
     listStatus.textContent = "Loading " + typeValue.plural.toLowerCase() + "…";
     setControlsDisabled(true);
     var fields = { limit: 50 };
@@ -244,7 +293,7 @@
     }
     request("domain_records.query", typeValue.id, fields)
       .then(function (result) {
-        if (typeValue !== currentType()) {
+        if (typeValue !== currentType() || generation !== loadGeneration) {
           return;
         }
         var page = result;
@@ -254,194 +303,194 @@
         if (resetHistory) {
           previousCursors = [];
         }
-        renderList();
+        renderGrid();
         setStatus(
-          "Showing " + records.length + " active " + typeValue.singular + " records.",
+          "Loaded " + records.length + " " + typeValue.plural.toLowerCase() + ".",
           false,
         );
       })
       .catch(function (error) {
-        if (typeValue !== currentType()) {
+        if (typeValue !== currentType() || generation !== loadGeneration) {
           return;
         }
         listStatus.textContent = typeValue.plural + " are unavailable.";
-        setStatus(error.message, true);
+        if (port !== null) {
+          setStatus(error.message, true);
+        }
       })
       .finally(function () {
-        if (typeValue === currentType()) {
+        if (typeValue === currentType() && generation === loadGeneration) {
           setControlsDisabled(port === null);
         }
       });
   }
 
-  function renderList() {
+  function renderGridHeader() {
     var typeValue = currentType();
-    list.textContent = "";
-    listStatus.textContent = records.length
-      ? records.length + " " + typeValue.plural.toLowerCase()
-      : typeValue.empty;
-    records.forEach(function (record) {
-      var item = element("li", "");
-      var recordButton = button("", "crm-record-button", function () {
-        loadRecord(record.record_id);
+    gridHead.textContent = "";
+    var row = element("tr", "");
+    [typeValue.labelColumn, typeValue.summaryColumn, "Updated", "Revision", "Actions"]
+      .forEach(function (label, index, headings) {
+        var heading = element(
+          "th",
+          index === headings.length - 1 ? "crm-actions-column" : "",
+          label,
+        );
+        heading.scope = "col";
+        row.appendChild(heading);
       });
-      recordButton.setAttribute(
-        "aria-current",
-        selectedRecord && selectedRecord.record.record_id === record.record_id
-          ? "true"
-          : "false",
-      );
-      recordButton.appendChild(element("span", "crm-record-title", record.label));
-      if (record.summary) {
-        recordButton.appendChild(element("span", "crm-record-summary", record.summary));
-      }
-      item.appendChild(recordButton);
-      list.appendChild(item);
+    gridHead.appendChild(row);
+  }
+
+  function filteredRecords() {
+    var searchTerm = searchInput.value.trim().toLocaleLowerCase();
+    if (!searchTerm) {
+      return records;
+    }
+    return records.filter(function (record) {
+      return (record.label + "\n" + record.summary)
+        .toLocaleLowerCase()
+        .includes(searchTerm);
     });
-    previousButton.disabled = previousCursors.length === 0;
-    nextButton.disabled = !nextCursor;
   }
 
-  function loadRecord(recordId) {
+  function renderGrid() {
     var typeValue = currentType();
-    renderEmptyDetail("Loading " + typeValue.singular + "…");
-    request("domain_records.read", typeValue.id, { record_id: recordId })
-      .then(function (result) {
-        if (typeValue !== currentType()) {
-          return;
-        }
-        var parsed = result;
-        if (parsed.record.record_id !== recordId) {
-          throw new Error("The host returned a different CRM record.");
-        }
-        selectedRecord = parsed;
-        renderList();
-        renderDetail();
-      })
-      .catch(function (error) {
-        if (typeValue !== currentType()) {
-          return;
-        }
-        selectedRecord = null;
-        renderEmptyDetail("This " + typeValue.singular + " is unavailable.", true);
-        setStatus(error.message, true);
-      });
-  }
+    var visibleRecords = filteredRecords();
+    gridBody.textContent = "";
+    clearSearchButton.disabled = searchInput.disabled || searchInput.value.length === 0;
+    if (!records.length) {
+      listStatus.textContent = typeValue.empty;
+    } else if (visibleRecords.length === records.length) {
+      listStatus.textContent = records.length + " on this page";
+    } else {
+      listStatus.textContent =
+        visibleRecords.length + " of " + records.length + " on this page";
+    }
 
-  function renderEmptyDetail(message, isError) {
-    detail.textContent = "";
-    detail.appendChild(element("div", isError ? "crm-error" : "crm-empty", message));
-  }
-
-  function renderDetail() {
-    detail.textContent = "";
-    if (!selectedRecord) {
-      renderEmptyDetail(
-        "Select a " + currentType().singular + " to review its current record.",
+    if (!visibleRecords.length) {
+      var emptyRow = element("tr", "");
+      var emptyCell = element(
+        "td",
+        "crm-grid-empty",
+        records.length ? "No loaded records match this search." : typeValue.empty,
       );
+      emptyCell.colSpan = 5;
+      emptyRow.appendChild(emptyCell);
+      gridBody.appendChild(emptyRow);
       return;
     }
-    var record = selectedRecord.record;
-    var documentValue = selectedRecord.document;
-    var card = element("article", "crm-detail-card");
-    var eyebrow = element("p", "crm-eyebrow", currentType().singular);
-    card.appendChild(eyebrow);
-    card.appendChild(element("h2", "crm-detail-title", record.label));
-    if (record.summary) {
-      card.appendChild(element("p", "crm-muted", record.summary));
-    }
-    var fields = element("dl", "crm-fields");
-    Object.keys(documentValue).sort().forEach(function (name) {
-      var fieldNode = element("div", "crm-field");
-      fieldNode.appendChild(element("dt", "", humanize(name)));
-      fieldNode.appendChild(element("dd", "", displayValue(documentValue[name])));
-      fields.appendChild(fieldNode);
-    });
-    card.appendChild(fields);
-    card.appendChild(
-      element(
-        "p",
-        "crm-muted",
-        "Revision " + record.revision + " · changed " + record.changed_at,
-      ),
-    );
-    var actions = element("div", "crm-detail-actions");
-    actions.appendChild(
-      button("Edit in trusted form", "crm-primary", function () {
+
+    visibleRecords.forEach(function (record) {
+      var row = element("tr", "crm-grid-row");
+      var label = element("th", "crm-grid-primary", record.label);
+      label.scope = "row";
+      row.appendChild(label);
+      row.appendChild(
+        element(
+          "td",
+          "crm-grid-summary",
+          record.summary ? record.summary.replaceAll("\n", " · ") : "Not set",
+        ),
+      );
+      row.appendChild(
+        element("td", "crm-grid-time", displayTimestamp(record.changed_at)),
+      );
+      row.appendChild(element("td", "crm-grid-revision", String(record.revision)));
+      var actions = element("td", "crm-row-actions");
+      var actionGroup = element("div", "crm-row-action-group");
+      var editButton = button("Edit", "crm-row-action crm-row-action--primary", function () {
         presentOperation("domain_records.present_update", record.record_id);
-      }),
-    );
-    actions.appendChild(
-      button("Remove using trusted confirmation", "crm-danger", function () {
+      });
+      editButton.setAttribute("aria-label", "Edit " + record.label.slice(0, 160));
+      var removeButton = button("Remove", "crm-row-action crm-row-action--danger", function () {
         presentOperation("domain_records.present_delete", record.record_id);
-      }),
-    );
-    card.appendChild(actions);
-    detail.appendChild(card);
-  }
-
-  function humanize(value) {
-    return value.replaceAll("_", " ").replace(/^./, function (first) {
-      return first.toUpperCase();
+      });
+      removeButton.setAttribute(
+        "aria-label",
+        "Remove " + record.label.slice(0, 160),
+      );
+      editButton.disabled = controlsDisabled;
+      removeButton.disabled = controlsDisabled;
+      actionGroup.appendChild(editButton);
+      actionGroup.appendChild(removeButton);
+      actions.appendChild(actionGroup);
+      row.appendChild(actions);
+      gridBody.appendChild(row);
     });
   }
 
-  function displayValue(value) {
-    if (Array.isArray(value)) {
-      return value.length ? value.join(", ") : "Not set";
-    }
-    if (typeof value === "string" && value) {
+  function displayTimestamp(value) {
+    var parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
       return value;
     }
-    if (typeof value === "number" && Number.isSafeInteger(value)) {
-      return String(value);
-    }
-    if (typeof value === "boolean") {
-      return value ? "Yes" : "No";
-    }
-    return "Not set";
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(parsed);
   }
 
   function presentOperation(method, recordId) {
+    if (presentationPending) {
+      return;
+    }
     var typeValue = currentType();
     var fields = {};
     if (recordId) {
       fields.record_id = recordId;
     }
-    setStatus("Opening a trusted Branespace form…", false);
+    var openingMessage =
+      method === "domain_records.present_create"
+        ? "Opening new " + typeValue.singular + " form…"
+        : method === "domain_records.present_update"
+          ? "Opening " + typeValue.singular + " editor…"
+          : "Opening remove confirmation…";
+    presentationPending = true;
+    setControlsDisabled(true);
+    setStatus(openingMessage, false);
     request(method, typeValue.id, fields)
       .then(function (response) {
         if (typeValue !== currentType()) {
+          presentationPending = false;
+          setControlsDisabled(port === null);
           return;
         }
         if (response.outcome === "completed") {
-          setStatus("The trusted operation completed. Refreshing current records…", false);
-          selectedRecord = null;
-          renderEmptyDetail(
-            "Select a " + typeValue.singular + " to review its current record.",
-          );
+          var completedMessage =
+            method === "domain_records.present_delete"
+              ? "Record removed. Refreshing this page…"
+              : method === "domain_records.present_create"
+                ? "Record created. Refreshing this page…"
+                : "Changes saved. Refreshing this page…";
+          setStatus(completedMessage, false);
+          presentationPending = false;
           loadRecords(currentCursor, false);
           return;
         }
         var messages = {
-          cancelled: "The trusted operation was cancelled.",
+          cancelled: "Operation cancelled.",
           conflict: "The record changed. Refresh before trying again.",
-          unavailable: "The trusted operation is currently unavailable.",
+          unavailable: "This operation is currently unavailable.",
           outcome_unknown:
             "The operation outcome is unknown. Refresh exact state before deciding what to do.",
         };
-        setStatus(messages[response.outcome] || "The trusted operation did not complete.", true);
+        setStatus(messages[response.outcome] || "The operation did not complete.", true);
+        presentationPending = false;
+        setControlsDisabled(port === null);
       })
       .catch(function (error) {
-        if (typeValue === currentType()) {
+        if (typeValue === currentType() && port !== null) {
           setStatus(error.message, true);
         }
+        presentationPending = false;
+        setControlsDisabled(port === null);
       });
   }
 
   function request(method, recordTypeId, fields) {
     if (!port || !mountNonce) {
-      return Promise.reject(new Error("The secure host bridge is unavailable."));
+      return Promise.reject(new Error("The Branespace bridge is unavailable."));
     }
     if (!recordType(recordTypeId)) {
       return Promise.reject(new Error("The CRM record type is unavailable."));
@@ -464,7 +513,7 @@
     );
     return new Promise(function (resolve, reject) {
       var timeoutMilliseconds =
-        method === "domain_records.query" || method === "domain_records.read"
+        method === "domain_records.query"
           ? RECORD_REQUEST_TIMEOUT_MS
           : PRESENTATION_REQUEST_TIMEOUT_MS;
       var timeout = window.setTimeout(function () {
@@ -545,7 +594,7 @@
       closeBridge("The host bridge returned an invalid response.");
       return;
     }
-    if (active.method === "domain_records.query" || active.method === "domain_records.read") {
+    if (active.method === "domain_records.query") {
       if (
         message.outcome !== "completed" ||
         !hasExactKeys(message, [
@@ -563,11 +612,7 @@
         return;
       }
       try {
-        active.resolve(
-          active.method === "domain_records.query"
-            ? parseQueryResult(message.result, active.recordTypeId)
-            : parseReadResult(message.result, active.recordTypeId),
-        );
+        active.resolve(parseQueryResult(message.result, active.recordTypeId));
       } catch (error) {
         active.reject(error);
         closeBridge("The host bridge returned invalid CRM data.");
@@ -601,7 +646,7 @@
     }
     pending.forEach(function (active) {
       window.clearTimeout(active.timeout);
-      active.reject(new Error("The secure host bridge closed."));
+      active.reject(new Error("The Branespace bridge closed."));
     });
     pending.clear();
     setControlsDisabled(true);
@@ -678,37 +723,13 @@
     }
     return {
       records: value.records.map(function (record) {
-        return parseRecordSummary(record, false);
+        return parseRecordSummary(record);
       }),
       next_cursor: value.next_cursor,
     };
   }
 
-  function parseReadResult(value, expectedRecordTypeId) {
-    if (
-      !isObject(value) ||
-      !hasExactKeys(value, ["schema_version", "record", "document", "corpus_revision"]) ||
-      value.schema_version !== 1 ||
-      !Number.isSafeInteger(value.corpus_revision) ||
-      value.corpus_revision < 0 ||
-      !isObject(value.document)
-    ) {
-      throw new Error("The host returned an invalid CRM record.");
-    }
-    var record = parseRecordSummary(value.record, true);
-    if (
-      record.record_type_id !== expectedRecordTypeId ||
-      record.declaring_plugin_id !== PLUGIN_ID
-    ) {
-      throw new Error("The host returned a record from another CRM type.");
-    }
-    return {
-      record: record,
-      document: parseDocument(value.document),
-    };
-  }
-
-  function parseRecordSummary(value, extended) {
+  function parseRecordSummary(value) {
     if (!isObject(value)) {
       throw new Error("The host returned an invalid CRM summary.");
     }
@@ -723,9 +744,6 @@
       "changed_event_sequence",
       "changed_at",
     ];
-    if (extended) {
-      keys.push("declaring_plugin_id", "record_type_id", "declaration_digest");
-    }
     if (!hasExactKeys(value, keys) || value.lifecycle_state !== "active") {
       throw new Error("The host returned an invalid CRM summary.");
     }
@@ -744,59 +762,7 @@
     ) {
       throw new Error("The host returned an invalid CRM revision.");
     }
-    if (
-      extended &&
-      (typeof value.declaration_digest !== "string" ||
-        !SHA256_DIGEST.test(value.declaration_digest))
-    ) {
-      throw new Error("The host returned an invalid declaration digest.");
-    }
     return value;
-  }
-
-  function parseDocument(value) {
-    var budget = { nodes: 0 };
-    validateJsonValue(value, 0, budget);
-    return value;
-  }
-
-  function validateJsonValue(value, depth, budget) {
-    budget.nodes += 1;
-    if (budget.nodes > MAX_DOCUMENT_NODES || depth > 8) {
-      throw new Error("The host returned an excessive CRM document.");
-    }
-    if (
-      value === null ||
-      typeof value === "boolean" ||
-      (typeof value === "number" && Number.isSafeInteger(value))
-    ) {
-      return;
-    }
-    if (typeof value === "string") {
-      boundedText(value, "CRM field", MAX_STRING_LENGTH);
-      return;
-    }
-    if (Array.isArray(value)) {
-      if (value.length > 64) {
-        throw new Error("The host returned an excessive CRM list.");
-      }
-      value.forEach(function (item) {
-        validateJsonValue(item, depth + 1, budget);
-      });
-      return;
-    }
-    if (isObject(value)) {
-      var keys = Object.keys(value);
-      if (keys.length > 64) {
-        throw new Error("The host returned an excessive CRM object.");
-      }
-      keys.forEach(function (key) {
-        boundedText(key, "CRM field name", 128);
-        validateJsonValue(value[key], depth + 1, budget);
-      });
-      return;
-    }
-    throw new Error("The host returned an invalid CRM field.");
   }
 
   function boundedText(value, label, maximum) {

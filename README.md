@@ -4,7 +4,7 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-Version 0.3.0 owns five related record types without adding CRM vocabulary to
+Version 0.3.1 owns five related record types without adding CRM vocabulary to
 Core: accounts, contacts, account-contact relationships, opportunities, and
 activities. Each type has immutable version branes, a closed bounded document
 schema, declared semantic fields, typed references, and four host-rendered CRUD
@@ -19,11 +19,15 @@ same-realm module.
 
 The plugin also declares a **Simple CRM** application in the `+ View` picker.
 Its self-contained JavaScript and CSS run in the host's fixed opaque-origin
-sandbox. The app may query and read only this release's five declared record
-types and may ask the trusted Shell to open their create, update, or
-logical-remove forms.
+sandbox. The app may query only this release's five declared record types and
+may ask the Shell to open their create, update, or logical-remove forms.
 It receives no bearer, generic transport, direct mutation values, or external
 network access.
+
+The application uses compact full-width record grids with page-local search,
+type-specific summary columns, update times, revisions, and per-row actions. It
+does not retain an empty detail pane: **Edit** opens the host-owned record editor
+only when requested.
 
 ## CRM model
 
@@ -47,7 +51,7 @@ explicit record read but are excluded from semantic projection.
 Local mode remains the default. Core's generic local domain-record substrate is
 canonical and the trusted Shell renders the inert CRUD descriptions.
 
-Version 0.3.0 also admits one explicitly selected `supabase` mode. In that mode,
+Version 0.3.1 also admits one explicitly selected `supabase` mode. In that mode,
 one already-provisioned Supabase database is the singular authority for all five
 record types. Branespace does not mirror, synchronize, cache, or fall back to
 local CRM records. Switching modes simply exposes another dataset; it copies,
@@ -68,9 +72,9 @@ may occur after dispatch, the outcome is reported as unknown and is never
 automatically retried. The exact read-only action inspection operation is the
 only reconciliation path.
 
-The sandboxed CRM view remains unchanged: it receives neither connection nor
-credential material, performs no direct networking, and can access records only
-through the trusted host's bounded record bridge.
+The sandbox and data-authority boundary remains unchanged: the CRM view receives
+neither connection nor credential material, performs no direct networking, and
+can access records only through the host's bounded record bridge.
 
 ## Provisioning Supabase
 

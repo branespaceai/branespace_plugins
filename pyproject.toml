@@ -1,6 +1,6 @@
 [project]
 name = "branespace-crm-simple"
-version = "0.3.0"
+version = "0.3.1"
 description = "Official Simple CRM plugin with local and Supabase record authority modes"
 requires-python = ">=3.14"
 license = "AGPL-3.0-only"

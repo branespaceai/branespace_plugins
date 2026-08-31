@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tomllib
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -22,12 +23,33 @@ def manifest() -> dict[str, object]:
     return json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
 
+def contrast_ratio(first: str, second: str) -> float:
+    def luminance(value: str) -> float:
+        channels = [int(value[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+        linear = [
+            channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+            for channel in channels
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
 class ManifestContractTests(unittest.TestCase):
+    def test_release_version_is_consistent_across_package_and_documentation(self) -> None:
+        value = manifest()
+        package = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertEqual(package["project"]["version"], value["version"])
+        self.assertIn(f"Version {value['version']}", readme)
+
     def test_manifest_has_exact_remote_authority_runtime_and_local_default(self) -> None:
         value = manifest()
 
         self.assertEqual(value["id"], PLUGIN_ID)
-        self.assertEqual(value["version"], "0.3.0")
+        self.assertEqual(value["version"], "0.3.1")
         self.assertEqual(value["type"], "feature")
         self.assertEqual(value["entrypoints"], {"python": "crm_remote_authority:register"})
         self.assertEqual(
@@ -239,7 +261,7 @@ class ManifestContractTests(unittest.TestCase):
     def test_view_type_is_one_closed_same_manifest_workspace(self) -> None:
         (view,) = manifest()["view_types"]
 
-        self.assertEqual(view["view_type_id"], "crm.simple.workspace.view.v2")
+        self.assertEqual(view["view_type_id"], "crm.simple.workspace.view.v3")
         self.assertEqual(view["script_path"], "web/simple_crm.js")
         self.assertEqual(view["style_path"], "web/simple_crm.css")
         self.assertEqual(
@@ -248,7 +270,6 @@ class ManifestContractTests(unittest.TestCase):
         )
         expected = [
             "query",
-            "read",
             "present_create",
             "present_update",
             "present_delete",
@@ -267,14 +288,13 @@ class ManifestContractTests(unittest.TestCase):
         self.assertLessEqual(len(script_bytes), 4 * 1024 * 1024)
         self.assertLessEqual(len(style_bytes), 1024 * 1024)
         self.assertIn("branespace.sandbox_view.bridge.v1", script)
-        self.assertIn("crm.simple.workspace.view.v2", script)
+        self.assertIn("crm.simple.workspace.view.v3", script)
         for record_type_id in RECORD_TYPE_IDS:
             self.assertIn(record_type_id, script)
-        self.assertIn("RECORD_REQUEST_TIMEOUT_MS = 30000", script)
+        self.assertIn("RECORD_REQUEST_TIMEOUT_MS = 31000", script)
         self.assertIn("PRESENTATION_REQUEST_TIMEOUT_MS = 31 * 60 * 1000", script)
         for method in (
             "domain_records.query",
-            "domain_records.read",
             "domain_records.present_create",
             "domain_records.present_update",
             "domain_records.present_delete",
@@ -301,10 +321,60 @@ class ManifestContractTests(unittest.TestCase):
             "expected_revision",
         ):
             self.assertNotIn(forbidden, lowered)
-        self.assertIn("connected through the bounded branespace record bridge", lowered)
+        self.assertIn('setstatus("ready.", false)', lowered)
+        self.assertNotIn("domain_records.read", lowered)
         style_lowered = style.casefold()
         for forbidden in ("@import", "url(", "http://", "https://"):
             self.assertNotIn(forbidden, style_lowered)
+
+    def test_sandbox_view_is_a_compact_searchable_action_grid(self) -> None:
+        script = (REPOSITORY_ROOT / "web" / "simple_crm.js").read_text(encoding="utf-8")
+        style = (REPOSITORY_ROOT / "web" / "simple_crm.css").read_text(encoding="utf-8")
+        lowered = script.casefold()
+
+        self.assertIn('searchinput.type = "search"', lowered)
+        self.assertIn('element("table", "crm-data-grid")', script)
+        self.assertIn('element("tbody", "")', script)
+        self.assertIn('"Updated"', script)
+        self.assertIn('"Revision"', script)
+        self.assertIn('"Actions"', script)
+        for heading in (
+            "Industry, lifecycle & location",
+            "Role & lifecycle",
+            "Role & status",
+            "Pipeline details",
+            "Type, status & due date",
+        ):
+            self.assertIn(f'summaryColumn: "{heading}"', script)
+        self.assertNotIn("loadRecordDocuments", script)
+        self.assertNotIn("READ_BATCH_SIZE", script)
+        self.assertNotIn("gridColumnValue", script)
+        self.assertIn('button("Edit", "crm-row-action crm-row-action--primary"', script)
+        self.assertIn('button("Remove", "crm-row-action crm-row-action--danger"', script)
+        self.assertIn("No loaded records match this search.", script)
+        self.assertIn('visibleRecords.length + " of " + records.length', script)
+        self.assertNotIn("trusted", lowered)
+        self.assertNotIn("crm-detail-panel", lowered)
+        self.assertNotIn("crm-record-button", lowered)
+        self.assertIn(".crm-grid-scroll", style)
+        self.assertIn("overflow: auto", style)
+        self.assertIn("position: sticky", style)
+        self.assertIn(".crm-row-actions", style)
+        self.assertIn(".crm-row-action-group", style)
+
+    def test_sandbox_view_controls_preserve_light_and_dark_contrast(self) -> None:
+        style = (REPOSITORY_ROOT / "web" / "simple_crm.css").read_text(encoding="utf-8")
+        required_pairs = (
+            ("#087f8c", "#ffffff", 4.5),
+            ("#718894", "#ffffff", 3.0),
+            ("#0a6972", "#ffffff", 4.5),
+            ("#688694", "#10232d", 3.0),
+            ("#73dfe2", "#10232d", 3.0),
+        )
+        for foreground, background, minimum in required_pairs:
+            self.assertIn(foreground, style)
+            self.assertIn(background, style)
+            self.assertGreaterEqual(contrast_ratio(foreground, background), minimum)
 
     def test_manifest_contains_no_inline_executable_or_transport_material(self) -> None:
         serialized = (REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8")
@@ -372,7 +442,7 @@ class ManifestContractTests(unittest.TestCase):
         registry_value = json.loads(registry_manifest)
 
         self.assertEqual(registry_value["id"], PLUGIN_ID)
-        self.assertEqual(registry_value["version"], "0.3.0")
+        self.assertEqual(registry_value["version"], "0.3.1")
         self.assertEqual(registry_value["publisher"], "ai.branespace")
         self.assertEqual(registry_value["license"], "AGPL-3.0-only")
         self.assertEqual(registry_value["trust"], "trusted-native")
@@ -388,9 +458,9 @@ class ManifestContractTests(unittest.TestCase):
         self.assertIn(registry_manifest, listing)
         self.assertIn("'branespace-simple-crm'", listing)
         self.assertIn(hashlib.sha256(registry_manifest.encode()).hexdigest(), listing)
-        sentinel = b"development-unavailable:ai.branespace.crm.simple@0.3.0"
+        sentinel = b"development-unavailable:ai.branespace.crm.simple@0.3.1"
         self.assertIn(hashlib.sha256(sentinel).hexdigest(), listing)
-        self.assertIn("development-unavailable/ai.branespace.crm.simple/0.3.0", listing)
+        self.assertIn("development-unavailable/ai.branespace.crm.simple/0.3.1", listing)
         self.assertIn("'trusted-native'", listing)
         for permission in registry_value["permissions"]:
             self.assertIn(f"'{permission}'", listing)
