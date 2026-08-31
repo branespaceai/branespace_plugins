@@ -1,8 +1,10 @@
 # Local Lexical Spatial Semantics
 
 This first-party Branespace plugin provides the built-in, first-run fallback for
-`spatial.semantic_neighborhood.rank`. It ranks the bounded message candidates
-selected by Core using deterministic normalized token overlap.
+`spatial.semantic_neighborhood.rank` and
+`spatial.semantic_record_neighborhood.rank`. It ranks the bounded message or
+active plugin-authored domain-record candidates selected by Core using
+deterministic normalized token overlap.
 
 The provider is deliberately small:
 
@@ -10,6 +12,9 @@ The provider is deliberately small:
 - no routing, lifecycle, or authority decisions;
 - no claim of embedding quality or semantic equivalence;
 - zero-overlap candidates are omitted;
+- automatic conversation focus keeps each bounded message distinct, weighting
+  the strongest lexical match with reinforcement from the best recurring
+  matches, while an explicitly selected turn retains exact per-message scoring;
 - scores use deterministic integer millionths at the provider boundary;
 - ties follow the contract's stable Core ordering.
 
@@ -38,7 +43,7 @@ material. It validates the manifest with the installed Core activation schema,
 binds the manifest and runtime artifact to their exact bytes and registration,
 checks the exact provided and required contract directions, fences every loaded
 `branespace` module to the canonical `purelib/branespace` package, runs the
-frozen 15-test inventory with no skipped or expected outcomes, and runs the
+frozen 18-test inventory with no skipped or expected outcomes, and runs the
 sibling Ruff executable with caches disabled. Repository inspection uses
 authenticated literal `/usr/bin/git`, a closed Git environment, and rejects Git
 metadata redirection, alternate object stores, grafts, and replacement refs.

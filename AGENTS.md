@@ -3,8 +3,9 @@
 ## Scope
 
 These instructions apply to this repository. Keep the plugin an independent,
-deterministic fallback for `spatial.semantic_neighborhood.rank`. Its only
-production runtime artifact is `local_lexical_provider.py`.
+deterministic fallback for `spatial.semantic_neighborhood.rank` and
+`spatial.semantic_record_neighborhood.rank`. Its only production runtime
+artifact is `local_lexical_provider.py`.
 
 ## Boundaries
 
@@ -12,8 +13,9 @@ production runtime artifact is `local_lexical_provider.py`.
   secret, settings, or durable-state effects.
 - Core owns candidate selection, contract stewardship, response validation,
   final rank assignment, lifecycle, authority, and the disposable projection.
-- The runtime may register only the exact low-risk spatial-neighborhood
-  contract declared in both directions in `plugin.json`.
+- The runtime may register only the exact low-risk spatial-neighborhood and
+  semantic-record-neighborhood contracts declared in both directions in
+  `plugin.json`.
 - Verifier-only code may use the installed Core activation manifest loader and
   governing contract constants. Do not import Core-private modules from the
   runtime artifact or widen a public API for verifier convenience.
