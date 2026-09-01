@@ -236,7 +236,13 @@ class OpenAIProviderOptionsTests(unittest.TestCase):
         )
         self.assertEqual(
             [option["model_id"] for option in inference["options"]],
-            ["gpt-5.6", "gpt-5.5"],
+            [
+                "gpt-5.6",
+                "gpt-5.6-luna",
+                "gpt-5.6-sol",
+                "gpt-5.6-terra",
+                "gpt-5.5",
+            ],
         )
         self.assertEqual(
             [option["model_id"] for option in embedding["options"]],

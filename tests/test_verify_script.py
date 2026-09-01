@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,46 @@ def _exact_repository_inputs(
 
 
 class VerifyScriptTests(unittest.TestCase):
+    def test_native_tool_runtime_shadow_module_is_rejected(self) -> None:
+        verify = _load_verify_module()
+        with tempfile.TemporaryDirectory(dir="/tmp") as temporary_directory:
+            temporary_root = Path(temporary_directory).resolve(strict=True)
+            provider_root = temporary_root / "provider"
+            provider_root.mkdir()
+            expected_paths = {
+                "openai_provider": provider_root / "openai_provider.py",
+                "openai_responses_tools": provider_root / "openai_responses_tools.py",
+                "branespace_openai_http_transport": (
+                    provider_root / "branespace_openai_http_transport.py"
+                ),
+            }
+            for path in expected_paths.values():
+                path.write_text("# candidate\n", encoding="utf-8")
+
+            modules = {}
+            for module_name, path in expected_paths.items():
+                module = ModuleType(module_name)
+                module.__file__ = str(path)
+                modules[module_name] = module
+            namespace = {
+                "pathlib": pathlib,
+                "provider_root": provider_root,
+                **modules,
+            }
+            exec(verify.RUNTIME_MODULE_ORIGIN_FENCE, namespace)
+
+            shadow_path = temporary_root / "shadow" / "openai_responses_tools.py"
+            shadow_path.parent.mkdir()
+            shadow_path.write_text("# shadow\n", encoding="utf-8")
+            shadow_module = ModuleType("openai_responses_tools")
+            shadow_module.__file__ = str(shadow_path)
+            namespace["openai_responses_tools"] = shadow_module
+            with self.assertRaisesRegex(
+                AssertionError,
+                "OpenAI native tools import origin drifted",
+            ):
+                exec(verify.RUNTIME_MODULE_ORIGIN_FENCE, namespace)
+
     def test_verifier_custody_and_exact_owned_suite_fence(self) -> None:
         verify = _load_verify_module()
         original_executable = Path(sys.executable).resolve(strict=True)
@@ -100,7 +141,7 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify.EXPECTED_TEST_COUNT, 58)
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 84)
 
         def execute_test_result_fence(tests_run: int) -> None:
             result = mock.Mock(testsRun=tests_run)
@@ -123,8 +164,8 @@ class VerifyScriptTests(unittest.TestCase):
                 },
             )
 
-        execute_test_result_fence(58)
-        for drifted_count in (57, 59):
+        execute_test_result_fence(84)
+        for drifted_count in (82, 83, 85):
             with (
                 self.subTest(drifted_count=drifted_count),
                 self.assertRaises(SystemExit),

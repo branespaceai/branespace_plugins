@@ -1,13 +1,14 @@
 {
   "id": "ai.branespace.provider.openai",
   "name": "OpenAI Provider",
-  "version": "0.1.12",
+  "version": "0.1.25",
   "type": "provider",
   "entrypoints": {
     "python": "openai_provider:register"
   },
   "runtime_artifacts": [
     "openai_provider.py",
+    "openai_responses_tools.py",
     "branespace_openai_http_transport.py"
   ],
   "capabilities": {
@@ -36,6 +37,28 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.embed.v1",
             "contract_digest": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
+          }
+        ]
+      },
+      {
+        "name": "image.generate",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "image.generate.v2",
+            "contract_digest": "sha256:1667c849d3ac0ea6fcb2088ebe2fe818fe311e809ca32ddd0b1123d0473653ad"
+          }
+        ]
+      },
+      {
+        "name": "web.search",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "web.search.v1",
+            "contract_digest": "sha256:9e8298d087b08ca3f51e9a92ded965a5bdf2d4db119a26051c902740246a9f4f"
           }
         ]
       }
@@ -69,7 +92,7 @@
           "display_name": "API key"
         }
       },
-      "advertised_roles": ["model.infer"],
+      "advertised_roles": ["model.infer", "image.generate", "web.search"],
       "default_recommended": true
     }
   ]

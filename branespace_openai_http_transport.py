@@ -16,7 +16,8 @@ from collections.abc import Callable
 from contextlib import suppress
 from time import monotonic
 
-HTTP_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+HTTP_DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+HTTP_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 _HTTP_RESPONSE_READ_CHUNK_BYTES = 64 * 1024
 _HTTP_TRANSPORT_FRAME_HEADER = struct.Struct(">cQ")
 _HTTP_TRANSPORT_INPUT_LENGTH = struct.Struct(">Q")
@@ -213,7 +214,7 @@ def run_openai_http_transport_process(
     request: urllib.request.Request,
     *,
     timeout: int | float,
-    max_response_bytes: int = HTTP_MAX_RESPONSE_BYTES,
+    max_response_bytes: int = HTTP_DEFAULT_MAX_RESPONSE_BYTES,
     on_chunk: Callable[[bytes], None] | None = None,
 ) -> bytes:
     """Run one request in an owned process bounded by one absolute deadline."""
@@ -264,7 +265,7 @@ def run_openai_http_transport_process(
 
             if process.returncode != 0:
                 raise OpenAIHttpTransportError("provider network failure")
-            return _parse_output(output)
+            return _parse_output(output, max_response_bytes=max_response_bytes)
 
         return _read_streaming_output(
             process,
@@ -465,12 +466,16 @@ def _require_openai_url(value: object) -> None:
         raise OpenAIHttpTransportError("provider network failure")
 
 
-def _parse_output(output: object) -> bytes:
+def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
     if type(output) is not bytes or len(output) < _HTTP_TRANSPORT_FRAME_HEADER.size:
         raise OpenAIHttpTransportError("provider_failed")
     status, body_length = _HTTP_TRANSPORT_FRAME_HEADER.unpack_from(output)
     body = output[_HTTP_TRANSPORT_FRAME_HEADER.size :]
-    if body_length != len(body) or body_length > HTTP_MAX_RESPONSE_BYTES:
+    if (
+        body_length != len(body)
+        or body_length > max_response_bytes
+        or body_length > HTTP_MAX_RESPONSE_BYTES
+    ):
         raise OpenAIHttpTransportError("provider_failed")
     if status == _HTTP_TRANSPORT_SUCCESS:
         return body
@@ -516,7 +521,7 @@ import urllib.request
 FRAME_HEADER = struct.Struct(">cQ")
 INPUT_LENGTH = struct.Struct(">Q")
 MAX_INPUT_BYTES = 32 * 1024 * 1024
-MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 SUCCESS = b"S"
 CHUNK = b"C"
@@ -711,6 +716,7 @@ raise SystemExit(main())
 
 
 __all__ = (
+    "HTTP_DEFAULT_MAX_RESPONSE_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
     "OpenAIHttpTransportError",
     "run_openai_http_transport_process",

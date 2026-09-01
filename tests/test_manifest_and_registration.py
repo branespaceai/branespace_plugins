@@ -20,11 +20,25 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     MODEL_INFER_CONTRACT_ID,
     MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
 )
+from branespace.plugin_api.contracts.tools.image_generate_v2 import (
+    IMAGE_GENERATE_CAPABILITY_NAME,
+    IMAGE_GENERATE_CONTRACT_DIGEST,
+    IMAGE_GENERATE_CONTRACT_ID,
+    IMAGE_GENERATE_CONTRACT_STEWARD_PLUGIN_ID,
+)
+from branespace.plugin_api.contracts.tools.web_search_v1 import (
+    WEB_SEARCH_CAPABILITY_NAME,
+    WEB_SEARCH_CONTRACT_DIGEST,
+    WEB_SEARCH_CONTRACT_ID,
+    WEB_SEARCH_CONTRACT_STEWARD_PLUGIN_ID,
+)
 from openai_contract_fixtures import (
     OPENAI_CONNECTION_TYPE_ID,
     OPENAI_EMBEDDING_PROVIDER_ID,
+    OPENAI_IMAGE_GENERATION_PROVIDER_ID,
     OPENAI_INFERENCE_PROVIDER_ID,
     OPENAI_PLUGIN_ID,
+    OPENAI_WEB_SEARCH_PROVIDER_ID,
     RecordingRegistrationContext,
 )
 
@@ -38,7 +52,7 @@ class ManifestConformanceTests(unittest.TestCase):
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
         self.assertEqual(manifest["id"], OPENAI_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.12")
+        self.assertEqual(manifest["version"], "0.1.25")
         self.assertEqual(
             manifest["capabilities"]["provides"],
             [
@@ -69,6 +83,28 @@ class ManifestConformanceTests(unittest.TestCase):
                         }
                     ],
                 },
+                {
+                    "name": IMAGE_GENERATE_CAPABILITY_NAME,
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": IMAGE_GENERATE_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": IMAGE_GENERATE_CONTRACT_ID,
+                            "contract_digest": IMAGE_GENERATE_CONTRACT_DIGEST,
+                        }
+                    ],
+                },
+                {
+                    "name": WEB_SEARCH_CAPABILITY_NAME,
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": WEB_SEARCH_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": WEB_SEARCH_CONTRACT_ID,
+                            "contract_digest": WEB_SEARCH_CONTRACT_DIGEST,
+                        }
+                    ],
+                },
             ],
         )
         self.assertEqual(
@@ -91,7 +127,11 @@ class ManifestConformanceTests(unittest.TestCase):
                             "display_name": "API key",
                         }
                     },
-                    "advertised_roles": [MODEL_INFER_CAPABILITY_NAME],
+                    "advertised_roles": [
+                        MODEL_INFER_CAPABILITY_NAME,
+                        IMAGE_GENERATE_CAPABILITY_NAME,
+                        WEB_SEARCH_CAPABILITY_NAME,
+                    ],
                     "default_recommended": True,
                 }
             ],
@@ -120,10 +160,22 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
                     "capability_name": MODEL_EMBED_CAPABILITY_NAME,
                     "risk_class": "high",
                 },
+                {
+                    "provider_id": OPENAI_IMAGE_GENERATION_PROVIDER_ID,
+                    "capability_name": IMAGE_GENERATE_CAPABILITY_NAME,
+                    "risk_class": "high",
+                },
+                {
+                    "provider_id": OPENAI_WEB_SEARCH_PROVIDER_ID,
+                    "capability_name": WEB_SEARCH_CAPABILITY_NAME,
+                    "risk_class": "high",
+                },
             ],
         )
         self.assertIs(context.capabilities[0]["handler"], openai_provider.handle_model_infer)
         self.assertIs(context.capabilities[1]["handler"], openai_provider.handle_model_embed)
+        self.assertIs(context.capabilities[2]["handler"], openai_provider.handle_image_generate)
+        self.assertIs(context.capabilities[3]["handler"], openai_provider.handle_web_search)
         self.assertEqual(
             context.contracts,
             [
@@ -144,6 +196,18 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
                     "steward_plugin_id": MODEL_EMBED_CONTRACT_STEWARD_PLUGIN_ID,
                     "contract_id": MODEL_EMBED_CONTRACT_ID,
                     "contract_digest": MODEL_EMBED_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_IMAGE_GENERATION_PROVIDER_ID,
+                    "steward_plugin_id": IMAGE_GENERATE_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": IMAGE_GENERATE_CONTRACT_ID,
+                    "contract_digest": IMAGE_GENERATE_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_WEB_SEARCH_PROVIDER_ID,
+                    "steward_plugin_id": WEB_SEARCH_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": WEB_SEARCH_CONTRACT_ID,
+                    "contract_digest": WEB_SEARCH_CONTRACT_DIGEST,
                 },
             ],
         )
@@ -180,6 +244,49 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
         self.assertIs(
             context.options[1]["resolver"],
             openai_provider.resolve_openai_embedding_options,
+        )
+        self.assertEqual(
+            context.agent_tool_authorities,
+            [
+                {
+                    "provider_id": OPENAI_IMAGE_GENERATION_PROVIDER_ID,
+                    "capability_name": IMAGE_GENERATE_CAPABILITY_NAME,
+                    "provider_class": "cloud_api",
+                    "data_egress_class": "external_provider",
+                    "connection_type_id": OPENAI_CONNECTION_TYPE_ID,
+                },
+                {
+                    "provider_id": OPENAI_WEB_SEARCH_PROVIDER_ID,
+                    "capability_name": WEB_SEARCH_CAPABILITY_NAME,
+                    "provider_class": "cloud_api",
+                    "data_egress_class": "external_provider",
+                    "connection_type_id": OPENAI_CONNECTION_TYPE_ID,
+                },
+            ],
+        )
+        self.assertEqual(
+            [
+                {key: value for key, value in call.items() if key != "resolver"}
+                for call in context.agent_tool_options
+            ],
+            [
+                {
+                    "provider_id": OPENAI_IMAGE_GENERATION_PROVIDER_ID,
+                    "capability_name": IMAGE_GENERATE_CAPABILITY_NAME,
+                },
+                {
+                    "provider_id": OPENAI_WEB_SEARCH_PROVIDER_ID,
+                    "capability_name": WEB_SEARCH_CAPABILITY_NAME,
+                },
+            ],
+        )
+        self.assertIs(
+            context.agent_tool_options[0]["resolver"],
+            openai_provider.resolve_openai_image_generation_options,
+        )
+        self.assertIs(
+            context.agent_tool_options[1]["resolver"],
+            openai_provider.resolve_openai_web_search_options,
         )
         self.assertEqual(
             context.account_catalogs,

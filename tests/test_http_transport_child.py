@@ -245,7 +245,9 @@ class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
         ):
             transport.run_openai_http_transport_process(
                 openai_request(),
-                timeout=1,
+                # This branch verifies malformed-frame classification, not the
+                # one-second deadline exercised by the dedicated timeout cases.
+                timeout=5,
             )
         self.assertEqual(malformed.exception.failure_code, "provider_failed")
 

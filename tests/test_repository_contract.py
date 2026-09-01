@@ -8,6 +8,7 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_ARTIFACTS = (
     REPOSITORY_ROOT / "openai_provider.py",
+    REPOSITORY_ROOT / "openai_responses_tools.py",
     REPOSITORY_ROOT / "branespace_openai_http_transport.py",
 )
 
@@ -18,7 +19,11 @@ class RepositoryContractTests(unittest.TestCase):
 
         self.assertEqual(
             manifest["runtime_artifacts"],
-            ["openai_provider.py", "branespace_openai_http_transport.py"],
+            [
+                "openai_provider.py",
+                "openai_responses_tools.py",
+                "branespace_openai_http_transport.py",
+            ],
         )
         self.assertEqual(manifest["entrypoints"], {"python": "openai_provider:register"})
 
@@ -34,7 +39,10 @@ class RepositoryContractTests(unittest.TestCase):
                 else:
                     continue
                 for module in modules:
-                    if module == "branespace_openai_http_transport":
+                    if module in {
+                        "branespace_openai_http_transport",
+                        "openai_responses_tools",
+                    }:
                         continue
                     if module == "branespace" or (
                         module.startswith("branespace.")

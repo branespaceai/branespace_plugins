@@ -179,6 +179,27 @@ class OpenAIResponsesStreamParserTests(unittest.TestCase):
         ):
             oversized.feed(b"x" * (openai_provider._OPENAI_MAX_STREAM_EVENT_BYTES + 1))
 
+        delimited = openai_provider._OpenAIResponsesStreamParser(
+            RecordingActivityContext(),
+            max_event_bytes=32,
+        )
+        with self.assertRaisesRegex(
+            openai_provider.OpenAIProviderRuntimeError,
+            "provider returned invalid event stream",
+        ):
+            delimited.feed(b"data: " + b"x" * 33 + b"\n\n")
+
+        fragmented = openai_provider._OpenAIResponsesStreamParser(
+            RecordingActivityContext(),
+            max_event_bytes=32,
+        )
+        fragmented.feed(b"data: " + b"x" * 26)
+        with self.assertRaisesRegex(
+            openai_provider.OpenAIProviderRuntimeError,
+            "provider returned invalid event stream",
+        ):
+            fragmented.feed(b"x" * 7 + b"\n\n")
+
     def test_rejects_stream_without_a_terminal_response(self) -> None:
         parser = openai_provider._OpenAIResponsesStreamParser(RecordingActivityContext())
         parser.feed(b'data: {"type":"response.output_text.delta","delta":"partial"}\n\n')
@@ -219,6 +240,7 @@ class OpenAIInferenceTranslationTests(unittest.TestCase):
             {
                 "model": "gpt-5.6",
                 "input": "first block",
+                "store": False,
                 "max_output_tokens": 64,
             },
         )
@@ -260,6 +282,35 @@ class OpenAIInferenceTranslationTests(unittest.TestCase):
                 }
             ],
         )
+
+    def test_contextual_payload_preserves_svg_as_text_instead_of_native_image(self) -> None:
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"><text>prior result</text></svg>'
+        request_payload = contextual_request(image=svg, document=b"exact document")
+        request_payload["input"][1]["display_name"] = "prior-result.svg"
+        request_payload["input"][1]["media_type"] = "image/svg+xml"
+        request = ContextualModelInferenceRequest.from_payload(request_payload)
+
+        payload = openai_provider._openai_request_payload(request)
+
+        svg_part = payload["input"][0]["content"][1]
+        self.assertEqual(svg_part["type"], "input_text")
+        self.assertEqual(
+            svg_part["text"],
+            "Attached artifact prior-result.svg (image/svg+xml). "
+            "Its complete UTF-8 SVG source follows:\n\n" + svg.decode("utf-8"),
+        )
+
+    def test_contextual_payload_rejects_unsupported_image_before_http_translation(self) -> None:
+        request_payload = contextual_request(image=b"MM\x00*", document=b"exact document")
+        request_payload["input"][1]["display_name"] = "scan.tiff"
+        request_payload["input"][1]["media_type"] = "image/tiff"
+        request = ContextualModelInferenceRequest.from_payload(request_payload)
+
+        with self.assertRaisesRegex(
+            openai_provider.OpenAIProviderRuntimeError,
+            "contextual image media type is unsupported",
+        ):
+            openai_provider._openai_request_payload(request)
 
     def test_response_mapping_requires_successful_terminal_status(self) -> None:
         output = completed_response("bounded partial response")["output"]
@@ -375,7 +426,7 @@ class OpenAIInferenceHandlerTests(unittest.TestCase):
         call = transport.calls[0]
         self.assertEqual(call["url"], "https://api.openai.com/v1/responses")
         self.assertEqual(call["method"], "POST")
-        self.assertEqual(call["timeout"], 30)
+        self.assertEqual(call["timeout"], 300)
         self.assertEqual(call["headers"]["authorization"], f"Bearer {NON_SECRET_TEST_VALUE}")
         self.assertEqual(call["headers"]["openai-organization"], "org_test")
         self.assertEqual(
@@ -383,6 +434,7 @@ class OpenAIInferenceHandlerTests(unittest.TestCase):
             {
                 "model": "gpt-5.6",
                 "input": "Hello OpenAI",
+                "store": False,
                 "max_output_tokens": 64,
             },
         )

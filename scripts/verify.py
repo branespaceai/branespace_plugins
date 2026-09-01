@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
-EXPECTED_TEST_COUNT = 58
+EXPECTED_TEST_COUNT = 84
 PROVIDER_ROOT = Path(__file__).resolve().parents[1]
 TRUSTED_GIT = Path("/usr/bin/git")
 TRUSTED_SYSTEM_PATH = "/usr/bin:/bin"
@@ -92,6 +92,19 @@ if not result.wasSuccessful():
 """
 
 
+RUNTIME_MODULE_ORIGIN_FENCE = r"""
+provider_origin = pathlib.Path(openai_provider.__file__).resolve(strict=True)
+native_tools_origin = pathlib.Path(openai_responses_tools.__file__).resolve(strict=True)
+transport_origin = pathlib.Path(branespace_openai_http_transport.__file__).resolve(strict=True)
+if provider_origin != provider_root / "openai_provider.py":
+    raise AssertionError(f"OpenAI provider import origin drifted: {provider_origin}")
+if native_tools_origin != provider_root / "openai_responses_tools.py":
+    raise AssertionError(f"OpenAI native tools import origin drifted: {native_tools_origin}")
+if transport_origin != provider_root / "branespace_openai_http_transport.py":
+    raise AssertionError(f"OpenAI transport import origin drifted: {transport_origin}")
+"""
+
+
 TEST_RUNNER = (
     r"""
 import json
@@ -118,6 +131,7 @@ else:
 import branespace
 import branespace_openai_http_transport
 import openai_provider
+import openai_responses_tools
 
 def require_under(path, root, label):
     resolved = pathlib.Path(path).resolve(strict=True)
@@ -132,13 +146,9 @@ core_origin = require_under(
     pathlib.Path(sys.prefix).resolve(strict=True) if core_root is None else core_root,
     "branespace",
 )
-provider_origin = pathlib.Path(openai_provider.__file__).resolve(strict=True)
-transport_origin = pathlib.Path(branespace_openai_http_transport.__file__).resolve(strict=True)
-if provider_origin != provider_root / "openai_provider.py":
-    raise AssertionError(f"OpenAI provider import origin drifted: {provider_origin}")
-if transport_origin != provider_root / "branespace_openai_http_transport.py":
-    raise AssertionError(f"OpenAI transport import origin drifted: {transport_origin}")
-
+"""
+    + RUNTIME_MODULE_ORIGIN_FENCE
+    + r"""
 suite = unittest.TestLoader().discover(
     start_dir=str(tests_root),
     pattern="test_*.py",
@@ -159,6 +169,8 @@ if core_module_count <= 0:
     raise AssertionError("no Core modules were loaded")
 if pathlib.Path(openai_provider.__file__).resolve(strict=True) != provider_origin:
     raise AssertionError("OpenAI provider import origin changed during tests")
+if pathlib.Path(openai_responses_tools.__file__).resolve(strict=True) != native_tools_origin:
+    raise AssertionError("OpenAI native tools import origin changed during tests")
 if pathlib.Path(branespace_openai_http_transport.__file__).resolve(strict=True) != transport_origin:
     raise AssertionError("OpenAI transport import origin changed during tests")
 counts = {

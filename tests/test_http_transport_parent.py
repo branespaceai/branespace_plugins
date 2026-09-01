@@ -164,6 +164,14 @@ class LateSpawnProcess:
 
 
 class OpenAIHTTPTransportParentTests(unittest.TestCase):
+    def test_transport_preserves_16_mib_default_with_32_mib_explicit_ceiling(self) -> None:
+        self.assertEqual(transport.HTTP_DEFAULT_MAX_RESPONSE_BYTES, 16 * 1024 * 1024)
+        self.assertEqual(transport.HTTP_MAX_RESPONSE_BYTES, 32 * 1024 * 1024)
+        self.assertIn(
+            "MAX_RESPONSE_BYTES = 32 * 1024 * 1024",
+            transport._HTTP_TRANSPORT_CHILD_PROGRAM,
+        )
+
     def test_malformed_and_oversized_child_frames_are_sanitized(self) -> None:
         frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
         malformed_outputs = (
@@ -186,21 +194,48 @@ class OpenAIHTTPTransportParentTests(unittest.TestCase):
             self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
             self.assertEqual(process.communicate_calls, 1)
 
-        oversized_body = b"12345"
+        selected_limit = 4
+        for body_size, accepted in ((selected_limit, True), (selected_limit + 1, False)):
+            body = b"x" * body_size
+            process = StaticOutputProcess(
+                frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, len(body)) + body
+            )
+            with (
+                self.subTest(body_size=body_size),
+                patch.object(transport.subprocess, "Popen", return_value=process),
+            ):
+                if accepted:
+                    self.assertEqual(
+                        transport.run_openai_http_transport_process(
+                            openai_request(),
+                            timeout=1,
+                            max_response_bytes=selected_limit,
+                        ),
+                        body,
+                    )
+                else:
+                    with self.assertRaises(transport.OpenAIHttpTransportError) as raised:
+                        transport.run_openai_http_transport_process(
+                            openai_request(),
+                            timeout=1,
+                            max_response_bytes=selected_limit,
+                        )
+                    self.assertEqual(raised.exception.failure_code, "provider_failed")
+
+    def test_nonstream_parent_retains_default_response_limit(self) -> None:
+        frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        oversized_body = b"x" * (transport.HTTP_DEFAULT_MAX_RESPONSE_BYTES + 1)
         process = StaticOutputProcess(
             frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, len(oversized_body))
             + oversized_body
         )
+
         with (
-            patch.object(transport, "HTTP_MAX_RESPONSE_BYTES", 4),
             patch.object(transport.subprocess, "Popen", return_value=process),
             self.assertRaises(transport.OpenAIHttpTransportError) as raised,
         ):
-            transport.run_openai_http_transport_process(
-                openai_request(),
-                timeout=1,
-                max_response_bytes=4,
-            )
+            transport.run_openai_http_transport_process(openai_request(), timeout=1)
+
         self.assertEqual(raised.exception.failure_code, "provider_failed")
 
     def test_streaming_frames_are_relayed_in_order_on_invoking_thread(self) -> None:
@@ -230,6 +265,41 @@ class OpenAIHTTPTransportParentTests(unittest.TestCase):
         )
         self.assertEqual(process.wait_calls, 1)
         self.assertEqual(process.kill_calls, 0)
+
+    def test_streaming_aggregate_limit_accepts_exact_and_rejects_plus_one(self) -> None:
+        frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        selected_limit = 7
+        for chunks, accepted in (((b"abc", b"defg"), True), ((b"abc", b"defgh"), False)):
+            output = b"".join(
+                frame_header.pack(transport._HTTP_TRANSPORT_CHUNK, len(chunk)) + chunk
+                for chunk in chunks
+            ) + frame_header.pack(transport._HTTP_TRANSPORT_SUCCESS, 0)
+            process = StreamingOutputProcess(output)
+            observed: list[bytes] = []
+            with (
+                self.subTest(chunks=chunks),
+                patch.object(transport.subprocess, "Popen", return_value=process),
+            ):
+                if accepted:
+                    self.assertEqual(
+                        transport.run_openai_http_transport_process(
+                            openai_request(),
+                            timeout=1,
+                            max_response_bytes=selected_limit,
+                            on_chunk=observed.append,
+                        ),
+                        b"".join(chunks),
+                    )
+                    self.assertEqual(observed, list(chunks))
+                else:
+                    with self.assertRaises(transport.OpenAIHttpTransportError) as raised:
+                        transport.run_openai_http_transport_process(
+                            openai_request(),
+                            timeout=1,
+                            max_response_bytes=selected_limit,
+                            on_chunk=observed.append,
+                        )
+                    self.assertEqual(raised.exception.failure_code, "provider_failed")
 
     def test_callback_failure_is_sanitized_and_kills_reaps_without_retry(self) -> None:
         frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER

@@ -17,6 +17,8 @@ import openai_provider
 OPENAI_PLUGIN_ID = "ai.branespace.provider.openai"
 OPENAI_INFERENCE_PROVIDER_ID = "ai.branespace.provider.openai.default"
 OPENAI_EMBEDDING_PROVIDER_ID = "ai.branespace.provider.openai.embedding"
+OPENAI_IMAGE_GENERATION_PROVIDER_ID = "ai.branespace.provider.openai.image_generation"
+OPENAI_WEB_SEARCH_PROVIDER_ID = "ai.branespace.provider.openai.web_search"
 OPENAI_CONNECTION_TYPE_ID = "ai.branespace.provider.openai.connection.account"
 OPENAI_EMBEDDING_SMALL = "text-embedding-3-small"
 OPENAI_EMBEDDING_LARGE = "text-embedding-3-large"
@@ -254,7 +256,9 @@ class RecordingRegistrationContext:
         self.contracts: list[dict[str, Any]] = []
         self.inference_authorities: list[dict[str, Any]] = []
         self.embedding_authorities: list[dict[str, Any]] = []
+        self.agent_tool_authorities: list[dict[str, Any]] = []
         self.options: list[dict[str, Any]] = []
+        self.agent_tool_options: list[dict[str, Any]] = []
         self.account_catalogs: list[dict[str, Any]] = []
 
     def provide_capability(self, **kwargs) -> None:
@@ -269,8 +273,14 @@ class RecordingRegistrationContext:
     def declare_model_embedding_authority(self, **kwargs) -> None:
         self.embedding_authorities.append(dict(kwargs))
 
+    def declare_agent_tool_authority(self, **kwargs) -> None:
+        self.agent_tool_authorities.append(dict(kwargs))
+
     def declare_model_provider_options(self, **kwargs) -> None:
         self.options.append(dict(kwargs))
+
+    def declare_agent_tool_provider_options(self, **kwargs) -> None:
+        self.agent_tool_options.append(dict(kwargs))
 
     def declare_model_provider_account_catalog(self, **kwargs) -> None:
         self.account_catalogs.append(dict(kwargs))

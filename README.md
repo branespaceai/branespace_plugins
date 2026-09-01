@@ -1,15 +1,24 @@
 # Branespace OpenAI provider
 
-Independent first-party Branespace plugin source for OpenAI inference and
-embeddings. Secrets are supplied through Branespace connection and secret
-references; they do not belong in this repository or ordinary plugin settings.
+Independent first-party Branespace plugin source for OpenAI inference,
+embeddings, image generation, and web search. Secrets are supplied through
+Branespace connection and secret references; they do not belong in this
+repository or ordinary plugin settings.
 
 The inference options catalog recommends a bounded current set, while an
 explicitly requested inference model id is accepted as supported by the
 pass-through Responses API adapter. That does not claim the configured OpenAI
 project is entitled to the model; OpenAI verifies project-level access when the
 authorized invocation occurs. Embedding options remain closed because each
-model must have a known vector-space contract before binding.
+model must have a known vector-space contract before binding. Image generation
+and web search are separate explicit high-risk capabilities with provider-owned
+model compatibility; neither changes the text-only `model.infer` contract.
+Every Responses API request explicitly disables provider-side response storage.
+Web search permits at most eight built-in search actions per bounded invocation.
+Image generation pins the provider request to `1024x1024`; PNG is returned
+losslessly, while JPEG and WebP use explicit bounded compression. Core's
+`image.generate.v2` contract carries at most 8 MiB as individually canonical,
+padded base64 chunks instead of one oversized contract string.
 
 For local development, pass the parent `branespace_plugins` directory as an
 explicit plugin source root. This checkout is not a publishable registry
@@ -41,7 +50,7 @@ clean provider HEAD, but may ignore only material beneath Core's exact lexical
 `.venv/` directory so the selected interpreter can live there. Provider ignored
 material and every other ignored Core path remain forbidden. Installed mode
 rejects Core source-path environment and requires `branespace` to resolve
-beneath the selected Python's prefix. Both modes require the exact 58-test
+beneath the selected Python's prefix. Both modes require the exact 84-test
 provider-owned suite with zero skips, expected failures, unexpected successes,
 failures, or errors; run Ruff without a cache; and recheck repository
 currentness after the gate.
