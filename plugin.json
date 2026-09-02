@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.openai",
   "name": "OpenAI Provider",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "type": "provider",
   "entrypoints": {
     "python": "openai_provider:register"
@@ -10,6 +10,16 @@
     "openai_provider.py",
     "openai_responses_tools.py",
     "branespace_openai_http_transport.py"
+  ],
+  "provider_runtime_artifacts": [
+    {
+      "provider_id": "ai.branespace.provider.openai.embedding",
+      "capability_name": "model.embed",
+      "artifact_paths": [
+        "openai_provider.py",
+        "branespace_openai_http_transport.py"
+      ]
+    }
   ],
   "capabilities": {
     "provides": [

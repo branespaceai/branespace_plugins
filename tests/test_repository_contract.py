@@ -25,6 +25,19 @@ class RepositoryContractTests(unittest.TestCase):
                 "branespace_openai_http_transport.py",
             ],
         )
+        self.assertEqual(
+            manifest["provider_runtime_artifacts"],
+            [
+                {
+                    "provider_id": "ai.branespace.provider.openai.embedding",
+                    "capability_name": "model.embed",
+                    "artifact_paths": [
+                        "openai_provider.py",
+                        "branespace_openai_http_transport.py",
+                    ],
+                }
+            ],
+        )
         self.assertEqual(manifest["entrypoints"], {"python": "openai_provider:register"})
 
     def test_runtime_imports_only_standard_library_sibling_and_public_plugin_api(self) -> None:
