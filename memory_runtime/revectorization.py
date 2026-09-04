@@ -383,7 +383,11 @@ def _load_missing_page(
          AND vector.generation_pin = ?
          AND vector.memory_id = revision.memory_id
          AND vector.memory_revision = revision.revision
+        LEFT JOIN memory_item_tombstones AS tombstone
+          ON tombstone.memory_scope_id = revision.memory_scope_id
+         AND tombstone.memory_id = revision.memory_id
         WHERE revision.memory_scope_id = ?
+          AND tombstone.memory_id IS NULL
           AND vector.memory_id IS NULL
           AND (
               revision.mutation_sequence > ?
@@ -446,7 +450,11 @@ def _commit_page(
               ON revision.memory_scope_id = memory.memory_scope_id
              AND revision.memory_id = memory.memory_id
              AND revision.revision = memory.current_revision
+            LEFT JOIN memory_item_tombstones AS tombstone
+              ON tombstone.memory_scope_id = revision.memory_scope_id
+             AND tombstone.memory_id = revision.memory_id
             WHERE memory.memory_scope_id = ? AND memory.memory_id = ?
+              AND tombstone.memory_id IS NULL
             """.strip(),
             (inputs.memory_scope_id, candidate.memory_id),
         )
@@ -969,7 +977,12 @@ def _missing_current_revision_exists(
          AND vector.generation_pin = ?
          AND vector.memory_id = revision.memory_id
          AND vector.memory_revision = revision.revision
-        WHERE revision.memory_scope_id = ? AND vector.memory_id IS NULL
+        LEFT JOIN memory_item_tombstones AS tombstone
+          ON tombstone.memory_scope_id = revision.memory_scope_id
+         AND tombstone.memory_id = revision.memory_id
+        WHERE revision.memory_scope_id = ?
+          AND tombstone.memory_id IS NULL
+          AND vector.memory_id IS NULL
         LIMIT 1
         """.strip(),
         (target_generation_pin, memory_scope_id),
@@ -994,7 +1007,11 @@ def _current_revision_cursor(
           ON revision.memory_scope_id = memory.memory_scope_id
          AND revision.memory_id = memory.memory_id
          AND revision.revision = memory.current_revision
+        LEFT JOIN memory_item_tombstones AS tombstone
+          ON tombstone.memory_scope_id = revision.memory_scope_id
+         AND tombstone.memory_id = revision.memory_id
         WHERE revision.memory_scope_id = ?
+          AND tombstone.memory_id IS NULL
         ORDER BY revision.mutation_sequence DESC, revision.memory_id DESC
         LIMIT 1
         """.strip(),

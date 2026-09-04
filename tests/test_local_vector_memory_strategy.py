@@ -22,6 +22,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _MIGRATIONS = (
     _ROOT / "migrations" / "001_memory.sql",
     _ROOT / "migrations" / "002_revectorization_invariants.sql",
+    _ROOT / "migrations" / "003_memory_manager.sql",
 )
 
 _SCOPE_ID = "tests.memory.scope"

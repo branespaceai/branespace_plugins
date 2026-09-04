@@ -10,13 +10,15 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.memory.local_vector` (`0.2.1`).
+Plugin identity: `ai.branespace.memory.local_vector` (`0.2.3`).
 
 | Capability | Provider |
 | --- | --- |
 | `memory.observe` | `ai.branespace.memory.local_vector.observe` |
 | `memory.recall` | `ai.branespace.memory.local_vector.recall` |
 | `memory.revectorize` | `ai.branespace.memory.local_vector.revectorize` |
+| `memory.items.query` | `ai.branespace.memory.local_vector.items_query` |
+| `memory.item.forget` | `ai.branespace.memory.local_vector.item_forget` |
 
 Observation asks the explicitly bound `model.infer` provider for a strict
 retain-or-decline decision. Retained propositions are embedded through the
@@ -30,6 +32,15 @@ does not silently change the active vector space; the `revectorize` settings
 action performs that transition. Cancellation and promotion are reconciled
 through the host-owned Job fence so a committed target cannot be mislabeled as
 abandoned.
+
+The manager query returns a bounded, newest-first view of current active
+propositions from this provider's private corpus. Manager revisions and retained
+sequences use the v1 JSON-safe positive-integer range. Forgetting one item at its
+exact expected current revision uses a canonical lowercase UUID action identity,
+adds a durable private tombstone, excludes that item from query, recall, and
+future revectorization, and preserves an idempotency record for the action. It
+does not physically erase the private history or prevent a later distinct
+observation from being learned as a new memory.
 
 ## Boundaries
 
@@ -46,8 +57,8 @@ abandoned.
   is separate work.
 - Memory-aware agent composition and end-user CLI or HTTP flows are Core-owned
   slices; installing this provider does not establish those surfaces.
-- Forgetting, physical erasure, export, and import are not implemented. No
-  byte-erasure claim should be inferred from logical lifecycle behavior.
+- Logical forgetting is exact-item deactivation, not physical or forensic
+  erasure. Editing, export, import, and byte-erasure are not implemented.
 
 ## Configure
 
@@ -78,7 +89,7 @@ BRANESPACE_CORE_ROOT=/path/to/branespace \
 
 Candidate success is not release evidence.
 
-Candidate mode includes the three private Core integration tests. Those tests
+Candidate mode includes the four private Core integration tests. Those tests
 remain an R&D source regression and are deliberately unavailable as a second
 release-classification path.
 
@@ -95,13 +106,13 @@ artifact installed under the selected interpreter:
 Installed mode requires Python `-I -B`, rejects Core source-path environment,
 and internally derives the canonical `purelib/branespace` package root. The
 selected import spec, package origin, and every loaded `branespace` module must
-resolve there without symlink or path aliases. It runs the exact 42-test
+resolve there without symlink or path aliases. It runs the exact 52-test
 artifact-compatible inventory with no skips or expected failures, checks the
 production Python files with the repository's Ruff policy, and performs Git
 identity/currentness checks through a canonical system executable and closed
 environment. Tests and Ruff run with fixed phase timeouts, a private temporary
-root, and process-group cleanup. The three tests that require private Core test
-support remain in the 45-test source/candidate inventory; the release profile
+root, and process-group cleanup. The four tests that require private Core test
+support remain in the 56-test source/candidate inventory; the release profile
 separately exercises installed end-to-end Memory behavior.
 
 A standalone success is repository conformance evidence, not production

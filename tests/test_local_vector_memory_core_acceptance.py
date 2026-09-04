@@ -50,6 +50,9 @@ from branespace.app.services.memory.operation_contracts.dtos import (  # noqa: E
 from branespace.app.services.memory.operation_contracts.observations import (  # noqa: E402
     _seal_memory_observe_envelope,
 )
+from branespace.app.services.memory.management import (  # noqa: E402
+    MemoryManagerService,
+)
 from branespace.app.services.memory.revectorizations.commands import (  # noqa: E402
     start_memory_revectorization_from_local_operator,
 )
@@ -94,6 +97,10 @@ from branespace.kernel.domain.models.model_inference import (  # noqa: E402
 )
 from branespace.kernel.domain.models.model_inference_authority import (  # noqa: E402
     ModelInferenceAuthorityScope,
+)
+from branespace.kernel.domain.memory.memory_management import (  # noqa: E402
+    MemoryItemForgetRequest,
+    MemoryItemsQueryRequest,
 )
 from tests.support.models.embedding_provider import (  # noqa: E402
     FIXTURE_MODEL_ID as EMBEDDING_MODEL_ID,
@@ -352,6 +359,75 @@ class LocalVectorMemoryCoreAcceptanceTests(unittest.TestCase):
             restarted_kernel_bytes = database_path(app_home).read_bytes()
             self.assertNotIn(_PROMPT.encode(), restarted_kernel_bytes)
             self.assertNotIn(_PROPOSITION.encode(), restarted_kernel_bytes)
+
+    def test_real_core_memory_manager_queries_and_forgets_real_provider_item(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = _build_fixture(Path(temporary))
+            self.addCleanup(lambda: asyncio.run(fixture[3].stop()))
+            app_home, source_root, _runtime, mounted = fixture
+            _grant_children(app_home, source_root)
+
+            observed = _observe_with_real_core(fixture, prompt=_PROMPT)
+            self.assertEqual(observed.fanout_state, "completed")
+            self.assertEqual(observed.lanes[0].disposition, "retained")
+
+            manager = MemoryManagerService(
+                app_home=app_home,
+                plugin_source_roots=(source_root,),
+                mounted_runtime=mounted,
+            )
+            before = manager.query(
+                MemoryItemsQueryRequest.from_payload({"schema_version": 1, "limit": 50})
+            )
+            self.assertEqual(len(before.items), 1)
+            item = before.items[0]
+            self.assertEqual(item["memory_scope_id"], _SCOPE_ID)
+            self.assertEqual(item["text"], _PROPOSITION)
+
+            forgotten = manager.forget(
+                MemoryItemForgetRequest.from_payload(
+                    {
+                        "schema_version": 1,
+                        "action_id": str(uuid4()),
+                        "memory_id": item["memory_id"],
+                        "memory_scope_id": item["memory_scope_id"],
+                        "expected_revision": item["revision"],
+                    }
+                )
+            )
+            self.assertEqual(forgotten.outcome, "forgotten")
+
+            after = manager.query(
+                MemoryItemsQueryRequest.from_payload({"schema_version": 1, "limit": 50})
+            )
+            self.assertEqual(after.items, ())
+
+            private_path = plugin_database_path(app_home, plugin_id=_MEMORY_PLUGIN_ID)
+            connection = connect_plugin_database(private_path)
+            try:
+                self.assertEqual(
+                    tuple(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM memory_revisions"
+                        ).fetchone()
+                    ),
+                    (1,),
+                )
+                self.assertEqual(
+                    tuple(
+                        connection.execute(
+                            """
+                            SELECT memory_scope_id, memory_id, forgotten_revision
+                            FROM memory_item_tombstones
+                            """.strip()
+                        ).fetchone()
+                    ),
+                    (_SCOPE_ID, item["memory_id"], item["revision"]),
+                )
+            finally:
+                connection.close()
 
     def test_real_core_revectorization_promotes_and_recall_uses_target_space(
         self,

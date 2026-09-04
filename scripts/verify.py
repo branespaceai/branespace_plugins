@@ -34,6 +34,7 @@ _SOURCE_ENVIRONMENT_KEYS = (
 )
 _INSTALLED_TEST_MODULES = (
     "test_local_vector_memory_contract",
+    "test_local_vector_memory_management",
     "test_local_vector_memory_revectorization",
     "test_local_vector_memory_strategy",
     "test_local_vector_memory_verification",
@@ -42,7 +43,7 @@ _SOURCE_TEST_MODULES = (
     *_INSTALLED_TEST_MODULES,
     "test_local_vector_memory_core_acceptance",
 )
-_EXPECTED_TEST_COUNTS = {"installed": 42, "source": 45}
+_EXPECTED_TEST_COUNTS = {"installed": 52, "source": 56}
 _GIT_TIMEOUT_SECONDS = 30
 _MAX_GIT_METADATA_BYTES = 1_048_576
 _TEST_TIMEOUT_SECONDS = 180
@@ -728,6 +729,22 @@ def _expected_manifest_references() -> tuple[
                 memory.MEMORY_REVECTORIZE_CONTRACT_DIGEST,
             ),
         ),
+        (
+            memory.MEMORY_ITEMS_QUERY_CAPABILITY_NAME,
+            (
+                memory.MEMORY_ITEMS_QUERY_CONTRACT_STEWARD_PLUGIN_ID,
+                memory.MEMORY_ITEMS_QUERY_CONTRACT_ID,
+                memory.MEMORY_ITEMS_QUERY_CONTRACT_DIGEST,
+            ),
+        ),
+        (
+            memory.MEMORY_ITEM_FORGET_CAPABILITY_NAME,
+            (
+                memory.MEMORY_ITEM_FORGET_CONTRACT_STEWARD_PLUGIN_ID,
+                memory.MEMORY_ITEM_FORGET_CONTRACT_ID,
+                memory.MEMORY_ITEM_FORGET_CONTRACT_DIGEST,
+            ),
+        ),
     )
     requirements = (
         (
@@ -777,7 +794,7 @@ def _require_exact_manifest_reference_shape(
         len(provided.contract_references) != 1 for provided in actual_provides
     ):
         raise VerificationError(
-            "Memory manifest must provide three singly referenced contracts"
+            f"Memory manifest must provide {len(provides)} singly referenced contracts"
         )
     if (
         tuple(

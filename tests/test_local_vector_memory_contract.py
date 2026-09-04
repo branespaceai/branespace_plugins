@@ -33,6 +33,7 @@ _MANIFEST_PATH = _ROOT / "plugin.json"
 _MIGRATION_PATHS = (
     _ROOT / "migrations" / "001_memory.sql",
     _ROOT / "migrations" / "002_revectorization_invariants.sql",
+    _ROOT / "migrations" / "003_memory_manager.sql",
 )
 
 _OBSERVE_DIGEST = (
@@ -43,6 +44,12 @@ _RECALL_DIGEST = (
 )
 _REVECTORIZE_DIGEST = (
     "sha256:10a230850fc18d55f2ffb085134d9ab51ffb21d8e0de3ed01b110a7fa92dbbb9"
+)
+_ITEMS_QUERY_DIGEST = (
+    "sha256:9500ce73effefa0c0189a49e807a33385eb7590ec630b0432184398eedb6d09e"
+)
+_ITEM_FORGET_DIGEST = (
+    "sha256:bc10f9fbff875ecbf0bd5f0a0c6e20139a9a8120d1e7cf713ada172fae7d2f41"
 )
 _MODEL_INFER_DIGEST = (
     "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
@@ -175,6 +182,29 @@ def _apply_second_migration_under_host_authorizer(
         raise
 
 
+def _apply_third_migration_under_host_authorizer(
+    connection: sqlite3.Connection,
+) -> None:
+    migration = PluginMigration(
+        migration_path="migrations/003_memory_manager.sql",
+        sql=_MIGRATION_PATHS[2].read_text(encoding="utf-8"),
+    )
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.set_authorizer(plugin_migration_authorizer)
+        try:
+            for statement in split_plugin_sql_statements(migration):
+                connection.execute(statement)
+        finally:
+            connection.set_authorizer(None)
+        connection.execute("COMMIT")
+    except BaseException:
+        connection.set_authorizer(None)
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+        raise
+
+
 class LocalVectorMemoryContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.source = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
@@ -182,6 +212,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
 
     def test_manifest_declares_exact_memory_and_model_contracts(self) -> None:
         self.assertEqual(self.manifest.id, runtime.PLUGIN_ID)
+        self.assertEqual(self.manifest.version, "0.2.3")
         self.assertEqual(
             self.manifest.entrypoints["python"], "memory_runtime.runtime:register"
         )
@@ -189,6 +220,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             self.manifest.runtime_artifacts,
             (
                 "memory_runtime/__init__.py",
+                "memory_runtime/management.py",
                 "memory_runtime/revectorization.py",
                 "memory_runtime/runtime.py",
                 "memory_runtime/strategy.py",
@@ -199,6 +231,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             (
                 "migrations/001_memory.sql",
                 "migrations/002_revectorization_invariants.sql",
+                "migrations/003_memory_manager.sql",
             ),
         )
 
@@ -215,6 +248,8 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                 "memory.observe": (RiskClass.HIGH, _OBSERVE_DIGEST),
                 "memory.recall": (RiskClass.HIGH, _RECALL_DIGEST),
                 "memory.revectorize": (RiskClass.HIGH, _REVECTORIZE_DIGEST),
+                "memory.items.query": (RiskClass.HIGH, _ITEMS_QUERY_DIGEST),
+                "memory.item.forget": (RiskClass.HIGH, _ITEM_FORGET_DIGEST),
             },
         )
         self.assertEqual(
@@ -268,7 +303,9 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             )
         )
 
-    def test_runtime_registers_three_exact_handlers_and_pin_resolvers(self) -> None:
+    def test_runtime_registers_five_exact_handlers_and_three_pin_resolvers(
+        self,
+    ) -> None:
         context = RuntimeRegistrationContext(plugin_id=runtime.PLUGIN_ID)
 
         runtime.register(context)
@@ -283,9 +320,11 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                 runtime.OBSERVE_PROVIDER_ID: ("memory.observe", RiskClass.HIGH),
                 runtime.RECALL_PROVIDER_ID: ("memory.recall", RiskClass.HIGH),
                 runtime.REVECTORIZE_PROVIDER_ID: ("memory.revectorize", RiskClass.HIGH),
+                runtime.ITEMS_QUERY_PROVIDER_ID: ("memory.items.query", RiskClass.HIGH),
+                runtime.ITEM_FORGET_PROVIDER_ID: ("memory.item.forget", RiskClass.HIGH),
             },
         )
-        self.assertEqual(len(context.provider_handlers), 3)
+        self.assertEqual(len(context.provider_handlers), 5)
         self.assertTrue(
             all(reference.accepts_context for reference in context.provider_handlers)
         )
@@ -301,6 +340,14 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                 runtime.REVECTORIZE_PROVIDER_ID: (
                     "memory.revectorize.v1",
                     _REVECTORIZE_DIGEST,
+                ),
+                runtime.ITEMS_QUERY_PROVIDER_ID: (
+                    "memory.items.query.v1",
+                    _ITEMS_QUERY_DIGEST,
+                ),
+                runtime.ITEM_FORGET_PROVIDER_ID: (
+                    "memory.item.forget.v1",
+                    _ITEM_FORGET_DIGEST,
                 ),
             },
         )
@@ -508,6 +555,91 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                       AND name = 'memory_revectorization_identity_migration'
                     """
                 ).fetchone()
+            )
+        finally:
+            connection.close()
+
+    def test_third_migration_keeps_existing_memories_active_and_is_authorized(
+        self,
+    ) -> None:
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            connection.executescript(_MIGRATION_PATHS[0].read_text(encoding="utf-8"))
+            _apply_second_migration_under_host_authorizer(connection)
+            connection.execute("BEGIN IMMEDIATE")
+            observation_id, source_pin, _target_pin = _seed_legacy_revectorization(
+                connection,
+                memory_scope_id="legacy.manager.scope",
+                action_id="legacy.manager.job",
+                core_job_id="legacy.manager.job",
+            )
+            mutation_sequence = connection.execute(
+                """
+                INSERT INTO memory_mutations (
+                    memory_scope_id, observation_id, mutation_kind, generation_pin
+                ) VALUES (?, ?, 'observation_retained', ?)
+                """,
+                ("legacy.manager.scope", observation_id, source_pin),
+            ).lastrowid
+            connection.execute(
+                """
+                INSERT INTO memories (memory_id, memory_scope_id, current_revision)
+                VALUES ('legacy.manager.memory', 'legacy.manager.scope', 1)
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO memory_revisions (
+                    memory_scope_id, memory_id, revision,
+                    created_observation_id, proposition_ordinal,
+                    causal_exclusion_id, proposition_text, mutation_sequence
+                ) VALUES (
+                    'legacy.manager.scope', 'legacy.manager.memory', 1,
+                    ?, 0, 'legacy.manager.scope.causal',
+                    'Legacy manager proposition.', ?
+                )
+                """,
+                (observation_id, mutation_sequence),
+            )
+            connection.execute("COMMIT")
+
+            _apply_third_migration_under_host_authorizer(connection)
+
+            self.assertEqual(
+                connection.execute(
+                    """
+                    SELECT revision.memory_id
+                    FROM memories AS memory
+                    JOIN memory_revisions AS revision
+                      ON revision.memory_scope_id = memory.memory_scope_id
+                     AND revision.memory_id = memory.memory_id
+                     AND revision.revision = memory.current_revision
+                    LEFT JOIN memory_item_tombstones AS tombstone
+                      ON tombstone.memory_scope_id = revision.memory_scope_id
+                     AND tombstone.memory_id = revision.memory_id
+                    WHERE tombstone.memory_id IS NULL
+                    """
+                ).fetchall(),
+                [("legacy.manager.memory",)],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM memory_item_tombstones"
+                ).fetchone(),
+                (0,),
+            )
+            self.assertIsNotNone(
+                connection.execute(
+                    """
+                    SELECT 1 FROM sqlite_master
+                    WHERE type = 'index'
+                      AND name = 'memory_revisions_manager_order'
+                    """
+                ).fetchone()
+            )
+            self.assertEqual(
+                connection.execute("PRAGMA foreign_key_check").fetchall(), []
             )
         finally:
             connection.close()

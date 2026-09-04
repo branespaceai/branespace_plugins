@@ -1,13 +1,14 @@
 {
   "id": "ai.branespace.memory.local_vector",
   "name": "Local Vector Memory",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "type": "provider",
   "entrypoints": {
     "python": "memory_runtime.runtime:register"
   },
   "runtime_artifacts": [
     "memory_runtime/__init__.py",
+    "memory_runtime/management.py",
     "memory_runtime/revectorization.py",
     "memory_runtime/runtime.py",
     "memory_runtime/strategy.py"
@@ -46,6 +47,28 @@
             "contract_digest": "sha256:10a230850fc18d55f2ffb085134d9ab51ffb21d8e0de3ed01b110a7fa92dbbb9"
           }
         ]
+      },
+      {
+        "name": "memory.items.query",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.items.query.v1",
+            "contract_digest": "sha256:9500ce73effefa0c0189a49e807a33385eb7590ec630b0432184398eedb6d09e"
+          }
+        ]
+      },
+      {
+        "name": "memory.item.forget",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.item.forget.v1",
+            "contract_digest": "sha256:bc10f9fbff875ecbf0bd5f0a0c6e20139a9a8120d1e7cf713ada172fae7d2f41"
+          }
+        ]
       }
     ],
     "requires": [
@@ -82,7 +105,8 @@
   "streams": [],
   "migrations": [
     "migrations/001_memory.sql",
-    "migrations/002_revectorization_invariants.sql"
+    "migrations/002_revectorization_invariants.sql",
+    "migrations/003_memory_manager.sql"
   ],
   "settings_schema": {
     "type": "object",

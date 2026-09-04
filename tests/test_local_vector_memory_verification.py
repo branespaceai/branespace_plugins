@@ -188,6 +188,14 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
                 "memory.revectorize",
                 ("core.memory", "memory.revectorize.v1", "revectorize"),
             ),
+            (
+                "memory.items.query",
+                ("core.memory", "memory.items.query.v1", "query"),
+            ),
+            (
+                "memory.item.forget",
+                ("core.memory", "memory.item.forget.v1", "forget"),
+            ),
         )
         requirements = (
             ("model.infer", ("core.models", "model.infer.v1", "infer")),
@@ -239,7 +247,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
             settings_action=("revectorize", provides[2][1]),
         )
         for invalid in (
-            manifest((provides[0], provides[0], provides[2])),
+            manifest((provides[0], provides[0], *provides[2:])),
             manifest(provides, action_identity=provides[0][1]),
         ):
             with self.assertRaises(verification.VerificationError):
@@ -296,6 +304,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
             temporary_root = Path(temporary).resolve()
             root = temporary_root / "repository"
             root.mkdir()
+            os.chown(root, os.geteuid(), os.getegid())
             trusted_git = str(verification._trusted_git_executable()[0])
 
             def git(*arguments: str) -> None:

@@ -946,7 +946,11 @@ def _load_candidate_page(
           ON vector.memory_scope_id = revision.memory_scope_id
          AND vector.memory_id = revision.memory_id
          AND vector.memory_revision = revision.revision
+        LEFT JOIN memory_item_tombstones AS tombstone
+          ON tombstone.memory_scope_id = revision.memory_scope_id
+         AND tombstone.memory_id = revision.memory_id
         WHERE revision.memory_scope_id = ?
+          AND tombstone.memory_id IS NULL
           AND revision.causal_exclusion_id <> ?
           AND vector.generation_pin = ?
           AND revision.mutation_sequence <= ?

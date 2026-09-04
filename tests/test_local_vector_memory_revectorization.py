@@ -14,6 +14,7 @@ from test_local_vector_memory_strategy import (
     _VectorSpace,
 )
 
+from memory_runtime.management import forget_item
 from memory_runtime.revectorization import revectorize
 from memory_runtime.strategy import (
     LocalVectorMemoryError,
@@ -306,6 +307,53 @@ class LocalVectorMemoryRevectorizationTests(unittest.TestCase):
             10,
         )
         self.assertGreater(context.active_generation.confirmations, 5)
+
+    def test_revectorization_excludes_logically_forgotten_items_from_coverage(
+        self,
+    ) -> None:
+        propositions = self._seed_ten()
+        forgotten_text = propositions[-1]
+        forgotten_memory_id = self.database.connection.execute(
+            """
+            SELECT memory_id
+            FROM memory_revisions
+            WHERE memory_scope_id = ? AND proposition_text = ?
+            """,
+            (_SCOPE_ID, forgotten_text),
+        ).fetchone()[0]
+        self.assertEqual(
+            forget_item(
+                SimpleNamespace(
+                    payload={
+                        "schema_version": 1,
+                        "action_id": str(uuid4()),
+                        "memory_id": forgotten_memory_id,
+                        "memory_scope_id": _SCOPE_ID,
+                        "expected_revision": 1,
+                    }
+                ),
+                SimpleNamespace(provider_database=self.database),
+            ),
+            {"schema_version": 1, "outcome": "forgotten"},
+        )
+        context = self._context(job_id=str(uuid4()), propositions=propositions)
+
+        self.assertEqual(
+            revectorize(self._request(), context),
+            {"schema_version": 1, "outcome": "activated"},
+        )
+
+        embedded = tuple(text for call in context.embedding_calls for text in call)
+        self.assertEqual(len(embedded), 9)
+        self.assertNotIn(forgotten_text, embedded)
+        target_pin = self._pin()["generation_pin"]
+        self.assertEqual(
+            self.database.scalar(
+                "SELECT COUNT(*) FROM memory_vectors WHERE generation_pin = ?",
+                (target_pin,),
+            ),
+            9,
+        )
 
     def test_empty_scope_promotes_without_embedding(self) -> None:
         self._retain(("Temporary generation seed.",), empty=True)
