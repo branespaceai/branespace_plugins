@@ -1,0 +1,47 @@
+# AGENTS.md — Local vector relevance provider
+
+## Scope
+
+These instructions apply to this repository. The plugin is a provider-private,
+host-local projection and ranking implementation for `relevance.query.v1`.
+
+## Boundaries
+
+- Canonical branes and events remain owned by their source authority. This
+  plugin stores only rebuildable projection metadata and embedding vectors.
+- Keep canonical feed custody (`source_authority_id`) distinct from the
+  indexed brane authority (`target_authority_id`) at every boundary.
+- The maintenance worker consumes only host-sealed batches and the dedicated
+  provider database. It must not discover or query Core tables.
+- Model calls flow only through the invocation context supplied by Core. Never
+  import or call a concrete embedding provider.
+- Exact float32 cosine is the correctness oracle. Optional ANN search may only
+  nominate candidates; deterministic exact reranking authors final order.
+- Require the pinned ANN runtime at registration. If it is missing or
+  incompatible, fail before advertising the provider. Never silently run an
+  unbounded scan.
+- Runtime failures and logs must not expose source text, vectors, credentials,
+  or connection interiors.
+- Uncertain maintenance recovery is content-free. A completed operation returns
+  its exact receipt. Recovery abort is permitted only when the whole building
+  generation is proven model-effect-free. Once recovery records
+  `effect_unresolved`, no automatic successor, late write, or model redispatch
+  is permitted. A separate newer exact grant may retire a lower building
+  generation only when every dispatched embedding operation has an exact
+  completed receipt and no reserved, unresolved, or unfinished operation
+  remains.
+- Recovery must not resolve or read a model/vector-space binding. When no
+  generation or operation reservation exists, persist a detached exact
+  no-effect proof; never fabricate generation/vector facts for recovery.
+- Partition provider storage and caches by the exact projection key
+  `(provider, target authority, source plugin, corpus, privacy, tenant)`. Keep
+  source-wide unsettled-effect quarantine across projection-key drift, and
+  validate stored authority-binding and runtime-artifact digests before query
+  embedding.
+- Keep maintenance-worker registration private to the relevance provider
+  runtime facet. Do not publish it as a general plugin-callable capability.
+
+## Development
+
+Use Python 3.14, stdlib `unittest`, SQLite, and Ruff. In R&D mode run focused
+tests; do not describe them as release qualification.

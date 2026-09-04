@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import unittest
+from dataclasses import replace
+from types import SimpleNamespace
+
+from branespace.app.services.relevance.host_projection_planner_protocol import (
+    RelevanceHostProjectionEmbeddingTarget,
+    RelevanceHostProjectionPlannerPhase,
+    RelevanceHostProjectionPlannerRequest,
+    RelevanceHostProjectionPlannerResponse,
+)
+from support import SOURCE_AUTHORITY_ID, SOURCE_PLUGIN_ID, digest, vector_space
+
+from relevance_local_vector.constants import (
+    EXACT_ALGORITHM_ID,
+    EXACT_SCAN_LIMIT,
+    HNSW_ALGORITHM_ID,
+    HOST_PROJECTION_PLANNER_FACET_ID,
+    MAX_INDEX_ITEMS,
+    PLUGIN_ID,
+    QUERY_PROVIDER_ID,
+)
+from relevance_local_vector.planner import plan_host_projection
+from relevance_local_vector.validation import LocalVectorRelevanceError, canonical_digest
+
+
+def _target(
+    *,
+    manifest: str = "1",
+    runtime: str = "2",
+    artifact: str = "a",
+    model_id: str = "tests.embedding.model",
+) -> RelevanceHostProjectionEmbeddingTarget:
+    return RelevanceHostProjectionEmbeddingTarget(
+        provider_id="tests.embedding.provider",
+        provider_plugin_id="tests.embedding.plugin",
+        provider_plugin_version="1.0.0",
+        provider_manifest_digest=digest(manifest),
+        provider_runtime_artifact_revision=digest(runtime),
+        provider_artifact_digest=digest(artifact),
+        model_id=model_id,
+    )
+
+
+def _common(*, generation: int = 7) -> dict[str, object]:
+    settings = {
+        "embedding_target": {
+            "provider_id": "tests.embedding.provider",
+            "model_id": "tests.embedding.model",
+        }
+    }
+    return {
+        "operation_route_digest": digest("3"),
+        "maintenance_route_digest": digest("4"),
+        "generation": generation,
+        "source_plugin_id": SOURCE_PLUGIN_ID,
+        "source_authority_id": SOURCE_AUTHORITY_ID,
+        "source_corpus_id": "kernel.domain_records",
+        "semantic_facet_set_digest": digest("5"),
+        "provider_id": QUERY_PROVIDER_ID,
+        "provider_plugin_id": PLUGIN_ID,
+        "provider_plugin_version": "0.1.0",
+        "activated_manifest_digest": digest("6"),
+        "runtime_artifact_revision": digest("7"),
+        "provider_artifact_digest": digest("8"),
+        "route_support_digest": digest("9"),
+        "settings_revision": "settings-v1",
+        "settings_digest": canonical_digest(settings),
+        "validated_settings": settings,
+    }
+
+
+def _select_request(
+    *targets: RelevanceHostProjectionEmbeddingTarget,
+) -> RelevanceHostProjectionPlannerRequest:
+    eligible = tuple(sorted(targets or (_target(),), key=lambda target: target.digest))
+    return RelevanceHostProjectionPlannerRequest(
+        phase=RelevanceHostProjectionPlannerPhase.SELECT_EMBEDDING_TARGET,
+        eligible_embedding_targets=eligible,
+        **_common(),
+    )
+
+
+def _ranking_request(
+    *,
+    phase: RelevanceHostProjectionPlannerPhase,
+    upper_bound: int | None,
+    expected=None,
+) -> RelevanceHostProjectionPlannerRequest:
+    return RelevanceHostProjectionPlannerRequest(
+        phase=phase,
+        selection_digest=digest("b"),
+        selected_embedding_target=_target(),
+        embedding_binding_digest=digest("c"),
+        vector_space=vector_space(),
+        source_item_upper_bound=upper_bound,
+        expected_ranking_descriptor=expected,
+        **_common(),
+    )
+
+
+def _context(request: RelevanceHostProjectionPlannerRequest, *, authority="core_local"):
+    return SimpleNamespace(
+        facet_id=HOST_PROJECTION_PLANNER_FACET_ID,
+        phase=request.phase.value,
+        request_digest=request.digest,
+        planning_key_digest=request.planning_key_digest,
+        provider_id=request.provider_id,
+        provider_plugin_id=request.provider_plugin_id,
+        provider_plugin_version=request.provider_plugin_version,
+        activated_manifest_digest=request.activated_manifest_digest,
+        runtime_artifact_revision=request.runtime_artifact_revision,
+        provider_artifact_digest=request.provider_artifact_digest,
+        route_support_digest=request.route_support_digest,
+        route_support={
+            "authority_kind": authority,
+            "route_kind": "host_local_projection",
+            "query_mode": "authority_query",
+            "provider_class": "local_runtime",
+            "connection_type_id": None,
+            "destination_id": QUERY_PROVIDER_ID,
+            "data_egress_class": "local_process",
+            "host_vector_space_digests": [],
+        },
+    )
+
+
+def _invoke(
+    request: RelevanceHostProjectionPlannerRequest,
+) -> RelevanceHostProjectionPlannerResponse:
+    raw = plan_host_projection(request.payload, _context(request))
+    return RelevanceHostProjectionPlannerResponse.from_payload(raw).validate_for(request)
+
+
+class LocalVectorPlannerTests(unittest.TestCase):
+    def test_selects_exact_configured_embedding_target(self) -> None:
+        other = _target(
+            manifest="d",
+            runtime="e",
+            artifact="f",
+            model_id="tests.embedding.other",
+        )
+        selected = _target()
+        request = _select_request(other, selected)
+
+        response = _invoke(request)
+
+        self.assertEqual(response.selected_embedding_target, selected)
+        self.assertIsNone(response.ranking_descriptor)
+
+    def test_selection_refuses_ambiguous_releases_for_same_configured_target(self) -> None:
+        request = _select_request(_target(), _target(manifest="d", runtime="e"))
+
+        with self.assertRaises(LocalVectorRelevanceError):
+            plan_host_projection(request.payload, _context(request))
+
+    def test_describe_selects_exact_then_hnsw_at_the_closed_boundary(self) -> None:
+        for upper_bound, algorithm in (
+            (EXACT_SCAN_LIMIT, EXACT_ALGORITHM_ID),
+            (EXACT_SCAN_LIMIT + 1, HNSW_ALGORITHM_ID),
+        ):
+            with self.subTest(upper_bound=upper_bound):
+                request = _ranking_request(
+                    phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+                    upper_bound=upper_bound,
+                )
+                response = _invoke(request)
+
+                descriptor = response.ranking_descriptor
+                assert descriptor is not None
+                self.assertEqual(descriptor.algorithm_id, algorithm)
+                self.assertEqual(descriptor.index_generation, request.generation)
+                self.assertEqual(descriptor.vector_space_digest, request.vector_space.digest)
+
+    def test_describe_rejects_too_large_source(self) -> None:
+        oversized = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=MAX_INDEX_ITEMS + 1,
+        )
+        with self.assertRaises(LocalVectorRelevanceError):
+            plan_host_projection(oversized.payload, _context(oversized))
+
+    def test_revalidation_admits_identical_recipe_without_a_count(self) -> None:
+        described = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=EXACT_SCAN_LIMIT,
+        )
+        descriptor = _invoke(described).ranking_descriptor
+        assert descriptor is not None
+        revalidate = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,
+            upper_bound=None,
+            expected=descriptor,
+        )
+
+        response = _invoke(revalidate)
+
+        self.assertEqual(response.ranking_descriptor, descriptor)
+
+    def test_hnsw_revalidation_admits_identical_recipe_without_a_count(self) -> None:
+        described = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=EXACT_SCAN_LIMIT + 1,
+        )
+        descriptor = _invoke(described).ranking_descriptor
+        assert descriptor is not None
+        revalidate = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,
+            upper_bound=None,
+            expected=descriptor,
+        )
+
+        response = _invoke(revalidate)
+
+        self.assertEqual(response.ranking_descriptor, descriptor)
+
+    def test_revalidation_rejects_provider_recipe_drift(self) -> None:
+        described = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=0,
+        )
+        descriptor = _invoke(described).ranking_descriptor
+        assert descriptor is not None
+        drifted = replace(descriptor, algorithm_digest=digest("f"))
+        revalidate = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,
+            upper_bound=None,
+            expected=drifted,
+        )
+
+        with self.assertRaises(LocalVectorRelevanceError):
+            plan_host_projection(revalidate.payload, _context(revalidate))
+
+    def test_context_and_route_support_are_exact_and_host_local_only(self) -> None:
+        request = _select_request()
+        wrong_context = _context(request)
+        wrong_context.provider_artifact_digest = digest("f")
+        with self.assertRaises(LocalVectorRelevanceError):
+            plan_host_projection(request.payload, wrong_context)
+
+        for unsupported in ("plugin_local_provider", "external_provider"):
+            with (
+                self.subTest(authority=unsupported),
+                self.assertRaises(LocalVectorRelevanceError),
+            ):
+                plan_host_projection(
+                    request.payload,
+                    _context(request, authority=unsupported),
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

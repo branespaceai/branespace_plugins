@@ -1,0 +1,24 @@
+[project]
+name = "branespace-relevance-local-vector"
+version = "0.1.0"
+description = "Official provider-private local vector relevance projection"
+requires-python = ">=3.14"
+license = "AGPL-3.0-only"
+dependencies = ["numpy==2.5.2", "usearch==2.26.2"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E111", "E114", "E117"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+docstring-code-format = true
