@@ -164,7 +164,32 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                             "contract_digest": (
                                 "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
                             ),
-                        }
+                        },
+                        {
+                            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                            "contract_id": "agent.run.sequential.contextual_trusted_host.v1",
+                            "contract_digest": (
+                                "sha256:b8880b2dc5ca8fd8638157dc7bab088c15cd0f673428f470394b7efb0e92a279"
+                            ),
+                        },
+                        {
+                            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                            "contract_id": (
+                                "agent.run.sequential.conversation_tools_trusted_host.v4"
+                            ),
+                            "contract_digest": (
+                                "sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"
+                            ),
+                        },
+                        {
+                            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                            "contract_id": (
+                                "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
+                            ),
+                            "contract_digest": (
+                                "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
+                            ),
+                        },
                     ],
                 },
             ],

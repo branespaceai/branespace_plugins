@@ -11,6 +11,7 @@ from pathlib import Path
 
 from scripts.verify import command_bytes
 from tests.test_agentic_engine_plugin import (
+    AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
     PROJECT_ROOT,
     branespace_repo,
     import_branespace_host,
@@ -45,6 +46,32 @@ MEMORY_AWARE_REQUIREMENT_DIGEST = (
 AGENT_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AGENT_CONTRACT_ID = "agent.run.sequential.trusted_host.v1"
 AGENT_CONTRACT_DIGEST = "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
+AGENT_CONTEXTUAL_CONTRACT_ID = "agent.run.sequential.contextual_trusted_host.v1"
+AGENT_CONTEXTUAL_CONTRACT_DIGEST = (
+    "sha256:b8880b2dc5ca8fd8638157dc7bab088c15cd0f673428f470394b7efb0e92a279"
+)
+AGENT_CONVERSATION_TOOLS_CONTRACT_ID = "agent.run.sequential.conversation_tools_trusted_host.v4"
+AGENT_CONVERSATION_TOOLS_CONTRACT_DIGEST = (
+    "sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"
+)
+AGENT_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_ID = (
+    "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
+)
+AGENT_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_DIGEST = (
+    "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
+)
+SEQUENTIAL_AGENT_CONTRACTS = (
+    (AGENT_CONTRACT_ID, AGENT_CONTRACT_DIGEST),
+    (AGENT_CONTEXTUAL_CONTRACT_ID, AGENT_CONTEXTUAL_CONTRACT_DIGEST),
+    (
+        AGENT_CONVERSATION_TOOLS_CONTRACT_ID,
+        AGENT_CONVERSATION_TOOLS_CONTRACT_DIGEST,
+    ),
+    (
+        AGENT_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_ID,
+        AGENT_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
+    ),
+)
 RESTART_PROBE = PROJECT_ROOT / "tests" / "provider_contract_restart_probe.py"
 
 
@@ -124,10 +151,15 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             old_identity = _only_identity(old_runtime, PLUGIN_ID)
-            old_sidecar = _only_sidecar(old_runtime, COMPOSITE_PROVIDER_ID)
+            old_sidecar = _only_sidecar(
+                old_runtime,
+                COMPOSITE_PROVIDER_ID,
+                MODEL_CONTRACT_ID,
+            )
             old_sequential_sidecar = _only_sidecar(
                 old_runtime,
                 SEQUENTIAL_AGENT_PROVIDER_ID,
+                AGENT_CONTRACT_ID,
             )
             model_grant = grant_model_inference_authority(
                 home=app_home,
@@ -187,7 +219,11 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             new_identity = _only_identity(new_runtime, PLUGIN_ID)
-            sidecar = _only_sidecar(new_runtime, COMPOSITE_PROVIDER_ID)
+            sidecar = _only_sidecar(
+                new_runtime,
+                COMPOSITE_PROVIDER_ID,
+                MODEL_CONTRACT_ID,
+            )
             stale_grant_invocation = _invoke_agent_run(
                 app_home,
                 source_root,
@@ -279,7 +315,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.3.3")
+        self.assertEqual(replacement.version, "0.3.19")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -297,6 +333,10 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertRegex(
             new_identity.runtime_artifact_revision or "",
             r"^sha256:[0-9a-f]{64}$",
+        )
+        self.assertEqual(
+            new_identity.runtime_artifact_revision,
+            AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
         )
         self.assertNotEqual(old_identity.manifest_digest, new_identity.manifest_digest)
         self.assertNotEqual(
@@ -332,24 +372,27 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 (),
             ),
         )
-        self.assertEqual(
-            _contract_reference_identity(
-                _only_plugin_contract_reference(
-                    new_contracts,
-                    direction="provides",
-                    capability_name="agent.run",
+        for contract_id, contract_digest in SEQUENTIAL_AGENT_CONTRACTS:
+            with self.subTest(contract_id=contract_id):
+                self.assertEqual(
+                    _contract_reference_identity(
+                        _only_plugin_contract_reference(
+                            new_contracts,
+                            direction="provides",
+                            capability_name="agent.run",
+                            contract_id=contract_id,
+                        )
+                    ),
+                    (
+                        "agent.run",
+                        AGENT_CONTRACT_STEWARD_PLUGIN_ID,
+                        contract_id,
+                        contract_digest,
+                        contract_digest,
+                        True,
+                        (),
+                    ),
                 )
-            ),
-            (
-                "agent.run",
-                AGENT_CONTRACT_STEWARD_PLUGIN_ID,
-                AGENT_CONTRACT_ID,
-                AGENT_CONTRACT_DIGEST,
-                AGENT_CONTRACT_DIGEST,
-                True,
-                (),
-            ),
-        )
         self.assertEqual(
             _contract_reference_identity(
                 _only_plugin_contract_reference(
@@ -360,7 +403,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             ),
             _expected_contract_reference_identity(),
         )
-        self.assertEqual(len(new_runtime.provider_contract_sidecars), 2)
+        self.assertEqual(len(new_runtime.provider_contract_sidecars), 5)
         self.assertEqual(sidecar.provider_id, COMPOSITE_PROVIDER_ID)
         self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
         self.assertEqual(sidecar.capability_name, "model.infer")
@@ -373,33 +416,32 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             new_identity.runtime_artifact_revision,
         )
         self.assertNotIn(
-            AGENT_PROVIDER_ID,
-            {item.provider_id for item in new_runtime.provider_contract_sidecars},
-        )
-        self.assertNotIn(
             MEMORY_AWARE_AGENT_PROVIDER_ID,
             {item.provider_id for item in new_runtime.provider_contract_sidecars},
         )
-        sequential_sidecar = _only_sidecar(
-            new_runtime,
-            SEQUENTIAL_AGENT_PROVIDER_ID,
-        )
-        self.assertEqual(
-            (
-                sequential_sidecar.provider_plugin_id,
-                sequential_sidecar.capability_name,
-                sequential_sidecar.steward_plugin_id,
-                sequential_sidecar.contract_id,
-                sequential_sidecar.contract_digest,
-            ),
-            (
-                PLUGIN_ID,
-                "agent.run",
-                AGENT_CONTRACT_STEWARD_PLUGIN_ID,
-                AGENT_CONTRACT_ID,
-                AGENT_CONTRACT_DIGEST,
-            ),
-        )
+        for contract_id, contract_digest in SEQUENTIAL_AGENT_CONTRACTS:
+            sequential_sidecar = _only_sidecar(
+                new_runtime,
+                SEQUENTIAL_AGENT_PROVIDER_ID,
+                contract_id,
+            )
+            with self.subTest(sidecar_contract_id=contract_id):
+                self.assertEqual(
+                    (
+                        sequential_sidecar.provider_plugin_id,
+                        sequential_sidecar.capability_name,
+                        sequential_sidecar.steward_plugin_id,
+                        sequential_sidecar.contract_id,
+                        sequential_sidecar.contract_digest,
+                    ),
+                    (
+                        PLUGIN_ID,
+                        "agent.run",
+                        AGENT_CONTRACT_STEWARD_PLUGIN_ID,
+                        contract_id,
+                        contract_digest,
+                    ),
+                )
         self.assertEqual(stale_grant_invocation.invocation_state, "admission_denied")
         self.assertEqual(
             stale_grant_invocation.invocation_reason,
@@ -418,7 +460,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(new_invocation.invocation_state, "succeeded")
         self.assertEqual(call_lines, ["called", "called"])
 
-        self.assertEqual(inspection.provider_contract_sidecar_count, 2)
+        self.assertEqual(inspection.provider_contract_sidecar_count, 5)
         self.assertEqual(inspection.provider_contract_sidecar_omitted_count, 0)
         self.assertEqual(
             {
@@ -450,31 +492,38 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             fresh["runtime_artifact_revision"],
             new_identity.runtime_artifact_revision,
         )
-        self.assertEqual(
-            fresh["sidecars"],
-            [
-                {
+        fresh_sidecars = {
+            (item["provider_id"], item["contract_id"]): item for item in fresh["sidecars"]
+        }
+        self.assertEqual(len(fresh_sidecars), len(fresh["sidecars"]))
+        expected_fresh_sidecars = {
+            (COMPOSITE_PROVIDER_ID, MODEL_CONTRACT_ID): {
+                "provider_id": COMPOSITE_PROVIDER_ID,
+                "provider_plugin_id": PLUGIN_ID,
+                "capability_name": "model.infer",
+                "activated_manifest_digest": new_identity.manifest_digest,
+                "runtime_artifact_revision": new_identity.runtime_artifact_revision,
+                "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
+                "contract_id": MODEL_CONTRACT_ID,
+                "contract_digest": MODEL_CONTRACT_DIGEST,
+            },
+        }
+        expected_fresh_sidecars.update(
+            {
+                (SEQUENTIAL_AGENT_PROVIDER_ID, contract_id): {
                     "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
                     "provider_plugin_id": PLUGIN_ID,
                     "capability_name": "agent.run",
                     "activated_manifest_digest": new_identity.manifest_digest,
                     "runtime_artifact_revision": new_identity.runtime_artifact_revision,
                     "steward_plugin_id": AGENT_CONTRACT_STEWARD_PLUGIN_ID,
-                    "contract_id": AGENT_CONTRACT_ID,
-                    "contract_digest": AGENT_CONTRACT_DIGEST,
-                },
-                {
-                    "provider_id": COMPOSITE_PROVIDER_ID,
-                    "provider_plugin_id": PLUGIN_ID,
-                    "capability_name": "model.infer",
-                    "activated_manifest_digest": new_identity.manifest_digest,
-                    "runtime_artifact_revision": new_identity.runtime_artifact_revision,
-                    "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
-                    "contract_id": MODEL_CONTRACT_ID,
-                    "contract_digest": MODEL_CONTRACT_DIGEST,
-                },
-            ],
+                    "contract_id": contract_id,
+                    "contract_digest": contract_digest,
+                }
+                for contract_id, contract_digest in SEQUENTIAL_AGENT_CONTRACTS
+            }
         )
+        self.assertEqual(fresh_sidecars, expected_fresh_sidecars)
         self.assertEqual(
             fresh["contract_requirements"],
             [
@@ -622,14 +671,16 @@ def _only_identity(runtime, plugin_id: str):
     return matches[0]
 
 
-def _only_sidecar(runtime, provider_id: str):
+def _only_sidecar(runtime, provider_id: str, contract_id: str):
     matches = tuple(
         sidecar
         for sidecar in runtime.provider_contract_sidecars
-        if sidecar.provider_id == provider_id
+        if sidecar.provider_id == provider_id and sidecar.contract_id == contract_id
     )
     if len(matches) != 1:
-        raise AssertionError(f"expected one sidecar for {provider_id}, got {len(matches)}")
+        raise AssertionError(
+            f"expected one sidecar for {provider_id}/{contract_id}, got {len(matches)}"
+        )
     return matches[0]
 
 

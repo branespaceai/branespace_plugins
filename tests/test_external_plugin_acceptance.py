@@ -472,7 +472,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.3")
+        self.assertEqual(manifest["version"], "0.3.19")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -528,7 +528,30 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                     "contract_digest": (
                         "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
                     ),
-                }
+                },
+                {
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.contextual_trusted_host.v1",
+                    "contract_digest": (
+                        "sha256:b8880b2dc5ca8fd8638157dc7bab088c15cd0f673428f470394b7efb0e92a279"
+                    ),
+                },
+                {
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.conversation_tools_trusted_host.v4",
+                    "contract_digest": (
+                        "sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"
+                    ),
+                },
+                {
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": (
+                        "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
+                    ),
+                    "contract_digest": (
+                        "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
+                    ),
+                },
             ],
         )
         self.assertEqual(manifest["brane_types"], [])
@@ -568,7 +591,14 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(
             imported_modules,
-            {"__future__", "collections.abc", "json", "typing"},
+            {
+                "__future__",
+                "collections.abc",
+                "json",
+                "typing",
+                "unicodedata",
+                "urllib.parse",
+            },
         )
         for forbidden in (
             "from branespace",
@@ -577,12 +607,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             "bindings",
             "model_infer_adapter",
             "engine_contracts",
-            "workspace",
             "max_steps",
             "computer_resource",
             "socket",
-            "urllib",
-            "requests",
             "httpx",
             "subprocess",
             "os.environ",
@@ -595,7 +622,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined_source)
-        self.assertEqual(combined_source.count("declare_provider_contract("), 2)
+        self.assertEqual(combined_source.count("declare_provider_contract("), 5)
         banned_calls = {"open", "exec", "eval", "compile", "__import__", "print"}
         self.assertFalse(
             {

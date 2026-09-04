@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 EXPECTED_INSTALLED_TEST_COUNT = 27
-EXPECTED_SOURCE_TEST_COUNT = 133
+EXPECTED_SOURCE_TEST_COUNT = 147
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TRUSTED_GIT = Path("/usr/bin/git")
 TRUSTED_SYSTEM_PATH = "/usr/bin:/bin"

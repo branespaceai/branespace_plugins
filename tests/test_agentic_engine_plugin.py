@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.3"
+PLUGIN_VERSION = "0.3.19"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
@@ -46,6 +46,21 @@ AGENT_RUN_CONTRACT_REFERENCE = {
     "contract_id": "agent.run.sequential.trusted_host.v1",
     "contract_digest": ("sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"),
 }
+AGENT_RUN_CONTEXTUAL_CONTRACT_REFERENCE = {
+    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+    "contract_id": "agent.run.sequential.contextual_trusted_host.v1",
+    "contract_digest": ("sha256:b8880b2dc5ca8fd8638157dc7bab088c15cd0f673428f470394b7efb0e92a279"),
+}
+AGENT_RUN_CONVERSATION_TOOLS_CONTRACT_REFERENCE = {
+    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+    "contract_id": "agent.run.sequential.conversation_tools_trusted_host.v4",
+    "contract_digest": ("sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"),
+}
+AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_REFERENCE = {
+    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+    "contract_id": "agent.run.sequential.conversation_contextual_tools_trusted_host.v5",
+    "contract_digest": ("sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"),
+}
 AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AGENT_RUN_CAPABILITY = "agent.run"
 AGENT_RUN_PROVIDER_ID = f"{PLUGIN_ID}.agent_run"
@@ -61,8 +76,26 @@ AGENT_RUN_CONVERSATION_HISTORY_CONTEXTUAL_EXECUTION_PROFILE = (
 )
 MEMORY_AWARE_AGENT_RUN_EXECUTION_PROFILE = "agent.run.single_move.memory_aware.v1"
 SEQUENTIAL_AGENT_RUN_EXECUTION_PROFILE = "agent.run.sequential.trusted_host.v1"
+SEQUENTIAL_AGENT_RUN_CONTEXTUAL_EXECUTION_PROFILE = (
+    "agent.run.sequential.contextual_trusted_host.v1"
+)
+SEQUENTIAL_AGENT_RUN_CONVERSATION_TOOLS_EXECUTION_PROFILE = (
+    "agent.run.sequential.conversation_tools_trusted_host.v4"
+)
+SEQUENTIAL_AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_EXECUTION_PROFILE = (
+    "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
+)
+SEQUENTIAL_AGENT_RUN_CONVERSATION_TOOLS_RUNTIME_REQUIREMENT_DIGEST = (
+    "sha256:847846539a54e38963f7c25f6dc45f3e82e0b4c7370136674aad5dc963471d15"
+)
+SEQUENTIAL_AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_RUNTIME_REQUIREMENT_DIGEST = (
+    "sha256:b8a5c69456a603fe0feb854e8946a1dbef4c1e904a8081b19e32cd2cc34b8531"
+)
 MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
+)
+AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
+    "sha256:e25c90678bfcb782e446a698d15dfa517b4a1a308b915d2d7e8c92b3e7f8a9bc"
 )
 
 
@@ -150,7 +183,12 @@ class AgenticEngineManifestTests(unittest.TestCase):
                 {
                     "name": AGENT_RUN_CAPABILITY,
                     "risk_class": "high",
-                    "contract_references": [AGENT_RUN_CONTRACT_REFERENCE],
+                    "contract_references": [
+                        AGENT_RUN_CONTRACT_REFERENCE,
+                        AGENT_RUN_CONTEXTUAL_CONTRACT_REFERENCE,
+                        AGENT_RUN_CONVERSATION_TOOLS_CONTRACT_REFERENCE,
+                        AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_REFERENCE,
+                    ],
                 },
             ],
         )
@@ -272,6 +310,21 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                     ("provides", AGENT_RUN_CAPABILITY, AGENT_RUN_CONTRACT_REFERENCE["contract_id"]),
                     (
                         "provides",
+                        AGENT_RUN_CAPABILITY,
+                        AGENT_RUN_CONTEXTUAL_CONTRACT_REFERENCE["contract_id"],
+                    ),
+                    (
+                        "provides",
+                        AGENT_RUN_CAPABILITY,
+                        AGENT_RUN_CONVERSATION_TOOLS_CONTRACT_REFERENCE["contract_id"],
+                    ),
+                    (
+                        "provides",
+                        AGENT_RUN_CAPABILITY,
+                        AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_REFERENCE["contract_id"],
+                    ),
+                    (
+                        "provides",
                         MODEL_INFER_CAPABILITY,
                         MODEL_INFER_CONTRACT_REFERENCE["contract_id"],
                     ),
@@ -376,8 +429,33 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 },
             )
             self.assertTrue(all(handler.accepts_context for handler in plugin_handlers))
-            self.assertEqual(len(runtime.agent_run_sequential_worker_facets), 1)
-            sequential_facet = runtime.agent_run_sequential_worker_facets[0]
+            self.assertEqual(len(runtime.agent_run_sequential_worker_facets), 4)
+            sequential_facets = {
+                facet.runtime_requirement.execution_profile: facet
+                for facet in runtime.agent_run_sequential_worker_facets
+            }
+            self.assertEqual(
+                set(sequential_facets),
+                {
+                    SEQUENTIAL_AGENT_RUN_EXECUTION_PROFILE,
+                    SEQUENTIAL_AGENT_RUN_CONTEXTUAL_EXECUTION_PROFILE,
+                    SEQUENTIAL_AGENT_RUN_CONVERSATION_TOOLS_EXECUTION_PROFILE,
+                    SEQUENTIAL_AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_EXECUTION_PROFILE,
+                },
+            )
+            self.assertEqual(
+                sequential_facets[
+                    SEQUENTIAL_AGENT_RUN_CONVERSATION_TOOLS_EXECUTION_PROFILE
+                ].runtime_requirement.digest,
+                SEQUENTIAL_AGENT_RUN_CONVERSATION_TOOLS_RUNTIME_REQUIREMENT_DIGEST,
+            )
+            self.assertEqual(
+                sequential_facets[
+                    SEQUENTIAL_AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_EXECUTION_PROFILE
+                ].runtime_requirement.digest,
+                SEQUENTIAL_AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_RUNTIME_REQUIREMENT_DIGEST,
+            )
+            sequential_facet = sequential_facets[SEQUENTIAL_AGENT_RUN_EXECUTION_PROFILE]
             self.assertEqual(sequential_facet.provider_id, SEQUENTIAL_AGENT_RUN_PROVIDER_ID)
             self.assertEqual(
                 sequential_facet.runtime_requirement.execution_profile,
@@ -444,13 +522,20 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 memory_requirement.digest,
                 MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST,
             )
-            self.assertEqual(len(runtime.provider_contract_sidecars), 2)
+            self.assertEqual(len(runtime.provider_contract_sidecars), 5)
             sidecars = {
-                sidecar.provider_id: sidecar for sidecar in runtime.provider_contract_sidecars
+                (sidecar.provider_id, sidecar.contract_id): sidecar
+                for sidecar in runtime.provider_contract_sidecars
             }
-            sidecar = sidecars[f"{PLUGIN_ID}.default"]
+            sidecar = sidecars[
+                (f"{PLUGIN_ID}.default", MODEL_INFER_CONTRACT_REFERENCE["contract_id"])
+            ]
             identity = next(
                 item for item in runtime.activated_manifest_digests if item.plugin_id == PLUGIN_ID
+            )
+            self.assertEqual(
+                identity.runtime_artifact_revision,
+                AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
             )
             self.assertEqual(sidecar.provider_id, f"{PLUGIN_ID}.default")
             self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
@@ -478,28 +563,33 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
             )
             self.assertNotEqual(sidecar.provider_id, AGENT_RUN_PROVIDER_ID)
             self.assertNotEqual(sidecar.provider_id, MEMORY_AWARE_AGENT_RUN_PROVIDER_ID)
-            sequential_sidecar = sidecars[SEQUENTIAL_AGENT_RUN_PROVIDER_ID]
-            self.assertEqual(sequential_sidecar.capability_name, AGENT_RUN_CAPABILITY)
-            self.assertEqual(
-                sequential_sidecar.steward_plugin_id,
-                AGENT_RUN_CONTRACT_REFERENCE["steward_plugin_id"],
-            )
-            self.assertEqual(
-                sequential_sidecar.contract_id,
-                AGENT_RUN_CONTRACT_REFERENCE["contract_id"],
-            )
-            self.assertEqual(
-                sequential_sidecar.contract_digest,
-                AGENT_RUN_CONTRACT_REFERENCE["contract_digest"],
-            )
-            self.assertEqual(
-                sequential_sidecar.activated_manifest_digest,
-                identity.manifest_digest,
-            )
-            self.assertEqual(
-                sequential_sidecar.runtime_artifact_revision,
-                identity.runtime_artifact_revision,
-            )
+            for contract_reference in (
+                AGENT_RUN_CONTRACT_REFERENCE,
+                AGENT_RUN_CONTEXTUAL_CONTRACT_REFERENCE,
+                AGENT_RUN_CONVERSATION_TOOLS_CONTRACT_REFERENCE,
+                AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_REFERENCE,
+            ):
+                with self.subTest(contract_id=contract_reference["contract_id"]):
+                    sequential_sidecar = sidecars[
+                        (SEQUENTIAL_AGENT_RUN_PROVIDER_ID, contract_reference["contract_id"])
+                    ]
+                    self.assertEqual(sequential_sidecar.capability_name, AGENT_RUN_CAPABILITY)
+                    self.assertEqual(
+                        sequential_sidecar.steward_plugin_id,
+                        contract_reference["steward_plugin_id"],
+                    )
+                    self.assertEqual(
+                        sequential_sidecar.contract_digest,
+                        contract_reference["contract_digest"],
+                    )
+                    self.assertEqual(
+                        sequential_sidecar.activated_manifest_digest,
+                        identity.manifest_digest,
+                    )
+                    self.assertEqual(
+                        sequential_sidecar.runtime_artifact_revision,
+                        identity.runtime_artifact_revision,
+                    )
             self.assertNotIn("agentic_engine_runtime.sequential", sys.modules)
             worker = launch_agent_run_sequential_worker(
                 app_home=app_home,

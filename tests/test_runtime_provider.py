@@ -183,6 +183,32 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                         "sha256:883ffc246d1113340401a1b9c247f646a09d92690706aeab518eb538b6d02bf6"
                     ),
                 },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.contextual_trusted_host.v1",
+                    "contract_digest": (
+                        "sha256:b8880b2dc5ca8fd8638157dc7bab088c15cd0f673428f470394b7efb0e92a279"
+                    ),
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.conversation_tools_trusted_host.v4",
+                    "contract_digest": (
+                        "sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"
+                    ),
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": (
+                        "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
+                    ),
+                    "contract_digest": (
+                        "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
+                    ),
+                },
             ],
         )
         self.assertNotEqual(
@@ -240,7 +266,29 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     "execution_profile": "agent.run.sequential.trusted_host.v1",
                     "staged_module_name": "agentic_engine_runtime.sequential",
                     "handler_name": "handle",
-                }
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "execution_profile": "agent.run.sequential.contextual_trusted_host.v1",
+                    "staged_module_name": "agentic_engine_runtime.sequential",
+                    "handler_name": "handle",
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "execution_profile": (
+                        "agent.run.sequential.conversation_tools_trusted_host.v4"
+                    ),
+                    "staged_module_name": "agentic_engine_runtime.sequential",
+                    "handler_name": "handle",
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "execution_profile": (
+                        "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
+                    ),
+                    "staged_module_name": "agentic_engine_runtime.sequential",
+                    "handler_name": "handle",
+                },
             ],
         )
 
@@ -655,20 +703,26 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
             handle_agent_run,
         )
 
-        context = RecordingAgentRunContext(execution_profile="unsupported.profile")
+        for execution_profile in (
+            "unsupported.profile",
+            "agent.run.single_move.conversation_artifacts.model_only.v1",
+            "agent.run.single_move.conversation_artifacts.contextual.v1",
+        ):
+            with self.subTest(execution_profile=execution_profile):
+                context = RecordingAgentRunContext(execution_profile=execution_profile)
 
-        with self.assertRaises(AgentRunInvocationError) as raised:
-            handle_agent_run(
-                SimpleNamespace(payload={"goal": [{"type": "text", "text": "goal"}]}),
-                context,
-            )
+                with self.assertRaises(AgentRunInvocationError) as raised:
+                    handle_agent_run(
+                        SimpleNamespace(payload={"goal": [{"type": "text", "text": "goal"}]}),
+                        context,
+                    )
 
-        self.assertEqual(
-            str(raised.exception),
-            "agent run execution profile unavailable",
-        )
-        self.assertEqual(context.read_calls, 0)
-        self.assertEqual(context.invocations, [])
+                self.assertEqual(
+                    str(raised.exception),
+                    "agent run execution profile unavailable",
+                )
+                self.assertEqual(context.read_calls, 0)
+                self.assertEqual(context.invocations, [])
 
     def test_memory_aware_agent_selects_unique_memory_before_the_original_goal(
         self,

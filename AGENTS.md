@@ -13,7 +13,8 @@
 ## Repository invariants
 
 - The engine composes only host-bound roles supplied through narrow callbacks.
-  It never imports or discovers a concrete model, Memory, or computer provider.
+  It never imports or discovers a concrete model, Memory, computer,
+  image-generation, or web-search provider.
 - Core owns Jobs, Runs, Moves, authority, consent, lifecycle, and durable
   provenance. Strategy and semantic verification remain plugin behavior.
 - Keep `agentic_engine_runtime/sequential.py` worker-only. The parent runtime
@@ -21,7 +22,8 @@
 - Requests must not smuggle provider identities, routing, or authority
   overrides.
 - Preserve the distinction between composite model inference, bounded
-  single-move profiles, and the sequential trusted-host profile.
+  single-move profiles, generic sequential trusted-host profiles, and the
+  conversation-sequential profiles with Core's exact metadata envelope.
 - Do not add CLI, HTTP, Web Shell, provider discovery, fallback, or host policy
   to this repository.
 - Keep prompts, goals, model output, computer bytes, and raw failures transient
@@ -56,7 +58,7 @@ the evidence and return to R&D mode.
 
 Use the smallest relevant unit or runtime-provider module during R&D.
 `scripts/verify.py` is release tooling, not the ordinary development loop. Its
-default source/freeze tier runs the exact 133-test suite against the pinned
+default source/freeze tier runs the exact 147-test suite against the pinned
 clean Core source. Its `--installed-core` tier runs the frozen 27-test
 installed-compatible inventory, requires the exact closed two-manifest Core
 contract catalog, and proves every loaded Core module comes from the selected

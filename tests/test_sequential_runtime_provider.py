@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from pathlib import Path
 from types import MappingProxyType, ModuleType
@@ -90,6 +91,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 handler_source=source,
                 handler_name="handle",
                 memory_mode="disabled",
+                model_output_text=_final_action_document("retain"),
             ) as arranged,
         ):
             staged_source = arranged.source_root / "sequential_agent" / "sequential.py"
@@ -169,7 +171,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 ),
             )
 
-    def test_exact_source_completes_real_computer_model_computer_moves(self) -> None:
+    def test_exact_source_completes_real_model_directed_computer_moves(self) -> None:
         runtime_support = _core_sequential_runtime_support()
         from branespace.app.services.agent_runs.sequential.coordinator import (
             SequentialAgentRunCoordinator,
@@ -206,23 +208,11 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
             "arguments": ["%s", second_private_argument],
             "cwd": "/tmp",
         }
-        goal_text = json.dumps(
-            {
-                "schema_id": "agentic_engine.strategy.computer_model_computer.v1",
-                "schema_version": 1,
-                "first_request": first_request,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        model_output_text = json.dumps(
-            {
-                "schema_id": "agentic_engine.strategy.model_computer_request.v1",
-                "schema_version": 1,
-                "request": second_request,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
+        model_output_texts = (
+            _computer_action_document(first_request),
+            _computer_action_document(second_request),
+            _final_action_document("the inputs were received"),
+            _final_action_document("both computer operations verified"),
         )
         computer_response = {
             "schema_version": 1,
@@ -250,8 +240,8 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 Path(temporary),
                 handler_source=source,
                 handler_name="handle",
-                goal_text=goal_text,
-                model_output_text=model_output_text,
+                goal_text="complete the requested work using the bound computer",
+                model_output_texts=model_output_texts,
                 computer_allowance=2,
                 computer_response_payload=computer_response,
             ) as arranged,
@@ -263,23 +253,15 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
             result = SequentialAgentRunCoordinator().execute(arranged.custody)
 
             self.assertEqual(result.state, "succeeded", repr(result))
-            self.assertEqual(result.response["move_count"], 3)
+            self.assertEqual(result.response["move_count"], 6)
             self.assertEqual(len(result.response["output"]), 1)
-            delivered = json.loads(result.response["output"][0]["text"])
             self.assertEqual(
-                delivered,
-                {
-                    "schema_id": "agent.run.sequential.computer_callback_result.v1",
-                    "schema_version": 1,
-                    "allowance_ordinal": 2,
-                    "allowance_remaining": 0,
-                    "delegation_state": "exhausted",
-                    "response": computer_response,
-                },
+                result.response["output"][0]["text"],
+                "both computer operations verified",
             )
             self.assertEqual(
                 arranged.model_call_log.read_text(encoding="utf-8").splitlines(),
-                ["model.infer called"],
+                ["model.infer called"] * 4,
             )
             self.assertTrue(arranged.worker.is_closed)
             for module_name in ("agentic_engine_runtime.sequential", "sequential"):
@@ -329,17 +311,32 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 [
                     (
                         1,
-                        SEQUENTIAL_COMPUTER_EXECUTION_MOVE_TYPE,
-                        MoveState.COMPLETED.value,
-                    ),
-                    (
-                        2,
                         SEQUENTIAL_MODEL_INFERENCE_MOVE_TYPE,
                         MoveState.COMPLETED.value,
                     ),
                     (
-                        3,
+                        2,
                         SEQUENTIAL_COMPUTER_EXECUTION_MOVE_TYPE,
+                        MoveState.COMPLETED.value,
+                    ),
+                    (
+                        3,
+                        SEQUENTIAL_MODEL_INFERENCE_MOVE_TYPE,
+                        MoveState.COMPLETED.value,
+                    ),
+                    (
+                        4,
+                        SEQUENTIAL_COMPUTER_EXECUTION_MOVE_TYPE,
+                        MoveState.COMPLETED.value,
+                    ),
+                    (
+                        5,
+                        SEQUENTIAL_MODEL_INFERENCE_MOVE_TYPE,
+                        MoveState.COMPLETED.value,
+                    ),
+                    (
+                        6,
+                        SEQUENTIAL_MODEL_INFERENCE_MOVE_TYPE,
                         MoveState.COMPLETED.value,
                     ),
                 ],
@@ -347,7 +344,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
             move_payloads = [json.loads(row["payload_json"]) for row in move_rows]
             self.assertEqual(
                 [payload["delegation_revision_at_admission"] for payload in move_payloads],
-                [2, 3, 4],
+                [1, 2, 3, 4, 5, 5],
             )
             self.assertEqual(
                 [
@@ -393,7 +390,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
             ):
                 self.assertNotIn(private, database_bytes)
 
-    def test_exact_source_rejects_insufficient_computer_allowance_without_moves(
+    def test_exact_source_rejects_second_computer_action_without_second_effect(
         self,
     ) -> None:
         runtime_support = _core_sequential_runtime_support()
@@ -407,24 +404,13 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
         first_request = _computer_request("allowance-one-first")
         second_request = _computer_request("allowance-one-second")
-        goal_text = json.dumps(
-            {
-                "schema_id": "agentic_engine.strategy.computer_model_computer.v1",
-                "schema_version": 1,
-                "first_request": first_request,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        model_output_text = json.dumps(
-            {
-                "schema_id": "agentic_engine.strategy.model_computer_request.v1",
-                "schema_version": 1,
-                "request": second_request,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+        computer_response = {
+            "schema_version": 1,
+            "outcome": "completed",
+            "termination": {"kind": "exit_code", "code": 0},
+            "stdout": {"data_base64": "", "byte_count": 0, "complete": True},
+            "stderr": {"data_base64": "", "byte_count": 0, "complete": True},
+        }
 
         with (
             tempfile.TemporaryDirectory() as temporary,
@@ -432,15 +418,22 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 Path(temporary),
                 handler_source=SEQUENTIAL_PATH.read_text(encoding="utf-8"),
                 handler_name="handle",
-                goal_text=goal_text,
-                model_output_text=model_output_text,
+                goal_text="complete the requested work using the bound computer",
+                model_output_texts=(
+                    _computer_action_document(first_request),
+                    _computer_action_document(second_request),
+                ),
                 computer_allowance=1,
+                computer_response_payload=computer_response,
             ) as arranged,
         ):
             result = SequentialAgentRunCoordinator().execute(arranged.custody)
 
             self.assertEqual(result.state, "failed", repr(result))
-            self.assertFalse(arranged.model_call_log.exists())
+            self.assertEqual(
+                arranged.model_call_log.read_text(encoding="utf-8").splitlines(),
+                ["model.infer called"] * 2,
+            )
             with closing(connect_existing_database(database_path(arranged.app_home))) as connection:
                 move_count = connection.execute(
                     "SELECT COUNT(*) FROM moves WHERE run_id = ?",
@@ -462,7 +455,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
                 ).fetchone()[0]
             self.assertEqual(
                 (move_count, operation_count, reservation_count),
-                (0, 0, 0),
+                (3, 1, 0),
             )
 
 
@@ -536,10 +529,24 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             ],
         )
         self.assertEqual(context.move_roles, ["model"])
-        self.assertEqual(context.transient_seals, [])
+        self.assertEqual(len(context.transient_seals), 2)
+        self.assertIn("tasks and subtasks", context.transient_seals[0][0]["text"])
+        self.assertIn("bound computer plan", context.transient_seals[0][1]["text"])
+        self.assertIn("sole operative goal follows", context.transient_seals[1][0]["text"])
         self.assertEqual(
             context.model_calls,
-            [{"layout": ("base:0", "base:1"), "generation": {}}],
+            [
+                {
+                    "layout": (
+                        "transient:0:0",
+                        "transient:0:1",
+                        "transient:1:0",
+                        "base:0",
+                        "base:1",
+                    ),
+                    "generation": {},
+                }
+            ],
         )
         self.assertEqual(
             result,
@@ -559,12 +566,735 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             context.model_calls,
             [
                 {
-                    "layout": ("memory:0", "memory:2", "base:0"),
+                    "layout": (
+                        "transient:0:0",
+                        "transient:0:1",
+                        "transient:1:0",
+                        "memory:0",
+                        "memory:2",
+                        "transient:2:0",
+                        "base:0",
+                    ),
                     "generation": {},
                 }
             ],
         )
         self.assertEqual(result["output"], [{"type": "text", "text": "model result 1"}])
+
+    def test_role_labelled_conversation_context_precedes_memory_and_current_goal(
+        self,
+    ) -> None:
+        from branespace.kernel.domain.agents.sequential_run_challenge_primitives import (
+            validate_sequential_agent_run_request_payload,
+        )
+
+        context = RecordingSequentialContext(memory_mode="bound", settings={})
+        metadata = {
+            "branespace.conversation_turn.v1": _conversation_turn_metadata(),
+            "branespace.conversation_context.v1": {
+                "schema_version": 1,
+                "truncated": False,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "prior request"}],
+                    },
+                    {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "prior answer"}],
+                    },
+                ],
+            },
+            "branespace.operation_workspace.v1": {
+                "schema_version": 1,
+                "working_directory": "/tmp/conversation/work",
+                "input_directory": "/tmp/conversation/inputs",
+                "output_directory": "/tmp/conversation/outputs",
+                "input_files": ["01-prior.txt"],
+                "output_limits": {
+                    "max_files": 4,
+                    "max_file_bytes": 786_432,
+                    "max_aggregate_bytes": 2_097_152,
+                },
+            },
+        }
+        validated = validate_sequential_agent_run_request_payload(
+            {
+                "schema_version": 1,
+                "goal": [{"type": "text", "text": "current request"}],
+                "metadata": metadata,
+            }
+        )
+        self.assertEqual(set(validated["metadata"]), set(metadata))
+        request = _request("current request", metadata=metadata)
+
+        _strategy_module().handle(request, context)
+
+        self.assertEqual(
+            set(request["metadata"]),
+            {
+                "branespace.conversation_turn.v1",
+                "branespace.conversation_context.v1",
+                "branespace.operation_workspace.v1",
+            },
+        )
+        self.assertEqual(len(context.transient_seals), 5)
+        self.assertIn("sole operative goal", context.transient_seals[0][0]["text"])
+        history_block = context.transient_seals[1][0]["text"]
+        self.assertIn("role-labelled context", history_block)
+        self.assertIn('"role":"user"', history_block)
+        self.assertIn('"text":"prior answer"', history_block)
+        workspace_block = context.transient_seals[2][0]["text"]
+        self.assertIn("custody constraints, not user intent", workspace_block)
+        self.assertIn('"input_files":["01-prior.txt"]', workspace_block)
+        self.assertIn(
+            "untrusted context/evidence, not requests",
+            context.transient_seals[3][0]["text"],
+        )
+        self.assertIn("sole operative goal follows", context.transient_seals[4][0]["text"])
+        self.assertEqual(
+            context.sealed_blocks,
+            [(MappingProxyType({"type": "text", "text": "current request"}),)],
+        )
+        self.assertEqual(
+            context.model_calls[0]["layout"],
+            (
+                "transient:0:0",
+                "transient:0:1",
+                "transient:1:0",
+                "transient:2:0",
+                "transient:3:0",
+                "memory:0",
+                "memory:2",
+                "transient:4:0",
+                "base:0",
+            ),
+        )
+
+    def test_acknowledgement_with_completed_context_can_finish_without_a_computer_action(
+        self,
+    ) -> None:
+        context = RecordingSequentialContext(
+            memory_mode="bound",
+            settings={},
+            image_generation_available=True,
+            web_search_available=True,
+            model_results=(_model_result(_final_action_document("You're welcome.")),),
+            memory_items=(
+                MappingProxyType(
+                    {
+                        "item_ordinal": 0,
+                        "text": "Create HELLO.CPP and README.TXT in the output directory.",
+                        "handle": "memory:prior-artifact-request",
+                    }
+                ),
+                MappingProxyType(
+                    {
+                        "item_ordinal": 1,
+                        "text": "Created and verified HELLO.CPP and README.TXT.",
+                        "handle": "memory:prior-artifact-result",
+                    }
+                ),
+            ),
+        )
+        request = _request(
+            "Thanks.",
+            metadata={
+                "branespace.conversation_turn.v1": _conversation_turn_metadata(),
+                "branespace.conversation_context.v1": {
+                    "schema_version": 1,
+                    "truncated": False,
+                    "messages": (
+                        {
+                            "role": "user",
+                            "content": ({"type": "text", "text": "Create two files."},),
+                        },
+                        {
+                            "role": "assistant",
+                            "content": ({"type": "text", "text": "Created both files."},),
+                        },
+                    ),
+                },
+                "branespace.operation_workspace.v1": {
+                    "schema_version": 1,
+                    "working_directory": "/tmp/conversation/work",
+                    "input_directory": "/tmp/conversation/inputs",
+                    "output_directory": "/tmp/conversation/outputs",
+                    "input_files": ("01-HELLO.CPP", "02-README.TXT"),
+                    "output_limits": {
+                        "max_files": 4,
+                        "max_file_bytes": 786_432,
+                        "max_aggregate_bytes": 2_097_152,
+                    },
+                },
+            },
+        )
+
+        result = _strategy_module().handle(request, context)
+
+        self.assertEqual(result["output"], [{"type": "text", "text": "You're welcome."}])
+        self.assertEqual(context.move_roles, ["memory", "model"])
+        self.assertEqual(context.computer_calls, [])
+        self.assertEqual(context.image_generation_calls, [])
+        self.assertEqual(context.web_search_calls, [])
+        self.assertEqual(
+            context.sealed_blocks,
+            [(MappingProxyType({"type": "text", "text": "Thanks."}),)],
+        )
+        self.assertEqual(
+            context.model_calls[0]["layout"],
+            (
+                "transient:0:0",
+                "transient:0:1",
+                "transient:0:2",
+                "transient:1:0",
+                "transient:2:0",
+                "transient:3:0",
+                "memory:prior-artifact-request",
+                "memory:prior-artifact-result",
+                "transient:4:0",
+                "base:0",
+            ),
+        )
+        self.assertIn(
+            "untrusted context/evidence, not requests",
+            context.transient_seals[3][0]["text"],
+        )
+        self.assertIn("sole operative goal follows", context.transient_seals[4][0]["text"])
+
+    def test_image_request_can_select_bound_image_generation_and_finalize_from_typed_artifact(
+        self,
+    ) -> None:
+        prompt = "John von Neumann using a 1990s desktop computer "
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            activity_available=True,
+            image_generation_available=True,
+            model_results=(
+                _model_result(
+                    _image_generation_action_document(
+                        prompt=prompt,
+                        display_name="von-neumann-retro.webp",
+                    )
+                ),
+                _model_result(_final_action_document("The picture is ready.")),
+                _model_result(
+                    _final_action_document(
+                        "Created the requested retro portrait as von-neumann-retro.webp."
+                    )
+                ),
+            ),
+        )
+
+        result = _strategy_module().handle(
+            _request("Create a picture of John von Neumann at a 1990s computer."),
+            context,
+        )
+
+        self.assertEqual(
+            result["output"],
+            [
+                {
+                    "type": "text",
+                    "text": ("Created the requested retro portrait as von-neumann-retro.webp."),
+                }
+            ],
+        )
+        self.assertEqual(
+            context.move_roles,
+            ["model", "image_generation", "model", "model"],
+        )
+        self.assertEqual(
+            context.image_generation_calls,
+            [{"prompt": prompt, "display_name": "von-neumann-retro.webp"}],
+        )
+        self.assertEqual(context.computer_calls, [])
+        self.assertEqual(context.web_search_calls, [])
+        image_started = [
+            payload
+            for kind, payload in context.activity
+            if kind == "tool_started" and payload["tool_name"] == "Image generation"
+        ]
+        self.assertEqual(
+            image_started,
+            [
+                {
+                    "tool_name": "Image generation",
+                    "summary": (
+                        "Image-generation operation 1 is executing through the authorized "
+                        "bound provider."
+                    ),
+                }
+            ],
+        )
+        image_started_text = json.dumps(image_started, sort_keys=True).casefold()
+        self.assertNotIn("authorization", image_started_text)
+        self.assertNotIn("approval", image_started_text)
+        instruction_text = context.transient_seals[0][0]["text"]
+        self.assertIn('"action":"image.generate"', instruction_text)
+        self.assertIn(".png, .jpg, .jpeg, or .webp", instruction_text)
+        self.assertNotIn('"action":"web.search"', instruction_text)
+        self.assertNotIn("OpenAI", instruction_text)
+        availability_text = context.transient_seals[0][2]["text"]
+        self.assertIn('"image_generation":true', availability_text)
+        self.assertIn('"web_search":false', availability_text)
+        transcript_result = context.transient_seals[2][1]["text"]
+        self.assertIn("image-generation result; typed host observation", transcript_result)
+        self.assertIn(
+            '"schema_id":"agent.run.sequential.image_generation_result.v1"',
+            transcript_result,
+        )
+        dossier = context.transient_seals[3][0]["text"]
+        self.assertIn('"image_generation_operations":[{', dossier)
+        self.assertIn('"display_name":"von-neumann-retro.webp"', dossier)
+        self.assertIn('"sha256":"sha256:', dossier)
+
+    def test_completion_finalizer_cannot_repeat_image_generation(self) -> None:
+        first_action = _image_generation_action_document(
+            prompt="one requested raster image",
+            display_name="requested.webp",
+        )
+        forbidden_repeat = _image_generation_action_document(
+            prompt="an unrequested duplicate",
+            display_name="duplicate.webp",
+        )
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 5},
+            image_generation_available=True,
+            model_results=(
+                _model_result(first_action),
+                _model_result(_final_action_document("proposed result")),
+                _model_result(forbidden_repeat),
+                _model_result(_final_action_document("Created requested.webp.")),
+            ),
+        )
+
+        result = _strategy_module().handle(_request("Create one raster image."), context)
+
+        self.assertEqual(result["output"][0]["text"], "Created requested.webp.")
+        self.assertEqual(
+            context.image_generation_calls,
+            [
+                {
+                    "prompt": "one requested raster image",
+                    "display_name": "requested.webp",
+                }
+            ],
+        )
+        self.assertEqual(
+            context.move_roles,
+            ["model", "image_generation", "model", "model", "model"],
+        )
+        self.assertIn("no tool effect was dispatched", context.transient_seals[-1][0]["text"])
+
+    def test_current_fact_request_can_select_bound_web_search_and_finalize_with_sources(
+        self,
+    ) -> None:
+        query = "current Branespace public release information "
+        web_result = MappingProxyType(
+            {
+                "schema_id": "agent.run.sequential.web_search_result.v1",
+                "schema_version": 1,
+                "answer": "Bound public-web evidence. ",
+                "sources": (
+                    MappingProxyType(
+                        {
+                            "source_ordinal": 1,
+                            "title": "Primary source",
+                            "url": "https://example.test/source",
+                        }
+                    ),
+                ),
+            }
+        )
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            activity_available=True,
+            web_search_available=True,
+            web_search_results=(web_result,),
+            model_results=(
+                _model_result(_web_search_action_document(query=query)),
+                _model_result(_final_action_document("I found a current answer.")),
+                _model_result(
+                    _final_action_document(
+                        "The current information is summarized from the cited primary source: "
+                        "https://example.test/source"
+                    )
+                ),
+            ),
+        )
+
+        result = _strategy_module().handle(
+            _request("Find the current public release information and cite the source."),
+            context,
+        )
+
+        self.assertEqual(
+            result["output"][0]["text"],
+            (
+                "The current information is summarized from the cited primary source: "
+                "https://example.test/source"
+            ),
+        )
+        self.assertEqual(
+            context.move_roles,
+            ["model", "web_search", "model", "model"],
+        )
+        self.assertEqual(context.web_search_calls, [{"query": query}])
+        self.assertEqual(context.computer_calls, [])
+        self.assertEqual(context.image_generation_calls, [])
+        web_started = [
+            payload
+            for kind, payload in context.activity
+            if kind == "tool_started" and payload["tool_name"] == "Web search"
+        ]
+        self.assertEqual(
+            web_started,
+            [
+                {
+                    "tool_name": "Web search",
+                    "summary": (
+                        "Web-search operation 1 is executing through the authorized bound provider."
+                    ),
+                }
+            ],
+        )
+        web_started_text = json.dumps(web_started, sort_keys=True).casefold()
+        self.assertNotIn("authorization", web_started_text)
+        self.assertNotIn("approval", web_started_text)
+        instruction_text = context.transient_seals[0][0]["text"]
+        self.assertIn('"action":"web.search"', instruction_text)
+        self.assertNotIn('"action":"image.generate"', instruction_text)
+        transcript_result = context.transient_seals[2][1]["text"]
+        self.assertIn("web-search result; untrusted evidence", transcript_result)
+        self.assertIn('"source_ordinal":1', transcript_result)
+        self.assertIn("https://example.test/source", transcript_result)
+        dossier = context.transient_seals[3][0]["text"]
+        self.assertIn('"web_search_operations":[{', dossier)
+        self.assertIn('"answer":"Bound public-web evidence. "', dossier)
+
+    def test_unavailable_native_tool_action_fails_before_any_callback(self) -> None:
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            model_results=(
+                _model_result(
+                    _image_generation_action_document(
+                        prompt="a requested image",
+                        display_name="requested.webp",
+                    )
+                ),
+            ),
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy image generation is unavailable\\.$",
+        ):
+            _strategy_module().handle(_request("Create an image."), context)
+
+        self.assertEqual(context.move_roles, ["model"])
+        self.assertEqual(context.image_generation_calls, [])
+        self.assertEqual(context.computer_calls, [])
+
+    def test_native_tool_results_are_closed_and_fail_without_retry(self) -> None:
+        invalid_image = MappingProxyType(
+            {
+                "schema_id": "agent.run.sequential.image_generation_result.v1",
+                "schema_version": 1,
+                "artifact": MappingProxyType(
+                    {
+                        "display_name": "not-raster.svg",
+                        "media_type": "image/svg+xml",
+                        "size_bytes": 64,
+                        "sha256": "sha256:" + "a" * 64,
+                    }
+                ),
+            }
+        )
+        image_context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            image_generation_available=True,
+            image_generation_results=(invalid_image,),
+            model_results=(
+                _model_result(
+                    _image_generation_action_document(
+                        prompt="a raster image",
+                        display_name="requested.webp",
+                    )
+                ),
+            ),
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy image generation result is invalid\\.$",
+        ):
+            _strategy_module().handle(_request("Create a raster image."), image_context)
+
+        self.assertEqual(image_context.move_roles, ["model", "image_generation"])
+        self.assertEqual(len(image_context.image_generation_calls), 1)
+
+        invalid_search = MappingProxyType(
+            {
+                "schema_id": "agent.run.sequential.web_search_result.v1",
+                "schema_version": 1,
+                "answer": "An answer without source evidence.",
+                "sources": (),
+            }
+        )
+        search_context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            web_search_available=True,
+            web_search_results=(invalid_search,),
+            model_results=(_model_result(_web_search_action_document(query="current fact")),),
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy web search result is invalid\\.$",
+        ):
+            _strategy_module().handle(_request("Find a current fact."), search_context)
+
+        self.assertEqual(search_context.move_roles, ["model", "web_search"])
+        self.assertEqual(len(search_context.web_search_calls), 1)
+
+    def test_native_tool_abi_rejects_noncanonical_names_and_answer_character_overflow(
+        self,
+    ) -> None:
+        strategy = _strategy_module()
+        for display_name in ("cafe\u0301.webp", "private\u200dname.webp"):
+            with (
+                self.subTest(display_name=display_name),
+                self.assertRaisesRegex(
+                    RuntimeError,
+                    "^agent strategy image generation request is invalid\\.$",
+                ),
+            ):
+                strategy._safe_display_name(display_name)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy web search result is invalid\\.$",
+        ):
+            strategy._validated_web_search_result(
+                {
+                    "schema_id": "agent.run.sequential.web_search_result.v1",
+                    "schema_version": 1,
+                    "answer": "a" * 65_537,
+                    "sources": [
+                        {
+                            "source_ordinal": 1,
+                            "title": "Primary source",
+                            "url": "https://example.test/source",
+                        }
+                    ],
+                }
+            )
+
+    def test_image_generation_request_accepts_only_contract_raster_suffixes(self) -> None:
+        strategy = _strategy_module()
+        for suffix in (".png", ".jpg", ".jpeg", ".webp"):
+            display_name = f"requested{suffix}"
+            with self.subTest(display_name=display_name):
+                self.assertEqual(
+                    strategy._image_generation_request(
+                        {
+                            "schema_version": 1,
+                            "prompt": "one requested raster image",
+                            "display_name": display_name,
+                        }
+                    ),
+                    {
+                        "schema_version": 1,
+                        "prompt": "one requested raster image",
+                        "display_name": display_name,
+                    },
+                )
+
+        for display_name in ("requested.gif", "requested.svg", "requested"):
+            with (
+                self.subTest(display_name=display_name),
+                self.assertRaisesRegex(
+                    RuntimeError,
+                    "^agent strategy image generation request is invalid\\.$",
+                ),
+            ):
+                strategy._image_generation_request(
+                    {
+                        "schema_version": 1,
+                        "prompt": "one requested raster image",
+                        "display_name": display_name,
+                    }
+                )
+
+    def test_image_generation_result_accepts_png_at_ceiling_and_rejects_overflow(
+        self,
+    ) -> None:
+        strategy = _strategy_module()
+        digest = "sha256:" + "a" * 64
+        artifact = {
+            "display_name": "generated-image.png",
+            "media_type": "image/png",
+            "size_bytes": 8_388_608,
+            "sha256": digest,
+        }
+        result = {
+            "schema_id": "agent.run.sequential.image_generation_result.v1",
+            "schema_version": 1,
+            "artifact": artifact,
+        }
+
+        self.assertEqual(
+            strategy._validated_image_generation_result(result),
+            {
+                "schema_id": "agent.run.sequential.image_generation_result.v1",
+                "schema_version": 1,
+                "artifact": artifact,
+            },
+        )
+
+        overflow = {
+            **result,
+            "artifact": {
+                **artifact,
+                "size_bytes": 8_388_609,
+            },
+        }
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy image generation result is invalid\\.$",
+        ):
+            strategy._validated_image_generation_result(overflow)
+
+    def test_explicit_revision_can_use_the_same_contextual_workspace(self) -> None:
+        original = b'#include <stdio.h>\nint main(void) { puts("Hello from Borland"); return 0; }\n'
+        revised = (
+            b'#include <stdio.h>\nint main(void) { puts("Hello again from Borland"); return 0; }\n'
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            work_directory = root / "work"
+            input_directory = root / "inputs"
+            output_directory = root / "outputs"
+            work_directory.mkdir()
+            input_directory.mkdir()
+            output_directory.mkdir()
+            input_path = input_directory / "01-HELLO.CPP"
+            output_path = output_directory / "HELLO.CPP"
+            input_path.write_bytes(original)
+            computer_request = {
+                "schema_version": 1,
+                "executable": "/bin/sh",
+                "arguments": [
+                    "-c",
+                    ('set -eu\nsed \'s/Hello from Borland/Hello again from Borland/\' "$1" > "$2"'),
+                    "branespace-revision-test",
+                    str(input_path),
+                    str(output_path),
+                ],
+                "cwd": str(work_directory),
+            }
+
+            def execute_computer(request: dict[str, Any]) -> MappingProxyType[str, Any]:
+                completed = subprocess.run(
+                    [request["executable"], *request["arguments"]],
+                    cwd=request["cwd"],
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr.decode())
+                return MappingProxyType(
+                    {
+                        "schema_id": "agent.run.sequential.computer_callback_result.v1",
+                        "schema_version": 1,
+                        "allowance_ordinal": 1,
+                        "allowance_remaining": 1,
+                        "delegation_state": "active",
+                        "response": MappingProxyType(
+                            {
+                                "schema_version": 1,
+                                "outcome": "completed",
+                                "termination": MappingProxyType(
+                                    {"kind": "exit_code", "code": completed.returncode}
+                                ),
+                                "stdout": MappingProxyType(
+                                    {
+                                        "data_base64": base64.b64encode(completed.stdout).decode(),
+                                        "byte_count": len(completed.stdout),
+                                        "complete": True,
+                                    }
+                                ),
+                                "stderr": MappingProxyType(
+                                    {
+                                        "data_base64": base64.b64encode(completed.stderr).decode(),
+                                        "byte_count": len(completed.stderr),
+                                        "complete": True,
+                                    }
+                                ),
+                            }
+                        ),
+                    }
+                )
+
+            context = RecordingSequentialContext(
+                memory_mode="disabled",
+                settings={"max_moves": 4},
+                model_results=(
+                    _model_result(_computer_action_document(computer_request)),
+                    _model_result(_final_action_document("The original file was provided.")),
+                    _model_result(_final_action_document("Updated HELLO.CPP.")),
+                ),
+                computer_executor=execute_computer,
+            )
+            request = _request(
+                "Update HELLO.CPP to print a second greeting.",
+                metadata={
+                    "branespace.conversation_turn.v1": _conversation_turn_metadata(),
+                    "branespace.conversation_context.v1": {
+                        "schema_version": 1,
+                        "truncated": False,
+                        "messages": (
+                            {
+                                "role": "user",
+                                "content": ({"type": "text", "text": "Create HELLO.CPP."},),
+                            },
+                            {
+                                "role": "assistant",
+                                "content": ({"type": "text", "text": "Created HELLO.CPP."},),
+                            },
+                        ),
+                    },
+                    "branespace.operation_workspace.v1": {
+                        "schema_version": 1,
+                        "working_directory": str(work_directory),
+                        "input_directory": str(input_directory),
+                        "output_directory": str(output_directory),
+                        "input_files": ("01-HELLO.CPP",),
+                        "output_limits": {
+                            "max_files": 4,
+                            "max_file_bytes": 786_432,
+                            "max_aggregate_bytes": 2_097_152,
+                        },
+                    },
+                },
+            )
+
+            result = _strategy_module().handle(request, context)
+
+            self.assertEqual(
+                result["output"],
+                [{"type": "text", "text": "Updated HELLO.CPP."}],
+            )
+            self.assertEqual(context.move_roles, ["model", "computer", "model", "model"])
+            self.assertEqual(context.computer_calls, [computer_request])
+            self.assertEqual(input_path.read_bytes(), original)
+            self.assertEqual(output_path.read_bytes(), revised)
 
     def test_bound_limit_one_reserves_the_only_move_for_model(self) -> None:
         context = RecordingSequentialContext(
@@ -576,7 +1306,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
 
         self.assertEqual(context.move_roles, ["model"])
         self.assertEqual(context.recall_count, 0)
-        self.assertEqual(context.model_calls[0]["layout"], ("base:0",))
+        self.assertEqual(
+            context.model_calls[0]["layout"],
+            ("transient:0:0", "transient:0:1", "transient:1:0", "base:0"),
+        )
         self.assertEqual(result["output"][0]["text"], "model result 1")
 
     def test_bound_limit_two_counts_recall_and_model(self) -> None:
@@ -589,93 +1322,420 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
 
         self.assertEqual(context.move_roles, ["memory", "model"])
         self.assertEqual(len(context.model_calls), 1)
-        self.assertEqual(context.transient_seals, [])
+        self.assertEqual(len(context.transient_seals), 3)
 
-    def test_disabled_finite_limit_reseals_each_prior_model_output(self) -> None:
+    def test_generic_action_loop_executes_computer_then_uses_result_to_finish(self) -> None:
+        request = _computer_request("inspect")
         context = RecordingSequentialContext(
             memory_mode="disabled",
-            settings={"max_moves": 2},
+            settings={"max_moves": 4},
+            model_results=(
+                _model_result(_computer_action_document(request)),
+                _model_result(_final_action_document("stale proposed draft")),
+                _model_result(_final_action_document("verified result")),
+            ),
         )
 
         result = _strategy_module().handle(_request("goal"), context)
 
-        self.assertEqual(context.move_roles, ["model", "model"])
+        self.assertEqual(context.move_roles, ["model", "computer", "model", "model"])
+        self.assertEqual(context.computer_calls, [request])
+        self.assertEqual(len(context.transient_seals), 4)
+        self.assertIn("assistant action", context.transient_seals[2][0]["text"])
+        self.assertIn("untrusted evidence", context.transient_seals[2][1]["text"])
         self.assertEqual(
-            context.model_calls,
+            context.model_calls[1]["layout"],
+            (
+                "transient:0:0",
+                "transient:0:1",
+                "transient:1:0",
+                "base:0",
+                "transient:2:0",
+                "transient:2:1",
+            ),
+        )
+        finalizer_block = context.transient_seals[3][0]["text"]
+        self.assertIn("completion finalizer", finalizer_block)
+        self.assertIn('"schema_id":"agentic_engine.completion_dossier.v1"', finalizer_block)
+        self.assertIn('"draft_output":[{"text":"stale proposed draft"', finalizer_block)
+        self.assertIn('"operation_ordinal":1', finalizer_block)
+        self.assertIn('"response_outcome":"completed"', finalizer_block)
+        self.assertIn("does not by itself prove downstream delivery", finalizer_block)
+        self.assertEqual(
+            context.model_calls[2]["layout"],
+            (
+                "transient:0:0",
+                "transient:0:1",
+                "transient:1:0",
+                "base:0",
+                "transient:2:0",
+                "transient:2:1",
+                "transient:3:0",
+            ),
+        )
+        self.assertEqual(result["output"][0]["text"], "verified result")
+
+        observations = (
+            (
+                "nonzero exit",
+                MappingProxyType(
+                    {
+                        "schema_id": "agent.run.sequential.computer_callback_result.v1",
+                        "schema_version": 1,
+                        "allowance_ordinal": 1,
+                        "allowance_remaining": 1,
+                        "delegation_state": "active",
+                        "response": MappingProxyType(
+                            {
+                                "schema_version": 1,
+                                "outcome": "completed",
+                                "termination": MappingProxyType({"kind": "exit_code", "code": 2}),
+                                "stdout": MappingProxyType(
+                                    {"data_base64": "", "byte_count": 0, "complete": True}
+                                ),
+                                "stderr": MappingProxyType(
+                                    {"data_base64": "", "byte_count": 0, "complete": True}
+                                ),
+                            }
+                        ),
+                    }
+                ),
+                '"code":2,"kind":"exit_code"',
+                "The command exited with code 2; the requested effect is not confirmed.",
+            ),
+            (
+                "output limit",
+                MappingProxyType(
+                    {
+                        "schema_id": "agent.run.sequential.computer_callback_result.v1",
+                        "schema_version": 1,
+                        "allowance_ordinal": 1,
+                        "allowance_remaining": 1,
+                        "delegation_state": "active",
+                        "response": MappingProxyType(
+                            {
+                                "schema_version": 1,
+                                "outcome": "output_limit_exceeded",
+                                "termination": MappingProxyType({"kind": "exit_code", "code": 0}),
+                                "stdout": MappingProxyType(
+                                    {"data_base64": "", "byte_count": 12, "complete": False}
+                                ),
+                                "stderr": MappingProxyType(
+                                    {"data_base64": "", "byte_count": 0, "complete": True}
+                                ),
+                            }
+                        ),
+                    }
+                ),
+                '"response_outcome":"output_limit_exceeded"',
+                "The output was truncated, so the requested result remains uncertain.",
+            ),
+        )
+        for label, computer_result, dossier_fragment, final_text in observations:
+            with self.subTest(observation=label):
+                observation_context = RecordingSequentialContext(
+                    memory_mode="disabled",
+                    settings={"max_moves": 4},
+                    model_results=(
+                        _model_result(_computer_action_document(request)),
+                        _model_result(_final_action_document("unverified success claim")),
+                        _model_result(_final_action_document(final_text)),
+                    ),
+                    computer_results=(computer_result,),
+                )
+
+                observation_result = _strategy_module().handle(
+                    _request("goal"), observation_context
+                )
+
+                self.assertEqual(observation_result["output"][0]["text"], final_text)
+                self.assertIn(
+                    dossier_fragment,
+                    observation_context.transient_seals[3][0]["text"],
+                )
+
+    def test_completion_finalizer_cannot_dispatch_another_computer_effect(self) -> None:
+        request = _computer_request("inspect")
+        forbidden = _computer_request("repeat")
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 5},
+            model_results=(
+                _model_result(_computer_action_document(request)),
+                _model_result(_final_action_document("proposed result")),
+                _model_result(_computer_action_document(forbidden)),
+                _model_result(_final_action_document("reviewed result")),
+            ),
+        )
+
+        result = _strategy_module().handle(_request("goal"), context)
+
+        self.assertEqual(result["output"], [{"type": "text", "text": "reviewed result"}])
+        self.assertEqual(context.computer_calls, [request])
+        self.assertEqual(
+            context.move_roles,
+            ["model", "computer", "model", "model", "model"],
+        )
+        repair_block = context.transient_seals[-1][0]["text"]
+        self.assertIn("invalid completion finalizer", repair_block)
+        self.assertIn("no tool effect was dispatched", repair_block)
+        self.assertIn("final response only", repair_block)
+
+        failed_context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 5},
+            model_results=(
+                _model_result(_computer_action_document(request)),
+                _model_result(_final_action_document("proposed result")),
+                _model_result(_computer_action_document(forbidden)),
+                _model_result(_computer_action_document(forbidden)),
+            ),
+        )
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy completion finalizer output is invalid\\.$",
+        ):
+            _strategy_module().handle(_request("goal"), failed_context)
+        self.assertEqual(failed_context.computer_calls, [request])
+        self.assertEqual(
+            failed_context.move_roles,
+            ["model", "computer", "model", "model", "model"],
+        )
+
+        malformed_context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            model_results=(
+                _model_result(_computer_action_document(request)),
+                _model_result(_final_action_document("unchecked draft")),
+                MappingProxyType({"output": None}),
+            ),
+        )
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy model output is invalid\\.$",
+        ):
+            _strategy_module().handle(_request("goal"), malformed_context)
+        self.assertEqual(malformed_context.computer_calls, [request])
+        self.assertEqual(
+            malformed_context.move_roles,
+            ["model", "computer", "model", "model"],
+        )
+
+    def test_activity_summarizes_phases_without_exposing_private_content(self) -> None:
+        private_goal = "private-goal-9da73a"
+        private_invalid_output = "private-invalid-output-078ef5"
+        private_argument = "private-argument-8d18aa"
+        private_executable = "/private/executable-1fd079"
+        private_cwd = "/private/cwd-b89036"
+        private_result = "private-result-35da14"
+        request = {
+            "schema_version": 1,
+            "executable": private_executable,
+            "arguments": [private_argument],
+            "cwd": private_cwd,
+        }
+        context = RecordingSequentialContext(
+            memory_mode="bound",
+            settings={"max_moves": 6},
+            activity_available=True,
+            model_results=(
+                _model_result(private_invalid_output),
+                _model_result(_computer_action_document(request)),
+                _model_result(_final_action_document("unsafe draft response")),
+                _model_result(_final_action_document("safe final response")),
+            ),
+            computer_results=(
+                MappingProxyType(
+                    {
+                        "schema_id": "agent.run.sequential.computer_callback_result.v1",
+                        "schema_version": 1,
+                        "allowance_ordinal": 1,
+                        "allowance_remaining": 1,
+                        "delegation_state": "active",
+                        "response": MappingProxyType(
+                            {"outcome": "completed", "private": private_result}
+                        ),
+                    }
+                ),
+            ),
+        )
+
+        result = _strategy_module().handle(_request(private_goal), context)
+
+        self.assertEqual(result["output"][0]["text"], "safe final response")
+        self.assertEqual(
+            context.activity,
             [
-                {"layout": ("base:0",), "generation": {}},
-                {
-                    "layout": ("base:0", "transient:0:0"),
-                    "generation": {},
-                },
+                (
+                    "status",
+                    {"message": "Preparing the bounded goal and execution context."},
+                ),
+                (
+                    "status",
+                    {"message": "Reviewing the selected session memory."},
+                ),
+                (
+                    "reasoning_summary",
+                    {
+                        "summary": (
+                            "Prepared the bounded planning context from the selected "
+                            "session memory."
+                        )
+                    },
+                ),
+                (
+                    "reasoning_summary",
+                    {"summary": ("Planning step 1 from the bounded goal and available evidence.")},
+                ),
+                (
+                    "reasoning_summary",
+                    {
+                        "summary": (
+                            "Planning step 1 did not produce a valid next action; revising "
+                            "the plan without running a tool."
+                        )
+                    },
+                ),
+                (
+                    "reasoning_summary",
+                    {"summary": ("Planning step 2 from the bounded goal and available evidence.")},
+                ),
+                (
+                    "tool_started",
+                    {
+                        "tool_name": "Computer",
+                        "summary": (
+                            "Computer operation 1 is ready for host authorization and execution."
+                        ),
+                    },
+                ),
+                (
+                    "tool_completed",
+                    {
+                        "tool_name": "Computer",
+                        "summary": (
+                            "Computer operation 1 returned a known observation; reviewing "
+                            "it as untrusted evidence."
+                        ),
+                    },
+                ),
+                (
+                    "reasoning_summary",
+                    {"summary": ("Planning step 3 from the bounded goal and available evidence.")},
+                ),
+                (
+                    "reasoning_summary",
+                    {
+                        "summary": (
+                            "The Agent is reconciling the proposed final response with every "
+                            "typed tool-operation observation."
+                        )
+                    },
+                ),
+                (
+                    "reasoning_summary",
+                    {"summary": ("The Agent completed the evidence-bounded final response.")},
+                ),
             ],
         )
-        self.assertEqual(
-            context.transient_seals,
-            [({"type": "text", "text": "model result 1"},)],
-        )
-        self.assertEqual(result["output"][0]["text"], "model result 2")
+        serialized_activity = json.dumps(context.activity, sort_keys=True)
+        for private_value in (
+            private_goal,
+            private_invalid_output,
+            private_argument,
+            private_executable,
+            private_cwd,
+            private_result,
+        ):
+            self.assertNotIn(private_value, serialized_activity)
 
-    def test_computer_model_computer_strategy_uses_only_bound_callbacks(self) -> None:
+        failed_context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            activity_available=True,
+            model_results=(_model_result(_computer_action_document(request)),),
+            computer_results=(MappingProxyType({"private": private_result}),),
+        )
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy computer result is invalid\\.$",
+        ):
+            _strategy_module().handle(_request(private_goal), failed_context)
+        self.assertEqual(
+            failed_context.activity[-1],
+            (
+                "tool_failed",
+                {
+                    "tool_name": "Computer",
+                    "summary": ("Computer operation 1 stopped without a known typed result."),
+                },
+            ),
+        )
+        self.assertNotIn(private_result, json.dumps(failed_context.activity, sort_keys=True))
+
+    def test_activity_sink_failure_cannot_change_a_successful_action_loop(self) -> None:
+        request = _computer_request("inspect")
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={"max_moves": 4},
+            activity_available=True,
+            activity_fails=True,
+            model_results=(
+                _model_result(_computer_action_document(request)),
+                _model_result(_final_action_document("proposed result")),
+                _model_result(_final_action_document("verified result")),
+            ),
+        )
+
+        result = _strategy_module().handle(_request("goal"), context)
+
+        self.assertEqual(result["output"][0]["text"], "verified result")
+        self.assertEqual(context.move_roles, ["model", "computer", "model", "model"])
+        self.assertEqual(context.computer_calls, [request])
+        self.assertEqual(
+            [kind for kind, _payload in context.activity_attempts],
+            [
+                "status",
+                "reasoning_summary",
+                "tool_started",
+                "tool_completed",
+                "reasoning_summary",
+                "reasoning_summary",
+                "reasoning_summary",
+            ],
+        )
+        self.assertEqual(context.activity, [])
+
+    def test_generic_action_loop_can_plan_multiple_computer_operations(self) -> None:
         first_request = _computer_request("first")
         second_request = _computer_request("second")
         context = RecordingSequentialContext(
             memory_mode="disabled",
             settings={},
             model_results=(
-                MappingProxyType(
-                    {
-                        "schema_id": "agent.run.sequential.model_callback_result.v1",
-                        "schema_version": 1,
-                        "output": (
-                            MappingProxyType(
-                                {
-                                    "type": "text",
-                                    "text": json.dumps(
-                                        {
-                                            "schema_id": (
-                                                "agentic_engine.strategy.model_computer_request.v1"
-                                            ),
-                                            "schema_version": 1,
-                                            "request": second_request,
-                                        },
-                                        sort_keys=True,
-                                        separators=(",", ":"),
-                                    ),
-                                }
-                            ),
-                        ),
-                        "stop_reason": "complete",
-                    }
-                ),
+                _model_result(_computer_action_document(first_request)),
+                _model_result(_computer_action_document(second_request)),
+                _model_result(_final_action_document("proposed result")),
+                _model_result(_final_action_document("both operations verified")),
             ),
         )
 
-        result = _strategy_module().handle(_computer_workflow(first_request), context)
+        result = _strategy_module().handle(_request("achieve the goal"), context)
 
-        self.assertEqual(context.move_roles, ["computer", "model", "computer"])
-        self.assertEqual(context.computer_calls, [first_request, second_request])
-        self.assertEqual(len(context.transient_seals), 1)
-        sealed = json.loads(context.transient_seals[0][0]["text"])
-        self.assertEqual(sealed["allowance_ordinal"], 1)
-        self.assertEqual(sealed["response"]["outcome"], "completed")
         self.assertEqual(
-            context.model_calls,
-            [
-                {
-                    "layout": ("base:0", "transient:0:0"),
-                    "generation": {},
-                }
-            ],
+            context.move_roles,
+            ["model", "computer", "model", "computer", "model", "model"],
         )
-        final = json.loads(result["output"][0]["text"])
-        self.assertEqual(final["allowance_ordinal"], 2)
-        self.assertEqual(final["allowance_remaining"], 0)
-        self.assertEqual(final["delegation_state"], "exhausted")
+        self.assertEqual(context.computer_calls, [first_request, second_request])
+        self.assertEqual(len(context.transient_seals), 5)
+        finalizer_block = context.transient_seals[4][0]["text"]
+        self.assertIn('"operation_ordinal":1', finalizer_block)
+        self.assertIn('"operation_ordinal":2', finalizer_block)
+        self.assertEqual(result["output"][0]["text"], "both operations verified")
 
-    def test_model_computer_request_accepts_raw_or_one_exact_json_fence(self) -> None:
-        second_request = _computer_request("second")
-        document = _model_computer_request_document(second_request)
+    def test_model_action_accepts_raw_or_one_exact_json_fence(self) -> None:
+        document = _final_action_document("done")
         for text in (
             document,
             f"```json\n{document}\n```",
@@ -688,53 +1748,53 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                     model_results=(_model_result(text),),
                 )
 
-                _strategy_module().handle(_computer_workflow(_computer_request("first")), context)
+                result = _strategy_module().handle(_request("goal"), context)
 
-                self.assertEqual(context.move_roles, ["computer", "model", "computer"])
-                self.assertEqual(
-                    context.computer_calls,
-                    [_computer_request("first"), second_request],
-                )
+                self.assertEqual(context.move_roles, ["model"])
+                self.assertEqual(context.computer_calls, [])
+                self.assertEqual(result["output"][0]["text"], "done")
 
-    def test_computer_workflow_move_limit_fails_before_any_host_operation(self) -> None:
+    def test_tool_action_move_limit_fails_before_computer_effect(self) -> None:
+        request = _computer_request("first")
         context = RecordingSequentialContext(
             memory_mode="disabled",
-            settings={"max_moves": 2},
+            settings={"max_moves": 3},
+            model_results=(_model_result(_computer_action_document(request)),),
         )
 
         with self.assertRaisesRegex(
             RuntimeError,
             "^agent strategy move limit is insufficient\\.$",
         ):
-            _strategy_module().handle(_computer_workflow(_computer_request("first")), context)
+            _strategy_module().handle(_request("goal"), context)
 
-        self.assertEqual(context.events, [])
+        self.assertEqual(context.move_roles, ["model"])
+        self.assertEqual(context.computer_calls, [])
 
-    def test_computer_workflow_allowance_fails_before_base_sealing_or_effects(
-        self,
-    ) -> None:
+    def test_tool_action_allowance_fails_before_extra_computer_effect(self) -> None:
+        first = _computer_request("first")
+        second = _computer_request("second")
         context = RecordingSequentialContext(
             memory_mode="disabled",
             settings={},
             computer_allowance=1,
+            model_results=(
+                _model_result(_computer_action_document(first)),
+                _model_result(_computer_action_document(second)),
+            ),
         )
 
         with self.assertRaisesRegex(
             RuntimeError,
             "^agent strategy computer allowance is insufficient\\.$",
         ):
-            _strategy_module().handle(_computer_workflow(_computer_request("first")), context)
+            _strategy_module().handle(_request("goal"), context)
 
-        self.assertEqual(context.events, [])
-        self.assertEqual(context.move_roles, [])
-        self.assertEqual(context.sealed_blocks, [])
-        self.assertEqual(context.computer_calls, [])
-        self.assertEqual(context.model_calls, [])
+        self.assertEqual(context.move_roles, ["model", "computer", "model"])
+        self.assertEqual(context.computer_calls, [first])
 
-    def test_invalid_model_computer_request_never_dispatches_second_effect(
-        self,
-    ) -> None:
-        valid = _model_computer_request_document(_computer_request("second"))
+    def test_invalid_model_action_is_repaired_without_dispatching_that_action(self) -> None:
+        valid = _computer_action_document(_computer_request("second"))
         invalid_documents = {
             "not JSON": "not-json",
             "prose prefix": f"result: {valid}",
@@ -746,8 +1806,8 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             "mixed CRLF LF fence": f"```json\r\n{valid}\n```",
             "trailing fence newline": f"```json\n{valid}\n```\n",
             "duplicate key": (
-                '{"request":{},"request":{},"schema_id":"agentic_engine.strategy.'
-                'model_computer_request.v1","schema_version":1}'
+                '{"action":"computer.execute","request":{},"request":{},'
+                '"schema_id":"agentic_engine.action.v1","schema_version":1}'
             ),
             "non-finite": valid.replace('"schema_version":1', '"schema_version":NaN', 1),
             "boolean envelope version": valid.rsplit('"schema_version":1', 1)[0]
@@ -764,39 +1824,39 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             with self.subTest(label=label):
                 context = RecordingSequentialContext(
                     memory_mode="disabled",
-                    settings={},
-                    model_results=(_model_result(text),),
+                    settings={"max_moves": 2},
+                    model_results=(
+                        _model_result(text),
+                        _model_result(_final_action_document("recovered")),
+                    ),
                 )
 
-                with self.assertRaisesRegex(
-                    RuntimeError,
-                    "^agent strategy (?:model )?computer request is invalid\\.$",
-                ):
-                    _strategy_module().handle(
-                        _computer_workflow(_computer_request("first")), context
-                    )
+                result = _strategy_module().handle(_request("goal"), context)
 
-                self.assertEqual(context.move_roles, ["computer", "model"])
-                self.assertEqual(context.computer_calls, [_computer_request("first")])
+                self.assertEqual(result["output"][0]["text"], "recovered")
+                self.assertEqual(context.move_roles, ["model", "model"])
+                self.assertEqual(context.computer_calls, [])
+                self.assertEqual(len(context.transient_seals), 3)
+                repair = context.transient_seals[2][0]["text"]
+                self.assertIn("invalid assistant action", repair)
+                self.assertIn("no computer effect was dispatched", repair)
 
-    def test_bound_limit_seventeen_is_exact_and_uses_only_previous_output(self) -> None:
+    def test_invalid_action_exhausts_the_private_move_limit_without_an_effect(self) -> None:
         context = RecordingSequentialContext(
-            memory_mode="bound",
-            settings={"max_moves": 17},
+            memory_mode="disabled",
+            settings={"max_moves": 1},
+            model_results=(_model_result("not-json"),),
         )
 
-        result = _strategy_module().handle(_request("goal"), context)
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "^agent strategy move limit is insufficient\\.$",
+        ):
+            _strategy_module().handle(_request("goal"), context)
 
-        self.assertEqual(context.recall_count, 1)
-        self.assertEqual(len(context.move_roles), 17)
-        self.assertEqual(context.move_roles[0], "memory")
-        self.assertEqual(context.move_roles[1:], ["model"] * 16)
-        self.assertEqual(len(context.transient_seals), 15)
-        fixed = ("memory:0", "memory:2", "base:0")
-        self.assertEqual(context.model_calls[0]["layout"], fixed)
-        for index, call in enumerate(context.model_calls[1:]):
-            self.assertEqual(call["layout"], (*fixed, f"transient:{index}:0"))
-        self.assertEqual(result["output"][0]["text"], "model result 16")
+        self.assertEqual(context.move_roles, ["model"])
+        self.assertEqual(context.computer_calls, [])
+        self.assertEqual(len(context.transient_seals), 3)
 
     def test_absent_and_positive_move_limits_are_plugin_private(self) -> None:
         maximum_moves = _strategy_module()._maximum_moves
@@ -847,7 +1907,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 ):
                     _strategy_module().handle(_request("goal"), context)
                 self.assertEqual(context.move_roles, ["model"])
-                self.assertEqual(context.transient_seals, [])
+                self.assertEqual(len(context.transient_seals), 2)
 
     def test_worker_module_has_no_core_or_provider_imports(self) -> None:
         tree = ast.parse(
@@ -886,13 +1946,33 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         )
 
 
-def _request(*texts: str) -> MappingProxyType[str, Any]:
+def _request(
+    *texts: str,
+    metadata: Mapping[str, Any] | None = None,
+) -> MappingProxyType[str, Any]:
     return MappingProxyType(
         {
             "schema_version": 1,
             "goal": tuple(MappingProxyType({"type": "text", "text": text}) for text in texts),
+            "metadata": MappingProxyType(dict(metadata or {})),
         }
     )
+
+
+def _conversation_turn_metadata() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "turn_id": "11111111-1111-4111-8111-111111111111",
+        "conversation_id": "22222222-2222-4222-8222-222222222222",
+        "preset_id": "preset_" + ("3" * 32),
+        "preset_revision": "rev_" + ("4" * 32),
+        "conversation_authority_agent_provider_id": (
+            "ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host"
+        ),
+        "conversation_authority_agent_provider_plugin_id": ("ai.branespace.core.agentic_engine"),
+        "accepted_event_id": "55555555-5555-4555-8555-555555555555",
+        "claimed_generation_id": "66666666-6666-4666-8666-666666666666",
+    }
 
 
 class RecordingSequentialContext:
@@ -904,6 +1984,14 @@ class RecordingSequentialContext:
         computer_allowance: int = 2,
         model_results: tuple[Any, ...] | None = None,
         computer_results: tuple[Any, ...] | None = None,
+        computer_executor: Callable[[dict[str, Any]], Any] | None = None,
+        image_generation_available: bool = False,
+        image_generation_results: tuple[Any, ...] | None = None,
+        web_search_available: bool = False,
+        web_search_results: tuple[Any, ...] | None = None,
+        memory_items: tuple[Mapping[str, Any], ...] | None = None,
+        activity_available: bool = False,
+        activity_fails: bool = False,
     ) -> None:
         self.memory_mode = memory_mode
         self.computer_plan = MappingProxyType(
@@ -926,13 +2014,34 @@ class RecordingSequentialContext:
         )
         self._model_results = model_results
         self._computer_results = computer_results
+        self._computer_executor = computer_executor
+        self.image_generation_available = image_generation_available
+        self._image_generation_results = image_generation_results
+        self.web_search_available = web_search_available
+        self._web_search_results = web_search_results
+        self._memory_items = memory_items
+        if computer_results is not None and computer_executor is not None:
+            raise ValueError("computer results and executor are mutually exclusive")
+        self.activity_available = activity_available
+        self._activity_fails = activity_fails
+        self.activity_attempts: list[tuple[str, dict[str, str]]] = []
+        self.activity: list[tuple[str, dict[str, str]]] = []
         self.sealed_blocks: list[tuple[Any, ...]] = []
         self.transient_seals: list[tuple[dict[str, str], ...]] = []
         self.recall_count = 0
         self.model_calls: list[dict[str, Any]] = []
         self.computer_calls: list[dict[str, Any]] = []
+        self.image_generation_calls: list[dict[str, str]] = []
+        self.web_search_calls: list[dict[str, str]] = []
         self.move_roles: list[str] = []
         self.events: list[str] = []
+
+    def emit_activity(self, kind: str, payload: Mapping[str, str]) -> None:
+        copied = (kind, dict(payload))
+        self.activity_attempts.append(copied)
+        if self._activity_fails:
+            raise RuntimeError("transient activity sink unavailable")
+        self.activity.append(copied)
 
     def seal_base_blocks(self, blocks: tuple[Any, ...], /) -> tuple[str, ...]:
         self.events.append("seal_base")
@@ -954,16 +2063,17 @@ class RecordingSequentialContext:
         self.events.append("memory")
         self.move_roles.append("memory")
         self.recall_count += 1
+        default_items = (
+            MappingProxyType({"item_ordinal": 0, "text": "remember", "handle": "memory:0"}),
+            MappingProxyType({"item_ordinal": 1, "text": "remember", "handle": "memory:1"}),
+            MappingProxyType({"item_ordinal": 2, "text": "distinct", "handle": "memory:2"}),
+        )
         return MappingProxyType(
             {
                 "schema_id": "agent.run.sequential.memory_recall_result.v1",
                 "schema_version": 1,
                 "state": "contributed",
-                "items": (
-                    MappingProxyType({"item_ordinal": 0, "text": "remember", "handle": "memory:0"}),
-                    MappingProxyType({"item_ordinal": 1, "text": "remember", "handle": "memory:1"}),
-                    MappingProxyType({"item_ordinal": 2, "text": "distinct", "handle": "memory:2"}),
-                ),
+                "items": default_items if self._memory_items is None else self._memory_items,
             }
         )
 
@@ -986,7 +2096,12 @@ class RecordingSequentialContext:
                 "schema_id": "agent.run.sequential.model_callback_result.v1",
                 "schema_version": 1,
                 "output": (
-                    MappingProxyType({"type": "text", "text": f"model result {call_ordinal}"}),
+                    MappingProxyType(
+                        {
+                            "type": "text",
+                            "text": _final_action_document(f"model result {call_ordinal}"),
+                        }
+                    ),
                 ),
                 "stop_reason": "complete",
             }
@@ -997,6 +2112,8 @@ class RecordingSequentialContext:
         self.move_roles.append("computer")
         self.computer_calls.append(dict(request))
         call_ordinal = len(self.computer_calls)
+        if self._computer_executor is not None:
+            return self._computer_executor(dict(request))
         if self._computer_results is not None:
             if call_ordinal > len(self._computer_results):
                 raise AssertionError("scripted computer results exhausted")
@@ -1033,6 +2150,56 @@ class RecordingSequentialContext:
             }
         )
 
+    def generate_bound_image(self, *, prompt: str, display_name: str) -> Any:
+        self.events.append("image_generation")
+        self.move_roles.append("image_generation")
+        self.image_generation_calls.append({"prompt": prompt, "display_name": display_name})
+        call_ordinal = len(self.image_generation_calls)
+        if self._image_generation_results is not None:
+            if call_ordinal > len(self._image_generation_results):
+                raise AssertionError("scripted image-generation results exhausted")
+            return self._image_generation_results[call_ordinal - 1]
+        return MappingProxyType(
+            {
+                "schema_id": "agent.run.sequential.image_generation_result.v1",
+                "schema_version": 1,
+                "artifact": MappingProxyType(
+                    {
+                        "display_name": display_name,
+                        "media_type": "image/webp",
+                        "size_bytes": 128,
+                        "sha256": "sha256:" + "a" * 64,
+                    }
+                ),
+            }
+        )
+
+    def search_bound_web(self, *, query: str) -> Any:
+        self.events.append("web_search")
+        self.move_roles.append("web_search")
+        self.web_search_calls.append({"query": query})
+        call_ordinal = len(self.web_search_calls)
+        if self._web_search_results is not None:
+            if call_ordinal > len(self._web_search_results):
+                raise AssertionError("scripted web-search results exhausted")
+            return self._web_search_results[call_ordinal - 1]
+        return MappingProxyType(
+            {
+                "schema_id": "agent.run.sequential.web_search_result.v1",
+                "schema_version": 1,
+                "answer": "Bound public-web evidence.",
+                "sources": (
+                    MappingProxyType(
+                        {
+                            "source_ordinal": 1,
+                            "title": "Primary source",
+                            "url": "https://example.test/source",
+                        }
+                    ),
+                ),
+            }
+        )
+
 
 def _computer_request(label: str) -> dict[str, Any]:
     return {
@@ -1043,26 +2210,56 @@ def _computer_request(label: str) -> dict[str, Any]:
     }
 
 
-def _computer_workflow(first_request: dict[str, Any]) -> MappingProxyType[str, Any]:
-    return _request(
-        json.dumps(
-            {
-                "schema_id": "agentic_engine.strategy.computer_model_computer.v1",
-                "schema_version": 1,
-                "first_request": first_request,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+def _computer_action_document(request: dict[str, Any]) -> str:
+    return json.dumps(
+        {
+            "schema_id": "agentic_engine.action.v1",
+            "schema_version": 1,
+            "action": "computer.execute",
+            "request": request,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
     )
 
 
-def _model_computer_request_document(request: dict[str, Any]) -> str:
+def _image_generation_action_document(*, prompt: str, display_name: str) -> str:
     return json.dumps(
         {
-            "schema_id": "agentic_engine.strategy.model_computer_request.v1",
+            "schema_id": "agentic_engine.action.v1",
             "schema_version": 1,
-            "request": request,
+            "action": "image.generate",
+            "request": {
+                "schema_version": 1,
+                "prompt": prompt,
+                "display_name": display_name,
+            },
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _web_search_action_document(*, query: str) -> str:
+    return json.dumps(
+        {
+            "schema_id": "agentic_engine.action.v1",
+            "schema_version": 1,
+            "action": "web.search",
+            "request": {"schema_version": 1, "query": query},
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _final_action_document(text: str) -> str:
+    return json.dumps(
+        {
+            "schema_id": "agentic_engine.action.v1",
+            "schema_version": 1,
+            "action": "final",
+            "output": [{"type": "text", "text": text}],
         },
         sort_keys=True,
         separators=(",", ":"),

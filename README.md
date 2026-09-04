@@ -1,8 +1,9 @@
 # Branespace Agentic Engine
 
 The first-party agent execution plugin for branespace. It composes explicitly
-bound model, Memory, and computer roles through host-mediated contracts; it
-does not discover providers or call another plugin directly.
+bound model, Memory, computer, image-generation, and web-search roles through
+host-mediated contracts; it does not discover providers or call another plugin
+directly.
 
 The product philosophy and architectural north star live in `VISION.md` in the
 Branespace Core repository. This repository documents only this plugin's
@@ -10,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.3`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.19`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -21,30 +22,74 @@ Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.3`).
 | `ai.branespace.core.agentic_engine.agent_run` | `agent.run` | `agent.run.single_move.conversation_history.contextual.v1` |
 | `ai.branespace.core.agentic_engine.agent_run.memory_aware` | `agent.run` | `agent.run.single_move.memory_aware.v1` |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.trusted_host.v1` |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.contextual_trusted_host.v1` |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_tools_trusted_host.v4` |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_tools_trusted_host.v5` |
 
 The composite and single-move providers are narrow compatibility profiles.
-The sequential provider is a separately staged worker strategy and supports a finite,
-host-mediated computer→model→computer workflow. Its optional `max_moves`
-setting must be a positive integer. If omitted, the plugin imposes no private
-Move ceiling; the admitted host operation and available bound roles still
-constrain execution.
+The sequential provider is a separately staged, model-directed worker strategy. Its
+generic text-only and contextual-input v1 profiles remain available for direct
+callers; the current conversation v4 profiles add Core's exact closed turn,
+prior-context, and operation-workspace metadata envelope for durable Web Shell
+sessions. All four profiles launch the same worker strategy.
+It treats only the current submitted turn as the operative goal; earlier conversation,
+Memory, artifacts, workspace custody, and tool results remain context or evidence and
+never independently reactivate completed work. It decomposes that goal, chooses among
+its exact bound model, computer, image-generation, and web-search roles, feeds typed
+operation results back as evidence, and continues until it emits a final result. The
+v4 conversation profiles expose bounded image generation and web search and bind the
+chunked 8 MiB `image.generate.v2` result. Core exposes native tools only when it bound
+those provider-neutral roles; the generic v1 profiles do not advertise them.
+After any tool operation, that
+result is treated as a draft: the worker builds a transient, engine-derived
+completion dossier from every ordered typed observation and performs one
+final-only model pass to reconcile the reply with the current goal. That pass
+cannot dispatch another tool effect, never falls back to the unchecked
+draft, and reports incomplete or uncertain downstream and physical-world
+effects honestly. No-tool turns keep the direct path. Its action grammar
+and completion dossier are plugin-private; Core mediates typed callbacks
+without interpreting the plan. The optional `max_moves` setting must be a
+positive integer. If finite, the strategy reserves a tool Move, the next
+planning Move, and the finalizer Move before dispatching an effect. If omitted,
+the plugin imposes no private Move ceiling; the admitted computer allowance,
+approved predicates, operation lifetime, and bound roles still constrain
+execution.
+
+Historical conversation-sequential v1, v2, and v3 package identities remain
+readable by their owning Core lineage, but release 0.3.19 does not register
+those retired profiles or worker handlers as current execution choices.
 
 ## Boundaries
 
 - Every downstream participant is selected and authorized by Core. Requests
   cannot supply provider identities, routes, or authority overrides.
 - The plugin uses only the narrow callbacks supplied for the admitted
-  operation. It never imports a model, Memory, or computer provider.
+  operation. It never imports a model, Memory, computer, image-generation, or
+  web-search provider, and it receives no provider identifiers through its
+  native-tool callbacks.
+- Image-generation callbacks return exact metadata only. The engine validates
+  the raster media type, display-name suffix, digest, and an 8 MiB retained-file
+  ceiling; generated bytes remain in Core custody.
 - The conversation-history profiles read Core's already-authorized, bounded
   completed-turn text snapshot exactly once, preserve its issued order and
   object custody, add explicit user/assistant framing, and pass the complete
   ordered history-handle tuple to the one-shot model callback. Historical
   attachments, failed or unfinished turns, summarization, and ambient history
   are not admitted.
+- The official plugin no longer claims the legacy task-specific single-move
+  conversation-artifact profiles. Durable conversation artifacts are authored
+  through the general sequential worker's bounded operation workspace; Core
+  remains the owner of validation, storage, and publication.
 - Core owns Jobs, Runs, Moves, operation lifetime, consent, authority,
   terminalization, and durable provenance.
-- Goals, recalled text, prompts, model output, computer command bytes, and raw
-  failures remain transient under the admitted profiles.
+- Goals, recalled text, prompts, computer command bytes, and raw failures remain
+  transient under the admitted profiles. Sequential workspace output becomes
+  durable only through Core's admitted publication contract.
+- The sequential worker may emit bounded, transient status, user-safe reasoning
+  summaries, and generic tool lifecycle items through Core's operation-scoped
+  activity sink. Activity is never durable truth, and its absence or delivery
+  failure cannot change Run execution. It excludes prompts, transcript, action
+  JSON, executable paths, arguments, computer results, raw failures, and secrets.
 - `agentic_engine_runtime/sequential.py` is worker-only and must never be
   imported by the parent runtime.
 - The plugin supplies no CLI, HTTP route, Web Shell control, provider
@@ -89,7 +134,7 @@ Agentic Engine, OpenAI-provider, and Ollama-provider repositories, including no
 ignored files or bytecode; exact test cardinality; zero failures, errors,
 skips, expected failures, or unexpected successes; and Ruff check/format.
 
-The default source/freeze tier runs all 133 tests against the exact clean Core
+The default source/freeze tier runs all 147 tests against the exact clean Core
 commit recorded in `acceptance/adr123-core-baseline.json`:
 
 ```bash
@@ -161,10 +206,11 @@ General Public License, version 3 only** (`AGPL-3.0-only`). See
 
 ## Current limitations
 
-The compatibility profiles do not provide general tool use, autonomous
-provider selection, retries, migration, or open-ended computer access. The
-sequential profile supports only its closed admitted workflows and available
-host-bound roles.
+The compatibility profiles do not provide autonomous provider selection,
+retries, migration, a generic tool dispatcher, or open-ended computer access.
+The sequential profiles support only their closed admitted workflows and exact
+available host-bound roles; the v4 conversation profiles add only the typed
+`image.generate` and `web.search` operations.
 
 The annotated tag `docs-baseline-2026-08-13` preserves the completed design and
 feasibility records removed from the default branch after this production

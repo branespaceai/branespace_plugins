@@ -27,33 +27,33 @@ from tests.test_agentic_engine_plugin import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_PROOF_RELATIVE_DIRECTORY = Path("tests/system/agents/runs")
 PRODUCTION_HASHES = {
-    "plugin.json": "0a249d73a91cf50074ad92f4705fe95ff2202bbc0dc935457f1c938291f7ebb9",
+    "plugin.json": "081095637f35b3dd62fa0beafdbbb93a83866f1be9ba2dff49c10b0a504fe523",
     "agentic_engine_runtime/__init__.py": (
         "621cb0d5e13e0b1f3eca5193c30d2a0a4ca4ab5d65ba4b2c8d8a73a52e53a84c"
     ),
     "agentic_engine_runtime/runtime.py": (
-        "04d091e6f953e04e0f505839bb17fc5416d7a00ce954bf2479685897e9afac0d"
+        "82255fd05fd954a0035d77faae11641cf4970b5b66af0d38b11bbe72f444a6b5"
     ),
     "agentic_engine_runtime/sequential.py": (
-        "0204fef39cb2927b389d885214f13cd991a9c1763cb121d3b32472463ede4b3e"
+        "e91f7e566ca9aa05dfb6d970f5a4129deb61300fee945891f7558d4dcebc75c0"
     ),
     "agentic_engine_plugin/__init__.py": (
         "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a"
     ),
     "agentic_engine_plugin/bindings.py": (
-        "595696dc79c649575ab310131a5c84cfb2f0e85466106770fbcd27c0269066ed"
+        "516518fab724e38ec068a2d7c1d80448deb1868615d6f4b2e33bf20bc1d088aa"
     ),
     "agentic_engine_plugin/downstream.py": (
-        "873cd01da7d3e946f6c9b7cdd7a4323c1c896996e47c2313da83b177e694be33"
+        "4a2437581c958753ce3516fb45fcd48559a92aac6a4e8e0a04d235ccfd8dc446"
     ),
     "agentic_engine_plugin/engine_contracts.py": (
-        "878ee782c1525077432f78853a2f8a49f785ac85221fee2c05aaf7cc5300223b"
+        "7a70e19a032c688e085c49f317b390fb8e516d11add451ed7823b6e936e6c7c6"
     ),
     "agentic_engine_plugin/model_infer_adapter.py": (
         "cc80cb1c87fd7931a77b5879a286851eb12d9d7c7554fd9b41f6513ca8e62b99"
     ),
     "agentic_engine_plugin/provider_contract.py": (
-        "304f95d38ef0dd57881bf1423389417148ac7b57e8c00324338a8ecda1b6a9d5"
+        "9cdf95631f1c86dbb401f3e72632c832cd959368df16bc1cd187ccfc59006a4b"
     ),
 }
 FORBIDDEN_POLICY_KEYS = {
@@ -497,14 +497,23 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "declare_agent_run_worker_handler"
         )
-        self.assertEqual(len(worker_handler_calls), 1)
+        self.assertEqual(len(worker_handler_calls), 4)
         self.assertEqual(
-            ast.unparse(_keyword(worker_handler_calls[0], "execution_profile")),
-            "AGENT_RUN_SEQUENTIAL_EXECUTION_PROFILE",
+            {ast.unparse(_keyword(call, "execution_profile")) for call in worker_handler_calls},
+            {
+                "AGENT_RUN_SEQUENTIAL_EXECUTION_PROFILE",
+                "AGENT_RUN_SEQUENTIAL_CONTEXTUAL_EXECUTION_PROFILE",
+                "AGENT_RUN_SEQUENTIAL_CONVERSATION_TOOLS_EXECUTION_PROFILE",
+                "AGENT_RUN_SEQUENTIAL_CONVERSATION_CONTEXTUAL_TOOLS_EXECUTION_PROFILE",
+            },
         )
         self.assertEqual(
-            ast.unparse(_keyword(worker_handler_calls[0], "staged_module_name")),
-            "'agentic_engine_runtime.sequential'",
+            {ast.unparse(_keyword(call, "staged_module_name")) for call in worker_handler_calls},
+            {"'agentic_engine_runtime.sequential'"},
+        )
+        self.assertEqual(
+            {ast.unparse(_keyword(call, "handler_name")) for call in worker_handler_calls},
+            {"'handle'"},
         )
         profiles = {
             node.value
@@ -522,6 +531,9 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 "agent.run.single_move.conversation_history.contextual.v1",
                 "agent.run.single_move.memory_aware.v1",
                 "agent.run.sequential.trusted_host.v1",
+                "agent.run.sequential.contextual_trusted_host.v1",
+                "agent.run.sequential.conversation_tools_trusted_host.v4",
+                "agent.run.sequential.conversation_contextual_tools_trusted_host.v5",
             },
         )
 
