@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.public_text_link_filter",
-  "name": "Public Text Link Filter Provider",
-  "version": "0.1.0",
+  "name": "Public Text Link Filter Construction Operator",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "public_text_link_filter_provider:register"

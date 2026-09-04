@@ -1,4 +1,14 @@
-"""Deterministic no-effect lexical HTTP(S) span replacement.
+"""ADR-125 sequential agent-response construction operator.
+
+This plugin participates in the construction flow informally described as the
+linear operator stack (LOS). It is not an ambient response interceptor:
+registration makes the provider eligible, while each operation must explicitly
+select ``PUBLIC_TEXT_LINK_FILTER_PROVIDER_ID`` before any response content can
+be revealed to it.
+
+The handler receives only the current immutable public-text candidate Xi and
+returns one fresh candidate Xi+1. It receives no prior generation, Agent Run,
+conversation, provider result, registry, continuation, gate, or sink.
 
 This provider is not a sanitizer and makes no semantic safety, detection,
 redaction-completeness, or confidentiality guarantee. It replaces only the
@@ -39,7 +49,7 @@ class PublicTextLinkFilterProviderError(RuntimeError):
 
 
 def handle_public_text_link_filter(request):
-    """Return one fresh exact public-text generation without mutating the input."""
+    """Transform current candidate Xi into a fresh Xi+1 without mutating Xi."""
 
     try:
         payload = object.__getattribute__(request, "payload")
@@ -119,6 +129,14 @@ def _require_canonical_size(payload: dict[str, object]) -> None:
 
 
 def register(context) -> None:
+    """Publish eligibility for one exact ADR-125 construction stage.
+
+    The matching ``plugin.json`` capability declaration is the static role
+    marker. These runtime registrations prove the executable provider and its
+    exact contract sidecar. Neither registration selects the provider for a
+    construction flow or grants it response-content access.
+    """
+
     context.provide_capability(
         provider_id=PUBLIC_TEXT_LINK_FILTER_PROVIDER_ID,
         capability_name=PUBLIC_TEXT_LINK_FILTER_CAPABILITY_NAME,

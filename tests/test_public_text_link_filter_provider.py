@@ -45,14 +45,18 @@ class _Registration:
 
 
 class PublicTextLinkFilterProviderTests(unittest.TestCase):
-    def test_manifest_and_registration_publish_one_exact_high_risk_provider(self) -> None:
+    def test_manifest_and_registration_publish_one_exact_construction_operator(self) -> None:
         manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
         registration = _Registration()
 
         runtime.register(registration)
 
         self.assertEqual(manifest["id"], runtime.PUBLIC_TEXT_LINK_FILTER_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(
+            manifest["name"],
+            "Public Text Link Filter Construction Operator",
+        )
+        self.assertEqual(manifest["version"], "0.1.1")
         self.assertEqual(
             manifest["runtime_artifacts"],
             ["public_text_link_filter_provider.py"],
@@ -77,6 +81,24 @@ class PublicTextLinkFilterProviderTests(unittest.TestCase):
                     ),
                     "contract_id": runtime.PUBLIC_TEXT_LINK_FILTER_CONTRACT_ID,
                     "contract_digest": runtime.PUBLIC_TEXT_LINK_FILTER_CONTRACT_DIGEST,
+                }
+            ],
+        )
+        self.assertEqual(
+            manifest["capabilities"]["provides"],
+            [
+                {
+                    "name": runtime.PUBLIC_TEXT_LINK_FILTER_CAPABILITY_NAME,
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": (
+                                runtime.PUBLIC_TEXT_LINK_FILTER_CONTRACT_STEWARD_PLUGIN_ID
+                            ),
+                            "contract_id": runtime.PUBLIC_TEXT_LINK_FILTER_CONTRACT_ID,
+                            "contract_digest": runtime.PUBLIC_TEXT_LINK_FILTER_CONTRACT_DIGEST,
+                        }
+                    ],
                 }
             ],
         )

@@ -71,8 +71,8 @@ _EXPECTED_TEST_COUNT = 15
 _MANIFEST_FILE = "plugin.json"
 _RUNTIME_FILE = "public_text_link_filter_provider.py"
 _PLUGIN_ID = "ai.branespace.provider.public_text_link_filter"
-_PLUGIN_NAME = "Public Text Link Filter Provider"
-_PLUGIN_VERSION = "0.1.0"
+_PLUGIN_NAME = "Public Text Link Filter Construction Operator"
+_PLUGIN_VERSION = "0.1.1"
 _PLUGIN_TYPE = "provider"
 _PROVIDER_ID = "ai.branespace.provider.public_text_link_filter.default"
 
