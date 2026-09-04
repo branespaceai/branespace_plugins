@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.crm.simple",
   "name": "Simple CRM",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "feature",
   "entrypoints": {
     "python": "crm_remote_authority:register"
@@ -16,6 +16,17 @@
             "steward_plugin_id": "ai.branespace.core.domain_records",
             "contract_id": "domain.records.external_authority.v1",
             "contract_digest": "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
+          }
+        ]
+      },
+      {
+        "name": "relevance.query",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.relevance",
+            "contract_id": "relevance.query.v1",
+            "contract_digest": "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
           }
         ]
       }
@@ -117,18 +128,50 @@
         }
       },
       "advertised_roles": [
-        "domain.records.external_authority"
+        "domain.records.external_authority",
+        "relevance.query"
       ],
       "default_recommended": true
     }
   ],
   "runtime_artifacts": [
     "crm_remote_authority.py",
+    "crm_relevance_constants.py",
     "crm_supabase_adapter.py",
+    "crm_supabase_relevance.py",
     "crm_supabase_transport.py",
     "web/simple_crm.js",
     "web/simple_crm.css",
-    "supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql"
+    "supabase/config.toml",
+    "supabase/functions/_shared/crm_semantic_query_flow.ts",
+    "supabase/functions/_shared/crm_semantic_runtime.ts",
+    "supabase/functions/_shared/crm_semantic_work_loop.ts",
+    "supabase/functions/crm-semantic-query/index.ts",
+    "supabase/functions/crm-semantic-readiness/index.ts",
+    "supabase/functions/crm-semantic-worker/index.ts",
+    "supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql",
+    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+  ],
+  "provider_runtime_artifacts": [
+    {
+      "provider_id": "ai.branespace.crm.simple.supabase_relevance",
+      "capability_name": "relevance.query",
+      "artifact_paths": [
+        "crm_remote_authority.py",
+        "crm_relevance_constants.py",
+        "crm_supabase_adapter.py",
+        "crm_supabase_relevance.py",
+        "crm_supabase_transport.py",
+        "supabase/config.toml",
+        "supabase/functions/_shared/crm_semantic_query_flow.ts",
+        "supabase/functions/_shared/crm_semantic_runtime.ts",
+        "supabase/functions/_shared/crm_semantic_work_loop.ts",
+        "supabase/functions/crm-semantic-query/index.ts",
+        "supabase/functions/crm-semantic-readiness/index.ts",
+        "supabase/functions/crm-semantic-worker/index.ts",
+        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+      ]
+    }
   ],
   "domain_record_authority": {
     "selector_setting": "/storage_mode",
@@ -146,6 +189,241 @@
       }
     ]
   },
+  "semantic_facets": [
+    {
+      "facet_id": "crm.account.name.text.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.account.has_version"
+    },
+    {
+      "facet_id": "crm.account.industry.text.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "material_kind": "text",
+      "material_selector": "/industry",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.account.has_version"
+    },
+    {
+      "facet_id": "crm.account.lifecycle_stage.text.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "material_kind": "text",
+      "material_selector": "/lifecycle_stage",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.account.has_version"
+    },
+    {
+      "facet_id": "crm.account.billing_city.text.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "material_kind": "text",
+      "material_selector": "/billing_city",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.account.has_version"
+    },
+    {
+      "facet_id": "crm.account.billing_country.text.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "material_kind": "text",
+      "material_selector": "/billing_country",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.account.has_version"
+    },
+    {
+      "facet_id": "crm.account.notes.text.v1",
+      "stable_brane_type": "crm.account",
+      "version_brane_type": "crm.account.version",
+      "has_version_relation_type": "crm.account.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.account.has_version"
+    },
+    {
+      "facet_id": "crm.contact.full_name.text.v1",
+      "stable_brane_type": "crm.contact",
+      "version_brane_type": "crm.contact.version",
+      "has_version_relation_type": "crm.contact.has_version",
+      "material_kind": "text",
+      "material_selector": "/full_name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact.has_version"
+    },
+    {
+      "facet_id": "crm.contact.job_title.text.v1",
+      "stable_brane_type": "crm.contact",
+      "version_brane_type": "crm.contact.version",
+      "has_version_relation_type": "crm.contact.has_version",
+      "material_kind": "text",
+      "material_selector": "/job_title",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact.has_version"
+    },
+    {
+      "facet_id": "crm.contact.lifecycle_stage.text.v1",
+      "stable_brane_type": "crm.contact",
+      "version_brane_type": "crm.contact.version",
+      "has_version_relation_type": "crm.contact.has_version",
+      "material_kind": "text",
+      "material_selector": "/lifecycle_stage",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact.has_version"
+    },
+    {
+      "facet_id": "crm.contact.notes.text.v1",
+      "stable_brane_type": "crm.contact",
+      "version_brane_type": "crm.contact.version",
+      "has_version_relation_type": "crm.contact.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact.has_version"
+    },
+    {
+      "facet_id": "crm.contact_account_relationship.relationship_name.text.v1",
+      "stable_brane_type": "crm.contact_account_relationship",
+      "version_brane_type": "crm.contact_account_relationship.version",
+      "has_version_relation_type": "crm.contact_account_relationship.has_version",
+      "material_kind": "text",
+      "material_selector": "/relationship_name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact_account_relationship.has_version"
+    },
+    {
+      "facet_id": "crm.contact_account_relationship.role.text.v1",
+      "stable_brane_type": "crm.contact_account_relationship",
+      "version_brane_type": "crm.contact_account_relationship.version",
+      "has_version_relation_type": "crm.contact_account_relationship.has_version",
+      "material_kind": "text",
+      "material_selector": "/role",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact_account_relationship.has_version"
+    },
+    {
+      "facet_id": "crm.contact_account_relationship.relationship_status.text.v1",
+      "stable_brane_type": "crm.contact_account_relationship",
+      "version_brane_type": "crm.contact_account_relationship.version",
+      "has_version_relation_type": "crm.contact_account_relationship.has_version",
+      "material_kind": "text",
+      "material_selector": "/relationship_status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact_account_relationship.has_version"
+    },
+    {
+      "facet_id": "crm.contact_account_relationship.notes.text.v1",
+      "stable_brane_type": "crm.contact_account_relationship",
+      "version_brane_type": "crm.contact_account_relationship.version",
+      "has_version_relation_type": "crm.contact_account_relationship.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.contact_account_relationship.has_version"
+    },
+    {
+      "facet_id": "crm.opportunity.name.text.v1",
+      "stable_brane_type": "crm.opportunity",
+      "version_brane_type": "crm.opportunity.version",
+      "has_version_relation_type": "crm.opportunity.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.opportunity.has_version"
+    },
+    {
+      "facet_id": "crm.opportunity.stage.text.v1",
+      "stable_brane_type": "crm.opportunity",
+      "version_brane_type": "crm.opportunity.version",
+      "has_version_relation_type": "crm.opportunity.has_version",
+      "material_kind": "text",
+      "material_selector": "/stage",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.opportunity.has_version"
+    },
+    {
+      "facet_id": "crm.opportunity.next_step.text.v1",
+      "stable_brane_type": "crm.opportunity",
+      "version_brane_type": "crm.opportunity.version",
+      "has_version_relation_type": "crm.opportunity.has_version",
+      "material_kind": "text",
+      "material_selector": "/next_step",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.opportunity.has_version"
+    },
+    {
+      "facet_id": "crm.opportunity.notes.text.v1",
+      "stable_brane_type": "crm.opportunity",
+      "version_brane_type": "crm.opportunity.version",
+      "has_version_relation_type": "crm.opportunity.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.opportunity.has_version"
+    },
+    {
+      "facet_id": "crm.activity.subject.text.v1",
+      "stable_brane_type": "crm.activity",
+      "version_brane_type": "crm.activity.version",
+      "has_version_relation_type": "crm.activity.has_version",
+      "material_kind": "text",
+      "material_selector": "/subject",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.activity.has_version"
+    },
+    {
+      "facet_id": "crm.activity.activity_type.text.v1",
+      "stable_brane_type": "crm.activity",
+      "version_brane_type": "crm.activity.version",
+      "has_version_relation_type": "crm.activity.has_version",
+      "material_kind": "text",
+      "material_selector": "/activity_type",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.activity.has_version"
+    },
+    {
+      "facet_id": "crm.activity.status.text.v1",
+      "stable_brane_type": "crm.activity",
+      "version_brane_type": "crm.activity.version",
+      "has_version_relation_type": "crm.activity.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.activity.has_version"
+    },
+    {
+      "facet_id": "crm.activity.details.text.v1",
+      "stable_brane_type": "crm.activity",
+      "version_brane_type": "crm.activity.version",
+      "has_version_relation_type": "crm.activity.has_version",
+      "material_kind": "text",
+      "material_selector": "/details",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.activity.has_version"
+    }
+  ],
+  "relevance_routes": [
+    {
+      "authority_mode_id": "local",
+      "kind": "host_local_projection"
+    },
+    {
+      "authority_mode_id": "supabase",
+      "kind": "authority_local_provider",
+      "provider_id": "ai.branespace.crm.simple.supabase_relevance",
+      "connection_type_id": "ai.branespace.crm.simple.connection.supabase",
+      "query_mode": "authority_query"
+    }
+  ],
   "domain_record_types": [
     {
       "record_type_id": "crm.account.v1",

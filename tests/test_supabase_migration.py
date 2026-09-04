@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ MIGRATION_PATH = (
 CONTRACT_DIGEST = "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
 AUTHORITY_DIGEST = "sha256:dc5a5d8a7df4337e4d5cde6a1604f08c9a6f5bcbbf44480aaa734691ecb5f52a"
 DECLARATION_SET_DIGEST = "sha256:0c97d9c042f91c42ff3478afb703948cdd8a92d1423d709625072ba3953249de"
+BASELINE_SHA256 = "76e7d6fa4b9109adab6186a34bae8540e2ca3f2090ddd9d5811628bb9c0223bd"
 
 
 def migration() -> str:
@@ -21,7 +23,9 @@ def migration() -> str:
 
 
 class SupabaseMigrationContractTests(unittest.TestCase):
-    def test_migration_is_plugin_owned_single_bootstrap_with_exact_fences(self) -> None:
+    def test_baseline_migration_remains_byte_exact_and_precedes_one_additive_migration(
+        self,
+    ) -> None:
         source = migration()
         executable_lines = [
             line.strip().casefold()
@@ -30,7 +34,14 @@ class SupabaseMigrationContractTests(unittest.TestCase):
         ]
 
         self.assertTrue(MIGRATION_PATH.is_file())
-        self.assertEqual(len(tuple(MIGRATION_PATH.parent.glob("*.sql"))), 1)
+        self.assertEqual(
+            tuple(path.name for path in sorted(MIGRATION_PATH.parent.glob("*.sql"))),
+            (
+                "20260831100001_create_remote_domain_record_authority_v1.sql",
+                "20260904000001_add_semantic_relevance_v1.sql",
+            ),
+        )
+        self.assertEqual(hashlib.sha256(MIGRATION_PATH.read_bytes()).hexdigest(), BASELINE_SHA256)
         self.assertEqual(executable_lines[0], "begin;")
         self.assertEqual(executable_lines[-1], "commit;")
         self.assertEqual(executable_lines.count("begin;"), 1)

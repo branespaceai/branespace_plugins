@@ -4,7 +4,7 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-Version 0.3.1 owns five related record types without adding CRM vocabulary to
+Version 0.4.0 owns five related record types without adding CRM vocabulary to
 Core: accounts, contacts, account-contact relationships, opportunities, and
 activities. Each type has immutable version branes, a closed bounded document
 schema, declared semantic fields, typed references, and four host-rendered CRUD
@@ -51,7 +51,7 @@ explicit record read but are excluded from semantic projection.
 Local mode remains the default. Core's generic local domain-record substrate is
 canonical and the trusted Shell renders the inert CRUD descriptions.
 
-Version 0.3.1 also admits one explicitly selected `supabase` mode. In that mode,
+Version 0.4.0 also admits one explicitly selected `supabase` mode. In that mode,
 one already-provisioned Supabase database is the singular authority for all five
 record types. Branespace does not mirror, synchronize, cache, or fall back to
 local CRM records. Switching modes simply exposes another dataset; it copies,
@@ -76,18 +76,141 @@ The sandbox and data-authority boundary remains unchanged: the CRM view receives
 neither connection nor credential material, performs no direct networking, and
 can access records only through the host's bounded record bridge.
 
+## Semantic relevance
+
+The same 22 text facets are declared for both authority modes. They use the
+shared `semantic.text.field_utf8_nfkc.v1` representation recipe and bind every
+presentable source to the record's exact `has_version` relation. Email, phone,
+reference IDs, amounts, and dates are deliberately outside this first semantic
+facet set.
+
+In local mode, Core materializes those declarations into the selected local
+relevance projection. In `supabase` mode, the route is `authority_query`: the
+configured Supabase project remains responsible for document embeddings, query
+embeddings, vector indexing, ranking, and freshness. Branespace sends only the
+eligible completed-conversation query material admitted by the sealed
+`relevance.query.v1` request. It does not download or mirror the CRM corpus, and
+it never substitutes host-side lexical or vector ranking when the remote route
+is unavailable.
+
+The remote projection uses Supabase Edge Runtime's built-in `gte-small` model
+for both document and query embeddings with mean pooling and normalization. It
+stores 384-dimensional vectors in a private pgvector table and searches the
+immutable generation-1 HNSW cosine index (`m = 16`, `ef_construction = 64`,
+`ef_search = 100`). Exact model, representation, algorithm, ranking-space,
+rerank, and score-semantics digests fence the generation. A future recipe or
+index change must create a new generation rather than silently changing these
+facts.
+
+Canonical record writes enqueue only durable identity coordinates. The worker
+leases a bounded batch, reads current material through one fixed RPC, embeds it,
+and advances the durable checkpoint. Query results are joined back to canonical
+current records immediately before publication, so stale versions and
+tombstones cannot be returned even while the derived projection is catching
+up. A dedicated, content-free readiness call reports the exact corpus revision,
+indexed-through revision, generation, and ranking facts before Core dispatches
+a query through the same provider and connection.
+
+Before query material reaches the embedding model, a server-side preflight
+exactly validates the complete closed request and operation seal, the current
+corpus, and the deadline. It returns a content-free, server-digested receipt;
+the Edge function compares every receipt coordinate and rechecks the deadline
+immediately before the one model call. The final ranking RPC recomputes the same
+receipt and all currentness checks before it accepts the vector. Neither the
+receipt nor its digests are persisted or logged. Query execution has no
+automatic retry.
+
+Before invoking the embedding model, the worker durably changes the leased job
+to `effect_unresolved` under a fresh operation ID. Only an exact, first-time
+acceptance authorizes the model call; an ambiguous or replayed begin receipt
+does not. Once effect custody exists, the job is never lease-reaped or returned
+to the retry queue. The exact same operation may still complete late, and a
+server-computed digest of its canonical completion payload makes settlement
+replay idempotent without retaining material or vectors in the identity-only
+queue. Until that settlement is proven, readiness stays degraded and recovery
+requires an explicit operator decision or a new generation.
+
 ## Provisioning Supabase
 
-Connection configuration never runs remote SQL. Provision the plugin-owned
-schemas separately by applying
-`supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql`
-with a Supabase database owner or migration role. Use a transactional migration
-runner such as `supabase db push` / `supabase db reset`, or invoke `psql` with
-`-v ON_ERROR_STOP=1 -f`; never execute the statements one by one. The migration
-owns an explicit transaction, temporarily relaxes private-table RLS only inside
-that transaction while it proves exact existing metadata, and rolls the entire
-change back on any mismatch. Then expose exactly the `branespace_crm_api`
-schema in the project's Data API settings.
+Connection configuration never runs remote SQL or deploys an Edge Function.
+Provision the plugin-owned schemas separately by applying these migrations in
+filename order with a Supabase database owner or migration role:
+
+1. `supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql`
+2. `supabase/migrations/20260904000001_add_semantic_relevance_v1.sql`
+
+Use a transactional migration runner such as `supabase db push` /
+`supabase db reset`, or invoke `psql` with `-v ON_ERROR_STOP=1 -f`; never execute
+the statements one by one. The baseline migration owns an explicit transaction,
+temporarily relaxes its private-table RLS only inside that transaction while it
+proves exact existing metadata, and rolls the entire change back on any
+mismatch. The additive relevance migration does not relax canonical-table RLS;
+its derived tables have RLS enabled and forced and are reachable only through
+the fixed API functions. Expose exactly the `branespace_crm_api` schema in the
+project's Data API settings.
+
+Deploy the release-bound `crm-semantic-query`, `crm-semantic-worker`, and
+`crm-semantic-readiness` functions from `supabase/functions/`. Their
+`verify_jwt = false` setting delegates authentication to the pinned
+`@supabase/server` secret-key validator inside the function; it does **not** make
+the function public.
+
+Maintenance is plugin-owned and Supabase-side. Enable the Supabase Cron
+(`pg_cron`) and `pg_net` integrations, then create these two project-local Vault
+secrets through the Dashboard (never as SQL literals):
+
+- `branespace_crm_project_url`: the project root URL, with no trailing slash;
+- `branespace_crm_semantic_worker_secret_key`: a Supabase secret key accepted
+  by the deployed function.
+
+After the functions are deployed and those Vault entries exist, install the
+single one-minute worker schedule with the SQL editor:
+
+```sql
+select cron.unschedule(jobid)
+from cron.job
+where jobname = 'branespace-crm-semantic-worker-v1';
+
+select cron.schedule(
+  'branespace-crm-semantic-worker-v1',
+  '* * * * *',
+  $schedule$
+  select net.http_post(
+    url := (
+      select decrypted_secret
+      from vault.decrypted_secrets
+      where name = 'branespace_crm_project_url'
+      limit 1
+    ) || '/functions/v1/crm-semantic-worker',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'apikey', (
+        select decrypted_secret
+        from vault.decrypted_secrets
+        where name = 'branespace_crm_semantic_worker_secret_key'
+        limit 1
+      )
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 10000
+  );
+  $schedule$
+);
+```
+
+The exact job name, cadence, header, and empty JSON body are part of the
+deployment recipe. Query handling never invokes the worker. Each scheduled
+worker call refreshes an authority-local heartbeat even when the queue is
+empty; both readiness and query RPCs return unavailable after five minutes
+without that heartbeat. This makes a missing, disabled, or broken schedule a
+visible readiness blocker instead of silently serving an unmaintained index.
+Worker runs are idempotent and bounded to eight leases; overlapping runs
+coordinate with `FOR UPDATE SKIP LOCKED`.
+
+Keep the secret key only in Vault and send it only in the `apikey` header. Do
+not paste the credential into migration SQL, cron SQL, source, logs, or browser
+configuration. To inspect or remove the schedule, use the Supabase Cron UI or
+query `cron.job` by the exact job name above.
 
 Create a Supabase secret key for a trusted server-side Branespace installation.
 Do not use an anon or publishable key and never place this key in the browser.
@@ -96,8 +219,9 @@ root URL (for example, `https://PROJECT_REF.supabase.co`) and the required
 `secret_key`. Selecting the external mode is a separate high-risk authorization
 ceremony; a working connection by itself grants no record egress or mutation.
 
-The bootstrap is idempotent for the exact schema and declaration bundle and
-fails closed on incompatible metadata. It is not a Core migration and is not an
+The baseline and additive projection migrations are idempotent for their exact
+schema and declaration bundles and fail closed on incompatible metadata. They
+are not Core migrations and are not an
 automatic remote upgrade mechanism. The manifest lists the SQL as an inert
 runtime artifact only so its exact bytes remain release-bound; Core never
 executes it.
@@ -111,10 +235,11 @@ python3.14 -I -B scripts/verify.py
 ```
 
 The verifier covers source boundaries, strict transport, provider mapping,
-uncertain outcomes, and the SQL migration contract without contacting a real
-Supabase project. This is focused R&D evidence. Canonical release qualification additionally
-requires a committed clean checkout, an exact Core compatibility coordinate,
-immutable artifact digests, and explicit release-qualification approval.
+uncertain outcomes, the Edge Function recipe, and both SQL migration contracts
+without contacting a real Supabase project. This is focused R&D evidence.
+Canonical release qualification additionally requires a committed clean
+checkout, an exact Core compatibility coordinate, immutable artifact digests,
+and explicit release-qualification approval.
 
 ## Local Registry and source installation
 

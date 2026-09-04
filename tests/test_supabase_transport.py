@@ -10,6 +10,7 @@ from unittest import mock
 import crm_supabase_transport as transport_module
 from crm_supabase_transport import (
     CRM_SUPABASE_API_SCHEMA,
+    CRM_SUPABASE_MAX_EDGE_REQUEST_BYTES,
     CRM_SUPABASE_MAX_RESPONSE_BYTES,
     SupabaseAuthenticationRejected,
     SupabaseMutationOutcomeUnknown,
@@ -156,6 +157,52 @@ class SupabaseTransportTests(unittest.TestCase):
                 "query_records",
                 {"value": "x" * transport_module.CRM_SUPABASE_MAX_REQUEST_BYTES},
                 mutation=False,
+            )
+
+    def test_edge_function_transport_has_a_separate_closed_allowlist(self) -> None:
+        opener = _Opener(_Response(b'{"state":"ready"}'))
+        secret = "sb_secret_" + "s" * 40
+        client = SupabaseRpcTransport(
+            project_url="https://example.supabase.co",
+            secret_key=secret,
+            opener=opener,
+        )
+
+        self.assertEqual(
+            client.post_edge_function("crm-semantic-query", {"schema_version": 1}),
+            {"state": "ready"},
+        )
+        request, timeout = opener.requests[0]
+        self.assertEqual(
+            request.full_url,
+            "https://example.supabase.co/functions/v1/crm-semantic-query",
+        )
+        self.assertEqual(request.headers["Apikey"], secret)
+        self.assertNotIn("Authorization", request.headers)
+        self.assertNotIn("Content-profile", request.headers)
+        self.assertEqual(timeout, 30)
+
+        readiness_opener = _Opener(_Response(b'{"state":"unavailable"}'))
+        readiness_client = SupabaseRpcTransport(
+            project_url="https://example.supabase.co",
+            secret_key=secret,
+            opener=readiness_opener,
+        )
+        self.assertEqual(
+            readiness_client.post_edge_function("crm-semantic-readiness", {}),
+            {"state": "unavailable"},
+        )
+        self.assertEqual(
+            readiness_opener.requests[0][0].full_url,
+            "https://example.supabase.co/functions/v1/crm-semantic-readiness",
+        )
+
+        with self.assertRaises(SupabaseTransportRejected):
+            client.post_edge_function("arbitrary-function", {})
+        with self.assertRaisesRegex(SupabaseTransportRejected, "byte limit"):
+            client.post_edge_function(
+                "crm-semantic-query",
+                {"value": "x" * CRM_SUPABASE_MAX_EDGE_REQUEST_BYTES},
             )
 
     def test_pre_dispatch_rejection_is_not_mutation_outcome_unknown(self) -> None:

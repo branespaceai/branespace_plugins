@@ -437,7 +437,9 @@ begin
             reference.target_record_type_id,
             reference.target_declaration_digest,
             reference.relation_type_id
-        ) order by reference.source_record_type_id, reference.field_name
+        ) order by
+            reference.source_record_type_id collate "C",
+            reference.field_name collate "C"
     ) into v_reference_bundle
     from branespace_crm_private.domain_record_reference_declarations as reference;
     if v_reference_bundle <> $expected_references$
@@ -855,7 +857,7 @@ begin
             jsonb_build_object(
                 'record_type_id', declaration.record_type_id,
                 'declaration_digest', declaration.declaration_digest
-            ) order by declaration.record_type_id
+            ) order by declaration.record_type_id collate "C"
         ),
         '[]'::jsonb
     ) into v_declarations
