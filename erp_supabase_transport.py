@@ -15,7 +15,8 @@ ERP_SUPABASE_API_SCHEMA = "branespace_erp_api"
 ERP_SUPABASE_MAX_REQUEST_BYTES = 128 * 1_024
 ERP_SUPABASE_MAX_RESPONSE_BYTES = 4 * 1_024 * 1_024
 ERP_SUPABASE_TIMEOUT_SECONDS = 30
-ERP_SUPABASE_USER_AGENT = "branespace-erp-simple/0.1"
+ERP_SUPABASE_USER_AGENT = "branespace-erp-simple/0.2"
+ERP_SUPABASE_MAX_EDGE_REQUEST_BYTES = 1_024 * 1_024
 
 _RPC_FUNCTIONS = frozenset(
     (
@@ -27,6 +28,7 @@ _RPC_FUNCTIONS = frozenset(
         "semantic_snapshot",
     )
 )
+_EDGE_FUNCTIONS = frozenset(("erp-semantic-query", "erp-semantic-readiness"))
 _LEGACY_JWT_PATTERN = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
 _SECRET_KEY_PATTERN = re.compile(r"^sb_secret_[A-Za-z0-9_-]+$")
 _DNS_NAME_PATTERN = re.compile(
@@ -98,18 +100,52 @@ class SupabaseRpcTransport:
     ) -> Mapping[str, Any]:
         if function_name not in _RPC_FUNCTIONS:
             raise SupabaseTransportRejected("Supabase RPC function is not admitted.")
-        body = _canonical_request_bytes(payload)
+        return self._post_json(
+            path="/rest/v1/rpc/" + function_name,
+            payload=payload,
+            mutation=mutation,
+            maximum_request_bytes=ERP_SUPABASE_MAX_REQUEST_BYTES,
+            content_profile=ERP_SUPABASE_API_SCHEMA,
+        )
+
+    def post_edge_function(
+        self,
+        function_name: str,
+        payload: Mapping[str, Any],
+    ) -> Mapping[str, Any]:
+        if function_name not in _EDGE_FUNCTIONS:
+            raise SupabaseTransportRejected("Supabase Edge Function is not admitted.")
+        return self._post_json(
+            path="/functions/v1/" + function_name,
+            payload=payload,
+            mutation=False,
+            maximum_request_bytes=ERP_SUPABASE_MAX_EDGE_REQUEST_BYTES,
+            content_profile=None,
+        )
+
+    def _post_json(
+        self,
+        *,
+        path: str,
+        payload: Mapping[str, Any],
+        mutation: bool,
+        maximum_request_bytes: int,
+        content_profile: str | None,
+    ) -> Mapping[str, Any]:
+        body = _canonical_request_bytes(payload, maximum_bytes=maximum_request_bytes)
+        headers = {
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "Content-Type": "application/json",
+            "User-Agent": ERP_SUPABASE_USER_AGENT,
+            **self._headers,
+        }
+        if content_profile is not None:
+            headers["Content-Profile"] = content_profile
         request = urllib.request.Request(
-            self._project_origin + "/rest/v1/rpc/" + function_name,
+            self._project_origin + path,
             data=body,
-            headers={
-                "Accept": "application/json",
-                "Accept-Encoding": "identity",
-                "Content-Profile": ERP_SUPABASE_API_SCHEMA,
-                "Content-Type": "application/json",
-                "User-Agent": ERP_SUPABASE_USER_AGENT,
-                **self._headers,
-            },
+            headers=headers,
             method="POST",
         )
         try:
@@ -255,7 +291,11 @@ def _legacy_jwt_role(value: str) -> object:
     return payload.get("role")
 
 
-def _canonical_request_bytes(payload: Mapping[str, Any]) -> bytes:
+def _canonical_request_bytes(
+    payload: Mapping[str, Any],
+    *,
+    maximum_bytes: int = ERP_SUPABASE_MAX_REQUEST_BYTES,
+) -> bytes:
     if not isinstance(payload, Mapping):
         raise SupabaseTransportRejected("Supabase RPC payload must be an object.")
     try:
@@ -268,7 +308,7 @@ def _canonical_request_bytes(payload: Mapping[str, Any]) -> bytes:
         ).encode("utf-8", errors="strict")
     except TypeError, ValueError, UnicodeEncodeError, RecursionError:
         raise SupabaseTransportRejected("Supabase RPC payload is invalid.") from None
-    if len(encoded) > ERP_SUPABASE_MAX_REQUEST_BYTES:
+    if type(maximum_bytes) is not int or maximum_bytes < 1 or len(encoded) > maximum_bytes:
         raise SupabaseTransportRejected("Supabase RPC payload exceeds its byte limit.")
     return encoded
 
@@ -318,6 +358,7 @@ def _contains_forbidden_text(value: str) -> bool:
 
 __all__ = (
     "ERP_SUPABASE_API_SCHEMA",
+    "ERP_SUPABASE_MAX_EDGE_REQUEST_BYTES",
     "ERP_SUPABASE_MAX_REQUEST_BYTES",
     "ERP_SUPABASE_MAX_RESPONSE_BYTES",
     "ERP_SUPABASE_TIMEOUT_SECONDS",

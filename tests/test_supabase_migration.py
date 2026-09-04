@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import unittest
 from pathlib import Path
@@ -14,6 +15,10 @@ MIGRATION_PATH = (
 CONTRACT_DIGEST = "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
 AUTHORITY_DIGEST = "sha256:ab2c7a40021b5291f1f6579a19eeebe12db3f3115e1988d524ba9f642e0fb7ca"
 DECLARATION_SET_DIGEST = "sha256:38dba4d1ccf347d6bddd21dd0924af7dd969ebb5d06fd1bbac54a640794d3979"
+# This unreleased R&D baseline was corrected once so contract ordering is
+# locale-independent. Freeze the corrected bytes; published migrations move
+# forward instead of changing in place.
+BASELINE_SHA256 = "d69f6f7ad4d292c80f331ac462083837b8bf17288c875436876e6e031424dadd"
 
 
 def migration() -> str:
@@ -21,7 +26,9 @@ def migration() -> str:
 
 
 class SupabaseMigrationContractTests(unittest.TestCase):
-    def test_migration_is_plugin_owned_single_bootstrap_with_exact_fences(self) -> None:
+    def test_baseline_migration_remains_byte_exact_and_precedes_one_additive_migration(
+        self,
+    ) -> None:
         source = migration()
         executable_lines = [
             line.strip().casefold()
@@ -30,7 +37,14 @@ class SupabaseMigrationContractTests(unittest.TestCase):
         ]
 
         self.assertTrue(MIGRATION_PATH.is_file())
-        self.assertEqual(len(tuple(MIGRATION_PATH.parent.glob("*.sql"))), 1)
+        self.assertEqual(
+            tuple(path.name for path in sorted(MIGRATION_PATH.parent.glob("*.sql"))),
+            (
+                "20260901100001_create_remote_domain_record_authority_v1.sql",
+                "20260904000001_add_semantic_relevance_v1.sql",
+            ),
+        )
+        self.assertEqual(hashlib.sha256(MIGRATION_PATH.read_bytes()).hexdigest(), BASELINE_SHA256)
         self.assertEqual(executable_lines[0], "begin;")
         self.assertEqual(executable_lines[-1], "commit;")
         self.assertEqual(executable_lines.count("begin;"), 1)
@@ -44,6 +58,15 @@ class SupabaseMigrationContractTests(unittest.TestCase):
         self.assertIn("v_declaration_count <> 8", source)
         self.assertIn("v_reference_count <> 9", source)
         self.assertIn("ERP remote authority metadata is incompatible", source)
+        self.assertRegex(
+            source,
+            r"order by\s+reference\.source_record_type_id collate \"C\",\s*"
+            r"reference\.field_name collate \"C\"\s*\) into v_reference_bundle",
+        )
+        authority_status = source.split(
+            "create or replace function branespace_erp_api.authority_status", 1
+        )[1].split("create or replace function branespace_erp_api.read_record", 1)[0]
+        self.assertIn('order by declaration.record_type_id collate "C"', authority_status)
         self.assertIn(
             "alter table branespace_erp_private.authority_metadata no force row level security",
             source.casefold(),

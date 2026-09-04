@@ -52,25 +52,25 @@ INSERT INTO plugins (
   'branespace-simple-erp',
   'ai.branespace',
   'Simple ERP',
-  'A local-first ERP register with typed relationships, declarative CRUD, a sandboxed view, and optional Supabase authority.',
-  'The official Simple ERP R&D example. The plugin owns all partner, item, warehouse, inventory, order, invoice, payment, relation, semantic, and presentation vocabulary. Local mode uses generic Core-owned record truth. Optional Supabase mode, only after exact authorization, makes one configured remote database authoritative without synchronization or fallback. The browser view remains sandboxed. Install this development checkout from the explicit local plugin source root.',
+  'A local-first ERP register with typed relationships, declarative CRUD, a sandboxed view, and optional authority-local Supabase relevance.',
+  'The official Simple ERP R&D example. The plugin owns every ERP schema, relation, semantic facet, CRUD presentation, and its bounded sandbox view. Local mode uses private local Branespace record truth and host-local semantic projection. The optional Supabase mode makes one configured remote database authoritative and performs gte-small embedding plus HNSW cosine retrieval inside that authority without synchronization, local mirroring, or host fallback. The browser view remains sandboxed. Install this development checkout from the explicit local plugin source root.',
   'trusted-native',
   'official',
-  '0.1.0',
+  '0.2.0',
   'alpha',
   'AGPL-3.0-only',
   NULL,
   NULL,
   '/icons/erp.svg',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
-  '["erp","inventory","orders","invoices","payments","local-first","supabase","remote-authority","semantic","sandboxed-view"]',
+  '["erp","inventory","orders","invoices","payments","local-first","supabase","remote-authority","semantic-relevance","pgvector","hnsw","sandboxed-view"]',
   '[]',
   1,
   1,
   'published',
-  'ai.branespace.erp.simple simple erp local-first optional supabase remote authority business partners customers suppliers items products services warehouses inventory stock purchase sales orders order lines invoices payments canonical records declarative crud forms sandboxed application view trusted backend semantic crm & erp productivity ui visualization',
+  'ai.branespace.erp.simple simple erp local-first optional supabase remote authority authority-local semantic relevance embeddings gte-small pgvector hnsw cosine business partners customers suppliers items products services warehouses inventory stock purchase sales orders order lines invoices payments canonical records declarative crud forms sandboxed application view trusted backend crm & erp productivity ui visualization',
   '2026-09-01T00:00:00.000Z',
-  '2026-09-01T00:00:00.000Z'
+  '2026-09-04T00:00:00.000Z'
 )
 ON CONFLICT(id) DO UPDATE SET
   slug = excluded.slug,
@@ -112,6 +112,7 @@ INSERT INTO plugin_permissions (
   ('ai.branespace.erp.simple', 'backend.trusted-native', 'Trusted backend runtime', 'Loads the exact verified Python provider inside the local Branespace process.', 'high'),
   ('ai.branespace.erp.simple', 'domain.records.external-authority', 'Remote ERP record authority', 'May make one explicitly selected remote database authoritative for this plugin record set after exact authorization.', 'high'),
   ('ai.branespace.erp.simple', 'network.configured-supabase', 'Configured Supabase network access', 'Connects only to the user-configured Supabase project endpoint through the fixed ERP API schema.', 'high'),
+  ('ai.branespace.erp.simple', 'relevance.query.remote', 'Remote semantic relevance', 'May send sealed eligible query material to the selected ERP Supabase authority for exact embedding and relevance ranking.', 'high'),
   ('ai.branespace.erp.simple', 'secrets.supabase', 'Supabase secret', 'Reads the user-managed server-side credential only inside one bounded provider invocation.', 'high');
 
 INSERT INTO plugin_contributions (
@@ -120,7 +121,9 @@ INSERT INTO plugin_contributions (
   ('ai.branespace.erp.simple', 'domain-record-type', 8, 'ERP record types'),
   ('ai.branespace.erp.simple', 'presentation', 32, 'ERP CRUD forms'),
   ('ai.branespace.erp.simple', 'view', 1, 'Sandboxed Simple ERP application'),
-  ('ai.branespace.erp.simple', 'external-authority-provider', 1, 'Optional Supabase ERP authority');
+  ('ai.branespace.erp.simple', 'external-authority-provider', 1, 'Optional Supabase ERP authority'),
+  ('ai.branespace.erp.simple', 'semantic-facet', 47, 'Mode-independent ERP semantic facets'),
+  ('ai.branespace.erp.simple', 'relevance-provider', 1, 'Supabase authority-local semantic relevance');
 
 INSERT INTO plugin_versions (
   plugin_id, version, channel, published_at, changelog,
@@ -129,14 +132,14 @@ INSERT INTO plugin_versions (
   signature_status, compatibility_json, status
 ) VALUES (
   'ai.branespace.erp.simple',
-  '0.1.0',
+  '0.2.0',
   'alpha',
   '2026-09-01T00:00:00.000Z',
-  'Introduces eight related ERP registers, compact searchable grids, local canonical records, and an optional singular Supabase authority. Install from the explicit plugin source root; Registry acquisition is unavailable.',
-  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.erp.simple","name":"Simple ERP","version":"0.1.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first ERP register with an optional explicitly authorized Supabase record authority.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","secrets.supabase"],"dependencies":[]}',
-  'e2e092aa3d47ae6c97963c1458a268d7675acb43ac087218114fdf6514ae2c4f',
-  'development-unavailable/ai.branespace.erp.simple/0.1.0',
-  '910ef80a0a437ec141c92db73b1fc37a377c30cc66f597219da04daed67a9707',
+  'Adds mode-independent semantic facets and an authority-local Supabase gte-small/pgvector HNSW relevance projection with durable checkpointing, content-free readiness, and no local mirror or fallback. Install from the explicit plugin source root; Registry acquisition is unavailable.',
+  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.erp.simple","name":"Simple ERP","version":"0.2.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first ERP register with optional Supabase record authority and authority-local semantic relevance.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","relevance.query.remote","secrets.supabase"],"dependencies":[]}',
+  '31370e960696db256e3d699e9a5e1b7be77fd0cda04c33fa1baa8fc32cd88bdb',
+  'development-unavailable/ai.branespace.erp.simple/0.2.0',
+  '8d47d66a7af65fe63ff2c3c7166e43bed45fef831e64a08094006d5a992ba0bd',
   0,
   'prototype-unsigned',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',
@@ -145,8 +148,8 @@ INSERT INTO plugin_versions (
 
 INSERT INTO registry_metadata (key, value, updated_at) VALUES (
   'catalog_revision',
-  'local-rnd-2026-09-01.erp-simple.1',
-  '2026-09-01T00:00:00.000Z'
+  'local-rnd-2026-09-04.erp-simple.2',
+  '2026-09-04T00:00:00.000Z'
 )
 ON CONFLICT(key) DO UPDATE SET
   value = excluded.value,

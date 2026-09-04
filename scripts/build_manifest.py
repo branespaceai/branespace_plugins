@@ -7,7 +7,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 PLUGIN_ID = "ai.branespace.erp.simple"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -525,13 +525,37 @@ def build_manifest() -> dict[str, Any]:
         )
     ]
     all_presentations = [item for record in RECORDS for item in presentations(record)]
+    semantic_facets = [
+        {
+            "facet_id": f"erp.{record['stem']}.{field}.text.v1",
+            "stable_brane_type": f"erp.{record['stem']}",
+            "version_brane_type": f"erp.{record['stem']}.version",
+            "has_version_relation_type": f"erp.{record['stem']}.has_version",
+            "material_kind": "text",
+            "material_selector": f"/{field}",
+            "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+            "presentable_source_relation_type": f"erp.{record['stem']}.has_version",
+        }
+        for record in RECORDS
+        for field in record["semantic"]
+    ]
     runtime_artifacts = [
         "erp_remote_authority.py",
+        "erp_relevance_constants.py",
         "erp_supabase_adapter.py",
+        "erp_supabase_relevance.py",
         "erp_supabase_transport.py",
         "web/simple_erp.js",
         "web/simple_erp.css",
+        "supabase/config.toml",
+        "supabase/functions/_shared/erp_semantic_runtime.ts",
+        "supabase/functions/_shared/erp_semantic_query_loop.ts",
+        "supabase/functions/_shared/erp_semantic_work_loop.ts",
+        "supabase/functions/erp-semantic-query/index.ts",
+        "supabase/functions/erp-semantic-readiness/index.ts",
+        "supabase/functions/erp-semantic-worker/index.ts",
         "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql",
+        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
     ]
     return {
         "id": PLUGIN_ID,
@@ -553,7 +577,20 @@ def build_manifest() -> dict[str, Any]:
                             ),
                         }
                     ],
-                }
+                },
+                {
+                    "name": "relevance.query",
+                    "risk_class": "high",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.relevance",
+                            "contract_id": "relevance.query.v1",
+                            "contract_digest": (
+                                "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+                            ),
+                        }
+                    ],
+                },
             ],
             "requires": [],
         },
@@ -587,11 +624,43 @@ def build_manifest() -> dict[str, Any]:
                         "display_name": "Secret API key",
                     }
                 },
-                "advertised_roles": ["domain.records.external_authority"],
+                "advertised_roles": ["domain.records.external_authority", "relevance.query"],
                 "default_recommended": True,
             }
         ],
         "runtime_artifacts": runtime_artifacts,
+        "provider_runtime_artifacts": [
+            {
+                "provider_id": "ai.branespace.erp.simple.supabase_relevance",
+                "capability_name": "relevance.query",
+                "artifact_paths": [
+                    "erp_remote_authority.py",
+                    "erp_relevance_constants.py",
+                    "erp_supabase_adapter.py",
+                    "erp_supabase_relevance.py",
+                    "erp_supabase_transport.py",
+                    "supabase/config.toml",
+                    "supabase/functions/_shared/erp_semantic_runtime.ts",
+                    "supabase/functions/_shared/erp_semantic_query_loop.ts",
+                    "supabase/functions/_shared/erp_semantic_work_loop.ts",
+                    "supabase/functions/erp-semantic-query/index.ts",
+                    "supabase/functions/erp-semantic-readiness/index.ts",
+                    "supabase/functions/erp-semantic-worker/index.ts",
+                    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+                ],
+            }
+        ],
+        "semantic_facets": semantic_facets,
+        "relevance_routes": [
+            {"authority_mode_id": "local", "kind": "host_local_projection"},
+            {
+                "authority_mode_id": "supabase",
+                "kind": "authority_local_provider",
+                "provider_id": "ai.branespace.erp.simple.supabase_relevance",
+                "connection_type_id": "ai.branespace.erp.simple.connection.supabase",
+                "query_mode": "authority_query",
+            },
+        ],
         "domain_record_authority": {
             "selector_setting": "/storage_mode",
             "default_mode": "local",

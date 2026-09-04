@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.erp.simple",
   "name": "Simple ERP",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "feature",
   "entrypoints": {
     "python": "erp_remote_authority:register"
@@ -16,6 +16,17 @@
             "steward_plugin_id": "ai.branespace.core.domain_records",
             "contract_id": "domain.records.external_authority.v1",
             "contract_digest": "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
+          }
+        ]
+      },
+      {
+        "name": "relevance.query",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.relevance",
+            "contract_id": "relevance.query.v1",
+            "contract_digest": "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
           }
         ]
       }
@@ -139,18 +150,535 @@
         }
       },
       "advertised_roles": [
-        "domain.records.external_authority"
+        "domain.records.external_authority",
+        "relevance.query"
       ],
       "default_recommended": true
     }
   ],
   "runtime_artifacts": [
     "erp_remote_authority.py",
+    "erp_relevance_constants.py",
     "erp_supabase_adapter.py",
+    "erp_supabase_relevance.py",
     "erp_supabase_transport.py",
     "web/simple_erp.js",
     "web/simple_erp.css",
-    "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql"
+    "supabase/config.toml",
+    "supabase/functions/_shared/erp_semantic_runtime.ts",
+    "supabase/functions/_shared/erp_semantic_query_loop.ts",
+    "supabase/functions/_shared/erp_semantic_work_loop.ts",
+    "supabase/functions/erp-semantic-query/index.ts",
+    "supabase/functions/erp-semantic-readiness/index.ts",
+    "supabase/functions/erp-semantic-worker/index.ts",
+    "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql",
+    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+  ],
+  "provider_runtime_artifacts": [
+    {
+      "provider_id": "ai.branespace.erp.simple.supabase_relevance",
+      "capability_name": "relevance.query",
+      "artifact_paths": [
+        "erp_remote_authority.py",
+        "erp_relevance_constants.py",
+        "erp_supabase_adapter.py",
+        "erp_supabase_relevance.py",
+        "erp_supabase_transport.py",
+        "supabase/config.toml",
+        "supabase/functions/_shared/erp_semantic_runtime.ts",
+        "supabase/functions/_shared/erp_semantic_query_loop.ts",
+        "supabase/functions/_shared/erp_semantic_work_loop.ts",
+        "supabase/functions/erp-semantic-query/index.ts",
+        "supabase/functions/erp-semantic-readiness/index.ts",
+        "supabase/functions/erp-semantic-worker/index.ts",
+        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+      ]
+    }
+  ],
+  "semantic_facets": [
+    {
+      "facet_id": "erp.business_partner.name.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.partner_code.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/partner_code",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.role.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/role",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.status.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.country.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/country",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.payment_terms.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/payment_terms",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.notes.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.item.name.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.sku.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/sku",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.item_kind.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/item_kind",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.unit_of_measure.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/unit_of_measure",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.category.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/category",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.status.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.notes.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.name.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.warehouse_code.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/warehouse_code",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.city.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/city",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.country.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/country",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.status.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.notes.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.position_name.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/position_name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.bin_code.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/bin_code",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.status.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.last_count_date.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/last_count_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.notes.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.order.order_number.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/order_number",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.order_kind.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/order_kind",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.order_date.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/order_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.due_date.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/due_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.status.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.currency.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/currency",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.owner.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/owner",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.notes.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order_line.description.text.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "material_kind": "text",
+      "material_selector": "/description",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order_line.has_version"
+    },
+    {
+      "facet_id": "erp.order_line.status.text.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order_line.has_version"
+    },
+    {
+      "facet_id": "erp.order_line.notes.text.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order_line.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.invoice_number.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/invoice_number",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.invoice_date.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/invoice_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.due_date.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/due_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.status.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.currency.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/currency",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.notes.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.payment.payment_reference.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/payment_reference",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.payment_date.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/payment_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.method.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/method",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.status.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.notes.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    }
+  ],
+  "relevance_routes": [
+    {
+      "authority_mode_id": "local",
+      "kind": "host_local_projection"
+    },
+    {
+      "authority_mode_id": "supabase",
+      "kind": "authority_local_provider",
+      "provider_id": "ai.branespace.erp.simple.supabase_relevance",
+      "connection_type_id": "ai.branespace.erp.simple.connection.supabase",
+      "query_mode": "authority_query"
+    }
   ],
   "domain_record_authority": {
     "selector_setting": "/storage_mode",

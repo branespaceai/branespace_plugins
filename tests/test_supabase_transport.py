@@ -10,6 +10,7 @@ from unittest import mock
 import erp_supabase_transport as transport_module
 from erp_supabase_transport import (
     ERP_SUPABASE_API_SCHEMA,
+    ERP_SUPABASE_MAX_EDGE_REQUEST_BYTES,
     ERP_SUPABASE_MAX_RESPONSE_BYTES,
     SupabaseAuthenticationRejected,
     SupabaseMutationOutcomeUnknown,
@@ -167,6 +168,52 @@ class SupabaseTransportTests(unittest.TestCase):
         with self.assertRaises(SupabaseTransportRejected) as caught:
             client.post_rpc("apply_record_command", {"bad": {1, 2}}, mutation=True)
         self.assertNotIsInstance(caught.exception, SupabaseMutationOutcomeUnknown)
+
+    def test_edge_function_transport_has_a_separate_closed_allowlist(self) -> None:
+        opener = _Opener(_Response(b'{"state":"ready"}'))
+        secret = "sb_secret_" + "s" * 40
+        client = SupabaseRpcTransport(
+            project_url="https://example.supabase.co",
+            secret_key=secret,
+            opener=opener,
+        )
+
+        self.assertEqual(
+            client.post_edge_function("erp-semantic-query", {"schema_version": 1}),
+            {"state": "ready"},
+        )
+        request, timeout = opener.requests[0]
+        self.assertEqual(
+            request.full_url,
+            "https://example.supabase.co/functions/v1/erp-semantic-query",
+        )
+        self.assertEqual(request.headers["Apikey"], secret)
+        self.assertNotIn("Authorization", request.headers)
+        self.assertNotIn("Content-profile", request.headers)
+        self.assertEqual(timeout, 30)
+
+        readiness_opener = _Opener(_Response(b'{"state":"unavailable"}'))
+        readiness_client = SupabaseRpcTransport(
+            project_url="https://example.supabase.co",
+            secret_key=secret,
+            opener=readiness_opener,
+        )
+        self.assertEqual(
+            readiness_client.post_edge_function("erp-semantic-readiness", {}),
+            {"state": "unavailable"},
+        )
+        self.assertEqual(
+            readiness_opener.requests[0][0].full_url,
+            "https://example.supabase.co/functions/v1/erp-semantic-readiness",
+        )
+
+        with self.assertRaises(SupabaseTransportRejected):
+            client.post_edge_function("arbitrary-function", {})
+        with self.assertRaisesRegex(SupabaseTransportRejected, "byte limit"):
+            client.post_edge_function(
+                "erp-semantic-query",
+                {"value": "x" * ERP_SUPABASE_MAX_EDGE_REQUEST_BYTES},
+            )
 
     def test_post_dispatch_mutation_transport_and_response_failures_are_unknown(self) -> None:
         outcomes = (

@@ -7,6 +7,16 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
+from erp_relevance_constants import (
+    ERP_SEMANTIC_FACET_DIGESTS,
+    ERP_SEMANTIC_FACETS,
+    ERP_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST,
+    ERP_SUPABASE_RELEVANCE_GENERATION_DESCRIPTOR_JSON,
+    ERP_SUPABASE_RELEVANCE_GENERATION_DIGEST,
+    ERP_SUPABASE_RELEVANCE_PROVIDER_ID,
+    ERP_SUPABASE_RELEVANCE_REPRESENTATION_RECIPE_ID,
+)
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "ai.branespace.erp.simple"
 RECORD_TYPE_IDS = (
@@ -48,34 +58,94 @@ class ManifestContractTests(unittest.TestCase):
         self.assertEqual(package["project"]["version"], value["version"])
         self.assertIn(f"Version {value['version']}", readme)
 
+    def test_worker_maintenance_has_exact_supabase_cron_and_vault_recipe(self) -> None:
+        readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+        for expected in (
+            "branespace-erp-semantic-worker-v1",
+            "'* * * * *'",
+            "branespace_erp_project_url",
+            "branespace_erp_semantic_worker_secret_key",
+            "'/functions/v1/erp-semantic-worker'",
+            "'apikey'",
+            "body := '{}'::jsonb",
+            "return unavailable after five minutes",
+            "Query handling never invokes the worker",
+        ):
+            self.assertIn(expected, readme)
+        self.assertNotIn("Bearer SERVICE_ROLE", readme)
+
     def test_manifest_has_exact_remote_authority_runtime_and_local_default(self) -> None:
         value = manifest()
 
         self.assertEqual(value["id"], PLUGIN_ID)
-        self.assertEqual(value["version"], "0.1.0")
+        self.assertEqual(value["version"], "0.2.0")
         self.assertEqual(value["type"], "feature")
         self.assertEqual(value["entrypoints"], {"python": "erp_remote_authority:register"})
         self.assertEqual(
             value["runtime_artifacts"],
             [
                 "erp_remote_authority.py",
+                "erp_relevance_constants.py",
                 "erp_supabase_adapter.py",
+                "erp_supabase_relevance.py",
                 "erp_supabase_transport.py",
                 "web/simple_erp.js",
                 "web/simple_erp.css",
+                "supabase/config.toml",
+                "supabase/functions/_shared/erp_semantic_runtime.ts",
+                "supabase/functions/_shared/erp_semantic_query_loop.ts",
+                "supabase/functions/_shared/erp_semantic_work_loop.ts",
+                "supabase/functions/erp-semantic-query/index.ts",
+                "supabase/functions/erp-semantic-readiness/index.ts",
+                "supabase/functions/erp-semantic-worker/index.ts",
                 "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql",
+                "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
             ],
         )
-        (provided,) = value["capabilities"]["provides"]
-        self.assertEqual(provided["name"], "domain.records.external_authority")
-        self.assertEqual(provided["risk_class"], "high")
+        self.assertEqual(
+            value["provider_runtime_artifacts"],
+            [
+                {
+                    "provider_id": ERP_SUPABASE_RELEVANCE_PROVIDER_ID,
+                    "capability_name": "relevance.query",
+                    "artifact_paths": [
+                        "erp_remote_authority.py",
+                        "erp_relevance_constants.py",
+                        "erp_supabase_adapter.py",
+                        "erp_supabase_relevance.py",
+                        "erp_supabase_transport.py",
+                        "supabase/config.toml",
+                        "supabase/functions/_shared/erp_semantic_runtime.ts",
+                        "supabase/functions/_shared/erp_semantic_query_loop.ts",
+                        "supabase/functions/_shared/erp_semantic_work_loop.ts",
+                        "supabase/functions/erp-semantic-query/index.ts",
+                        "supabase/functions/erp-semantic-readiness/index.ts",
+                        "supabase/functions/erp-semantic-worker/index.ts",
+                        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+                    ],
+                }
+            ],
+        )
+        record_provider, relevance_provider = value["capabilities"]["provides"]
+        self.assertEqual(record_provider["name"], "domain.records.external_authority")
+        self.assertEqual(record_provider["risk_class"], "high")
+        self.assertEqual(relevance_provider["name"], "relevance.query")
+        self.assertEqual(relevance_provider["risk_class"], "high")
         self.assertEqual(value["capabilities"]["requires"], [])
-        (reference,) = provided["contract_references"]
+        (reference,) = record_provider["contract_references"]
         self.assertEqual(reference["steward_plugin_id"], "ai.branespace.core.domain_records")
         self.assertEqual(reference["contract_id"], "domain.records.external_authority.v1")
         self.assertEqual(
             reference["contract_digest"],
             "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8",
+        )
+        (reference,) = relevance_provider["contract_references"]
+        self.assertEqual(reference["steward_plugin_id"], "ai.branespace.core.relevance")
+        self.assertEqual(reference["contract_id"], "relevance.query.v1")
+        self.assertEqual(
+            reference["contract_digest"],
+            "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078",
         )
         self.assertEqual(value["migrations"], [])
         settings = value["settings_schema"]
@@ -105,7 +175,10 @@ class ManifestContractTests(unittest.TestCase):
         (connection,) = manifest()["connection_types"]
 
         self.assertEqual(connection["id"], "ai.branespace.erp.simple.connection.supabase")
-        self.assertEqual(connection["advertised_roles"], ["domain.records.external_authority"])
+        self.assertEqual(
+            connection["advertised_roles"],
+            ["domain.records.external_authority", "relevance.query"],
+        )
         self.assertTrue(connection["default_recommended"])
         self.assertEqual(
             connection["settings_schema"],
@@ -408,17 +481,79 @@ class ManifestContractTests(unittest.TestCase):
             "https://",
             "component_url",
             "html",
-            "route",
             "handler",
         ):
             self.assertNotIn(forbidden, serialized.casefold())
+
+    def test_semantic_facets_are_mode_independent_and_routes_are_exhaustive(self) -> None:
+        value = manifest()
+        facets = value["semantic_facets"]
+
+        self.assertEqual(len(facets), 47)
+        self.assertEqual(
+            tuple(
+                (
+                    item["facet_id"],
+                    item["stable_brane_type"],
+                    item["version_brane_type"],
+                    item["material_selector"],
+                )
+                for item in facets
+            ),
+            ERP_SEMANTIC_FACETS,
+        )
+        for item in facets:
+            self.assertEqual(
+                item["representation_recipe_id"],
+                ERP_SUPABASE_RELEVANCE_REPRESENTATION_RECIPE_ID,
+            )
+            self.assertEqual(
+                item["presentable_source_relation_type"],
+                item["has_version_relation_type"],
+            )
+            self.assertIn(item["facet_id"], ERP_SEMANTIC_FACET_DIGESTS)
+        self.assertEqual(
+            value["relevance_routes"],
+            [
+                {"authority_mode_id": "local", "kind": "host_local_projection"},
+                {
+                    "authority_mode_id": "supabase",
+                    "kind": "authority_local_provider",
+                    "provider_id": ERP_SUPABASE_RELEVANCE_PROVIDER_ID,
+                    "connection_type_id": "ai.branespace.erp.simple.connection.supabase",
+                    "query_mode": "authority_query",
+                },
+            ],
+        )
+
+    def test_semantic_generation_descriptor_has_one_stable_canonical_digest(self) -> None:
+        descriptor = json.loads(ERP_SUPABASE_RELEVANCE_GENERATION_DESCRIPTOR_JSON)
+        canonical = json.dumps(
+            descriptor,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+
+        self.assertEqual(canonical, ERP_SUPABASE_RELEVANCE_GENERATION_DESCRIPTOR_JSON)
+        self.assertEqual(
+            "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+            ERP_SUPABASE_RELEVANCE_GENERATION_DIGEST,
+        )
+        self.assertEqual(
+            descriptor["facet_bundle_digest"],
+            ERP_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST,
+        )
 
     def test_python_runtime_uses_only_public_core_facades_and_closed_supabase_rpc(self) -> None:
         runtime_sources = {
             path.name: path.read_text(encoding="utf-8")
             for path in (
                 REPOSITORY_ROOT / "erp_remote_authority.py",
+                REPOSITORY_ROOT / "erp_relevance_constants.py",
                 REPOSITORY_ROOT / "erp_supabase_adapter.py",
+                REPOSITORY_ROOT / "erp_supabase_relevance.py",
                 REPOSITORY_ROOT / "erp_supabase_transport.py",
             )
         }
@@ -427,6 +562,14 @@ class ManifestContractTests(unittest.TestCase):
         self.assertIn(
             "branespace.plugin_api.contracts.domain_records.external_authority_v1",
             runtime_sources["erp_remote_authority.py"],
+        )
+        self.assertIn(
+            "branespace.plugin_api.contracts.relevance.query_v1",
+            runtime_sources["erp_remote_authority.py"],
+        )
+        self.assertIn(
+            "branespace.plugin_api.contracts.relevance.query_v1",
+            runtime_sources["erp_supabase_relevance.py"],
         )
         self.assertIn(
             "branespace.plugin_api.runtime.domain_records.external_authority_v1",
@@ -462,7 +605,7 @@ class ManifestContractTests(unittest.TestCase):
         registry_value = json.loads(registry_manifest)
 
         self.assertEqual(registry_value["id"], PLUGIN_ID)
-        self.assertEqual(registry_value["version"], "0.1.0")
+        self.assertEqual(registry_value["version"], "0.2.0")
         self.assertEqual(registry_value["publisher"], "ai.branespace")
         self.assertEqual(registry_value["license"], "AGPL-3.0-only")
         self.assertEqual(registry_value["trust"], "trusted-native")
@@ -472,6 +615,7 @@ class ManifestContractTests(unittest.TestCase):
                 "backend.trusted-native",
                 "domain.records.external-authority",
                 "network.configured-supabase",
+                "relevance.query.remote",
                 "secrets.supabase",
             ],
         )
@@ -483,9 +627,9 @@ class ManifestContractTests(unittest.TestCase):
         self.assertIn('viewBox="0 0 64 64"', icon)
         self.assertNotIn("<script", icon.casefold())
         self.assertIn(hashlib.sha256(registry_manifest.encode()).hexdigest(), listing)
-        sentinel = b"development-unavailable:ai.branespace.erp.simple@0.1.0"
+        sentinel = b"development-unavailable:ai.branespace.erp.simple@0.2.0"
         self.assertIn(hashlib.sha256(sentinel).hexdigest(), listing)
-        self.assertIn("development-unavailable/ai.branespace.erp.simple/0.1.0", listing)
+        self.assertIn("development-unavailable/ai.branespace.erp.simple/0.2.0", listing)
         self.assertIn("'trusted-native'", listing)
         for permission in registry_value["permissions"]:
             self.assertIn(f"'{permission}'", listing)

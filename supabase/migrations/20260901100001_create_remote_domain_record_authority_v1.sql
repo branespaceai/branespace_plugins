@@ -470,6 +470,8 @@ begin
             errcode = '55000',
             message = 'ERP remote authority record declarations are incompatible';
     end if;
+    -- Contract identity is defined by locale-independent UTF-8 byte ordering,
+    -- never by the database's configured linguistic collation.
     select jsonb_agg(
         jsonb_build_array(
             reference.source_record_type_id,
@@ -478,7 +480,9 @@ begin
             reference.target_record_type_id,
             reference.target_declaration_digest,
             reference.relation_type_id
-        ) order by reference.source_record_type_id, reference.field_name
+        ) order by
+            reference.source_record_type_id collate "C",
+            reference.field_name collate "C"
     ) into v_reference_bundle
     from branespace_erp_private.domain_record_reference_declarations as reference;
     if v_reference_bundle <> $expected_references$
@@ -897,7 +901,7 @@ begin
             jsonb_build_object(
                 'record_type_id', declaration.record_type_id,
                 'declaration_digest', declaration.declaration_digest
-            ) order by declaration.record_type_id
+            ) order by declaration.record_type_id collate "C"
         ),
         '[]'::jsonb
     ) into v_declarations

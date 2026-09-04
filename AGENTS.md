@@ -21,7 +21,8 @@ selector, presentation, remote schema, and application-view behavior.
   declarative vocabulary, never HTML, CSS, JavaScript, URLs, import paths, or
   executable expressions.
 - Python runtime code implements only the manifest-declared high-risk external
-  record authority using public `branespace.plugin_api` contracts. It receives
+  record authority and relevance providers using public `branespace.plugin_api`
+  contracts. It receives
   only the selected same-plugin connection and exact named secret for one
   operation. It receives no generic vault, SQL surface, database handle, Core
   store, event writer, provider selector, or cross-plugin capability invoker.
@@ -30,6 +31,28 @@ selector, presentation, remote schema, and application-view behavior.
   action id, SQL, generic transport, or direct mutation values; it performs no
   browser networking. Mutations are host-presented declarative forms.
 - Do not import another plugin or any Core-private module.
+- Semantic facet declarations are authority-mode independent. Local mode uses
+  the host-owned projection route. Supabase mode uses only the declared
+  `authority_query` route and performs document embedding, query embedding,
+  ranking, checkpointing, and canonical current/tombstone filtering inside the
+  configured authority. There is no host fallback or local semantic mirror.
+- Supabase semantic tables are rebuildable projections, never record truth.
+  The durable work queue stores identity and checkpoint coordinates plus only
+  content-free effect-custody UUIDs, timestamps, and one-way completion-receipt
+  digests; record material or vectors may cross only the narrow worker RPCs and
+  must not be persisted in the queue, logs, errors, or Branespace settings.
+- Keep the `gte-small` document/query recipe, 384 dimensions, cosine score
+  semantics, HNSW parameters, rerank rule, and their digests exact. A recipe or
+  index change requires a new immutable generation rather than in-place drift.
+- The authority-local readiness handler is dedicated to the same relevance
+  provider and connection as query execution. It receives no focus/query text
+  or vector and may return only closed corpus, checkpoint, generation, and
+  immutable ranking facts.
+- Query material may reach the authority's embedding model only after a fixed
+  database RPC validates the complete sealed request, current corpus, and
+  deadline and returns an exact content-free receipt. Recheck the deadline
+  immediately before dispatch, and require the final query RPC to recompute
+  the same receipt; do not persist or log preflight receipt digests.
 
 ## Persistence and effect discipline
 
@@ -39,6 +62,10 @@ selector, presentation, remote schema, and application-view behavior.
 - Remote provisioning remains an explicit plugin-owned transaction under
   `supabase/migrations/`. Connection configuration never executes it, and Core
   never owns or runs it.
+- Additive relevance migrations must preserve the baseline canonical tables'
+  RLS posture. Derived tables remain private with RLS enabled and forced;
+  service traffic reaches them only through the fixed, explicitly granted API
+  functions.
 - A Supabase secret API key is an elevated server credential. Keep it behind a
   Branespace secret reference, send new `sb_secret_` keys only as `apikey`, and
   never log, serialize, expose, or place it in a URL. Legacy service-role JWTs
