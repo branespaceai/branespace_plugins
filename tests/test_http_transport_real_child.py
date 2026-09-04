@@ -1,0 +1,364 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from time import monotonic, sleep
+from unittest.mock import patch
+
+import branespace_brave_http_transport as transport
+from tests.raw_stall_server import RawHTTPStallServer
+
+PRODUCTION_URL = "https://api.search.brave.com/res/v1/llm/context"
+TEST_SECRET = "local-fixture-key-not-a-secret"
+
+
+def brave_request(url: str) -> urllib.request.Request:
+    return urllib.request.Request(
+        url,
+        data=b'{"q":"local fixture","count":20,"maximum_number_of_urls":2}',
+        headers={
+            "Api-Version": "2026-07-31",
+            "Content-Type": "application/json",
+            "X-Subscription-Token": TEST_SECRET,
+        },
+        method="POST",
+    )
+
+
+@contextmanager
+def loopback_child_program(url: str) -> Iterator[None]:
+    child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
+    if child_program.count(PRODUCTION_URL) != 1:
+        raise AssertionError("Brave child URL pin changed unexpectedly")
+    with (
+        patch.object(transport, "_ALLOWED_URL", url),
+        patch.object(
+            transport,
+            "_HTTP_TRANSPORT_CHILD_PROGRAM",
+            child_program.replace(PRODUCTION_URL, url),
+        ),
+    ):
+        yield
+
+
+@contextmanager
+def capture_transport_processes() -> Iterator[list[subprocess.Popen[bytes]]]:
+    processes: list[subprocess.Popen[bytes]] = []
+    real_popen = subprocess.Popen
+
+    def launch(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    with patch.object(transport.subprocess, "Popen", new=launch):
+        yield processes
+
+
+class ResponseServer:
+    daemon_threads = True
+
+    def __init__(
+        self,
+        *,
+        status: int = 200,
+        body: bytes = b"{}",
+        redirect_url: str | None = None,
+    ) -> None:
+        self.status = status
+        self.body = body
+        self.redirect_url = redirect_url
+        self.requests: list[str] = []
+        self.request_bodies: list[bytes] = []
+        self.request_headers: list[dict[str, str]] = []
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                owner.requests.append(self.path)
+                content_length = int(self.headers.get("Content-Length", "0"))
+                owner.request_bodies.append(self.rfile.read(content_length))
+                owner.request_headers.append(
+                    {name.casefold(): value for name, value in self.headers.items()}
+                )
+                if owner.redirect_url is not None:
+                    self.send_response(302)
+                    self.send_header("Location", owner.redirect_url)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(owner.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(owner.body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(owner.body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                del format, args
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> bool:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2)
+        return False
+
+    def url(self, path: str = "/res/v1/llm/context") -> str:
+        host, port = self._server.server_address
+        return f"http://{host}:{port}{path}"
+
+
+class BraveHttpTransportRealChildTests(unittest.TestCase):
+    def test_real_child_success_preserves_exact_body_and_headers(self) -> None:
+        with ResponseServer(body=b'{"grounding":{"generic":[]},"sources":{}}') as server:
+            url = server.url()
+            with loopback_child_program(url), capture_transport_processes() as processes:
+                result = transport.run_brave_http_transport_process(brave_request(url), timeout=2)
+
+        self.assertEqual(result, b'{"grounding":{"generic":[]},"sources":{}}')
+        self.assertEqual(server.requests, ["/res/v1/llm/context"])
+        self.assertEqual(
+            server.request_bodies,
+            [b'{"q":"local fixture","count":20,"maximum_number_of_urls":2}'],
+        )
+        self.assertEqual(server.request_headers[0]["api-version"], "2026-07-31")
+        self.assertEqual(server.request_headers[0]["x-subscription-token"], TEST_SECRET)
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_real_child_maps_status_without_reading_private_error_body(self) -> None:
+        cases = (
+            (400, "request_rejected"),
+            (409, "request_rejected"),
+            (422, "request_rejected"),
+            (401, "authentication_failed"),
+            (403, "access_denied"),
+            (404, "resource_unavailable"),
+            (429, "rate_or_quota_limited"),
+            (408, "timeout"),
+            (500, "provider_unavailable"),
+            (503, "provider_unavailable"),
+            (599, "provider_unavailable"),
+            (418, "transport_failed"),
+        )
+        self.assertNotIn("error.read(", transport._HTTP_TRANSPORT_CHILD_PROGRAM)
+
+        for status, expected_code in cases:
+            private_body = f"private-status-{status}-{TEST_SECRET}".encode("ascii")
+            with ResponseServer(status=status, body=private_body) as server:
+                url = server.url()
+                with (
+                    self.subTest(status=status),
+                    loopback_child_program(url),
+                    self.assertRaises(transport.BraveHttpTransportError) as raised,
+                ):
+                    transport.run_brave_http_transport_process(brave_request(url), timeout=2)
+            self.assertEqual(raised.exception.failure_code, expected_code)
+            self.assertNotIn(private_body.decode("ascii"), str(raised.exception))
+            self.assertEqual(server.requests, ["/res/v1/llm/context"])
+
+    def test_real_child_rejects_redirect_before_second_request(self) -> None:
+        with (
+            ResponseServer() as target,
+            ResponseServer(redirect_url=target.url("/collect")) as origin,
+        ):
+            url = origin.url()
+            with (
+                loopback_child_program(url),
+                self.assertRaises(transport.BraveHttpTransportError) as raised,
+            ):
+                transport.run_brave_http_transport_process(brave_request(url), timeout=2)
+
+        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertEqual(origin.requests, ["/res/v1/llm/context"])
+        self.assertEqual(target.requests, [])
+
+    def test_real_child_bypasses_ambient_proxy(self) -> None:
+        with (
+            ResponseServer(body=b"proxy must not receive request") as proxy,
+            ResponseServer(body=b'{"ok":true}') as target,
+        ):
+            target_url = target.url()
+            proxy_url = proxy.url("/").removesuffix("/")
+            proxy_environment = {
+                "ALL_PROXY": proxy_url,
+                "HTTP_PROXY": proxy_url,
+                "HTTPS_PROXY": proxy_url,
+                "NO_PROXY": "",
+                "all_proxy": proxy_url,
+                "http_proxy": proxy_url,
+                "https_proxy": proxy_url,
+                "no_proxy": "",
+            }
+            with patch.dict(os.environ, proxy_environment), loopback_child_program(target_url):
+                result = transport.run_brave_http_transport_process(
+                    brave_request(target_url), timeout=2
+                )
+
+        self.assertEqual(result, b'{"ok":true}')
+        self.assertEqual(target.requests, ["/res/v1/llm/context"])
+        self.assertEqual(proxy.requests, [])
+
+    def test_real_child_enforces_response_limit_and_reaps(self) -> None:
+        with ResponseServer(body=b"12345") as server:
+            url = server.url()
+            with (
+                loopback_child_program(url),
+                capture_transport_processes() as processes,
+                self.assertRaises(transport.BraveHttpTransportError) as raised,
+            ):
+                transport.run_brave_http_transport_process(
+                    brave_request(url), timeout=2, max_response_bytes=4
+                )
+
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_real_child_timeout_kills_reaps_and_disconnects_peer(self) -> None:
+        server = RawHTTPStallServer()
+        with server:
+            url = server.url()
+            with loopback_child_program(url), capture_transport_processes() as processes:
+                started = monotonic()
+                with self.assertRaises(transport.BraveHttpTransportError) as raised:
+                    transport.run_brave_http_transport_process(brave_request(url), timeout=0.2)
+                elapsed = monotonic() - started
+            self.assertEqual(raised.exception.failure_code, "timeout")
+            self.assertGreaterEqual(elapsed, 0.15)
+            self.assertLess(elapsed, 1.0)
+            self.assertTrue(server.wait_for_request())
+            self.assertTrue(server.wait_for_peer_disconnect())
+        server.assert_clean()
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+
+HARD_CRASH_PARENT_PROGRAM = r"""
+import importlib.util
+import pathlib
+import subprocess
+import sys
+import urllib.request
+
+transport_path, production_url, loopback_url, pid_path = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("hard_crash_brave_transport", transport_path)
+if spec is None or spec.loader is None:
+    raise SystemExit(2)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module._ALLOWED_URL = loopback_url
+module._HTTP_TRANSPORT_CHILD_PROGRAM = module._HTTP_TRANSPORT_CHILD_PROGRAM.replace(
+    production_url, loopback_url
+)
+request = urllib.request.Request(
+    loopback_url,
+    data=b'{"q":"hard crash"}',
+    headers={
+        "Api-Version": "2026-07-31",
+        "X-Subscription-Token": "local-fixture-key-not-a-secret",
+    },
+    method="POST",
+)
+real_popen = subprocess.Popen
+def launch(*args, **kwargs):
+    process = real_popen(*args, **kwargs)
+    pathlib.Path(pid_path).write_text(str(process.pid), encoding="ascii")
+    return process
+module.subprocess.Popen = launch
+module.run_brave_http_transport_process(request, timeout=30)
+"""
+
+
+class BraveHttpTransportParentDeathTests(unittest.TestCase):
+    def test_transport_child_exits_when_parent_is_killed(self) -> None:
+        transport_path = Path(transport.__file__).resolve()
+        server = RawHTTPStallServer()
+        with server, tempfile.TemporaryDirectory() as temporary_directory:
+            url = server.url()
+            pid_path = Path(temporary_directory) / "transport-child.pid"
+            command = (
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                HARD_CRASH_PARENT_PROGRAM,
+                str(transport_path),
+                PRODUCTION_URL,
+                url,
+                str(pid_path),
+            )
+            with subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                close_fds=True,
+            ) as parent:
+                child_pid = None
+                try:
+                    child_pid = self._wait_for_child_pid(parent, pid_path)
+                    self.assertTrue(server.wait_for_request(3.0))
+                    parent.kill()
+                    parent.wait(timeout=2.0)
+                    self.assertTrue(server.wait_for_peer_disconnect(3.0))
+                    self.assertTrue(wait_for_pid_to_exit(child_pid, timeout_seconds=3.0))
+                finally:
+                    if parent.poll() is None:
+                        parent.kill()
+                        parent.wait(timeout=2.0)
+                    if child_pid is not None and pid_exists(child_pid):
+                        os.kill(child_pid, 9)
+        server.assert_clean()
+
+    def _wait_for_child_pid(self, parent, path: Path) -> int:
+        deadline = monotonic() + 3.0
+        while monotonic() < deadline:
+            try:
+                return int(path.read_text(encoding="ascii"))
+            except FileNotFoundError:
+                pass
+            if parent.poll() is not None:
+                stderr = parent.stderr.read().decode("utf-8", errors="replace")
+                self.fail(f"hard-crash parent exited before transport spawn: {stderr}")
+            sleep(0.02)
+        self.fail("hard-crash parent did not publish transport child pid")
+
+
+def pid_exists(process_id: int) -> bool:
+    try:
+        os.kill(process_id, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def wait_for_pid_to_exit(process_id: int, *, timeout_seconds: float) -> bool:
+    deadline = monotonic() + timeout_seconds
+    while monotonic() < deadline:
+        if not pid_exists(process_id):
+            return True
+        sleep(0.02)
+    return not pid_exists(process_id)
+
+
+if __name__ == "__main__":
+    unittest.main()
