@@ -37,7 +37,7 @@ under the exact lexical Core `.venv/` directory required to run that lane; those
 toolchain bytes are not qualified evidence. The provider candidate itself and
 installed mode remain zero-ignored.
 
-Both modes require the exact 67-test provider-owned suite with zero failures,
+Both modes require the exact 70-test provider-owned suite with zero failures,
 errors, skips, expected failures, or unexpected successes. This prevents a
 silently reduced suite from qualifying merely because its remaining tests pass.
 

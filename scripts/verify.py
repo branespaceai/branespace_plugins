@@ -22,7 +22,7 @@ from types import ModuleType
 
 _COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 _SOURCE_ENVIRONMENT_KEYS = ("BRANESPACE_CORE_ROOT", "PYTHONPATH", "PYTHONHOME")
-_EXPECTED_TEST_COUNT = 67
+_EXPECTED_TEST_COUNT = 70
 _TRUSTED_GIT = Path("/usr/bin/git")
 _TRUSTED_SYSTEM_PATH = "/usr/bin:/bin"
 _TRUSTED_GIT_CONFIG = (

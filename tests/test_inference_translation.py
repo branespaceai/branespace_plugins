@@ -6,6 +6,10 @@ import urllib.error
 import urllib.request
 from unittest.mock import patch
 
+from branespace.plugin_api.runtime.provider_failure_v1 import (
+    CapabilityProviderFailure,
+    CapabilityProviderFailureCode,
+)
 from tests.support import (
     DIGEST_A,
     DIGEST_B,
@@ -42,14 +46,11 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             show_response=show_response,
         )
 
-        with (
-            patch(
-                "urllib.request.build_opener",
-                return_value=RecordingOllamaOpener(fake_http),
-            ),
-            self.assertRaises(module.OllamaProviderRuntimeError) as raised,
+        with patch(
+            "urllib.request.build_opener",
+            return_value=RecordingOllamaOpener(fake_http),
         ):
-            module.handle_model_infer(
+            result = module.handle_model_infer(
                 FakeModelInferRequest(
                     model_request_payload(
                         (prompt_sentinel,),
@@ -59,8 +60,9 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                 FakeOllamaContext(settings={}),
             )
 
-        self.assertEqual(str(raised.exception), "provider model details were invalid")
-        self.assertNotIn(remote_sentinel, str(raised.exception))
+        self.assertIs(type(result), CapabilityProviderFailure)
+        self.assertIs(result.code, CapabilityProviderFailureCode.PROVIDER_FAILED)
+        self.assertNotIn(remote_sentinel, repr(result))
         self.assertEqual(
             [call["method"] for call in fake_http.calls],
             ["GET", "POST"],
@@ -91,14 +93,11 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             },
         )
 
-        with (
-            patch(
-                "urllib.request.build_opener",
-                return_value=RecordingOllamaOpener(fake_http),
-            ),
-            self.assertRaises(module.OllamaProviderRuntimeError) as raised,
+        with patch(
+            "urllib.request.build_opener",
+            return_value=RecordingOllamaOpener(fake_http),
         ):
-            module.handle_model_infer(
+            result = module.handle_model_infer(
                 FakeModelInferRequest(
                     model_request_payload(
                         (prompt_sentinel,),
@@ -108,7 +107,11 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                 FakeOllamaContext(settings={}),
             )
 
-        self.assertEqual(str(raised.exception), "provider model is unavailable")
+        self.assertIs(type(result), CapabilityProviderFailure)
+        self.assertIs(
+            result.code,
+            CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE,
+        )
         self.assertEqual([call["method"] for call in fake_http.calls], ["GET"])
         self.assertNotIn(prompt_sentinel, json.dumps(fake_http.calls, sort_keys=True))
 
@@ -124,16 +127,17 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             show_responses={model_id: show_model(capabilities=["completion"])},
         )
 
-        with (
-            patch("urllib.request.build_opener", return_value=http),
-            self.assertRaises(module.OllamaProviderRuntimeError) as raised,
-        ):
-            module.handle_model_infer(
+        with patch("urllib.request.build_opener", return_value=http):
+            result = module.handle_model_infer(
                 FakeModelInferRequest(model_request_payload((prompt_sentinel,), model_id=model_id)),
                 FakeOllamaContext(settings={}),
             )
 
-        self.assertEqual(str(raised.exception), "provider model revision changed")
+        self.assertIs(type(result), CapabilityProviderFailure)
+        self.assertIs(
+            result.code,
+            CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE,
+        )
         self.assertEqual(
             [(call["method"], call["url"].rsplit("/", 1)[-1]) for call in http.calls],
             [("GET", "tags"), ("POST", "show"), ("GET", "tags")],
@@ -212,6 +216,36 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             urllib.request.build_opener = original_build_opener
 
         self.assertNotIn(prompt_text, str(raised.exception))
+
+        for activity_available, post_name in (
+            (False, "_post_ollama_json"),
+            (True, "_post_ollama_streaming_json"),
+        ):
+            context = FakeOllamaContext(settings={})
+            context.activity_available = activity_available
+            with (
+                self.subTest(activity_available=activity_available),
+                patch.object(module, "_require_current_ollama_local_model"),
+                patch.object(
+                    module,
+                    post_name,
+                    side_effect=module.OllamaProviderRuntimeError("provider timeout"),
+                ) as post_generate,
+                self.assertRaisesRegex(
+                    module.OllamaProviderRuntimeError,
+                    "^provider timeout$",
+                ),
+            ):
+                module.handle_model_infer(
+                    FakeModelInferRequest(
+                        model_request_payload(
+                            (prompt_text,),
+                            model_id="llama3.2:test",
+                        )
+                    ),
+                    context,
+                )
+            self.assertTrue(post_generate.call_args.kwargs["url"].endswith("/generate"))
 
     def test_ollama_response_mapping_returns_model_infer_response(self) -> None:
         module = load_ollama_provider_module()
