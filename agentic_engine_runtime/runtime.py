@@ -55,6 +55,16 @@ AGENT_RUN_SEQUENTIAL_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_ID = (
 AGENT_RUN_SEQUENTIAL_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_DIGEST = (
     "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
 )
+_FUNCTION_TOOL_CONTRACTS = (
+    (
+        "agent.run.sequential.conversation_function_tools_trusted_host.v1",
+        "sha256:42d82807e8dec6946f7c96a89fde15ffd1a3251f959eb8d4b746cda820d896e5",
+    ),
+    (
+        "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
+        "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6",
+    ),
+)
 _CONTEXTUAL_AGENT_RUN_EXECUTION_PROFILES = frozenset(
     (
         AGENT_RUN_SINGLE_MOVE_CONTEXTUAL_EXECUTION_PROFILE,
@@ -345,3 +355,17 @@ def register(registration: Any) -> None:
         contract_id=AGENT_RUN_SEQUENTIAL_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_ID,
         contract_digest=AGENT_RUN_SEQUENTIAL_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
     )
+    for contract_id, contract_digest in _FUNCTION_TOOL_CONTRACTS:
+        registration.declare_agent_run_worker_handler(
+            provider_id=SEQUENTIAL_AGENT_RUN_PROVIDER_ID,
+            execution_profile=contract_id,
+            staged_module_name="agentic_engine_runtime.function_tools",
+            handler_name="handle",
+            host_derived_tool_leaf_requirements=True,
+        )
+        registration.declare_provider_contract(
+            provider_id=SEQUENTIAL_AGENT_RUN_PROVIDER_ID,
+            steward_plugin_id=AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID,
+            contract_id=contract_id,
+            contract_digest=contract_digest,
+        )

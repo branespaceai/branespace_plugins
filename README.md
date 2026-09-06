@@ -25,6 +25,8 @@ Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.19`).
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.contextual_trusted_host.v1` |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_tools_trusted_host.v4` |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_tools_trusted_host.v5` |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_function_tools_trusted_host.v1` (development) |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1` (development) |
 
 The composite and single-move providers are narrow compatibility profiles.
 The sequential provider is a separately staged, model-directed worker strategy. Its
@@ -54,6 +56,29 @@ planning Move, and the finalizer Move before dispatching an effect. If omitted,
 the plugin imposes no private Move ceiling; the admitted computer allowance,
 approved predicates, operation lifetime, and bound roles still constrain
 execution.
+
+The two development function-tool profiles explicitly use Core's provider
+context v2 and the exact tool-aware model contracts. They share the native
+strategy but use a separate worker-only entrypoint. A validated proposal passes
+unchanged to Core for approval and execution. Known failures remain ordinary
+observations: the next model decision may repair, replan, use another selected
+tool, or finish according to Core's recovery result. A stop observation prevents
+every later tool action. Callback integrity failures and uncertain tool effects
+stop immediately, with no retry or substitute success response.
+
+Core retains successful result material and the ordered function exchange.
+The Engine receives only opaque handles and closed outcome metadata, and uses
+the same transcript handle for each subsequent model callback, including
+completion review. A function proposal in completion review is never dispatched.
+Memory, computer, native image/Web, and workspace behavior retain their existing
+independent callbacks. The strategy reserves two later model calls before a
+tool operation within Core's 33-call disclosure ceiling.
+
+These source additions are R&D work against the matching development Core.
+They do not enable installed profiles or establish MCP/OAuth availability.
+Full conversation/profile composition and the provider-native model adapters
+must be present before these profiles can become runnable. The saved release
+baseline and qualification inventories have not been repinned for this work.
 
 Historical conversation-sequential v1, v2, and v3 package identities remain
 readable by their owning Core lineage, but release 0.3.19 does not register
@@ -98,7 +123,8 @@ those retired profiles or worker handlers as current execution choices.
 ## Source layout
 
 - `plugin.json` is the installable manifest and settings contract.
-- `agentic_engine_runtime/` contains the three staged production artifacts.
+- `agentic_engine_runtime/` contains four staged runtime artifacts; both strategy
+  modules are worker-only.
 - `agentic_engine_plugin/` is repository-only adapter/design material and is
   not copied into the production runtime package.
 - `acceptance/adr123-core-baseline.json` is the current Core compatibility
@@ -123,6 +149,13 @@ BRANESPACE_REPO=/path/to/branespace \
   /path/to/branespace/.venv/bin/python -m unittest \
   tests.test_runtime_provider tests.test_sequential_runtime_provider
 ```
+
+The function-tool development scenarios use the same explicit Core selection
+with `tests.test_function_tool_runtime_provider`. They cover recovery strategy
+and exact staged Engine bytes over real v2 IPC with private Core custody. Their
+model and tool observations are deterministic; no external model or tool is
+contacted. `AgenticEngineDeploymentTests` separately checks real plugin
+activation and both v2 worker facets in a disposable home.
 
 The deterministic candidate checks may use a compatible development Core
 checkout. They are feedback for development, not release evidence.

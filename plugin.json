@@ -9,7 +9,8 @@
   "runtime_artifacts": [
     "agentic_engine_runtime/__init__.py",
     "agentic_engine_runtime/runtime.py",
-    "agentic_engine_runtime/sequential.py"
+    "agentic_engine_runtime/sequential.py",
+    "agentic_engine_runtime/function_tools.py"
   ],
   "capabilities": {
     "provides": [
@@ -47,11 +48,23 @@
             "steward_plugin_id": "ai.branespace.core.agent_runtime",
             "contract_id": "agent.run.sequential.conversation_contextual_tools_trusted_host.v5",
             "contract_digest": "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+            "contract_id": "agent.run.sequential.conversation_function_tools_trusted_host.v1",
+            "contract_digest": "sha256:42d82807e8dec6946f7c96a89fde15ffd1a3251f959eb8d4b746cda820d896e5"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+            "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
+            "contract_digest": "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6"
           }
         ]
       }
     ],
-    "requires": ["model.infer"],
+    "requires": [
+      "model.infer"
+    ],
     "contract_requirements": [
       {
         "name": "model.infer",
@@ -65,6 +78,16 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.contextual.v1",
             "contract_digest": "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.tools.v1",
+            "contract_digest": "sha256:cf4eb3448dec1a4c23c96311733add8a2a9dc3a6394f871d246eb3f6e7c52556"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v1",
+            "contract_digest": "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd"
           }
         ]
       }

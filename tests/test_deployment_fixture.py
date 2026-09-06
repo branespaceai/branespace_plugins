@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from tests.test_agentic_engine_plugin import import_branespace_host
+from tests.test_agentic_engine_plugin import (
+    AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
+    MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
+    import_branespace_host,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = PROJECT_ROOT / "tests" / "fixtures" / "deployment_plugin"
@@ -190,6 +194,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                                 "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
                             ),
                         },
+                        *AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
                     ],
                 },
             ],
@@ -214,6 +219,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                                 "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"
                             ),
                         },
+                        *MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
                     ],
                 }
             ],
@@ -224,6 +230,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/function_tools.py",
             ],
         )
 

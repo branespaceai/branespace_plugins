@@ -11,7 +11,9 @@ from pathlib import Path
 
 from scripts.verify import command_bytes
 from tests.test_agentic_engine_plugin import (
+    AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
     AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
+    MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
     PROJECT_ROOT,
     branespace_repo,
     import_branespace_host,
@@ -70,6 +72,10 @@ SEQUENTIAL_AGENT_CONTRACTS = (
     (
         AGENT_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_ID,
         AGENT_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
+    ),
+    *(
+        (item["contract_id"], item["contract_digest"])
+        for item in AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
     ),
 )
 RESTART_PROBE = PROJECT_ROOT / "tests" / "provider_contract_restart_probe.py"
@@ -337,6 +343,8 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(
             new_identity.runtime_artifact_revision,
             AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
+            AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
+            MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
         )
         self.assertNotEqual(old_identity.manifest_digest, new_identity.manifest_digest)
         self.assertNotEqual(
@@ -403,7 +411,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             ),
             _expected_contract_reference_identity(),
         )
-        self.assertEqual(len(new_runtime.provider_contract_sidecars), 5)
+        self.assertEqual(len(new_runtime.provider_contract_sidecars), 7)
         self.assertEqual(sidecar.provider_id, COMPOSITE_PROVIDER_ID)
         self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
         self.assertEqual(sidecar.capability_name, "model.infer")
@@ -530,21 +538,22 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
                 {
                     "capability_name": "model.infer",
                     "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
-                    "contract_id": MODEL_CONTEXTUAL_CONTRACT_ID,
-                    "declared_contract_digest": MODEL_CONTEXTUAL_CONTRACT_DIGEST,
-                    "available_contract_digest": MODEL_CONTEXTUAL_CONTRACT_DIGEST,
+                    "contract_id": contract_id,
+                    "declared_contract_digest": digest,
+                    "available_contract_digest": digest,
                     "reference_resolved": True,
                     "failure_codes": [],
-                },
-                {
-                    "capability_name": "model.infer",
-                    "steward_plugin_id": MODEL_CONTRACT_STEWARD_PLUGIN_ID,
-                    "contract_id": MODEL_CONTRACT_ID,
-                    "declared_contract_digest": MODEL_CONTRACT_DIGEST,
-                    "available_contract_digest": MODEL_CONTRACT_DIGEST,
-                    "reference_resolved": True,
-                    "failure_codes": [],
-                },
+                }
+                for contract_id, digest in sorted(
+                    (
+                        (MODEL_CONTRACT_ID, MODEL_CONTRACT_DIGEST),
+                        (MODEL_CONTEXTUAL_CONTRACT_ID, MODEL_CONTEXTUAL_CONTRACT_DIGEST),
+                        *(
+                            (item["contract_id"], item["contract_digest"])
+                            for item in MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES
+                        ),
+                    )
+                )
             ],
         )
         self.assertEqual(

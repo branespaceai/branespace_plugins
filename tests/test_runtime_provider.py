@@ -209,6 +209,18 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                         "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
                     ),
                 },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.conversation_function_tools_trusted_host.v1",
+                    "contract_digest": "sha256:42d82807e8dec6946f7c96a89fde15ffd1a3251f959eb8d4b746cda820d896e5",
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
+                    "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
+                    "contract_digest": "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6",
+                },
             ],
         )
         self.assertNotEqual(
@@ -288,6 +300,20 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     ),
                     "staged_module_name": "agentic_engine_runtime.sequential",
                     "handler_name": "handle",
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "execution_profile": "agent.run.sequential.conversation_function_tools_trusted_host.v1",
+                    "staged_module_name": "agentic_engine_runtime.function_tools",
+                    "handler_name": "handle",
+                    "host_derived_tool_leaf_requirements": True,
+                },
+                {
+                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                    "execution_profile": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
+                    "staged_module_name": "agentic_engine_runtime.function_tools",
+                    "handler_name": "handle",
+                    "host_derived_tool_leaf_requirements": True,
                 },
             ],
         )

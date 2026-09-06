@@ -865,6 +865,11 @@ def _tool_transcript_blocks(
 
 def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
     """Execute the plugin-owned sequential policy through bound host callbacks."""
+    return _run(request, context)
+
+
+def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[str, Any]:
+    """Shared native strategy; the new entrypoint supplies explicit v2 tool state."""
     maximum_moves = _maximum_moves(context)
     computer_allowance = _computer_allowance(context)
     image_generation_available = _image_generation_available(context)
@@ -877,6 +882,8 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
     base_handles = context.seal_base_blocks(tuple(request["goal"]))
     instruction_handles = context.seal_transient_blocks(_instruction_blocks(context))
     fixed_layout: list[Any] = [*instruction_handles]
+    if function_tools is not None:
+        fixed_layout.extend(context.seal_transient_blocks(function_tools.instructions()))
     conversation_context = _conversation_context_blocks(request)
     if conversation_context:
         fixed_layout.extend(context.seal_transient_blocks(conversation_context))
@@ -938,16 +945,35 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
                 )
             },
         )
-        result = context.invoke_bound_model_inference(
-            layout=tuple((*fixed_layout, *transcript_handles)),
-            generation={},
-        )
+        layout = tuple((*fixed_layout, *transcript_handles))
+        if function_tools is None:
+            result = context.invoke_bound_model_inference(layout=layout, generation={})
+        else:
+            callback = context.invoke_bound_tool_model_inference(
+                layout=layout, generation={}, transcript=function_tools.transcript
+            )
+            result = function_tools.admit_model(callback)
         completed_moves += 1
+        if function_tools is not None and result is None:
+            if function_tools.pending_proposal is not None:
+                if maximum_moves is not None and completed_moves + 3 > maximum_moves:
+                    raise RuntimeError("agent strategy move limit is insufficient.")
+                function_tools.execute(context)
+                completed_moves += 1
+            if function_tools.stopped:
+                transcript_handles.extend(
+                    context.seal_transient_blocks(function_tools.stop_instruction())
+                )
+            continue
         try:
             action, action_value = _model_action(result)
         except RuntimeError as exc:
             if str(exc) != "agent strategy model action is invalid.":
                 raise
+            if function_tools is not None and function_tools.stopped:
+                raise RuntimeError(
+                    "agent strategy completion finalizer output is invalid."
+                ) from None
             _emit_activity(
                 context,
                 "reasoning_summary",
@@ -961,7 +987,12 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
             transcript_handles.extend(context.seal_transient_blocks(_invalid_action_blocks(result)))
             continue
         if action == "final":
-            if computer_operations or image_generation_operations or web_search_operations:
+            if (
+                computer_operations
+                or image_generation_operations
+                or web_search_operations
+                or (function_tools is not None and function_tools.observations)
+            ):
                 if maximum_moves is not None and completed_moves >= maximum_moves:
                     raise RuntimeError("agent strategy move limit is insufficient.")
                 finalizer_handles = context.seal_transient_blocks(
@@ -972,6 +1003,11 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
                         web_search_operations=web_search_operations,
                     )
                 )
+                if function_tools is not None:
+                    finalizer_handles = (
+                        *finalizer_handles,
+                        *context.seal_transient_blocks(function_tools.completion_blocks()),
+                    )
                 _emit_activity(
                     context,
                     "reasoning_summary",
@@ -985,17 +1021,25 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
                 finalizer_repair_handles: list[Any] = []
                 final_output: tuple[dict[str, str], ...] | None = None
                 for finalizer_attempt in range(2):
-                    finalizer_result = context.invoke_bound_model_inference(
-                        layout=tuple(
-                            (
-                                *fixed_layout,
-                                *transcript_handles,
-                                *finalizer_handles,
-                                *finalizer_repair_handles,
-                            )
-                        ),
-                        generation={},
+                    finalizer_layout = tuple(
+                        (
+                            *fixed_layout,
+                            *transcript_handles,
+                            *finalizer_handles,
+                            *finalizer_repair_handles,
+                        )
                     )
+                    if function_tools is None:
+                        finalizer_result = context.invoke_bound_model_inference(
+                            layout=finalizer_layout, generation={}
+                        )
+                    else:
+                        callback = context.invoke_bound_tool_model_inference(
+                            layout=finalizer_layout,
+                            generation={},
+                            transcript=function_tools.transcript,
+                        )
+                        finalizer_result = function_tools.admit_model(callback, final_only=True)
                     completed_moves += 1
                     try:
                         final_output = _validated_completion_finalizer_output(finalizer_result)
@@ -1050,6 +1094,8 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
                 "schema_version": 1,
                 "output": list(action_value),
             }
+        if function_tools is not None:
+            function_tools.require_tool_continuation()
         if maximum_moves is not None and completed_moves + 3 > maximum_moves:
             raise RuntimeError("agent strategy move limit is insufficient.")
         if action == "computer.execute":

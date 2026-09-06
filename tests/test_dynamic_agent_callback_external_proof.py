@@ -497,7 +497,7 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "declare_agent_run_worker_handler"
         )
-        self.assertEqual(len(worker_handler_calls), 4)
+        self.assertEqual(len(worker_handler_calls), 5)
         self.assertEqual(
             {ast.unparse(_keyword(call, "execution_profile")) for call in worker_handler_calls},
             {
@@ -505,11 +505,12 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 "AGENT_RUN_SEQUENTIAL_CONTEXTUAL_EXECUTION_PROFILE",
                 "AGENT_RUN_SEQUENTIAL_CONVERSATION_TOOLS_EXECUTION_PROFILE",
                 "AGENT_RUN_SEQUENTIAL_CONVERSATION_CONTEXTUAL_TOOLS_EXECUTION_PROFILE",
+                "contract_id",
             },
         )
         self.assertEqual(
             {ast.unparse(_keyword(call, "staged_module_name")) for call in worker_handler_calls},
-            {"'agentic_engine_runtime.sequential'"},
+            {"'agentic_engine_runtime.sequential'", "'agentic_engine_runtime.function_tools'"},
         )
         self.assertEqual(
             {ast.unparse(_keyword(call, "handler_name")) for call in worker_handler_calls},
@@ -534,6 +535,8 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 "agent.run.sequential.contextual_trusted_host.v1",
                 "agent.run.sequential.conversation_tools_trusted_host.v4",
                 "agent.run.sequential.conversation_contextual_tools_trusted_host.v5",
+                "agent.run.sequential.conversation_function_tools_trusted_host.v1",
+                "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
             },
         )
 

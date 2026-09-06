@@ -13,6 +13,8 @@ from pathlib import Path
 from scripts.verify import command_output
 from tests.core_runtime_mode import source_core_repository
 from tests.test_agentic_engine_plugin import (
+    AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
+    MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
     import_branespace_host,
     load_core_baseline,
     run_cli,
@@ -466,6 +468,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/function_tools.py",
             },
         )
         self.assertEqual(
@@ -479,6 +482,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/function_tools.py",
             ],
         )
         self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
@@ -502,6 +506,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                                 "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18c38fe78d6fbdb3d21d07e397"
                             ),
                         },
+                        *MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
                     ],
                 }
             ],
@@ -552,6 +557,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                         "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
                     ),
                 },
+                *AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
             ],
         )
         self.assertEqual(manifest["brane_types"], [])
@@ -598,11 +604,12 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "typing",
                 "unicodedata",
                 "urllib.parse",
+                "branespace.plugin_api.contracts.model_infer_tools_v1",
+                "branespace.plugin_api.runtime.agent_run_provider_context_v2",
+                "agentic_engine_runtime.sequential",
             },
         )
         for forbidden in (
-            "from branespace",
-            "import branespace",
             "agentic_engine_plugin",
             "bindings",
             "model_infer_adapter",
@@ -622,7 +629,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined_source)
-        self.assertEqual(combined_source.count("declare_provider_contract("), 5)
+        self.assertEqual(combined_source.count("declare_provider_contract("), 6)
         banned_calls = {"open", "exec", "eval", "compile", "__import__", "print"}
         self.assertFalse(
             {
