@@ -260,6 +260,10 @@ class RecordingRegistrationContext:
         self.options: list[dict[str, Any]] = []
         self.agent_tool_options: list[dict[str, Any]] = []
         self.account_catalogs: list[dict[str, Any]] = []
+        self.tool_compatibilities: list[object] = []
+
+    def declare_model_tool_contract_compatibility(self, *, facet) -> None:
+        self.tool_compatibilities.append(facet)
 
     def provide_capability(self, **kwargs) -> None:
         self.capabilities.append(dict(kwargs))

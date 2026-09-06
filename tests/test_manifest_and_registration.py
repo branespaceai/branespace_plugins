@@ -4,6 +4,12 @@ import json
 import unittest
 from pathlib import Path
 
+from branespace.plugin_api.contracts.model_infer_tools_v1 import (
+    MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID,
+    MODEL_INFER_TOOLS_CONTRACT_DIGEST,
+    MODEL_INFER_TOOLS_CONTRACT_ID,
+)
 from branespace.plugin_api.contracts.models.embed_v1 import (
     MODEL_EMBED_CAPABILITY_NAME,
     MODEL_EMBED_CONTRACT_DIGEST,
@@ -69,6 +75,16 @@ class ManifestConformanceTests(unittest.TestCase):
                             "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
                             "contract_id": MODEL_INFER_CONTEXTUAL_CONTRACT_ID,
                             "contract_digest": MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
+                        },
+                        {
+                            "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_INFER_TOOLS_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_TOOLS_CONTRACT_DIGEST,
+                        },
+                        {
+                            "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
                         },
                     ],
                 },
@@ -190,6 +206,18 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
                     "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
                     "contract_id": MODEL_INFER_CONTEXTUAL_CONTRACT_ID,
                     "contract_digest": MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_INFER_TOOLS_CONTRACT_ID,
+                    "contract_digest": MODEL_INFER_TOOLS_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID,
+                    "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
                 },
                 {
                     "provider_id": OPENAI_EMBEDDING_PROVIDER_ID,

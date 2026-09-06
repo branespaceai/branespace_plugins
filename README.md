@@ -25,6 +25,37 @@ explicit plugin source root. This checkout is not a publishable registry
 release until an origin, immutable commit, CI, and publication
 qualification are established.
 
+## Function tools under development
+
+The R&D checkout adds `model.infer.tools.v1` and
+`model.infer.contextual_tools.v1` using
+[Responses function calling](https://developers.openai.com/api/docs/guides/function-calling).
+Core still owns tool selection, execution, approvals, and result disclosure.
+The provider translates exact validated definitions and the host-owned ordered
+exchange into a fresh request, with response storage and parallel calls disabled.
+Optional schema properties remain optional through explicit `strict: false`;
+Core independently admits arguments before any tool runs.
+
+Compatibility declarations name only `gpt-5.5`, `gpt-5.6`, `gpt-5.6-sol`,
+`gpt-5.6-terra`, and `gpt-5.6-luna`, separately for each new contract.
+Account listings and the legacy inference model pass-through do not supply this
+compatibility. These models support `reasoning.effort=none`, which the adapter
+sets because the closed stateless exchange carries no retained reasoning items.
+Response model aliases are checked against literal provider-owned resolutions;
+an unknown future snapshot requires a new adapter claim.
+
+Admitted calls are reconstructed with host-derived transport correlation IDs.
+Results and paired failures use `function_call_output`. A rejected proposal has
+no admitted call: its content-free observation becomes an explicitly untrusted
+assistant message, without fabricating a function invocation. Native IDs, hidden
+reasoning, and provider diagnostics never cross the closed response. Mixed or
+multiple calls reject as a whole, before any tool execution.
+
+Tests use offline fixtures and disposable loopback peers through the actual
+transport process. No account or live-model conformance is claimed yet. The
+frozen 84-test release inventory below predates this slice and remains pending
+the separately authorized release-qualification pass.
+
 ## Provider-owned verification
 
 The conformance suite imports Core only through `branespace.plugin_api` and

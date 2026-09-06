@@ -126,6 +126,12 @@ class OpenAIProviderRuntimeError(RuntimeError):
 
 def handle_model_infer(request, context):
     try:
+        # Imported only by inference. Embedding's artifact identity is independent
+        # of native and function-tool translation modules.
+        from openai_function_tools import is_tool_request
+
+        if is_tool_request(request.payload):
+            return _handle_model_infer_tools(request, context)
         return _handle_model_infer(request, context)
     except OpenAIHttpTransportError as exc:
         return _provider_failure(exc.failure_code)
@@ -165,6 +171,36 @@ def _handle_model_infer(request, context):
             else MODEL_INFER_REQUEST_SCHEMA_ID
         ),
     )
+
+
+def _handle_model_infer_tools(request, context):
+    from branespace.plugin_api.contracts.model_infer_tools_v1 import (
+        AgentToolContractValidationError,
+    )
+
+    from openai_function_tools import decode_response, parse_request, responses_payload
+
+    try:
+        tools_request, base_payload = parse_request(request.payload)
+        model_request = _model_inference_request(base_payload)
+        provider_payload = responses_payload(tools_request, _openai_request_payload(model_request))
+    except AgentToolContractValidationError:
+        return _provider_failure(CapabilityProviderFailureCode.REQUEST_REJECTED)
+    connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
+    organization_id = _openai_organization_id(connection.settings)
+    api_key = connection.require_secret("api_key").reveal()
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    if organization_id is not None:
+        headers["OpenAI-Organization"] = organization_id
+    _require_openai_endpoint_url(OPENAI_RESPONSES_URL)
+    http_request = urllib.request.Request(
+        OPENAI_RESPONSES_URL,
+        data=json.dumps(provider_payload, separators=(",", ":")).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    raw = _run_openai_http_transport_process(http_request, timeout=OPENAI_INFERENCE_TIMEOUT_SECONDS)
+    return decode_response(raw, expected_model_id=provider_payload["model"]).payload
 
 
 def handle_model_embed(request, context):
@@ -1185,6 +1221,8 @@ def _aggregate_output_text(
 
 
 def register(context) -> None:
+    from openai_function_tools import register_tool_contracts
+
     context.provide_capability(
         provider_id=OPENAI_PROVIDER_ID,
         capability_name=MODEL_INFER_CAPABILITY_NAME,
@@ -1209,6 +1247,7 @@ def register(context) -> None:
         data_egress_class=OPENAI_DATA_EGRESS_CLASS,
         connection_type_id=OPENAI_CONNECTION_TYPE_ID,
     )
+    register_tool_contracts(context, provider_id=OPENAI_PROVIDER_ID)
     context.declare_model_provider_options(
         provider_id=OPENAI_PROVIDER_ID,
         resolver=resolve_openai_inference_options,
