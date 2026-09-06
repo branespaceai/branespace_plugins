@@ -162,6 +162,10 @@ class RecordingRegistrationContext:
         self.inference_authority_calls: list[dict[str, Any]] = []
         self.embedding_authority_calls: list[dict[str, Any]] = []
         self.options_calls: list[dict[str, Any]] = []
+        self.tool_compatibilities: list[object] = []
+
+    def declare_model_tool_contract_compatibility(self, *, facet) -> None:
+        self.tool_compatibilities.append(facet)
 
     def provide_capability(self, **kwargs) -> None:
         self.capability_calls.append(dict(kwargs))

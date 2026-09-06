@@ -63,7 +63,11 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         self.assertEqual(manifest["entrypoints"], {"python": "ollama_provider:register"})
         self.assertEqual(
             manifest["runtime_artifacts"],
-            ["ollama_provider.py", "branespace_ollama_http_transport.py"],
+            [
+                "ollama_provider.py",
+                "branespace_ollama_http_transport.py",
+                "ollama_function_tools.py",
+            ],
         )
         self.assertEqual(
             manifest["capabilities"],
@@ -87,6 +91,20 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                                 "contract_digest": (
                                     "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18"
                                     "c38fe78d6fbdb3d21d07e397"
+                                ),
+                            },
+                            {
+                                "steward_plugin_id": "ai.branespace.core.models",
+                                "contract_id": "model.infer.tools.v1",
+                                "contract_digest": (
+                                    "sha256:cf4eb3448dec1a4c23c96311733add8a2a9dc3a6394f871d246eb3f6e7c52556"
+                                ),
+                            },
+                            {
+                                "steward_plugin_id": "ai.branespace.core.models",
+                                "contract_id": "model.infer.contextual_tools.v1",
+                                "contract_digest": (
+                                    "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd"
                                 ),
                             },
                         ],

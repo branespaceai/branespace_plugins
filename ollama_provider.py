@@ -21,6 +21,7 @@ from branespace_ollama_http_transport import (
     run_ollama_http_transport_process as _run_ollama_http_transport_process,
 )
 
+from branespace.plugin_api.contracts.model_infer_tools_v1 import AgentToolContractValidationError
 from branespace.plugin_api.contracts.models.embed_v1 import (
     MODEL_EMBED_CAPABILITY_NAME,
     MODEL_EMBED_CONTRACT_DIGEST,
@@ -54,6 +55,13 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
+)
+from ollama_function_tools import (
+    chat_payload,
+    decode_chat_response,
+    is_tool_request,
+    parse_request,
+    register_tool_contracts,
 )
 
 OLLAMA_PLUGIN_ID = "ai.branespace.provider.ollama"
@@ -108,6 +116,8 @@ class _OllamaModelInput:
 
 
 def handle_model_infer(request, context):
+    if is_tool_request(request.payload):
+        return _handle_model_infer_tools(request, context)
     try:
         model_request = _model_inference_request(request.payload)
         model_input = _ollama_model_input(model_request)
@@ -180,6 +190,63 @@ def handle_model_infer(request, context):
             else MODEL_INFER_REQUEST_SCHEMA_ID
         ),
     )
+
+
+def _handle_model_infer_tools(request, context):
+    try:
+        tool_request, base_payload = parse_request(request.payload)
+        model_request = _model_inference_request(base_payload)
+        model_input = _ollama_model_input(model_request)
+        _ollama_max_output_tokens(model_request)
+        model_id = selected_model_id(model_request.payload)
+    except _OllamaRequestRejected, AgentToolContractValidationError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
+    except Exception:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
+    try:
+        connection = context.require_default_connection(OLLAMA_CONNECTION_TYPE_ID)
+        base_url = _ollama_base_url(connection.settings)
+        provider_payload = chat_payload(
+            tool_request,
+            _ollama_request_payload(
+                model_request,
+                settings=connection.settings,
+                model_input=model_input,
+            ),
+        )
+        _, details = _require_current_ollama_local_model(
+            base_url=base_url,
+            model_id=model_id,
+            required_capability="tools",
+        )
+        capabilities = _ollama_model_capabilities(details)
+        if "completion" not in capabilities or (
+            model_input.images and "vision" not in capabilities
+        ):
+            raise _OllamaResourceUnavailable("provider model is unavailable")
+    except _OllamaRequestRejected:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
+    except _OllamaResourceUnavailable:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE)
+    except Exception:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
+
+    # A tool proposal is admitted only after one complete bounded response. No
+    # stream fragment or provider-private thinking is sent to activity observers.
+    http_request = urllib.request.Request(
+        f"{base_url}/chat",
+        data=json.dumps(provider_payload, separators=(",", ":")).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        raw = _run_ollama_http_transport_process(
+            http_request,
+            timeout=OLLAMA_GENERATE_TIMEOUT_SECONDS,
+        )
+    except OllamaHttpTransportError:
+        raise OllamaProviderRuntimeError("provider tool inference transport failure") from None
+    return decode_chat_response(raw, expected_model_id=model_id).payload
 
 
 def handle_model_embed(request, context):
@@ -1196,6 +1263,7 @@ def register(context) -> None:
         data_egress_class=OLLAMA_DATA_EGRESS_CLASS,
         connection_type_id=OLLAMA_CONNECTION_TYPE_ID,
     )
+    register_tool_contracts(context, provider_id=OLLAMA_PROVIDER_ID)
     context.declare_model_provider_options(
         provider_id=OLLAMA_PROVIDER_ID,
         resolver=resolve_ollama_inference_options,

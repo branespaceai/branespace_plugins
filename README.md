@@ -9,6 +9,30 @@ explicit plugin source root. This checkout has no public release coordinate
 until it has an origin, an immutable commit, its own CI, and a
 qualified registry publication.
 
+## Function tools under development
+
+The R&D checkout adds `model.infer.tools.v1` and
+`model.infer.contextual_tools.v1` through Ollama's
+[`/api/chat`](https://docs.ollama.com/api/chat) and
+[native function calling](https://docs.ollama.com/capabilities/tool-calling).
+Each request reconstructs the ordered Core-owned exchange. Results and known
+failure observations stay in tool messages. Complete responses yield assistant
+text, one untrusted proposal, or a fixed malformed-response reason. The adapter
+does not execute tools or retain native call IDs, reasoning, or conversation state.
+
+The initial compatibility facets name only `qwen3.8:27b-mxfp8`, separately for
+each package. They are explicit adapter support declarations; model discovery
+does not grant tool compatibility. Before disclosing any prompt, definition, or
+result, the provider requires the exact model to remain locally available across
+`tags`/`show`/`tags`, with completion and tool support (and vision for image input).
+This does not make a live model conformance claim: verification currently uses
+offline response fixtures and a disposable loopback server through the real
+transport process. No installed model is pulled, started, or modified.
+
+Legacy inference and embedding contracts remain available. The frozen verifier's
+70-test release inventory below predates this development slice and must be
+updated during a separately authorized release-qualification pass.
+
 ## Provider-owned conformance
 
 The test suite owns Ollama-specific manifest, registration, protocol
