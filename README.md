@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.19`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.20`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -74,14 +74,14 @@ Memory, computer, native image/Web, and workspace behavior retain their existing
 independent callbacks. The strategy reserves two later model calls before a
 tool operation within Core's 33-call disclosure ceiling.
 
-These source additions are R&D work against the matching development Core.
-They do not enable installed profiles or establish MCP/OAuth availability.
-Full conversation/profile composition and the provider-native model adapters
-must be present before these profiles can become runnable. The saved release
-baseline and qualification inventories have not been repinned for this work.
+These additions are R&D work against the matching development Core, which
+now supplies conversation/Profile composition, MCP/OAuth setup, and compatible
+model-provider adapters. Update those development sources together. The saved
+release baseline and qualification inventories have not been repinned for
+this work; source readiness does not update a separately installed release.
 
 Historical conversation-sequential v1, v2, and v3 package identities remain
-readable by their owning Core lineage, but release 0.3.19 does not register
+readable by their owning Core lineage, but release 0.3.20 does not register
 those retired profiles or worker handlers as current execution choices.
 
 ## Boundaries
