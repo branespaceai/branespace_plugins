@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .management import forget_item, query_items
 from .revectorization import revectorize
-from .strategy import observe, recall, resolve_active_generation
+from .strategy import observe_structured, recall, resolve_active_generation
 
 PLUGIN_ID = "ai.branespace.memory.local_vector"
 OBSERVE_PROVIDER_ID = f"{PLUGIN_ID}.observe"
@@ -37,7 +37,7 @@ MEMORY_ITEM_FORGET_CONTRACT_DIGEST = (
 
 
 def handle_observe(request, context):
-    return observe(request, context)
+    return observe_structured(request, context)
 
 
 def handle_recall(request, context):

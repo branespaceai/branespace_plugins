@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.memory.local_vector",
   "name": "Local Vector Memory",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "provider",
   "entrypoints": {
     "python": "memory_runtime.runtime:register"
@@ -9,6 +9,7 @@
   "runtime_artifacts": [
     "memory_runtime/__init__.py",
     "memory_runtime/management.py",
+    "memory_runtime/retention.py",
     "memory_runtime/revectorization.py",
     "memory_runtime/runtime.py",
     "memory_runtime/strategy.py"
@@ -81,8 +82,8 @@
         "accepts": [
           {
             "steward_plugin_id": "ai.branespace.core.models",
-            "contract_id": "model.infer.v1",
-            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
           }
         ]
       },

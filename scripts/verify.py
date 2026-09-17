@@ -37,13 +37,14 @@ _INSTALLED_TEST_MODULES = (
     "test_local_vector_memory_management",
     "test_local_vector_memory_revectorization",
     "test_local_vector_memory_strategy",
+    "test_local_vector_memory_structured_retention",
     "test_local_vector_memory_verification",
 )
 _SOURCE_TEST_MODULES = (
     *_INSTALLED_TEST_MODULES,
     "test_local_vector_memory_core_acceptance",
 )
-_EXPECTED_TEST_COUNTS = {"installed": 52, "source": 56}
+_EXPECTED_TEST_COUNTS = {"installed": 60, "source": 64}
 _GIT_TIMEOUT_SECONDS = 30
 _MAX_GIT_METADATA_BYTES = 1_048_576
 _TEST_TIMEOUT_SECONDS = 180

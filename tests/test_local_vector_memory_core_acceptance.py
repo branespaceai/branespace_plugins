@@ -89,11 +89,12 @@ from branespace.data_layer.sqlite.plugins.migrations import (  # noqa: E402
 from branespace.kernel.domain.governance.commands import (  # noqa: E402
     LOCAL_CLI_COMMAND_ORIGIN,
 )
-from branespace.kernel.domain.models.model_inference import (  # noqa: E402
+from branespace.plugin_api.contracts.models.infer_structured_v1 import (  # noqa: E402
     MODEL_INFER_CAPABILITY_NAME,
-    MODEL_INFER_CONTRACT_DIGEST,
-    MODEL_INFER_CONTRACT_ID,
     MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+    MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
+    MODEL_INFER_STRUCTURED_CONTRACT_ID,
+    canonicalize_model_result_json,
 )
 from branespace.kernel.domain.models.model_inference_authority import (  # noqa: E402
     ModelInferenceAuthorityScope,
@@ -812,8 +813,8 @@ def _write_inference_provider(
                     "contract_references": [
                         {
                             "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
-                            "contract_id": MODEL_INFER_CONTRACT_ID,
-                            "contract_digest": MODEL_INFER_CONTRACT_DIGEST,
+                            "contract_id": MODEL_INFER_STRUCTURED_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
                         }
                     ],
                 }
@@ -827,9 +828,8 @@ def _write_inference_provider(
         encoding="utf-8",
     )
     retention_payloads = {
-        prompt: json.dumps(
-            {"decision": "retain", "propositions": list(propositions)},
-            separators=(",", ":"),
+        prompt: canonicalize_model_result_json(
+            json.dumps({"decision": "retain", "propositions": list(propositions)})
         )
         for prompt, propositions in retention_by_prompt.items()
     }
@@ -837,15 +837,15 @@ def _write_inference_provider(
         f"""RETENTION_PAYLOADS = {retention_payloads!r}
 
 
-def handle_model_infer(request):
+def handle_model_infer_structured(request):
     text_inputs = tuple(block["text"] for block in request.payload["input"])
     matched_prompts = tuple(text for text in text_inputs if text in RETENTION_PAYLOADS)
     if len(matched_prompts) != 1:
         raise AssertionError("unexpected retention inference input")
     return {{
         "schema_version": 1,
-        "output": [{{"type": "text", "text": RETENTION_PAYLOADS[matched_prompts[0]]}}],
-        "stop_reason": "complete",
+        "outcome": "complete",
+        "value_canonical_json": RETENTION_PAYLOADS[matched_prompts[0]],
     }}
 
 
@@ -854,13 +854,13 @@ def register(context):
         provider_id={_INFERENCE_PROVIDER_ID!r},
         capability_name="model.infer",
         risk_class="high",
-        handler=handle_model_infer,
+        handler=handle_model_infer_structured,
     )
     context.declare_provider_contract(
         provider_id={_INFERENCE_PROVIDER_ID!r},
         steward_plugin_id={MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID!r},
-        contract_id={MODEL_INFER_CONTRACT_ID!r},
-        contract_digest={MODEL_INFER_CONTRACT_DIGEST!r},
+        contract_id={MODEL_INFER_STRUCTURED_CONTRACT_ID!r},
+        contract_digest={MODEL_INFER_STRUCTURED_CONTRACT_DIGEST!r},
     )
     context.declare_model_inference_authority(
         provider_id={_INFERENCE_PROVIDER_ID!r},

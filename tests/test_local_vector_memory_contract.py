@@ -52,7 +52,7 @@ _ITEM_FORGET_DIGEST = (
     "sha256:bc10f9fbff875ecbf0bd5f0a0c6e20139a9a8120d1e7cf713ada172fae7d2f41"
 )
 _MODEL_INFER_DIGEST = (
-    "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+    "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
 )
 _MODEL_EMBED_DIGEST = (
     "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
@@ -212,7 +212,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
 
     def test_manifest_declares_exact_memory_and_model_contracts(self) -> None:
         self.assertEqual(self.manifest.id, runtime.PLUGIN_ID)
-        self.assertEqual(self.manifest.version, "0.2.3")
+        self.assertEqual(self.manifest.version, "0.2.4")
         self.assertEqual(
             self.manifest.entrypoints["python"], "memory_runtime.runtime:register"
         )
@@ -221,6 +221,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             (
                 "memory_runtime/__init__.py",
                 "memory_runtime/management.py",
+                "memory_runtime/retention.py",
                 "memory_runtime/revectorization.py",
                 "memory_runtime/runtime.py",
                 "memory_runtime/strategy.py",
@@ -257,14 +258,16 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             ("model.infer", "model.embed"),
         )
         requirements = {
-            requirement.name: requirement.accepts[0].contract_digest
+            requirement.name: tuple(
+                (item.contract_id, item.contract_digest) for item in requirement.accepts
+            )
             for requirement in self.manifest.capabilities.contract_requirements
         }
         self.assertEqual(
             requirements,
             {
-                "model.infer": _MODEL_INFER_DIGEST,
-                "model.embed": _MODEL_EMBED_DIGEST,
+                "model.infer": (("model.infer.structured.v1", _MODEL_INFER_DIGEST),),
+                "model.embed": (("model.embed.v1", _MODEL_EMBED_DIGEST),),
             },
         )
 

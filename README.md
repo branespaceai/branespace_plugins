@@ -10,7 +10,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.memory.local_vector` (`0.2.3`).
+Plugin identity: `ai.branespace.memory.local_vector` (`0.2.4`).
 
 | Capability | Provider |
 | --- | --- |
@@ -20,10 +20,17 @@ Plugin identity: `ai.branespace.memory.local_vector` (`0.2.3`).
 | `memory.items.query` | `ai.branespace.memory.local_vector.items_query` |
 | `memory.item.forget` | `ai.branespace.memory.local_vector.item_forget` |
 
-Observation asks the explicitly bound `model.infer` provider for a strict
-retain-or-decline decision. Retained propositions are embedded through the
-active vector generation and committed atomically. Recall embeds the admitted
-input once and performs cosine retrieval only inside that exact vector space.
+Observation requires the explicitly bound `model.infer.structured.v1` package
+and supplies a static, closed retention schema through the host's structured
+callback. Only a complete, host-validated result can become a retain-or-decline
+decision. The plugin also checks proposition uniqueness, size and decision
+consistency. Incomplete, refused or invalid results fail without a plain-text
+fallback or automatic retry. Older loaded releases keep their original exact
+contract until explicit lifecycle replacement.
+
+Retained propositions are embedded through the active vector generation and
+committed atomically. Recall embeds the admitted input once and performs cosine
+retrieval only inside that exact vector space.
 
 Revectorization builds a Job-owned shadow generation in bounded pages, catches
 up concurrent observations, survives process restart, and promotes only after
@@ -106,13 +113,13 @@ artifact installed under the selected interpreter:
 Installed mode requires Python `-I -B`, rejects Core source-path environment,
 and internally derives the canonical `purelib/branespace` package root. The
 selected import spec, package origin, and every loaded `branespace` module must
-resolve there without symlink or path aliases. It runs the exact 52-test
+resolve there without symlink or path aliases. It runs the exact 60-test
 artifact-compatible inventory with no skips or expected failures, checks the
 production Python files with the repository's Ruff policy, and performs Git
 identity/currentness checks through a canonical system executable and closed
 environment. Tests and Ruff run with fixed phase timeouts, a private temporary
 root, and process-group cleanup. The four tests that require private Core test
-support remain in the 56-test source/candidate inventory; the release profile
+support remain in the 64-test source/candidate inventory; the release profile
 separately exercises installed end-to-end Memory behavior.
 
 A standalone success is repository conformance evidence, not production
