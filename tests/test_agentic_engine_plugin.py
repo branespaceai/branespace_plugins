@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.20"
+PLUGIN_VERSION = "0.3.23"
 PLUGIN_DIRNAME = "agentic_engine"
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
@@ -44,6 +44,11 @@ MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES = (
         "contract_id": "model.infer.contextual_tools.v1",
         "contract_digest": "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd",
     },
+    {
+        "steward_plugin_id": "ai.branespace.core.models",
+        "contract_id": "model.infer.contextual_tools.v2",
+        "contract_digest": "sha256:7e30ebd748ae99242ed60010f9b71297f12547e8250ebfa793c3bcd9e3912062",
+    },
 )
 AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES = (
     {
@@ -55,6 +60,11 @@ AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES = (
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
         "contract_digest": "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6",
+    },
+    {
+        "steward_plugin_id": "ai.branespace.core.agent_runtime",
+        "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
+        "contract_digest": "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2",
     },
 )
 MODEL_INFER_CONTRACT_REQUIREMENT = {
@@ -120,7 +130,7 @@ MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
-    "sha256:f2901a0137e05846588007e6d719d0ed5f9ea349f057463ec7cb7bd1a5decd40"
+    "sha256:816261ef55e8bab05e9c2538a4c32aabaed4e704b7c7a8de5c86ca8e07a6ce2b"
 )
 
 
@@ -196,6 +206,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
                 "agentic_engine_runtime/function_tools.py",
+                "agentic_engine_runtime/skills.py",
             ],
         )
         self.assertEqual(
@@ -250,7 +261,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
         self.assertTrue((package_root / "runtime.py").is_file())
         self.assertEqual(
             {path.name for path in package_root.iterdir() if path.is_file()},
-            {"__init__.py", "runtime.py", "sequential.py", "function_tools.py"},
+            {"__init__.py", "runtime.py", "sequential.py", "function_tools.py", "skills.py"},
         )
         self.assertFalse((PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists())
         for forbidden_name in ("agentic_provider.py", "inference.py", "loop.py"):
@@ -365,6 +376,14 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                         MODEL_INFER_CAPABILITY,
                         MODEL_INFER_CONTEXTUAL_CONTRACT_REFERENCE["contract_id"],
                     ),
+                    *(
+                        ("requires", MODEL_INFER_CAPABILITY, reference["contract_id"])
+                        for reference in MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES
+                    ),
+                    *(
+                        ("provides", AGENT_RUN_CAPABILITY, reference["contract_id"])
+                        for reference in AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+                    ),
                 },
             )
             self.assertTrue(all(reference.reference_resolved for reference in plugin_references))
@@ -456,7 +475,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 },
             )
             self.assertTrue(all(handler.accepts_context for handler in plugin_handlers))
-            self.assertEqual(len(runtime.agent_run_sequential_worker_facets), 6)
+            self.assertEqual(len(runtime.agent_run_sequential_worker_facets), 7)
             sequential_facets = {
                 facet.runtime_requirement.execution_profile: facet
                 for facet in runtime.agent_run_sequential_worker_facets

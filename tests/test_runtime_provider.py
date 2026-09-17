@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from tests.test_agentic_engine_plugin import AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_PATH = PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
@@ -209,18 +211,10 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                         "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
                     ),
                 },
-                {
-                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
-                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
-                    "contract_id": "agent.run.sequential.conversation_function_tools_trusted_host.v1",
-                    "contract_digest": "sha256:42d82807e8dec6946f7c96a89fde15ffd1a3251f959eb8d4b746cda820d896e5",
-                },
-                {
-                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
-                    "steward_plugin_id": "ai.branespace.core.agent_runtime",
-                    "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
-                    "contract_digest": "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6",
-                },
+                *(
+                    {"provider_id": SEQUENTIAL_AGENT_PROVIDER_ID, **reference}
+                    for reference in AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+                ),
             ],
         )
         self.assertNotEqual(
@@ -301,20 +295,16 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     "staged_module_name": "agentic_engine_runtime.sequential",
                     "handler_name": "handle",
                 },
-                {
-                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
-                    "execution_profile": "agent.run.sequential.conversation_function_tools_trusted_host.v1",
-                    "staged_module_name": "agentic_engine_runtime.function_tools",
-                    "handler_name": "handle",
-                    "host_derived_tool_leaf_requirements": True,
-                },
-                {
-                    "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
-                    "execution_profile": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
-                    "staged_module_name": "agentic_engine_runtime.function_tools",
-                    "handler_name": "handle",
-                    "host_derived_tool_leaf_requirements": True,
-                },
+                *(
+                    {
+                        "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
+                        "execution_profile": reference["contract_id"],
+                        "staged_module_name": "agentic_engine_runtime.function_tools",
+                        "handler_name": "handle",
+                        "host_derived_tool_leaf_requirements": True,
+                    }
+                    for reference in AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+                ),
             ],
         )
 

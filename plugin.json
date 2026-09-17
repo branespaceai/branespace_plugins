@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.core.agentic_engine",
   "name": "Core Agentic Engine",
-  "version": "0.3.20",
+  "version": "0.3.23",
   "type": "feature",
   "entrypoints": {
     "python": "agentic_engine_runtime.runtime:register"
@@ -10,7 +10,8 @@
     "agentic_engine_runtime/__init__.py",
     "agentic_engine_runtime/runtime.py",
     "agentic_engine_runtime/sequential.py",
-    "agentic_engine_runtime/function_tools.py"
+    "agentic_engine_runtime/function_tools.py",
+    "agentic_engine_runtime/skills.py"
   ],
   "capabilities": {
     "provides": [
@@ -58,6 +59,11 @@
             "steward_plugin_id": "ai.branespace.core.agent_runtime",
             "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
             "contract_digest": "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+            "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
+            "contract_digest": "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2"
           }
         ]
       }
@@ -88,6 +94,11 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.contextual_tools.v1",
             "contract_digest": "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v2",
+            "contract_digest": "sha256:7e30ebd748ae99242ed60010f9b71297f12547e8250ebfa793c3bcd9e3912062"
           }
         ]
       }

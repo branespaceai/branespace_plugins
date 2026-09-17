@@ -469,13 +469,14 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
                 "agentic_engine_runtime/function_tools.py",
+                "agentic_engine_runtime/skills.py",
             },
         )
         self.assertEqual(
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.20")
+        self.assertEqual(manifest["version"], "0.3.23")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -483,6 +484,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
                 "agentic_engine_runtime/function_tools.py",
+                "agentic_engine_runtime/skills.py",
             ],
         )
         self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])

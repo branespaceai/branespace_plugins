@@ -1,4 +1,4 @@
-"""Worker-only strategy state for the two exact function-tool profiles.
+"""Worker-only strategy state for the exact function-tool profiles.
 
 Core constructs model requests, owns result material, and authorizes effects.
 This module retains only public handles and closed settlement observations.
@@ -21,6 +21,7 @@ _PROFILES = frozenset(
     (
         "agent.run.sequential.conversation_function_tools_trusted_host.v1",
         "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
+        "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
     )
 )
 _INSTRUCTION = (
@@ -82,6 +83,12 @@ class _FunctionTools:
                 ),
             },
         )
+
+    def invoke_model(self, context, *, layout, generation):
+        callback = getattr(context, "invoke_bound_composed_tool_model_inference", None)
+        if not callable(callback):
+            raise RuntimeError("agent strategy composed model input is unavailable.")
+        return callback(layout=layout, generation=generation, transcript=self.transcript)
 
     def admit_model(self, callback, *, final_only=False):
         if type(callback) is not ToolModelCallbackResult or self.pending_proposal is not None:

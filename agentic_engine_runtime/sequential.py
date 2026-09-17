@@ -588,6 +588,12 @@ def _model_action(result: Any) -> tuple[str, Any]:
     ):
         raise RuntimeError("agent strategy model action is invalid.")
     action = decoded.get("action")
+    if action == "skill.read" and set(decoded) == {
+        "schema_id", "schema_version", "action", "skill_id", "path"
+    }:
+        if not all(isinstance(decoded[key], str) and decoded[key] for key in ("skill_id", "path")):
+            raise RuntimeError("agent strategy model action is invalid.")
+        return action, {"skill_id": decoded["skill_id"], "path": decoded["path"]}
     if action == "computer.execute" and set(decoded) == {
         "schema_id",
         "schema_version",
@@ -924,6 +930,15 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
             },
         )
 
+    skills = None
+    if "branespace.conversation_turn.v1" in request.get("metadata", {}):
+        from agentic_engine_runtime.skills import SkillContext
+        skills = SkillContext.for_request(request, context)
+    if skills is not None:
+        blocks = skills.initial_blocks()
+        if blocks:
+            fixed_layout.extend(context.seal_transient_blocks(blocks))
+    goal_position = len(fixed_layout)
     fixed_layout.extend(
         context.seal_transient_blocks(({"type": "text", "text": _CURRENT_GOAL_INSTRUCTION},))
     )
@@ -949,9 +964,7 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         if function_tools is None:
             result = context.invoke_bound_model_inference(layout=layout, generation={})
         else:
-            callback = context.invoke_bound_tool_model_inference(
-                layout=layout, generation={}, transcript=function_tools.transcript
-            )
+            callback = function_tools.invoke_model(context, layout=layout, generation={})
             result = function_tools.admit_model(callback)
         completed_moves += 1
         if function_tools is not None and result is None:
@@ -985,6 +998,16 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 },
             )
             transcript_handles.extend(context.seal_transient_blocks(_invalid_action_blocks(result)))
+            continue
+        if action == "skill.read":
+            if skills is None or (function_tools is not None and function_tools.stopped):
+                raise RuntimeError("Skill reads are unavailable for this execution context.")
+            blocks = skills.read_blocks(action_value)
+            if blocks:
+                handles = context.seal_transient_blocks(blocks)
+                fixed_layout[goal_position:goal_position] = handles
+                goal_position += len(handles)
+            _emit_activity(context, "status", {"message": "Loaded the selected skill resource."})
             continue
         if action == "final":
             if (
@@ -1034,10 +1057,8 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                             layout=finalizer_layout, generation={}
                         )
                     else:
-                        callback = context.invoke_bound_tool_model_inference(
-                            layout=finalizer_layout,
-                            generation={},
-                            transcript=function_tools.transcript,
+                        callback = function_tools.invoke_model(
+                            context, layout=finalizer_layout, generation={}
                         )
                         finalizer_result = function_tools.admit_model(callback, final_only=True)
                     completed_moves += 1

@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.20`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.23`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -27,6 +27,7 @@ Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.20`).
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_tools_trusted_host.v5` |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_function_tools_trusted_host.v1` (development) |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1` (development) |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2` (development, optional attachments) |
 
 The composite and single-move providers are narrow compatibility profiles.
 The sequential provider is a separately staged, model-directed worker strategy. Its
@@ -57,7 +58,7 @@ the plugin imposes no private Move ceiling; the admitted computer allowance,
 approved predicates, operation lifetime, and bound roles still constrain
 execution.
 
-The two development function-tool profiles explicitly use Core's provider
+The development function-tool profiles explicitly use Core's provider
 context v2 and the exact tool-aware model contracts. They share the native
 strategy but use a separate worker-only entrypoint. A validated proposal passes
 unchanged to Core for approval and execution. Known failures remain ordinary
@@ -65,6 +66,12 @@ observations: the next model decision may repair, replan, use another selected
 tool, or finish according to Core's recovery result. A stop observation prevents
 every later tool action. Callback integrity failures and uncertain tool effects
 stop immediately, with no retry or substitute success response.
+
+The contextual function-tool v2 profile accepts a turn with zero to eight attachments.
+Core pairs it with `model.infer.contextual_tools.v2`; the same selected profile can
+therefore handle both text-only and attached turns. Earlier contextual function-tool
+v1 and its attachment-required request contract remain unchanged. This does not
+switch a saved Profile, migrate grants, or grant attachment disclosure authority.
 
 Core retains successful result material and the ordered function exchange.
 The Engine receives only opaque handles and closed outcome metadata, and uses
@@ -81,8 +88,15 @@ release baseline and qualification inventories have not been repinned for
 this work; source readiness does not update a separately installed release.
 
 Historical conversation-sequential v1, v2, and v3 package identities remain
-readable by their owning Core lineage, but release 0.3.20 does not register
+readable by their owning Core lineage, but release 0.3.23 does not register
 those retired profiles or worker handlers as current execution choices.
+
+Current conversation workers also consume Core's optional Run-bound skills catalog.
+Explicit `$name` and leading `/name` selections load before the first model call;
+matching other skills and reading references use progressive disclosure through
+`skill.read`. Skill guidance precedes the sole current goal, never grants tool
+authority, and retains the exact revision chosen by Core for that Run. Generic
+and historical single-move profiles do not acquire ambient skills.
 
 ## Boundaries
 
@@ -123,8 +137,8 @@ those retired profiles or worker handlers as current execution choices.
 ## Source layout
 
 - `plugin.json` is the installable manifest and settings contract.
-- `agentic_engine_runtime/` contains four staged runtime artifacts; both strategy
-  modules are worker-only.
+- `agentic_engine_runtime/` contains five staged runtime artifacts; the strategy
+  modules and skills helper are worker-only.
 - `agentic_engine_plugin/` is repository-only adapter/design material and is
   not copied into the production runtime package.
 - `acceptance/adr123-core-baseline.json` is the current Core compatibility

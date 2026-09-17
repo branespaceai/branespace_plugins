@@ -321,7 +321,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.3.20")
+        self.assertEqual(replacement.version, "0.3.23")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -411,7 +411,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
             ),
             _expected_contract_reference_identity(),
         )
-        self.assertEqual(len(new_runtime.provider_contract_sidecars), 7)
+        self.assertEqual(len(new_runtime.provider_contract_sidecars), 8)
         self.assertEqual(sidecar.provider_id, COMPOSITE_PROVIDER_ID)
         self.assertEqual(sidecar.provider_plugin_id, PLUGIN_ID)
         self.assertEqual(sidecar.capability_name, "model.infer")

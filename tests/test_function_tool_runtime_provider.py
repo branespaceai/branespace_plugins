@@ -5,15 +5,18 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
+from types import SimpleNamespace
 from uuid import uuid4
 
 from tests.core_runtime_mode import prepare_core_import
 from tests.test_sequential_runtime_provider import (
     RecordingSequentialContext,
     _computer_action_document,
+    _conversation_turn_metadata,
     _final_action_document,
     _request,
 )
+from tests.test_skills import Context as SkillContext
 
 prepare_core_import()
 
@@ -36,6 +39,9 @@ from branespace.plugin_api.runtime.agent_run_provider_context_v2 import (  # noq
 
 PROFILE = "agent.run.sequential.conversation_function_tools_trusted_host.v1"
 CONTEXTUAL_PROFILE = "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1"
+OPTIONAL_CONTEXTUAL_PROFILE = (
+    "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2"
+)
 
 
 def _observation(
@@ -109,7 +115,10 @@ class FunctionContext(RecordingSequentialContext):
     def invoke_bound_model_inference(self, **kwargs):
         raise AssertionError("v1 model callback must not execute")
 
-    def invoke_bound_tool_model_inference(self, *, layout, generation, transcript=None):
+    def invoke_bound_tool_model_inference(self, **kwargs):
+        raise AssertionError("flat tool-model callback must not execute")
+
+    def invoke_bound_composed_tool_model_inference(self, *, layout, generation, transcript=None):
         expected = None if not self.model_calls else self.transcript
         if transcript is not expected:
             raise AssertionError("transcript custody was substituted")
@@ -152,6 +161,82 @@ class FunctionContext(RecordingSequentialContext):
         )
 
 
+class ComposedInputContext(FunctionContext):
+    """Actual Core request construction; no invocation, provider or durable custody."""
+
+    def __init__(self, *, memory_count, skills, **kwargs):
+        super().__init__(
+            memory_mode="bound",
+            image_generation_available=True,
+            web_search_available=True,
+            memory_items=tuple(
+                {"item_ordinal": i, "text": f"MEMORY_{i}", "handle": f"memory:{i}"}
+                for i in range(memory_count)
+            ),
+            **kwargs,
+        )
+        self.values = {}
+        self.requests = []
+        self.explicit = skills
+        self.reads = []
+
+    def skill_catalog(self):
+        return SkillContext.skill_catalog(self) if self.explicit else {"skills": [], "explicit": []}
+
+    read_skill_resource = SkillContext.read_skill_resource
+
+    def seal_base_blocks(self, blocks):
+        handles = super().seal_base_blocks(blocks)
+        self.values.update(
+            (handle, block["text"]) for handle, block in zip(handles, blocks, strict=True)
+        )
+        return handles
+
+    def seal_transient_blocks(self, blocks):
+        handles = super().seal_transient_blocks(blocks)
+        self.values.update(
+            (handle, block["text"]) for handle, block in zip(handles, blocks, strict=True)
+        )
+        return handles
+
+    def recall_bound_memory(self):
+        recalled = super().recall_bound_memory()
+        self.values.update((item["handle"], item["text"]) for item in recalled["items"])
+        return recalled
+
+    def invoke_bound_composed_tool_model_inference(self, *, layout, generation, transcript=None):
+        from branespace.app.services.agent_tools.function_tool_model_execution import (
+            _BoundFunctionToolModel,
+        )
+        from branespace.kernel.domain.agent_tools.definitions import tool_definition_set_digest
+
+        model = object.__new__(_BoundFunctionToolModel)
+        model.contextual = False
+        model.identity = SimpleNamespace(model_id="synthetic-model")
+        model.document = SimpleNamespace(
+            function_tool_bindings=SimpleNamespace(
+                bindings=tuple(
+                    SimpleNamespace(definition=item.definition) for item in self.tool_definitions
+                )
+            )
+        )
+        digest = tool_definition_set_digest(
+            "sha256:" + "1" * 64, [item.definition.payload for item in self.tool_definitions]
+        )
+        model.admission = SimpleNamespace(
+            model_scope=SimpleNamespace(
+                payload={"tool_context": {"tool_definition_set_digest": digest}}
+            )
+        )
+        texts = tuple(self.values[handle] for handle in layout)
+        self.requests.append(
+            model.request(texts, (), generation, (), text_composition="ordered_text.v1")
+        )
+        return super().invoke_bound_composed_tool_model_inference(
+            layout=layout, generation=generation, transcript=transcript
+        )
+
+
 class FunctionToolStrategyTests(unittest.TestCase):
     def setUp(self):
         self.previous = {
@@ -184,6 +269,31 @@ class FunctionToolStrategyTests(unittest.TestCase):
                 self.assertEqual(result["output"][0]["text"], "Done.")
                 self.assertEqual(context.move_roles, ["memory", "model"])
                 self.assertEqual(context.function_calls, [])
+
+    def test_optional_attachment_profile_keeps_no_tool_turn_and_bound_memory(self):
+        context = FunctionContext(replies=(_final_action_document("Done."),), memory_mode="bound")
+        context.execution_profile = OPTIONAL_CONTEXTUAL_PROFILE
+        # Attachments remain Core-private, outside the exact public Agent request.
+        request = _request("Complete this exact goal.")
+        result = self.strategy.handle(request, context)
+        self.assertEqual(result["output"][0]["text"], "Done.")
+        self.assertEqual(context.move_roles, ["memory", "model"])
+        self.assertEqual(context.function_calls, [])
+        self.assertEqual(context.sealed_blocks[0][0]["text"], "Complete this exact goal.")
+
+    def test_optional_attachment_profile_keeps_tool_exchange_and_finalizer(self):
+        context = FunctionContext(
+            replies=(1, _final_action_document("Draft."), _final_action_document("Verified.")),
+            observations=(_observation(succeeded=True),),
+        )
+        context.execution_profile = OPTIONAL_CONTEXTUAL_PROFILE
+        result = self.run_context(context)
+        self.assertEqual(result["output"][0]["text"], "Verified.")
+        self.assertEqual(context.move_roles, ["model", "function_tool", "model", "model"])
+        self.assertEqual(len(context.function_calls), 1)
+        self.assertTrue(
+            all(call["transcript"] is context.transcript for call in context.model_calls[1:])
+        )
 
     def test_known_failure_can_replan_call_again_and_review_complete_exchange(self):
         context = FunctionContext(
@@ -348,6 +458,86 @@ class FunctionToolStrategyTests(unittest.TestCase):
         self.assertEqual(len(context.model_calls), 32)
         self.assertEqual(context.function_calls, [])
 
+    def test_composed_inputs_preserve_memory_goals_skills_and_later_layouts(self):
+        for memory_count, goal_count, skills in ((8, 1, False), (17, 32, True), (32, 32, True)):
+            with self.subTest(memory_count=memory_count, goals=goal_count, skills=skills):
+                context = ComposedInputContext(
+                    memory_count=memory_count,
+                    skills=skills,
+                    replies=(1, _final_action_document("Draft."), _final_action_document("Done.")),
+                    observations=(_observation(succeeded=True),),
+                )
+                metadata = {
+                    "branespace.conversation_turn.v1": _conversation_turn_metadata(),
+                    "branespace.conversation_context.v1": {
+                        "schema_version": 1,
+                        "truncated": False,
+                        "messages": (
+                            {"role": "user", "content": ({"type": "text", "text": "HISTORY"},)},
+                        ),
+                    },
+                    "branespace.operation_workspace.v1": {
+                        "schema_version": 1,
+                        "working_directory": "/synthetic/work",
+                        "input_directory": "/synthetic/inputs",
+                        "output_directory": "/synthetic/outputs",
+                        "input_files": (),
+                        "output_limits": {
+                            "max_files": 4,
+                            "max_file_bytes": 786432,
+                            "max_aggregate_bytes": 2097152,
+                        },
+                    },
+                }
+                goals = tuple(f"GOAL_{i}" for i in range(goal_count))
+                result = self.strategy.handle(_request(*goals, metadata=metadata), context)
+                self.assertEqual(result["output"][0]["text"], "Done.")
+                self.assertEqual(len(context.requests), 3)
+                first_layout = context.model_calls[0]["layout"]
+                if memory_count == 8:
+                    self.assertEqual(len(first_layout), 17)
+                memories = tuple(f"memory:{i}" for i in range(memory_count))
+                bases = tuple(f"base:{i}" for i in range(goal_count))
+                self.assertEqual(
+                    tuple(h for h in first_layout if h.startswith("memory:")), memories
+                )
+                self.assertEqual(first_layout[-goal_count:], bases)
+                self.assertEqual(tuple(context.values[h] for h in bases), goals)
+                self.assertTrue(
+                    all(first_layout.index(h) < first_layout.index(bases[0]) for h in memories)
+                )
+                transient_texts = [
+                    block["text"] for blocks in context.transient_seals for block in blocks
+                ]
+                self.assertFalse(any(context.values[h] in transient_texts for h in memories))
+                self.assertEqual(len(context.reads), int(skills))
+                if skills:
+                    self.assertIn(
+                        "UNIQUE_SKILL_INSTRUCTION", context.requests[0].payload["input"][0]["text"]
+                    )
+                for call, request in zip(context.model_calls, context.requests, strict=True):
+                    self.assertEqual(call["layout"][: len(first_layout)], first_layout)
+                    self.assertEqual(len(request.payload["input"]), 1)
+                    self.assertEqual(
+                        request.payload["input"][0]["text"],
+                        "\n\n".join(context.values[h] for h in call["layout"]),
+                    )
+                self.assertIsNone(context.model_calls[0]["transcript"])
+                self.assertTrue(
+                    all(
+                        call["transcript"] is context.transcript for call in context.model_calls[1:]
+                    )
+                )
+                self.assertGreater(len(context.model_calls[-1]["layout"]), len(first_layout))
+
+    def test_composed_callback_unavailable_never_falls_back_to_flat_callback(self):
+        context = FunctionContext(replies=(_final_action_document("Must not run."),))
+        context.invoke_bound_composed_tool_model_inference = None
+        with self.assertRaisesRegex(RuntimeError, "composed model input is unavailable"):
+            self.run_context(context)
+        self.assertEqual(context.model_calls, [])
+        self.assertEqual(context.function_calls, [])
+
     def test_handler_rejects_legacy_or_forged_context_before_sealing_or_calling(self):
         for field, value in (
             ("schema_version", True),
@@ -387,7 +577,7 @@ class CoreFunctionToolsWorkerExecutionTests(unittest.TestCase):
         from tests.unit.app.services.agent_tools.test_function_tool_custody import PRIVATE
 
         class EngineHost(CustodyHost):
-            def invoke_bound_tool_model_inference(self, *, operation_ordinal, payload):
+            def invoke_bound_composed_tool_model_inference(self, *, operation_ordinal, payload):
                 response = super().invoke_bound_tool_model_inference(
                     operation_ordinal=operation_ordinal, payload=payload
                 )

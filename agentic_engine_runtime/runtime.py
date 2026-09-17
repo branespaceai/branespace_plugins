@@ -64,6 +64,10 @@ _FUNCTION_TOOL_CONTRACTS = (
         "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
         "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6",
     ),
+    (
+        "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
+        "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2",
+    ),
 )
 _CONTEXTUAL_AGENT_RUN_EXECUTION_PROFILES = frozenset(
     (
