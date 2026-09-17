@@ -75,6 +75,7 @@ class Generation:
     exact_rerank_version: int
     rerank_rule_digest: str
     created_operation_id: str
+    inherited_state_materialized: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +128,7 @@ SELECT projection_key, provider_id, corpus_id, index_generation,
        dimensions, algorithm_id, algorithm_digest, index_kind_id,
        index_kind_digest, ranking_space_id, ranking_space_digest, metric,
        normalization, exact_rerank_id, exact_rerank_version, rerank_rule_digest,
-       created_operation_id
+       created_operation_id, inherited_state_materialized
 FROM relevance_local_vector_generations
 WHERE projection_key = ? AND index_generation = ?
 """.strip()
@@ -136,7 +137,7 @@ WHERE projection_key = ? AND index_generation = ?
 def generation_from_row(row: Any) -> Generation | None:
     if row is None:
         return None
-    if type(row) is not tuple or len(row) != 35:
+    if type(row) is not tuple or len(row) != 36:
         failure()
     try:
         return Generation(*row)
@@ -199,6 +200,14 @@ def stored_base_generation(generation: Generation) -> BaseGeneration | None:
     ):
         failure()
     return parsed
+
+
+def storage_base_generation(generation: Generation) -> BaseGeneration | None:
+    """Public ancestry remains provenance after inherited storage is flattened."""
+    base = stored_base_generation(generation)
+    if generation.inherited_state_materialized not in (0, 1):
+        failure()
+    return None if generation.inherited_state_materialized else base
 
 
 def validate_generation_descriptor(generation: Generation) -> RankingDescriptor:
@@ -553,7 +562,7 @@ def load_ready_generation_chain(
         if revalidated != generation:
             failure()
         newest_to_oldest.append(generation)
-        parent = stored_base_generation(generation)
+        parent = storage_base_generation(generation)
         if parent is not None and parent.generation >= coordinate.generation:
             failure()
         coordinate = parent
@@ -1650,7 +1659,7 @@ def _validate_supplied_ancestry(
     leaf: Generation,
     ancestor_generations: tuple[int, ...],
 ) -> None:
-    coordinate = stored_base_generation(leaf)
+    coordinate = storage_base_generation(leaf)
     if not ancestor_generations:
         if coordinate is not None:
             failure()
@@ -1742,36 +1751,40 @@ def _load_lineage_watermarks(
     documents: dict[tuple[str, ...], tuple[int, int]] = {}
     tombstones: dict[tuple[str, ...], tuple[int, int]] = {}
     generations_payload = canonical_json(list(lineage_generations))
-    stable_columns = ", ".join(_STABLE_KEY_COLUMNS)
-    stable_json = "json_array(" + stable_columns + ")"
-    sql = (
-        "SELECT 'document', "
-        + stable_columns
-        + ", source_corpus_revision, index_generation FROM (SELECT "
-        + stable_columns
-        + ", source_corpus_revision, index_generation, ROW_NUMBER() OVER "
-        + "(PARTITION BY "
-        + stable_columns
-        + " ORDER BY source_corpus_revision DESC, index_generation DESC) AS n "
-        + "FROM relevance_local_vector_documents WHERE projection_key=?1 "
-        + "AND index_generation IN (SELECT CAST(value AS INTEGER) FROM json_each(?2)) "
-        + "AND "
-        + stable_json
-        + " IN (SELECT value FROM json_each(?3))) WHERE n=1 UNION ALL "
-        + "SELECT 'tombstone', "
-        + stable_columns
-        + ", tombstoned_at_revision, index_generation FROM (SELECT "
-        + stable_columns
-        + ", tombstoned_at_revision, index_generation, ROW_NUMBER() OVER "
-        + "(PARTITION BY "
-        + stable_columns
-        + " ORDER BY tombstoned_at_revision DESC, index_generation DESC) AS n "
-        + "FROM relevance_local_vector_tombstones WHERE projection_key=?1 "
-        + "AND index_generation IN (SELECT CAST(value AS INTEGER) FROM json_each(?2)) "
-        + "AND "
-        + stable_json
-        + " IN (SELECT value FROM json_each(?3))) WHERE n=1"
+    stable_columns = ", ".join("d." + column for column in _STABLE_KEY_COLUMNS)
+    key_match = " AND ".join(
+        "d." + column + "=json_extract(k.value,'$[" + str(position) + "]')"
+        for position, column in enumerate(_STABLE_KEY_COLUMNS)
     )
+    # Drive composite-index lookups from the small requested key set. A computed
+    # json_array(column,...) filter would scan a generation for every batch.
+    parts = []
+    for table, kind, revision in (
+        ("relevance_local_vector_documents", "document", "source_corpus_revision"),
+        ("relevance_local_vector_tombstones", "tombstone", "tombstoned_at_revision"),
+    ):
+        parts.append(
+            "SELECT '"
+            + kind
+            + "', "
+            + ", ".join(_STABLE_KEY_COLUMNS)
+            + ", revision, index_generation FROM (SELECT "
+            + stable_columns
+            + ", d."
+            + revision
+            + " AS revision, d.index_generation, ROW_NUMBER() OVER "
+            + "(PARTITION BY "
+            + stable_columns
+            + " ORDER BY d."
+            + revision
+            + " DESC, d.index_generation DESC) AS n FROM json_each(?3) k CROSS JOIN "
+            + table
+            + " d WHERE d.projection_key=?1 AND d.index_generation IN "
+            + "(SELECT CAST(value AS INTEGER) FROM json_each(?2)) AND "
+            + key_match
+            + ") WHERE n=1"
+        )
+    sql = " UNION ALL ".join(parts)
     for key_chunk in _chunks(stable_keys, size=_WATERMARK_KEY_CHUNK_SIZE):
         key_payload = canonical_json([list(key) for key in key_chunk])
         rows = database.fetch_all(sql, (projection_key, generations_payload, key_payload))

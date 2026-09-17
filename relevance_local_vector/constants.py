@@ -29,22 +29,22 @@ HOST_PROJECTION_RANKING_DESCRIPTOR_SCHEMA_ID = (
     "relevance.projection.host_local.ranking_descriptor.v1"
 )
 
-EXACT_ALGORITHM_ID = "relevance.local_vector.exact_f32.v1"
-EXACT_ALGORITHM_DIGEST = "sha256:99606d916da49735b5e1aa13acb8482b73e20fb49687cfb5cc21894ef01cef15"
-HNSW_ALGORITHM_ID = "relevance.local_vector.usearch_hnsw_exact_f32.v1"
-HNSW_ALGORITHM_DIGEST = "sha256:e2acc9e1e98024be9ace42c3c47750569f57d5572bdc1d5e66694671f69aa375"
+EXACT_ALGORITHM_ID = "relevance.local_vector.exact_f32.v2"
+EXACT_ALGORITHM_DIGEST = "sha256:784774bd5dea1ffa6091cfe14a87692b9f37c79a53a8498e26b02b9f6ebb01e1"
+HNSW_ALGORITHM_ID = "relevance.local_vector.usearch_hnsw_exact_f32.v2"
+HNSW_ALGORITHM_DIGEST = "sha256:f701c5883d87decfd82ee80a992d6aac232fa2cbafcaf529a47c131bf526a059"
 EXACT_INDEX_KIND_ID = "relevance.index.exact_f32.v1"
 EXACT_INDEX_KIND_DIGEST = "sha256:ee24fc47bf26eb2f270f6f5700f3f773962266e1e8b78cd5d643a614c60f16ab"
 HNSW_INDEX_KIND_ID = "relevance.index.usearch_hnsw.v1"
 HNSW_INDEX_KIND_DIGEST = "sha256:49bbc98f6f151f6816945796d0885908c94aedc77c897dab089e732f2e8e1223"
 RANKING_SPACE_ID = "relevance.local_vector.cosine_f32.v1"
-QUERY_AGGREGATION_ID = "relevance.query.embedding_centroid_equal_weight_unit_l2.v1"
-QUERY_AGGREGATION_DIGEST = "sha256:d6b273a1eecfaffd6bff67c2b37cccf533e4afe6d4fc6d200edf064361abe5b7"
+QUERY_AGGREGATION_ID = "relevance.local_vector.whole_focus_max_cosine.v1"
+QUERY_AGGREGATION_DIGEST = "sha256:b8b7e7c6c85e315f06ccf9636d9dde38a74e37c090e832ce2c2b1f49c25e8ac2"
 METRIC = "cosine"
 NORMALIZATION = "unit_l2"
 EXACT_RERANK_ID = "relevance.local_vector.cosine_f32_rerank"
-EXACT_RERANK_VERSION = 1
-RERANK_RULE_DIGEST = "sha256:3e8074f02c4d4ad2d9204c9c0a97fa6fe5e18231d85cd1206814e4df79047765"
+EXACT_RERANK_VERSION = 2
+RERANK_RULE_DIGEST = "sha256:fbce5da931ccb0bf0830cc6a1c6f8c7599e1359adeeca30ff231629291e69e33"
 SCORE_SEMANTICS_ID = "relevance.local_vector.cosine_score.v1"
 SCORE_SEMANTICS_DIGEST = "sha256:495969fe7da9d47a0ba783b03e91292b0b79b02f8e790a50746ad8380767a11e"
 

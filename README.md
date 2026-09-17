@@ -73,15 +73,29 @@ selected only with a bounded source-count proof of at most 4,096 eligible
 vectors. From 4,097 through 1,000,000, the provider selects the HNSW profile
 using the pinned `usearch==2.26.2` accelerator. Its process-local index only
 nominates a bounded candidate set. Final scores and order always come from the
-exact float32 reranker. Multi-message query
-embeddings use Core's sealed equal-weight float64 centroid and unit-L2
-normalization identity, which is part of the ranking-space digest. The HNSW
-cache is expendable and is rebuilt from SQLite on its first query after restart.
-Steady-state cache hits do not rescan or decode the full SQLite vector set.
-Cold rebuilds and exact scans use bounded keyset pages, each through a fresh
-provider-database transaction, rather than assuming the host facade can return
-an entire corpus at once. Chain depth and total scanned rows are explicitly
-bounded and fail closed when exceeded.
+exact float32 reranker. Conversation queries read the sealed whole-focus message
+references in bounded pages and reuse the compatible stored message vectors.
+Every focus message contributes; each candidate is scored by its maximum cosine,
+with an exact winning focus anchor. No Core centroid, language-specific token
+weighting, or message-length importance factor participates.
+
+The neutral pool is the union of up to 512 eligible HNSW nominations per focus
+message (all candidates for the exact-scan profile). Contextual feedback changes
+priority by `direction * strength * population_sigma / 2`, with strengths 1/2/3.
+Sigma comes from the complete neutral pool before feedback and pagination.
+Eligible positively assessed targets can re-enter ranking without changing that
+sigma. Zero variance uses assessment direction and strength to break score ties.
+Raw cosine remains separate from priority. Feedback facts are supplied by Core's
+scoped invocation context; the provider owns only their interpretation.
+
+The process-local HNSW cache is rebuilt from provider SQLite after restart.
+Compatible successor generations copy the index and update changed vectors;
+ready snapshots remain immutable. Storage generations periodically materialize
+inherited documents and tombstones in bounded, indexed transactions before
+committing the seed receipt. This retains source revisions and vector bytes,
+preserves public base provenance, and prevents an ever-growing ancestry chain
+without embedding again. Partial model-free copies can be abandoned by the
+existing recovery protocol. Cold database reads use bounded keyset pages.
 Registration fails visibly before publishing the provider if the pinned
 accelerator is missing or incompatible; runtime queries never fall back to an
 unbounded Python scan.

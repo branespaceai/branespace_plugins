@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from threading import RLock
 from typing import Any
 
 from branespace.plugin_api.contracts.models.embed_v1 import ModelEmbeddingVectorSpace
@@ -30,6 +32,7 @@ from .constants import (
     SCORE_SEMANTICS_DIGEST,
     SCORE_SEMANTICS_ID,
 )
+from .conversation import canonical_priority, rank_conversation, reference_key
 from .store import (
     Document,
     Generation,
@@ -39,7 +42,7 @@ from .store import (
     load_ready_generation_chain,
     load_tombstone_page,
     projection_key_for,
-    stored_base_generation,
+    storage_base_generation,
     validate_generation_descriptor,
 )
 from .validation import (
@@ -50,6 +53,9 @@ from .validation import (
     unavailable,
 )
 from .vectors import canonical_score, cosine_f32, parse_embedding_response
+
+_DOCUMENT_CACHE = OrderedDict()
+_DOCUMENT_CACHE_LOCK = RLock()
 
 
 def query_relevance(request: Any, context: Any) -> dict[str, Any]:
@@ -70,6 +76,9 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
             return _validated_response(parsed, _unavailable_response(parsed, generation))
         if not _context_vector_space_matches_generation(context, generation):
             return _validated_response(parsed, _unavailable_response(parsed, generation))
+
+        if parsed.payload["query"].get("material_class") == "conversation.message_references":
+            return _conversation_query(parsed, context, route, generation)
 
         try:
             embedding = parse_embedding_response(context.embed_query(), expected_count=1)
@@ -221,7 +230,7 @@ def _load_current_documents(
         tenant_scope_digest=leaf.tenant_scope_digest,
         authority_binding_digest=leaf.authority_binding_digest,
         provider_runtime_artifact_digest=leaf.provider_runtime_artifact_digest,
-        base_generation=stored_base_generation(leaf),
+        base_generation=storage_base_generation(leaf),
         maintenance_route_digest=leaf.maintenance_route_digest,
         projection_space_digest=leaf.projection_space_digest,
     )
@@ -635,3 +644,133 @@ def _validated_response(
     parsed = RelevanceQueryResponse.from_payload(response)
     validate_relevance_query_response_for_request(request, parsed)
     return response
+
+
+def _conversation_query(parsed, context, route, generation):
+    classes = tuple(dict(item) for item in parsed.target_classes)
+    cache_key = canonical_digest(
+        {
+            "generation": generation.target_generation_digest,
+            "projection": generation.projection_key,
+            "classes": list(classes),
+        }
+    )
+    # Access rechecks this operation's authority even when its index is warm.
+    _database = context.provider_database
+    with _DOCUMENT_CACHE_LOCK:
+        documents = _DOCUMENT_CACHE.get(cache_key)
+    if documents is None:
+        documents = _load_current_documents(
+            context=context, route=route, generation=generation, target_classes=classes
+        )
+        with _DOCUMENT_CACHE_LOCK:
+            _DOCUMENT_CACHE[cache_key] = documents
+            _DOCUMENT_CACHE.move_to_end(cache_key)
+            while len(_DOCUMENT_CACHE) > 4:
+                _DOCUMENT_CACHE.popitem(last=False)
+    by_reference = {reference_key(item.claim_payload["target"]): item for item in documents}
+    focus = []
+    cursor = ""
+    expected_count = parsed.payload["query"]["snapshot"]["message_count"]
+    while True:
+        page = context.read_focus_page(after=cursor, limit=128)
+        if page["message_count"] != expected_count:
+            unavailable()
+        for item in page["items"]:
+            reference = item["reference"]
+            document = by_reference.get(reference_key(reference))
+            if document is None:
+                if route["source_plugin_id"] == "ai.branespace.core.conversations":
+                    unavailable()
+                # Another source may use a different vector space. Its provider
+                # explicitly embeds the same sealed focus in that space.
+                focus = _embed_paged_focus(context, generation, expected_count)
+                break
+            focus.append((dict(reference), document.vector))
+        else:
+            cursor = page["next_cursor"]
+            if cursor is not None:
+                continue
+        break
+    if (
+        len(focus) != expected_count
+        or len({reference_key(ref) for ref, _ in focus}) != expected_count
+    ):
+        unavailable()
+    assessments = []
+    cursor = ""
+    while True:
+        page = context.read_feedback_page(after=cursor, limit=256)
+        if page["revision"] != parsed.payload["query"]["snapshot"]["feedback_revision"]:
+            unavailable()
+        assessments.extend(page["items"])
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    nominate = None
+    if route["ranking"]["algorithm_id"] == HNSW_ALGORITHM_ID:
+        family_key = canonical_digest(
+            {
+                "projection": generation.projection_key,
+                "space": generation.projection_space_digest,
+                "classes": list(classes),
+            }
+        )
+
+        def nominate(vector, count):
+            return hnsw_candidates(
+                cache_key=cache_key,
+                load_documents=lambda: documents,
+                query_vector=vector,
+                candidate_count=count,
+                family_key=family_key,
+            )
+    elif len(documents) > EXACT_SCAN_LIMIT:
+        unavailable()
+    ranked, _sigma, _neutral_count = rank_conversation(
+        documents=documents,
+        focus=tuple(focus),
+        nominate=nominate,
+        assessments=tuple(assessments),
+    )
+    state, coverage, freshness = _coverage(generation, route["corpus_revision"])
+    response = _response_base(
+        parsed, generation=generation, state=state, coverage=coverage, freshness=freshness
+    )
+    claims = []
+    for rank, item in enumerate(ranked[: parsed.payload["max_results"]], start=1):
+        claim = _claim(
+            rank=rank,
+            score=item.cosine,
+            document=item.document,
+            route=route,
+            generation=generation,
+            coverage=coverage,
+            freshness=freshness,
+        )
+        claim["priority"] = canonical_priority(item.priority)
+        claim["context_match"] = item.context_match
+        claims.append(claim)
+    response["claims"] = claims
+    return _validated_response(parsed, response)
+
+
+def _embed_paged_focus(context, generation, expected_count):
+    focus = []
+    cursor = ""
+    while True:
+        page = context.embed_focus_page(after=cursor, limit=16)
+        embedding = parse_embedding_response(
+            page["embedding_response"], expected_count=len(page["items"])
+        )
+        if embedding.vector_space_digest != generation.vector_space_digest:
+            unavailable()
+        focus.extend(
+            (dict(item["reference"]), vector)
+            for item, vector in zip(page["items"], embedding.vectors, strict=True)
+        )
+        if len(focus) > expected_count:
+            unavailable()
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return focus

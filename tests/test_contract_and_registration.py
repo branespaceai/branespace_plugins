@@ -222,7 +222,7 @@ class ContractAndRegistrationTests(unittest.TestCase):
             provider_ranking.projection_space_digest,
         )
 
-    def test_query_aggregation_identity_matches_core_protocol(self) -> None:
+    def test_query_aggregation_identity_describes_whole_focus_max_cosine(self) -> None:
         self.assertEqual(
             QUERY_AGGREGATION_DIGEST,
             canonical_digest(
@@ -233,9 +233,9 @@ class ContractAndRegistrationTests(unittest.TestCase):
                     "aggregation_id": QUERY_AGGREGATION_ID,
                     "input_vector_encoding": "base64-f32le",
                     "accumulator": "float64",
-                    "weighting": "equal",
-                    "output_normalization": "unit_l2",
-                    "output_vector_encoding": "base64-f32le",
+                    "pairwise": "cosine",
+                    "reduction": "maximum",
+                    "anchor_ties": "ascending_target_key",
                 }
             ),
         )

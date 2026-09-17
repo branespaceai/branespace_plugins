@@ -44,7 +44,7 @@ _ACCELERATOR_UNAVAILABLE = (
 )
 
 _CACHE_LOCK = threading.RLock()
-_CACHE: OrderedDict[str, tuple[Any, tuple[Document, ...]]] = OrderedDict()
+_CACHE: OrderedDict[str, tuple[Any, dict[int, Document], str | None]] = OrderedDict()
 
 
 def accelerator_available(*, dimensions: int) -> bool:
@@ -84,6 +84,7 @@ def hnsw_candidates(
     load_documents: Callable[[], tuple[Document, ...]],
     query_vector: tuple[float, ...],
     candidate_count: int,
+    family_key: str | None = None,
 ) -> tuple[Document, ...]:
     if _USearchIndex is None or candidate_count < 1:
         unavailable()
@@ -96,14 +97,56 @@ def hnsw_candidates(
             documents = load_documents()
             if not documents:
                 return ()
-            index = _USearchIndex(
-                ndim=len(query_vector),
-                metric="cos",
-                dtype="f32",
-            )
-            for key, document in enumerate(documents):
-                index.add(key, _numpy.asarray(document.vector, dtype=_numpy.float32))
-            built = (index, documents)
+            # Ready entries are immutable. Copy a compatible graph before
+            # applying this generation's additions/removals, so concurrent
+            # queries can finish against their original snapshot.
+            with _CACHE_LOCK:
+                base = next(
+                    (
+                        entry
+                        for entry in reversed(_CACHE.values())
+                        if family_key is not None and entry[2] == family_key
+                    ),
+                    None,
+                )
+            if base is None:
+                index = _USearchIndex(ndim=len(query_vector), metric="cos", dtype="f32")
+                mapped = dict(enumerate(documents))
+                added = list(mapped.items())
+            else:
+                index = base[0].copy()
+                previous = {document.key: (key, document) for key, document in base[1].items()}
+                desired = {document.key: document for document in documents}
+                removed = [
+                    key
+                    for identity, (key, document) in previous.items()
+                    if identity not in desired or desired[identity].vector != document.vector
+                ]
+                if removed:
+                    index.remove(_numpy.asarray(removed, dtype=_numpy.uint64), threads=1)
+                mapped = {}
+                added = []
+                next_key = max(base[1], default=-1) + 1
+                for document in documents:
+                    old = previous.get(document.key)
+                    if old is not None and old[1].vector == document.vector:
+                        mapped[old[0]] = document
+                    else:
+                        mapped[next_key] = document
+                        added.append((next_key, document))
+                        next_key += 1
+            if len(added) < 512:
+                for key, document in added:
+                    index.add(key, _numpy.asarray(document.vector, dtype=_numpy.float32))
+            else:
+                index.add(
+                    _numpy.asarray([key for key, _ in added], dtype=_numpy.uint64),
+                    _numpy.asarray(
+                        [document.vector for _, document in added], dtype=_numpy.float32
+                    ),
+                    threads=1,
+                )
+            built = (index, mapped, family_key)
             with _CACHE_LOCK:
                 # Concurrent misses may both rebuild the expendable index. Keep
                 # the first complete entry and discard the duplicate.
@@ -114,7 +157,7 @@ def hnsw_candidates(
                 _CACHE.move_to_end(cache_key)
                 while len(_CACHE) > ANN_CACHE_GENERATIONS:
                     _CACHE.popitem(last=False)
-        index, cached_documents = cached
+        index, cached_documents, _family = cached
         count = min(candidate_count, len(cached_documents))
         matches = index.search(_numpy.asarray(query_vector, dtype=_numpy.float32), count)
         raw_keys = getattr(matches, "keys", None)
@@ -125,7 +168,7 @@ def hnsw_candidates(
             not keys
             or len(keys) > count
             or len(set(keys)) != len(keys)
-            or any(key < 0 or key >= len(cached_documents) for key in keys)
+            or any(key not in cached_documents for key in keys)
         ):
             unavailable()
         return tuple(cached_documents[key] for key in keys)

@@ -14,6 +14,7 @@ from typing import Any
 from branespace.plugin_api.contracts.models.embed_v1 import ModelEmbeddingVectorSpace
 
 from .accelerator import accelerator_available
+from .compaction import materialize_inherited_state, require_seed_reservation
 from .constants import (
     EXACT_INDEX_KIND_ID,
     EXACT_SCAN_LIMIT,
@@ -24,6 +25,7 @@ from .constants import (
     HOST_PROJECTION_WORKER_REQUEST_SCHEMA_ID,
     KEY_PAGE_SIZE,
     MAX_COW_SCANNED_ROWS,
+    MAX_GENERATION_CHAIN_DEPTH,
     MAX_INDEX_ITEMS,
     MUTATION_DOCUMENT_CHUNK_SIZE,
     MUTATION_TOMBSTONE_CHUNK_SIZE,
@@ -232,12 +234,12 @@ def _seed(
         coverage=coverage,
         indexed_through_revision=base_coordinate.indexed_through_revision,
     )
-    ancestors = _load_ready_ancestors(request, context)
+    ancestors = _load_ready_ancestors(request, context, for_seed=True)
     if not ancestors or ancestors[-1].index_generation != base_coordinate.generation:
         failure()
     try:
 
-        def work(database: Any) -> dict[str, Any]:
+        def work(database: Any) -> dict[str, Any] | None:
             current = load_generation(
                 database,
                 projection_key=request.projection_key,
@@ -306,6 +308,37 @@ def _seed(
             )
             if replay is not None:
                 return _validate_provider_receipt(replay, request=request)
+            return None
+
+        replay = context.provider_database.with_transaction(work)
+        if replay is not None:
+            return replay
+        materialized = len(ancestors) >= MAX_GENERATION_CHAIN_DEPTH // 2
+        if materialized:
+            materialize_inherited_state(
+                context.provider_database,
+                projection_key=request.projection_key,
+                index_generation=request.target_generation.generation,
+                operation_id=request.operation_id,
+                ancestor_generations=tuple(item.index_generation for item in ancestors),
+            )
+
+        def finish(database: Any) -> dict[str, Any]:
+            require_seed_reservation(
+                database,
+                projection_key=request.projection_key,
+                index_generation=request.target_generation.generation,
+                operation_id=request.operation_id,
+            )
+            if materialized:
+                changed = database.execute(
+                    "UPDATE relevance_local_vector_generations "
+                    "SET inherited_state_materialized=1 "
+                    "WHERE projection_key=? AND index_generation=? AND state='building'",
+                    (request.projection_key, request.target_generation.generation),
+                )
+                if changed != 1:
+                    failure()
             complete_operation(
                 database,
                 operation_id=request.operation_id,
@@ -319,7 +352,7 @@ def _seed(
             )
             return receipt
 
-        return context.provider_database.with_transaction(work)
+        return context.provider_database.with_transaction(finish)
     except LocalVectorRelevanceError:
         raise
     except Exception:
@@ -655,8 +688,22 @@ def _reserve(
 def _load_ready_ancestors(
     request: _MaintenanceRequest,
     context: Any,
+    *,
+    for_seed: bool = False,
 ) -> tuple[Generation, ...]:
     try:
+        if not for_seed and request.base_generation is not None:
+            leaf = context.provider_database.with_transaction(
+                lambda database: load_generation(
+                    database,
+                    projection_key=request.projection_key,
+                    index_generation=request.target_generation.generation,
+                )
+            )
+            if leaf is not None and leaf.inherited_state_materialized:
+                if not _generation_matches_request(leaf, request):
+                    failure()
+                return ()
         return load_ready_generation_chain(
             context.provider_database,
             projection_key=request.projection_key,

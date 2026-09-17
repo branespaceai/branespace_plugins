@@ -272,7 +272,10 @@ def validate_maintenance_items(
         seen.add(key)
         parent = validate_brane_reference(item["presentable_parent"], authority_id=authority_id)
         lineage_raw = require_sequence(item["source_lineage"], maximum=8)
-        if not lineage_raw:
+        if not lineage_raw and not (
+            target == parent and target["brane_id"] == target["version_brane_id"]
+            and target["brane_type_id"] == target["version_brane_type_id"]
+        ):
             failure()
         lineage: list[dict[str, Any]] = []
         lineage_identities: set[tuple[str, ...]] = set()

@@ -39,6 +39,9 @@ CREATE TABLE relevance_local_vector_generations (
     exact_rerank_version INTEGER NOT NULL CHECK (exact_rerank_version >= 1),
     rerank_rule_digest TEXT NOT NULL,
     created_operation_id TEXT NOT NULL,
+    inherited_state_materialized INTEGER NOT NULL DEFAULT 0 CHECK (
+        inherited_state_materialized IN (0, 1)
+    ),
     CHECK (
         (base_generation_payload IS NULL) = (base_generation_digest IS NULL)
     ),
