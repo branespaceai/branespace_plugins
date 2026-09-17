@@ -130,6 +130,9 @@ def handle_model_infer(request, context):
         # of native and function-tool translation modules.
         from openai_function_tools import is_tool_request
 
+        if isinstance(request.payload, Mapping) and "result_schema" in request.payload:
+            return _handle_model_infer_structured(request, context)
+
         if is_tool_request(request.payload):
             return _handle_model_infer_tools(request, context)
         return _handle_model_infer(request, context)
@@ -171,6 +174,39 @@ def _handle_model_infer(request, context):
             else MODEL_INFER_REQUEST_SCHEMA_ID
         ),
     )
+
+
+def _handle_model_infer_structured(request, context):
+    from openai_structured_outputs import (
+        StructuredTranslationError,
+        decode_response,
+        parse_request,
+        responses_payload,
+    )
+
+    try:
+        model_request = parse_request(request.payload)
+        provider_payload = responses_payload(model_request)
+    except StructuredTranslationError:
+        return _provider_failure(CapabilityProviderFailureCode.REQUEST_REJECTED)
+    connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
+    organization_id = _openai_organization_id(connection.settings)
+    api_key = connection.require_secret("api_key").reveal()
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    if organization_id is not None:
+        headers["OpenAI-Organization"] = organization_id
+    _require_openai_endpoint_url(OPENAI_RESPONSES_URL)
+    http_request = urllib.request.Request(
+        OPENAI_RESPONSES_URL,
+        data=json.dumps(provider_payload, separators=(",", ":")).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    raw = _run_openai_http_transport_process(http_request, timeout=OPENAI_INFERENCE_TIMEOUT_SECONDS)
+    try:
+        return decode_response(raw, request=model_request).payload
+    except StructuredTranslationError:
+        return _provider_failure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
 
 def _handle_model_infer_tools(request, context):
@@ -1222,6 +1258,7 @@ def _aggregate_output_text(
 
 def register(context) -> None:
     from openai_function_tools import register_tool_contracts
+    from openai_structured_outputs import register_structured_contract
 
     context.provide_capability(
         provider_id=OPENAI_PROVIDER_ID,
@@ -1248,6 +1285,7 @@ def register(context) -> None:
         connection_type_id=OPENAI_CONNECTION_TYPE_ID,
     )
     register_tool_contracts(context, provider_id=OPENAI_PROVIDER_ID)
+    register_structured_contract(context, provider_id=OPENAI_PROVIDER_ID)
     context.declare_model_provider_options(
         provider_id=OPENAI_PROVIDER_ID,
         resolver=resolve_openai_inference_options,

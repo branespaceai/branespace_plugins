@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
-EXPECTED_TEST_COUNT = 84
+EXPECTED_TEST_COUNT = 111
 PROVIDER_ROOT = Path(__file__).resolve().parents[1]
 TRUSTED_GIT = Path("/usr/bin/git")
 TRUSTED_SYSTEM_PATH = "/usr/bin:/bin"
@@ -95,11 +95,14 @@ if not result.wasSuccessful():
 RUNTIME_MODULE_ORIGIN_FENCE = r"""
 provider_origin = pathlib.Path(openai_provider.__file__).resolve(strict=True)
 native_tools_origin = pathlib.Path(openai_responses_tools.__file__).resolve(strict=True)
+structured_origin = pathlib.Path(openai_structured_outputs.__file__).resolve(strict=True)
 transport_origin = pathlib.Path(branespace_openai_http_transport.__file__).resolve(strict=True)
 if provider_origin != provider_root / "openai_provider.py":
     raise AssertionError(f"OpenAI provider import origin drifted: {provider_origin}")
 if native_tools_origin != provider_root / "openai_responses_tools.py":
     raise AssertionError(f"OpenAI native tools import origin drifted: {native_tools_origin}")
+if structured_origin != provider_root / "openai_structured_outputs.py":
+    raise AssertionError(f"OpenAI structured output import origin drifted: {structured_origin}")
 if transport_origin != provider_root / "branespace_openai_http_transport.py":
     raise AssertionError(f"OpenAI transport import origin drifted: {transport_origin}")
 """
@@ -132,6 +135,7 @@ import branespace
 import branespace_openai_http_transport
 import openai_provider
 import openai_responses_tools
+import openai_structured_outputs
 
 def require_under(path, root, label):
     resolved = pathlib.Path(path).resolve(strict=True)
@@ -171,6 +175,8 @@ if pathlib.Path(openai_provider.__file__).resolve(strict=True) != provider_origi
     raise AssertionError("OpenAI provider import origin changed during tests")
 if pathlib.Path(openai_responses_tools.__file__).resolve(strict=True) != native_tools_origin:
     raise AssertionError("OpenAI native tools import origin changed during tests")
+if pathlib.Path(openai_structured_outputs.__file__).resolve(strict=True) != structured_origin:
+    raise AssertionError("OpenAI structured output import origin changed during tests")
 if pathlib.Path(branespace_openai_http_transport.__file__).resolve(strict=True) != transport_origin:
     raise AssertionError("OpenAI transport import origin changed during tests")
 counts = {

@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.openai",
   "name": "OpenAI Provider",
-  "version": "0.1.27",
+  "version": "0.1.29",
   "type": "provider",
   "entrypoints": {
     "python": "openai_provider:register"
@@ -10,7 +10,8 @@
     "openai_provider.py",
     "openai_responses_tools.py",
     "branespace_openai_http_transport.py",
-    "openai_function_tools.py"
+    "openai_function_tools.py",
+    "openai_structured_outputs.py"
   ],
   "provider_runtime_artifacts": [
     {
@@ -47,6 +48,16 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.contextual_tools.v1",
             "contract_digest": "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v2",
+            "contract_digest": "sha256:7e30ebd748ae99242ed60010f9b71297f12547e8250ebfa793c3bcd9e3912062"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
           }
         ]
       },
@@ -97,12 +108,16 @@
     {
       "id": "ai.branespace.provider.openai.connection.account",
       "display_name": "OpenAI",
-      "aliases": ["openai"],
+      "aliases": [
+        "openai"
+      ],
       "settings_schema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "organization_id": {"type": "string"}
+          "organization_id": {
+            "type": "string"
+          }
         },
         "required": []
       },
@@ -113,7 +128,11 @@
           "display_name": "API key"
         }
       },
-      "advertised_roles": ["model.infer", "image.generate", "web.search"],
+      "advertised_roles": [
+        "model.infer",
+        "image.generate",
+        "web.search"
+      ],
       "default_recommended": true
     }
   ]

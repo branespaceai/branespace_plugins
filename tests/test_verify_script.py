@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import ast
 import importlib.util
 import os
-import pathlib
 import subprocess
 import sys
 import tempfile
@@ -80,7 +80,7 @@ def _exact_repository_inputs(
 
 
 class VerifyScriptTests(unittest.TestCase):
-    def test_native_tool_runtime_shadow_module_is_rejected(self) -> None:
+    def test_runtime_shadow_modules_are_rejected(self) -> None:
         verify = _load_verify_module()
         with tempfile.TemporaryDirectory(dir="/tmp") as temporary_directory:
             temporary_root = Path(temporary_directory).resolve(strict=True)
@@ -89,6 +89,7 @@ class VerifyScriptTests(unittest.TestCase):
             expected_paths = {
                 "openai_provider": provider_root / "openai_provider.py",
                 "openai_responses_tools": provider_root / "openai_responses_tools.py",
+                "openai_structured_outputs": provider_root / "openai_structured_outputs.py",
                 "branespace_openai_http_transport": (
                     provider_root / "branespace_openai_http_transport.py"
                 ),
@@ -101,24 +102,37 @@ class VerifyScriptTests(unittest.TestCase):
                 module = ModuleType(module_name)
                 module.__file__ = str(path)
                 modules[module_name] = module
-            namespace = {
-                "pathlib": pathlib,
-                "provider_root": provider_root,
-                **modules,
-            }
+            runner_imports = ast.Module(
+                body=[
+                    node
+                    for node in ast.parse(verify.TEST_RUNNER).body
+                    if isinstance(node, ast.Import)
+                ],
+                type_ignores=[],
+            )
+            namespace = {"provider_root": provider_root}
+            with mock.patch.dict(sys.modules, {"branespace": ModuleType("branespace"), **modules}):
+                exec(compile(runner_imports, "<verifier-imports>", "exec"), namespace)
             exec(verify.RUNTIME_MODULE_ORIGIN_FENCE, namespace)
 
-            shadow_path = temporary_root / "shadow" / "openai_responses_tools.py"
-            shadow_path.parent.mkdir()
-            shadow_path.write_text("# shadow\n", encoding="utf-8")
-            shadow_module = ModuleType("openai_responses_tools")
-            shadow_module.__file__ = str(shadow_path)
-            namespace["openai_responses_tools"] = shadow_module
-            with self.assertRaisesRegex(
-                AssertionError,
-                "OpenAI native tools import origin drifted",
+            for module_name, label in (
+                ("openai_responses_tools", "native tools"),
+                ("openai_structured_outputs", "structured output"),
             ):
-                exec(verify.RUNTIME_MODULE_ORIGIN_FENCE, namespace)
+                with self.subTest(module_name=module_name):
+                    shadow_path = temporary_root / "shadow" / f"{module_name}.py"
+                    shadow_path.parent.mkdir(exist_ok=True)
+                    shadow_path.write_text("# shadow\n", encoding="utf-8")
+                    shadow_module = ModuleType(module_name)
+                    shadow_module.__file__ = str(shadow_path)
+                    with (
+                        mock.patch.dict(namespace, {module_name: shadow_module}),
+                        self.assertRaisesRegex(
+                            AssertionError,
+                            f"OpenAI {label} import origin drifted",
+                        ),
+                    ):
+                        exec(verify.RUNTIME_MODULE_ORIGIN_FENCE, namespace)
 
     def test_verifier_custody_and_exact_owned_suite_fence(self) -> None:
         verify = _load_verify_module()
@@ -141,7 +155,7 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify.EXPECTED_TEST_COUNT, 84)
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 111)
 
         def execute_test_result_fence(tests_run: int) -> None:
             result = mock.Mock(testsRun=tests_run)
@@ -164,8 +178,8 @@ class VerifyScriptTests(unittest.TestCase):
                 },
             )
 
-        execute_test_result_fence(84)
-        for drifted_count in (82, 83, 85):
+        execute_test_result_fence(111)
+        for drifted_count in (84, 107, 110, 112):
             with (
                 self.subTest(drifted_count=drifted_count),
                 self.assertRaises(SystemExit),

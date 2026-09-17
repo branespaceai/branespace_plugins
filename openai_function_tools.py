@@ -15,6 +15,11 @@ from branespace.plugin_api.contracts.model_infer_tools_v1 import (
     ModelInferenceToolsResponse,
     validate_model_infer_tools_request_payload,
 )
+from branespace.plugin_api.contracts.models.infer_contextual_tools_v2 import (
+    MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_ID,
+    validate_contextual_model_infer_tools_v2_request_payload,
+)
 from branespace.plugin_api.runtime.agent_tool_contributions_v1 import (
     ModelToolContractCompatibility,
 )
@@ -31,6 +36,7 @@ TOOL_RESPONSE_MODELS = {
 TOOL_CONTRACTS = (
     (MODEL_INFER_TOOLS_CONTRACT_ID, MODEL_INFER_TOOLS_CONTRACT_DIGEST),
     (MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST),
+    (MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_DIGEST),
 )
 TOOL_FIELDS = frozenset({"tool_definitions", "tool_definition_set_digest", "tool_exchange"})
 
@@ -40,12 +46,18 @@ def is_tool_request(payload: object) -> bool:
 
 
 def parse_request(payload: object) -> tuple[Mapping, dict]:
-    blocks = payload.get("input") if isinstance(payload, Mapping) else None
-    contextual = isinstance(blocks, Sequence) and any(
-        isinstance(block, Mapping) and block.get("type") == "artifact" for block in blocks
-    )
-    validated = validate_model_infer_tools_request_payload(payload, contextual=contextual)
+    if isinstance(payload, Mapping) and payload.get("schema_version") == 2:
+        validated = validate_contextual_model_infer_tools_v2_request_payload(payload)
+    else:
+        blocks = payload.get("input") if isinstance(payload, Mapping) else None
+        contextual = isinstance(blocks, Sequence) and any(
+            isinstance(block, Mapping) and block.get("type") == "artifact" for block in blocks
+        )
+        validated = validate_model_infer_tools_request_payload(payload, contextual=contextual)
     base = {key: value for key, value in validated.items() if key not in TOOL_FIELDS}
+    # Only the already validated adapter-local base uses the existing text or
+    # artifact formatter. A v2 tool request retains its validated version.
+    base["schema_version"] = 1
     if base.get("model", {}).get("requested_model_id") not in TOOL_RESPONSE_MODELS:
         raise AgentToolContractValidationError("invalid_model_tools_request")
     return validated, base

@@ -28,13 +28,18 @@ qualification are established.
 ## Function tools under development
 
 The R&D checkout adds `model.infer.tools.v1` and
-`model.infer.contextual_tools.v1` using
+`model.infer.contextual_tools.v1`, and `model.infer.contextual_tools.v2` using
 [Responses function calling](https://developers.openai.com/api/docs/guides/function-calling).
 Core still owns tool selection, execution, approvals, and result disclosure.
 The provider translates exact validated definitions and the host-owned ordered
 exchange into a fresh request, with response storage and parallel calls disabled.
 Optional schema properties remain optional through explicit `strict: false`;
 Core independently admits arguments before any tool runs.
+
+The v2 contextual tool contract permits zero or more selected artifacts. A
+text-only request sends no synthetic attachment; real artifacts retain the same
+bounded validation and image/file formatting. The v1 contextual contract still
+requires an artifact, and both versions return the existing tools.v1 response.
 
 Compatibility declarations name only `gpt-5.5`, `gpt-5.6`, `gpt-5.6-sol`,
 `gpt-5.6-terra`, and `gpt-5.6-luna`, separately for each new contract.
@@ -53,8 +58,8 @@ multiple calls reject as a whole, before any tool execution.
 
 Tests use offline fixtures and disposable loopback peers through the actual
 transport process. No account or live-model conformance is claimed yet. The
-frozen 84-test release inventory below predates this slice and remains pending
-the separately authorized release-qualification pass.
+current provider-owned inventory contains 111 tests; release qualification
+remains separate from these R&D checks.
 
 ## Provider-owned verification
 
@@ -81,7 +86,7 @@ clean provider HEAD, but may ignore only material beneath Core's exact lexical
 `.venv/` directory so the selected interpreter can live there. Provider ignored
 material and every other ignored Core path remain forbidden. Installed mode
 rejects Core source-path environment and requires `branespace` to resolve
-beneath the selected Python's prefix. Both modes require the exact 84-test
+beneath the selected Python's prefix. Both modes require the exact 111-test
 provider-owned suite with zero skips, expected failures, unexpected successes,
 failures, or errors; run Ruff without a cache; and recheck repository
 currentness after the gate.
@@ -91,3 +96,20 @@ production-readiness classification. Production classification additionally
 requires the Branespace release wrapper to bind the exact provider commit and
 installed Core artifact in the compatibility lock and canonical artifact
 receipt.
+
+## Structured Memory inference under development
+
+The separate `model.infer.structured.v1` contract uses native strict
+[Responses structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
+The adapter preserves ordered text and the supplied output-token limit. It accepts
+only the five explicit models listed for function tools above, with the same
+finite response aliases. Optional object properties or excessive native enum
+counts reject before credentials or HTTP; no schema constraints are dropped.
+Root unions and scalar schemas use a private wire wrapper that is validated and
+removed before Core checks the original exact schema.
+
+Only completed, bounded, validated JSON becomes a result. Token-limited output,
+provider stops, and refusals carry a fixed outcome without partial text or refusal
+prose. No retry or plain-text fallback occurs. This adds Memory's child contract;
+ordinary inference and the Agent's main tool protocol remain unchanged. Tests are
+offline R&D evidence, not a claim of live-provider or release conformance.

@@ -12,7 +12,13 @@ from branespace.plugin_api.contracts.agent_tools_v1 import (
     AgentToolDefinition,
     tool_definition_set_digest,
 )
-from branespace.plugin_api.contracts.model_infer_tools_v1 import ModelInferenceToolsResponse
+from branespace.plugin_api.contracts.model_infer_tools_v1 import (
+    ContextualModelInferenceToolsRequest,
+    ModelInferenceToolsResponse,
+)
+from branespace.plugin_api.contracts.models.infer_contextual_v1 import (
+    MAX_CONTEXTUAL_ARTIFACT_BYTES,
+)
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
@@ -34,7 +40,12 @@ from test_http_transport_child import (
 
 import openai_provider
 from branespace_openai_http_transport import OpenAIHttpTransportError
-from openai_function_tools import TOOL_CONTRACTS, TOOL_RESPONSE_MODELS, decode_response
+from openai_function_tools import (
+    TOOL_CONTRACTS,
+    TOOL_RESPONSE_MODELS,
+    decode_response,
+    parse_request,
+)
 
 MODEL = "gpt-5.5"
 CALL = "11111111-1111-4111-8111-111111111111"
@@ -202,6 +213,106 @@ class OpenAIFunctionToolTests(unittest.TestCase):
         self.assertEqual(calls[0]["body"]["model"], MODEL)
         self.assertNotIn(payload["input"][1]["artifact_id"], json.dumps(calls))
 
+    def test_optional_contextual_tools_without_artifacts_keep_v2_request_and_v1_response(self):
+        payload = request_payload(exchange()) | {"schema_version": 2}
+        payload["input"].append({"type": "text", "text": "The current goal."})
+        validated, base = parse_request(payload)
+        self.assertEqual(validated["schema_version"], 2)
+        self.assertEqual(base["schema_version"], 1)
+        for response in (native_message(), native_call()):
+            with self.subTest(response_type=response["type"]):
+                result, calls, context = self.invoke(payload, native_response([response]))
+                self.assertEqual(result["schema_version"], 1)
+                ModelInferenceToolsResponse.from_payload(result)
+                self.assertEqual(len(calls), 1)
+                body = calls[0]["body"]
+                self.assertEqual(
+                    body["input"][0],
+                    {"role": "user", "content": "Find notes.\n\nThe current goal."},
+                )
+                self.assertNotIn("input_file", json.dumps(body))
+                self.assertNotIn("input_image", json.dumps(body))
+                self.assertEqual(body["tools"][0]["parameters"], json.loads(SCHEMA.canonical_json))
+                self.assertEqual(body["input"][2]["type"], "function_call_output")
+                self.assertEqual(context.default_connection_requests, [OPENAI_CONNECTION_TYPE_ID])
+        self.assertEqual(payload["schema_version"], 2)
+
+    def test_optional_contextual_tools_with_one_real_artifact_preserve_exact_format(self):
+        original = contextual_request(image=b"image fixture", document=b"notes", model_id=MODEL)
+        for artifact, expected in (
+            (original["input"][1], "input_image"),
+            (original["input"][2], "input_file"),
+        ):
+            with self.subTest(media_type=artifact["media_type"]):
+                payload = (
+                    original
+                    | tool_fields()
+                    | {
+                        "schema_version": 2,
+                        "input": [
+                            {"type": "text", "text": "Use the selected attachment."},
+                            artifact,
+                        ],
+                    }
+                )
+                result, calls, _ = self.invoke(payload, native_response([native_message()]))
+                self.assertEqual(result["schema_version"], 1)
+                self.assertEqual(result["assistant_text"], "Finished")
+                self.assertEqual(len(calls), 1)
+                body = calls[0]["body"]
+                content = body["input"][0]["content"]
+                self.assertEqual([item["type"] for item in content], ["input_text", expected])
+                data_key = "image_url" if expected == "input_image" else "file_data"
+                self.assertEqual(
+                    content[1][data_key], f"data:{artifact['media_type']};base64,{artifact['data']}"
+                )
+                if expected == "input_file":
+                    self.assertEqual(content[1]["filename"], artifact["display_name"])
+                self.assertNotIn(artifact["artifact_id"], json.dumps(body))
+
+    def test_optional_contextual_tools_reject_invalid_version_bytes_or_tools_before_access(self):
+        original = contextual_request(image=b"image fixture", document=b"notes", model_id=MODEL)
+        base = original | tool_fields() | {"schema_version": 2}
+        artifact = original["input"][1]
+        bad_inputs = [
+            [original["input"][0], artifact | {"size_bytes": MAX_CONTEXTUAL_ARTIFACT_BYTES + 1}],
+            [original["input"][0], artifact | {"content_object_id": "0" * 64}],
+            [original["input"][0], artifact | {"data": "invalid base64"}],
+            [original["input"][0], artifact | {"size_bytes": 1}],
+            [original["input"][0], *([artifact] * 9)],
+            [original["input"][0]] * 17,
+            [{"type": "text", "text": ""}],
+        ]
+        invalid = [base | {"input": blocks} for blocks in bad_inputs]
+        invalid.extend(base | {"schema_version": version} for version in (2.0, True, 3))
+        invalid.extend(
+            (
+                base | {"tool_definition_set_digest": "invalid"},
+                base | {"tool_exchange": exchange()[:1]},
+                base | {"previous_response_id": "not-an-authority"},
+                base | {"model": {"requested_model_id": "gpt-5.5-future"}},
+            )
+        )
+        for index, payload in enumerate(invalid):
+            with self.subTest(case=index):
+                result, calls, context = self.invoke(payload, {})
+                self.assertIs(type(result), CapabilityProviderFailure)
+                self.assertEqual(result.code, CapabilityProviderFailureCode.REQUEST_REJECTED)
+                self.assertEqual(calls, [])
+                self.assertEqual(context.default_connection_requests, [])
+
+    def test_legacy_contextual_tools_still_require_artifacts_and_schema_version_one(self):
+        with self.assertRaises(AgentToolContractValidationError):
+            ContextualModelInferenceToolsRequest.from_payload(request_payload())
+        original = contextual_request(image=b"image fixture", document=b"notes", model_id=MODEL)
+        with self.assertRaises(AgentToolContractValidationError):
+            ContextualModelInferenceToolsRequest.from_payload(
+                original | tool_fields() | {"schema_version": 2}
+            )
+        result, calls, _ = self.invoke(request_payload(), native_response([native_message()]))
+        self.assertEqual(result["assistant_text"], "Finished")
+        self.assertEqual(calls[0]["body"]["input"], [{"role": "user", "content": "Find notes."}])
+
     def test_bad_definitions_model_or_exchange_fail_before_secret_access_or_http(self):
         wrong_digest = request_payload()
         wrong_digest["tool_definitions"][0]["definition_digest"] = "sha256:" + "0" * 64
@@ -358,7 +469,7 @@ class OpenAIFunctionToolTests(unittest.TestCase):
                 for contract, digest in TOOL_CONTRACTS
             },
         )
-        self.assertEqual(len(context.tool_compatibilities), 10)
+        self.assertEqual(len(context.tool_compatibilities), 15)
 
     def test_real_child_transport_completes_two_stateless_requests_without_native_replay(self):
         first_body = json.dumps(native_response([native_call()])).encode()

@@ -11,6 +11,7 @@ RUNTIME_ARTIFACTS = (
     REPOSITORY_ROOT / "openai_responses_tools.py",
     REPOSITORY_ROOT / "branespace_openai_http_transport.py",
     REPOSITORY_ROOT / "openai_function_tools.py",
+    REPOSITORY_ROOT / "openai_structured_outputs.py",
 )
 
 
@@ -25,6 +26,7 @@ class RepositoryContractTests(unittest.TestCase):
                 "openai_responses_tools.py",
                 "branespace_openai_http_transport.py",
                 "openai_function_tools.py",
+                "openai_structured_outputs.py",
             ],
         )
         self.assertEqual(
@@ -58,6 +60,7 @@ class RepositoryContractTests(unittest.TestCase):
                         "branespace_openai_http_transport",
                         "openai_responses_tools",
                         "openai_function_tools",
+                        "openai_structured_outputs",
                     }:
                         continue
                     if module == "branespace" or (
