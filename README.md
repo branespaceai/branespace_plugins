@@ -49,6 +49,20 @@ future revectorization, and preserves an idempotency record for the action. It
 does not physically erase the private history or prevent a later distinct
 observation from being learned as a new memory.
 
+## Saved-memory manager
+
+With a Core/Shell supporting ADR-153 bridge v2, activate this source release and
+open **Settings → Modules → Local Vector Memory → Saved memories**. Authorize
+the exact view release to inspect or search retained propositions. The manager's
+JavaScript and CSS belong to this plugin; the Shell supplies the sandbox,
+current-release checks and trusted forget confirmation. Closing the view does
+not retry uncertain effects. The host's **Retry / reconcile** action reuses the
+original private action identity within the same session and exact release.
+
+This is paired R&D source work: older installed releases do not contain the view.
+Normal release publication and activation must update both sides before this
+manager is available; source changes do not update an already active release.
+
 ## Boundaries
 
 - The plugin imports no concrete model provider and no Core application

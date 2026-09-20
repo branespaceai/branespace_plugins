@@ -16,10 +16,10 @@ if _CORE_ROOT_VALUE is not None:
     if str(_CORE_ROOT) not in sys.path:
         sys.path.insert(0, str(_CORE_ROOT))
 
-from branespace.app.services.plugin_runtime.commands import (  # noqa: E402
+from branespace.app.services.extensions.runtime.loading.registration import (  # noqa: E402
     RuntimeRegistrationContext,
 )
-from branespace.data_layer.sqlite.plugins.migrations import (  # noqa: E402
+from branespace.data_layer.sqlite.extensions.plugins.migrations import (  # noqa: E402
     PluginMigration,
     plugin_migration_authorizer,
     split_plugin_sql_statements,
@@ -210,6 +210,20 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
         self.source = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
         self.manifest = PluginManifest.from_source_mapping(self.source)
 
+    def test_manager_view_owns_its_assets_and_exact_memory_contracts(self):
+        view, = self.manifest.view_types
+        self.assertEqual((view.bridge_version, view.placement), (2, "system.module"))
+        self.assertEqual(view.record_access, ())
+        self.assertEqual(view.script_path, "memory_runtime/manager.js")
+        self.assertEqual(view.style_path, "memory_runtime/manager.css")
+        self.assertEqual({item.operation_id for item in view.operation_access}, {"query", "forget"})
+        for item in view.operation_access:
+            self.assertTrue(item.provider_id.startswith(runtime.PLUGIN_ID + "."))
+        script = (_ROOT / view.script_path).read_text(encoding="utf-8")
+        for forbidden in ("fetch(", "XMLHttpRequest", "localStorage", "action_id:", "innerHTML", "/api/"):
+            self.assertNotIn(forbidden, script)
+        self.assertIn('"branespace.sandbox_view.bridge.v2"', script)
+
     def test_manifest_declares_exact_memory_and_model_contracts(self) -> None:
         self.assertEqual(self.manifest.id, runtime.PLUGIN_ID)
         self.assertEqual(self.manifest.version, "0.2.4")
@@ -221,6 +235,8 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             (
                 "memory_runtime/__init__.py",
                 "memory_runtime/management.py",
+                "memory_runtime/manager.css",
+                "memory_runtime/manager.js",
                 "memory_runtime/retention.py",
                 "memory_runtime/revectorization.py",
                 "memory_runtime/runtime.py",
@@ -392,6 +408,8 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
         imported_roots: set[str] = set()
         for relative_path in self.manifest.runtime_artifacts:
             path = _ROOT / relative_path
+            if path.suffix != ".py":
+                continue
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):

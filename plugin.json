@@ -12,7 +12,9 @@
     "memory_runtime/retention.py",
     "memory_runtime/revectorization.py",
     "memory_runtime/runtime.py",
-    "memory_runtime/strategy.py"
+    "memory_runtime/strategy.py",
+    "memory_runtime/manager.js",
+    "memory_runtime/manager.css"
   ],
   "capabilities": {
     "provides": [
@@ -184,6 +186,40 @@
         "contract_id": "memory.revectorize.v1",
         "contract_digest": "sha256:10a230850fc18d55f2ffb085134d9ab51ffb21d8e0de3ed01b110a7fa92dbbb9"
       }
+    }
+  ],
+  "view_types": [
+    {
+      "view_type_id": "memory.manager.v2",
+      "title": "Saved memories",
+      "description": "Inspect saved propositions and logically forget an exact revision.",
+      "script_path": "memory_runtime/manager.js",
+      "style_path": "memory_runtime/manager.css",
+      "bridge_version": 2,
+      "placement": "system.module",
+      "record_access": [],
+      "operation_access": [
+        {
+          "operation_id": "query",
+          "provider_id": "ai.branespace.memory.local_vector.items_query",
+          "capability_name": "memory.items.query",
+          "contract_reference": {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.items.query.v1",
+            "contract_digest": "sha256:9500ce73effefa0c0189a49e807a33385eb7590ec630b0432184398eedb6d09e"
+          }
+        },
+        {
+          "operation_id": "forget",
+          "provider_id": "ai.branespace.memory.local_vector.item_forget",
+          "capability_name": "memory.item.forget",
+          "contract_reference": {
+            "steward_plugin_id": "ai.branespace.core.memory",
+            "contract_id": "memory.item.forget.v1",
+            "contract_digest": "sha256:bc10f9fbff875ecbf0bd5f0a0c6e20139a9a8120d1e7cf713ada172fae7d2f41"
+          }
+        }
+      ]
     }
   ]
 }
