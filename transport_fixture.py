@@ -176,3 +176,14 @@ def fault_server(http, behavior):
 
 def reply(body, result):
     return 200, "application/json", {"jsonrpc": "2.0", "id": body["id"], "result": result}, []
+
+
+def tool(name="echo"):
+    return {
+        "name": name,
+        "title": "Echo",
+        "description": "A synthetic fixture tool.",
+        "inputSchema": json.loads(request()["arguments_schema_canonical_json"]),
+        "annotations": {"readOnlyHint": True},
+        "icons": [{"src": "https://never-fetched.invalid/icon"}],
+    }
