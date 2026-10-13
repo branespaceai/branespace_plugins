@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.canva",
+  "name": "Canva (mcporter)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "canva",
+      "description": "Search and read the user's Canva designs, pages, text, presenter notes, export formats, folders, comments and assets with mcporter against Canva's hosted MCP server, run as approved computer commands, and export a design to short-lived download links only after the user agrees to the exact design, format and pages. Use when the user asks to find a Canva design, read what a design or presentation says, see its comments, browse their Canva folders, or get a design as a file. Never edits, creates, deletes, uploads or comments, never copies, moves or shares anything and never downloads the exported file. Requires mcporter installed, configured and signed in to Canva by the user in their own terminal.",
+      "path": "skills/canva/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/canva/SKILL.md",
+    "skills/canva/commands.md",
+    "skills/canva/safety.md",
+    "skills/canva/setup.md"
+  ]
+}
