@@ -1,0 +1,142 @@
+{
+  "id": "ai.branespace.relevance.local_vector",
+  "name": "Local Vector Relevance",
+  "version": "0.1.9",
+  "type": "provider",
+  "entrypoints": {
+    "python": "relevance_local_vector.runtime:register"
+  },
+  "runtime_artifacts": [
+    "relevance_local_vector/__init__.py",
+    "relevance_local_vector/accelerator.py",
+    "relevance_local_vector/constants.py",
+    "relevance_local_vector/compaction.py",
+    "relevance_local_vector/conversation.py",
+    "relevance_local_vector/maintenance.py",
+    "relevance_local_vector/planner.py",
+    "relevance_local_vector/query.py",
+    "relevance_local_vector/ranking.py",
+    "relevance_local_vector/store/__init__.py",
+    "relevance_local_vector/store/journal.py",
+    "relevance_local_vector/store/query_snapshot.py",
+    "relevance_local_vector/store/records.py",
+    "relevance_local_vector/validation.py",
+    "relevance_local_vector/vectors.py",
+    "relevance_local_vector/runtime.py",
+    "migrations/001_local_vector_relevance.sql",
+    "relevance_local_vector/recovery.py",
+    "migrations/002_operator_retirement.sql",
+    "relevance_local_vector/maintenance_protocol.py",
+    "migrations/003_recovery_journal_indexes.sql"
+  ],
+  "provider_runtime_artifacts": [
+    {
+      "provider_id": "ai.branespace.relevance.local_vector.query",
+      "capability_name": "relevance.query",
+      "artifact_paths": [
+        "relevance_local_vector/__init__.py",
+        "relevance_local_vector/accelerator.py",
+        "relevance_local_vector/constants.py",
+        "relevance_local_vector/compaction.py",
+        "relevance_local_vector/conversation.py",
+        "relevance_local_vector/maintenance.py",
+        "relevance_local_vector/planner.py",
+        "relevance_local_vector/query.py",
+        "relevance_local_vector/ranking.py",
+        "relevance_local_vector/store/__init__.py",
+        "relevance_local_vector/store/journal.py",
+        "relevance_local_vector/store/query_snapshot.py",
+        "relevance_local_vector/store/records.py",
+        "relevance_local_vector/validation.py",
+        "relevance_local_vector/vectors.py",
+        "relevance_local_vector/runtime.py",
+        "migrations/001_local_vector_relevance.sql",
+        "relevance_local_vector/recovery.py",
+        "migrations/002_operator_retirement.sql",
+        "relevance_local_vector/maintenance_protocol.py",
+        "migrations/003_recovery_journal_indexes.sql"
+      ]
+    }
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "relevance.query",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.relevance",
+            "contract_id": "relevance.query.v1",
+            "contract_digest": "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "model.embed"
+    ],
+    "contract_requirements": [
+      {
+        "name": "model.embed",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.embed.v1",
+            "contract_digest": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.embed.multimodal.v1",
+            "contract_digest": "sha256:0d0e524be9811adab9319ec9f0f7623afc15563aca24199e486edfb12aabe0cb"
+          }
+        ]
+      }
+    ]
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [
+    "migrations/001_local_vector_relevance.sql",
+    "migrations/002_operator_retirement.sql",
+    "migrations/003_recovery_journal_indexes.sql"
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "embedding_target": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          }
+        },
+        "required": [
+          "provider_id",
+          "model_id"
+        ],
+        "x-branespace-options": {
+          "kind": "capability-model-selector",
+          "capability": "model.embed",
+          "cardinality": "one"
+        }
+      }
+    },
+    "required": [
+      "embedding_target"
+    ]
+  }
+}
