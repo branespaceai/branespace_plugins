@@ -1,0 +1,20 @@
+[project]
+name = "branespace-skill-google-contacts"
+version = "0.1.2"
+description = "Branespace Google Contacts skill that drives the gog command-line tool (R&D candidate)"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E111", "E114", "E117"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
+[tool.ruff.lint.isort]
+section-order = ["future", "standard-library", "first-party", "third-party", "local-folder"]
