@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.brave",
+  "summary": "Give agents web-search context from Brave Search.",
+  "description": "Calls Brave Search’s LLM Context service and returns bounded grounding text with source references. Configure a Brave API account connection, select this search provider in a compatible profile and authorize its use. It does not require an inference provider to perform the search. Requests leave the local machine and are subject to your Brave account limits and charges."
+}
