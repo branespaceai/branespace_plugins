@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.firecrawl",
+  "name": "Firecrawl (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "firecrawl",
+      "description": "Map, search and scrape public web pages with Firecrawl's cloud API through curl, run as approved computer commands with the user's own Firecrawl key, and run AI extraction, crawls and batches only when the user asks for them. Use when the user asks to list the pages of a website, search the web, read a public page as Markdown, links or HTML, extract structured data from a page, crawl a few pages of a site, or check or cancel a crawl or batch job. Sends only fixed request shapes with small limits to api.firecrawl.dev and states the credit cost first; never logs in to websites, never clicks or types on pages, never sends results to webhooks and never turns off TLS checks. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/firecrawl/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/firecrawl/SKILL.md",
+    "skills/firecrawl/commands.md",
+    "skills/firecrawl/safety.md",
+    "skills/firecrawl/setup.md"
+  ]
+}
