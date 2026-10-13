@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.erp.simple",
   "name": "Simple ERP",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "type": "feature",
   "entrypoints": {
     "python": "erp_remote_authority:register"
@@ -26,12 +26,80 @@
           {
             "steward_plugin_id": "ai.branespace.core.relevance",
             "contract_id": "relevance.query.v1",
-            "contract_digest": "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+            "contract_digest": "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
+          }
+        ]
+      },
+      {
+        "name": "erp.records.dml",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.erp.simple",
+            "contract_id": "erp.records.dml.v1",
+            "contract_digest": "sha256:14c162de8ce2830cec9db269307f835aa586497e81b4405a1f69d2892f1659d7"
           }
         ]
       }
     ],
-    "requires": []
+    "requires": [],
+    "contracts": [
+      {
+        "contract_id": "erp.records.dml.v1",
+        "capability_name": "erp.records.dml",
+        "semantic_profile": {
+          "profile_id": "erp.records.dml.semantics.v1",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. No mutation is retried; incomplete scans and uncertain effects remain explicit."
+        },
+        "request_schema": {
+          "schema_id": "erp.records.dml.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "statement_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              }
+            },
+            "required": [
+              "schema_version",
+              "statement_json"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "response_schema": {
+          "schema_id": "erp.records.dml.response.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "result_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "schema_version",
+              "result_json"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
   },
   "brane_types": [
     "erp.business_partner",
@@ -164,6 +232,8 @@
     "erp_supabase_transport.py",
     "web/simple_erp.js",
     "web/simple_erp.css",
+    "web/contextual.js",
+    "web/contextual.css",
     "supabase/config.toml",
     "supabase/functions/_shared/erp_semantic_runtime.ts",
     "supabase/functions/_shared/erp_semantic_query_loop.ts",
@@ -172,7 +242,14 @@
     "supabase/functions/erp-semantic-readiness/index.ts",
     "supabase/functions/erp-semantic-worker/index.ts",
     "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql",
-    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+    "supabase/migrations/20260925182810_contextual_views_release.sql",
+    "erp_dml/__init__.py",
+    "erp_dml/contracts.py",
+    "erp_dml/language.py",
+    "erp_dml/operations.py",
+    "supabase/migrations/20260926221900_plugin_dml_release.sql",
+    "supabase/migrations/20260927095401_relevance_cosine_contract.sql"
   ],
   "provider_runtime_artifacts": [
     {
@@ -191,7 +268,14 @@
         "supabase/functions/erp-semantic-query/index.ts",
         "supabase/functions/erp-semantic-readiness/index.ts",
         "supabase/functions/erp-semantic-worker/index.ts",
-        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+        "supabase/migrations/20260925182810_contextual_views_release.sql",
+        "erp_dml/__init__.py",
+        "erp_dml/contracts.py",
+        "erp_dml/language.py",
+        "erp_dml/operations.py",
+        "supabase/migrations/20260926221900_plugin_dml_release.sql",
+        "supabase/migrations/20260927095401_relevance_cosine_contract.sql"
       ]
     }
   ],
@@ -2944,6 +3028,30 @@
             "present_update",
             "present_delete"
           ]
+        }
+      ]
+    },
+    {
+      "view_type_id": "erp.simple.stock_position.contextual.v1",
+      "title": "Inventory planning",
+      "description": "Review stock availability and replenishment estimates.",
+      "script_path": "web/contextual.js",
+      "style_path": "web/contextual.css",
+      "record_access": [
+        {
+          "record_type_id": "erp.stock_position.v1",
+          "operations": [
+            "read",
+            "propose_update"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "erp.stock_position.v1"
         }
       ]
     }

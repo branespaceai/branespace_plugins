@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unittest
 from pathlib import Path
@@ -382,6 +384,98 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
         )
         for role in ("public", "anon", "authenticated"):
             self.assertIsNone(re.search(rf"grant\s+.+?\s+to\s+{role}(?:\s|;)", lowered))
+
+    def test_current_cosine_contract_upgrade_preserves_exact_seals_and_scores(self) -> None:
+        from branespace.plugin_api.contracts.relevance.query_v1 import (
+            RELEVANCE_QUERY_CONTRACT_DIGEST,
+            RelevanceQueryRequest,
+        )
+
+        manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text())
+        version = manifest["version"]
+        upgrade = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_relevance_cosine_contract.sql")
+        )
+        source = upgrade.read_text()
+        self.assertIn(str(upgrade.relative_to(REPOSITORY_ROOT)), manifest["runtime_artifacts"])
+        self.assertIn(
+            str(upgrade.relative_to(REPOSITORY_ROOT)),
+            manifest["provider_runtime_artifacts"][0]["artifact_paths"],
+        )
+        previous = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_plugin_dml_release.sql")
+        ).read_text()
+        old = "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+        marker = "'score', jsonb_build_object("
+        replacement = "'score', jsonb_build_object('metric', 'cosine_similarity',"
+        for schema, name in (
+            ("api", "semantic_relevance_readiness"),
+            ("private", "semantic_query_preflight_receipt"),
+            ("api", "query_semantic_relevance"),
+        ):
+            full = f"branespace_erp_{schema}.{name}"
+            pattern = rf"create or replace function {re.escape(full)}\([\s\S]*?as \$function\$([\s\S]*?)\$function\$;"
+            body = re.search(pattern, migration()).group(1)
+            body = body.replace("'0.2.0'", f"'{version}'")
+            expected = body.replace(old, RELEVANCE_QUERY_CONTRACT_DIGEST)
+            self.assertNotEqual(body, expected)
+            if name == "query_semantic_relevance":
+                self.assertEqual(body.count(marker), 1)
+                self.assertIn("operator(extensions.<=>)", body)
+                self.assertIn("canonical_decimal(1.0 - claim.distance)", body)
+                expected = expected.replace(marker, replacement)
+            else:
+                self.assertIn(hashlib.sha256(body.encode()).hexdigest(), previous)
+            self.assertIn(hashlib.sha256(body.encode()).hexdigest(), source)
+            self.assertIn(hashlib.sha256(expected.encode()).hexdigest(), source)
+        self.assertIn("if v_digest = v_entry.upgraded_digest then", source)
+        self.assertIn("if v_digest <> v_entry.baseline_digest then", source)
+        self.assertIn("pg_catalog.pg_get_functiondef(v_oid)", source)
+        self.assertIn(marker, source)
+        self.assertIn(replacement, source)
+        self.assertTrue(source.rstrip().endswith("commit;"))
+        for forbidden in ("drop ", "grant ", "revoke ", "alter table", "update ", "delete "):
+            self.assertNotIn(forbidden, source.casefold())
+
+        fixture = (REPOSITORY_ROOT / "tests/semantic_query_preflight.sql").read_text()
+        match = re.search(r"\$request\$\s*(\{.*?\})\s*\$request\$", fixture, re.S)
+        request = json.loads(match.group(1))
+        parsed = RelevanceQueryRequest.from_payload(request)
+        self.assertEqual(
+            parsed.payload["route"]["contract_digest"], RELEVANCE_QUERY_CONTRACT_DIGEST
+        )
+        self.assertEqual(request["route"]["source_plugin_version"], version)
+        self.assertEqual(request["route"]["provider_plugin_version"], version)
+
+        def digest(value):
+            encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            return "sha256:" + hashlib.sha256(encoded.encode()).hexdigest()
+
+        server = digest(
+            {
+                "digest_protocol": "semantic.query.preflight.server_request_digest.v1",
+                "request": request,
+            }
+        )
+        receipt = {
+            "schema_id": "erp.semantic.query.preflight.receipt.v1",
+            "schema_version": 1,
+            "operation_id": request["operation_id"],
+            "request_digest": request["operation_seal"]["request_digest"],
+            "operation_route_digest": request["route"]["route_digest"],
+            "authority_scope_digest": request["route"]["authority_scope_digest"],
+            "deadline_unix_ms": request["deadline_unix_ms"],
+            "corpus_revision": request["route"]["corpus_revision"],
+            "server_request_digest": server,
+        }
+        receipt_digest = digest(
+            {
+                "digest_protocol": "semantic.query.preflight.receipt_digest.v1",
+                "receipt": receipt,
+            }
+        )
+        self.assertIn(server, fixture)
+        self.assertIn(receipt_digest, fixture)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailureCode,
 )
 
+from erp_dml import register as register_dml
 from erp_relevance_constants import (
     ERP_SUPABASE_RELEVANCE_CORPUS_ID,
     ERP_SUPABASE_RELEVANCE_PROVIDER_ID,
@@ -114,6 +115,7 @@ def handle_erp_remote_authority(request_envelope: Any, context: Any):  # noqa: A
 
 
 def register(context) -> None:  # noqa: ANN001
+    register_dml(context)
     context.provide_capability(
         provider_id=ERP_SUPABASE_PROVIDER_ID,
         capability_name=DOMAIN_RECORD_EXTERNAL_AUTHORITY_CAPABILITY_NAME,

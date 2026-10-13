@@ -273,3 +273,31 @@ export async function runSemanticWorkBatch(
 
   return { completed, failed, unresolved };
 }
+
+
+// Each claim keeps the existing lease/receipt semantics. The admission budget
+// stops new claims; it never cancels or replays an already dispatched effect.
+export async function drainSemanticWork(
+  dependencies: SemanticWorkDependencies & {
+    claimWork: (leaseToken: string, limit: number) => Promise<unknown>;
+    nowMs: () => number;
+  },
+): Promise<SemanticWorkBatchResult & { claimed: number }> {
+  const MAX_JOBS = 8;
+  const MAX_BATCHES = 8;
+  const CLAIM_BUDGET_MS = 20_000;
+  const started = dependencies.nowMs();
+  const total = { claimed: 0, completed: 0, failed: 0, unresolved: 0 };
+  for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+    if (batch > 0 && dependencies.nowMs() - started >= CLAIM_BUDGET_MS) break;
+    const leaseToken = dependencies.randomUuid();
+    const jobs = exactSemanticJobs(await dependencies.claimWork(leaseToken, MAX_JOBS), MAX_JOBS);
+    total.claimed += jobs.length;
+    const result = await runSemanticWorkBatch(jobs, leaseToken, dependencies);
+    total.completed += result.completed;
+    total.failed += result.failed;
+    total.unresolved += result.unresolved;
+    if (jobs.length < MAX_JOBS || result.failed > 0 || result.unresolved > 0) break;
+  }
+  return total;
+}

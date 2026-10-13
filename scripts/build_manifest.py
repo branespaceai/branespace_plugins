@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from erp_dml.contracts import CONTRACT_DIGEST  # noqa: E402
+from erp_dml.contracts import package as dml_package  # noqa: E402
+
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.2.0"
+VERSION = "0.4.0"
 PLUGIN_ID = "ai.branespace.erp.simple"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -547,6 +552,8 @@ def build_manifest() -> dict[str, Any]:
         "erp_supabase_transport.py",
         "web/simple_erp.js",
         "web/simple_erp.css",
+        "web/contextual.js",
+        "web/contextual.css",
         "supabase/config.toml",
         "supabase/functions/_shared/erp_semantic_runtime.ts",
         "supabase/functions/_shared/erp_semantic_query_loop.ts",
@@ -556,8 +563,9 @@ def build_manifest() -> dict[str, Any]:
         "supabase/functions/erp-semantic-worker/index.ts",
         "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql",
         "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+        "supabase/migrations/20260925182810_contextual_views_release.sql",
     ]
-    return {
+    manifest = {
         "id": PLUGIN_ID,
         "name": "Simple ERP",
         "version": VERSION,
@@ -586,7 +594,7 @@ def build_manifest() -> dict[str, Any]:
                             "steward_plugin_id": "ai.branespace.core.relevance",
                             "contract_id": "relevance.query.v1",
                             "contract_digest": (
-                                "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+                                "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
                             ),
                         }
                     ],
@@ -647,6 +655,7 @@ def build_manifest() -> dict[str, Any]:
                     "supabase/functions/erp-semantic-readiness/index.ts",
                     "supabase/functions/erp-semantic-worker/index.ts",
                     "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+                    "supabase/migrations/20260925182810_contextual_views_release.sql",
                 ],
             }
         ],
@@ -697,9 +706,53 @@ def build_manifest() -> dict[str, Any]:
                     }
                     for record in RECORDS
                 ],
-            }
+            },
+            {
+                "view_type_id": "erp.simple.stock_position.contextual.v1",
+                "title": "Inventory planning",
+                "description": "Review stock availability and replenishment estimates.",
+                "script_path": "web/contextual.js",
+                "style_path": "web/contextual.css",
+                "record_access": [
+                    {
+                        "record_type_id": "erp.stock_position.v1",
+                        "operations": ["read", "propose_update"],
+                    }
+                ],
+                "bridge_version": 3,
+                "placement": "contextual",
+                "subject_access": [
+                    {"kind": "domain_record", "record_type_id": "erp.stock_position.v1"}
+                ],
+            },
         ],
     }
+
+    artifacts = [
+        "erp_dml/__init__.py",
+        "erp_dml/contracts.py",
+        "erp_dml/language.py",
+        "erp_dml/operations.py",
+        "supabase/migrations/20260926221900_plugin_dml_release.sql",
+        "supabase/migrations/20260927095401_relevance_cosine_contract.sql",
+    ]
+    manifest["runtime_artifacts"].extend(artifacts)
+    manifest["provider_runtime_artifacts"][0]["artifact_paths"].extend(artifacts)
+    manifest["capabilities"]["contracts"] = [dml_package()]
+    manifest["capabilities"]["provides"].append(
+        {
+            "name": "erp.records.dml",
+            "risk_class": "high",
+            "contract_references": [
+                {
+                    "steward_plugin_id": PLUGIN_ID,
+                    "contract_id": "erp.records.dml.v1",
+                    "contract_digest": CONTRACT_DIGEST,
+                }
+            ],
+        }
+    )
+    return manifest
 
 
 def main() -> int:

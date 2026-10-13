@@ -120,7 +120,7 @@ def _request(
     route: dict[str, object] = {
         "route_kind": "authority_local_provider",
         "source_plugin_id": ERP_PLUGIN_ID,
-        "source_plugin_version": "0.2.0",
+        "source_plugin_version": "0.4.0",
         "source_manifest_digest": _sha("a"),
         "source_runtime": {"kind": "artifact", "artifact_digest": _sha("b")},
         "authority_kind": "external_provider",
@@ -134,7 +134,7 @@ def _request(
         "provider_id": provider_id,
         "provider_plugin_id": ERP_PLUGIN_ID,
         "provider_class": "cloud_api",
-        "provider_plugin_version": "0.2.0",
+        "provider_plugin_version": "0.4.0",
         "provider_manifest_digest": _sha("a"),
         "provider_runtime_artifact_digest": _sha("e"),
         "contract_id": RELEVANCE_QUERY_CONTRACT_ID,

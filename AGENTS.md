@@ -20,16 +20,26 @@ selector, presentation, remote schema, and application-view behavior.
 - The manifest is inert data. Its presentations contain only the admitted closed
   declarative vocabulary, never HTML, CSS, JavaScript, URLs, import paths, or
   executable expressions.
-- Python runtime code implements only the manifest-declared high-risk external
-  record authority and relevance providers using public `branespace.plugin_api`
-  contracts. It receives
+- Python runtime code implements the manifest-declared high-risk external
+  record authority and relevance providers plus one general logical-record DML
+  Agent tool using public `branespace.plugin_api` contracts. External adapters receive
   only the selected same-plugin connection and exact named secret for one
   operation. It receives no generic vault, SQL surface, database handle, Core
   store, event writer, provider selector, or cross-plugin capability invoker.
-- Browser code stays in the exact verified opaque-origin iframe and uses only
-  `branespace.sandbox_view.bridge.v1`. It receives no connection, credential,
-  action id, SQL, generic transport, or direct mutation values; it performs no
-  browser networking. Mutations are host-presented declarative forms.
+- Browser code stays in the exact verified opaque-origin iframe. The
+  workspace retains bridge v1 and its host-presented CRUD forms. The additive
+  contextual view uses `branespace.sandbox_view.bridge.v3` to read its bound
+  inventory position and propose a complete revision-fenced replacement for
+  trusted host review. It receives no connection, credential, action identity,
+  SQL or generic transport and performs no browser networking. Preserve drafts
+  on conflict; never retry or rebase an uncertain save automatically.
+- The general DML tool interprets its own bounded logical-record language. It
+  uses only the optional public `DomainRecordServiceV1` wrapper over the exact
+  invocation-scoped host service; SQL, arbitrary capability invocation, native
+  database handles and a second record store remain prohibited. Schema/read
+  access and effects stay bound to the selected same-plugin authority.
+  Preserve explicit scan continuations, corpus revision fences, per-operation
+  reviews and uncertain-effect custody. Never retry a mutation automatically.
 - Do not import another plugin or any Core-private module.
 - Semantic facet declarations are authority-mode independent. Local mode uses
   the host-owned projection route. Supabase mode uses only the declared
