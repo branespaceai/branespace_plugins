@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.computer.local_linux",
+  "summary": "Run approved commands on the exact tested Linux R&D runtime.",
+  "description": "Separate Linux current-user computer provider. Its current gate accepts only the observed CPython 3.14.7/aarch64 LinuxKit R&D envelope; other Linux desktops and Windows are not supported by this candidate. Each operation requires Core authority and approval. Trusted-host execution is not a sandbox; installation grants no execution authority."
+}

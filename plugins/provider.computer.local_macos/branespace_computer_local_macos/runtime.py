@@ -6,6 +6,11 @@ import sys
 import sysconfig
 from typing import Any
 
+from branespace.plugin_api.contracts.computer.artifact_acquisition_v1 import (
+    COMPUTER_ARTIFACT_ACQUISITION_CONTRACT_DIGEST,
+    COMPUTER_ARTIFACT_ACQUISITION_CONTRACT_ID,
+    COMPUTER_ARTIFACT_ACQUISITION_STEWARD_PLUGIN_ID,
+)
 from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
     COMPUTER_EXECUTE_CAPABILITY_NAME,
     COMPUTER_EXECUTE_CONTRACT_STEWARD_PLUGIN_ID,
@@ -16,6 +21,7 @@ from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_macos"
 PROVIDER_ID = f"{PLUGIN_ID}.current_user"
+ARTIFACT_ACQUISITION_PROVIDER_ID = f"{PLUGIN_ID}.current_user.artifact_acquisition"
 
 CAPABILITY_NAME = COMPUTER_EXECUTE_CAPABILITY_NAME
 CONTRACT_STEWARD_PLUGIN_ID = COMPUTER_EXECUTE_CONTRACT_STEWARD_PLUGIN_ID
@@ -92,6 +98,7 @@ def _require_supported_host() -> None:
 
 def register(context: Any) -> None:
     _require_supported_host()
+    from . import artifact_acquisition
     from .execution import _qualified_popen_launch_implementation, handle
     from .resources import resolve_local_macos_current_user_resource
 
@@ -113,4 +120,12 @@ def register(context: Any) -> None:
         steward_plugin_id=CONTRACT_STEWARD_PLUGIN_ID,
         contract_id=CONTRACT_ID,
         contract_digest=CONTRACT_DIGEST,
+    )
+    context.declare_computer_artifact_acquisition(
+        provider_id=PROVIDER_ID,
+        acquisition_provider_id=ARTIFACT_ACQUISITION_PROVIDER_ID,
+        steward_plugin_id=COMPUTER_ARTIFACT_ACQUISITION_STEWARD_PLUGIN_ID,
+        contract_id=COMPUTER_ARTIFACT_ACQUISITION_CONTRACT_ID,
+        contract_digest=COMPUTER_ARTIFACT_ACQUISITION_CONTRACT_DIGEST,
+        handler=artifact_acquisition.handle,
     )

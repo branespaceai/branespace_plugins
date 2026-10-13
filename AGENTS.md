@@ -2,7 +2,7 @@
 
 ## Read for the task
 
-1. Read `README.md`, the macOS `plugin.json`, and the directly affected source
+1. Read `README.md`, the affected platform `plugin.json`, and the directly affected source
    and tests. `CORE_PIN` is retained only as historical source-rehearsal
    metadata; it is not a current compatibility coordinate or verifier input.
 2. For product philosophy, read `../../branespace/VISION.md`.
@@ -13,8 +13,9 @@
 
 ## Repository invariants
 
-- This provider performs trusted-host execution as the current macOS user with
-  `containment=none`. Never describe it as a sandbox.
+- Each platform provider performs trusted-host execution as the current user
+  within its separately tested native envelope, with `containment=none`. Never
+  describe it as a sandbox or infer another platform's readiness from tests.
 - Core owns binding, consent, authority, supervision, intent-before-effect
   provenance, terminal facts, and public surfaces. The provider owns only its
   native one-attempt mechanics and bounded observations.
@@ -27,7 +28,8 @@
 - macOS, Linux, and Windows providers have separate identities and native gates.
   Do not create a universal runtime or cross-platform fallback.
 - Keep the Debian `NO_GO` fixtures as executable safety regressions, not as
-  current macOS architecture authority.
+  current provider architecture authority. Linux R&D tests under `tests/linux`
+  are separate; the existing release verifier remains macOS-only.
 
 ## R&D and Release Qualification
 

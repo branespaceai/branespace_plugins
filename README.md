@@ -1,4 +1,4 @@
-# Local macOS Computer Provider
+# Local Computer Providers
 
 A first-party branespace provider for one explicitly authorized execution
 attempt as the current macOS user. It provides trusted-host execution, not a
@@ -12,7 +12,7 @@ current behavior and development boundary.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_macos` (`0.3.1`) |
+| Plugin | `ai.branespace.provider.computer.local_macos` (`0.3.2`) |
 | Provider | `ai.branespace.provider.computer.local_macos.current_user` |
 | Capability | `computer.execute` |
 | Contract | `computer.execute.trusted_host.posix_argv.v1` |
@@ -24,6 +24,28 @@ binary output collection, cancellation and deadline escalation, and exact
 direct-child custody. Core owns resource binding, consent, critical authority,
 intent-before-effect ordering, supervision, durable terminal provenance, and
 presentation through its public surfaces.
+
+The same plugin also declares the separate critical provider
+`ai.branespace.provider.computer.local_macos.current_user.artifact_acquisition`
+for `computer.artifact.acquire.v1`, explicitly linked to this computer provider.
+It reads one authorized absolute path into a bounded immutable byte response.
+Core owns the independent acquisition approval, canonical artifact publication,
+and any subsequent model disclosure. An execution grant, a filename in stdout,
+or acquisition alone grants none of those later permissions.
+
+Acquisition permits regular files only, refuses symbolic links in every path
+component, and checks the opened file and anchored directory entries before
+releasing content. It detects observed mutation or replacement and never
+returns a partial snapshot. The operation obeys Core's byte ceiling up to
+16 MiB. Cancellation and deadline checks occur between filesystem calls; they
+cannot interrupt a syscall already blocked in the operating system. This is
+trusted-host observation, not filesystem isolation or a transactional snapshot
+against a malicious same-user writer.
+
+Media metadata comes from common signatures or validated UTF-8 text, with
+`application/octet-stream` for other bytes. The provider does not interpret a
+model's supported formats or decode images. Model compatibility and exact
+disclosure authorization remain separate host-owned checks.
 
 ## Security boundary
 
@@ -50,9 +72,14 @@ same for shell identity. Native evidence applies only to the host and macOS
 release on which it was produced; passing source tests on another host is not
 execution-readiness evidence.
 
-macOS, Linux, and Windows providers are separate installable plugins with
-separate identities and native gates. No universal runtime or cross-platform
-fallback is planned.
+The macOS provider retains its existing native boundary. A separate
+[Linux R&D candidate](plugins/provider.computer.local_linux/README.md) now exists
+for one exact tested CPython 3.14.7/aarch64 LinuxKit container envelope. Its
+container-native evidence does not establish desktop Linux or production
+qualification; other Linux runtimes fail closed. A Windows runtime is not yet
+implemented. Each platform has a separate identity and native gate. The
+historical Debian fixtures remain NO_GO evidence, not Linux readiness.
+No universal runtime or cross-platform fallback is provided.
 
 ## Source layout
 
@@ -118,8 +145,9 @@ host, or another platform.
 ## Not provided
 
 Workspace isolation, administrator execution, remote resources, PTYs,
-background sessions, secret injection, file capture, and artifact
-materialization require independent contracts. An unavailable isolated
+background sessions, secret injection, directory acquisition, and symbolic-link
+resolution are not provided. Arbitrary remote computers require their own
+providers. An unavailable isolated
 resource must never downgrade to trusted-host execution. Captured streams and
 host paths are not artifacts by implication.
 
