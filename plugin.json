@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.outlook_mail",
+  "name": "Outlook Mail (Himalaya)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "outlook-mail",
+      "description": "Search and read the user's Outlook mail in a Microsoft 365 work or school account or a personal Outlook.com account, and create Outlook drafts, with the Himalaya command-line tool and its Microsoft Graph backend, run as approved computer commands. Use when the user asks to find, list, read or summarize their Outlook messages, conversations or folders, to see which files a message carries, or to draft an email or a reply that they will review and send from Outlook themselves. Never sends, deletes, moves, flags or marks mail, never downloads attachments and never changes folders or settings. Requires Himalaya and Ortie installed and signed in by the user in their own terminal.",
+      "path": "skills/outlook-mail/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/outlook-mail/SKILL.md",
+    "skills/outlook-mail/commands.md",
+    "skills/outlook-mail/safety.md",
+    "skills/outlook-mail/setup.md"
+  ]
+}
