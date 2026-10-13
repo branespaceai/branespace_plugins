@@ -42,11 +42,15 @@ remain separate steps. This repository does not supply external service accounts
 credentials, model downloads or native helpers. Generated caches, environments
 and private local configuration remain outside Git.
 
-Licenses belong to their stated files and components. This repository does not
-apply Core's license to folders that lack a license or resolve pending ownership
-or third-party terms. Those decisions remain prerequisites for public publication.
+Original first-party plugin code in this repository is licensed under
+**AGPL-3.0-only**, as approved by the project owner on 2026-10-13. See [LICENSE](LICENSE).
+This applies to first-party code in folders that previously had no license file,
+including the nested platform providers. Existing component licenses and notices
+remain in place. Third-party code and assets retain their own licenses; this
+repository-wide declaration does not relicense them. Distributable plugin packages
+must carry the applicable license text and third-party notices.
 
 The approved repository layout intentionally retains these 47 cohesive plugin
 folders at the monorepo root despite the usual 15-entry structure limit;
-README.md and .gitignore are standard repository metadata. This bounded root
+README.md, .gitignore and LICENSE are standard repository metadata. This bounded root
 layout choice does not exempt plugin internals from their structural rules.
