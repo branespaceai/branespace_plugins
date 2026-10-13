@@ -20,8 +20,73 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.23"
+PLUGIN_VERSION = "0.3.34"
 PLUGIN_DIRNAME = "agentic_engine"
+AGENTIC_ENGINE_SETTINGS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "max_moves": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Move limit",
+            "description": "Optional engine-local limit across model, Memory "
+            "and tool operations. Omit to run without a "
+            "private Move limit. This setting grants no "
+            "permission.",
+        },
+        "preferred_computer_allowance": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Preferred computer actions",
+            "description": "Optional preferred number of "
+            "computer actions. The engine "
+            "reports when fewer are "
+            "permitted for a run; this "
+            "preference does not change "
+            "host policy or grant "
+            "authority.",
+        },
+        "planning_guidance": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "title": "Planning guidance",
+            "description": "Planning preferences for this module's "
+            "sequential Agent Runs. Uses the shown "
+            "default when unset. Fixed action "
+            "grammar, evidence requirements and "
+            "authority rules still apply.",
+            "default": "Interpret the goal, decompose it into "
+            "whatever tasks and subtasks are necessary, "
+            "choose only from the exact bound operations "
+            "described below, inspect actual results, "
+            "revise the plan when needed, and finish only "
+            "when the goal has been achieved as far as "
+            "the available capabilities and evidence "
+            "permit.",
+            "x-branespace-ui": "multiline",
+        },
+        "response_guidance": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "title": "Response guidance",
+            "description": "Response style for this module's "
+            "sequential Agent Runs, including direct "
+            "answers and completion review. Uses the "
+            "shown default when unset. Fixed action "
+            "grammar, evidence requirements and "
+            "authority rules still apply.",
+            "default": "Concisely state the completed output, "
+            "meaningful verification, remaining work, and "
+            "uncertainty; omit empty categories and do "
+            "not mention this internal protocol.",
+            "x-branespace-ui": "multiline",
+        },
+    },
+    "required": [],
+    "additionalProperties": False,
+}
 MODEL_INFER_CAPABILITY = "model.infer"
 MODEL_INFER_CONTRACT_REFERENCE = {
     "steward_plugin_id": "ai.branespace.core.models",
@@ -49,6 +114,16 @@ MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES = (
         "contract_id": "model.infer.contextual_tools.v2",
         "contract_digest": "sha256:7e30ebd748ae99242ed60010f9b71297f12547e8250ebfa793c3bcd9e3912062",
     },
+    {
+        "steward_plugin_id": "ai.branespace.core.models",
+        "contract_id": "model.infer.contextual_tools.v3",
+        "contract_digest": "sha256:bc67f8a7cd97b373c82e499cbefd9c70ee39f04e65a74a031f0b2a16bad8687b",
+    },
+    {
+        "steward_plugin_id": "ai.branespace.core.models",
+        "contract_id": "model.infer.contextual_tools.v4",
+        "contract_digest": "sha256:66c2c222f29dea6ffb045925d4c53b5ad84dfa0a21cc862ec9d0ac07385cd395",
+    },
 )
 AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES = (
     {
@@ -65,6 +140,16 @@ AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES = (
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
         "contract_digest": "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2",
+    },
+    {
+        "steward_plugin_id": "ai.branespace.core.agent_runtime",
+        "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3",
+        "contract_digest": "sha256:b0674ce7bc57e2819e693d73493199dd8db38030076a64c677e78e826975c7fc",
+    },
+    {
+        "steward_plugin_id": "ai.branespace.core.agent_runtime",
+        "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4",
+        "contract_digest": "sha256:a5d4528908c959b79323e39997bff8018e1eb19c5865e413a8855025d33fc7aa",
     },
 )
 MODEL_INFER_CONTRACT_REQUIREMENT = {
@@ -185,6 +270,15 @@ def run_cli(argv: list[str]) -> tuple[int, str, str]:
     return exit_code, stdout.getvalue(), stderr.getvalue()
 
 
+def function_tool_module(reference):
+    if (
+        reference["contract_id"]
+        == "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4"
+    ):
+        return "agentic_engine_runtime.unified_tools"
+    return "agentic_engine_runtime.function_tools"
+
+
 class AgenticEngineManifestTests(unittest.TestCase):
     def test_root_manifest_registers_composite_and_bounded_agent_providers(
         self,
@@ -205,8 +299,10 @@ class AgenticEngineManifestTests(unittest.TestCase):
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/model_context.py",
                 "agentic_engine_runtime/function_tools.py",
                 "agentic_engine_runtime/skills.py",
+                "agentic_engine_runtime/unified_tools.py",
             ],
         )
         self.assertEqual(
@@ -241,19 +337,30 @@ class AgenticEngineManifestTests(unittest.TestCase):
         self.assertEqual(manifest["projections"], [])
         self.assertEqual(manifest["streams"], [])
         self.assertEqual(manifest["migrations"], [])
-        self.assertEqual(
-            manifest["settings_schema"],
-            {
-                "type": "object",
-                "properties": {
-                    "max_moves": {"type": "integer", "minimum": 1},
-                },
-                "required": [],
-                "additionalProperties": False,
-            },
-        )
+        self.assertEqual(manifest["settings_schema"], AGENTIC_ENGINE_SETTINGS_SCHEMA)
         self.assertNotIn("connection_types", manifest)
         self.assertNotIn("metadata_facet_schemas", manifest)
+
+    def test_guidance_defaults_match_worker_and_settings_admission_preserves_omission(self) -> None:
+        import_branespace_host()
+        from agentic_engine_runtime.model_context import (
+            DEFAULT_PLANNING_GUIDANCE,
+            DEFAULT_RESPONSE_GUIDANCE,
+        )
+        from branespace.kernel.domain.extensions.plugin_settings import (
+            validate_plugin_settings_document,
+        )
+
+        schema = load_root_manifest()["settings_schema"]
+        defaults = {
+            "planning_guidance": DEFAULT_PLANNING_GUIDANCE,
+            "response_guidance": DEFAULT_RESPONSE_GUIDANCE,
+        }
+        for key, value in defaults.items():
+            self.assertEqual(schema["properties"][key]["default"], value)
+        for settings in ({}, defaults):
+            validated = validate_plugin_settings_document(settings, schema)
+            self.assertEqual(dict(validated.settings), settings)
 
     def test_project_contains_only_the_thin_approved_runtime_entrypoint(self) -> None:
         package_root = PROJECT_ROOT / "agentic_engine_runtime"
@@ -261,7 +368,15 @@ class AgenticEngineManifestTests(unittest.TestCase):
         self.assertTrue((package_root / "runtime.py").is_file())
         self.assertEqual(
             {path.name for path in package_root.iterdir() if path.is_file()},
-            {"__init__.py", "runtime.py", "sequential.py", "function_tools.py", "skills.py"},
+            {
+                "__init__.py",
+                "runtime.py",
+                "sequential.py",
+                "function_tools.py",
+                "skills.py",
+                "model_context.py",
+                "unified_tools.py",
+            },
         )
         self.assertFalse((PROJECT_ROOT / "agentic_engine_plugin" / "runtime.py").exists())
         for forbidden_name in ("agentic_provider.py", "inference.py", "loop.py"):
@@ -506,7 +621,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 facet = sequential_facets[reference["contract_id"]]
                 self.assertEqual(
                     facet.worker_launch_recipe.staged_module_name,
-                    "agentic_engine_runtime.function_tools",
+                    function_tool_module(reference),
                 )
                 self.assertEqual(facet.worker_launch_recipe.handler_name, "handle")
                 self.assertEqual(

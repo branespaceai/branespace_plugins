@@ -321,7 +321,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.3.23")
+        self.assertEqual(replacement.version, "0.3.34")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())

@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.core.agentic_engine",
   "name": "Core Agentic Engine",
-  "version": "0.3.23",
+  "version": "0.3.34",
   "type": "feature",
   "entrypoints": {
     "python": "agentic_engine_runtime.runtime:register"
@@ -10,8 +10,10 @@
     "agentic_engine_runtime/__init__.py",
     "agentic_engine_runtime/runtime.py",
     "agentic_engine_runtime/sequential.py",
+    "agentic_engine_runtime/model_context.py",
     "agentic_engine_runtime/function_tools.py",
-    "agentic_engine_runtime/skills.py"
+    "agentic_engine_runtime/skills.py",
+    "agentic_engine_runtime/unified_tools.py"
   ],
   "capabilities": {
     "provides": [
@@ -64,6 +66,16 @@
             "steward_plugin_id": "ai.branespace.core.agent_runtime",
             "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
             "contract_digest": "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+            "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3",
+            "contract_digest": "sha256:b0674ce7bc57e2819e693d73493199dd8db38030076a64c677e78e826975c7fc"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.agent_runtime",
+            "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4",
+            "contract_digest": "sha256:a5d4528908c959b79323e39997bff8018e1eb19c5865e413a8855025d33fc7aa"
           }
         ]
       }
@@ -99,6 +111,16 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.contextual_tools.v2",
             "contract_digest": "sha256:7e30ebd748ae99242ed60010f9b71297f12547e8250ebfa793c3bcd9e3912062"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v3",
+            "contract_digest": "sha256:bc67f8a7cd97b373c82e499cbefd9c70ee39f04e65a74a031f0b2a16bad8687b"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v4",
+            "contract_digest": "sha256:66c2c222f29dea6ffb045925d4c53b5ad84dfa0a21cc862ec9d0ac07385cd395"
           }
         ]
       }
@@ -115,7 +137,33 @@
     "properties": {
       "max_moves": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "title": "Move limit",
+        "description": "Optional engine-local limit across model, Memory and tool operations. Omit to run without a private Move limit. This setting grants no permission."
+      },
+      "preferred_computer_allowance": {
+        "type": "integer",
+        "minimum": 1,
+        "title": "Preferred computer actions",
+        "description": "Optional preferred number of computer actions. The engine reports when fewer are permitted for a run; this preference does not change host policy or grant authority."
+      },
+      "planning_guidance": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8192,
+        "title": "Planning guidance",
+        "description": "Planning preferences for this module's sequential Agent Runs. Uses the shown default when unset. Fixed action grammar, evidence requirements and authority rules still apply.",
+        "default": "Interpret the goal, decompose it into whatever tasks and subtasks are necessary, choose only from the exact bound operations described below, inspect actual results, revise the plan when needed, and finish only when the goal has been achieved as far as the available capabilities and evidence permit.",
+        "x-branespace-ui": "multiline"
+      },
+      "response_guidance": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8192,
+        "title": "Response guidance",
+        "description": "Response style for this module's sequential Agent Runs, including direct answers and completion review. Uses the shown default when unset. Fixed action grammar, evidence requirements and authority rules still apply.",
+        "default": "Concisely state the completed output, meaningful verification, remaining work, and uncertainty; omit empty categories and do not mention this internal protocol.",
+        "x-branespace-ui": "multiline"
       }
     },
     "required": [],

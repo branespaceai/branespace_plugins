@@ -584,7 +584,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
     def test_role_labelled_conversation_context_precedes_memory_and_current_goal(
         self,
     ) -> None:
-        from branespace.kernel.domain.agents.sequential_run_challenge_primitives import (
+        from branespace.kernel.domain.agents.sequential.admission.sequential_run_challenge_primitives import (
             validate_sequential_agent_run_request_payload,
         )
 
@@ -850,7 +850,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         self.assertIn('"display_name":"von-neumann-retro.webp"', dossier)
         self.assertIn('"sha256":"sha256:', dossier)
 
-    def test_completion_finalizer_cannot_repeat_image_generation(self) -> None:
+    def test_final_only_budget_review_cannot_repeat_image_generation(self) -> None:
         first_action = _image_generation_action_document(
             prompt="one requested raster image",
             display_name="requested.webp",
@@ -887,7 +887,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             context.move_roles,
             ["model", "image_generation", "model", "model", "model"],
         )
-        self.assertIn("no tool effect was dispatched", context.transient_seals[-1][0]["text"])
+        self.assertIn("no tool effect was dispatched", context.transient_seals[-2][0]["text"])
 
     def test_current_fact_request_can_select_bound_web_search_and_finalize_with_sources(
         self,
@@ -1340,7 +1340,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
 
         self.assertEqual(context.move_roles, ["model", "computer", "model", "model"])
         self.assertEqual(context.computer_calls, [request])
-        self.assertEqual(len(context.transient_seals), 4)
+        self.assertEqual(len(context.transient_seals), 5)
         self.assertIn("assistant action", context.transient_seals[2][0]["text"])
         self.assertIn("untrusted evidence", context.transient_seals[2][1]["text"])
         self.assertEqual(
@@ -1355,7 +1355,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             ),
         )
         finalizer_block = context.transient_seals[3][0]["text"]
-        self.assertIn("completion finalizer", finalizer_block)
+        self.assertIn("completion review; verify", finalizer_block)
         self.assertIn('"schema_id":"agentic_engine.completion_dossier.v1"', finalizer_block)
         self.assertIn('"draft_output":[{"text":"stale proposed draft"', finalizer_block)
         self.assertIn('"operation_ordinal":1', finalizer_block)
@@ -1371,6 +1371,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 "transient:2:0",
                 "transient:2:1",
                 "transient:3:0",
+                "transient:4:0",
             ),
         )
         self.assertEqual(result["output"][0]["text"], "verified result")
@@ -1454,7 +1455,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                     observation_context.transient_seals[3][0]["text"],
                 )
 
-    def test_completion_finalizer_cannot_dispatch_another_computer_effect(self) -> None:
+    def test_final_only_budget_review_cannot_dispatch_another_computer_effect(self) -> None:
         request = _computer_request("inspect")
         forbidden = _computer_request("repeat")
         context = RecordingSequentialContext(
@@ -1476,10 +1477,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             context.move_roles,
             ["model", "computer", "model", "model", "model"],
         )
-        repair_block = context.transient_seals[-1][0]["text"]
+        repair_block = context.transient_seals[-2][0]["text"]
         self.assertIn("invalid completion finalizer", repair_block)
         self.assertIn("no tool effect was dispatched", repair_block)
-        self.assertIn("final response only", repair_block)
+        self.assertIn("final response only", context.transient_seals[-1][0]["text"])
 
         failed_context = RecordingSequentialContext(
             memory_mode="disabled",
@@ -1628,8 +1629,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                     "reasoning_summary",
                     {
                         "summary": (
-                            "The Agent is reconciling the proposed final response with every "
-                            "typed tool-operation observation."
+                            "The Agent is reviewing whether the current goal is complete or needs more work."
                         )
                     },
                 ),

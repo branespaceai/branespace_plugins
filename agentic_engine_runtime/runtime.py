@@ -68,6 +68,14 @@ _FUNCTION_TOOL_CONTRACTS = (
         "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
         "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2",
     ),
+    (
+        "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3",
+        "sha256:b0674ce7bc57e2819e693d73493199dd8db38030076a64c677e78e826975c7fc",
+    ),
+    (
+        "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4",
+        "sha256:a5d4528908c959b79323e39997bff8018e1eb19c5865e413a8855025d33fc7aa",
+    ),
 )
 _CONTEXTUAL_AGENT_RUN_EXECUTION_PROFILES = frozenset(
     (
@@ -363,7 +371,12 @@ def register(registration: Any) -> None:
         registration.declare_agent_run_worker_handler(
             provider_id=SEQUENTIAL_AGENT_RUN_PROVIDER_ID,
             execution_profile=contract_id,
-            staged_module_name="agentic_engine_runtime.function_tools",
+            staged_module_name=(
+                "agentic_engine_runtime.unified_tools"
+                if contract_id
+                == "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4"
+                else "agentic_engine_runtime.function_tools"
+            ),
             handler_name="handle",
             host_derived_tool_leaf_requirements=True,
         )

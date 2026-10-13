@@ -14,6 +14,7 @@ from scripts.verify import command_output
 from tests.core_runtime_mode import source_core_repository
 from tests.test_agentic_engine_plugin import (
     AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
+    AGENTIC_ENGINE_SETTINGS_SCHEMA,
     MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
     import_branespace_host,
     load_core_baseline,
@@ -468,23 +469,27 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/model_context.py",
                 "agentic_engine_runtime/function_tools.py",
                 "agentic_engine_runtime/skills.py",
+                "agentic_engine_runtime/unified_tools.py",
             },
         )
         self.assertEqual(
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.23")
+        self.assertEqual(manifest["version"], "0.3.34")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/model_context.py",
                 "agentic_engine_runtime/function_tools.py",
                 "agentic_engine_runtime/skills.py",
+                "agentic_engine_runtime/unified_tools.py",
             ],
         )
         self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
@@ -568,17 +573,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(manifest["projections"], [])
         self.assertEqual(manifest["streams"], [])
         self.assertEqual(manifest["migrations"], [])
-        self.assertEqual(
-            manifest["settings_schema"],
-            {
-                "type": "object",
-                "properties": {
-                    "max_moves": {"type": "integer", "minimum": 1},
-                },
-                "required": [],
-                "additionalProperties": False,
-            },
-        )
+        self.assertEqual(manifest["settings_schema"], AGENTIC_ENGINE_SETTINGS_SCHEMA)
         self.assertNotIn("connection_types", manifest)
 
         module = ast.parse(runtime_source)
@@ -609,6 +604,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "branespace.plugin_api.contracts.model_infer_tools_v1",
                 "branespace.plugin_api.runtime.agent_run_provider_context_v2",
                 "agentic_engine_runtime.sequential",
+                "agentic_engine_runtime.model_context",
             },
         )
         for forbidden in (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import unittest
 from types import SimpleNamespace
@@ -24,7 +25,10 @@ from branespace.plugin_api.contracts.agent_tools_v1 import (  # noqa: E402
     AgentToolArgumentsSchema,
     AgentToolDefinition,
 )
-from branespace.plugin_api.contracts.model_infer_tools_v1 import ModelAssistantOutput  # noqa: E402
+from branespace.plugin_api.contracts.model_infer_tools_v1 import (  # noqa: E402
+    ModelAssistantOutput,
+    ModelInferenceToolsRequest,
+)
 from branespace.plugin_api.runtime.agent_run_provider_context_v2 import (  # noqa: E402
     BoundToolDefinition,
     ToolHandle,
@@ -82,6 +86,7 @@ class FunctionContext(RecordingSequentialContext):
     execution_profile = PROFILE
 
     def __init__(self, *, replies, observations=(), **kwargs):
+        self.maximum_model_rounds = kwargs.pop("maximum_model_rounds", 33)
         super().__init__(
             memory_mode=kwargs.pop("memory_mode", "disabled"),
             settings=kwargs.pop("settings", {}),
@@ -205,13 +210,17 @@ class ComposedInputContext(FunctionContext):
         return recalled
 
     def invoke_bound_composed_tool_model_inference(self, *, layout, generation, transcript=None):
-        from branespace.app.services.agent_tools.function_tool_model_execution import (
+        from branespace.app.services.agents.tools.execution.model import (
             _BoundFunctionToolModel,
         )
-        from branespace.kernel.domain.agent_tools.definitions import tool_definition_set_digest
+        from branespace.kernel.domain.tools.agent.declarations.definitions import (
+            tool_definition_set_digest,
+        )
 
         model = object.__new__(_BoundFunctionToolModel)
         model.contextual = False
+        model.request_type = ModelInferenceToolsRequest
+        model.request_version = 1
         model.identity = SimpleNamespace(model_id="synthetic-model")
         model.document = SimpleNamespace(
             function_tool_bindings=SimpleNamespace(
@@ -257,6 +266,144 @@ class FunctionToolStrategyTests(unittest.TestCase):
 
     def run_context(self, context):
         return self.strategy.handle(_request("Read the requested record."), context)
+
+    def artifact_context(
+        self, *, result=None, profile=OPTIONAL_CONTEXTUAL_PROFILE, available=True, replies=None
+    ):
+        action = json.dumps(
+            {
+                "schema_id": "agentic_engine.action.v1",
+                "schema_version": 1,
+                "action": "computer.acquire_artifact",
+                "request": {"schema_version": 1, "path": "/fixture/selected.png"},
+            }
+        )
+        context = FunctionContext(
+            replies=replies
+            or (
+                action,
+                _final_action_document("Draft."),
+                _final_action_document("Reviewed."),
+            )
+        )
+        context.execution_profile = profile
+        context.computer_artifact_acquisition_available = available
+        context.acquisitions = []
+        context.artifact_result = result or {
+            "schema_version": 1,
+            "state": "admitted",
+            "artifact": {
+                "artifact_id": str(uuid4()),
+                "version_id": str(uuid4()),
+                "display_name": "selected.png",
+                "media_type": "image/png",
+                "content_size_bytes": 15,
+            },
+        }
+
+        def acquire(request):
+            context.acquisitions.append(dict(request))
+            if isinstance(context.artifact_result, BaseException):
+                raise context.artifact_result
+            return context.artifact_result
+
+        context.acquire_computer_artifact = acquire
+        return context
+
+    def test_exact_computer_artifact_uses_optional_callback_and_metadata_only(self):
+        context = self.artifact_context()
+        result = self.run_context(context)
+        self.assertEqual(
+            context.acquisitions,
+            [
+                {"schema_version": 1, "path": "/fixture/selected.png"},
+            ],
+        )
+        self.assertEqual(result["output"][0]["text"], "Reviewed.")
+        self.assertEqual(context.function_calls, [])
+        self.assertNotIn("computer", context.move_roles)
+        self.assertEqual(len(context.model_calls), 3)
+        sealed = str(context.transient_seals)
+        self.assertIn(context.artifact_result["artifact"]["artifact_id"], sealed)
+        self.assertIn("separate model disclosure", sealed)
+        self.assertIn("computer.acquire_artifact", sealed)
+        self.assertNotIn("/fixture/selected.png", sealed)
+
+    def test_optional_artifact_missing_support_and_fixed_profiles_are_explicitly_unavailable(self):
+        for profile, availability in (
+            (OPTIONAL_CONTEXTUAL_PROFILE, False),
+            (PROFILE, True),
+            (CONTEXTUAL_PROFILE, True),
+            (OPTIONAL_CONTEXTUAL_PROFILE, "true"),
+        ):
+            with self.subTest(profile=profile, availability=availability):
+                context = self.artifact_context(
+                    profile=profile,
+                    available=availability,
+                    replies=(_final_action_document("Please attach the file."),),
+                )
+                self.run_context(context)
+                self.assertEqual(context.acquisitions, [])
+                self.assertIn("Local file acquisition is unavailable", str(context.transient_seals))
+                self.assertNotIn(
+                    '"action":"computer.acquire_artifact"', str(context.transient_seals)
+                )
+        context = FunctionContext(replies=(_final_action_document("Please attach the file."),))
+        context.execution_profile = OPTIONAL_CONTEXTUAL_PROFILE
+        self.run_context(context)
+        self.assertIn("Local file acquisition is unavailable", str(context.transient_seals))
+
+    def test_artifact_denial_is_known_metadata_and_does_not_repeat_acquisition(self):
+        for state in ("denied", "unavailable"):
+            with self.subTest(state=state):
+                context = self.artifact_context(result={"schema_version": 1, "state": state})
+                self.run_context(context)
+                self.assertEqual(len(context.acquisitions), 1)
+                self.assertIn(state, str(context.transient_seals))
+                self.assertEqual(len(context.model_calls), 3)
+
+    def test_artifact_unknown_and_invalid_callback_stop_without_retry_or_finalizer(self):
+        for result in (
+            RuntimeError("fixture outcome unknown"),
+            {"schema_version": 1, "state": "outcome_unknown"},
+            {"schema_version": 1, "state": "admitted", "bytes": "private"},
+        ):
+            with self.subTest(result=result):
+                context = self.artifact_context(result=result)
+                with self.assertRaises((RuntimeError, ValueError)):
+                    self.run_context(context)
+                self.assertEqual(len(context.acquisitions), 1)
+                self.assertEqual(len(context.model_calls), 1)
+                self.assertNotIn("private", str(context.transient_seals))
+
+    def test_invalid_artifact_request_never_reaches_host_callback(self):
+        for request in (
+            {"schema_version": 1, "path": "relative.png"},
+            {"schema_version": 1, "path": "https://fixture.invalid/image.png"},
+            {"schema_version": 1, "path": "/fixture/a.png", "authority": True},
+        ):
+            with self.subTest(request=request):
+                action = json.dumps(
+                    {
+                        "schema_id": "agentic_engine.action.v1",
+                        "schema_version": 1,
+                        "action": "computer.acquire_artifact",
+                        "request": request,
+                    }
+                )
+                context = self.artifact_context(
+                    replies=(action, _final_action_document("Stopped."))
+                )
+                self.run_context(context)
+                self.assertEqual(context.acquisitions, [])
+
+    def test_artifact_acquisition_reserves_host_model_continuation_budget(self):
+        context = self.artifact_context()
+        context.maximum_model_rounds = 2
+        with self.assertRaisesRegex(RuntimeError, "continuation is unavailable"):
+            self.run_context(context)
+        self.assertEqual(context.acquisitions, [])
+        self.assertEqual(len(context.model_calls), 1)
 
     def test_both_profiles_preserve_no_tool_turn_and_bound_memory(self):
         for profile in (PROFILE, CONTEXTUAL_PROFILE):
@@ -396,10 +543,11 @@ class FunctionToolStrategyTests(unittest.TestCase):
             self.assertEqual(context.move_roles, ["model", "function_tool"])
             self.assertEqual(len(context.model_calls), 1)
 
-    def test_finalizer_function_proposal_is_never_dispatched_or_repaired(self):
+    def test_final_only_budget_review_rejects_function_proposal_without_dispatch(self):
         context = FunctionContext(
             replies=(1, _final_action_document("Draft."), 2),
             observations=(_observation(succeeded=True),),
+            maximum_model_rounds=4,
         )
         with self.assertRaisesRegex(RuntimeError, "completion finalizer output is invalid"):
             self.run_context(context)
@@ -448,15 +596,55 @@ class FunctionToolStrategyTests(unittest.TestCase):
             self.run_context(context)
         self.assertEqual(context.function_calls, [])
 
-    def test_fixed_model_budget_reserves_completion_review_before_tool_dispatch(self):
-        rejections = tuple(
-            _observation(stage="proposal", recovery="repair_arguments") for _ in range(31)
+    def test_two_round_no_tool_format_repair_keeps_direct_answer(self):
+        context = FunctionContext(
+            replies=("not valid JSON", _final_action_document("Done.")),
+            maximum_model_rounds=2,
         )
-        context = FunctionContext(replies=(*rejections, 1))
-        with self.assertRaisesRegex(RuntimeError, "continuation is unavailable"):
+        self.assertEqual(self.run_context(context)["output"][0]["text"], "Done.")
+        self.assertEqual(len(context.model_calls), 2)
+        self.assertEqual(context.function_calls + context.computer_calls, [])
+
+    def test_captured_model_budget_reserves_completion_review_before_tool_dispatch(self):
+        rejections = tuple(
+            _observation(stage="proposal", recovery="repair_arguments") for _ in range(2)
+        )
+        context = FunctionContext(replies=(*rejections, 1), maximum_model_rounds=4)
+        with self.assertRaisesRegex(RuntimeError, "completion finalizer output is invalid"):
             self.run_context(context)
-        self.assertEqual(len(context.model_calls), 32)
+        self.assertEqual(len(context.model_calls), 3)
         self.assertEqual(context.function_calls, [])
+
+    def test_captured_model_budget_allows_more_than_33_rounds(self):
+        context = FunctionContext(
+            replies=(
+                *(
+                    reply
+                    for _ in range(12)
+                    for reply in (
+                        _observation(stage="proposal", recovery="repair_arguments"),
+                        _observation(stage="proposal", recovery="repair_arguments"),
+                        1,
+                    )
+                ),
+                _final_action_document("Draft."),
+                _final_action_document("Reviewed."),
+            ),
+            observations=tuple(_observation(succeeded=True) for _ in range(12)),
+            maximum_model_rounds=42,
+        )
+        self.assertEqual(self.run_context(context)["output"][0]["text"], "Reviewed.")
+        self.assertEqual(len(context.model_calls), 38)
+        self.assertEqual(len(context.function_calls), 12)
+
+    def test_malformed_model_allowance_fails_before_work(self):
+        for value in (None, True, False, 0, -1, 1.5, "42"):
+            with self.subTest(value=value):
+                context = FunctionContext(replies=(), maximum_model_rounds=value)
+                with self.assertRaisesRegex(RuntimeError, "model allowance is invalid"):
+                    self.run_context(context)
+                self.assertEqual(context.events, [])
+                self.assertEqual(context.model_calls, [])
 
     def test_composed_inputs_preserve_memory_goals_skills_and_later_layouts(self):
         for memory_count, goal_count, skills in ((8, 1, False), (17, 32, True), (32, 32, True)):
@@ -557,23 +745,30 @@ class CoreFunctionToolsWorkerExecutionTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
-        from tests.test_sequential_runtime_provider import _core_sequential_runtime_support
+        from tests.core_runtime_mode import source_core_repository
 
-        _core_sequential_runtime_support()
-        from branespace.app.runtime.agent_run_worker import launch_agent_run_sequential_worker
-        from branespace.app.runtime.agent_run_worker_recipe import (
+        tests_package = importlib.import_module("tests")
+        core_tests_path = str(source_core_repository() / "tests")
+        if core_tests_path not in tests_package.__path__:
+            tests_package.__path__.append(core_tests_path)
+        from branespace.app.runtime.agent_worker.recipe import (
             AgentRunSequentialWorkerLaunchRecipe,
         )
-        from branespace.app.runtime.agent_run_worker_semantic_protocol import (
+        from branespace.app.runtime.agent_worker.semantic_protocol import (
             AgentRunSequentialWorkerSemanticInput,
         )
-        from branespace.kernel.domain.agent_tools.definitions import tool_definition_set_digest
+        from branespace.app.runtime.agent_worker.session import launch_agent_run_sequential_worker
         from branespace.kernel.domain.substrate.json_values import to_json_compatible
-        from tests.integration.agents.function_tools.test_worker_custody_protocol import CustodyHost
-        from tests.integration.extensions.runtime_agents.test_sequential_agent_worker_protocol import (
+        from branespace.kernel.domain.tools.agent.declarations.definitions import (
+            tool_definition_set_digest,
+        )
+        from tests.integration.agents.function_tools.execution.test_worker_custody_protocol import (
+            CustodyHost,
+        )
+        from tests.integration.extensions.runtime_agents.worker_protocol_fixtures import (
             _semantic_input,
         )
-        from tests.support.agents.sequential_worker import stage_sequential_worker_recipe
+        from tests.support.agents.sequential.worker import stage_sequential_worker_recipe
         from tests.unit.app.services.agent_tools.test_function_tool_custody import PRIVATE
 
         class EngineHost(CustodyHost):
@@ -620,6 +815,7 @@ class CoreFunctionToolsWorkerExecutionTests(unittest.TestCase):
                     "tool_definitions": definitions,
                     "tool_binding_set_digest": root,
                     "tool_definition_set_digest": tool_definition_set_digest(root, definitions),
+                    "maximum_model_rounds": 42,
                     "image_generation_available": False,
                     "web_search_available": False,
                 }
@@ -653,6 +849,145 @@ class CoreFunctionToolsWorkerExecutionTests(unittest.TestCase):
                     self.assertEqual(sum(item[0] == "tool_use" for item in host.operations), 1)
                     self.assertNotIn("agentic_engine_runtime.function_tools", sys.modules)
                     self.assertNotIn("agentic_engine_runtime.sequential", sys.modules)
+                finally:
+                    session.terminate()
+                    host.custody.close()
+
+    def test_optional_artifact_callback_crosses_real_worker_ipc_without_bytes_or_retry(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from tests.core_runtime_mode import source_core_repository
+
+        tests_package = importlib.import_module("tests")
+        core_tests_path = str(source_core_repository() / "tests")
+        if core_tests_path not in tests_package.__path__:
+            tests_package.__path__.append(core_tests_path)
+        from branespace.app.runtime.agent_worker.semantic_protocol import (
+            AgentRunSequentialWorkerSemanticInput,
+        )
+        from branespace.app.runtime.agent_worker.session import launch_agent_run_sequential_worker
+        from branespace.kernel.domain.substrate.json_values import to_json_compatible
+        from branespace.kernel.domain.tools.agent.declarations.definitions import (
+            tool_definition_set_digest,
+        )
+        from tests.integration.agents.function_tools.execution.test_worker_custody_protocol import (
+            CustodyHost,
+        )
+        from tests.integration.extensions.runtime_agents.worker_protocol_fixtures import (
+            _semantic_input,
+        )
+        from tests.support.agents.sequential.worker import stage_sequential_worker_recipe
+        from tests.unit.app.services.agent_tools.test_function_tool_worker_context import (
+            model_response,
+        )
+
+        class ArtifactHost(CustodyHost):
+            def invoke_bound_composed_tool_model_inference(self, *, operation_ordinal, payload):
+                self._record("tool_model_inference", operation_ordinal, payload)
+                self.model_count += 1
+                text = (
+                    json.dumps(
+                        {
+                            "schema_id": "agentic_engine.action.v1",
+                            "schema_version": 1,
+                            "action": "computer.acquire_artifact",
+                            "request": {
+                                "schema_version": 1,
+                                "path": "/fixture/selected.png",
+                            },
+                        }
+                    )
+                    if self.model_count == 1
+                    else _final_action_document("Reviewed.")
+                )
+                return model_response(
+                    response_kind="assistant", assistant_text=text, stop_reason="complete"
+                )
+
+            def acquire_computer_artifact(self, *, operation_ordinal, payload):
+                self._record("computer_artifact_acquisition", operation_ordinal, payload)
+                if self.outcome == "unknown":
+                    raise RuntimeError("fixture acquisition outcome unknown")
+                result = {"schema_version": 1, "state": self.outcome}
+                if self.outcome == "admitted":
+                    result["artifact"] = {
+                        "artifact_id": str(uuid4()),
+                        "version_id": str(uuid4()),
+                        "display_name": "selected.png",
+                        "media_type": "image/png",
+                        "content_size_bytes": 15,
+                    }
+                return result
+
+        project = Path(__file__).resolve().parents[1]
+        sources = {
+            str(path.relative_to(project)): path.read_text()
+            for path in (project / "agentic_engine_runtime").glob("*.py")
+        }
+        for outcome in ("admitted", "denied", "unavailable", "unknown"):
+            with self.subTest(outcome=outcome), TemporaryDirectory() as temporary:
+                home, recipe = stage_sequential_worker_recipe(
+                    Path(temporary), sources, module_name="agentic_engine_runtime.function_tools"
+                )
+                recipe = type(recipe)(
+                    provider_id=recipe.provider_id,
+                    provider_plugin_id=recipe.provider_plugin_id,
+                    activated_manifest_digest=recipe.activated_manifest_digest,
+                    runtime_artifact_revision=recipe.runtime_artifact_revision,
+                    runtime_artifact_paths=recipe.runtime_artifact_paths,
+                    staged_module_name=recipe.staged_module_name,
+                    handler_name=recipe.handler_name,
+                    execution_profile=OPTIONAL_CONTEXTUAL_PROFILE,
+                )
+                host = ArtifactHost(outcome)
+                definitions = [
+                    item.definition.payload for item in host.custody.worker_definitions()
+                ]
+                root = host.scope.payload["tool_context"]["saved_profile_tool_binding_set_digest"]
+                old = _semantic_input()
+                provider_context = to_json_compatible(old.provider_context) | {
+                    "schema_id": "agent.run.sequential.provider_context.v2",
+                    "schema_version": 2,
+                    "execution_profile": OPTIONAL_CONTEXTUAL_PROFILE,
+                    "tool_definitions": definitions,
+                    "tool_binding_set_digest": root,
+                    "tool_definition_set_digest": tool_definition_set_digest(root, definitions),
+                    "maximum_model_rounds": 42,
+                    "image_generation_available": False,
+                    "web_search_available": False,
+                    "computer_artifact_acquisition_available": True,
+                }
+                semantic = AgentRunSequentialWorkerSemanticInput(
+                    request=old.request,
+                    provider_context=provider_context,
+                    run_id=old.run_id,
+                    session_id=old.session_id,
+                )
+                session = launch_agent_run_sequential_worker(app_home=home, recipe=recipe)
+                try:
+                    if outcome == "unknown":
+                        with self.assertRaises(RuntimeError):
+                            session.execute(semantic_input=semantic, host_callbacks=host)
+                        self.assertEqual(host.model_count, 1)
+                    else:
+                        result = session.execute(semantic_input=semantic, host_callbacks=host)
+                        self.assertEqual(result.text_outputs, ("Reviewed.",))
+                        self.assertEqual(host.model_count, 3)
+                        session.close()
+                        self.assertIsNotNone(session.clean_termination_evidence)
+                    acquisitions = [
+                        item
+                        for item in host.operations
+                        if item[0] == "computer_artifact_acquisition"
+                    ]
+                    self.assertEqual(len(acquisitions), 1)
+                    self.assertEqual(
+                        acquisitions[0][2],
+                        {"request": {"schema_version": 1, "path": "/fixture/selected.png"}},
+                    )
+                    self.assertNotIn("tool_use", [item[0] for item in host.operations])
+                    self.assertNotIn("computer_execution", [item[0] for item in host.operations])
                 finally:
                     session.terminate()
                     host.custody.close()

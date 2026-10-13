@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from tests.test_agentic_engine_plugin import AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+from tests import test_agentic_engine_plugin as plugin_fixture
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_PATH = PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py"
@@ -213,7 +213,7 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                 },
                 *(
                     {"provider_id": SEQUENTIAL_AGENT_PROVIDER_ID, **reference}
-                    for reference in AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+                    for reference in plugin_fixture.AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
                 ),
             ],
         )
@@ -299,11 +299,11 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     {
                         "provider_id": SEQUENTIAL_AGENT_PROVIDER_ID,
                         "execution_profile": reference["contract_id"],
-                        "staged_module_name": "agentic_engine_runtime.function_tools",
+                        "staged_module_name": plugin_fixture.function_tool_module(reference),
                         "handler_name": "handle",
                         "host_derived_tool_leaf_requirements": True,
                     }
-                    for reference in AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
+                    for reference in plugin_fixture.AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES
                 ),
             ],
         )

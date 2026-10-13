@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.23`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.34`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -28,6 +28,8 @@ Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.23`).
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_function_tools_trusted_host.v1` (development) |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1` (development) |
 | `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2` (development, optional attachments) |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3` (development, explicit instructions) |
+| `ai.branespace.core.agentic_engine.agent_run.sequential_trusted_host` | `agent.run` | `agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4` (development, unified callable catalogue) |
 
 The composite and single-move providers are narrow compatibility profiles.
 The sequential provider is a separately staged, model-directed worker strategy. Its
@@ -46,17 +48,39 @@ those provider-neutral roles; the generic v1 profiles do not advertise them.
 After any tool operation, that
 result is treated as a draft: the worker builds a transient, engine-derived
 completion dossier from every ordered typed observation and performs one
-final-only model pass to reconcile the reply with the current goal. That pass
-cannot dispatch another tool effect, never falls back to the unchecked
-draft, and reports incomplete or uncertain downstream and physical-world
-effects honestly. No-tool turns keep the direct path. Its action grammar
-and completion dossier are plugin-private; Core mediates typed callbacks
-without interpreting the plan. The optional `max_moves` setting must be a
+review pass to reconcile the reply with the current goal. When work remains,
+review can select the next bound action through the ordinary validation and
+approval path, under unchanged budgets. It must not repeat confirmed completed
+steps or fall back to the unchecked draft. Explicit recovery stops and insufficient
+continuation budget keep review final-only. Incomplete or uncertain downstream
+and physical-world effects remain reported honestly. No-tool turns keep the direct
+path. Its action grammar and completion dossier are plugin-private; Core mediates typed callbacks
+without interpreting the plan. JSON string content may contain Markdown code blocks.
+A malformed action receives one format-repair attempt; a second consecutive
+malformed action stops the Run without dispatching that action. A valid action
+resets this format-repair budget, independently of the optional Move limit.
+For function-tool profiles, host-proven no-effect proposal errors with repair
+recovery permit two correction attempts between valid model responses. A third
+rejected proposal makes all later calls final-only, including the existing
+completion review; it does not change the recorded recovery or permit another tool
+effect. Valid model responses reset the correction count before exhaustion. Other
+failures neither consume nor reset the count and retain their existing recovery
+rules; uncertain effects are never retried.
+For function-tool profiles, planning reserves the last two available model rounds
+for a final draft and its required review, and the Engine never attempts a callback beyond the captured
+model allowance. The optional `max_moves` setting must be a
 positive integer. If finite, the strategy reserves a tool Move, the next
 planning Move, and the finalizer Move before dispatching an effect. If omitted,
 the plugin imposes no private Move ceiling; the admitted computer allowance,
 approved predicates, operation lifetime, and bound roles still constrain
 execution.
+
+The optional `preferred_computer_allowance` setting is a positive integer owned
+by this engine. It has no implicit numeric default. When it exceeds the allowance
+captured for a Run, the engine emits an advisory status before model work; the
+Run retains its exact permitted allowance. This preference neither changes Core
+policy nor grants computer authority. For example, a preference of 42 with a
+captured allowance of 16 reports the mismatch and keeps 16 available actions.
 
 The development function-tool profiles explicitly use Core's provider
 context v2 and the exact tool-aware model contracts. They share the native
@@ -67,19 +91,69 @@ tool, or finish according to Core's recovery result. A stop observation prevents
 every later tool action. Callback integrity failures and uncertain tool effects
 stop immediately, with no retry or substitute success response.
 
+In the earlier function-tool profiles, the listed function definitions do not replace
+the bound computer action. The
+strategy keeps its computer plan visible after function results and treats a
+tool's discovery instructions as conditional on that tool being relevant. When
+the exact plan admits `/usr/bin/env`, it explains that launcher's literal argument
+form without assuming installed programs or changing command approval, working
+directory, or authority. These instructions guide model planning; they do not
+guarantee that a model chooses the right operation or completes the user's goal.
+
 The contextual function-tool v2 profile accepts a turn with zero to eight attachments.
 Core pairs it with `model.infer.contextual_tools.v2`; the same selected profile can
 therefore handle both text-only and attached turns. Earlier contextual function-tool
 v1 and its attachment-required request contract remain unchanged. This does not
 switch a saved Profile, migrate grants, or grant attachment disclosure authority.
 
+The contextual function-tool v3 profile binds `model.infer.contextual_tools.v3`
+and explicitly selects Engine-authored instruction handles separately from the
+ordered context layout for planning and completion review. Core resolves each
+selection independently. Goals, history, Memory, skills, workspace and computer
+facts, tool evidence, and proposed final drafts remain context even if their text
+imitates instruction markers. The profile requires the instruction-aware callback
+and does not fall back to flattened input. Earlier profiles retain their exact
+callback and text-composition behavior. Native action grammar and effect approvals
+are unchanged; instruction separation does not guarantee model compliance.
+
+The contextual function-tool v4 profile explicitly binds `model.infer.contextual_tools.v4`.
+Core supplies one callable catalogue for the selected plugin tools and available native
+computer, image, Web, file-acquisition and skill-read roles. Only a Core-validated typed
+proposal selects an operation; assistant text is a proposed final response and is never
+parsed as executable action JSON. The existing strategy still plans, dispatches its
+exact bound callbacks and reviews completion. Core owns the correlated exchange;
+the Engine retains the native completion dossier without duplicating action JSON in
+model context. Earlier profiles, grants and saved selections are unchanged; using v4
+requires exact compatible Core/model-provider sources and explicit profile selection
+and permission review. There is no fallback to an older model contract.
+
+When Core explicitly offers local artifact acquisition to the contextual function-tool
+v2, v3 or v4 profile, the engine can request one exact absolute file path through its optional
+callback. Core governs the read review, canonical artifact admission, and separate
+model disclosure. The engine receives safe metadata only; command output and base64
+text never become attachment authority. Missing support is reported as unavailable.
+Known denial can be explained or replanned; uncertain acquisition stops without retry.
+Earlier profiles retain their existing behavior.
+
+The instruction-aware v3 strategy refreshes its next-call recovery guidance from
+Core's closed no-effect diagnostic and exact disabled aliases. Repeated identical
+refusals reuse one guidance block; later success clears the repair detail while
+disabled aliases remain unavailable. Raw tool results stay untrusted context.
+This improves recovery feedback; it does not guarantee model choices or latency,
+remove bound definitions, or change approvals, budgets or uncertain-outcome handling.
+
 Core retains successful result material and the ordered function exchange.
 The Engine receives only opaque handles and closed outcome metadata, and uses
 the same transcript handle for each subsequent model callback, including
-completion review. A function proposal in completion review is never dispatched.
+completion review. Review can continue unfinished work through the same validated
+action and function-tool dispatch paths when existing budgets allow. It must not
+repeat confirmed completed steps. Recovery stop and insufficient continuation
+budget keep review final-only; uncertain effects still stop without retry.
 Memory, computer, native image/Web, and workspace behavior retain their existing
 independent callbacks. The strategy reserves two later model calls before a
-tool operation within Core's 33-call disclosure ceiling.
+tool operation within the captured `maximum_model_rounds` policy supplied by Core.
+The engine does not impose a fixed model-round ceiling or grant additional calls;
+Core checks current policy before each model disclosure.
 
 These additions are R&D work against the matching development Core, which
 now supplies conversation/Profile composition, MCP/OAuth setup, and compatible
@@ -137,8 +211,8 @@ and historical single-move profiles do not acquire ambient skills.
 ## Source layout
 
 - `plugin.json` is the installable manifest and settings contract.
-- `agentic_engine_runtime/` contains five staged runtime artifacts; the strategy
-  modules and skills helper are worker-only.
+- `agentic_engine_runtime/` contains seven staged runtime artifacts; the strategy,
+  model context framing, and skills helper are worker-only.
 - `agentic_engine_plugin/` is repository-only adapter/design material and is
   not copied into the production runtime package.
 - `acceptance/adr123-core-baseline.json` is the current Core compatibility
