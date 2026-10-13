@@ -1,0 +1,32 @@
+{
+  "id": "ai.branespace.skill.asana",
+  "name": "Asana (REST)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "asana",
+      "description": "Read the user's own Asana workspaces through Asana's REST API with the skill's bundled Python script, run as approved computer commands. Use when the user asks about their Asana work: who the credential belongs to, their workspaces and projects, a project's sections and tasks, one task with its notes, custom fields, projects and sections, its subtasks, its comments and activity, its attachments, or the text of a native text attachment. Never changes anything in Asana. Reaches tasks only through workspaces and projects the user allowed in a local policy file, although a task's parent, custom fields and activity text can still mention other projects. Requires the user's own Asana credential and policy, saved by the user in private files in their own terminal, and /usr/bin/python3 3.9 or later.",
+      "path": "skills/asana/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/asana/SKILL.md",
+    "skills/asana/asana_fetch.py",
+    "skills/asana/asana_model.py",
+    "skills/asana/asana_rest.py",
+    "skills/asana/asana_signin.py",
+    "skills/asana/commands.md",
+    "skills/asana/safety.md",
+    "skills/asana/setup.md"
+  ]
+}
