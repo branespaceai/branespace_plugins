@@ -1,0 +1,25 @@
+:root {
+  color-scheme: dark light;
+  font: 14px system-ui, sans-serif;
+  background: light-dark(#f5f6f8, #14171d);
+  color: light-dark(#1c2530, #edf1f5);
+}
+body { margin: 0; }
+.memory-manager { display: grid; gap: 16px; padding: 20px; }
+h2, p { margin: 0; }
+.memory-manager__toolbar, .memory-manager__pagination { display: flex; gap: 8px; flex-wrap: wrap; }
+.memory-manager__toolbar input {
+  flex: 1; min-width: 140px; padding: 9px 12px; border: 1px solid #778191;
+  border-radius: 7px; background: transparent; color: inherit; font: inherit;
+}
+.memory-manager__list { display: grid; gap: 12px; }
+.memory-manager__item { display: grid; gap: 12px; padding: 16px; border: 1px solid #778191; border-radius: 9px; }
+.memory-manager__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-manager__item small { opacity: 0.75; overflow-wrap: anywhere; }
+.memory-manager__item button { justify-self: end; }
+.memory-manager__status { padding: 12px; border-radius: 7px; background: light-dark(#e4eaf1, #242e3b); }
+.memory-manager__pagination { justify-content: space-between; }
+.ui-action { border: 1px solid #778191; border-radius: 7px; padding: 9px 14px; font: inherit; background: transparent; color: inherit; cursor: pointer; }
+.ui-action--danger { color: light-dark(#a52020, #ff9898); }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid #568ded; outline-offset: 3px; }

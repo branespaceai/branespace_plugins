@@ -1,0 +1,156 @@
+# Local Vector Memory
+
+A first-party local semantic-memory provider for branespace. It decides what
+to retain, stores propositions and vectors in its private SQLite database, and
+recalls relevant Memory through kernel-mediated capability contracts.
+
+The product philosophy and architectural north star live in `VISION.md` in the
+Branespace Core repository. This repository documents only this plugin's
+current behavior and development boundary.
+
+## What it provides
+
+Plugin identity: `ai.branespace.memory.local_vector` (`0.2.4`).
+
+| Capability | Provider |
+| --- | --- |
+| `memory.observe` | `ai.branespace.memory.local_vector.observe` |
+| `memory.recall` | `ai.branespace.memory.local_vector.recall` |
+| `memory.revectorize` | `ai.branespace.memory.local_vector.revectorize` |
+| `memory.items.query` | `ai.branespace.memory.local_vector.items_query` |
+| `memory.item.forget` | `ai.branespace.memory.local_vector.item_forget` |
+
+Observation requires the explicitly bound `model.infer.structured.v1` package
+and supplies a static, closed retention schema through the host's structured
+callback. Only a complete, host-validated result can become a retain-or-decline
+decision. The plugin also checks proposition uniqueness, size and decision
+consistency. Incomplete, refused or invalid results fail without a plain-text
+fallback or automatic retry. Older loaded releases keep their original exact
+contract until explicit lifecycle replacement.
+
+Retained propositions are embedded through the active vector generation and
+committed atomically. Recall embeds the admitted input once and performs cosine
+retrieval only inside that exact vector space.
+
+Revectorization builds a Job-owned shadow generation in bounded pages, catches
+up concurrent observations, survives process restart, and promotes only after
+complete current-revision coverage. Changing the configured embedding target
+does not silently change the active vector space; the `revectorize` settings
+action performs that transition. Cancellation and promotion are reconciled
+through the host-owned Job fence so a committed target cannot be mislabeled as
+abandoned.
+
+The manager query returns a bounded, newest-first view of current active
+propositions from this provider's private corpus. Manager revisions and retained
+sequences use the v1 JSON-safe positive-integer range. Forgetting one item at its
+exact expected current revision uses a canonical lowercase UUID action identity,
+adds a durable private tombstone, excludes that item from query, recall, and
+future revectorization, and preserves an idempotency record for the action. It
+does not physically erase the private history or prevent a later distinct
+observation from being learned as a new memory.
+
+## Saved-memory manager
+
+With a Core/Shell supporting ADR-153 bridge v2, activate this source release and
+open **Settings → Modules → Local Vector Memory → Saved memories**. Authorize
+the exact view release to inspect or search retained propositions. The manager's
+JavaScript and CSS belong to this plugin; the Shell supplies the sandbox,
+current-release checks and trusted forget confirmation. Closing the view does
+not retry uncertain effects. The host's **Retry / reconcile** action reuses the
+original private action identity within the same session and exact release.
+
+This is paired R&D source work: older installed releases do not contain the view.
+Normal release publication and activation must update both sides before this
+manager is available; source changes do not update an already active release.
+
+## Boundaries
+
+- The plugin imports no concrete model provider and no Core application
+  service. It uses only the narrow operation context supplied by the host.
+- Each Memory plugin owns its private corpus and settings. Its database is not
+  canonical Core truth, a cross-plugin store, or an OS sandbox.
+- Observation replay is idempotent. Declined observations retain no prompt or
+  extracted content; an accepted retained replay cannot replace its vectors.
+- Recall has no lexical or FTS fallback and fails closed above 4,096 current
+  candidates in one scope.
+- Current autonomous revectorization admission permits only the exact local,
+  secretless embedding profile accepted by Core. Broader cloud-egress policy
+  is separate work.
+- Memory-aware agent composition and end-user CLI or HTTP flows are Core-owned
+  slices; installing this provider does not establish those surfaces.
+- Logical forgetting is exact-item deactivation, not physical or forensic
+  erasure. Editing, export, import, and byte-erasure are not implemented.
+
+## Configure
+
+`plugin.json` requires two explicit model selectors:
+
+- `retention_target` for `model.infer`;
+- `embedding_target` for `model.embed`.
+
+Both selectors contain an exact provider and model identity. They are desired
+state, not permission grants or fallback preferences.
+
+## Develop
+
+Run the smallest relevant test module while changing behavior, for example:
+
+```bash
+BRANESPACE_CORE_ROOT=/path/to/branespace \
+  /path/to/branespace/.venv/bin/python -B -m unittest \
+  tests.test_local_vector_memory_strategy
+```
+
+For an integrated but explicitly unpinned development check:
+
+```bash
+BRANESPACE_CORE_ROOT=/path/to/branespace \
+  /path/to/branespace/.venv/bin/python -B scripts/verify_candidate.py
+```
+
+Candidate success is not release evidence.
+
+Candidate mode includes the four private Core integration tests. Those tests
+remain an R&D source regression and are deliberately unavailable as a second
+release-classification path.
+
+## Qualify a release
+
+The canonical repository-owned gate runs against a fresh noneditable Core
+artifact installed under the selected interpreter:
+
+```bash
+/path/to/qualified-installed-core/bin/python -I -B \
+  scripts/verify.py --installed-core
+```
+
+Installed mode requires Python `-I -B`, rejects Core source-path environment,
+and internally derives the canonical `purelib/branespace` package root. The
+selected import spec, package origin, and every loaded `branespace` module must
+resolve there without symlink or path aliases. It runs the exact 60-test
+artifact-compatible inventory with no skips or expected failures, checks the
+production Python files with the repository's Ruff policy, and performs Git
+identity/currentness checks through a canonical system executable and closed
+environment. Tests and Ruff run with fixed phase timeouts, a private temporary
+root, and process-group cleanup. The four tests that require private Core test
+support remain in the 64-test source/candidate inventory; the release profile
+separately exercises installed end-to-end Memory behavior.
+
+A standalone success is repository conformance evidence, not production
+classification. Production classification requires the Core release wrapper to
+run this verifier against the exact compatibility-lock coordinate and installed
+artifact, retain its artifact receipt, and complete the wrapper's 7,200-second
+outer gate.
+
+The Core compatibility lock owns the exact Core/Memory commit tuple. The
+repository does not select a new Core coordinate during R&D, and the existing
+`acceptance/production-core-baseline.json` is prior evidence from the retired
+source-pinned gate; the new verifier does not read it as a currentness selector.
+Run the canonical gate only after focused and integrated development checks
+pass and the release candidate is committed and clean, including ignored
+material.
+
+The annotated tag `docs-baseline-2026-08-13` preserves the superseded phase
+designs and Gate-A documentation removed from the default branch after this
+production milestone. Git history is the archive; those records are not current
+authority.

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.memory.local_vector",
+  "summary": "Retain useful observations and recall relevant memories during later work.",
+  "description": "Extracts and stores selected propositions and embedding vectors locally, and provides recall, inspection, forgetting and reindexing. Select an inference model for observation and an embedding model for retrieval through the profile. Content may reach a cloud provider only under the selected model permissions. This memory store is separate from conversation history and related-item indexing."
+}

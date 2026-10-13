@@ -1,0 +1,20 @@
+{
+  "adr": "ADR-121",
+  "core_commit": "aa10c5d3e82f9c416affa5cc2777d14c63511bd7",
+  "core_status": "clean_including_untracked",
+  "plugin_id": "ai.branespace.memory.local_vector",
+  "plugin_version": "0.2.1",
+  "manifest_contract_digest": "sha256:61152b5d8992b35052d579ee9b34de9bb7f70e1783ab6b2b6dfc5ba38228cf60",
+  "runtime_artifact_revision": "sha256:351154afe7eec2d094bbc77f37ecab307be75d9114c23c288b371f6d6f55b9fa",
+  "migration_checksums": {
+    "migrations/001_memory.sql": "0569f20f5497af7c99f952258247b68c32c20ecd76ac409382a2098a0b244baa",
+    "migrations/002_revectorization_invariants.sql": "537ad7bb9de7ed5bd5e8e8ded4d835f458f6165fd931d50fb2d0c5a33d0361c7"
+  },
+  "contract_digests": {
+    "memory.observe.v1": "sha256:2f1a14b811a5c8f20643c658260d7e383e6a9bd21eeb0541a28bb0aa0fd741b5",
+    "memory.recall.v1": "sha256:0d88def57056d52f3c71d3534054882422849303cd2be73d9bfab4299a163ba9",
+    "memory.revectorize.v1": "sha256:10a230850fc18d55f2ffb085134d9ab51ffb21d8e0de3ed01b110a7fa92dbbb9",
+    "model.embed.v1": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33",
+    "model.infer.v1": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+  }
+}
