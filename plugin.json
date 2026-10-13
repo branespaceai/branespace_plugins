@@ -1,11 +1,30 @@
 {
   "id": "ai.branespace.provider.gemini",
   "name": "Gemini Provider",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
-  "entrypoints": {},
+  "entrypoints": {
+    "python": "gemini_provider:register"
+  },
   "capabilities": {
-    "provides": [],
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          }
+        ]
+      }
+    ],
     "requires": []
   },
   "brane_types": [],
@@ -19,12 +38,16 @@
     {
       "id": "ai.branespace.provider.gemini.connection.account",
       "display_name": "Gemini",
-      "aliases": ["gemini"],
+      "aliases": [
+        "gemini"
+      ],
       "settings_schema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "base_url": {"type": "string"}
+          "base_url": {
+            "type": "string"
+          }
         },
         "required": []
       },
@@ -35,8 +58,17 @@
           "display_name": "API key"
         }
       },
-      "advertised_roles": ["model.infer"],
+      "advertised_roles": [
+        "model.infer"
+      ],
       "default_recommended": true
     }
+  ],
+  "runtime_artifacts": [
+    "gemini_provider.py",
+    "gemini_api.py",
+    "gemini_discovery.py",
+    "gemini_transport.py",
+    "gemini_structured.py"
   ]
 }

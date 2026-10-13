@@ -1,11 +1,76 @@
 # Branespace Gemini provider
 
-Independent first-party Branespace plugin candidate for Google Gemini. The
-current manifest defines connection/settings contracts only; it does not yet
-provide an executable inference or embedding runtime and onboarding must
-present that limitation honestly.
+First-party Gemini text inference and authenticated model discovery, implemented
+through Google's REST API and Branespace's existing provider contracts. Version
+0.1.1 adds the executable runtime to the former connection-only stub.
 
-For local development, pass the parent `branespace_plugins` directory as an
-explicit plugin source root. This checkout is not a publishable registry
-release until its runtime, origin, immutable commit, license, CI, and
-publication qualification exist.
+The provider ID is `ai.branespace.provider.gemini.default`. It supports the exact
+`model.infer.v1` text contract, including ordinary text-based sequential Agent
+execution. The separate `model.infer.structured.v1` contract supports Memory
+retention by sending the exact schema as an instruction and accepting only a
+complete, bounded JSON result that passes the exact Core schema validator.
+Truncated, blocked or malformed responses release no structured value and cause
+no automatic retry. Native constrained-generation support is not assumed. Each request uses the explicitly selected model ID; there is no
+hardcoded default or fallback model. A successful account listing establishes
+account visibility, not tool compatibility or permission to invoke a model.
+
+The account catalog makes one authenticated `models.list` request, with a
+10-second deadline and 4-MiB response ceiling. It inspects at most the first
+1,000 native records and returns at most 256 models advertising `generateContent`.
+The existing catalog contract is bounded and has no pagination continuation field;
+later native pages are not fetched. A failed catalog is unavailable, not an empty
+success. Secretless model options accept an explicitly supplied valid model ID and
+perform no remote discovery. Catalog membership does not prove later account
+entitlement or that every selected model can produce text.
+
+Credentials come only from the invocation-bound or catalog-bound connection's
+`api_key` requirement. No environment key is used. The optional `base_url` setting
+accepts only `https://generativelanguage.googleapis.com/v1beta`; empty settings use
+that endpoint. Requests send the key in `x-goog-api-key`, never in a URL. Redirects
+and ambient proxy selection are disabled. Inference explicitly sets `store: false`,
+requests one text candidate, and makes no automatic retries. Google's service terms
+and account settings still govern provider processing; this is not a claim of
+provider-side confidentiality or erasure.
+
+The adapter releases visible text and a closed stop reason. Thought text,
+thought signatures, native diagnostics, and non-text/tool outputs are not exposed.
+Malformed or ambiguous responses fail closed. Optional native token counters are
+reported separately from the immutable text response contract.
+
+Native function tools, contextual attachments, embeddings, image generation,
+and hosted search are not implemented. Gemini's current native function replay
+requires thought signatures that Branespace's existing closed tool exchange does
+not carry. This provider declares no function-tool compatibility and does not
+work around that boundary using hidden state or a text-emulated tool protocol.
+Tool-enabled profiles therefore remain unavailable for this provider.
+
+The provider-owned transport derives from Branespace's first-party OpenAI
+transport source; it has no cross-plugin runtime import. It uses POSIX pipe
+descriptors or an explicit Windows native handle list, preserving the parent-death
+pipe, single request, and absolute deadline. Credentials travel to the child only
+through framed standard input. Portable Windows adapter tests do not constitute
+native Windows verification. Deployment qualification remains separate from
+macOS/Linux synthetic loopback evidence.
+
+Focused development checks use an explicit Core source checkout:
+
+```text
+PYTHONPATH=/absolute/path/to/branespace:tests /absolute/path/to/python -B -m unittest test_provider test_discovery test_api test_structured test_http_transport_parent test_http_transport_child -q
+/absolute/path/to/ruff check --no-cache .
+/absolute/path/to/ruff format --check --no-cache .
+```
+
+Tests use synthetic fixtures and disposable local HTTP peers. They make no Google
+API request and establish no live account/model conformance. To use changed source,
+activate version 0.1.1 through the normal plugin lifecycle and review current exact
+bindings and permissions; editing files or restarting Core alone does not replace
+an activated release.
+
+For local development, supply the parent `branespace_plugins` directory as an
+explicit plugin source root. This checkout is not a publishable registry release
+until origin, immutable commit, license, CI, and publication qualification exist.
+No registry artifacts or compatibility locks are generated by this R&D slice.
+
+API references: [models.list](https://ai.google.dev/api/models),
+[generateContent](https://ai.google.dev/api/generate-content), and
+[thought signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures).
