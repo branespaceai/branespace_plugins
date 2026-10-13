@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.integration.salesforce",
+  "summary": "Use one Salesforce Hosted MCP Server as an Agent tool source, with OAuth sign-in.",
+  "description": "Connects Agents to one Salesforce Hosted MCP Server, such as https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads, or its /v1/sandbox/ form for a sandbox or scratch org. It accepts only Salesforce's own sign-in metadata: login.salesforce.com for production URLs and test.salesforce.com for sandbox URLs. My Domain URLs are not supported yet. Install and activate it with Core Connection Authorization and MCP Gateway 0.1.5 or later. In Salesforce, activate the server and create an External Client App whose callback is http://127.0.0.1:<Core port>/api/v1/oauth/callback (8765 by default); if Salesforce refuses that callback, stop. Add the connection under Settings > Connections; the consumer secret is kept in Core's vault. Register the app's client from the terminal as the README describes, then sign in and choose tools. Salesforce defines the tools, and each call needs your approval. The plugin is written for any platform Core runs on. Sign-in to a real org is unverified and will likely need a Core update first: Salesforce reportedly omits the token lifetime that Core requires."
+}
