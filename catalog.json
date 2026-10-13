@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.integration.mcp",
+  "summary": "Add MCP server connections with public, bearer-token or OAuth authentication.",
+  "description": "Start here when adding an MCP server. This plugin supplies the connection types and setup declarations; MCP Gateway supplies the protocol client. Install and activate both. For OAuth servers, also activate Core Connection Authorization. Then open Settings → Connections, add the server, complete Sign-in and tools, choose a gateway and review catalog access. Select the resulting tools in your run profile. Current transport requires a supported public HTTPS MCP endpoint; local stdio servers are not supported."
+}
