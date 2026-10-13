@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.core.agentic_engine",
+  "summary": "Organizes agent work using the model, memory and tools selected in your profile.",
+  "description": "Provides model-only, memory-aware and full agentic execution options. The full engine plans multiple steps and can use explicitly selected computer and tool providers. It does not include a model or computer runtime: configure those roles in a run profile and authorize the exact bindings before use."
+}

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.idea/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local development state and credentials are not source.
+.venv/
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
