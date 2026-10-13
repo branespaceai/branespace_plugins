@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.github",
+  "name": "GitHub (gh)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "github",
+      "description": "Read GitHub repositories, issues, pull requests, diffs, workflow runs and repository files with the GitHub CLI (gh), run as approved computer commands, and create an issue or add a general comment to an issue or pull request only after the user agrees to the exact text. Use when the user asks about a GitHub repository they name, such as its issues, pull requests, changes, workflow runs or files, or asks to open an issue or post a comment there. Never merges, pushes, closes, edits, deletes, reviews or reruns anything, never reads run logs and never changes settings, labels or permissions. Requires gh installed and signed in by the user in their own terminal.",
+      "path": "skills/github/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/github/SKILL.md",
+    "skills/github/commands.md",
+    "skills/github/safety.md",
+    "skills/github/setup.md"
+  ]
+}
