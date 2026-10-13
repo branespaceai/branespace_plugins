@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.google_contacts",
+  "name": "Google Contacts (gog)",
+  "version": "0.1.2",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "google-contacts",
+      "description": "Search and read the user's saved Google Contacts with the gog (gogcli) command-line tool, run as approved computer commands. Use when the user asks to find a contact or look up someone's email address, phone number, company, postal address or birthday, or to list their contacts. Never creates, updates, merges or deletes contacts, and never reads Other contacts or an organization directory. Requires gog installed and signed in by the user in their own terminal.",
+      "path": "skills/google-contacts/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/google-contacts/SKILL.md",
+    "skills/google-contacts/commands.md",
+    "skills/google-contacts/safety.md",
+    "skills/google-contacts/setup.md"
+  ]
+}
