@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.hostinger_mail",
+  "name": "Hostinger Email (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "hostinger-mail",
+      "description": "Read the user's Hostinger Email folders, message lists, searches, message details and raw message sources through Hostinger's Mail API with curl run as approved computer commands, and send a new email or a reply only after the user agrees to the exact recipients, subject and text. Use when the user asks to list, search, open or summarize their Hostinger mail, or to send or answer an email from their Hostinger mailbox. Sends only fixed requests to api.mail.hostinger.com with the user's Mail API token, which can do everything in the chosen mailboxes, including sending and permanently deleting mail; never deletes, moves or flags mail itself, never repeats a send whose outcome is unclear, and sends an email only after the user agrees to the exact recipients, subject and text. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/hostinger-mail/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/hostinger-mail/SKILL.md",
+    "skills/hostinger-mail/commands.md",
+    "skills/hostinger-mail/safety.md",
+    "skills/hostinger-mail/setup.md"
+  ]
+}
