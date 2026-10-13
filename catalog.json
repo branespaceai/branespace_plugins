@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.integration.hubspot",
+  "summary": "Use HubSpot's official MCP server as an Agent tool source, with OAuth sign-in.",
+  "description": "Connects Agents to HubSpot's remote MCP server at https://mcp.hubspot.com. It accepts only HubSpot's own sign-in metadata. Install and activate it with Core Connection Authorization and MCP Gateway 0.1.5 or later. In HubSpot, create an MCP connector whose redirect URL is http://127.0.0.1:8765/api/v1/oauth/callback. Add the connection under Settings → Connections; the client secret is kept in Core's vault. Register the connector's client from the terminal as the README describes, then sign in and choose tools. HubSpot defines the tools, and each call needs your approval."
+}
