@@ -1,0 +1,35 @@
+{
+  "id": "ai.branespace.skill.zoom",
+  "name": "Meetings and recordings for Zoom",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "zoom",
+      "description": "Read the user's own Zoom meetings and cloud recordings, and create or change one scheduled meeting after an agreed review, through Zoom's REST API with the skill's bundled Python scripts, run as approved computer commands. Use when the user asks about the meetings they host, one meeting and its past sessions, their cloud recordings in a window of up to 30 days, one session's recording files or the text of a session's transcript, or asks to schedule one meeting or change the topic, agenda, start time or duration of one future meeting they host. Never deletes, ends or cancels meetings, never invites anyone, never controls recordings and never downloads video or audio. Requires the user's own Zoom app, signed in or saved by the user in a private file in their own terminal, and /usr/bin/python3 3.9 or later.",
+      "path": "skills/zoom/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/zoom/SKILL.md",
+    "skills/zoom/commands.md",
+    "skills/zoom/safety.md",
+    "skills/zoom/setup.md",
+    "skills/zoom/zoom_fetch.py",
+    "skills/zoom/zoom_model.py",
+    "skills/zoom/zoom_rest.py",
+    "skills/zoom/zoom_review.py",
+    "skills/zoom/zoom_signin.py",
+    "skills/zoom/zoom_store.py",
+    "skills/zoom/zoom_write.py"
+  ]
+}
