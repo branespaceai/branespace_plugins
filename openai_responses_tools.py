@@ -5,8 +5,11 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import logging
 import urllib.parse
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from uuid import UUID
 
 from branespace.plugin_api.contracts.tools.image_generate_v2 import (
     IMAGE_GENERATE_MAX_CONTENT_BYTES,
@@ -31,6 +34,11 @@ from branespace.plugin_api.contracts.tools.web_search_v1 import (
     normalize_web_search_source_url,
     validate_web_search_response_for_request,
 )
+from branespace.plugin_api.runtime.provider_failure_v1 import (
+    CapabilityProviderFailureCode,
+)
+
+from branespace_openai_http_transport import OpenAIHttpTransportError
 
 OPENAI_PLUGIN_ID = "ai.branespace.provider.openai"
 OPENAI_IMAGE_GENERATION_PROVIDER_ID = "ai.branespace.provider.openai.image_generation"
@@ -43,7 +51,8 @@ _IMAGE_OUTPUT_FORMATS = {
     ".webp": ("webp", "image/webp", 75),
 }
 _WEB_SEARCH_TOOL_INCLUDE = "web_search_call.action.sources"
-_WEB_SEARCH_MAX_TOOL_CALLS = 8
+_WEB_SEARCH_DEFAULT_TOOL_CALLS = 8
+_WEB_SEARCH_DISCARDED_STATUSES = ("failed", "incomplete", "in_progress", "searching")
 _WEB_SEARCH_INSTRUCTIONS = (
     "Use public HTTP(S) webpages as evidence for the answer. Search the web and include at "
     "least one valid URL citation in the final answer. Specialized real-time or proprietary "
@@ -52,10 +61,227 @@ _WEB_SEARCH_INSTRUCTIONS = (
 )
 _OPENAI_IMAGE_SIZE = "1024x1024"
 _OPENAI_IMAGE_MAX_BASE64_CHARACTERS = 4 * ((IMAGE_GENERATE_MAX_CONTENT_BYTES + 2) // 3)
+_LOGGER = logging.getLogger(__name__)
+_WEB_FAILURE_REASONS = {
+    "invalid web search request": ("request", "invalid_request"),
+    "provider web response was not completed": (
+        "translation",
+        "response_not_completed",
+    ),
+    "provider web response output was invalid": ("translation", "invalid_output"),
+    "provider web response had no search call": ("translation", "missing_search_call"),
+    "invalid web search action budget": ("request", "invalid_action_budget"),
+    "provider web search call was not completed": (
+        "translation",
+        "search_not_completed",
+    ),
+    "provider web response had no answer": ("translation", "missing_answer"),
+    "provider web response message was invalid": ("translation", "invalid_message"),
+    "provider web response text was invalid": ("translation", "invalid_text"),
+    "provider web response annotations were invalid": (
+        "translation",
+        "invalid_annotations",
+    ),
+    "provider web response exceeded answer limit": ("translation", "answer_limit"),
+    "provider web response had no public sources": (
+        "translation",
+        "missing_public_sources",
+    ),
+    "provider web response source title was invalid": (
+        "translation",
+        "invalid_source_title",
+    ),
+    "provider web response translation failed": ("translation", "contract_invalid"),
+    "provider returned invalid event stream": ("stream", "invalid_stream"),
+    "provider stream had no terminal response": ("stream", "missing_terminal_response"),
+    "provider response was not successful": ("stream", "provider_reported_failure"),
+    "invalid OpenAI organization id": ("connection", "invalid_organization"),
+}
 
 
 class OpenAINativeToolTranslationError(ValueError):
     """Raised when a native-tool request or provider response is invalid."""
+
+
+def _web_search_status_counts(search_calls) -> tuple[int, ...]:
+    statuses = dict.fromkeys(("completed", *_WEB_SEARCH_DISCARDED_STATUSES, "other"), 0)
+    for call in search_calls:
+        status = call.get("status")
+        statuses[status if type(status) is str and status in statuses else "other"] += 1
+    return tuple(statuses.values())
+
+
+def _web_invocation_correlation(request) -> str:
+    invocation_id = getattr(request, "invocation_id", None)
+    if type(invocation_id) is str and len(invocation_id) == 36:
+        with suppress(ValueError):
+            return str(UUID(invocation_id))
+    return "unavailable"
+
+
+class _WebSearchBudgetEvidence:
+    """Retain only numeric shape evidence; this does not establish completion."""
+
+    def __init__(
+        self,
+        search_calls: list[dict[str, object]],
+        *,
+        requested_max_tool_calls: int,
+        echoed_max_tool_calls: object = None,
+    ) -> None:
+        self.requested_max_tool_calls = requested_max_tool_calls
+        actions = {"search": 0, "open_page": 0, "find_in_page": 0, "other": 0}
+        identifiers: set[str] = set()
+        identifiers_available = True
+        for call in search_calls:
+            action = call.get("action")
+            kind = action.get("type") if type(action) is dict else None
+            key = kind if type(kind) is str and kind in actions else "other"
+            actions[key] += 1
+            identifier = call.get("id")
+            if (
+                type(identifier) is str
+                and 1 <= len(identifier) <= 256
+                and all(char.isascii() and (char.isalnum() or char in "_-") for char in identifier)
+            ):
+                identifiers.add(identifier)
+            else:
+                identifiers_available = False
+        self.counts = (
+            len(search_calls),
+            len(identifiers) if identifiers_available else None,
+            actions["search"],
+            actions["open_page"],
+            actions["find_in_page"],
+            actions["other"],
+        )
+        self.status_counts = _web_search_status_counts(search_calls)
+        self.echoed_max_tool_calls = (
+            echoed_max_tool_calls
+            if type(echoed_max_tool_calls) is int and 0 <= echoed_max_tool_calls <= 1_000_000
+            else None
+        )
+
+
+def _web_search_budget_counts(error: _WebSearchBudgetEvidence) -> str:
+    if type(error) is not _WebSearchBudgetEvidence:
+        return ""
+    requested = error.requested_max_tool_calls
+    counts = error.counts
+    statuses = error.status_counts
+    echoed_limit = error.echoed_max_tool_calls
+    if (
+        type(counts) is not tuple
+        or len(counts) != 6
+        or type(statuses) is not tuple
+        or len(statuses) != 6
+    ):
+        return ""
+    total, unique, *actions = counts
+    if (
+        any(
+            type(value) is not int or not 0 <= value <= 1_000_000
+            for value in (total, *actions, *statuses)
+        )
+        or type(requested) is not int
+        or not 1 <= requested <= 32
+        or total <= requested
+        or sum(actions) != total
+        or sum(statuses) != total
+        or unique is not None
+        and (type(unique) is not int or not 0 <= unique <= total)
+        or echoed_limit is not None
+        and (type(echoed_limit) is not int or not 0 <= echoed_limit <= 1_000_000)
+    ):
+        return ""
+    return (
+        " requested_max_tool_calls={} calls={} unique_ids={} search={} open_page={} find_in_page={} other={}"
+        " status_completed={} status_failed={} status_incomplete={}"
+        " status_in_progress={} status_searching={} status_other={} echoed_max_tool_calls={}"
+    ).format(
+        requested,
+        total,
+        "unavailable" if unique is None else unique,
+        *actions,
+        *statuses,
+        "unavailable" if echoed_limit is None else echoed_limit,
+    )
+
+
+def report_web_search_budget_overrun(request, response, *, requested_max_tool_calls: int) -> None:
+    """Observe returned counts without asserting completion or changing the outcome."""
+    with suppress(Exception):
+        if type(response) is not dict or type(response.get("output")) is not list:
+            return
+        calls = [
+            item
+            for item in response["output"]
+            if type(item) is dict and item.get("type") == "web_search_call"
+        ]
+        details = _web_search_budget_counts(
+            _WebSearchBudgetEvidence(
+                calls,
+                requested_max_tool_calls=requested_max_tool_calls,
+                echoed_max_tool_calls=response.get("max_tool_calls"),
+            )
+        )
+        if not details:
+            return
+        _LOGGER.warning(
+            "openai_web_search_budget_overrun invocation=%s%s",
+            _web_invocation_correlation(request),
+            details,
+        )
+
+
+def report_web_search_discarded_actions(request, response) -> None:
+    """After result validation, report only closed counts of excluded native actions."""
+    with suppress(Exception):
+        if (
+            type(response) is not dict
+            or response.get("status") != "completed"
+            or type(response.get("output")) is not list
+        ):
+            return
+        calls = [
+            item
+            for item in response["output"]
+            if type(item) is dict and item.get("type") == "web_search_call"
+        ]
+        completed, failed, incomplete, in_progress, searching, other = _web_search_status_counts(
+            calls
+        )
+        discarded = failed + incomplete + in_progress + searching
+        if not completed or not discarded or other or len(calls) > 1_000_000:
+            return
+        _LOGGER.warning(
+            "openai_web_search_discarded_actions invocation=%s completed=%d discarded=%d "
+            "failed=%d incomplete=%d in_progress=%d searching=%d",
+            _web_invocation_correlation(request),
+            completed,
+            discarded,
+            failed,
+            incomplete,
+            in_progress,
+            searching,
+        )
+
+
+def report_web_search_failure(request, error: Exception) -> None:
+    """Log only fixed local classifications and a host-issued UUID, never provider content."""
+    with suppress(Exception):
+        stage, reason = "adapter", "unclassified_failure"
+        if type(error) is OpenAIHttpTransportError:
+            stage = "transport"
+            reason = CapabilityProviderFailureCode(error.failure_code).value
+        elif len(error.args) == 1 and type(error.args[0]) is str:
+            stage, reason = _WEB_FAILURE_REASONS.get(error.args[0], (stage, reason))
+        _LOGGER.warning(
+            "openai_web_search_failure invocation=%s stage=%s reason=%s",
+            _web_invocation_correlation(request),
+            stage,
+            reason,
+        )
 
 
 def parse_image_generation_request(payload) -> ImageGenerationRequest:
@@ -152,9 +378,13 @@ def parse_web_search_request(payload) -> WebSearchRequest:
         raise OpenAINativeToolTranslationError("invalid web search request") from None
 
 
-def web_search_request_payload(request: WebSearchRequest) -> dict[str, object]:
+def web_search_request_payload(
+    request: WebSearchRequest, *, max_tool_calls: int = _WEB_SEARCH_DEFAULT_TOOL_CALLS
+) -> dict[str, object]:
     if type(request) is not WebSearchRequest:
         raise OpenAINativeToolTranslationError("invalid web search request")
+    if type(max_tool_calls) is not int or not 1 <= max_tool_calls <= 32:
+        raise OpenAINativeToolTranslationError("invalid web search action budget")
     return {
         "model": request.requested_model_id,
         "input": request.query,
@@ -162,7 +392,7 @@ def web_search_request_payload(request: WebSearchRequest) -> dict[str, object]:
         "store": False,
         "tools": [{"type": "web_search"}],
         "tool_choice": "required",
-        "max_tool_calls": _WEB_SEARCH_MAX_TOOL_CALLS,
+        "max_tool_calls": max_tool_calls,
         "include": [_WEB_SEARCH_TOOL_INCLUDE],
         "parallel_tool_calls": False,
     }
@@ -175,46 +405,53 @@ def web_search_response_payload(
 ) -> Mapping[str, object]:
     if type(request) is not WebSearchRequest:
         raise OpenAINativeToolTranslationError("provider web response translation failed")
-    _require_completed_response(response, "provider web response translation failed")
+    _require_completed_response(response, "provider web response was not completed")
     output_items = response.get("output")
     if type(output_items) is not list:
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web response output was invalid")
     search_calls = [
         item
         for item in output_items
         if type(item) is dict and item.get("type") == "web_search_call"
     ]
-    if (
-        not search_calls
-        or len(search_calls) > _WEB_SEARCH_MAX_TOOL_CALLS
-        or any(call.get("status") != "completed" for call in search_calls)
+    if not search_calls:
+        raise OpenAINativeToolTranslationError("provider web response had no search call")
+    if any(
+        type(call.get("status")) is not str
+        or call["status"] not in ("completed", *_WEB_SEARCH_DISCARDED_STATUSES)
+        for call in search_calls
     ):
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web search call was not completed")
+    search_calls = [call for call in search_calls if call["status"] == "completed"]
+    if not search_calls:
+        raise OpenAINativeToolTranslationError("provider web search call was not completed")
 
     message_items = [
         item for item in output_items if type(item) is dict and item.get("type") == "message"
     ]
     if not message_items:
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web response had no answer")
 
     answer_parts: list[str] = []
     citation_candidates: list[object] = []
     for item in message_items:
         if item.get("status") != "completed" or item.get("role") != "assistant":
-            raise OpenAINativeToolTranslationError("provider web response translation failed")
+            raise OpenAINativeToolTranslationError("provider web response message was invalid")
         content = item.get("content")
         if type(content) is not list or not content:
-            raise OpenAINativeToolTranslationError("provider web response translation failed")
+            raise OpenAINativeToolTranslationError("provider web response message was invalid")
         for part in content:
             if type(part) is not dict or part.get("type") != "output_text":
-                raise OpenAINativeToolTranslationError("provider web response translation failed")
+                raise OpenAINativeToolTranslationError("provider web response text was invalid")
             text = part.get("text")
             if type(text) is not str or not text:
-                raise OpenAINativeToolTranslationError("provider web response translation failed")
+                raise OpenAINativeToolTranslationError("provider web response text was invalid")
             answer_parts.append(text)
             annotations = part.get("annotations")
             if type(annotations) is not list:
-                raise OpenAINativeToolTranslationError("provider web response translation failed")
+                raise OpenAINativeToolTranslationError(
+                    "provider web response annotations were invalid"
+                )
             citation_candidates.extend(annotations)
 
     for search_call in search_calls:
@@ -284,16 +521,16 @@ def _require_completed_response(response: object, failure_message: str) -> None:
 
 def _bounded_answer(value: str) -> str:
     if not value:
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web response had no answer")
     try:
         encoded = value.encode("utf-8")
     except UnicodeEncodeError:
-        raise OpenAINativeToolTranslationError("provider web response translation failed") from None
+        raise OpenAINativeToolTranslationError("provider web response text was invalid") from None
     if (
         len(value) > WEB_SEARCH_MAX_ANSWER_CHARACTERS
         or len(encoded) > WEB_SEARCH_MAX_ANSWER_UTF8_BYTES
     ):
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web response exceeded answer limit")
     return value
 
 
@@ -326,7 +563,7 @@ def _normalized_sources(
         if len(sources) == maximum:
             break
     if not sources:
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web response had no public sources")
     return sources
 
 
@@ -346,11 +583,13 @@ def _bounded_source_title(value: object, *, fallback: str) -> str:
     selected = fallback if type(value) is not str or not value.strip() else value
     title = " ".join(selected.split())
     if not title:
-        raise OpenAINativeToolTranslationError("provider web response translation failed")
+        raise OpenAINativeToolTranslationError("provider web response source title was invalid")
     try:
         title.encode("utf-8")
     except UnicodeEncodeError:
-        raise OpenAINativeToolTranslationError("provider web response translation failed") from None
+        raise OpenAINativeToolTranslationError(
+            "provider web response source title was invalid"
+        ) from None
     bounded: list[str] = []
     encoded_bytes = 0
     for character in title:
@@ -372,6 +611,9 @@ __all__ = (
     "image_generation_response_payload",
     "parse_image_generation_request",
     "parse_web_search_request",
+    "report_web_search_failure",
+    "report_web_search_budget_overrun",
+    "report_web_search_discarded_actions",
     "web_search_request_payload",
     "web_search_response_payload",
 )

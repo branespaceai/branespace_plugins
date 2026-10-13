@@ -6,9 +6,11 @@ import subprocess
 import threading
 import unittest
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
 
 import branespace_openai_http_transport as transport
 
@@ -482,6 +484,138 @@ class OpenAIHTTPTransportParentTests(unittest.TestCase):
             ):
                 transport.run_openai_http_transport_process(openai_request(), **kwargs)
             popen.assert_not_called()
+
+
+class OpenAIHTTPTransportWindowsAdapterTests(unittest.TestCase):
+    @contextmanager
+    def windows_api(self, *, spawn=None, inherit=None, get_handle=None):
+        api = SimpleNamespace(
+            **{**vars(os), "name": "nt", "set_handle_inheritable": Mock(side_effect=inherit)}
+        )
+        crt = SimpleNamespace(get_osfhandle=Mock(return_value=123456, side_effect=get_handle))
+        startup = SimpleNamespace()
+        with (
+            patch.object(transport, "os", api),
+            patch.dict("sys.modules", {"msvcrt": crt}),
+            patch.object(transport.subprocess, "STARTUPINFO", return_value=startup, create=True),
+            patch.object(transport.subprocess, "Popen", side_effect=spawn) as popen,
+        ):
+            yield api, crt, startup, popen
+
+    def test_windows_spawn_inherits_only_native_read_handle_and_restores_flag(self):
+        process = LateSpawnProcess()
+
+        def spawn(argv, **options):
+            self.assertNotIn("pass_fds", options)
+            self.assertEqual(options["startupinfo"].lpAttributeList, {"handle_list": [123456]})
+            self.assertEqual(argv[-1], "123456")
+            self.assertEqual(argv[:4], (transport.sys.executable, "-I", "-B", "-c"))
+            self.assertIs(options["close_fds"], True)
+            self.assertIs(options["shell"], False)
+            self.assertEqual(options["stdin"], subprocess.PIPE)
+            self.assertEqual(options["stdout"], subprocess.PIPE)
+            self.assertNotIn("env", options)
+            return process
+
+        with self.windows_api(spawn=spawn) as (api, crt, _, popen):
+            self.assertIs(transport._spawn_transport_process(17), process)
+        crt.get_osfhandle.assert_called_once_with(17)
+        self.assertEqual(
+            api.set_handle_inheritable.call_args_list, [call(123456, True), call(123456, False)]
+        )
+        popen.assert_called_once()
+        self.assertEqual(process.communicate_inputs, [])
+
+    def test_windows_handle_lookup_failure_dispatches_nothing(self):
+        with (
+            self.windows_api(get_handle=OSError("invalid handle")) as (api, _, _, popen),
+            self.assertRaises(OSError),
+        ):
+            transport._spawn_transport_process(17)
+        api.set_handle_inheritable.assert_not_called()
+        popen.assert_not_called()
+
+    def test_windows_inheritance_failure_dispatches_nothing_and_resets(self):
+        with (
+            self.windows_api(inherit=[OSError("set failed"), None]) as (api, _, _, popen),
+            self.assertRaises(OSError),
+        ):
+            transport._spawn_transport_process(17)
+        popen.assert_not_called()
+        self.assertEqual(
+            api.set_handle_inheritable.call_args_list, [call(123456, True), call(123456, False)]
+        )
+
+    def test_windows_spawn_failure_restores_flag_without_retry(self):
+        with (
+            self.windows_api(spawn=OSError("spawn failed")) as (api, _, _, popen),
+            self.assertRaises(OSError),
+        ):
+            transport._spawn_transport_process(17)
+        popen.assert_called_once()
+        self.assertEqual(
+            api.set_handle_inheritable.call_args_list, [call(123456, True), call(123456, False)]
+        )
+
+    def test_windows_reset_failure_reaps_child_before_losing_ownership(self):
+        process = LateSpawnProcess()
+        with (
+            self.windows_api(
+                spawn=lambda *args, **kwargs: process,
+                inherit=[None, OSError("reset failed")],
+            ) as (_, _, _, popen),
+            self.assertRaises(OSError),
+        ):
+            transport._spawn_transport_process(17)
+        popen.assert_called_once()
+        self.assertEqual(process.kill_calls, 1)
+        self.assertEqual(process.communicate_inputs, [None])
+        self.assertIsNotNone(process.poll())
+
+    def test_windows_spawn_failure_is_sanitized_and_closes_both_pipe_ends(self):
+        before = open_file_descriptor_count()
+        with (
+            self.windows_api(spawn=OSError(PRIVATE_MARKER)) as (_, _, _, popen),
+            self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+        ):
+            transport.run_openai_http_transport_process(openai_request(), timeout=1)
+        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
+        popen.assert_called_once()
+        after = open_file_descriptor_count()
+        if before is not None and after is not None:
+            self.assertLessEqual(after, before)
+
+    def test_windows_late_spawn_restores_handle_and_reaps_without_request(self):
+        entered = threading.Event()
+        release = threading.Event()
+        process = LateSpawnProcess()
+
+        def stalled_spawn(*args, **kwargs):
+            self.assertNotIn("pass_fds", kwargs)
+            entered.set()
+            release.wait(2)
+            return process
+
+        with self.windows_api(spawn=stalled_spawn) as (api, _, _, popen):
+            try:
+                started = monotonic()
+                with self.assertRaises(transport.OpenAIHttpTransportError) as raised:
+                    transport.run_openai_http_transport_process(openai_request(), timeout=0.05)
+                self.assertEqual(raised.exception.failure_code, "timeout")
+                self.assertLess(monotonic() - started, 0.5)
+                self.assertTrue(entered.is_set())
+                self.assertEqual(process.communicate_inputs, [])
+                release.set()
+                self.assertTrue(process.reaped.wait(1))
+            finally:
+                release.set()
+        popen.assert_called_once()
+        self.assertEqual(
+            api.set_handle_inheritable.call_args_list, [call(123456, True), call(123456, False)]
+        )
+        self.assertEqual(process.communicate_inputs, [None])
+        self.assertEqual(process.kill_calls, 1)
 
 
 if __name__ == "__main__":

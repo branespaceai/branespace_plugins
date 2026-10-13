@@ -8,10 +8,13 @@ from collections.abc import Mapping, Sequence
 from branespace.plugin_api.contracts.model_infer_tools_v1 import (
     MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
     MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_ID,
     MODEL_INFER_TOOLS_CONTRACT_DIGEST,
     MODEL_INFER_TOOLS_CONTRACT_ID,
     MODEL_INFER_TOOLS_CONTRACT_STEWARD_PLUGIN_ID,
     AgentToolContractValidationError,
+    ContextualModelInferenceToolsRequestV3,
     ModelInferenceToolsResponse,
     validate_model_infer_tools_request_payload,
 )
@@ -20,13 +23,25 @@ from branespace.plugin_api.contracts.models.infer_contextual_tools_v2 import (
     MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_ID,
     validate_contextual_model_infer_tools_v2_request_payload,
 )
+from branespace.plugin_api.contracts.models.infer_contextual_tools_v4 import (
+    MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_ID,
+    ContextualModelInferenceToolsRequestV4,
+    ModelInferenceUnifiedToolsResponse,
+)
 from branespace.plugin_api.runtime.agent_tool_contributions_v1 import (
     ModelToolContractCompatibility,
 )
+from branespace.plugin_api.runtime.agent_tool_contributions_v1.model_arguments import (
+    normalize_tool_arguments_json,
+)
+
+from openai_provider.tool_schemas import MAX_WIRE_ARGUMENT_BYTES, tool_schema_codecs
 
 # Explicit adapter claims. Neither a model catalog nor a name prefix supplies
 # compatibility. Alias resolution is also finite, including the known snapshot.
 TOOL_RESPONSE_MODELS = {
+    "gpt-6-sol": frozenset({"gpt-6-sol"}),
     "gpt-5.5": frozenset({"gpt-5.5", "gpt-5.5-2026-04-23"}),
     "gpt-5.6": frozenset({"gpt-5.6", "gpt-5.6-sol"}),
     "gpt-5.6-sol": frozenset({"gpt-5.6-sol"}),
@@ -37,6 +52,8 @@ TOOL_CONTRACTS = (
     (MODEL_INFER_TOOLS_CONTRACT_ID, MODEL_INFER_TOOLS_CONTRACT_DIGEST),
     (MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST),
     (MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_DIGEST),
+    (MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_DIGEST),
+    (MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_DIGEST),
 )
 TOOL_FIELDS = frozenset({"tool_definitions", "tool_definition_set_digest", "tool_exchange"})
 
@@ -46,7 +63,11 @@ def is_tool_request(payload: object) -> bool:
 
 
 def parse_request(payload: object) -> tuple[Mapping, dict]:
-    if isinstance(payload, Mapping) and payload.get("schema_version") == 2:
+    if isinstance(payload, Mapping) and payload.get("schema_version") == 4:
+        validated = ContextualModelInferenceToolsRequestV4.from_payload(payload).payload
+    elif isinstance(payload, Mapping) and payload.get("schema_version") == 3:
+        validated = ContextualModelInferenceToolsRequestV3.from_payload(payload).payload
+    elif isinstance(payload, Mapping) and payload.get("schema_version") == 2:
         validated = validate_contextual_model_infer_tools_v2_request_payload(payload)
     else:
         blocks = payload.get("input") if isinstance(payload, Mapping) else None
@@ -54,9 +75,14 @@ def parse_request(payload: object) -> tuple[Mapping, dict]:
             isinstance(block, Mapping) and block.get("type") == "artifact" for block in blocks
         )
         validated = validate_model_infer_tools_request_payload(payload, contextual=contextual)
-    base = {key: value for key, value in validated.items() if key not in TOOL_FIELDS}
+    base = {
+        key: value
+        for key, value in validated.items()
+        if key not in TOOL_FIELDS and key != "instructions"
+    }
     # Only the already validated adapter-local base uses the existing text or
-    # artifact formatter. A v2 tool request retains its validated version.
+    # artifact formatter. The tool request retains its separately validated
+    # version and instructions; neither enters the legacy user-input codec.
     base["schema_version"] = 1
     if base.get("model", {}).get("requested_model_id") not in TOOL_RESPONSE_MODELS:
         raise AgentToolContractValidationError("invalid_model_tools_request")
@@ -64,6 +90,7 @@ def parse_request(payload: object) -> tuple[Mapping, dict]:
 
 
 def responses_payload(request: Mapping, base: Mapping) -> dict:
+    codecs = tool_schema_codecs(request["tool_definitions"])
     inputs = (
         [{"role": "user", "content": base["input"]}]
         if type(base["input"]) is str
@@ -79,7 +106,9 @@ def responses_payload(request: Mapping, base: Mapping) -> dict:
                     "type": "function_call",
                     "call_id": call_id,
                     "name": entry["tool_alias"],
-                    "arguments": entry["arguments_canonical_json"],
+                    "arguments": codecs[entry["tool_alias"]].encode_arguments(
+                        entry["arguments_canonical_json"]
+                    ),
                 }
             )
             pending = True
@@ -107,7 +136,7 @@ def responses_payload(request: Mapping, base: Mapping) -> dict:
                     ),
                 }
             )
-    return dict(base) | {
+    payload = dict(base) | {
         "input": inputs,
         "store": False,
         "stream": False,
@@ -117,15 +146,22 @@ def responses_payload(request: Mapping, base: Mapping) -> dict:
             {
                 "type": "function",
                 "name": definition["tool_alias"],
-                "description": definition["public_description"],
-                # Strict mode would change optional properties into required
-                # nullable ones. Preserve the exact schema; Core validates calls.
-                "strict": False,
-                "parameters": json.loads(definition["arguments_schema_canonical_json"]),
+                "description": definition["public_name"]
+                + "\n\n"
+                + definition["public_description"],
+                # Optionality has a reversible adapter-private representation;
+                # Core still receives and validates the exact original shape.
+                "strict": True,
+                "parameters": codecs[definition["tool_alias"]].parameters,
             }
             for definition in request["tool_definitions"]
         ],
     }
+    if request["schema_version"] in (3, 4):
+        # Each continuation is stateless, so repeat only the explicit validated
+        # instruction channel. Context and exchange never supply this value.
+        payload["instructions"] = request["instructions"]
+    return payload
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:
@@ -141,13 +177,30 @@ def _invalid_constant(value: str) -> None:
     raise ValueError("invalid JSON constant")
 
 
-def _malformed(reason: str = "proposal_malformed") -> ModelInferenceToolsResponse:
-    return ModelInferenceToolsResponse.from_payload(
-        {"schema_version": 1, "response_kind": "malformed_proposal", "malformed_reason": reason}
+def decode_response(
+    raw: bytes,
+    *,
+    expected_model_id: str,
+    request_schema_version: int = 1,
+    tool_definitions=None,
+) -> ModelInferenceToolsResponse | ModelInferenceUnifiedToolsResponse:
+    """Preserve legacy envelopes; select v4's larger response before validating."""
+    response_type = (
+        ModelInferenceUnifiedToolsResponse
+        if request_schema_version == 4
+        else ModelInferenceToolsResponse
     )
+    response_version = 2 if request_schema_version == 4 else 1
 
+    def malformed(reason: str = "proposal_malformed"):
+        return response_type.from_payload(
+            {
+                "schema_version": response_version,
+                "response_kind": "malformed_proposal",
+                "malformed_reason": reason,
+            }
+        )
 
-def decode_response(raw: bytes, *, expected_model_id: str) -> ModelInferenceToolsResponse:
     try:
         response = json.loads(
             raw.decode("utf-8"),
@@ -162,36 +215,45 @@ def decode_response(raw: bytes, *, expected_model_id: str) -> ModelInferenceTool
             or response.get("status") not in ("completed", "incomplete")
             or type(response.get("output")) is not list
         ):
-            return _malformed()
+            return malformed()
         output = response["output"]
         if any(type(item) is not dict for item in output):
-            return _malformed()
+            return malformed()
         calls = [item for item in output if item.get("type") == "function_call"]
         messages = [item for item in output if item.get("type") == "message"]
         if len(calls) > 1:
-            return _malformed("proposal_batch_unsupported")
+            return malformed("proposal_batch_unsupported")
         if calls and messages:
-            return _malformed("proposal_mixed_output")
+            return malformed("proposal_mixed_output")
         # Reasoning was explicitly disabled. Do not silently drop a native item
         # whose replay might be required, or admit an unsupported built-in call.
         if len(calls) + len(messages) != len(output):
-            return _malformed()
+            return malformed()
         if calls:
             call = calls[0]
             if response["status"] != "completed" or call.get("status") not in (None, "completed"):
-                return _malformed()
-            return ModelInferenceToolsResponse.from_payload(
+                return malformed()
+            arguments = call.get("arguments")
+            if tool_definitions is not None:
+                codecs = tool_schema_codecs(tool_definitions)
+                codec = codecs.get(call.get("name"))
+                arguments = (
+                    codec.decode_arguments(arguments)
+                    if codec is not None
+                    else normalize_tool_arguments_json(arguments, max_bytes=MAX_WIRE_ARGUMENT_BYTES)
+                )
+            return response_type.from_payload(
                 {
-                    "schema_version": 1,
+                    "schema_version": response_version,
                     "response_kind": "tool_proposal",
                     "proposal": {
                         "tool_alias": call.get("name"),
-                        "arguments_json": call.get("arguments"),
+                        "arguments_json": arguments,
                     },
                 }
             )
         if len(messages) > 1:
-            return _malformed("proposal_batch_unsupported")
+            return malformed("proposal_batch_unsupported")
         text = ""
         if messages:
             message = messages[0]
@@ -203,7 +265,7 @@ def decode_response(raw: bytes, *, expected_model_id: str) -> ModelInferenceTool
                 or type(message.get("content")) is not list
                 or message.get("status") not in allowed_statuses
             ):
-                return _malformed()
+                return malformed()
             parts = message["content"]
             if any(
                 type(part) is not dict
@@ -211,7 +273,7 @@ def decode_response(raw: bytes, *, expected_model_id: str) -> ModelInferenceTool
                 or type(part.get("text")) is not str
                 for part in parts
             ):
-                return _malformed()
+                return malformed()
             text = "".join(part["text"] for part in parts)
         stop_reason = "complete"
         if response["status"] == "incomplete":
@@ -220,24 +282,24 @@ def decode_response(raw: bytes, *, expected_model_id: str) -> ModelInferenceTool
                 "max_output_tokens",
                 "content_filter",
             ):
-                return _malformed()
+                return malformed()
             stop_reason = (
                 "max_output_tokens"
                 if details["reason"] == "max_output_tokens"
                 else "provider_stopped"
             )
         if not text and stop_reason == "complete":
-            return _malformed("proposal_missing_output")
-        return ModelInferenceToolsResponse.from_payload(
+            return malformed("proposal_missing_output")
+        return response_type.from_payload(
             {
-                "schema_version": 1,
+                "schema_version": response_version,
                 "response_kind": "assistant",
                 "assistant_text": text,
                 "stop_reason": stop_reason,
             }
         )
     except ValueError, TypeError, UnicodeError, RecursionError:
-        return _malformed()
+        return malformed()
 
 
 def register_tool_contracts(context, *, provider_id: str) -> None:

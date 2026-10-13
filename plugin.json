@@ -1,25 +1,33 @@
 {
   "id": "ai.branespace.provider.openai",
   "name": "OpenAI Provider",
-  "version": "0.1.29",
+  "version": "0.1.43",
   "type": "provider",
   "entrypoints": {
     "python": "openai_provider:register"
   },
   "runtime_artifacts": [
-    "openai_provider.py",
+    "openai_provider/__init__.py",
+    "openai_provider/discovery.py",
+    "openai_provider/registration.py",
+    "openai_provider/tool_schemas.py",
+    "openai_provider/web_search.py",
     "openai_responses_tools.py",
     "branespace_openai_http_transport.py",
     "openai_function_tools.py",
-    "openai_structured_outputs.py"
+    "openai_structured_outputs.py",
+    "openai_token_usage.py"
   ],
   "provider_runtime_artifacts": [
     {
       "provider_id": "ai.branespace.provider.openai.embedding",
       "capability_name": "model.embed",
       "artifact_paths": [
-        "openai_provider.py",
-        "branespace_openai_http_transport.py"
+        "openai_provider/__init__.py",
+        "openai_provider/discovery.py",
+        "openai_provider/registration.py",
+        "branespace_openai_http_transport.py",
+        "openai_token_usage.py"
       ]
     }
   ],
@@ -53,6 +61,16 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.contextual_tools.v2",
             "contract_digest": "sha256:7e30ebd748ae99242ed60010f9b71297f12547e8250ebfa793c3bcd9e3912062"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v3",
+            "contract_digest": "sha256:bc67f8a7cd97b373c82e499cbefd9c70ee39f04e65a74a031f0b2a16bad8687b"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v4",
+            "contract_digest": "sha256:66c2c222f29dea6ffb045925d4c53b5ad84dfa0a21cc862ec9d0ac07385cd395"
           },
           {
             "steward_plugin_id": "ai.branespace.core.models",
@@ -117,6 +135,14 @@
         "properties": {
           "organization_id": {
             "type": "string"
+          },
+          "web_search_action_budget": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32,
+            "default": 8,
+            "title": "Web search action budget",
+            "description": "Requested maximum searches, page opens, and find-in-page actions per Web search invocation (default 8, range 1–32). This is a requested cost control, not a guaranteed execution limit."
           }
         },
         "required": []

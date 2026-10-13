@@ -22,6 +22,10 @@ _HTTP_RESPONSE_READ_CHUNK_BYTES = 64 * 1024
 _HTTP_TRANSPORT_FRAME_HEADER = struct.Struct(">cQ")
 _HTTP_TRANSPORT_INPUT_LENGTH = struct.Struct(">Q")
 _HTTP_TRANSPORT_MAX_INPUT_BYTES = 32 * 1024 * 1024
+# Retain 32 MiB for the contextual base; add base64(3 * (16 MiB exchange
+# + 1 MiB catalogue) + 1024 * 256 + 37 * 128 bytes of native framing).
+# This is below 101 MiB; 104 MiB is the finite v4-only parent allowance.
+HTTP_UNIFIED_MAX_INPUT_BYTES = 104 * 1024 * 1024
 _HTTP_TRANSPORT_SUCCESS = b"S"
 _HTTP_TRANSPORT_CHUNK = b"C"
 _HTTP_TRANSPORT_TIMEOUT = b"T"
@@ -216,6 +220,7 @@ def run_openai_http_transport_process(
     timeout: int | float,
     max_response_bytes: int = HTTP_DEFAULT_MAX_RESPONSE_BYTES,
     on_chunk: Callable[[bytes], None] | None = None,
+    max_input_bytes: int = _HTTP_TRANSPORT_MAX_INPUT_BYTES,
 ) -> bytes:
     """Run one request in an owned process bounded by one absolute deadline."""
 
@@ -228,6 +233,7 @@ def run_openai_http_transport_process(
         timeout_seconds=timeout_seconds,
         max_response_bytes=max_response_bytes,
         stream_response=on_chunk is not None,
+        max_input_bytes=max_input_bytes,
     )
     try:
         custody_read_fd, custody_write_fd = os.pipe()
@@ -280,22 +286,49 @@ def run_openai_http_transport_process(
 
 
 def _spawn_transport_process(custody_read_fd: int) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(
-        (
-            sys.executable,
-            "-I",
-            "-B",
-            "-c",
-            _HTTP_TRANSPORT_CHILD_PROGRAM,
-            str(custody_read_fd),
-        ),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        shell=False,
-        close_fds=True,
-        pass_fds=(custody_read_fd,),
-    )
+    custody_token = custody_read_fd
+    windows_handle = None
+    options = {"pass_fds": (custody_read_fd,)}
+    if os.name == "nt":
+        import msvcrt
+
+        windows_handle = msvcrt.get_osfhandle(custody_read_fd)
+        startup = subprocess.STARTUPINFO()
+        startup.lpAttributeList = {"handle_list": [windows_handle]}
+        options = {"startupinfo": startup}
+        custody_token = windows_handle
+    process = None
+    try:
+        if windows_handle is not None:
+            # Only the acquisition thread owns this read end. The parent-only
+            # write end stays noninheritable, preserving EOF on parent death.
+            os.set_handle_inheritable(windows_handle, True)
+        process = subprocess.Popen(
+            (
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                _HTTP_TRANSPORT_CHILD_PROGRAM,
+                str(custody_token),
+            ),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+            close_fds=True,
+            **options,
+        )
+        return process
+    finally:
+        if windows_handle is not None:
+            try:
+                os.set_handle_inheritable(windows_handle, False)
+            except BaseException:
+                # A failed reset must not lose custody of an already born child.
+                if process is not None:
+                    _kill_and_reap(process)
+                raise
 
 
 def _validated_timeout(value: object) -> float:
@@ -310,6 +343,7 @@ def _input_frame(
     timeout_seconds: float,
     max_response_bytes: int,
     stream_response: bool,
+    max_input_bytes: int = _HTTP_TRANSPORT_MAX_INPUT_BYTES,
 ) -> bytes:
     _require_openai_url(request.full_url)
     body = request.data
@@ -347,7 +381,11 @@ def _input_frame(
         sort_keys=True,
         separators=(",", ":"),
     ).encode("ascii")
-    if len(payload) > _HTTP_TRANSPORT_MAX_INPUT_BYTES:
+    if (
+        type(max_input_bytes) is not int
+        or max_input_bytes not in (_HTTP_TRANSPORT_MAX_INPUT_BYTES, HTTP_UNIFIED_MAX_INPUT_BYTES)
+        or len(payload) > max_input_bytes
+    ):
         raise OpenAIHttpTransportError("provider network failure")
     return _HTTP_TRANSPORT_INPUT_LENGTH.pack(len(payload)) + payload
 
@@ -520,7 +558,9 @@ import urllib.request
 
 FRAME_HEADER = struct.Struct(">cQ")
 INPUT_LENGTH = struct.Struct(">Q")
-MAX_INPUT_BYTES = 32 * 1024 * 1024
+# Parent enforces 32 MiB by default; only validated v4 opts into 104 MiB.
+# This absolute read ceiling precedes parsing and trusts the owned parent pipe.
+MAX_INPUT_BYTES = 104 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 SUCCESS = b"S"
@@ -618,6 +658,21 @@ def read_input():
         raise ValueError
     return payload
 
+def custody_descriptor(value):
+    token = int(value)
+    if os.name == "nt":
+        import msvcrt
+        if token <= 0:
+            raise ValueError
+        descriptor = msvcrt.open_osfhandle(token, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+        if descriptor < 3:
+            os.close(descriptor)
+            raise ValueError
+        return descriptor
+    if token < 3:
+        raise ValueError
+    return token
+
 def custody_monitor(file_descriptor):
     try:
         while os.read(file_descriptor, 1):
@@ -698,9 +753,7 @@ def main():
     if len(sys.argv) != 2:
         return 2
     try:
-        custody_fd = int(sys.argv[1])
-        if custody_fd < 3:
-            raise ValueError
+        custody_fd = custody_descriptor(sys.argv[1])
         threading.Thread(target=custody_monitor, args=(custody_fd,), daemon=True).start()
         status, body = perform(read_input())
     except BaseException:
@@ -716,6 +769,7 @@ raise SystemExit(main())
 
 
 __all__ = (
+    "HTTP_UNIFIED_MAX_INPUT_BYTES",
     "HTTP_DEFAULT_MAX_RESPONSE_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
     "OpenAIHttpTransportError",

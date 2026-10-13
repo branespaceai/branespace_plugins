@@ -7,6 +7,8 @@ from pathlib import Path
 from branespace.plugin_api.contracts.model_infer_tools_v1 import (
     MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
     MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_ID,
     MODEL_INFER_TOOLS_CONTRACT_DIGEST,
     MODEL_INFER_TOOLS_CONTRACT_ID,
 )
@@ -19,6 +21,10 @@ from branespace.plugin_api.contracts.models.embed_v1 import (
 from branespace.plugin_api.contracts.models.infer_contextual_tools_v2 import (
     MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_DIGEST,
     MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_ID,
+)
+from branespace.plugin_api.contracts.models.infer_contextual_tools_v4 import (
+    MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_ID,
 )
 from branespace.plugin_api.contracts.models.infer_contextual_v1 import (
     MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
@@ -66,7 +72,7 @@ class ManifestConformanceTests(unittest.TestCase):
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
         self.assertEqual(manifest["id"], OPENAI_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.29")
+        self.assertEqual(manifest["version"], "0.1.43")
         self.assertEqual(
             manifest["capabilities"]["provides"],
             [
@@ -98,6 +104,16 @@ class ManifestConformanceTests(unittest.TestCase):
                             "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
                             "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_ID,
                             "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_V2_CONTRACT_DIGEST,
+                        },
+                        {
+                            "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_DIGEST,
+                        },
+                        {
+                            "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                            "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_ID,
+                            "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_DIGEST,
                         },
                         {
                             "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
@@ -151,7 +167,21 @@ class ManifestConformanceTests(unittest.TestCase):
                     "settings_schema": {
                         "type": "object",
                         "additionalProperties": False,
-                        "properties": {"organization_id": {"type": "string"}},
+                        "properties": {
+                            "organization_id": {"type": "string"},
+                            "web_search_action_budget": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 32,
+                                "default": 8,
+                                "title": "Web search action budget",
+                                "description": (
+                                    "Requested maximum searches, page opens, and find-in-page actions "
+                                    "per Web search invocation (default 8, range 1–32). This is a requested "
+                                    "cost control, not a guaranteed execution limit."
+                                ),
+                            },
+                        },
                         "required": [],
                     },
                     "secret_requirements": {
@@ -246,6 +276,18 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
                 {
                     "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
                     "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_ID,
+                    "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_V3_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                    "contract_id": MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_ID,
+                    "contract_digest": MODEL_INFER_CONTEXTUAL_TOOLS_V4_CONTRACT_DIGEST,
+                },
+                {
+                    "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
+                    "steward_plugin_id": MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
                     "contract_id": MODEL_INFER_STRUCTURED_CONTRACT_ID,
                     "contract_digest": MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
                 },
@@ -331,10 +373,12 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
                 {
                     "provider_id": OPENAI_IMAGE_GENERATION_PROVIDER_ID,
                     "capability_name": IMAGE_GENERATE_CAPABILITY_NAME,
+                    "catalog_provider_id": OPENAI_INFERENCE_PROVIDER_ID,
                 },
                 {
                     "provider_id": OPENAI_WEB_SEARCH_PROVIDER_ID,
                     "capability_name": WEB_SEARCH_CAPABILITY_NAME,
+                    "catalog_provider_id": OPENAI_INFERENCE_PROVIDER_ID,
                 },
             ],
         )

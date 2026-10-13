@@ -201,6 +201,7 @@ class ProviderOperationContext(RecordingActivityContext):
         super().__init__()
         self.activity_available = activity_available
         self.connection = SimpleNamespace(
+            connection_id="openai-fixture-connection",
             settings={} if settings is None else dict(settings),
             require_secret=lambda name: SimpleNamespace(reveal=lambda: credential_value),
         )
@@ -231,6 +232,7 @@ class RecordingTransport:
         timeout,
         max_response_bytes=None,
         on_chunk=None,
+        max_input_bytes=None,
     ) -> bytes:
         self.calls.append(
             {
@@ -244,6 +246,8 @@ class RecordingTransport:
                 ),
             }
         )
+        if max_input_bytes is not None:
+            self.calls[-1]["max_input_bytes"] = max_input_bytes
         if on_chunk is not None:
             for chunk in self.chunks:
                 on_chunk(chunk)

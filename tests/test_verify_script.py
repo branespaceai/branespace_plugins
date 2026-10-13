@@ -87,7 +87,7 @@ class VerifyScriptTests(unittest.TestCase):
             provider_root = temporary_root / "provider"
             provider_root.mkdir()
             expected_paths = {
-                "openai_provider": provider_root / "openai_provider.py",
+                "openai_provider": provider_root / "openai_provider" / "__init__.py",
                 "openai_responses_tools": provider_root / "openai_responses_tools.py",
                 "openai_structured_outputs": provider_root / "openai_structured_outputs.py",
                 "branespace_openai_http_transport": (
@@ -95,6 +95,7 @@ class VerifyScriptTests(unittest.TestCase):
                 ),
             }
             for path in expected_paths.values():
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("# candidate\n", encoding="utf-8")
 
             modules = {}
@@ -155,7 +156,7 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify.EXPECTED_TEST_COUNT, 111)
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 139)
 
         def execute_test_result_fence(tests_run: int) -> None:
             result = mock.Mock(testsRun=tests_run)
@@ -178,8 +179,8 @@ class VerifyScriptTests(unittest.TestCase):
                 },
             )
 
-        execute_test_result_fence(111)
-        for drifted_count in (84, 107, 110, 112):
+        execute_test_result_fence(139)
+        for drifted_count in (111, 121, 129, 138, 140):
             with (
                 self.subTest(drifted_count=drifted_count),
                 self.assertRaises(SystemExit),

@@ -11,10 +11,64 @@ pass-through Responses API adapter. That does not claim the configured OpenAI
 project is entitled to the model; OpenAI verifies project-level access when the
 authorized invocation occurs. Embedding options remain closed because each
 model must have a known vector-space contract before binding. Image generation
-and web search are separate explicit high-risk capabilities with provider-owned
-model compatibility; neither changes the text-only `model.infer` contract.
+and web search are separate explicit high-risk capabilities. Their dynamic
+options use `agent.tool.provider_options.v2`: enumeration adds no curated model
+list, and any valid exact requested model ID is `unverified`. Account visibility
+comes from the separately authorized model catalog; it does not prove native
+tool compatibility. An authorized invocation sends the exact selected model and
+requires a completed hosted tool result. Plain text or HTTP success alone cannot
+confirm tool support. Neither tool changes the text-only `model.infer` contract.
+Inference recommendations and function-call compatibility remain separate.
+This does not add a tool binding or permission to an existing user-edited profile.
+
+Account catalog reads share a process-local, 60-second cache of at most eight
+scoped entries, keyed by endpoint, connection, organization, and an in-memory
+credential digest. Concurrent reads for the same scope share one bounded fetch.
+Every read still requires current bound connection and secret access; errors are
+not cached. The catalog GET retains its 10-second/4-MiB limits. It does not run
+paid capability probes across models. Changes require a provider runtime reload;
+no existing saved permission or native compatibility fact is upgraded by caching.
+
 Every Responses API request explicitly disables provider-side response storage.
-Web search permits at most eight built-in search actions per bounded invocation.
+Source version 0.1.42 adds **Web search action budget** to OpenAI connection
+settings: optional `web_search_action_budget`, default **8**, integer range **1–32**.
+It requests the maximum total searches, page opens, and find-in-page actions per
+invocation. This is a requested cost control, not a guaranteed execution limit;
+the configured range is this provider's bounded setting, not an OpenAI capability limit.
+Configure it through **System → Settings → Connections → selected OpenAI connection
+→ Edit → Web search action budget**. The setting applies to every Web search profile
+using that connection. It is independent of the 300-second transport deadline.
+
+Source version 0.1.43 preserves a usable answer when some native search actions
+are unsuccessful: it requires a completed response, at least one completed Web
+action, and a completed, valid answer with public citations. Known `failed`,
+`incomplete`, `in_progress`, and `searching` actions are discarded from action-source
+collection; their status is never rewritten. Final answer citations are validated
+independently. Unknown or malformed statuses, missing completed actions, invalid
+answers or sources, incomplete streams, timeouts, and oversized responses still
+fail. A returned action-budget overrun does not invalidate an otherwise valid
+result. The public source-result limit remains eight. No overrun, discarded action,
+or failure triggers an automatic retry.
+
+After answer validation, discarded actions emit `openai_web_search_discarded_actions`
+with the host invocation UUID and closed numeric completion/status counts only.
+This reports excluded evidence; it does not claim those actions completed.
+
+Overruns emit content-free `openai_web_search_budget_overrun` diagnostics correlated
+with the host invocation UUID: captured requested budget, returned item count,
+unique valid native-ID count (or unavailable), closed action/status counts, and
+bounded echoed `max_tool_calls` (or unavailable). Counts describe returned items;
+they do not establish completion or billing. The diagnostic is also emitted if
+later response validation fails. Native IDs, queries, URLs, response bodies, and
+credentials are never logged.
+
+Source version 0.1.38 adds content-free `openai_web_search_failure` terminal
+diagnostics: a host invocation UUID, a fixed adapter stage, and a fixed reason.
+These distinguish transport/stream failures from rejected search responses
+without retaining queries, answers, URLs, credentials, provider error messages
+or response bodies. Failure results, validation, limits and retry behavior are
+unchanged. The new code must be installed and activated before a fresh attempt
+can produce these diagnostics; earlier generic failures cannot be reconstructed.
 Image generation pins the provider request to `1024x1024`; PNG is returned
 losslessly, while JPEG and WebP use explicit bounded compression. Core's
 `image.generate.v2` contract carries at most 8 MiB as individually canonical,
@@ -27,21 +81,73 @@ qualification are established.
 
 ## Function tools under development
 
-The R&D checkout adds `model.infer.tools.v1` and
-`model.infer.contextual_tools.v1`, and `model.infer.contextual_tools.v2` using
+The R&D checkout adds `model.infer.tools.v1`, `model.infer.contextual_tools.v1`,
+`model.infer.contextual_tools.v2`, `model.infer.contextual_tools.v3`, and
+`model.infer.contextual_tools.v4` using
 [Responses function calling](https://developers.openai.com/api/docs/guides/function-calling).
 Core still owns tool selection, execution, approvals, and result disclosure.
 The provider translates exact validated definitions and the host-owned ordered
 exchange into a fresh request, with response storage and parallel calls disabled.
-Optional schema properties remain optional through explicit `strict: false`;
-Core independently admits arguments before any tool runs.
+Source version 0.1.40 uses strict native function schemas for the supported finite
+portable schema language. Optional properties become required nullable wire
+fields; an adapter-owned null marker restores omission before original schema
+validation. An optional property whose actual type is null uses an explicit
+presence wrapper, preserving the difference between omission and an explicit
+null. Nested objects, arrays and prior admitted calls use the same reversible
+encoding. Unsupported native schema limits fail before dispatch rather than
+silently dropping constraints. Native arguments have a 2 MiB representation
+ceiling and the SDK's fixed 64-depth/65,536-node budget; expanded history is
+checked against those same bounds before dispatch. Decoded arguments retain
+their original contract bounds. Small representable values remain usable even
+when a schema also permits larger values beyond the native transport budget.
+
+The adapter opts into the public SDK's bounded JSON formatting helper for
+identifier keys, trailing commas and a single enclosing JSON fence. It rejects
+truncation, multiple documents, duplicate keys and non-finite numbers; it does
+not invent values or choose among actions. Known tool arguments are decoded
+against that request's exact definitions and revalidated. Core independently
+admits and authorizes every proposal before any tool runs. Tool selection,
+permissions, exchange correlation, response envelopes and retry behavior are
+unchanged.
+
+Source version 0.1.36 preserves each tool's public name and description together
+in its native function description. The exact Run-local alias remains the native
+function name for proposal correlation; display text supplies no routing authority.
 
 The v2 contextual tool contract permits zero or more selected artifacts. A
 text-only request sends no synthetic attachment; real artifacts retain the same
 bounded validation and image/file formatting. The v1 contextual contract still
 requires an artifact, and both versions return the existing tools.v1 response.
 
-Compatibility declarations name only `gpt-5.5`, `gpt-5.6`, `gpt-5.6-sol`,
+Source version 0.1.35 adds the v3 contract's required Engine instruction channel.
+Only the separately validated `instructions` field maps to Responses
+`instructions`, repeated on every stateless continuation. User text, selected
+context, artifacts, tool descriptions, and results retain their existing channels;
+the adapter never infers instruction authority from their content. V3 accepts
+zero to eight artifacts and returns the unchanged tools.v1 response. Existing
+packages and saved bindings remain unchanged; selecting v3 requires explicit
+compatible Profile replacement and current permissions.
+
+Source version 0.1.37 adds the v4 unified catalogue: up to 37 generic function
+definitions, with the same separate Engine instruction channel and correlated
+continuation. Saved tools and Run-bound operations share the function encoding;
+aliases and public descriptions do not select provider-native actions. V4 returns
+response schema 2 and accepts proposal arguments up to 512 KiB. Unknown aliases
+remain untrusted proposals for Core to admit or reject. Earlier contracts retain
+their existing bounds and response schema.
+
+V4 alone may use a 104 MiB parent transport input frame; earlier requests keep
+32 MiB. The allowance retains the existing 32 MiB contextual base and adds
+base64 framing for at most threefold JSON escaping of the 16 MiB exchange and
+1 MiB catalogue, plus 256 bytes per exchange entry and 128 per definition:
+`32 MiB + 4/3 × (3 × 17 MiB + 1024 × 256 + 37 × 128) < 101 MiB`, rounded to
+104 MiB. The child must bound its frame before parsing, so its absolute read
+ceiling is 104 MiB; the owned parent pipe enforces the selected request budget.
+Response limits, subprocess arguments/environment, custody and deadlines are
+unchanged. Historical text inputs have no universal byte maximum; this finite
+provider frame budget does not promise acceptance of arbitrarily large prompts.
+
+Compatibility declarations name only `gpt-6-sol`, `gpt-5.5`, `gpt-5.6`, `gpt-5.6-sol`,
 `gpt-5.6-terra`, and `gpt-5.6-luna`, separately for each new contract.
 Account listings and the legacy inference model pass-through do not supply this
 compatibility. These models support `reasoning.effort=none`, which the adapter
@@ -58,8 +164,15 @@ multiple calls reject as a whole, before any tool execution.
 
 Tests use offline fixtures and disposable loopback peers through the actual
 transport process. No account or live-model conformance is claimed yet. The
-current provider-owned inventory contains 111 tests; release qualification
-remains separate from these R&D checks.
+provider-owned tests remain separate from release qualification. The frozen
+verifier's 139-test inventory predates this slice and must be updated during separately authorized qualification.
+
+The transport uses an inherited pipe descriptor on POSIX and an explicit native
+handle list with CRT descriptor adoption on Windows. Both paths retain the
+parent-death pipe, one request, and one deadline; credentials remain in framed
+standard input. Windows adapter and failure cases have portable fixture coverage,
+but native Windows execution has not been verified. The change does not by itself
+qualify this provider or Core for Windows deployment.
 
 ## Provider-owned verification
 
@@ -86,7 +199,7 @@ clean provider HEAD, but may ignore only material beneath Core's exact lexical
 `.venv/` directory so the selected interpreter can live there. Provider ignored
 material and every other ignored Core path remain forbidden. Installed mode
 rejects Core source-path environment and requires `branespace` to resolve
-beneath the selected Python's prefix. Both modes require the exact 111-test
+beneath the selected Python's prefix. Both modes require the exact 139-test
 provider-owned suite with zero skips, expected failures, unexpected successes,
 failures, or errors; run Ruff without a cache; and recheck repository
 currentness after the gate.
@@ -97,19 +210,27 @@ requires the Branespace release wrapper to bind the exact provider commit and
 installed Core artifact in the compatibility lock and canonical artifact
 receipt.
 
-## Structured Memory inference under development
+## Structured inference under development
 
-The separate `model.infer.structured.v1` contract uses native strict
-[Responses structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
-The adapter preserves ordered text and the supplied output-token limit. It accepts
-only the five explicit models listed for function tools above, with the same
-finite response aliases. Optional object properties or excessive native enum
-counts reject before credentials or HTTP; no schema constraints are dropped.
-Root unions and scalar schemas use a private wire wrapper that is validated and
-removed before Core checks the original exact schema.
+The R&D checkout provides `model.infer.structured.v1` without a structured-model
+allowlist or a native JSON-schema API prerequisite. It sends the exact selected
+model and ordered consumer text to the Responses endpoint, with the complete
+consumer schema in the documented
+[`instructions`](https://developers.openai.com/api/docs/guides/text) field.
+It does not set native `text.format` constraints. Model names remain opaque;
+provider-resolved response aliases are metadata, never replacement selections.
+This does not guarantee that every account model supports the Responses endpoint
+or can generate a conforming result. Other inference/tool contracts are unchanged.
 
-Only completed, bounded, validated JSON becomes a result. Token-limited output,
-provider stops, and refusals carry a fixed outcome without partial text or refusal
-prose. No retry or plain-text fallback occurs. This adds Memory's child contract;
-ordinary inference and the Agent's main tool protocol remain unchanged. Tests are
-offline R&D evidence, not a claim of live-provider or release conformance.
+Only confirmed complete JSON that passes the exact schema becomes a result.
+Raw JSON or one whole-output Markdown fence (unlabelled or `json`, case-insensitive,
+LF/CRLF) is accepted, with bounded outer framing. Parsing rejects prose, multiple
+values, duplicate keys, invalid Unicode, non-integer numbers, excessive size/depth
+and schema violations. It never repairs JSON. Token limits, provider stops and
+refusals return no partial value; no automatic retry or second fallback call occurs.
+Core independently validates canonical JSON before Memory can use it.
+
+Activate source version 0.1.37 through the normal plugin lifecycle and review
+current exact bindings/permissions. A source edit or Core restart alone does not
+replace an activated plugin release. Tests are disposable R&D evidence, not live
+API/model-quality evidence or release qualification.

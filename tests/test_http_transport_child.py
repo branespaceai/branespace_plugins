@@ -13,7 +13,8 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import monotonic, sleep
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from test_http_transport_parent import open_file_descriptor_count, openai_request
 from transport_test_peer import RawHTTPStallServer
@@ -32,6 +33,24 @@ STALL_SCENARIOS = (
 )
 
 
+_DESTINATION_GUARD = None
+
+
+def setUpModule():
+    global _DESTINATION_GUARD
+    # A forgotten fixture substitution must fail before any external DNS or HTTP.
+    guarded = transport._HTTP_TRANSPORT_CHILD_PROGRAM.replace(
+        "def require_url(value):\n",
+        "def require_url(value):\n    raise ValueError('unsubstituted test destination')\n",
+    )
+    _DESTINATION_GUARD = patch.object(transport, "_HTTP_TRANSPORT_CHILD_PROGRAM", guarded)
+    _DESTINATION_GUARD.start()
+
+
+def tearDownModule():
+    _DESTINATION_GUARD.stop()
+
+
 @contextmanager
 def loopback_child_program(url: str) -> Iterator[None]:
     child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
@@ -42,7 +61,10 @@ def loopback_child_program(url: str) -> Iterator[None]:
         patch.object(
             transport,
             "_HTTP_TRANSPORT_CHILD_PROGRAM",
-            child_program.replace(OPENAI_RESPONSES_URL, url),
+            child_program.replace(
+                "def require_url(value):\n",
+                "def require_url(value):\n    if value == " + repr(url) + ":\n        return\n",
+            ),
         ),
     ):
         yield
@@ -238,6 +260,9 @@ class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
         malformed_program = child_program.replace(
             exact,
             '        sys.stdout.buffer.write(b"malformed")\n        sys.stdout.buffer.flush()',
+        ).replace(
+            "        status, body = perform(read_input())",
+            "        status, body = SUCCESS, b''",
         )
         with (
             patch.object(transport, "_HTTP_TRANSPORT_CHILD_PROGRAM", malformed_program),
@@ -422,10 +447,18 @@ if spec is None or spec.loader is None:
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+module._HTTP_TRANSPORT_CHILD_PROGRAM = module._HTTP_TRANSPORT_CHILD_PROGRAM.replace(
+    "def require_url(value):\n",
+    "def require_url(value):\n    raise ValueError('unsubstituted test destination')\n",
+)
+
 original_url = "https://api.openai.com/v1/responses"
 module._ALLOWED_URLS = frozenset((url,))
 module._HTTP_TRANSPORT_CHILD_PROGRAM = (
-    module._HTTP_TRANSPORT_CHILD_PROGRAM.replace(original_url, url)
+    module._HTTP_TRANSPORT_CHILD_PROGRAM.replace(
+        "def require_url(value):\n",
+        "def require_url(value):\n    if value == " + repr(url) + ":\n        return\n",
+    )
 )
 request = urllib.request.Request(
     url,
@@ -514,6 +547,31 @@ class OpenAIHTTPTransportParentDeathTests(unittest.TestCase):
 
 
 def pid_exists(process_id: int) -> bool:
+    if os.name == "nt":
+        # os.kill(pid, 0) can terminate a Windows process; query a handle instead.
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel.CloseHandle.restype = wintypes.BOOL
+        handle = kernel.OpenProcess(0x1000, False, process_id)
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == 87:  # ERROR_INVALID_PARAMETER: the process is gone.
+                return False
+            raise OSError(error, "could not inspect test transport process")
+        try:
+            code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+                raise OSError(ctypes.get_last_error(), "could not inspect test transport process")
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
     try:
         os.kill(process_id, 0)
     except ProcessLookupError:
@@ -530,6 +588,58 @@ def wait_for_pid_to_exit(process_id: int, *, timeout_seconds: float) -> bool:
             return True
         sleep(0.02)
     return not pid_exists(process_id)
+
+
+class OpenAIHTTPTransportWindowsChildTests(unittest.TestCase):
+    def child_namespace(self):
+        namespace = {}
+        exec(
+            transport._HTTP_TRANSPORT_CHILD_PROGRAM.removesuffix("\nraise SystemExit(main())\n"),
+            namespace,
+        )
+        namespace["os"] = SimpleNamespace(
+            name="nt", O_RDONLY=0, O_BINARY=0x8000, O_NOINHERIT=0x80, close=Mock()
+        )
+        return namespace
+
+    def test_windows_child_adopts_handle_as_binary_noninheritable_descriptor(self):
+        namespace = self.child_namespace()
+        crt = SimpleNamespace(open_osfhandle=Mock(return_value=17))
+        with patch.dict("sys.modules", {"msvcrt": crt}):
+            self.assertEqual(namespace["custody_descriptor"]("123456"), 17)
+        crt.open_osfhandle.assert_called_once_with(123456, 0x8000 | 0x80)
+        namespace["os"].close.assert_not_called()
+
+    def test_windows_child_refuses_missing_or_invalid_handle_without_adoption(self):
+        namespace = self.child_namespace()
+        crt = SimpleNamespace(open_osfhandle=Mock())
+        with patch.dict("sys.modules", {"msvcrt": crt}):
+            for value in ("0", "-1", "not-a-handle"):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    namespace["custody_descriptor"](value)
+        crt.open_osfhandle.assert_not_called()
+
+    def test_windows_adoption_failure_never_reads_credentials_or_starts_request(self):
+        for adoption in (OSError("invalid native handle"), 1):
+            namespace = self.child_namespace()
+            crt = SimpleNamespace(open_osfhandle=Mock())
+            if isinstance(adoption, BaseException):
+                crt.open_osfhandle.side_effect = adoption
+            else:
+                crt.open_osfhandle.return_value = adoption
+            namespace["sys"] = SimpleNamespace(argv=["child", "123456"])
+            namespace["threading"] = SimpleNamespace(Thread=Mock())
+            namespace["read_input"] = Mock()
+            namespace["perform"] = Mock()
+            namespace["write_frame"] = Mock()
+            with self.subTest(adoption=adoption), patch.dict("sys.modules", {"msvcrt": crt}):
+                self.assertEqual(namespace["main"](), 0)
+            namespace["read_input"].assert_not_called()
+            namespace["perform"].assert_not_called()
+            namespace["threading"].Thread.assert_not_called()
+            namespace["write_frame"].assert_called_once_with(namespace["NETWORK_FAILURE"], b"")
+            if not isinstance(adoption, BaseException):
+                namespace["os"].close.assert_called_once_with(1)
 
 
 if __name__ == "__main__":

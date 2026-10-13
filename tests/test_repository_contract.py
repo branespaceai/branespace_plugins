@@ -7,11 +7,16 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_ARTIFACTS = (
-    REPOSITORY_ROOT / "openai_provider.py",
+    REPOSITORY_ROOT / "openai_provider/__init__.py",
+    REPOSITORY_ROOT / "openai_provider/discovery.py",
+    REPOSITORY_ROOT / "openai_provider/registration.py",
+    REPOSITORY_ROOT / "openai_provider/tool_schemas.py",
+    REPOSITORY_ROOT / "openai_provider/web_search.py",
     REPOSITORY_ROOT / "openai_responses_tools.py",
     REPOSITORY_ROOT / "branespace_openai_http_transport.py",
     REPOSITORY_ROOT / "openai_function_tools.py",
     REPOSITORY_ROOT / "openai_structured_outputs.py",
+    REPOSITORY_ROOT / "openai_token_usage.py",
 )
 
 
@@ -22,11 +27,16 @@ class RepositoryContractTests(unittest.TestCase):
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
-                "openai_provider.py",
+                "openai_provider/__init__.py",
+                "openai_provider/discovery.py",
+                "openai_provider/registration.py",
+                "openai_provider/tool_schemas.py",
+                "openai_provider/web_search.py",
                 "openai_responses_tools.py",
                 "branespace_openai_http_transport.py",
                 "openai_function_tools.py",
                 "openai_structured_outputs.py",
+                "openai_token_usage.py",
             ],
         )
         self.assertEqual(
@@ -36,8 +46,11 @@ class RepositoryContractTests(unittest.TestCase):
                     "provider_id": "ai.branespace.provider.openai.embedding",
                     "capability_name": "model.embed",
                     "artifact_paths": [
-                        "openai_provider.py",
+                        "openai_provider/__init__.py",
+                        "openai_provider/discovery.py",
+                        "openai_provider/registration.py",
                         "branespace_openai_http_transport.py",
+                        "openai_token_usage.py",
                     ],
                 }
             ],

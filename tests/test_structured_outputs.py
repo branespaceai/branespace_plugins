@@ -69,6 +69,39 @@ def native_response(text=' { "propositions": [], "decision": "decline" } '):
 
 
 class StructuredOutputsTests(unittest.TestCase):
+    def test_unlisted_model_uses_schema_instruction_and_accepts_whole_json_fence(self):
+        model = "future-family:unlisted-model"
+        response = native_response('```json\n{"decision":"decline","propositions":[]}\n```')
+        response["model"] = model
+        payload = request_payload(model_id=model)
+        result, _, transport = self.invoke(response, request=payload)
+        self.assertNotIsInstance(result, CapabilityProviderFailure)
+        self.assertEqual(result["outcome"], "complete")
+        self.assertEqual(len(transport.calls), 1)
+        body = transport.calls[0]["body"]
+        self.assertEqual(body["model"], model)
+        self.assertEqual(body["input"], "First block\n\nSecond block")
+        self.assertIn(payload["result_schema"]["schema_canonical_json"], body["instructions"])
+        self.assertNotIn("text", body)
+
+    def test_model_names_are_opaque_and_selected_model_and_budget_are_preserved(self):
+        for model in ("gpt-6-sol", "ft:private-family:tenant:opaque", "unknown-family-2099"):
+            with self.subTest(model=model):
+                response = native_response()
+                response["model"] = model
+                payload = request_payload(model_id=model)
+                payload["generation"] = {"max_output_tokens": 768}
+                result, _, transport = self.invoke(response, request=payload)
+                self.assertNotIsInstance(result, CapabilityProviderFailure)
+                self.assertEqual(result["outcome"], "complete")
+                self.assertEqual(len(transport.calls), 1)
+                self.assertEqual(transport.calls[0]["body"]["model"], model)
+                self.assertEqual(transport.calls[0]["body"]["max_output_tokens"], 768)
+                self.assertIn(
+                    payload["result_schema"]["schema_canonical_json"],
+                    transport.calls[0]["body"]["instructions"],
+                )
+
     def invoke(self, response=None, *, request=None, raw=None):
         context = ProviderOperationContext(activity_available=True)
         transport = RecordingTransport(
@@ -83,7 +116,7 @@ class StructuredOutputsTests(unittest.TestCase):
         self.assertIsInstance(result, CapabilityProviderFailure)
         self.assertEqual(result.code, CapabilityProviderFailureCode.PROVIDER_FAILED)
 
-    def test_complete_handler_uses_native_constraints_preserves_input_and_no_text_activity(self):
+    def test_complete_handler_preserves_schema_input_and_no_text_activity(self):
         payload = request_payload()
         result, context, transport = self.invoke(request=payload)
         self.assertEqual(result["outcome"], "complete")
@@ -92,66 +125,66 @@ class StructuredOutputsTests(unittest.TestCase):
             result["provider_trace"]["request_schema"], "model.infer.request.structured.v1"
         )
         self.assertEqual(len(transport.calls), 1)
+        body = transport.calls[0]["body"]
         self.assertEqual(
-            transport.calls[0]["body"],
-            {
-                "model": "gpt-5.6-terra",
-                "input": "First block\n\nSecond block",
-                "store": False,
-                "max_output_tokens": 64,
-                "text": {
-                    "format": {
-                        "type": "json_schema",
-                        "name": "result",
-                        "strict": True,
-                        "schema": schema(),
-                    }
-                },
-            },
+            set(body), {"model", "input", "store", "max_output_tokens", "instructions"}
+        )
+        self.assertEqual(body["model"], "gpt-5.6-terra")
+        self.assertEqual(body["input"], "First block\n\nSecond block")
+        self.assertEqual(body["max_output_tokens"], 64)
+        self.assertIs(body["store"], False)
+        self.assertEqual(
+            body["instructions"].split("\n", 1)[1],
+            payload["result_schema"]["schema_canonical_json"],
         )
         self.assertEqual(context.activity, [])
         self.assertEqual(len(context.default_connection_requests), 1)
         self.assertEqual(payload, request_payload())
 
-    def test_schema_union_wrapper_and_const_mapping_preserve_exact_consumer_value(self):
-        original = {"anyOf": [{"type": "string", "const": "ready"}, {"type": "null"}]}
-        payload = request_payload(original)
-        wire = responses_payload(parse_request(payload))
-        self.assertEqual(
-            wire["text"]["format"]["schema"],
-            {
-                "type": "object",
-                "properties": {
-                    "result": {"anyOf": [{"type": "string", "enum": ["ready"]}, {"type": "null"}]}
+    def test_full_schema_grammar_is_instructed_and_validated_without_native_subset(self):
+        cases = (
+            ({"anyOf": [{"type": "string", "const": "ready"}, {"type": "null"}]}, '"ready"'),
+            ({"type": "integer", "minimum": -2, "maximum": 2}, "2"),
+            ({"type": "boolean", "const": True}, "true"),
+            ({"type": "null"}, "null"),
+            ({"type": "array", "items": {"type": "integer"}, "maxItems": 2}, "[1,2]"),
+            (
+                {
+                    "type": "object",
+                    "properties": {"optional": {"type": "null"}},
+                    "required": [],
+                    "additionalProperties": False,
                 },
-                "required": ["result"],
-                "additionalProperties": False,
-            },
+                "{}",
+            ),
+            (
+                {
+                    "type": "object",
+                    "properties": {
+                        f"p{i}": {"type": "integer", "enum": list(range(64))} for i in range(16)
+                    },
+                    "required": [],
+                    "additionalProperties": False,
+                },
+                "{}",
+            ),
         )
-        for text, expected in [(' {"result":"ready"} ', '"ready"'), ('{"result":null}', "null")]:
-            with self.subTest(text=text):
-                result, _, _ = self.invoke(native_response(text), request=payload)
-                self.assertEqual(result["value_canonical_json"], expected)
-        self.assertEqual(payload, request_payload(original))
+        for original, text in cases:
+            with self.subTest(schema=original):
+                payload = request_payload(original)
+                wire = responses_payload(parse_request(payload))
+                self.assertEqual(json.loads(wire["instructions"].split("\n", 1)[1]), original)
+                result, _, transport = self.invoke(native_response(text), request=payload)
+                self.assertEqual(result["value_canonical_json"], text)
+                self.assertEqual(len(transport.calls), 1)
+                self.assertEqual(payload, request_payload(original))
 
-    def test_unsupported_model_optional_schema_and_mixed_contract_reject_before_access(self):
-        optional = schema()
-        optional["required"] = ["decision"]
+    def test_invalid_schema_and_mixed_contract_reject_before_access(self):
         mixed = request_payload()
         mixed["tool_definitions"] = []
-        excessive = {
-            "type": "object",
-            "properties": {
-                f"p{i}": {"type": "integer", "enum": list(range(64))} for i in range(16)
-            },
-            "required": [f"p{i}" for i in range(16)],
-            "additionalProperties": False,
-        }
         for payload in (
-            request_payload(model_id="gpt-5.6-terra-future"),
-            request_payload(model_id="ft:gpt-5.6-terra"),
-            request_payload(optional),
-            request_payload(excessive),
+            request_payload({"type": "object", "$ref": "https://private.example"}),
+            request_payload(model_id=""),
             mixed,
         ):
             with self.subTest(payload=payload):
@@ -160,6 +193,51 @@ class StructuredOutputsTests(unittest.TestCase):
                 self.assertEqual(result.code, CapabilityProviderFailureCode.REQUEST_REJECTED)
                 self.assertEqual(context.default_connection_requests, [])
                 self.assertEqual(transport.calls, [])
+
+    def test_whole_json_framing_preserves_one_value(self):
+        value = '{"decision":"decline","propositions":[]}'
+        for text in (
+            value,
+            " \r\n" + value + "\t ",
+            "```json\n" + value + "\n```",
+            "```\n" + value + "\n```",
+            "```JSON\r\n" + value + "\r\n```\r\n",
+        ):
+            with self.subTest(framing=text[:10]):
+                result, _, transport = self.invoke(native_response(text))
+                self.assertEqual(len(transport.calls), 1)
+                self.assertEqual(result["value_canonical_json"], value)
+
+    def test_prose_multiple_values_and_broken_fences_are_never_repaired(self):
+        value = '{"decision":"decline","propositions":[]}'
+        for text in (
+            "Here is the result:\n" + value,
+            value + "\nExplanation",
+            value + value,
+            "```json\n" + value + "\n```\n```json\n" + value + "\n```",
+            "```yaml\n" + value + "\n```",
+            "```json\n" + value,
+            "```json\n" + value + "```",
+            "```json\n" + value + "\n``` commentary",
+            "```json\n" + value[:-1] + "\n```",
+            '```json\n{"decision":"decline","decision":"retain","propositions":[]}\n```',
+        ):
+            with self.subTest(framing=text[:20]):
+                result, _, transport = self.invoke(native_response(text))
+                self.assert_failed(result)
+                self.assertEqual(len(transport.calls), 1)
+
+    def test_framing_cannot_expand_value_budget_and_backticks_inside_json_are_data(self):
+        payload = request_payload({"type": "string"}, max_bytes=4)
+        result, _, _ = self.invoke(native_response('```json\n"é"\n```'), request=payload)
+        self.assertEqual(result["value_canonical_json"], '"é"')
+        for text in ('```json\n"éé"\n```', " " * 40 + '"é"'):
+            self.assert_failed(self.invoke(native_response(text), request=payload)[0])
+        payload = request_payload({"type": "string"})
+        result, _, _ = self.invoke(
+            native_response('```json\n"literal ``` text"\n```'), request=payload
+        )
+        self.assertEqual(result["value_canonical_json"], '"literal ``` text"')
 
     def test_incomplete_and_refusal_withhold_private_text_without_retry(self):
         for reason, outcome in (
@@ -183,12 +261,14 @@ class StructuredOutputsTests(unittest.TestCase):
         self.assertEqual(context.activity, [])
         self.assertEqual(len(transport.calls), 1)
 
-    def test_malformed_missing_terminal_wrong_model_and_ambiguous_native_outputs_reject(self):
+    def test_malformed_missing_terminal_and_ambiguous_native_outputs_reject(self):
         examples = []
         for key, value in (
             ("status", None),
             ("status", "queued"),
-            ("model", "gpt-5.6-sol"),
+            ("model", None),
+            ("model", ""),
+            ("model", " padded "),
             ("error", {"message": "PRIVATE"}),
             ("incomplete_details", {}),
         ):
@@ -225,7 +305,6 @@ class StructuredOutputsTests(unittest.TestCase):
             '{"decision":"decline","propositions":[""]}',
             '{"decision":"decline","propositions":[],"extra":true}',
             '{"decision":"decline","propositions":["\\ud800"]}',
-            '```json\n{"decision":"decline","propositions":[]}\n```',
         )
         for text in texts:
             with self.subTest(text=text):
@@ -235,12 +314,12 @@ class StructuredOutputsTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assert_failed(
                     self.invoke(
-                        native_response('{"result":' + text + "}"),
+                        native_response(text),
                         request=request_payload({"type": "integer"}),
                     )[0]
                 )
 
-    def test_wire_wrapper_rejects_extra_duplicate_missing_and_deep_fields(self):
+    def test_scalar_schema_rejects_wrapped_missing_and_deep_values(self):
         payload = request_payload({"type": "null"})
         for text in (
             '{"result":null,"extra":null}',
@@ -251,28 +330,27 @@ class StructuredOutputsTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assert_failed(self.invoke(native_response(text), request=payload)[0])
 
-    def test_reasoning_items_are_not_disclosed_and_exact_aliases_are_finite(self):
+    def test_reasoning_is_not_disclosed_and_service_aliases_do_not_rewrite_selection(self):
         response = native_response()
         response["output"].insert(0, {"type": "reasoning", "summary": [{"text": "PRIVATE"}]})
         result, context, _ = self.invoke(response)
         self.assertEqual(result["outcome"], "complete")
         self.assertNotIn("PRIVATE", repr(result))
         self.assertEqual(context.activity, [])
-        for selected, returned in (("gpt-5.5", "gpt-5.5-2026-04-23"), ("gpt-5.6", "gpt-5.6-sol")):
-            response["model"] = returned
-            result, _, _ = self.invoke(response, request=request_payload(model_id=selected))
-            self.assertEqual(result["outcome"], "complete")
-        response["model"] = "gpt-5.5-2099-01-01"
-        self.assert_failed(self.invoke(response, request=request_payload(model_id="gpt-5.5"))[0])
+        selected = "future-model-alias"
+        response["model"] = "service-resolved-snapshot-2099-01-01"
+        result, _, transport = self.invoke(response, request=request_payload(model_id=selected))
+        self.assertEqual(result["outcome"], "complete")
+        self.assertEqual(transport.calls[0]["body"]["model"], selected)
 
-    def test_original_maximum_depth_survives_only_the_private_wire_wrapper(self):
+    def test_original_maximum_depth_survives_without_a_provider_wrapper(self):
         result_schema = {"type": "string"}
         value = "end"
         for _ in range(7):
             result_schema = {"type": "array", "items": result_schema, "maxItems": 1}
             value = [value]
         payload = request_payload(result_schema)
-        result, _, _ = self.invoke(native_response(json.dumps({"result": value})), request=payload)
+        result, _, _ = self.invoke(native_response(json.dumps(value)), request=payload)
         self.assertEqual(json.loads(result["value_canonical_json"]), value)
 
     def test_structured_transport_failures_preserve_exact_outcome_and_never_retry(self):
@@ -304,8 +382,8 @@ class StructuredOutputsTests(unittest.TestCase):
             def loopback_transport(request, *, timeout):
                 self.assertEqual(request.full_url, "https://api.openai.com/v1/responses")
                 sent = json.loads(request.data.decode())
-                self.assertTrue(sent["text"]["format"]["strict"])
-                self.assertEqual(sent["text"]["format"]["schema"], schema())
+                self.assertNotIn("text", sent)
+                self.assertEqual(json.loads(sent["instructions"].split("\n", 1)[1]), schema())
                 rewritten = urllib.request.Request(
                     url,
                     data=request.data,

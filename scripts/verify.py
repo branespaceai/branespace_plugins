@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
-EXPECTED_TEST_COUNT = 111
+EXPECTED_TEST_COUNT = 139
 PROVIDER_ROOT = Path(__file__).resolve().parents[1]
 TRUSTED_GIT = Path("/usr/bin/git")
 TRUSTED_SYSTEM_PATH = "/usr/bin:/bin"
@@ -97,7 +97,7 @@ provider_origin = pathlib.Path(openai_provider.__file__).resolve(strict=True)
 native_tools_origin = pathlib.Path(openai_responses_tools.__file__).resolve(strict=True)
 structured_origin = pathlib.Path(openai_structured_outputs.__file__).resolve(strict=True)
 transport_origin = pathlib.Path(branespace_openai_http_transport.__file__).resolve(strict=True)
-if provider_origin != provider_root / "openai_provider.py":
+if provider_origin != provider_root / "openai_provider" / "__init__.py":
     raise AssertionError(f"OpenAI provider import origin drifted: {provider_origin}")
 if native_tools_origin != provider_root / "openai_responses_tools.py":
     raise AssertionError(f"OpenAI native tools import origin drifted: {native_tools_origin}")
