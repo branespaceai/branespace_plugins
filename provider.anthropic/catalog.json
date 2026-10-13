@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.anthropic",
+  "summary": "Anthropic text and contextual inference with a live account model catalog.",
+  "description": "Provides ordinary text and raster-image contextual inference through the Anthropic Messages API, with protected API-key custody and a bounded live account model catalog. Engine function-tool contracts, embeddings, image generation and native search are not implemented. This source is not release-qualified."
+}
