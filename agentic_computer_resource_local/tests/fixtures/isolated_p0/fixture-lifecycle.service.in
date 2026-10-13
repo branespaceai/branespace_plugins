@@ -1,0 +1,21 @@
+[Unit]
+Description=Branespace isolated P0 lifecycle fixture only
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=61232
+Group=61232
+ExecStart=@FIXTURE_BUILD_DIR@/p0_lifecycle_owner
+Environment=BRANE_P0_LIFECYCLE_MODE=@FIXTURE_MODE@
+Delegate=cpu memory pids
+KillMode=control-group
+WatchdogSec=1s
+WatchdogSignal=SIGKILL
+SendSIGKILL=yes
+TimeoutStopSec=2s
+Restart=on-failure
+RestartSec=100ms
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077

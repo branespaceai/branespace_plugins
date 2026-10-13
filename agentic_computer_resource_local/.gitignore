@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.pyc
+*.pyo
+*.o
+
+# Native fixture binaries and evidence receipts are generated, never committed.
+tests/.build/
+tests/evidence/
+.idea
+
+# Local development state and credentials are not source.
+*.py[cod]
+.DS_Store
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example

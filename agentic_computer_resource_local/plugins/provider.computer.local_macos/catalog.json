@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.computer.local_macos",
+  "summary": "Let an authorized agent run commands on this Mac.",
+  "description": "Executes approved computer operations as the current macOS user and returns bounded observations. Select it as the computer resource in a compatible run profile. Each operation remains subject to Core authority and approval. This is trusted-host execution, not a sandbox: commands can change files, use the network and cause other effects allowed to your account. Installing the plugin alone does not authorize execution."
+}

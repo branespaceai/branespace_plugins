@@ -1,0 +1,50 @@
+{
+  "id": "ai.branespace.provider.computer.local_macos",
+  "name": "Local macOS Computer Provider",
+  "version": "0.3.2",
+  "type": "provider",
+  "entrypoints": {
+    "python": "branespace_computer_local_macos.runtime:register"
+  },
+  "runtime_artifacts": [
+    "branespace_computer_local_macos/__init__.py",
+    "branespace_computer_local_macos/artifact_acquisition.py",
+    "branespace_computer_local_macos/execution.py",
+    "branespace_computer_local_macos/resources.py",
+    "branespace_computer_local_macos/runtime.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "computer.execute",
+        "risk_class": "critical",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.computer_resources",
+            "contract_id": "computer.execute.trusted_host.posix_argv.v1",
+            "contract_digest": "sha256:5f3e7cc852e6b57e0b670d3bb3b52aaac0d50364a1ef3c06c7618f07617c267c"
+          }
+        ]
+      },
+      {
+        "name": "computer.artifact.acquire",
+        "risk_class": "critical",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.computer_resources",
+            "contract_id": "computer.artifact.acquire.v1",
+            "contract_digest": "sha256:20ae5c0036089d3d222c8380468b17f77458b2d6e8dd5014b965200ab5438a82"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {}
+}

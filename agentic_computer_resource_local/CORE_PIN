@@ -1,0 +1,7 @@
+Branespace Core read-only evidence pin
+
+commit: d3cb838b0ece944159dfbb0cf40e757d675e54ba
+policy: read-only; this plugin repository must not modify Core
+status: historical-source-rehearsal-only
+current_coordinate_owner: final compatibility lock
+qualification_mode: installed Core artifact; scripts/verify.py does not read this file
