@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.profile.router",
+  "summary": "Branespace Task Router selects an explicitly configured Profile using one authorized classifier call.",
+  "description": "Routes a task to one exact candidate alias using current task text, authorized recent context and candidate descriptions. Uses an explicitly selected structured-inference model, editable guidance, an optional output budget and host-owned permissions. Valid uncertainty may use an explicitly configured fallback; failures never reroute. R&D candidate requiring Core's profile.route.v1 contract."
+}
