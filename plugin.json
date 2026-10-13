@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.monday",
+  "name": "monday.com (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "monday",
+      "description": "Read monday.com boards, items, subitems, updates and file names through the monday.com GraphQL API with curl run as approved computer commands, and change an item's name or simple column values, create an item or post a plain-text update only after the user agrees to the exact change. Use when the user asks to list or open monday.com boards, list or read items, subitems or updates, see an item's files, change an item's text, status, date, number or checkbox values, add an item or post an update on monday.com. Sends only fixed GraphQL documents to api.monday.com with the user's personal API token, which can do everything the user can do in monday.com; never deletes, archives, moves or duplicates anything, never downloads files, and changes values, creates items or posts updates only after the user agrees to the exact change. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/monday/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/monday/SKILL.md",
+    "skills/monday/commands.md",
+    "skills/monday/safety.md",
+    "skills/monday/setup.md"
+  ]
+}
