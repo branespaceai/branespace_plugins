@@ -1,0 +1,29 @@
+{
+  "id": "ai.branespace.skill.adobe_pdf",
+  "name": "Adobe PDF Services (bundled script)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "adobe-pdf",
+      "description": "Inspect a PDF's properties, extract its text and tables, or compress it with Adobe PDF Services, using the skill's bundled Python script run as approved computer commands. Use when the user names a PDF file on the computer running Branespace and asks for its page count, version, encryption, tags or scanned pages, for its text or tables, or for a smaller copy. Every job uploads the whole PDF to Adobe and uses the user's Adobe Document Transactions. Never runs other Adobe operations, never reads or prints the Adobe credential file, never chooses where files are written, and never repeats an upload or cleanup whose outcome is uncertain. Requires the user's own Adobe PDF Services credential file and /usr/bin/python3 3.9 or later.",
+      "path": "skills/adobe-pdf/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/adobe-pdf/SKILL.md",
+    "skills/adobe-pdf/adobe_pdf.py",
+    "skills/adobe-pdf/commands.md",
+    "skills/adobe-pdf/safety.md",
+    "skills/adobe-pdf/setup.md"
+  ]
+}
