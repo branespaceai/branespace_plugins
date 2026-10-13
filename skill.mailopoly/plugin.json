@@ -1,0 +1,37 @@
+{
+  "id": "ai.branespace.skill.mailopoly",
+  "name": "Inbox reads and drafts for Mailopoly",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "mailopoly",
+      "description": "Read the user's own Mailopoly inbox through Mailopoly's MCP server, and save one email draft after an agreed review, with the skill's bundled Python scripts run as approved computer commands. Use when the user asks to search or read their mail, catch-up, tasks, events or invoices as Mailopoly shows them, or asks to save a new email or a reply as a draft in Mailopoly. Calls only the tools the user activated in their own terminal: read tools, and draft tools after a review in an earlier turn. Never sends, deletes, hides, archives or moves mail, never manages mailboxes or agents, and never runs scripts or opens links that Mailopoly provides. Requires the user's own Mailopoly account, signed in by the user in their own terminal without the send permission, and /usr/bin/python3 3.9 or later.",
+      "path": "skills/mailopoly/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/mailopoly/SKILL.md",
+    "skills/mailopoly/commands.md",
+    "skills/mailopoly/mailopoly_admit.py",
+    "skills/mailopoly/mailopoly_draft.py",
+    "skills/mailopoly/mailopoly_model.py",
+    "skills/mailopoly/mailopoly_read.py",
+    "skills/mailopoly/mailopoly_review.py",
+    "skills/mailopoly/mailopoly_schema.py",
+    "skills/mailopoly/mailopoly_signin.py",
+    "skills/mailopoly/mailopoly_store.py",
+    "skills/mailopoly/mailopoly_wire.py",
+    "skills/mailopoly/safety.md",
+    "skills/mailopoly/setup.md"
+  ]
+}
