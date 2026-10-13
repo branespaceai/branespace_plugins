@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.google_calendar",
+  "name": "Google Calendar (gog)",
+  "version": "0.1.2",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "google-calendar",
+      "description": "Read the user's Google Calendar with the gog (gogcli) command-line tool, run as approved computer commands. Use when the user asks what is on their calendar, about a specific meeting or event, or when they or a calendar in their calendar list is busy or free. Never creates, changes, moves or deletes events, never responds to invitations and never changes calendars or sharing. Requires gog installed and signed in by the user in their own terminal.",
+      "path": "skills/google-calendar/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/google-calendar/SKILL.md",
+    "skills/google-calendar/commands.md",
+    "skills/google-calendar/safety.md",
+    "skills/google-calendar/setup.md"
+  ]
+}
