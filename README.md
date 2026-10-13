@@ -28,6 +28,16 @@ PYTHONPATH="$BRANESPACE_CORE_ROOT" "$BRANESPACE_CORE_ROOT/.venv/bin/python" \
 "$BRANESPACE_CORE_ROOT/.venv/bin/ruff" format --check --no-cache .
 ```
 
+The HTTP child uses POSIX descriptor inheritance or a Windows explicit native
+handle list for its parent-custody pipe. Requests and credentials remain on
+framed stdin; spawn, transfer, and response share one deadline. A late child
+receives no request, and failed or uncertain calls are never retried.
+
+Windows handle adoption and cleanup have portable contract tests. Native
+Windows execution remains unverified; run the real-child and parent-death tests
+on a Windows host before claiming support. The loopback fixtures send only
+synthetic data and never contact Brave.
+
 This R&D checkout is not a qualified registry release until it has an origin,
 an immutable commit, independent CI, and canonical compatibility evidence.
 

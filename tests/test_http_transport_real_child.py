@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -12,10 +13,24 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import monotonic, sleep
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from branespace.plugin_api.contracts.tools.web_search_v1 import (
+    WebSearchRequest,
+    WebSearchResponse,
+    validate_web_search_response_for_request,
+)
+
 import branespace_brave_http_transport as transport
+import brave_search_provider as provider
 from tests.raw_stall_server import RawHTTPStallServer
+from tests.support import (
+    ProviderOperationContext,
+    brave_response,
+    grounding_item,
+    web_search_request,
+)
 
 PRODUCTION_URL = "https://api.search.brave.com/res/v1/llm/context"
 TEST_SECRET = "local-fixture-key-not-a-secret"
@@ -125,6 +140,32 @@ class ResponseServer:
 
 
 class BraveHttpTransportRealChildTests(unittest.TestCase):
+    def test_real_search_handler_returns_validated_sources_after_one_request(self) -> None:
+        response = brave_response(
+            grounding_item("https://example.test/result", "Result", "Synthetic context")
+        )
+        payload = web_search_request(query="synthetic query", max_sources=1)
+        context = ProviderOperationContext(api_key=TEST_SECRET)
+        with ResponseServer(body=json.dumps(response).encode("utf-8")) as server:
+            url = server.url()
+            with (
+                loopback_child_program(url),
+                patch.object(provider, "BRAVE_LLM_CONTEXT_URL", url),
+                capture_transport_processes() as processes,
+            ):
+                result = provider.handle_web_search(SimpleNamespace(payload=payload), context)
+        validated = WebSearchResponse.from_payload(result)
+        validate_web_search_response_for_request(WebSearchRequest.from_payload(payload), validated)
+        self.assertEqual(result["answer"], "Result\nSynthetic context")
+        self.assertEqual(
+            list(result["sources"]), [{"url": "https://example.test/result", "title": "Result"}]
+        )
+        self.assertEqual(server.requests, ["/res/v1/llm/context"])
+        self.assertEqual(context.default_connection_requests, [provider.BRAVE_CONNECTION_TYPE_ID])
+        self.assertEqual(context.secret_requests, ["api_key"])
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
     def test_real_child_success_preserves_exact_body_and_headers(self) -> None:
         with ResponseServer(body=b'{"grounding":{"generic":[]},"sources":{}}') as server:
             url = server.url()
@@ -342,6 +383,31 @@ class BraveHttpTransportParentDeathTests(unittest.TestCase):
 
 
 def pid_exists(process_id: int) -> bool:
+    if os.name == "nt":
+        # os.kill(pid, 0) can terminate a Windows process; query a handle instead.
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel.CloseHandle.restype = wintypes.BOOL
+        handle = kernel.OpenProcess(0x1000, False, process_id)
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == 87:  # ERROR_INVALID_PARAMETER: the process is gone.
+                return False
+            raise OSError(error, "could not inspect test transport process")
+        try:
+            code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+                raise OSError(ctypes.get_last_error(), "could not inspect test transport process")
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
     try:
         os.kill(process_id, 0)
     except ProcessLookupError:

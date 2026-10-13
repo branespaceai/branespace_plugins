@@ -237,22 +237,39 @@ def run_brave_http_transport_process(
 
 
 def _spawn_transport_process(custody_read_fd: int) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(
-        (
-            sys.executable,
-            "-I",
-            "-B",
-            "-c",
-            _HTTP_TRANSPORT_CHILD_PROGRAM,
-            str(custody_read_fd),
-        ),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        shell=False,
-        close_fds=True,
-        pass_fds=(custody_read_fd,),
-    )
+    command = (sys.executable, "-I", "-B", "-c", _HTTP_TRANSPORT_CHILD_PROGRAM)
+    options = {
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "shell": False,
+        "close_fds": True,
+    }
+    if os.name != "nt":
+        return subprocess.Popen(
+            (*command, str(custody_read_fd)), pass_fds=(custody_read_fd,), **options
+        )
+
+    import msvcrt
+
+    # CRT descriptors are process-local on Windows. Inherit only the native
+    # read handle; the noninheritable writer remains exclusively with the parent.
+    custody_handle = msvcrt.get_osfhandle(custody_read_fd)
+    startup = subprocess.STARTUPINFO()
+    startup.lpAttributeList = {"handle_list": [custody_handle]}
+    process = None
+    try:
+        os.set_handle_inheritable(custody_handle, True)
+        process = subprocess.Popen((*command, str(custody_handle)), startupinfo=startup, **options)
+    finally:
+        try:
+            os.set_handle_inheritable(custody_handle, False)
+        except BaseException:
+            # A cleanup failure must not lose an already-created child's owner.
+            if process is not None:
+                _kill_and_reap(process)
+            raise
+    return process
 
 
 def _validated_timeout(value: object) -> float:
@@ -431,6 +448,21 @@ def read_input():
         raise ValueError
     return payload
 
+def custody_descriptor(value):
+    token = int(value)
+    if os.name == "nt":
+        import msvcrt
+        if token <= 0:
+            raise ValueError
+        descriptor = msvcrt.open_osfhandle(token, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+        if descriptor < 3:
+            os.close(descriptor)
+            raise ValueError
+        return descriptor
+    if token < 3:
+        raise ValueError
+    return token
+
 def custody_monitor(file_descriptor):
     try:
         while os.read(file_descriptor, 1):
@@ -502,9 +534,7 @@ def main():
     if len(sys.argv) != 2:
         return 2
     try:
-        custody_fd = int(sys.argv[1])
-        if custody_fd < 3:
-            raise ValueError
+        custody_fd = custody_descriptor(sys.argv[1])
         threading.Thread(target=custody_monitor, args=(custody_fd,), daemon=True).start()
         status, body = perform(read_input())
     except BaseException:

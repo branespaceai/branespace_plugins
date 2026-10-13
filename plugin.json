@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.search.brave",
   "name": "Brave Search",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "provider",
   "entrypoints": {
     "python": "brave_search_provider:register"

@@ -22,7 +22,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
         self.assertEqual(manifest["id"], brave_search_provider.BRAVE_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.2")
         self.assertEqual(manifest["entrypoints"], {"python": "brave_search_provider:register"})
         self.assertEqual(
             manifest["runtime_artifacts"],
