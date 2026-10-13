@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.openai",
+  "summary": "Use OpenAI for inference, text embeddings, image generation and web search.",
+  "description": "Connects to an OpenAI API account using a saved connection and protected API key. Choose an inference or embedding model in the appropriate profile. Image generation and web search are separately selected capabilities with their own permissions and model compatibility. Authorized calls send the required content to OpenAI and may incur provider charges. This plugin does not provide image embeddings."
+}
