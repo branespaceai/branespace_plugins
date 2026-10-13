@@ -7,6 +7,8 @@ again by the exact float32 oracle before publication.
 
 from __future__ import annotations
 
+import hashlib
+import struct
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
@@ -20,7 +22,7 @@ except ImportError:  # pragma: no cover - exercised through the availability pat
 
 from .constants import ANN_CACHE_GENERATIONS
 from .store import Document
-from .validation import unavailable
+from .validation import canonical_json, unavailable
 
 try:
     from usearch.index import Index as _USearchIndex
@@ -76,6 +78,23 @@ def accelerator_available(*, dimensions: int) -> bool:
 def require_accelerator_runtime() -> None:
     if not accelerator_available(dimensions=1):
         raise RuntimeError(_ACCELERATOR_UNAVAILABLE)
+
+
+def document_snapshot_digest(documents: tuple[Document, ...]) -> str:
+    """Bind the cached Documents to their actual immutable data across homes.
+
+    Generation/route coordinates can repeat in a different provider database.
+    Hash one bounded document at a time, including metadata returned in claims.
+    """
+    digest = hashlib.sha256(b"local_vector.document_snapshot.v1\0")
+    for document in documents:
+        metadata = canonical_json(
+            {"key": document.key, "claim": document.claim_payload, "lexical": document.lexical}
+        ).encode("utf-8")
+        digest.update(struct.pack("<QI", len(metadata), len(document.vector)))
+        digest.update(metadata)
+        digest.update(struct.pack(f"<{len(document.vector)}f", *document.vector))
+    return "sha256:" + digest.hexdigest()
 
 
 def hnsw_candidates(

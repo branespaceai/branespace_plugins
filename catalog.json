@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.relevance.local_vector",
+  "summary": "Find related conversations and records using a local vector index.",
+  "description": "Builds rebuildable vector indexes for supported Core-local content and ranks related items through the selected embedding provider. Supports the text or multimodal route only when the bound provider implements it. Configure the embedding profile and authorize query and indexing scopes. Model or vector-space changes may require an explicit rebuild. Canonical records remain with their owning source; this plugin is separate from Local Vector Memory."
+}

@@ -74,6 +74,18 @@ class ProjectionLifecycleTests(unittest.TestCase):
             context,
         )
 
+    def test_dense_lexical_payloads_fit_host_transaction_and_page_byte_limits(self):
+        text = " ".join(f"term{index}" for index in range(2000))
+        items = [projection_item(stable=8000 + i, version=9000 + i, text=text) for i in range(20)]
+        finalized = self._build_generation(items=items, vectors={text: (1.0, 0.0, 0.0)})
+        response = run_query(
+            query_request(ranking=ranking_from_worker(finalized)),
+            QueryContext(self.database, query_vector=(1.0, 0.0, 0.0)),
+        )
+        self.assertEqual(response["state"], "ready")
+        self.assertTrue(response["claims"])
+        self.assertEqual(dump_database(self.database)["documents"], 20)
+
     def test_source_custody_and_target_brane_authorities_cannot_be_conflated(self) -> None:
         swapped = worker_request(operation=75, operation_kind="apply")
         swapped.payload["source_authority_id"], swapped.payload["target_authority_id"] = (
@@ -129,7 +141,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(
             [claim["score"]["value"] for claim in parsed.claims],
-            ["1", "0.800000012", "0"],
+            ["0.3", "0.240000004", "0"],
         )
         self.assertEqual(context.embedding_calls, 2)
 
@@ -191,7 +203,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
             [claim["target"] for claim in response["claims"]],
             [included["target"]],
         )
-        self.assertEqual(transaction_count, 5)
+        self.assertEqual(transaction_count, 3)
 
     def test_restart_rebuilds_from_durable_sqlite_projection(self) -> None:
         item = projection_item(stable=20, version=21, text="durable")
@@ -476,7 +488,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
             run_worker(request, context)
         self.database.with_transaction = original_transaction
 
-        self.assertEqual(dump_database(self.database)["documents"], 16)
+        self.assertEqual(dump_database(self.database)["documents"], 8)
         self.assertEqual(
             self.database.scalar(
                 "SELECT indexed_through_revision FROM relevance_local_vector_generations "
@@ -791,7 +803,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
         self.assertEqual(finalized["readiness"], "ready")
         self.assertEqual(successor.embedding_calls, [("newer missing",)])
 
-    def test_prior_completed_embedding_freezes_later_missing_operation(self) -> None:
+    def test_prior_completed_embedding_proves_later_missing_operation_safe_to_abort(self) -> None:
         item = projection_item(stable=3_200, version=4_200, text="known completion")
         context = WorkerContext(
             self.database,
@@ -823,7 +835,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
             phase="recover_receipt",
         )
 
-        unresolved = run_worker(recovery_request, recovered)
+        aborted = run_worker(recovery_request, recovered)
         replay = run_worker(recovery_request, recovered)
         completed_recovery = run_worker(
             worker_request(
@@ -834,13 +846,13 @@ class ProjectionLifecycleTests(unittest.TestCase):
             ),
             recovered,
         )
-        completed_execute_replay = run_worker(completed_request, recovered)
+        with self.assertRaises(LocalVectorRelevanceError):
+            run_worker(completed_request, recovered)
 
-        self.assertEqual(unresolved["outcome"], "outcome_unknown")
-        self.assertEqual(unresolved["operation_state"], "effect_unresolved")
-        self.assertEqual(replay, unresolved)
+        self.assertEqual(aborted["outcome"], "not_committed")
+        self.assertEqual(aborted["operation_state"], "aborted")
+        self.assertEqual(replay, aborted)
         self.assertEqual(completed_recovery, completed)
-        self.assertEqual(completed_execute_replay, completed)
         self.assertEqual(recovered.embedding_calls, [])
         self.assertEqual(
             self.database.scalar(
@@ -848,18 +860,10 @@ class ProjectionLifecycleTests(unittest.TestCase):
                 "WHERE corpus_id = ? AND index_generation = 1",
                 ("crm.simple.records.v1",),
             ),
-            "building",
+            "abandoned",
         )
         with self.assertRaises(LocalVectorRelevanceError):
-            run_worker(
-                worker_request(
-                    operation=362,
-                    operation_kind="apply",
-                    index_generation=2,
-                    items=[item],
-                ),
-                recovered,
-            )
+            run_worker(missing, recovered)
         self.assertEqual(recovered.embedding_calls, [])
 
     def test_known_completed_embedding_allows_newer_authorized_generation(self) -> None:
@@ -922,7 +926,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
         ).fetchall()
         self.assertEqual(states, [(1, "abandoned"), (2, "ready")])
 
-    def test_prior_completed_embedding_plus_reserved_operation_blocks_retirement(
+    def test_prior_completed_embedding_plus_reserved_operation_allows_proven_abort(
         self,
     ) -> None:
         first = projection_item(stable=3_600, version=4_600, text="completed before reserve")
@@ -991,22 +995,21 @@ class ProjectionLifecycleTests(unittest.TestCase):
             batch=401,
             phase="recover_receipt",
         )
-        unresolved = run_worker(recovery_request, newer)
-        self.assertEqual(unresolved["outcome"], "outcome_unknown")
-        self.assertEqual(unresolved["operation_state"], "effect_unresolved")
+        aborted = run_worker(recovery_request, newer)
+        self.assertEqual(aborted["outcome"], "not_committed")
+        self.assertEqual(aborted["operation_state"], "aborted")
         self.assertEqual(newer.embedding_calls, [])
-        with self.assertRaises(LocalVectorRelevanceError):
-            run_worker(
-                worker_request(
-                    operation=403,
-                    operation_kind="apply",
-                    index_generation=2,
-                    batch=403,
-                    items=[first],
-                ),
-                newer,
-            )
-        self.assertEqual(newer.embedding_calls, [])
+        run_worker(
+            worker_request(
+                operation=403,
+                operation_kind="apply",
+                index_generation=2,
+                batch=403,
+                items=[first],
+            ),
+            newer,
+        )
+        self.assertEqual(newer.embedding_calls, [("completed before reserve",)])
 
     def test_recovery_wins_while_embedding_is_in_flight_and_rejects_late_writer(
         self,
@@ -1023,7 +1026,8 @@ class ProjectionLifecycleTests(unittest.TestCase):
         worker_state: dict[str, object] = {}
 
         class BlockingWorkerContext(WorkerContext):
-            def embed_documents(self, *, text_inputs):
+            def embed_documents(self, *, text_inputs, before_dispatch=None):
+                before_dispatch()
                 entered_embedding.set()
                 if not release_embedding.wait(timeout=5):
                     raise AssertionError("test did not release blocked embedding")
@@ -1381,7 +1385,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
             "building",
         )
 
-    def test_hnsw_query_cache_hit_does_not_reload_full_vector_set(self) -> None:
+    def test_hnsw_query_cache_hit_revalidates_current_documents(self) -> None:
         from relevance_local_vector.accelerator import clear_cache_for_tests
         from relevance_local_vector.query import _load_current_documents
 
@@ -1424,7 +1428,7 @@ class ProjectionLifecycleTests(unittest.TestCase):
             )
 
         self.assertEqual(first, second)
-        self.assertEqual(loader.call_count, 1)
+        self.assertEqual(loader.call_count, 2)
         self.assertEqual(first["claims"][0]["target"], item["target"])
 
     def test_new_ready_generation_does_not_disable_core_routed_prior_generation(self) -> None:

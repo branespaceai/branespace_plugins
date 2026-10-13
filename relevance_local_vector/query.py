@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from threading import RLock
 from typing import Any
 
-from branespace.plugin_api.contracts.models.embed_v1 import ModelEmbeddingVectorSpace
 from branespace.plugin_api.contracts.relevance.query_v1 import (
     RELEVANCE_QUERY_RESPONSE_SCHEMA_ID,
     RelevanceQueryRequest,
@@ -14,17 +13,15 @@ from branespace.plugin_api.contracts.relevance.query_v1 import (
     validate_relevance_query_response_for_request,
 )
 
-from .accelerator import hnsw_candidates
+from .accelerator import document_snapshot_digest, hnsw_candidates
 from .constants import (
     ANN_CANDIDATE_MULTIPLIER,
     ANN_MIN_CANDIDATES,
-    DOCUMENT_PAGE_SIZE,
     EXACT_ALGORITHM_DIGEST,
     EXACT_ALGORITHM_ID,
     EXACT_SCAN_LIMIT,
     HNSW_ALGORITHM_DIGEST,
     HNSW_ALGORITHM_ID,
-    KEY_PAGE_SIZE,
     MAX_COW_SCANNED_ROWS,
     MAX_INDEX_ITEMS,
     PLUGIN_ID,
@@ -36,26 +33,41 @@ from .conversation import canonical_priority, rank_conversation, reference_key
 from .store import (
     Document,
     Generation,
-    document_stable_key,
-    load_document_page,
     load_generation,
-    load_ready_generation_chain,
-    load_tombstone_page,
     projection_key_for,
     storage_base_generation,
     validate_generation_descriptor,
 )
+from .store.journal import load_ready_generation_chain
+from .store.query_snapshot import (
+    query_record_streams,
+    revalidate_lineage,
+)
+from .store.records import document_stable_key
 from .validation import (
     LocalVectorRelevanceError,
     canonical_digest,
     canonical_json,
     failure,
+    normalize_json_value,
     unavailable,
 )
-from .vectors import canonical_score, cosine_f32, parse_embedding_response
+from .vectors import (
+    LexicalIndex,
+    blend_relevance,
+    canonical_score,
+    cosine_f32,
+    lexical_features,
+    lexical_passages,
+    parse_embedding_response,
+    parse_vector_space,
+)
 
 _DOCUMENT_CACHE = OrderedDict()
 _DOCUMENT_CACHE_LOCK = RLock()
+# Aggregate retained derivation inputs, not a measurement of Python heap bytes.
+# Limits are documents, lexical postings, and UTF-8 bytes in document/feature keys.
+_LEXICAL_CACHE_LIMITS = (4096, 262144, 8 * 1024 * 1024)
 
 
 def query_relevance(request: Any, context: Any) -> dict[str, Any]:
@@ -101,7 +113,12 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
         )
         if not _generation_matches_route(generation, route):
             return _validated_response(parsed, _unavailable_response(parsed, generation))
+        documents, lexical, documents_digest = _cached_index(
+            context, route, generation, target_classes
+        )
         candidates = _candidates(
+            documents=documents,
+            documents_digest=documents_digest,
             context=context,
             route=route,
             generation=generation,
@@ -111,8 +128,34 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
         )
         if candidates is None:
             return _validated_response(parsed, _unavailable_response(parsed, generation))
+        features = Counter()
+        for item in parsed.payload["query"]["items"]:
+            features.update(lexical_features(item["text"]))
+        passages = tuple(
+            passage
+            for item in parsed.payload["query"]["items"]
+            for passage in lexical_passages(item["text"])
+        )
+        lexical_scores = lexical.passage_scores(passages)
+        by_key = {item.key: item for item in documents}
+        lexical_keys = sorted(lexical_scores, key=lambda key: (-lexical_scores[key], key))[:512]
+        candidates = tuple({item.key: item for item in candidates}.values()) + tuple(
+            by_key[key] for key in lexical_keys if key not in {item.key for item in candidates}
+        )
         ranked = sorted(
-            ((cosine_f32(query_vector, item.vector), item) for item in candidates),
+            (
+                (
+                    blend_relevance(
+                        cosine_f32(query_vector, item.vector),
+                        lexical_scores.get(item.key, 0),
+                        text=item.lexical is not None,
+                        has_lexical=bool(item.lexical),
+                        query_has_lexical=bool(features),
+                    ),
+                    item,
+                )
+                for item in candidates
+            ),
             key=lambda item: (-item[0], item[1].key),
         )[: parsed.payload["max_results"]]
         state, coverage, freshness = _coverage(generation, route["corpus_revision"])
@@ -150,24 +193,18 @@ def _candidates(
     target_classes: tuple[dict[str, Any], ...],
     query_vector: tuple[float, ...],
     maximum: int,
+    documents: tuple[Document, ...],
+    documents_digest: str,
 ) -> tuple[Document, ...] | None:
     algorithm_id = route["ranking"]["algorithm_id"]
     if algorithm_id == EXACT_ALGORITHM_ID:
-        try:
-            documents = _load_current_documents(
-                context=context,
-                route=route,
-                generation=generation,
-                target_classes=target_classes,
-            )
-        except Exception:
-            return None
         return documents if len(documents) <= EXACT_SCAN_LIMIT else None
     if algorithm_id != HNSW_ALGORITHM_ID:
         return None
     count = max(ANN_MIN_CANDIDATES, maximum * ANN_CANDIDATE_MULTIPLIER)
     cache_key = canonical_digest(
         {
+            "documents_digest": documents_digest,
             "projection_key": generation.projection_key,
             "source_authority_id": generation.source_authority_id,
             "target_authority_id": generation.target_authority_id,
@@ -185,12 +222,7 @@ def _candidates(
     try:
         return hnsw_candidates(
             cache_key=cache_key,
-            load_documents=lambda: _load_current_documents(
-                context=context,
-                route=route,
-                generation=generation,
-                target_classes=target_classes,
-            ),
+            load_documents=lambda: documents,
             query_vector=query_vector,
             candidate_count=count,
         )
@@ -205,16 +237,6 @@ def _load_current_documents(
     generation: Generation,
     target_classes: tuple[dict[str, Any], ...],
 ) -> tuple[Document, ...]:
-    def load_leaf(database: Any) -> Generation:
-        generation = load_generation(
-            database,
-            projection_key=_route_projection_key(route),
-            index_generation=route["ranking"]["index_generation"],
-        )
-        if not _generation_matches_route(generation, route):
-            unavailable()
-        return generation
-
     if not _generation_matches_route(generation, route):
         unavailable()
     leaf = generation
@@ -233,6 +255,7 @@ def _load_current_documents(
         base_generation=storage_base_generation(leaf),
         maintenance_route_digest=leaf.maintenance_route_digest,
         projection_space_digest=leaf.projection_space_digest,
+        snapshot_group_size=8,
     )
     classes = tuple(
         dict(item)
@@ -245,44 +268,34 @@ def _load_current_documents(
     tombstone_classes = frozenset(_tombstone_class_key(item) for item in classes)
     current: dict[tuple[str, ...], Document] = {}
     scanned = 0
-    for generation in (*ancestors, leaf):
+    lineage = (*ancestors, leaf)
+    document_stream, tombstone_stream, complete_snapshot = query_record_streams(
+        context.provider_database, lineage
+    )
+    document_item = next(document_stream, None)
+    tombstone_item = next(tombstone_stream, None)
+    for generation in lineage:
         generation_tombstones: dict[tuple[str, ...], int] = {}
-        after_tombstone: tuple[str, ...] | None = None
-        while True:
-            tombstones = _load_query_tombstones(
-                context,
-                generation=generation,
-                after_key=after_tombstone,
-            )
-            scanned += len(tombstones)
+        while tombstone_item is not None and tombstone_item[0] == generation.index_generation:
+            _, tombstone = tombstone_item
+            scanned += 1
             if scanned > MAX_COW_SCANNED_ROWS:
                 unavailable()
-            for tombstone in tombstones:
-                if _stored_tombstone_class_key(tombstone.key) not in tombstone_classes:
-                    continue
+            if _stored_tombstone_class_key(tombstone.key) in tombstone_classes:
                 existing = generation_tombstones.get(tombstone.key)
                 if existing is not None and existing != tombstone.source_revision:
                     failure()
                 generation_tombstones[tombstone.key] = tombstone.source_revision
                 current.pop(tombstone.key, None)
-            if len(tombstones) < KEY_PAGE_SIZE:
-                break
-            after_tombstone = tombstones[-1].key
+            tombstone_item = next(tombstone_stream, None)
 
         generation_documents: dict[tuple[str, ...], tuple[str, ...]] = {}
-        after_document: tuple[str, ...] | None = None
-        while True:
-            documents = _load_query_documents(
-                context,
-                generation=generation,
-                after_key=after_document,
-            )
-            scanned += len(documents)
+        while document_item is not None and document_item[0] == generation.index_generation:
+            _, document = document_item
+            scanned += 1
             if scanned > MAX_COW_SCANNED_ROWS:
                 unavailable()
-            for document in documents:
-                if _stored_document_class_key(document.key) not in document_classes:
-                    continue
+            if _stored_document_class_key(document.key) in document_classes:
                 stable_key = document_stable_key(document.key)
                 existing = generation_documents.get(stable_key)
                 if (
@@ -291,74 +304,15 @@ def _load_current_documents(
                     failure()
                 generation_documents[stable_key] = document.key
                 current[stable_key] = document
-            if len(documents) < DOCUMENT_PAGE_SIZE:
-                break
-            after_document = documents[-1].key
+            document_item = next(document_stream, None)
 
-    leaf = context.provider_database.with_transaction(load_leaf)
+    if document_item is not None or tombstone_item is not None:
+        failure()
+    if not complete_snapshot:
+        revalidate_lineage(context.provider_database, lineage)
     if len(current) > MAX_INDEX_ITEMS:
         unavailable()
     return tuple(sorted(current.values(), key=lambda document: document.key))
-
-
-def _load_query_generation_page(
-    database: Any,
-    *,
-    expected: Generation,
-    loader: Any,
-) -> Any:
-    current = load_generation(
-        database,
-        projection_key=expected.projection_key,
-        index_generation=expected.index_generation,
-    )
-    if current != expected:
-        unavailable()
-    return loader()
-
-
-def _load_query_tombstones(
-    context: Any,
-    *,
-    generation: Generation,
-    after_key: tuple[str, ...] | None,
-) -> tuple[Any, ...]:
-    def work(database: Any) -> tuple[Any, ...]:
-        return _load_query_generation_page(
-            database,
-            expected=generation,
-            loader=lambda: load_tombstone_page(
-                database,
-                projection_key=generation.projection_key,
-                index_generation=generation.index_generation,
-                target_authority_id=generation.target_authority_id,
-                after_key=after_key,
-            ),
-        )
-
-    return context.provider_database.with_transaction(work)
-
-
-def _load_query_documents(
-    context: Any,
-    *,
-    generation: Generation,
-    after_key: tuple[str, ...] | None,
-) -> tuple[Document, ...]:
-    def work(database: Any) -> tuple[Document, ...]:
-        return _load_query_generation_page(
-            database,
-            expected=generation,
-            loader=lambda: load_document_page(
-                database,
-                projection_key=generation.projection_key,
-                index_generation=generation.index_generation,
-                target_authority_id=generation.target_authority_id,
-                after_key=after_key,
-            ),
-        )
-
-    return context.provider_database.with_transaction(work)
 
 
 def _document_class_key(target_class: dict[str, Any]) -> tuple[str, ...]:
@@ -451,11 +405,12 @@ def _route_projection_key(route: Any) -> str:
 
 def _context_vector_space_matches_generation(context: Any, generation: Generation) -> bool:
     try:
-        parsed = ModelEmbeddingVectorSpace.from_payload(context.vector_space.payload)
+        parsed = parse_vector_space(context.vector_space.payload)
         return (
             parsed.digest == generation.vector_space_digest
             and parsed.dimensions == generation.dimensions
-            and canonical_json(dict(parsed.payload)) == generation.vector_space_payload
+            and canonical_json(normalize_json_value(parsed.payload))
+            == generation.vector_space_payload
         )
     except AttributeError, LocalVectorRelevanceError, TypeError, ValueError:
         return False
@@ -628,6 +583,7 @@ def _claim(
         "freshness": freshness,
     }
     value["score"] = {
+        "metric": "cosine_similarity",
         "value": canonical_score(score),
         "ranking_space_id": route["ranking"]["ranking_space_id"],
         "ranking_space_digest": route["ranking"]["ranking_space_digest"],
@@ -646,38 +602,133 @@ def _validated_response(
     return response
 
 
+def _lexical_cache_cost(documents):
+    if len(documents) > _LEXICAL_CACHE_LIMITS[0]:
+        return None
+    postings = key_bytes = 0
+    for document in documents:
+        features = document.lexical or {}
+        postings += len(features)
+        key_bytes += sum(len(key.encode("utf-8")) for key in document.key)
+        key_bytes += sum(len(key.encode("utf-8")) for key in features)
+        if postings > _LEXICAL_CACHE_LIMITS[1] or key_bytes > _LEXICAL_CACHE_LIMITS[2]:
+            return None
+    return len(documents), postings, key_bytes
+
+
+def _cached_index(context, route, generation, classes):
+    # Authority, lineage and record validation are fresh even on a derived-cache hit.
+    documents = _load_current_documents(
+        context=context, route=route, generation=generation, target_classes=classes
+    )
+    documents_digest = document_snapshot_digest(documents)
+    key = (
+        generation.projection_key,
+        canonical_digest(
+            {"generation": generation.target_generation_digest, "classes": list(classes)}
+        ),
+        documents_digest,
+    )
+    with _DOCUMENT_CACHE_LOCK:
+        if not documents:
+            for previous in tuple(_DOCUMENT_CACHE):
+                if previous[0] == generation.projection_key:
+                    del _DOCUMENT_CACHE[previous]
+            return documents, LexicalIndex(documents), documents_digest
+        cached = _DOCUMENT_CACHE.get(key)
+        if cached is not None:
+            _DOCUMENT_CACHE.move_to_end(key)
+            return documents, cached[0], documents_digest
+    cost = _lexical_cache_cost(documents)
+    if cost is None:
+        return documents, LexicalIndex(documents), documents_digest
+    # Cold callers may derive in parallel; unrelated warm reads never wait for this work.
+    lexical = LexicalIndex(documents)
+    with _DOCUMENT_CACHE_LOCK:
+        cached = _DOCUMENT_CACHE.get(key)
+        if cached is None:
+            cached = lexical, cost
+            _DOCUMENT_CACHE[key] = cached
+        _DOCUMENT_CACHE.move_to_end(key)
+        while len(_DOCUMENT_CACHE) > 4 or any(
+            sum(entry[1][axis] for entry in _DOCUMENT_CACHE.values()) > limit
+            for axis, limit in enumerate(_LEXICAL_CACHE_LIMITS)
+        ):
+            _DOCUMENT_CACHE.popitem(last=False)
+        return documents, cached[0], documents_digest
+
+
 def _conversation_query(parsed, context, route, generation):
     classes = tuple(dict(item) for item in parsed.target_classes)
+    documents, lexical, documents_digest = _cached_index(context, route, generation, classes)
     cache_key = canonical_digest(
         {
+            "documents_digest": documents_digest,
             "generation": generation.target_generation_digest,
             "projection": generation.projection_key,
             "classes": list(classes),
         }
     )
-    # Access rechecks this operation's authority even when its index is warm.
-    _database = context.provider_database
-    with _DOCUMENT_CACHE_LOCK:
-        documents = _DOCUMENT_CACHE.get(cache_key)
-    if documents is None:
-        documents = _load_current_documents(
-            context=context, route=route, generation=generation, target_classes=classes
+    if not documents:
+        # Exact generation and authority checks have already admitted this
+        # corpus. No focus can rank a candidate in an empty target set.
+        state, coverage, freshness = _coverage(generation, route["corpus_revision"])
+        return _validated_response(
+            parsed,
+            _response_base(
+                parsed,
+                generation=generation,
+                state=state,
+                coverage=coverage,
+                freshness=freshness,
+            ),
         )
-        with _DOCUMENT_CACHE_LOCK:
-            _DOCUMENT_CACHE[cache_key] = documents
-            _DOCUMENT_CACHE.move_to_end(cache_key)
-            while len(_DOCUMENT_CACHE) > 4:
-                _DOCUMENT_CACHE.popitem(last=False)
-    by_reference = {reference_key(item.claim_payload["target"]): item for item in documents}
-    focus = []
-    cursor = ""
-    expected_count = parsed.payload["query"]["snapshot"]["message_count"]
+    lexical_focus = Counter()
+    focus_lexical_scores = {}
+    all_focus_keys = set()
+    focus_references = []
+    informative_focus = set()
+    text_cursor = ""
+    text_count = 0
     while True:
-        page = context.read_focus_page(after=cursor, limit=128)
-        if page["message_count"] != expected_count:
+        page = context.read_focus_page(after=text_cursor, limit=128, include_text=True)
+        if page["message_count"] != parsed.payload["query"]["snapshot"]["message_count"]:
             unavailable()
         for item in page["items"]:
-            reference = item["reference"]
+            features = lexical_features(item["text"])
+            lexical_focus.update(features)
+            all_focus_keys.add(reference_key(item["reference"]))
+            focus_references.append(dict(item["reference"]))
+            for key, score in lexical.passage_scores(lexical_passages(item["text"])).items():
+                focus_lexical_scores[key] = max(focus_lexical_scores.get(key, 0), score)
+            if features:
+                informative_focus.add(reference_key(item["reference"]))
+            text_count += 1
+        # Deterministic bounded whole-focus features; no chronology inferred from UUID order.
+        if len(lexical_focus) > 8192:
+            lexical_focus = Counter(
+                dict(sorted(lexical_focus.items(), key=lambda pair: (-pair[1], pair[0]))[:8192])
+            )
+        text_cursor = page["next_cursor"]
+        if text_cursor is None:
+            break
+    if (
+        text_count != parsed.payload["query"]["snapshot"]["message_count"]
+        or len(all_focus_keys) != text_count
+    ):
+        unavailable()
+    by_reference = {reference_key(item.claim_payload["target"]): item for item in documents}
+    focus = []
+    expected_count = parsed.payload["query"]["snapshot"]["message_count"]
+    multimodal = (
+        context.vector_space.payload["schema_id"] == "model.embed.multimodal.vector_space.v1"
+    )
+    if multimodal:
+        focus = _embed_paged_focus(context, generation, expected_count)
+    else:
+        # The lexical page already carries the exact sealed membership. Keep
+        # only references and reuse it instead of rereading the entire focus.
+        for reference in focus_references:
             document = by_reference.get(reference_key(reference))
             if document is None:
                 if route["source_plugin_id"] == "ai.branespace.core.conversations":
@@ -686,17 +737,16 @@ def _conversation_query(parsed, context, route, generation):
                 # explicitly embeds the same sealed focus in that space.
                 focus = _embed_paged_focus(context, generation, expected_count)
                 break
-            focus.append((dict(reference), document.vector))
-        else:
-            cursor = page["next_cursor"]
-            if cursor is not None:
-                continue
-        break
+            focus.append((reference, document.vector))
     if (
         len(focus) != expected_count
         or len({reference_key(ref) for ref, _ in focus}) != expected_count
     ):
         unavailable()
+    # Whole membership was read above. Stopword-only messages have zero lexical
+    # topic weight once substantive conversation material exists.
+    if informative_focus:
+        focus = [(ref, vector) for ref, vector in focus if reference_key(ref) in informative_focus]
     assessments = []
     cursor = ""
     while True:
@@ -732,13 +782,23 @@ def _conversation_query(parsed, context, route, generation):
         focus=tuple(focus),
         nominate=nominate,
         assessments=tuple(assessments),
+        lexical_focus=dict(lexical_focus),
+        lexical_index=lexical,
+        lexical_scores=focus_lexical_scores,
+        excluded_references=all_focus_keys,
     )
     state, coverage, freshness = _coverage(generation, route["corpus_revision"])
     response = _response_base(
         parsed, generation=generation, state=state, coverage=coverage, freshness=freshness
     )
     claims = []
-    for rank, item in enumerate(ranked[: parsed.payload["max_results"]], start=1):
+    seen_parents = set()
+    for item in ranked:
+        parent = reference_key(item.document.claim_payload["presentable_parent"])
+        if parent in seen_parents:
+            continue
+        seen_parents.add(parent)
+        rank = len(claims) + 1
         claim = _claim(
             rank=rank,
             score=item.cosine,
@@ -751,6 +811,8 @@ def _conversation_query(parsed, context, route, generation):
         claim["priority"] = canonical_priority(item.priority)
         claim["context_match"] = item.context_match
         claims.append(claim)
+        if len(claims) == parsed.payload["max_results"]:
+            break
     response["claims"] = claims
     return _validated_response(parsed, response)
 

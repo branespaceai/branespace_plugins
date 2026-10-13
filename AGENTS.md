@@ -8,24 +8,32 @@ host-local projection and ranking implementation for `relevance.query.v1`.
 ## Boundaries
 
 - Canonical branes and events remain owned by their source authority. This
-  plugin stores only rebuildable projection metadata and embedding vectors.
+  plugin stores only rebuildable projection metadata, embedding vectors and
+  bounded hashed lexical counts. Hashing is not a confidentiality guarantee.
 - Keep canonical feed custody (`source_authority_id`) distinct from the
   indexed brane authority (`target_authority_id`) at every boundary.
 - The maintenance worker consumes only host-sealed batches and the dedicated
   provider database. It must not discover or query Core tables.
 - Model calls flow only through the invocation context supplied by Core. Never
   import or call a concrete embedding provider.
-- Exact float32 cosine is the correctness oracle. Optional ANN search may only
-  nominate candidates; deterministic exact reranking authors final order.
+- Exact float32 dense cosine and parent-frequency TF-IDF cosine form the
+  declared, versioned hybrid unit-block space. Optional ANN and lexical postings
+  only nominate candidates; deterministic exact reranking authors final order.
+  Keep feedback priority separate from published cosine and never reuse an old
+  generation after a ranking recipe change.
 - Require the pinned ANN runtime at registration. If it is missing or
   incompatible, fail before advertising the provider. Never silently run an
   unbounded scan.
 - Runtime failures and logs must not expose source text, vectors, credentials,
   or connection interiors.
 - Uncertain maintenance recovery is content-free. A completed operation returns
-  its exact receipt. Recovery abort is permitted only when the whole building
-  generation is proven model-effect-free. Once recovery records
-  `effect_unresolved`, no automatic successor, late write, or model redispatch
+  its exact receipt. Recovery abort is permitted only when the current operation
+  never crossed model dispatch, every earlier dispatch has an exact validated
+  completed receipt, and no other unfinished operation remains. The proof and
+  current-operation tombstone share the provider transaction that abandons the
+  building generation; missing/corrupt/over-budget evidence authorizes no abort.
+  A new authorized generation may repeat already confirmed embedding work.
+  Once recovery records `effect_unresolved`, no automatic successor, late write, or model redispatch
   is permitted. A separate newer exact grant may retire a lower building
   generation only when every dispatched embedding operation has an exact
   completed receipt and no reserved, unresolved, or unfinished operation

@@ -33,6 +33,7 @@ from .validation import (
     require_identifier,
     require_mapping,
 )
+from .vectors import parse_vector_space
 
 _REQUEST_FIELDS = frozenset(
     {
@@ -117,7 +118,13 @@ def plan_host_projection(request: Any, context: Any) -> dict[str, Any]:
 
 
 def _request_payload(value: Any) -> dict[str, Any]:
-    payload = require_mapping(value, fields=_REQUEST_FIELDS)
+    fields = _REQUEST_FIELDS
+    if isinstance(value, Mapping) and "retained_vector_space_digest" in value:
+        fields = fields | {"retained_vector_space_digest"}
+    payload = require_mapping(value, fields=fields)
+    retained = payload.get("retained_vector_space_digest")
+    if retained is not None:
+        require_digest(retained)
     if (
         payload["schema_id"] != HOST_PROJECTION_PLANNER_REQUEST_SCHEMA_ID
         or type(payload["schema_version"]) is not int
@@ -159,6 +166,7 @@ def _validate_context(payload: dict[str, Any], context: Any) -> None:
         payload["runtime_artifact_revision"],
         payload["provider_artifact_digest"],
         payload["route_support_digest"],
+        payload.get("retained_vector_space_digest"),
     )
     actual = (
         context.facet_id,
@@ -170,6 +178,7 @@ def _validate_context(payload: dict[str, Any], context: Any) -> None:
         context.runtime_artifact_revision,
         context.provider_artifact_digest,
         context.route_support_digest,
+        getattr(context, "retained_vector_space_digest", None),
     )
     if actual != expected or payload["provider_plugin_id"] != PLUGIN_ID:
         failure()
@@ -256,14 +265,20 @@ def _vector_space(
     target: dict[str, Any],
 ) -> ModelEmbeddingVectorSpace:
     try:
-        vector_space = ModelEmbeddingVectorSpace.from_payload(payload["vector_space"])
+        vector_space = parse_vector_space(payload["vector_space"])
     except TypeError, ValueError:
         failure()
     vector = vector_space.payload
+    retained = payload.get("retained_vector_space_digest")
+    if retained is not None and retained != vector_space.digest:
+        failure()
     if (
         vector["provider_id"] != target["provider_id"]
         or vector["provider_plugin_id"] != target["provider_plugin_id"]
-        or vector["provider_artifact_digest"] != target["provider_artifact_digest"]
+        or (
+            vector["provider_artifact_digest"] != target["provider_artifact_digest"]
+            and retained is None
+        )
         or vector["model_id"] != target["model_id"]
         or vector["distance_metric"] != METRIC
         or vector["normalization"] != NORMALIZATION
@@ -300,7 +315,9 @@ def _revalidate_ranking(
 ) -> dict[str, Any]:
     if payload["source_item_upper_bound"] is not None:
         failure()
-    expected = parse_ranking_descriptor(payload["expected_ranking_descriptor"])
+    expected = parse_ranking_descriptor(
+        payload["expected_ranking_descriptor"], require_current_recipe=False
+    )
     if (
         expected.index_generation != payload["generation"]
         or expected.vector_space_digest != vector_space.digest
@@ -314,8 +331,8 @@ def _revalidate_ranking(
         dimensions=vector_space.dimensions,
         use_hnsw=expected.algorithm_id == HNSW_ALGORITHM_ID,
     )
-    if recomputed != expected.payload:
-        failure()
+    # Core distinguishes a proved recipe change from unavailable validation.
+    # Only this planner response may differ; storage and query parsing stay exact.
     return recomputed
 
 
@@ -343,7 +360,7 @@ def _require_null_ranking_fields(
     allow_candidates: bool,
 ) -> None:
     if not allow_candidates or any(
-        payload[field] is not None
+        payload.get(field) is not None
         for field in (
             "selection_digest",
             "selected_embedding_target",
@@ -351,6 +368,7 @@ def _require_null_ranking_fields(
             "vector_space",
             "source_item_upper_bound",
             "expected_ranking_descriptor",
+            "retained_vector_space_digest",
         )
     ):
         failure()

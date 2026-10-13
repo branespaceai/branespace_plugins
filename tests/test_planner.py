@@ -4,11 +4,12 @@ import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 
-from branespace.app.services.relevance.host_projection_planner_protocol import (
+from branespace.app.services.relevance.maintenance.planner_protocol import (
     RelevanceHostProjectionEmbeddingTarget,
     RelevanceHostProjectionPlannerPhase,
     RelevanceHostProjectionPlannerRequest,
     RelevanceHostProjectionPlannerResponse,
+    RelevanceHostProjectionRankingIncompatible,
 )
 from support import SOURCE_AUTHORITY_ID, SOURCE_PLUGIN_ID, digest, vector_space
 
@@ -113,6 +114,7 @@ def _context(request: RelevanceHostProjectionPlannerRequest, *, authority="core_
         runtime_artifact_revision=request.runtime_artifact_revision,
         provider_artifact_digest=request.provider_artifact_digest,
         route_support_digest=request.route_support_digest,
+        retained_vector_space_digest=getattr(request, "retained_vector_space_digest", None),
         route_support={
             "authority_kind": authority,
             "route_kind": "host_local_projection",
@@ -215,7 +217,7 @@ class LocalVectorPlannerTests(unittest.TestCase):
 
         self.assertEqual(response.ranking_descriptor, descriptor)
 
-    def test_revalidation_rejects_provider_recipe_drift(self) -> None:
+    def test_revalidation_reports_proved_recipe_change_without_reinterpreting_storage(self) -> None:
         described = _ranking_request(
             phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
             upper_bound=0,
@@ -229,8 +231,97 @@ class LocalVectorPlannerTests(unittest.TestCase):
             expected=drifted,
         )
 
+        raw = plan_host_projection(revalidate.payload, _context(revalidate))
+        self.assertEqual(raw["ranking_descriptor"], descriptor.payload)
+        with self.assertRaises(RelevanceHostProjectionRankingIncompatible):
+            RelevanceHostProjectionPlannerResponse.from_payload(raw).validate_for(revalidate)
+        from relevance_local_vector.ranking import parse_ranking_descriptor
+
         with self.assertRaises(LocalVectorRelevanceError):
-            plan_host_projection(revalidate.payload, _context(revalidate))
+            parse_ranking_descriptor(drifted.payload)
+
+    def test_host_proven_historical_space_keeps_exact_vector_provenance(self) -> None:
+        described = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=EXACT_SCAN_LIMIT,
+        )
+        descriptor = _invoke(described).ranking_descriptor
+        self.assertIsNotNone(descriptor)
+        for phase, upper_bound, expected in (
+            (RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING, EXACT_SCAN_LIMIT, None),
+            (RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING, None, descriptor),
+        ):
+            with self.subTest(phase=phase):
+                request = replace(
+                    _ranking_request(phase=phase, upper_bound=upper_bound, expected=expected),
+                    selected_embedding_target=_target(manifest="d", runtime="e", artifact="f"),
+                    retained_vector_space_digest=described.vector_space.digest,
+                )
+                response = _invoke(request)
+                self.assertEqual(response.ranking_descriptor, descriptor)
+                self.assertEqual(
+                    response.selected_embedding_target, request.selected_embedding_target
+                )
+                self.assertEqual(
+                    request.vector_space.payload["provider_artifact_digest"], digest("a")
+                )
+
+    def test_retained_provenance_cannot_be_asserted_by_payload_alone(self) -> None:
+        request = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING, upper_bound=1
+        )
+        payload = dict(request.payload)
+        payload["selected_embedding_target"] = _target(artifact="f").payload
+        for supplied, attested in (
+            (None, None),
+            (request.vector_space.digest, None),
+            (request.vector_space.digest, digest("f")),
+            (digest("f"), digest("f")),
+        ):
+            with self.subTest(supplied=supplied, attested=attested):
+                payload["retained_vector_space_digest"] = supplied
+                context = _context(request)
+                context.retained_vector_space_digest = attested
+                with self.assertRaises(LocalVectorRelevanceError):
+                    plan_host_projection(payload, context)
+
+    def test_retained_provenance_does_not_relax_target_identity(self) -> None:
+        request = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING, upper_bound=1
+        )
+        for field, changed in (
+            ("provider_id", "tests.other.provider"),
+            ("provider_plugin_id", "tests.other.plugin"),
+            ("model_id", "other-model"),
+        ):
+            with self.subTest(field=field):
+                target = dict(_target(artifact="f").payload)
+                target[field] = changed
+                payload = dict(request.payload)
+                payload["selected_embedding_target"] = target
+                payload["retained_vector_space_digest"] = request.vector_space.digest
+                context = _context(request)
+                context.retained_vector_space_digest = request.vector_space.digest
+                with self.assertRaises(LocalVectorRelevanceError):
+                    plan_host_projection(payload, context)
+
+    def test_selection_forbids_retained_provenance_and_legacy_ranking_still_works(self) -> None:
+        selection = _select_request()
+        payload = dict(selection.payload)
+        payload["retained_vector_space_digest"] = vector_space().digest
+        context = _context(selection)
+        context.retained_vector_space_digest = payload["retained_vector_space_digest"]
+        with self.assertRaises(LocalVectorRelevanceError):
+            plan_host_projection(payload, context)
+        ranking = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING, upper_bound=1
+        )
+        legacy_context = _context(ranking)
+        del legacy_context.retained_vector_space_digest
+        raw = plan_host_projection(ranking.payload, legacy_context)
+        self.assertEqual(
+            raw["ranking_descriptor"]["vector_space_digest"], ranking.vector_space.digest
+        )
 
     def test_context_and_route_support_are_exact_and_host_local_only(self) -> None:
         request = _select_request()

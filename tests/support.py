@@ -185,14 +185,16 @@ class ProviderDatabase:
         self.connection = sqlite3.connect(path, isolation_level=None)
         self.connection.execute("PRAGMA foreign_keys = ON")
         if new:
-            self.connection.executescript(MIGRATION.read_text(encoding="utf-8"))
+            for migration in sorted(MIGRATION.parent.glob("*.sql")):
+                self.connection.executescript(migration.read_text(encoding="utf-8"))
         self.in_transaction = False
+        self.read_only = False
 
     def with_transaction(self, work):
         if self.in_transaction:
             raise AssertionError("nested provider transaction")
         self.in_transaction = True
-        self.connection.execute("BEGIN IMMEDIATE")
+        self.connection.execute("BEGIN" if self.read_only else "BEGIN IMMEDIATE")
         try:
             result = work(DatabaseFacade(self))
             violations = self.connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -264,7 +266,11 @@ class WorkerContext:
         self.embedding_calls: list[tuple[str, ...]] = []
         self.operation_binding_context: SimpleNamespace | None = None
 
-    def embed_documents(self, *, text_inputs: tuple[str, ...]) -> ModelEmbeddingResponse:
+    def embed_documents(
+        self, *, text_inputs: tuple[str, ...], before_dispatch=None
+    ) -> ModelEmbeddingResponse:
+        if before_dispatch is not None:
+            before_dispatch()
         if self.provider_database.in_transaction:
             raise AssertionError("embedding inside transaction")
         self.embedding_calls.append(text_inputs)
@@ -392,6 +398,7 @@ def worker_request(
     authority_binding_digest: str = AUTHORITY_BINDING_DIGEST,
     provider_runtime_artifact_digest: str = PROVIDER_RUNTIME_ARTIFACT_DIGEST,
     maintenance_route: str | None = None,
+    base_generation_handoff: dict[str, str] | None = None,
 ) -> SimpleNamespace:
     ranking = ranking_descriptor(
         index_generation=index_generation,
@@ -453,6 +460,8 @@ def worker_request(
         "base_generation_digest": base_generation_digest,
         "ranking_descriptor": ranking,
     }
+    if base_generation_handoff is not None:
+        payload["base_generation_handoff"] = base_generation_handoff
     if operation_kind == "apply":
         payload.update(
             {
@@ -580,6 +589,7 @@ def run_worker(request: SimpleNamespace, context: WorkerContext) -> dict[str, ob
         target_generation_digest=payload["target_generation_digest"],
         base_generation=base,
         base_generation_digest=payload["base_generation_digest"],
+        base_generation_handoff=payload.get("base_generation_handoff"),
         target_corpus_revision=payload["canonical_corpus_revision"],
         from_revision=from_revision,
         through_revision=through_revision,

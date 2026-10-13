@@ -1,6 +1,6 @@
 [project]
 name = "branespace-relevance-local-vector"
-version = "0.1.0"
+version = "0.1.9"
 description = "Official provider-private local vector relevance projection"
 requires-python = ">=3.14"
 license = "AGPL-3.0-only"

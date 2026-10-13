@@ -6,8 +6,10 @@ for each stable facet, without decoding vectors or resolving a model binding.
 
 from typing import Any
 
-from .constants import MAX_COW_SCANNED_ROWS, MUTATION_DOCUMENT_CHUNK_SIZE
-from .store import _STABLE_KEY_COLUMNS, _keyset_cursor, _load_lineage_watermarks
+from .constants import MAX_COW_SCANNED_ROWS, MUTATION_DOCUMENT_CHUNK_SIZE, QUERY_PROVIDER_ID
+from .store import projection_key_for, validate_generation_descriptor
+from .store.journal import load_ready_generation_chain
+from .store.records import _STABLE_KEY_COLUMNS, _keyset_cursor, _load_lineage_watermarks
 from .validation import canonical_json, failure
 
 
@@ -40,6 +42,7 @@ def materialize_inherited_state(
     index_generation: int,
     operation_id: str,
     ancestor_generations: tuple[int, ...],
+    ancestor_projection_key: str | None = None,
 ) -> None:
     scanned = 0
     for ancestor in ancestor_generations:
@@ -59,6 +62,7 @@ def materialize_inherited_state(
                     index_generation=index_generation,
                     ancestor=ancestor,
                     after=cursor,
+                    ancestor_projection_key=ancestor_projection_key,
                 )
 
             keys = provider_database.with_transaction(copy_page)
@@ -77,7 +81,9 @@ def _copy_page(
     index_generation: int,
     ancestor: int,
     after: tuple[str, ...] | None,
+    ancestor_projection_key: str | None = None,
 ) -> tuple[tuple[str, ...], ...]:
+    source_key = projection_key if ancestor_projection_key is None else ancestor_projection_key
     columns = ", ".join(_STABLE_KEY_COLUMNS)
     cursor_sql, cursor_parameters = _keyset_cursor(after, columns=_STABLE_KEY_COLUMNS)
     selected = set()
@@ -93,7 +99,7 @@ def _copy_page(
                 + " ORDER BY "
                 + columns
                 + " LIMIT ?",
-                (projection_key, ancestor, *cursor_parameters, MUTATION_DOCUMENT_CHUNK_SIZE),
+                (source_key, ancestor, *cursor_parameters, MUTATION_DOCUMENT_CHUNK_SIZE),
             )
         )
     keys = tuple(sorted(selected)[:MUTATION_DOCUMENT_CHUNK_SIZE])
@@ -101,10 +107,19 @@ def _copy_page(
         return ()
     documents, tombstones = _load_lineage_watermarks(
         database,
-        projection_key=projection_key,
-        lineage_generations=(ancestor, index_generation),
+        projection_key=source_key,
+        lineage_generations=(ancestor,),
         stable_keys=keys,
     )
+    current_documents, current_tombstones = _load_lineage_watermarks(
+        database,
+        projection_key=projection_key,
+        lineage_generations=(index_generation,),
+        stable_keys=keys,
+    )
+    for old, current in ((documents, current_documents), (tombstones, current_tombstones)):
+        for key, coordinate in current.items():
+            old[key] = max(old.get(key, coordinate), coordinate)
     document_keys = []
     tombstone_keys = []
     for key in keys:
@@ -155,15 +170,79 @@ def _copy_page(
                 + table
                 + " (projection_key,corpus_id,index_generation,"
                 + value_columns
-                + ") SELECT d.projection_key,d.corpus_id,?3,"
+                + ") SELECT ?5,d.corpus_id,?3,"
                 + qualified
                 + " FROM json_each(?2) k CROSS JOIN "
                 + table
                 + " d "
                 + "WHERE d.projection_key=?1 AND d.index_generation=?4 AND "
                 + key_match,
-                (projection_key, canonical_json(selected_keys), index_generation, ancestor),
+                (
+                    source_key,
+                    canonical_json(selected_keys),
+                    index_generation,
+                    ancestor,
+                    projection_key,
+                ),
             )
             if changed != len(selected_keys):
                 failure()
     return keys
+
+
+def seed_source_coordinates(request):
+    """Only Core's exact handoff may select a historical source partition."""
+    handoff = request.base_generation_handoff
+    privacy = request.privacy_scope_digest if handoff is None else handoff["privacy_scope_digest"]
+    tenant = request.tenant_scope_digest if handoff is None else handoff["tenant_scope_digest"]
+    return {
+        "projection_key": projection_key_for(
+            provider_id=QUERY_PROVIDER_ID,
+            target_authority_id=request.target_authority_id,
+            source_plugin_id=request.source_plugin_id,
+            corpus_id=request.corpus_id,
+            privacy_scope_digest=privacy,
+            tenant_scope_digest=tenant,
+        ),
+        "privacy_scope_digest": privacy,
+        "tenant_scope_digest": tenant,
+        "authority_binding_digest": (
+            request.authority_binding_digest
+            if handoff is None
+            else handoff["authority_binding_digest"]
+        ),
+        "provider_runtime_artifact_digest": (
+            request.provider_runtime_artifact_digest
+            if handoff is None
+            else handoff["provider_runtime_artifact_digest"]
+        ),
+    }
+
+
+def load_seed_ancestors(request, context, vector_space):
+    base = request.base_generation
+    if base is None:
+        failure()
+    ancestors = load_ready_generation_chain(
+        context.provider_database,
+        **seed_source_coordinates(request),
+        provider_id=QUERY_PROVIDER_ID,
+        corpus_id=request.corpus_id,
+        source_authority_id=request.source_authority_id,
+        target_authority_id=request.target_authority_id,
+        source_plugin_id=request.source_plugin_id,
+        base_generation=base,
+        maintenance_route_digest=base.maintenance_route_digest,
+        projection_space_digest=request.target_generation.projection_space_digest,
+    )
+    if not ancestors:
+        failure()
+    if request.base_generation_handoff is not None:
+        expected = {k: v for k, v in request.ranking.payload.items() if k != "index_generation"}
+        for ancestor in ancestors:
+            descriptor = validate_generation_descriptor(ancestor)
+            if {
+                k: v for k, v in descriptor.payload.items() if k != "index_generation"
+            } != expected or ancestor.vector_space_payload != vector_space.payload:
+                failure()
+    return ancestors

@@ -163,7 +163,9 @@ class BaseGeneration:
     provider_receipt_digest: str
 
 
-def parse_ranking_descriptor(value: Any) -> RankingDescriptor:
+def parse_ranking_descriptor(
+    value: Any, *, require_current_recipe: bool = True
+) -> RankingDescriptor:
     payload = require_mapping(value, fields=_DESCRIPTOR_FIELDS)
     if (
         payload["schema_id"] != HOST_PROJECTION_RANKING_DESCRIPTOR_SCHEMA_ID
@@ -175,12 +177,17 @@ def parse_ranking_descriptor(value: Any) -> RankingDescriptor:
     algorithm_digest = require_digest(payload["algorithm_digest"])
     index_kind_id = require_identifier(payload["index_kind_id"])
     index_kind_digest = require_digest(payload["index_kind_digest"])
-    if (
-        algorithm_id,
-        algorithm_digest,
-        index_kind_id,
-        index_kind_digest,
-    ) not in _SUPPORTED_PROFILES:
+    if require_current_recipe:
+        if (
+            algorithm_id,
+            algorithm_digest,
+            index_kind_id,
+            index_kind_digest,
+        ) not in _SUPPORTED_PROFILES:
+            failure()
+    elif (algorithm_id, index_kind_id) not in {
+        (profile[0], profile[2]) for profile in _SUPPORTED_PROFILES
+    }:
         failure()
     index_generation = require_generation(payload["index_generation"])
     if payload["projection_space_kind"] != "vector":
@@ -195,14 +202,19 @@ def parse_ranking_descriptor(value: Any) -> RankingDescriptor:
     dimensions = payload["dimensions"]
     if type(dimensions) is not int or not 1 <= dimensions <= 8_192:
         failure()
-    if (
+    require_identifier(payload["exact_rerank_id"])
+    require_generation(payload["exact_rerank_version"])
+    require_digest(payload["rerank_rule_digest"])
+    if require_current_recipe and (
         payload["exact_rerank_id"] != EXACT_RERANK_ID
         or payload["exact_rerank_version"] != EXACT_RERANK_VERSION
         or type(payload["exact_rerank_version"]) is not int
         or payload["rerank_rule_digest"] != RERANK_RULE_DIGEST
     ):
         failure()
-    if ranking_space_digest != ranking_space_digest_for(vector_space_digest):
+    if require_current_recipe and ranking_space_digest != ranking_space_digest_for(
+        vector_space_digest
+    ):
         failure()
     return RankingDescriptor(
         payload=payload,

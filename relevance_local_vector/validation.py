@@ -10,6 +10,12 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, NoReturn
 
+from branespace.plugin_api.contracts.models.embed_multimodal_v1 import (
+    MODEL_EMBED_MULTIMODAL_MAX_RASTER_AGGREGATE_AREA_PIXELS,
+    MODEL_EMBED_MULTIMODAL_MAX_RASTER_AGGREGATE_BYTES,
+    ModelMultimodalEmbeddingRequest,
+)
+
 from .constants import (
     MAX_DOCUMENT_CHARACTERS,
     MAX_DOCUMENT_UTF8_BYTES,
@@ -31,6 +37,8 @@ _BRANE_REFERENCE_FIELDS = frozenset(
 _FACET_FIELDS = frozenset({"source_plugin_id", "facet_id", "facet_declaration_digest"})
 _LINEAGE_FIELDS = frozenset({"relation_type_id", "source"})
 _EVIDENCE_FIELDS = frozenset({"evidence_type_id", "evidence_digest"})
+
+
 _ITEM_FIELDS = frozenset(
     {
         "document_text",
@@ -254,14 +262,45 @@ def validate_maintenance_items(
 ) -> tuple[dict[str, Any], ...]:
     raw_items = require_sequence(value, maximum=MAX_MAINTENANCE_ITEMS)
     aggregate_bytes = 0
+    raster_bytes = raster_pixels = 0
     seen: set[tuple[str, ...]] = set()
     normalized: list[dict[str, Any]] = []
     for raw in raw_items:
-        item = require_mapping(raw, fields=_ITEM_FIELDS)
-        text = item["document_text"]
-        if type(text) is not str or not text or len(text) > MAX_DOCUMENT_CHARACTERS:
-            failure()
-        aggregate_bytes += len(text.encode("utf-8"))
+        fields = (
+            (_ITEM_FIELDS - {"document_text"}) | {"document_material"}
+            if isinstance(raw, Mapping) and "document_material" in raw
+            else _ITEM_FIELDS
+        )
+        item = require_mapping(raw, fields=fields)
+        if "document_material" in item:
+            try:
+                parsed = ModelMultimodalEmbeddingRequest.from_payload(
+                    {
+                        "schema_version": 1,
+                        "input": [item["document_material"]],
+                        "purpose": "retrieval_document",
+                        "model": {"requested_model_id": "material-validation"},
+                    }
+                )
+                material = normalize_json_value(parsed.payload["input"][0])
+                if material["type"] != "raster_image":
+                    failure()
+                raster_bytes += material["size_bytes"]
+                raster_pixels += material["width_pixels"] * material["height_pixels"]
+                if (
+                    raster_bytes > MODEL_EMBED_MULTIMODAL_MAX_RASTER_AGGREGATE_BYTES
+                    or raster_pixels > MODEL_EMBED_MULTIMODAL_MAX_RASTER_AGGREGATE_AREA_PIXELS
+                ):
+                    failure()
+                document = {"document_material": material}
+            except TypeError, ValueError:
+                failure()
+        else:
+            text = item["document_text"]
+            if type(text) is not str or not text or len(text) > MAX_DOCUMENT_CHARACTERS:
+                failure()
+            aggregate_bytes += len(text.encode("utf-8"))
+            document = {"document_text": text}
         if aggregate_bytes > MAX_DOCUMENT_UTF8_BYTES:
             failure()
         target = validate_brane_reference(item["target"], authority_id=authority_id)
@@ -273,7 +312,8 @@ def validate_maintenance_items(
         parent = validate_brane_reference(item["presentable_parent"], authority_id=authority_id)
         lineage_raw = require_sequence(item["source_lineage"], maximum=8)
         if not lineage_raw and not (
-            target == parent and target["brane_id"] == target["version_brane_id"]
+            target == parent
+            and target["brane_id"] == target["version_brane_id"]
             and target["brane_type_id"] == target["version_brane_type_id"]
         ):
             failure()
@@ -297,7 +337,7 @@ def validate_maintenance_items(
         require_digest(evidence["evidence_digest"])
         normalized.append(
             {
-                "document_text": text,
+                **document,
                 "target": target,
                 "facet": facet,
                 "presentable_parent": parent,

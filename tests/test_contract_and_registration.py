@@ -7,12 +7,12 @@ from pathlib import Path
 from types import MappingProxyType
 from unittest.mock import patch
 
-from branespace.app.services.relevance.host_projection_contracts import (
+from branespace.app.services.relevance.maintenance.contracts import (
     RELEVANCE_HOST_PROJECTION_PROVIDER_RECEIPT_SCHEMA_ID,
     RELEVANCE_HOST_PROJECTION_PROVIDER_RECOVERY_OUTCOME_SCHEMA_ID,
     RELEVANCE_HOST_PROJECTION_WORKER_REQUEST_SCHEMA_ID,
 )
-from branespace.app.services.relevance.host_projection_worker_protocol import (
+from branespace.app.services.relevance.maintenance.worker_protocol import (
     RelevanceHostProjectionWorkerRequest,
 )
 from branespace.kernel.domain.extensions.plugins import PluginManifest
@@ -39,7 +39,6 @@ from relevance_local_vector.constants import (
     MAX_MAINTENANCE_TOMBSTONES,
     PLUGIN_ID,
     QUERY_AGGREGATION_DIGEST,
-    QUERY_AGGREGATION_ID,
     QUERY_PROVIDER_ID,
     RELEVANCE_QUERY_CONTRACT_DIGEST,
 )
@@ -222,19 +221,23 @@ class ContractAndRegistrationTests(unittest.TestCase):
             provider_ranking.projection_space_digest,
         )
 
-    def test_query_aggregation_identity_describes_whole_focus_max_cosine(self) -> None:
+    def test_query_aggregation_identity_describes_versioned_hybrid_cosine(self):
         self.assertEqual(
             QUERY_AGGREGATION_DIGEST,
             canonical_digest(
                 {
-                    "digest_protocol": (
-                        "branespace.relevance_query_embedding_aggregation_digest.v1"
-                    ),
-                    "aggregation_id": QUERY_AGGREGATION_ID,
-                    "input_vector_encoding": "base64-f32le",
-                    "accumulator": "float64",
-                    "pairwise": "cosine",
-                    "reduction": "maximum",
+                    "digest_protocol": "branespace.relevance_hybrid_query_digest.v1",
+                    "aggregation_id": "relevance.local_vector.whole_focus_hybrid.v1",
+                    "lexical_recipe": "unicode_words_bigrams_tfidf_passage_cosine.v1",
+                    "semantic": "whole_focus_max_cosine_f32",
+                    "weights": {"lexical": 70, "semantic": 30},
+                    "idf": "smooth_parent_document_frequency",
+                    "tf": "one_plus_log",
+                    "bigram_weight": 2,
+                    "passages": [[2, 1], [8, 4], [32, 16]],
+                    "max_passages_per_message": 4096,
+                    "max_document_features": 2048,
+                    "stopword_only_focus": "zero_if_informative_focus_exists",
                     "anchor_ties": "ascending_target_key",
                 }
             ),
@@ -250,11 +253,39 @@ class ContractAndRegistrationTests(unittest.TestCase):
             [("relevance.query", "high")],
         )
         self.assertNotIn("relevance.projection.maintain", json.dumps(raw))
-        self.assertEqual(raw["migrations"], ["migrations/001_local_vector_relevance.sql"])
+        self.assertEqual(
+            raw["migrations"],
+            [
+                "migrations/001_local_vector_relevance.sql",
+                "migrations/002_operator_retirement.sql",
+                "migrations/003_recovery_journal_indexes.sql",
+            ],
+        )
+        self.assertEqual(
+            {
+                item["contract_id"]
+                for item in raw["capabilities"]["contract_requirements"][0]["accepts"]
+            },
+            {"model.embed.v1", "model.embed.multimodal.v1"},
+        )
+        self.assertIn("relevance_local_vector/maintenance_protocol.py", raw["runtime_artifacts"])
+        self.assertIn(
+            "relevance_local_vector/maintenance_protocol.py",
+            raw["provider_runtime_artifacts"][0]["artifact_paths"],
+        )
         self.assertIn(
             "migrations/001_local_vector_relevance.sql",
             raw["runtime_artifacts"],
         )
+        self.assertEqual(raw["version"], "0.1.9")
+        for storage_path in (
+            "relevance_local_vector/store/__init__.py",
+            "relevance_local_vector/store/journal.py",
+            "relevance_local_vector/store/records.py",
+        ):
+            self.assertIn(storage_path, raw["runtime_artifacts"])
+            self.assertIn(storage_path, raw["provider_runtime_artifacts"][0]["artifact_paths"])
+        self.assertNotIn("relevance_local_vector/store.py", raw["runtime_artifacts"])
         self.assertIn("relevance_local_vector/planner.py", raw["runtime_artifacts"])
         self.assertIn(
             "migrations/001_local_vector_relevance.sql",

@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.relevance.local_vector",
   "name": "Local Vector Relevance",
-  "version": "0.1.0",
+  "version": "0.1.9",
   "type": "provider",
   "entrypoints": {
     "python": "relevance_local_vector.runtime:register"
@@ -16,11 +16,18 @@
     "relevance_local_vector/planner.py",
     "relevance_local_vector/query.py",
     "relevance_local_vector/ranking.py",
-    "relevance_local_vector/store.py",
+    "relevance_local_vector/store/__init__.py",
+    "relevance_local_vector/store/journal.py",
+    "relevance_local_vector/store/query_snapshot.py",
+    "relevance_local_vector/store/records.py",
     "relevance_local_vector/validation.py",
     "relevance_local_vector/vectors.py",
     "relevance_local_vector/runtime.py",
-    "migrations/001_local_vector_relevance.sql"
+    "migrations/001_local_vector_relevance.sql",
+    "relevance_local_vector/recovery.py",
+    "migrations/002_operator_retirement.sql",
+    "relevance_local_vector/maintenance_protocol.py",
+    "migrations/003_recovery_journal_indexes.sql"
   ],
   "provider_runtime_artifacts": [
     {
@@ -36,11 +43,18 @@
         "relevance_local_vector/planner.py",
         "relevance_local_vector/query.py",
         "relevance_local_vector/ranking.py",
-        "relevance_local_vector/store.py",
+        "relevance_local_vector/store/__init__.py",
+        "relevance_local_vector/store/journal.py",
+        "relevance_local_vector/store/query_snapshot.py",
+        "relevance_local_vector/store/records.py",
         "relevance_local_vector/validation.py",
         "relevance_local_vector/vectors.py",
         "relevance_local_vector/runtime.py",
-        "migrations/001_local_vector_relevance.sql"
+        "migrations/001_local_vector_relevance.sql",
+        "relevance_local_vector/recovery.py",
+        "migrations/002_operator_retirement.sql",
+        "relevance_local_vector/maintenance_protocol.py",
+        "migrations/003_recovery_journal_indexes.sql"
       ]
     }
   ],
@@ -53,7 +67,7 @@
           {
             "steward_plugin_id": "ai.branespace.core.relevance",
             "contract_id": "relevance.query.v1",
-            "contract_digest": "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+            "contract_digest": "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
           }
         ]
       }
@@ -69,6 +83,11 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.embed.v1",
             "contract_digest": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.embed.multimodal.v1",
+            "contract_digest": "sha256:0d0e524be9811adab9319ec9f0f7623afc15563aca24199e486edfb12aabe0cb"
           }
         ]
       }
@@ -80,7 +99,9 @@
   "projections": [],
   "streams": [],
   "migrations": [
-    "migrations/001_local_vector_relevance.sql"
+    "migrations/001_local_vector_relevance.sql",
+    "migrations/002_operator_retirement.sql",
+    "migrations/003_recovery_journal_indexes.sql"
   ],
   "settings_schema": {
     "type": "object",

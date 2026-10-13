@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from .store import Document
-from .vectors import cosine_f32
+from .vectors import LexicalIndex, blend_relevance, cosine_f32
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,10 +33,15 @@ def rank_conversation(
     focus: tuple[tuple[dict[str, str], tuple[float, ...]], ...],
     nominate: Callable[[tuple[float, ...], int], tuple[Document, ...]] | None,
     assessments: tuple[dict[str, Any], ...],
+    lexical_focus: dict[str, int] | None = None,
+    lexical_index: LexicalIndex | None = None,
+    passages: tuple[dict[str, int], ...] | None = None,
+    lexical_scores: dict[tuple[str, ...], float] | None = None,
+    excluded_references: set[tuple[str, str, str]] | None = None,
 ) -> tuple[tuple[RankedMessage, ...], float, int]:
     if not focus:
         raise ValueError("conversation focus is empty")
-    focus_keys = {reference_key(reference) for reference, _ in focus}
+    focus_keys = excluded_references or {reference_key(reference) for reference, _ in focus}
     eligible = {
         item.key: item
         for item in documents
@@ -58,7 +63,33 @@ def rank_conversation(
                     neutral.update(islice(accepted.items(), desired))
                     break
                 count = min(len(documents), max(count + 1, count * 2))
+    if lexical_focus is not None:
+        if lexical_scores is None:
+            lexical_scores = (lexical_index or LexicalIndex(documents)).passage_scores(
+                passages if passages is not None else (lexical_focus,)
+            )
+        # Dense ANN must not veto exact literal matches. Sparse postings nominate
+        # independently, within the same fixed neutral-candidate bound.
+        lexical_keys = sorted(
+            (key for key in lexical_scores if key in eligible),
+            key=lambda key: (-lexical_scores[key], key),
+        )
+        neutral.update((key, eligible[key]) for key in lexical_keys[:512] if key in eligible)
     scores = score_candidates(tuple(neutral.values()), focus)
+    if lexical_focus is not None:
+        scores = {
+            key: (
+                blend_relevance(
+                    score,
+                    lexical_scores.get(key, 0),
+                    text=neutral[key].lexical is not None,
+                    has_lexical=bool(neutral[key].lexical),
+                    query_has_lexical=bool(lexical_focus),
+                ),
+                anchor,
+            )
+            for key, (score, anchor) in scores.items()
+        }
     sigma = statistics.pstdev(score for score, _ in scores.values()) if scores else 0.0
     votes = {}
     for assessment in assessments:
@@ -73,7 +104,23 @@ def rank_conversation(
         for item in eligible.values()
         if item.key not in neutral and votes.get(reference_key(item.claim_payload["target"]), 0) > 0
     )
-    scores.update(score_candidates(promoted, focus))
+    promoted_scores = score_candidates(promoted, focus)
+    if lexical_focus is not None:
+        by_key = {item.key: item for item in promoted}
+        promoted_scores = {
+            key: (
+                blend_relevance(
+                    score,
+                    lexical_scores.get(key, 0),
+                    text=by_key[key].lexical is not None,
+                    has_lexical=bool(by_key[key].lexical),
+                    query_has_lexical=bool(lexical_focus),
+                ),
+                anchor,
+            )
+            for key, (score, anchor) in promoted_scores.items()
+        }
+    scores.update(promoted_scores)
     ranked = []
     for item in (*neutral.values(), *promoted):
         score, anchor = scores[item.key]

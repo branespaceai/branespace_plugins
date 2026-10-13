@@ -8,192 +8,79 @@ transactions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import replace
 from typing import Any
 
-from branespace.plugin_api.contracts.models.embed_v1 import ModelEmbeddingVectorSpace
-
 from .accelerator import accelerator_available
-from .compaction import materialize_inherited_state, require_seed_reservation
+from .compaction import (
+    load_seed_ancestors,
+    materialize_inherited_state,
+    require_seed_reservation,
+    seed_source_coordinates,
+)
 from .constants import (
     EXACT_INDEX_KIND_ID,
     EXACT_SCAN_LIMIT,
     HNSW_INDEX_KIND_ID,
     HOST_PROJECTION_PROVIDER_RECEIPT_SCHEMA_ID,
-    HOST_PROJECTION_PROVIDER_RECOVERY_OUTCOME_SCHEMA_ID,
-    HOST_PROJECTION_WORKER_FACET_ID,
-    HOST_PROJECTION_WORKER_REQUEST_SCHEMA_ID,
     KEY_PAGE_SIZE,
     MAX_COW_SCANNED_ROWS,
     MAX_GENERATION_CHAIN_DEPTH,
     MAX_INDEX_ITEMS,
     MUTATION_DOCUMENT_CHUNK_SIZE,
     MUTATION_TOMBSTONE_CHUNK_SIZE,
-    PLUGIN_ID,
     QUERY_PROVIDER_ID,
 )
-from .ranking import (
-    BaseGeneration,
-    RankingDescriptor,
-    TargetGeneration,
-    parse_base_generation,
-    parse_ranking_descriptor,
-    parse_target_generation,
+from .maintenance_protocol import (
+    _context_vector_space,
+    _MaintenanceRequest,
+    _parse_request,
+    _provider_receipt,
+    _provider_recovery_outcome,
+    _validate_context_binding,
+    _validate_provider_receipt,
+    _validate_provider_recovery_outcome,
+    _VectorSpace,
 )
 from .store import (
     Generation,
-    apply_mutation_chunk,
-    complete_apply_batch,
-    complete_operation,
-    document_stable_key,
     ensure_building_generation,
     finalize_generation,
-    load_document_key_page,
     load_generation,
+    validate_ready_base_generation,
+)
+from .store.journal import (
+    _generation_has_unsettled_operation,
+    complete_operation,
     load_ready_generation_chain,
-    load_tombstone_key_page,
     mark_embedding_dispatched,
-    projection_key_for,
     recover_detached_operation_result,
     recover_operation_result,
     reserve_operation,
     retire_superseded_building_generation,
-    validate_ready_base_generation,
+)
+from .store.records import (
+    apply_mutation_chunk,
+    complete_apply_batch,
+    document_stable_key,
+    load_document_key_page,
+    load_tombstone_key_page,
 )
 from .validation import (
     LocalVectorRelevanceError,
-    canonical_digest,
     canonical_json,
     failure,
-    normalize_json_value,
-    require_authority_id,
-    require_digest,
-    require_identifier,
-    require_mapping,
-    require_revision,
-    require_uuid,
-    stable_facet_key,
-    validate_maintenance_items,
-    validate_tombstones,
 )
 from .vectors import EmbeddingBatch, parse_embedding_response
-
-_COMMON_FIELDS = frozenset(
-    {
-        "schema_id",
-        "schema_version",
-        "operation_id",
-        "operation_digest",
-        "phase",
-        "operation_kind",
-        "operation_route_digest",
-        "maintenance_route_digest",
-        "maintenance_authority_scope_digest",
-        "source_authority_id",
-        "target_authority_id",
-        "source_plugin_id",
-        "corpus_id",
-        "privacy_scope_digest",
-        "tenant_scope_digest",
-        "authority_binding_digest",
-        "provider_runtime_artifact_digest",
-        "canonical_corpus_revision",
-        "target_generation",
-        "target_generation_digest",
-        "base_generation",
-        "base_generation_digest",
-        "ranking_descriptor",
-    }
-)
-_FIELDS_BY_PHASE_AND_OPERATION = {
-    ("execute", "seed"): _COMMON_FIELDS,
-    ("execute", "apply"): _COMMON_FIELDS
-    | frozenset(
-        {
-            "batch_digest",
-            "indexed_through_revision",
-            "items",
-            "tombstones",
-        }
-    ),
-    ("execute", "finalize"): _COMMON_FIELDS,
-    ("recover_receipt", "apply"): _COMMON_FIELDS
-    | frozenset({"batch_digest", "indexed_through_revision"}),
-    ("recover_receipt", "seed"): _COMMON_FIELDS,
-    ("recover_receipt", "finalize"): _COMMON_FIELDS,
-}
-_RECEIPT_FIELDS = frozenset(
-    {
-        "schema_id",
-        "schema_version",
-        "operation_id",
-        "operation_kind",
-        "batch_digest",
-        "target_generation",
-        "target_generation_digest",
-        "canonical_corpus_revision",
-        "indexed_through_revision",
-        "coverage",
-        "readiness",
-        "ranking_descriptor",
-    }
-)
-_RECOVERY_OUTCOME_FIELDS = frozenset(
-    {
-        "schema_id",
-        "schema_version",
-        "outcome",
-        "operation_state",
-        "recovery_request_digest",
-        "operation_digest",
-        "operation_route_digest",
-        "maintenance_route_digest",
-        "target_generation_digest",
-        "ranking_descriptor_digest",
-    }
-)
-
-
-@dataclass(frozen=True, slots=True)
-class _VectorSpace:
-    digest: str
-    payload: str
-    dimensions: int
-
-
-@dataclass(frozen=True, slots=True)
-class _MaintenanceRequest:
-    payload: dict[str, Any]
-    request_digest: str
-    operation_id: str
-    operation_digest: str
-    phase: str
-    operation_kind: str
-    operation_route_digest: str
-    maintenance_route_digest: str
-    maintenance_authority_scope_digest: str
-    source_authority_id: str
-    target_authority_id: str
-    source_plugin_id: str
-    corpus_id: str
-    privacy_scope_digest: str
-    tenant_scope_digest: str
-    authority_binding_digest: str
-    provider_runtime_artifact_digest: str
-    projection_key: str
-    canonical_corpus_revision: int
-    target_generation: TargetGeneration
-    base_generation: BaseGeneration | None
-    ranking: RankingDescriptor
-    batch_digest: str | None = None
-    indexed_through_revision: int | None = None
-    items: tuple[dict[str, Any], ...] = ()
-    tombstones: tuple[dict[str, Any], ...] = ()
 
 
 def maintain_host_projection(request: Any, context: Any) -> dict[str, Any]:
     parsed = _parse_request(request)
     _validate_context_binding(parsed, context)
+    if parsed.phase == "abandon_generation":
+        from .recovery import retire_generation
+
+        return retire_generation(parsed, context)
     if parsed.phase == "recover_receipt":
         return _recover_receipt(parsed, context)
     vector_space = _context_vector_space(context, ranking=parsed.ranking)
@@ -216,7 +103,10 @@ def _seed(
     if base_coordinate is None:
         failure()
     if (
-        base_coordinate.maintenance_route_digest != request.maintenance_route_digest
+        (
+            base_coordinate.maintenance_route_digest != request.maintenance_route_digest
+            and request.base_generation_handoff is None
+        )
         or base_coordinate.projection_space_digest
         != request.target_generation.projection_space_digest
         or base_coordinate.generation >= request.target_generation.generation
@@ -234,7 +124,7 @@ def _seed(
         coverage=coverage,
         indexed_through_revision=base_coordinate.indexed_through_revision,
     )
-    ancestors = _load_ready_ancestors(request, context, for_seed=True)
+    ancestors = load_seed_ancestors(request, context, vector_space)
     if not ancestors or ancestors[-1].index_generation != base_coordinate.generation:
         failure()
     try:
@@ -256,16 +146,12 @@ def _seed(
                 )
                 validated_base = validate_ready_base_generation(
                     database,
-                    projection_key=request.projection_key,
+                    **seed_source_coordinates(request),
                     provider_id=QUERY_PROVIDER_ID,
                     corpus_id=request.corpus_id,
                     source_authority_id=request.source_authority_id,
                     target_authority_id=request.target_authority_id,
                     source_plugin_id=request.source_plugin_id,
-                    privacy_scope_digest=request.privacy_scope_digest,
-                    tenant_scope_digest=request.tenant_scope_digest,
-                    authority_binding_digest=request.authority_binding_digest,
-                    provider_runtime_artifact_digest=(request.provider_runtime_artifact_digest),
                     base_generation=base_coordinate,
                 )
                 if validated_base != ancestors[-1]:
@@ -313,7 +199,10 @@ def _seed(
         replay = context.provider_database.with_transaction(work)
         if replay is not None:
             return replay
-        materialized = len(ancestors) >= MAX_GENERATION_CHAIN_DEPTH // 2
+        materialized = (
+            request.base_generation_handoff is not None
+            or len(ancestors) >= MAX_GENERATION_CHAIN_DEPTH // 2
+        )
         if materialized:
             materialize_inherited_state(
                 context.provider_database,
@@ -321,6 +210,7 @@ def _seed(
                 index_generation=request.target_generation.generation,
                 operation_id=request.operation_id,
                 ancestor_generations=tuple(item.index_generation for item in ancestors),
+                ancestor_projection_key=ancestors[-1].projection_key,
             )
 
         def finish(database: Any) -> dict[str, Any]:
@@ -428,9 +318,25 @@ def _apply(
     embedding: EmbeddingBatch | None = None
     if request.items:
         # No provider-private transaction spans the separately authorized model call.
-        _mark_embedding_dispatched(request, context)
-        response = context.embed_documents(
-            text_inputs=tuple(item["document_text"] for item in request.items)
+        multimodal = (
+            context.vector_space.payload["schema_id"] == "model.embed.multimodal.vector_space.v1"
+        )
+        invoke = context.embed_materials if multimodal else context.embed_documents
+        inputs = (
+            {
+                "inputs": tuple(
+                    item.get(
+                        "document_material", {"type": "text", "text": item.get("document_text")}
+                    )
+                    for item in request.items
+                )
+            }
+            if multimodal
+            else {"text_inputs": tuple(item["document_text"] for item in request.items)}
+        )
+        response = invoke(
+            **inputs,
+            before_dispatch=lambda: _mark_embedding_dispatched(request, context),
         )
         embedding = parse_embedding_response(response, expected_count=len(request.items))
         if (
@@ -662,6 +568,36 @@ def _reserve(
                     vector_space_payload=vector_space.payload,
                     operation_id=request.operation_id,
                 )
+            # Core may coalesce new canonical mutations into the same sealed
+            # generation. Its target watermark is progress, not route identity.
+            if (
+                generation.state == "building"
+                and _generation_coordinates_match(generation, request)
+                and generation.target_corpus_revision < request.canonical_corpus_revision
+            ):
+                if _generation_has_unsettled_operation(
+                    database,
+                    projection_key=request.projection_key,
+                    index_generation=request.target_generation.generation,
+                ):
+                    failure()
+                changed = database.execute(
+                    "UPDATE relevance_local_vector_generations "
+                    "SET target_corpus_revision = ? "
+                    "WHERE projection_key = ? AND index_generation = ? "
+                    "AND state = 'building' AND target_corpus_revision = ?",
+                    (
+                        request.canonical_corpus_revision,
+                        request.projection_key,
+                        request.target_generation.generation,
+                        generation.target_corpus_revision,
+                    ),
+                )
+                if changed != 1:
+                    failure()
+                generation = replace(
+                    generation, target_corpus_revision=request.canonical_corpus_revision
+                )
             if not _generation_matches_request(generation, request):
                 failure()
             replay = reserve_operation(
@@ -874,6 +810,7 @@ def _generation_matches_request(
     return (
         generation is not None
         and generation.state == "building"
+        and generation.target_corpus_revision == request.canonical_corpus_revision
         and _generation_coordinates_match(generation, request)
     )
 
@@ -896,7 +833,6 @@ def _generation_coordinates_match(
         and generation.tenant_scope_digest == request.tenant_scope_digest
         and generation.authority_binding_digest == request.authority_binding_digest
         and generation.provider_runtime_artifact_digest == request.provider_runtime_artifact_digest
-        and generation.target_corpus_revision == request.canonical_corpus_revision
         and generation.maintenance_route_digest == request.maintenance_route_digest
         and generation.target_generation_digest == target.digest
         and generation.projection_space_digest == target.projection_space_digest
@@ -923,327 +859,3 @@ def _generation_coordinates_match(
         and generation.exact_rerank_version == ranking.payload["exact_rerank_version"]
         and generation.rerank_rule_digest == ranking.payload["rerank_rule_digest"]
     )
-
-
-def _context_vector_space(context: Any, *, ranking: RankingDescriptor) -> _VectorSpace:
-    try:
-        raw = context.vector_space
-        parsed = ModelEmbeddingVectorSpace.from_payload(raw.payload)
-        payload = canonical_json(dict(parsed.payload))
-        if parsed.digest != ranking.vector_space_digest or parsed.dimensions != ranking.dimensions:
-            failure()
-        return _VectorSpace(
-            digest=parsed.digest,
-            payload=payload,
-            dimensions=parsed.dimensions,
-        )
-    except LocalVectorRelevanceError:
-        raise
-    except AttributeError, TypeError, ValueError:
-        failure()
-
-
-def _parse_request(request: Any) -> _MaintenanceRequest:
-    try:
-        raw = normalize_json_value(request.payload)
-    except AttributeError:
-        failure()
-    phase = raw.get("phase")
-    operation_kind = raw.get("operation_kind")
-    fields = _FIELDS_BY_PHASE_AND_OPERATION.get((phase, operation_kind))
-    if fields is None:
-        failure()
-    payload = require_mapping(raw, fields=fields)
-    if (
-        payload["schema_id"] != HOST_PROJECTION_WORKER_REQUEST_SCHEMA_ID
-        or payload["schema_version"] != 1
-        or type(payload["schema_version"]) is not int
-    ):
-        failure()
-    operation_id = require_uuid(payload["operation_id"])
-    operation_digest = require_digest(payload["operation_digest"])
-    operation_route_digest = require_digest(payload["operation_route_digest"])
-    maintenance_route_digest = require_digest(payload["maintenance_route_digest"])
-    maintenance_authority_scope_digest = require_digest(
-        payload["maintenance_authority_scope_digest"]
-    )
-    source_authority_id = require_authority_id(payload["source_authority_id"])
-    target_authority_id = require_authority_id(payload["target_authority_id"])
-    source_plugin_id = require_identifier(payload["source_plugin_id"])
-    if target_authority_id.split("/", 1)[0] != source_plugin_id:
-        failure()
-    corpus_id = require_identifier(payload["corpus_id"])
-    privacy_scope_digest = require_digest(payload["privacy_scope_digest"])
-    tenant_scope_digest = require_digest(payload["tenant_scope_digest"])
-    authority_binding_digest = require_digest(payload["authority_binding_digest"])
-    provider_runtime_artifact_digest = require_digest(payload["provider_runtime_artifact_digest"])
-    projection_key = projection_key_for(
-        provider_id=QUERY_PROVIDER_ID,
-        target_authority_id=target_authority_id,
-        source_plugin_id=source_plugin_id,
-        corpus_id=corpus_id,
-        privacy_scope_digest=privacy_scope_digest,
-        tenant_scope_digest=tenant_scope_digest,
-    )
-    canonical_revision = require_revision(payload["canonical_corpus_revision"])
-    ranking = parse_ranking_descriptor(payload["ranking_descriptor"])
-    base_generation = parse_base_generation(
-        payload["base_generation"],
-        expected_digest=payload["base_generation_digest"],
-    )
-    target_generation = parse_target_generation(
-        payload["target_generation"],
-        expected_digest=payload["target_generation_digest"],
-        ranking=ranking,
-        base_generation_digest=(None if base_generation is None else base_generation.digest),
-    )
-    if target_generation.maintenance_route_digest != maintenance_route_digest:
-        failure()
-    # A successor seeds once. Its later apply/finalize operations retain the
-    # same non-null lineage coordinate; a first generation has no seed phase.
-    if operation_kind == "seed" and base_generation is None:
-        failure()
-    items: tuple[dict[str, Any], ...] = ()
-    tombstones: tuple[dict[str, Any], ...] = ()
-    batch_digest = None
-    indexed_through = None
-    if operation_kind == "apply":
-        batch_digest = require_digest(payload["batch_digest"])
-        indexed_through = require_revision(payload["indexed_through_revision"])
-        if indexed_through > canonical_revision:
-            failure()
-        if phase == "execute":
-            items = validate_maintenance_items(
-                payload["items"],
-                authority_id=target_authority_id,
-                source_plugin_id=source_plugin_id,
-            )
-            tombstones = validate_tombstones(
-                payload["tombstones"],
-                authority_id=target_authority_id,
-                source_plugin_id=source_plugin_id,
-            )
-            item_keys = {stable_facet_key(item["target"], item["facet"]) for item in items}
-            tombstone_keys = {
-                stable_facet_key(item["target"], item["facet"]) for item in tombstones
-            }
-            if item_keys & tombstone_keys:
-                failure()
-    return _MaintenanceRequest(
-        payload=payload,
-        request_digest=canonical_digest(payload),
-        operation_id=operation_id,
-        operation_digest=operation_digest,
-        phase=phase,
-        operation_kind=operation_kind,
-        operation_route_digest=operation_route_digest,
-        maintenance_route_digest=maintenance_route_digest,
-        maintenance_authority_scope_digest=maintenance_authority_scope_digest,
-        source_authority_id=source_authority_id,
-        target_authority_id=target_authority_id,
-        source_plugin_id=source_plugin_id,
-        corpus_id=corpus_id,
-        privacy_scope_digest=privacy_scope_digest,
-        tenant_scope_digest=tenant_scope_digest,
-        authority_binding_digest=authority_binding_digest,
-        provider_runtime_artifact_digest=provider_runtime_artifact_digest,
-        projection_key=projection_key,
-        canonical_corpus_revision=canonical_revision,
-        target_generation=target_generation,
-        base_generation=base_generation,
-        ranking=ranking,
-        batch_digest=batch_digest,
-        indexed_through_revision=indexed_through,
-        items=items,
-        tombstones=tombstones,
-    )
-
-
-def _validate_context_binding(request: _MaintenanceRequest, context: Any) -> None:
-    try:
-        binding = context.operation_binding_context
-        expected_common = (
-            request.operation_id,
-            request.operation_digest,
-            request.operation_kind,
-            request.operation_route_digest,
-            request.maintenance_route_digest,
-            request.maintenance_authority_scope_digest,
-            request.source_authority_id,
-            request.target_authority_id,
-            request.corpus_id,
-            request.source_plugin_id,
-            request.privacy_scope_digest,
-            request.tenant_scope_digest,
-            request.authority_binding_digest,
-            request.provider_runtime_artifact_digest,
-            QUERY_PROVIDER_ID,
-            PLUGIN_ID,
-            HOST_PROJECTION_WORKER_FACET_ID,
-            request.target_generation.digest,
-            None if request.base_generation is None else request.base_generation.digest,
-            request.canonical_corpus_revision,
-        )
-        actual_common = (
-            binding.operation_id,
-            binding.operation_digest,
-            binding.operation_kind,
-            binding.operation_route_digest,
-            binding.maintenance_route_digest,
-            binding.maintenance_authority_scope_digest,
-            binding.source_authority_id,
-            binding.target_authority_id,
-            binding.source_corpus_id,
-            binding.source_plugin_id,
-            binding.privacy_scope_digest,
-            binding.tenant_scope_digest,
-            binding.authority_binding_digest,
-            binding.provider_runtime_artifact_digest,
-            binding.provider_id,
-            binding.provider_plugin_id,
-            binding.worker_facet_id,
-            binding.target_generation_digest,
-            binding.base_generation_digest,
-            binding.target_corpus_revision,
-        )
-        raw_binding_base = binding.base_generation
-        binding_base = (
-            None
-            if raw_binding_base is None
-            else dict(
-                raw_binding_base.payload
-                if hasattr(raw_binding_base, "payload")
-                else raw_binding_base
-            )
-        )
-        request_base = None if request.base_generation is None else request.base_generation.payload
-        if (
-            actual_common != expected_common
-            or binding_base != request_base
-            or binding.batch_digest != request.batch_digest
-        ):
-            failure()
-        if request.operation_kind == "seed":
-            if (
-                request.base_generation is None
-                or binding.from_revision != 0
-                or binding.through_revision != request.base_generation.indexed_through_revision
-            ):
-                failure()
-        elif request.operation_kind == "apply":
-            if binding.through_revision != request.indexed_through_revision:
-                failure()
-        elif binding.through_revision != request.canonical_corpus_revision:
-            failure()
-    except LocalVectorRelevanceError:
-        raise
-    except AttributeError, TypeError, ValueError:
-        failure()
-
-
-def _provider_receipt(
-    *,
-    request: _MaintenanceRequest,
-    readiness: str,
-    coverage: str,
-    indexed_through_revision: int,
-) -> dict[str, Any]:
-    return {
-        "schema_id": HOST_PROJECTION_PROVIDER_RECEIPT_SCHEMA_ID,
-        "schema_version": 1,
-        "operation_id": request.operation_id,
-        "operation_kind": request.operation_kind,
-        "batch_digest": request.batch_digest,
-        "target_generation": dict(request.target_generation.payload),
-        "target_generation_digest": request.target_generation.digest,
-        "canonical_corpus_revision": request.canonical_corpus_revision,
-        "indexed_through_revision": indexed_through_revision,
-        "coverage": coverage,
-        "readiness": readiness,
-        "ranking_descriptor": dict(request.ranking.payload),
-    }
-
-
-def _provider_recovery_outcome(
-    request: _MaintenanceRequest,
-    *,
-    outcome: str,
-    operation_state: str,
-) -> dict[str, Any]:
-    if (outcome, operation_state) not in {
-        ("not_committed", "aborted"),
-        ("outcome_unknown", "effect_unresolved"),
-    }:
-        failure()
-    return {
-        "schema_id": HOST_PROJECTION_PROVIDER_RECOVERY_OUTCOME_SCHEMA_ID,
-        "schema_version": 1,
-        "outcome": outcome,
-        "operation_state": operation_state,
-        "recovery_request_digest": request.request_digest,
-        "operation_digest": request.operation_digest,
-        "operation_route_digest": request.operation_route_digest,
-        "maintenance_route_digest": request.maintenance_route_digest,
-        "target_generation_digest": request.target_generation.digest,
-        "ranking_descriptor_digest": canonical_digest(request.ranking.payload),
-    }
-
-
-def _validate_provider_recovery_outcome(
-    value: Any,
-    *,
-    request: _MaintenanceRequest,
-) -> dict[str, Any]:
-    outcome = require_mapping(value, fields=_RECOVERY_OUTCOME_FIELDS)
-    pair = (outcome["outcome"], outcome["operation_state"])
-    if pair not in {
-        ("not_committed", "aborted"),
-        ("outcome_unknown", "effect_unresolved"),
-    } or outcome != _provider_recovery_outcome(
-        request,
-        outcome=pair[0],
-        operation_state=pair[1],
-    ):
-        failure()
-    return outcome
-
-
-def _validate_provider_receipt(
-    value: Any,
-    *,
-    request: _MaintenanceRequest,
-) -> dict[str, Any]:
-    receipt = require_mapping(value, fields=_RECEIPT_FIELDS)
-    if (
-        receipt["schema_id"] != HOST_PROJECTION_PROVIDER_RECEIPT_SCHEMA_ID
-        or receipt["schema_version"] != 1
-        or type(receipt["schema_version"]) is not int
-        or receipt["operation_id"] != request.operation_id
-        or receipt["operation_kind"] != request.operation_kind
-        or receipt["batch_digest"] != request.batch_digest
-        or receipt["target_generation"] != request.target_generation.payload
-        or receipt["target_generation_digest"] != request.target_generation.digest
-        or receipt["canonical_corpus_revision"] != request.canonical_corpus_revision
-        or receipt["ranking_descriptor"] != request.ranking.payload
-    ):
-        failure()
-    indexed_through = require_revision(receipt["indexed_through_revision"])
-    if indexed_through > request.canonical_corpus_revision:
-        failure()
-    if request.operation_kind == "seed" and (
-        request.base_generation is None
-        or indexed_through != request.base_generation.indexed_through_revision
-    ):
-        failure()
-    outcome = (request.operation_kind, receipt["readiness"], receipt["coverage"])
-    allowed = {
-        ("seed", "indexing", "lagging"),
-        ("seed", "indexing", "complete"),
-        ("apply", "indexing", "lagging"),
-        ("apply", "indexing", "complete"),
-        ("finalize", "ready", "complete"),
-        ("finalize", "unavailable", "partial"),
-    }
-    if outcome not in allowed:
-        failure()
-    return receipt
