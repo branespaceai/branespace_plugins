@@ -1,0 +1,11 @@
+import { render } from "solid-js/web";
+import "@brane-uikit/styles.css";
+import "./query_report.css";
+import { applyDefaultAppearance } from "../common/appearance";
+import { createContextBridge } from "../contextual/bridge";
+import { QueryReportApp } from "./App";
+import { viewTypeId } from "./model";
+applyDefaultAppearance();
+const bridge = createContextBridge(viewTypeId);
+const dispose = render(() => <QueryReportApp bridge={bridge} />, document.body);
+window.addEventListener("pagehide", () => { dispose(); bridge.dispose(); }, { once: true });

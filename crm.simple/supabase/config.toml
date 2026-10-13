@@ -1,0 +1,8 @@
+[functions.crm-semantic-query]
+verify_jwt = false
+
+[functions.crm-semantic-worker]
+verify_jwt = false
+
+[functions.crm-semantic-readiness]
+verify_jwt = false

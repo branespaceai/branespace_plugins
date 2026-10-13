@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.crm.simple",
+  "summary": "Manage accounts, contacts, opportunities and activities in a small CRM.",
+  "description": "Adds related CRM records, searchable views and forms for creating, editing and removing entries. Local storage is the default. An explicitly configured Supabase authority is optional and uses a separate dataset; switching authorities does not copy records. Related-record search requires a compatible relevance setup and permissions."
+}

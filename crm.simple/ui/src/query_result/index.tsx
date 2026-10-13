@@ -1,0 +1,12 @@
+import { render } from "solid-js/web";
+import "@brane-uikit/styles.css";
+import "../query_report/query_report.css";
+import "./query_result.css";
+import { applyDefaultAppearance } from "../common/appearance";
+import { createContextBridge } from "../contextual/bridge";
+import { QueryResultApp } from "./App";
+import { viewTypeId } from "./model";
+applyDefaultAppearance();
+const bridge = createContextBridge(viewTypeId, "branespace.sandbox_view.bridge.v4");
+const dispose = render(() => <QueryResultApp bridge={bridge} />, document.body);
+window.addEventListener("pagehide", () => { dispose(); bridge.dispose(); }, { once: true });

@@ -1,0 +1,22 @@
+[project]
+name = "branespace-crm-simple"
+version = "0.7.0"
+description = "Official Simple CRM plugin with local and Supabase record authority modes"
+requires-python = ">=3.14"
+license = "AGPL-3.0-only"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+docstring-code-format = true

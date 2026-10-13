@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.DS_Store
+.idea/
+.venv/
+dist/
+build/
+*.egg-info/
+ui/node_modules/
+
+# Local development state and credentials are not source.
+.pytest_cache/
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
