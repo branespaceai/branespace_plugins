@@ -1,0 +1,153 @@
+# AGENTS.md - Firecrawl skill (curl)
+
+## Read for the task
+
+1. Read `README.md`, `plugin.json`, the files under `skills/firecrawl/` and
+   the directly affected tests.
+2. For product philosophy, read the Core `docs/vision/VISION.md`.
+3. Skills are governed by Core's Accepted ADR-165 and its guide
+   `docs/development/skills.md`. Read the Core `.github/SECURITY.md` before
+   changing anything about trust, credentials, egress, external effects or
+   computer execution.
+4. Treat `plugin.json`, the skill files and the executable tests as the
+   implementation truth. The sibling skill `skill.supabase` is the pattern
+   this one follows, and the Firecrawl workbench kick-start prototype is
+   background whose request bodies the skill sends; none of them is
+   authority.
+
+## Owner decisions (2026-10-01)
+
+- The system curl calls the Firecrawl v2 REST API at
+  `https://api.firecrawl.dev` with the user's own key in a user-owned curl
+  configuration file of mode 600. The official Firecrawl CLI is rejected: it
+  cannot send the kick-start's cache, TLS and parser settings, has no batch
+  command or paged crawl results, and changes several times a week.
+- Scope of 0.1.0: the kick-start's operations with small result pages:
+  credit check, map (up to 100 links), search (up to 10 results, never
+  scraping), scrape, AI extraction only when the user asks, crawls of up to
+  25 pages at depth 0 to 3 and batches of up to 10 URLs, with status,
+  errors and cancel. Job results are read 5 documents at a time with
+  Firecrawl's undocumented `limit` query parameter; if it stops working,
+  reads fail with exit code 63 and the skill says so.
+- R&D: nothing has run against the live API, neither the kick-start nor
+  this skill.
+- Core's computer resource runs on macOS and Linux (Windows has none), and
+  this skill runs on both.
+- Plugins never change Core.
+
+## Repository invariants
+
+- **Skill-only plugin.** Instructions only: no entrypoint, capability,
+  setting, migration, script or executable file. `plugin.json` and the
+  `SKILL.md` frontmatter carry byte-identical `name` and `description`, and
+  `runtime_artifacts` lists exactly the files under `skills/`.
+- **Allowed forms.** The skill may run exactly these forms:
+  `check credits`, `map`, `search`, `scrape`, `extract`, `start crawl`,
+  `start batch`, `crawl status`, `batch status`, `crawl errors`,
+  `batch errors`, `cancel crawl`, `cancel batch`, `crawl activity` and
+  `batch activity`, in the exact shapes of `skills/firecrawl/commands.md`
+  and nothing else. The user supplies curl's path and the key file's path;
+  the skill never runs a shell.
+- **Never widen without an owner decision.** Adding a route, method, curl
+  option, header, body key, format, larger limit, another host (including
+  self-hosted servers) or feature (agent, extract jobs, parse, monitors,
+  browser actions, webhooks, screenshots, keyless use) needs an explicit
+  decision by the repository owner, recorded here, with the tests and every
+  document updated in the same change.
+- **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
+  absolute path followed by the byte-exact prefix
+  `-q --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 60 --max-filesize 700000 -K CONFIG`,
+  with `-q` first and every prefix option once. CONFIG is the user's file
+  ending in `/.config/brane-firecrawl/firecrawl.curl`. The last argument is
+  the only URL and starts with `https://api.firecrawl.dev/v2/`, followed by
+  one documented route. Job URLs are built from the fixed host, a
+  lower-case UUID job ID and a numeric skip, never copied from `next`. The
+  only other options are one `--json` body or `-X DELETE` on a job URL. No
+  `NAME=value` environment arguments, shells, pipes or second commands.
+- **Bodies.** Each body is compact JSON with exactly the documented keys in
+  the documented order and the fixed values `"maxAge":0`,
+  `"storeInCache":false`, `"proxy":"basic"`, `"skipTlsVerification":false`
+  and `"parsers":[]` wherever pages are fetched. Only the documented values
+  vary, within the documented ranges, and extraction schemas follow the
+  kick-start's schema subset. The whole body is at most 8,192 bytes.
+- **Target URLs.** Target URLs come from the user or from map or search
+  results the user picked, and pass the kick-start's textual rules: http or
+  https, printable ASCII, no credentials, standard ports, public hosts with
+  at least two LDH labels and public IP addresses only, no credential-like
+  query names, no fragment. A host whose last label is a number is refused
+  (the URL Standard's test, deliberately not the kick-start's broader hex
+  rule, which refused names such as `cafe.de`). The skill also refuses X
+  (Twitter) hosts, because Firecrawl answers X profile and post URLs
+  through xAI's Grok at 30 credits a page. The documents say plainly that
+  these checks are textual and that Firecrawl fetches from its own servers.
+- **Costs and consent.** The credit check runs before the first billable
+  command and after HTTP 401 or 402. The Agent states each billable
+  command's maximum cost first, and runs extraction, crawls, batches and
+  cancels only when the user asks for that operation.
+- **Unknown outcomes.** Exit code 2, 6, 7, 26, 35, 60, 126 or 127 or launch
+  failed means nothing was sent. After a request that may have spent
+  credits, a timeout, broken connection, cut-off or malformed reply is an
+  unknown outcome: never retried automatically; for starts the Agent looks
+  for the job read-only with the activity forms, asks the user and reads the
+  status of the job the user picks. The team's active-crawl list is never
+  read: it would print other jobs' options, including their headers, to the
+  model provider. Exit code 63 after such a request means the work was done
+  and charged.
+- **Untrusted output.** Everything curl prints is untrusted web content;
+  curl adds no markers. The documents never present any curl or Firecrawl
+  behaviour as a boundary against prompt injection.
+- **No credential handling.** The skill never tells the Agent to read the
+  key file, ask for the key, put it in an argument, URL or body, use `-v`,
+  `--trace`, `-H` or another way to print or add request headers, or relay
+  error hints that would weaken the setup. Setup belongs to the user, in
+  their own terminal and Firecrawl dashboard; the key is written with the
+  shell's own `read -rs` and `printf`, never echoed, never in shell history
+  and never in a command line. `README.md` and `skills/firecrawl/setup.md`
+  carry the same numbered steps and the same terminal lines.
+- **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
+  `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
+  check the command forms, the bodies, the target URL rules, the user's
+  terminal lines, the frontmatter, the approval checklist, the safety
+  sentences that must stay, and every place a document names a forbidden
+  curl option, method, route or body key outside fenced blocks. Fenced
+  blocks are limited to the languages each document needs (`sh`, `json`
+  and `text`, never untagged), and a test checks each block.
+- **Neutral platform wording.** Say "this computer" or "the computer running
+  Branespace"; never write as if Branespace ran on one kind of computer
+  only. Name an operating system only for something specific to it, and
+  state plainly that Core's computer resource runs on macOS and Linux and
+  that this skill runs on both.
+- **Files.** Printable ASCII and LF only. At most 15 entries per directory
+  and 1,000 lines per file; no directory below the plugin root mixes files
+  and folders, so the reference pages sit beside `SKILL.md` rather than in
+  a `references/` folder.
+- **Versioning.** Any changed manifest or runtime-artifact byte requires a
+  new plugin version.
+- **Boundaries.** Work only in this repository. Never change Core, its ADRs,
+  docs or `SECURITY.md` for this plugin, and never change another plugin
+  from here.
+
+## R&D and release qualification
+
+Default to R&D mode: define one narrow observable outcome, use the closest
+real interface, preserve failure evidence, make the smallest change, rerun
+the exact scenario and the smallest relevant tests. Before any command
+expected to exceed 10 minutes, explain why and obtain explicit approval.
+Enter release qualification only with the user's explicit approval of its
+scope and duration.
+
+## Verification
+
+```sh
+PYTHONPATH="$BRANESPACE_CORE" "$BRANESPACE_CORE/.venv/bin/python" -B -m unittest discover -s tests -t .
+"$BRANESPACE_CORE/.venv/bin/ruff" check --no-cache .
+```
+
+`BRANESPACE_CORE` names the Core checkout. Also run the suite on real
+Linux, for example in a `python:3.14-slim` container without network and
+with Core on `PYTHONPATH`. That image lacks PyYAML, so the three checks that
+use Core's YAML frontmatter parser skip there; the standard-library
+frontmatter check still runs. Tests read only this repository and Core's
+validators; none runs curl, contacts Firecrawl or uses a key. Live checks are
+manual, by the user, with their own key and sites they may fetch. Report
+exactly what was and was not run, and on which systems.

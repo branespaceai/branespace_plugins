@@ -1,0 +1,160 @@
+# Setup, done by the user in their own terminal
+
+The Agent never runs any command on this page and never reads the file it
+creates. When the user asks how to set up the skill, or a command fails with
+HTTP 401 or exit code 26, walk them through the relevant steps and let them
+run everything themselves. The plugin's README has the same steps.
+
+The skill uses Firecrawl's cloud at `https://api.firecrawl.dev` only:
+self-hosted Firecrawl servers and use without a key are not supported. Menu
+names in the Firecrawl dashboard come from its documentation and may differ.
+
+## 1. Check curl
+
+```sh
+curl --version
+command -v curl
+```
+
+The skill's commands need curl 7.83.0 or newer: 7.82.0 added `--json`, but
+only 7.83.0 stops with exit code 26 when the `-K` file cannot be opened.
+curl 7.82.0 carries on instead and sends the request without the key, and
+with the skill's `-sS` it prints no warning. curl 8.4.0 or newer stops
+oversized responses more reliably; the skill was written against curl 8.7.1.
+macOS includes curl at `/usr/bin/curl`. Linux distributions ship different
+versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill has
+no other form for it. Windows has no Branespace computer resource, so the
+skill cannot run there.
+
+## 2. Create a dedicated Firecrawl key
+
+In the Firecrawl dashboard, the user:
+
+- signs in to their Firecrawl account, or creates one; new accounts start on
+  the free plan, with 1,000 credits per month and low rate limits, such as 10
+  scrapes and 2 crawl starts per minute;
+- on the API keys page, creates a key used only by Branespace and names it,
+  for example, `Branespace`;
+- in that key's menu, chooses Set limit and sets a credit limit per day or
+  per week, if the plan offers it; Firecrawl's billing page describes these
+  limits without saying which plans offer them (not verified for the free
+  plan);
+- copies the key, which starts with `fc-`, for step 4, and never pastes it
+  into a conversation.
+
+Every Firecrawl key has full access to the team's API; there are no read-only
+keys, and keys limited to some endpoints exist only on Enterprise plans. A
+dedicated key can be deleted without breaking anything else, and its spend
+limit bounds what the Agent can spend in a day or a week. Without one, only
+the team's balance does.
+
+## 3. Check the environment
+
+```sh
+env | grep -oiE '^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='
+```
+
+This prints only the names of proxy and certificate variables that curl would
+use in this terminal. Branespace runs curl without them, so the Agent's
+commands connect to `api.firecrawl.dev` directly and check its certificate
+with curl's default certificate store. If a proxy name prints and the network
+allows web traffic only through that proxy, or a certificate name prints
+because the network inspects encrypted traffic, the step 5 check can pass in
+this terminal while the Agent's commands fail (with exit code 6, 7, 28 or 60;
+not verified), and the skill cannot be used on that network. If nothing
+prints, nothing changes. `CURL_HOME` does not matter: with `-q` first, curl
+reads no `.curlrc` file. Values of these variables can contain passwords: the
+user never pastes them into a conversation.
+
+## 4. Save the key in a curl configuration file
+
+```sh
+mkdir -p -m 700 ~/.config/brane-firecrawl
+chmod 700 ~/.config/brane-firecrawl
+umask 077
+read -rs FC_KEY
+printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" > ~/.config/brane-firecrawl/firecrawl.curl
+unset FC_KEY
+chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+```
+
+After `read -rs FC_KEY`, the user pastes the key and presses Return; nothing
+is shown. In these lines:
+
+- `umask 077` makes new files readable only by the user, until that terminal
+  window is closed;
+- `read -rs` reads the key without showing it, so it appears neither on the
+  screen nor in the shell history;
+- `printf` is built into the shell (zsh and bash), so the key is in no
+  program's command line;
+- the file holds exactly one line, `header = "Authorization: Bearer fc-..."`,
+  which curl reads with `-K`;
+- `unset FC_KEY` removes the key from the shell.
+
+The key goes nowhere else: not into an environment variable for Branespace
+(such as `FIRECRAWL_API_KEY`), a URL, a command line, a prompt or a
+conversation. To replace the key later, the user runs the same lines again.
+
+## 5. Check it
+
+```sh
+ls -ld ~/.config/brane-firecrawl ~/.config/brane-firecrawl/firecrawl.curl
+curl -q --proto '=https' --proto-redir '=https' --max-redirs 0 -sS --fail-with-body --max-time 60 --max-filesize 700000 -K ~/.config/brane-firecrawl/firecrawl.curl https://api.firecrawl.dev/v2/team/credit-usage
+```
+
+The folder must show `drwx------` and the file `-rw-------`. The curl line
+prints only the credit numbers and the billing period, as a JSON object with
+`"success":true` and `remainingCredits`, `planCredits`, `billingPeriodStart`
+and `billingPeriodEnd`. It fetches no page, and Firecrawl's documentation
+lists no cost for it (that it is free is not verified). An error ending in
+`401` means that the key is wrong or the file has no key line: the user
+writes it again (step 4). The quotes around `=https` are needed because zsh,
+the default shell on macOS, reads a word that starts with `=` as a command
+lookup. The file holds a live key, so it is never pasted into a conversation.
+
+## 6. Tell the Agent the paths
+
+The Agent uses only the paths that the user names in a message in this form,
+which they keep in their own notes and send at the start of each
+conversation:
+
+```text
+Firecrawl setup
+curl: /usr/bin/curl
+config: /Users/alice/.config/brane-firecrawl/firecrawl.curl
+```
+
+- `curl` is the output of `command -v curl`.
+- `config` is the full path of the key file, without `~` (on Linux it usually
+  starts with `/home/`).
+
+The message holds no key, only the two paths.
+
+## 7. First live use
+
+The first time, the user asks the Agent for small steps and compares each
+with the activity and usage pages of the Firecrawl dashboard:
+
+1. a credit check;
+2. a map with a limit of 3 of a site that the user owns or may fetch;
+3. one scrape of one of its pages, as Markdown only;
+4. an extraction from that page with a small schema, checked by hand against
+   the page;
+5. a crawl of 2 or 3 pages, or a batch of 2 URLs, read a few documents at a
+   time;
+6. a cancel of a separate, disposable small crawl, which may finish before
+   the cancel arrives; nothing is undone or refunded.
+
+The user never causes a charge only to test an error, and keeps the key out
+of any report.
+
+## Removing access
+
+- In the Firecrawl dashboard, on the API keys page, the user deletes the key
+  (the exact menu item is not verified). Requests with it then fail, most
+  likely with HTTP 401 (not verified).
+- Then the user deletes the key file:
+
+  ```sh
+  rm ~/.config/brane-firecrawl/firecrawl.curl
+  ```
