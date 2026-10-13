@@ -1,0 +1,191 @@
+# Setup, done by the user in their own terminal
+
+The Agent never runs any command on this page and never reads the file it
+creates. When the user asks how to set up the skill, or a command fails with
+HTTP 401 or 403 or exit code 26, walk them through the relevant steps and let
+them do everything themselves. The plugin's README has the same steps.
+
+The skill uses the Notion API at `https://api.notion.com/v1/` with the token
+of a Notion internal connection only: personal access tokens and public
+connections are not supported. Menu names in Notion and its Developer portal
+come from Notion's documentation and may differ.
+
+## 1. Check curl
+
+```sh
+curl --version
+command -v curl
+```
+
+The skill's commands need curl 7.87.0 or newer: 7.87.0 added `--url-query`,
+and like every curl from 7.83.0 on it stops with exit code 26 when the `-K`
+file cannot be opened, where curl 7.82.0 carries on and sends the request
+without the token, with no warning under the skill's `-sS`. curl 8.4.0 or
+newer stops oversized responses more reliably; the skill was written against
+curl 8.7.1. macOS includes curl at `/usr/bin/curl`. Linux distributions ship
+different versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the
+skill has no other form for it. Windows has no Branespace computer resource,
+so the skill cannot run there.
+
+## 2. Create an internal connection
+
+Only a Workspace Owner can create an internal connection. In Notion's
+Developer portal, under Build, Internal connections, the Workspace Owner
+chooses Create a new connection, names it, for example `Branespace`, and
+picks the workspace. On the connection's Configuration tab, the owner:
+
+- turns on Read content;
+- turns on Insert content only if the Agent should append notes and create
+  child pages; without it the connection only reads and Notion refuses
+  every insert, which is the safer choice;
+- leaves Update content off, so that Notion refuses every edit, move or
+  trash of existing content;
+- leaves Read comments and Insert comments off, and sets user information to
+  No user information;
+- copies the token, which starts with `ntn_` (older tokens start with
+  `secret_`), for step 5, and never pastes it into a conversation.
+
+Where exactly the portal shows the capability settings is not verified.
+
+A personal access token is no substitute: it acts as the user who made it,
+with read, create and update rights on everything that user can reach, and
+it cannot be limited to reading. The skill stops when the check in step 6
+shows a person instead of a bot.
+
+## 3. Share one page with it
+
+A new connection can see no page. The user shares one dedicated page with
+it, for example a page named `Branespace` that holds the pages the Agent may
+read: in Notion, through the page's `...` menu, Connections, Add connection
+and the connection's name, or in the Developer portal, on the connection's
+Content access tab, with Edit access. Sharing a page also shares all its
+child pages, so the user shares as little as possible and never the whole
+workspace. A database whose relations point to other data sources needs
+those shared too, or the relation properties are left out. Newly shared
+pages can take a while to appear in search.
+
+## 4. Check the environment
+
+```sh
+env | grep -oiE '^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='
+```
+
+This prints only the names of proxy and certificate variables that curl
+would use in this terminal. Branespace runs curl without them, so the
+Agent's commands connect to `api.notion.com` directly and check its
+certificate with curl's default certificate store. If a proxy name prints
+and the network allows web traffic only through that proxy, or a certificate
+name prints because the network inspects encrypted traffic, the step 6
+check can pass in this terminal while the Agent's commands fail (with exit
+code 6, 7, 28 or 60; not verified), and the skill cannot be used on that
+network. If nothing prints, nothing changes. `CURL_HOME` does not matter:
+with `-q` first, curl reads no `.curlrc` file. Values of these variables can
+contain passwords: the user never pastes them into a conversation.
+
+## 5. Save the token in a curl configuration file
+
+```sh
+mkdir -p -m 700 ~/.config/brane-notion
+chmod 700 ~/.config/brane-notion
+umask 077
+read -rs NT_TOKEN
+printf 'header = "Authorization: Bearer %s"\n' "$NT_TOKEN" > ~/.config/brane-notion/notion.curl
+unset NT_TOKEN
+chmod 600 ~/.config/brane-notion/notion.curl
+```
+
+After `read -rs NT_TOKEN`, the user pastes the token and presses Return;
+nothing is shown. In these lines:
+
+- `umask 077` makes new files readable only by the user, until that terminal
+  window is closed;
+- `read -rs` reads the token without showing it, so it appears neither on
+  the screen nor in the shell history;
+- `printf` is built into the shell (zsh and bash), so the token is in no
+  program's command line;
+- the file holds exactly one line, `header = "Authorization: Bearer ntn_..."`,
+  which curl reads with `-K`, and no `Notion-Version` line, because the
+  Agent's commands send the version themselves;
+- `unset NT_TOKEN` removes the token from the shell.
+
+The token goes nowhere else: not into an environment variable for
+Branespace (such as `NOTION_API_KEY`), a URL, a command line, a prompt or a
+conversation. To replace the token later, the user runs the same lines
+again.
+
+## 6. Check it
+
+```sh
+ls -ld ~/.config/brane-notion ~/.config/brane-notion/notion.curl
+curl -q --proto '=https' --proto-redir '=https' --max-redirs 0 -sS --fail-with-body --max-time 90 --max-filesize 700000 -K ~/.config/brane-notion/notion.curl -H 'Notion-Version: 2026-03-11' https://api.notion.com/v1/users/me
+```
+
+The folder must show `drwx------` and the file `-rw-------`. The curl line
+prints only the connection's identity, never the token: a JSON object with
+`"type":"bot"`, a `bot.owner` with `"type":"workspace"`, and the
+`workspace_name` the user expects. A reply with `"type":"person"` means
+that the token is a personal access token: the user deletes the file and
+starts again with step 2. An error ending in `401` means that the token is
+wrong or the file has no token line: the user writes it again (step 5). The
+quotes around `=https` are needed because zsh, the default shell on macOS,
+reads a word that starts with `=` as a command lookup, and the quotes around
+`Notion-Version: 2026-03-11` keep it one argument. The file holds a live
+token, so it is never pasted into a conversation.
+
+## 7. Tell the Agent the paths
+
+The Agent uses only the paths that the user names in a message in this form,
+which they keep in their own notes and send at the start of each
+conversation:
+
+```text
+Notion setup
+curl: /usr/bin/curl
+config: /Users/alice/.config/brane-notion/notion.curl
+```
+
+- `curl` is the output of `command -v curl`.
+- `config` is the full path of the key file, without `~` (on Linux it
+  usually starts with `/home/`).
+
+The message holds no token, only the two paths.
+
+## 8. First live use
+
+The first time, the user asks the Agent for small steps and compares each
+with what Notion shows:
+
+1. a whoami check, which must name the connection's bot and workspace;
+2. a search for the dedicated page by its title;
+3. a read of that page as Markdown;
+4. a read of a small test database below it, of one of its data sources,
+   and a query of its rows;
+5. with Insert content on, a note appended to a disposable page below the
+   dedicated page, after checking the review and the approval dialog;
+6. separately, a child page created under that disposable page, and then a
+   check of both inserts by reading, which must find each marker once.
+
+The user never uses an important page for a test, and keeps the token out
+of any report.
+
+## Replacing the token
+
+If the token may have leaked, or to rotate it, the Workspace Owner refreshes
+it on the connection's Configuration tab, and the user runs the step 5 lines
+again with the new token. Whether the old token stops working at once is
+not verified.
+
+## Removing access
+
+- To stop the Agent reading a page and its child pages, the user removes
+  the connection from that page, through the page's `...` menu and
+  Connections.
+- To end all access, the Workspace Owner deletes the connection in the
+  Developer portal, or disconnects it under Settings, Connections (the
+  exact menu items are not verified). Requests with the token then fail,
+  most likely with HTTP 401 (not verified).
+- Then the user deletes the key file:
+
+  ```sh
+  rm ~/.config/brane-notion/notion.curl
+  ```
