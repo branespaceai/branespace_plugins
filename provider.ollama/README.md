@@ -1,0 +1,216 @@
+# Branespace Ollama provider
+
+Independent first-party Branespace plugin source for local Ollama inference and
+embeddings. This repository was extracted from Core so its runtime,
+compatibility, and publication can be versioned independently.
+
+For local development, pass the parent `branespace_plugins` directory as an
+explicit plugin source root. This checkout has no public release coordinate
+until it has an origin, an immutable commit, its own CI, and a
+qualified registry publication.
+
+## Windows HTTP transport under development
+
+Source version 0.1.19 adds an explicit Windows custody-handle handoff for the
+HTTP child. It inherits only the pipe's read handle, adopts it as a binary,
+noninheritable child descriptor, and keeps the writer with the parent. POSIX
+continues to use its existing descriptor handoff. The same absolute deadline,
+parent-loss monitor, late-child cleanup and no-retry behavior remain in place.
+Request content stays in framed stdin, never in process arguments.
+
+Portable Windows contract tests and real POSIX process tests cover this change.
+Native Windows execution and complete Core installation remain unverified; this
+transport change alone does not establish Windows support. Activate 0.1.19 and
+review exact current bindings through the ordinary plugin lifecycle; no release
+artifact or dependent compatibility pin was produced for this R&D slice.
+
+## Structured output under development
+
+The R&D checkout provides `model.infer.structured.v1` through ordinary Ollama
+[`/api/generate`](https://docs.ollama.com/api/generate). It sends the complete
+consumer schema in the `system` instruction, without requiring the native
+`format` schema option or a model-name allowlist. The exact selected local model,
+consumer text order, token limit and configured sampling options are preserved.
+Memory still receives only a complete validated structured result.
+
+Requests retain existing local-model and connection checks. Only confirmed
+complete JSON that passes the exact consumer schema is returned. Raw JSON or one
+whole-output Markdown fence (unlabelled or `json`, case-insensitive, LF/CRLF) may
+be normalized with bounded outer framing. Prose, multiple values, duplicate keys,
+invalid Unicode, excessive size/depth and schema violations are rejected without
+repair. Token limits and other terminal stops expose no partial result. There is
+one generation call, no fallback or automatic retry, and no content streaming.
+Native token accounting remains available.
+
+The selected model still needs ordinary text-generation support and may fail to
+produce a valid result; native schema APIs are not a prerequisite. Ollama Cloud
+and image embeddings remain outside this adapter's support. Activate source
+version 0.1.24 and review current exact bindings/permissions through the normal
+plugin lifecycle; editing source or restarting Core does not update an activated
+release. Focused fixtures establish protocol behavior, not model-quality or
+release qualification.
+
+## Long text embeddings under development
+
+Version 0.1.18 derives each model's text chunk budget from its own
+`model_info[architecture + ".context_length"]` returned by Ollama `/api/show`.
+There is no model-name table or universal 512-token limit. Missing or malformed
+capacity metadata is rejected rather than guessed.
+
+Ollama exposes no tokenizer API. The adapter therefore uses a conservative
+Unicode byte budget with 32 units reserved for framing, accounting for
+compatibility-normalization and case-fold expansion without modifying the text.
+Every character is sent in order, with native `truncate: false` and the advertised
+`num_ctx`. This is conservative sizing, not proof for every possible tokenizer.
+An unsupported model or native rejection remains an explicit failure.
+
+Every chunk contributes to a byte-budget-weighted, L2-normalized document vector.
+The public contract still returns one vector per original input; this is not
+separate passage retrieval and does not guarantee unchanged ranking quality.
+Short inputs keep their native vector. Native batches contain at most 64 chunks,
+recheck operation authority and connection identity, and share one bounded
+deadline. A partial failure returns no partial vector success and does not retry.
+
+The recipe and advertised capacity are part of the exact vector-space identity.
+After activating this source version, review the current embedding/profile
+bindings and permissions and explicitly rebuild affected indexes. Existing
+uncertain jobs stay inspectable and are never silently repeated. Source edits or
+a Core restart alone do not replace an activated provider release.
+
+## Function tools under development
+
+The R&D checkout adds `model.infer.tools.v1`, `model.infer.contextual_tools.v1`,
+`model.infer.contextual_tools.v3`, and `model.infer.contextual_tools.v4` through Ollama's
+[`/api/chat`](https://docs.ollama.com/api/chat) and
+[native function calling](https://docs.ollama.com/capabilities/tool-calling).
+Each request reconstructs the ordered Core-owned exchange. Results and known
+failure observations stay in tool messages. Complete responses yield assistant
+text, one untrusted proposal, or a fixed malformed-response reason. The adapter
+does not execute tools or retain native call IDs, reasoning, or conversation state.
+
+Source version 0.1.21 preserves each tool's public name and description together
+in its native function description. The opaque tool alias still controls routing;
+schemas, exchange reconstruction, and instruction channels retain their behavior.
+Focused offline fixtures cover the advertised tool contracts, including
+empty descriptions and Unicode names. This source change is not an activated or
+qualified release.
+
+Source version 0.1.20 adds the v3 contract's required Engine instruction channel.
+Only the separately validated `instructions` field becomes an initial system
+message, repeated on every stateless continuation. User text, selected context,
+artifacts, tool descriptions, and results retain their existing channels. V3
+accepts zero to eight artifacts and returns the unchanged tools.v1 response;
+the v1 contextual contract still requires an artifact. This does not add a v2
+compatibility claim or change saved Profile meanings. Select v3 through explicit
+compatible Profile replacement and current permissions.
+
+Source version 0.1.24 accepts a completed single native function call whose
+arguments arrive as a string, using Core's bounded public lexical normalizer.
+It may quote identifier keys, remove trailing commas, or remove one enclosing
+JSON fence. Values and numeric/string lexemes remain unchanged; concatenated
+or truncated objects, duplicate keys and surrounding prose are rejected.
+Native object arguments are unchanged. Mixed output, batches, incomplete replies
+and remote-model responses remain rejected; no request is retried and no
+`strict` flag is sent. Core still validates the selected tool schema and authority.
+
+Source version 0.1.23 adds the v4 unified catalogue: up to 37 generic function
+definitions, with the same separate Engine instruction channel and correlated
+continuation. Saved tools and Run-bound operations share the function encoding;
+aliases and public descriptions do not select provider-native actions. V4 returns
+response schema 2 and accepts proposal arguments up to 512 KiB. Unknown aliases
+remain untrusted proposals for Core to admit or reject. Earlier contracts retain
+their existing bounds and response schema.
+
+V4 alone may use a 104 MiB parent transport input frame; earlier requests keep
+32 MiB. The allowance retains the existing 32 MiB contextual base and adds
+base64 framing for at most threefold JSON escaping of the 16 MiB exchange and
+1 MiB catalogue, plus 256 bytes per exchange entry and 128 per definition:
+`32 MiB + 4/3 × (3 × 17 MiB + 1024 × 256 + 37 × 128) < 101 MiB`, rounded to
+104 MiB. The child must bound its frame before parsing, so its absolute read
+ceiling is 104 MiB; the owned parent pipe enforces the selected request budget.
+Response limits, subprocess arguments/environment, custody and deadlines are
+unchanged. Historical text inputs have no universal byte maximum; this finite
+provider frame budget does not promise acceptance of arbitrarily large prompts.
+
+The initial compatibility facets name only `qwen3.8:27b-mxfp8`, separately for
+each package. They are explicit adapter support declarations; model discovery
+does not grant tool compatibility. Before disclosing any prompt, definition, or
+result, the provider requires the exact model to remain locally available across
+`tags`/`show`/`tags`, with completion and tool support (and vision for image input).
+This does not make a live model conformance claim: verification currently uses
+offline response fixtures and a disposable loopback server through the real
+transport process. No installed model is pulled, started, or modified.
+
+Legacy inference and embedding contracts remain available. The frozen verifier's
+70-test release inventory below predates this development slice and must be
+updated during a separately authorized release-qualification pass.
+
+Source version 0.1.22 removes the redundant second tag read for an immediate
+exact-model metadata cache hit. Invocation authority and execution checks remain unchanged.
+
+## Provider-owned conformance
+
+Model discovery reads the live local `/api/tags` catalog on every call. Validated
+capabilities and embedding dimensions/context capacity from `/api/show` may be
+retained in the current provider process for at most 60 seconds. Entries are
+keyed by the exact endpoint, connection-settings digest, model identifier, and
+model digest; both completed and in-flight entries are bounded to 256. Concurrent
+misses for the same key share one metadata request within each caller's deadline.
+Failures and observations whose digest changes before the final tags check are
+never cached. This uses the provider's capability metadata, with no discovery
+model-name table.
+
+A cold catalog reads tags, the required show responses, then tags once more;
+its warm equivalent reads tags twice. An exact-model query whose details are an
+immediate cache hit needs only its initial live tags read; misses and concurrent
+waiters retain the closing check. Actual inference and embedding keep their
+fresh tags/show/tags checks before disclosing inputs. Cached discovery facts do
+not grant permissions, skip runtime restrictions, or authorize an invocation.
+This is R&D source behavior; it does not activate or qualify a provider release.
+
+The test suite owns Ollama-specific manifest, registration, protocol
+translation, local-model custody, option discovery, and HTTP child-process
+behavior. It imports Branespace only through `branespace.plugin_api`; Core keeps
+the host lifecycle and cross-plugin interoperability tests.
+
+During R&D, run against an explicit Core checkout without claiming immutable
+compatibility evidence:
+
+```console
+BRANESPACE_CORE_ROOT=/absolute/path/to/branespace
+PYTHONPATH="$BRANESPACE_CORE_ROOT" "$BRANESPACE_CORE_ROOT/.venv/bin/python" \
+  -B -m unittest discover -s tests -t . -v
+"$BRANESPACE_CORE_ROOT/.venv/bin/ruff" check --no-cache .
+"$BRANESPACE_CORE_ROOT/.venv/bin/ruff" format --check --no-cache .
+```
+
+For a clean release candidate, use the canonical verifier. Source mode requires
+an explicit clean Core checkout and exact 40-hex commit; installed mode rejects
+Core source-path environment and requires `branespace` to resolve under the
+active interpreter prefix.
+
+Source mode is R&D/conformance only. It permits ignored toolchain files solely
+under the exact lexical Core `.venv/` directory required to run that lane; those
+toolchain bytes are not qualified evidence. The provider candidate itself and
+installed mode remain zero-ignored.
+
+Both modes require the exact 70-test provider-owned suite with zero failures,
+errors, skips, expected failures, or unexpected successes. This prevents a
+silently reduced suite from qualifying merely because its remaining tests pass.
+
+```console
+python scripts/verify.py \
+  --core-root /absolute/path/to/branespace \
+  --core-commit 0123456789abcdef0123456789abcdef01234567
+
+python scripts/verify.py --installed-core
+```
+
+The direct installed verifier is provider-owned conformance evidence; passing
+it alone does not classify a candidate as production-qualified. Production
+classification additionally requires the exact Core/provider coordinates in
+the compatibility lock and the enclosing release-wrapper artifact receipt,
+which executes a privately materialized locked checkout. This standalone lane
+does not claim continuous custody against a malicious same-user process that
+mutates, uses, and restores candidate bytes during execution. There is
+deliberately no sibling-checkout fallback or embedded Core pin.

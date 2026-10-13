@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.ollama",
+  "summary": "Run inference and text embeddings through your local Ollama server.",
+  "description": "Connects Branespace to an existing Ollama installation. Supports inference, validated structured JSON responses and text embeddings with compatible models. Pull models and run Ollama separately, then configure the connection and choose models in your profiles. The current embedding adapter does not support image embeddings. Installing this plugin does not install Ollama or download models."
+}
