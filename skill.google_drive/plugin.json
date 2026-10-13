@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.google_drive",
+  "name": "Google Drive (gog)",
+  "version": "0.1.1",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "google-drive",
+      "description": "Find, browse and read the user's Google Drive files with the gog (gogcli) command-line tool, run as approved computer commands. Use when the user asks to list a Drive folder, their recent, starred or shared-with-me files or their shared drives, to find a file by name, to check a file's details, or to read or summarize a Google Doc, the first sheet of a Google Sheet or a small text file. Never uploads, creates, copies, moves, renames, shares, comments on, trashes or deletes files, and never saves files to disk. Requires gog installed and signed in by the user in their own terminal.",
+      "path": "skills/google-drive/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/google-drive/SKILL.md",
+    "skills/google-drive/commands.md",
+    "skills/google-drive/safety.md",
+    "skills/google-drive/setup.md"
+  ]
+}
