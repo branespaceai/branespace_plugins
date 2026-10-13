@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.ollama",
   "name": "Ollama Provider",
-  "version": "0.1.13",
+  "version": "0.1.24",
   "type": "provider",
   "entrypoints": {
     "python": "ollama_provider:register"
@@ -9,7 +9,11 @@
   "runtime_artifacts": [
     "ollama_provider.py",
     "branespace_ollama_http_transport.py",
-    "ollama_function_tools.py"
+    "ollama_function_tools.py",
+    "ollama_token_usage.py",
+    "ollama_protocol.py",
+    "ollama_structured_outputs.py",
+    "ollama_embedding.py"
   ],
   "capabilities": {
     "provides": [
@@ -36,6 +40,21 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.contextual_tools.v1",
             "contract_digest": "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v3",
+            "contract_digest": "sha256:bc67f8a7cd97b373c82e499cbefd9c70ee39f04e65a74a031f0b2a16bad8687b"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual_tools.v4",
+            "contract_digest": "sha256:66c2c222f29dea6ffb045925d4c53b5ad84dfa0a21cc862ec9d0ac07385cd395"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
           }
         ]
       },

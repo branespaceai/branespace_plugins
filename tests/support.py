@@ -35,7 +35,7 @@ OLLAMA_CONNECTION_TYPE_ID = "ai.branespace.provider.ollama.connection.runtime"
 OLLAMA_EMBEDDING_MODEL_ID = "qwen3-embedding:0.6b"
 OLLAMA_INFERENCE_MODEL_ID = "qwen3:0.6b"
 OLLAMA_EMBEDDING_DIMENSIONS = 1_024
-OLLAMA_EMBEDDING_PREPROCESSING_ID = "ollama.embedding.raw_text.v1"
+OLLAMA_EMBEDDING_PREPROCESSING_ID = "ollama.embedding.utf8_chunks_weighted_l2.v1.ctx8192"
 OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/api"
 MODEL_PROVIDER_OPTIONS_SCHEMA_ID = "model.provider_options.v1"
 DIGEST_A = "a" * 64
@@ -91,7 +91,7 @@ def _install_in_process_transport(module: ModuleType, transport: ModuleType) -> 
             file_pointer.close()
             raise module.OllamaProviderRuntimeError("provider HTTP failure")
 
-    def run(request, *, timeout, on_chunk=None):
+    def run(request, *, timeout, on_chunk=None, max_input_bytes=None):
         try:
             opener = urllib.request.build_opener(
                 urllib.request.ProxyHandler({}),
@@ -440,9 +440,11 @@ def show_model(
     *,
     capabilities: list[object],
     dimensions: int | None = None,
+    context_length: int = 8192,
 ) -> dict[str, object]:
     architecture = "qwen3"
     model_info: dict[str, object] = {"general.architecture": architecture}
+    model_info[f"{architecture}.context_length"] = context_length
     if dimensions is not None:
         model_info[f"{architecture}.embedding_length"] = dimensions
     return {

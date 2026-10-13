@@ -51,7 +51,7 @@ class OllamaEmbeddingManifestAndRegistrationTests(unittest.TestCase):
     def test_manifest_adds_a_separate_high_risk_embedding_contract(self) -> None:
         manifest = manifest_mapping()
 
-        self.assertEqual(manifest["version"], "0.1.13")
+        self.assertEqual(manifest["version"], "0.1.24")
         provided = manifest["capabilities"]["provides"]
         self.assertEqual(
             [(item["name"], item["risk_class"]) for item in provided],
@@ -122,7 +122,7 @@ class OllamaEmbeddingProtocolTranslationTests(unittest.TestCase):
         payload = required_provider_callable(
             self.provider,
             "_ollama_embedding_request_payload",
-        )(model_request)
+        )(model_request, context_length=8192)
 
         self.assertEqual(
             payload,
@@ -130,9 +130,10 @@ class OllamaEmbeddingProtocolTranslationTests(unittest.TestCase):
                 "model": OLLAMA_EMBEDDING_MODEL_ID,
                 "input": ["first input", "second input"],
                 "truncate": False,
+                "options": {"num_ctx": 8192},
             },
         )
-        self.assertNotIn("options", payload)
+        self.assertEqual(payload["options"], {"num_ctx": 8192})
         self.assertNotIn("temperature", json.dumps(payload))
         self.assertNotIn("top_p", json.dumps(payload))
         self.assertNotIn("purpose", payload)
@@ -168,7 +169,7 @@ class OllamaEmbeddingProtocolTranslationTests(unittest.TestCase):
 
         response = ModelEmbeddingResponse.from_payload(result)
         self.assertEqual(response.float_vectors[0][0:2], (1.0, 0.0))
-        self.assertEqual(context.requested_connection_type_ids, [OLLAMA_CONNECTION_TYPE_ID])
+        self.assertEqual(context.requested_connection_type_ids, [OLLAMA_CONNECTION_TYPE_ID] * 2)
         self.assertEqual(len(http.calls), 5)
         self.assertEqual(
             http.calls[0],
@@ -197,6 +198,8 @@ class OllamaEmbeddingProtocolTranslationTests(unittest.TestCase):
                 "body": None,
             },
         )
+        self.assertGreater(http.calls[3]["timeout"], OLLAMA_EMBEDDING_TIMEOUT_SECONDS - 1)
+        http.calls[3]["timeout"] = OLLAMA_EMBEDDING_TIMEOUT_SECONDS
         self.assertEqual(
             http.calls[3],
             {
@@ -207,6 +210,7 @@ class OllamaEmbeddingProtocolTranslationTests(unittest.TestCase):
                     "model": OLLAMA_EMBEDDING_MODEL_ID,
                     "input": ["ordered input"],
                     "truncate": False,
+                    "options": {"num_ctx": 8192},
                 },
             },
         )

@@ -3,7 +3,8 @@ from __future__ import annotations
 import unittest
 import urllib.error
 import urllib.request
-from unittest.mock import patch
+from threading import Event, Lock, Thread
+from unittest.mock import Mock, patch
 
 from branespace.plugin_api.contracts.models.embed_v1 import (
     MODEL_EMBED_CAPABILITY_NAME,
@@ -33,9 +34,8 @@ from tests.support import (
 
 
 class OllamaProviderOptionsTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.provider = load_ollama_provider_module()
+    def setUp(self) -> None:
+        self.provider = load_ollama_provider_module()
 
     def test_catalog_uses_connection_settings_and_filters_capability_honestly(self) -> None:
         custom_base_url = "http://127.0.0.1:32115/api"
@@ -612,3 +612,357 @@ class OllamaProviderOptionsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OllamaDiscoveryCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.provider = load_ollama_provider_module()
+        self.query = ModelProviderOptionsQuery(OLLAMA_EMBEDDING_MODEL_ID, 1)
+        self.context = FakeOptionsContext(settings={})
+        self.http = RouteOllamaHTTP(
+            tags_response={"models": [tag_model(OLLAMA_EMBEDDING_MODEL_ID, DIGEST_A)]},
+            show_responses={
+                OLLAMA_EMBEDDING_MODEL_ID: show_model(
+                    capabilities=["embedding"],
+                    dimensions=OLLAMA_EMBEDDING_DIMENSIONS,
+                )
+            },
+        )
+
+    def resolve(self, *, context=None):
+        return self.provider.resolve_ollama_embedding_options(
+            self.query,
+            self.context if context is None else context,
+        )
+
+    def test_warm_exact_discovery_uses_one_live_tag_and_current_connection(self):
+        with patch("urllib.request.build_opener", return_value=self.http):
+            first = self.resolve()
+            second = self.resolve()
+        self.assertEqual(first, second)
+        self.assertEqual(self.context.require_calls, 2)
+        self.assertEqual(
+            [call["method"] for call in self.http.calls], ["GET", "POST", "GET", "GET"]
+        )
+
+    def test_catalog_publishes_misses_together_without_extra_cold_tags(self):
+        models = ["unfamiliar-a:local", "new-family-b:local"]
+        http = RouteOllamaHTTP(
+            tags_response={"models": [tag_model(name, DIGEST_A) for name in models]},
+            show_responses={name: show_model(capabilities=["completion"]) for name in models},
+        )
+        with patch("urllib.request.build_opener", return_value=http):
+            for _ in range(2):
+                result = self.provider.resolve_ollama_inference_options(
+                    ModelProviderOptionsQuery(None, 16),
+                    self.context,
+                )
+                self.assertEqual(
+                    [option["model_id"] for option in result["options"]], sorted(models)
+                )
+        self.assertEqual(
+            [call["method"] for call in http.calls], ["GET", "POST", "POST", "GET", "GET", "GET"]
+        )
+
+    def test_endpoint_settings_and_model_digest_partition_cached_facts(self):
+        with patch("urllib.request.build_opener", return_value=self.http):
+            self.resolve()
+            self.resolve(context=FakeOptionsContext(settings={"temperature": 0.5}))
+            self.resolve(
+                context=FakeOptionsContext(settings={"base_url": "http://127.0.0.1:23115/api"})
+            )
+            self.http.tags_response = {"models": [tag_model(OLLAMA_EMBEDDING_MODEL_ID, DIGEST_B)]}
+            self.resolve()
+        self.assertEqual(sum(call["method"] == "POST" for call in self.http.calls), 4)
+
+    def test_changed_digest_does_not_publish_speculative_show_under_old_digest(self):
+        http = SequencedTagsOllamaHTTP(
+            tag_responses=[
+                {"models": [tag_model(OLLAMA_EMBEDDING_MODEL_ID, digest)]}
+                for digest in (DIGEST_A, DIGEST_B, DIGEST_A, DIGEST_A)
+            ],
+            show_responses=self.http.show_responses,
+        )
+        with patch("urllib.request.build_opener", return_value=http):
+            self.assertEqual(self.resolve()["options"][0]["availability"], "unavailable")
+            self.assertEqual(self.resolve()["options"][0]["availability"], "available")
+        self.assertEqual(sum(call["method"] == "POST" for call in http.calls), 2)
+
+    def test_cached_details_never_skip_runtime_show_or_disclose_to_remote_model(self):
+        with patch("urllib.request.build_opener", return_value=self.http):
+            self.resolve()
+            self.http.show_responses[OLLAMA_EMBEDDING_MODEL_ID]["remote_host"] = (
+                "https://remote.example"
+            )
+            with self.assertRaisesRegex(
+                self.provider.OllamaProviderRuntimeError, "details were invalid"
+            ):
+                self.provider._require_current_ollama_local_model(
+                    base_url=OLLAMA_DEFAULT_BASE_URL,
+                    model_id=OLLAMA_EMBEDDING_MODEL_ID,
+                    required_capability="embedding",
+                )
+        self.assertEqual(sum(call["method"] == "POST" for call in self.http.calls), 2)
+
+    def test_malformed_details_are_not_retained_and_later_valid_observation_can_recover(self):
+        self.http.show_responses[OLLAMA_EMBEDDING_MODEL_ID] = {"capabilities": "invalid"}
+        with patch("urllib.request.build_opener", return_value=self.http):
+            for _ in range(2):
+                with self.assertRaises(self.provider.OllamaProviderRuntimeError):
+                    self.resolve()
+            self.http.show_responses[OLLAMA_EMBEDDING_MODEL_ID] = show_model(
+                capabilities=["embedding"],
+                dimensions=OLLAMA_EMBEDDING_DIMENSIONS,
+            )
+            self.resolve()
+        self.assertEqual(sum(call["method"] == "POST" for call in self.http.calls), 3)
+        self.assertEqual(self.provider._model_details_cache._inflight, {})
+
+    def test_cache_retains_only_bounded_metadata_and_returns_detached_values(self):
+        self.http.show_responses[OLLAMA_EMBEDDING_MODEL_ID]["template"] = (
+            "private template sentinel"
+        )
+        with patch("urllib.request.build_opener", return_value=self.http):
+            first = self.resolve()
+            first["options"][0]["resolved_target"]["dimensions"] = 5
+            second = self.resolve()
+        self.assertEqual(
+            second["options"][0]["resolved_target"]["dimensions"], OLLAMA_EMBEDDING_DIMENSIONS
+        )
+        self.assertNotIn(
+            "private template sentinel", repr(self.provider._model_details_cache._entries)
+        )
+
+    def test_cache_expires_and_evicts_with_a_fixed_capacity(self):
+        cache = self.provider._model_details_cache
+        clock = self.enterContext(patch.object(self.provider, "_metadata_clock", return_value=0.0))
+        fetch = Mock(return_value={"capabilities": ["completion"]})
+
+        def resolve(index):
+            key = ("endpoint", b"settings", str(index), DIGEST_A)
+            with cache.batch() as pending:
+                result = cache.resolve(key, deadline=float("inf"), pending=pending, fetch=fetch)
+                cache.confirm(pending, {str(index): DIGEST_A})
+                return result
+
+        for index in range(257):
+            resolve(index)
+        self.assertEqual(len(cache._entries), 256)
+        resolve(0)
+        self.assertEqual(fetch.call_count, 258)
+        resolve(0)
+        self.assertEqual(fetch.call_count, 258)
+        clock.return_value = 61.0
+        resolve(0)
+        self.assertEqual(fetch.call_count, 259)
+
+    def test_concurrent_same_model_miss_coalesces_show_but_each_checks_tags(self):
+        entered, release = Event(), Event()
+        waiter_entered = Event()
+        waiter_lock, waiting_count = Lock(), [0]
+        calls = []
+        errors = []
+        original = self.provider._post_ollama_json
+        future_result = self.provider.Future.result
+
+        def wait_on_owner(future, *args, **kwargs):
+            with waiter_lock:
+                waiting_count[0] += 1
+                if waiting_count[0] == 3:
+                    waiter_entered.set()
+            return future_result(future, *args, **kwargs)
+
+        def delayed_show(**kwargs):
+            entered.set()
+            self.assertTrue(release.wait(2))
+            return original(**kwargs)
+
+        def resolve():
+            try:
+                calls.append(self.resolve())
+            except BaseException as error:
+                errors.append(error)
+
+        with (
+            patch("urllib.request.build_opener", return_value=self.http),
+            patch.object(self.provider, "_post_ollama_json", side_effect=delayed_show) as show,
+            patch.object(self.provider.Future, "result", wait_on_owner),
+        ):
+            leader = Thread(target=resolve)
+            leader.start()
+            self.assertTrue(entered.wait(1))
+            followers = [Thread(target=resolve) for _ in range(3)]
+            for follower in followers:
+                follower.start()
+            self.assertTrue(waiter_entered.wait(1))
+            release.set()
+            for thread in (leader, *followers):
+                thread.join(2)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(show.call_count, 1)
+        self.assertEqual(sum(call["method"] == "GET" for call in self.http.calls), 8)
+
+    def test_exact_waiter_rechecks_tags_after_owner_completes(self):
+        cache = self.provider._model_details_cache
+        entered = Event()
+        results, errors = [], []
+        original = self.provider.Future.result
+
+        def waiting(future, *args, **kwargs):
+            entered.set()
+            return original(future, *args, **kwargs)
+
+        def waiter():
+            try:
+                results.append(self.resolve())
+            except BaseException as error:
+                errors.append(error)
+
+        with (
+            patch("urllib.request.build_opener", return_value=self.http),
+            patch.object(self.provider.Future, "result", waiting),
+            cache.batch() as pending,
+        ):
+            self.provider._cached_ollama_model_details(
+                base_url=OLLAMA_DEFAULT_BASE_URL,
+                settings={},
+                model_id=OLLAMA_EMBEDDING_MODEL_ID,
+                digest=DIGEST_A,
+                deadline=float("inf"),
+                pending=pending,
+            )
+            thread = Thread(target=waiter)
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                self.http.tags_response = {
+                    "models": [tag_model(OLLAMA_EMBEDDING_MODEL_ID, DIGEST_B)]
+                }
+            finally:
+                cache.confirm(pending, {OLLAMA_EMBEDDING_MODEL_ID: DIGEST_A})
+                thread.join(2)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0]["options"][0]["availability"], "unavailable")
+        self.assertEqual(sum(call["method"] == "GET" for call in self.http.calls), 2)
+
+    def test_expired_exact_cache_retains_cold_closing_tag_check(self):
+        with (
+            patch("urllib.request.build_opener", return_value=self.http),
+            patch.object(self.provider, "_metadata_clock", return_value=0.0) as clock,
+        ):
+            self.resolve()
+            clock.return_value = 60.0
+            self.resolve()
+        self.assertEqual(
+            [call["method"] for call in self.http.calls],
+            ["GET", "POST", "GET", "GET", "POST", "GET"],
+        )
+
+    def test_warm_exact_cache_cannot_invent_missing_capability(self):
+        self.http.show_responses[OLLAMA_EMBEDDING_MODEL_ID] = show_model(
+            capabilities=["completion"]
+        )
+        with patch("urllib.request.build_opener", return_value=self.http):
+            self.resolve()
+            self.assertEqual(self.resolve()["options"][0]["availability"], "unavailable")
+        self.assertEqual(len(self.http.calls), 4)
+
+    def test_waiter_deadline_does_not_cancel_or_poison_owner(self):
+        cache = self.provider._model_details_cache
+        key = ("endpoint", b"settings", "model", DIGEST_A)
+        errors = []
+        with cache.batch() as pending:
+            cache.resolve(
+                key,
+                deadline=float("inf"),
+                pending=pending,
+                fetch=lambda: {"capabilities": ["completion"]},
+            )
+
+            def waiter():
+                try:
+                    with cache.batch() as other:
+                        cache.resolve(
+                            key,
+                            deadline=self.provider.monotonic() + 0.001,
+                            pending=other,
+                            fetch=lambda: self.fail("unexpected fetch"),
+                        )
+                except self.provider.OllamaProviderRuntimeError as error:
+                    errors.append(str(error))
+
+            thread = Thread(target=waiter)
+            thread.start()
+            thread.join(1)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(errors, ["provider timeout"])
+            cache.confirm(pending, {"model": DIGEST_A})
+        self.assertIn(key, cache._entries)
+        self.assertEqual(cache._inflight, {})
+
+    def test_abandoned_owner_releases_waiters_without_caching_failure(self):
+        cache = self.provider._model_details_cache
+        key = ("endpoint", b"settings", "model", DIGEST_A)
+        entered, finished = Event(), Event()
+        errors = []
+        original = self.provider.Future.result
+
+        def waiting(future, *args, **kwargs):
+            entered.set()
+            return original(future, *args, **kwargs)
+
+        def waiter():
+            try:
+                with cache.batch() as pending:
+                    cache.resolve(
+                        key,
+                        deadline=self.provider.monotonic() + 1,
+                        pending=pending,
+                        fetch=lambda: self.fail("unexpected replay"),
+                    )
+            except self.provider.OllamaProviderRuntimeError as error:
+                errors.append(str(error))
+            finally:
+                finished.set()
+
+        with patch.object(self.provider.Future, "result", waiting):
+            with cache.batch() as pending:
+                cache.resolve(
+                    key,
+                    deadline=float("inf"),
+                    pending=pending,
+                    fetch=lambda: {"capabilities": ["completion"]},
+                )
+                thread = Thread(target=waiter)
+                thread.start()
+                self.assertTrue(entered.wait(1))
+                # No confirm: caller exits after a failed final tags check.
+            self.assertTrue(finished.wait(1))
+            thread.join(1)
+        self.assertEqual(errors, ["provider metadata unavailable"])
+        self.assertEqual(cache._entries, {})
+        self.assertEqual(cache._inflight, {})
+
+    def test_inflight_capacity_rejects_before_another_metadata_fetch(self):
+        cache = self.provider._model_details_cache
+        fetch = Mock(return_value={"capabilities": ["completion"]})
+        with cache.batch() as pending:
+            for index in range(256):
+                cache.resolve(
+                    ("endpoint", b"settings", str(index), DIGEST_A),
+                    deadline=float("inf"),
+                    pending=pending,
+                    fetch=fetch,
+                )
+            with self.assertRaisesRegex(self.provider.OllamaProviderRuntimeError, "capacity"):
+                cache.resolve(
+                    ("endpoint", b"settings", "other", DIGEST_A),
+                    deadline=float("inf"),
+                    pending=pending,
+                    fetch=fetch,
+                )
+            self.assertEqual(fetch.call_count, 256)
+        self.assertEqual(cache._inflight, {})

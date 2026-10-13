@@ -178,6 +178,28 @@ class ProviderHTTPTransportAbsoluteDeadlineTests(unittest.TestCase):
         if before_fds is not None and after_fds is not None:
             self.assertLessEqual(after_fds, before_fds)
 
+    def test_success_closes_transport_pipes_while_process_remains_referenced(self) -> None:
+        for streaming in (False, True):
+            chunks = []
+            with (
+                self.subTest(streaming=streaming),
+                _running_transport_server() as server,
+                _capture_transport_processes(self.ollama) as processes,
+            ):
+                result = self.ollama.run_ollama_http_transport_process(
+                    _ollama_request(server.url()),
+                    timeout=2,
+                    on_chunk=chunks.append if streaming else None,
+                )
+                self.assertEqual(result, server.response_body)
+                self.assertEqual(chunks, [server.response_body] if streaming else [])
+                self.assertEqual(len(server.request_bodies), 1)
+                self.assertEqual(len(processes), 1)
+                process = processes[0]
+                self.assertEqual(process.poll(), 0)
+                self.assertTrue(process.stdin.closed)
+                self.assertTrue(process.stdout.closed)
+
     def test_production_child_bypasses_ambient_proxy(self) -> None:
         with (
             _running_transport_server() as proxy,
@@ -771,6 +793,8 @@ class ProviderHTTPTransportParentDeathTests(unittest.TestCase):
 
 
 def _pid_exists(process_id: int) -> bool:
+    if os.name == "nt":
+        return _windows_pid_exists(process_id)
     try:
         os.kill(process_id, 0)
     except ProcessLookupError:
@@ -778,6 +802,34 @@ def _pid_exists(process_id: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _windows_pid_exists(process_id: int) -> bool:
+    # os.kill(pid, 0) is not a liveness probe on Windows: use a read-only handle.
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.GetExitCodeProcess.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))
+    kernel.GetExitCodeProcess.restype = ctypes.c_int
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    kernel.CloseHandle.restype = ctypes.c_int
+    handle = kernel.OpenProcess(0x1000, False, process_id)  # QUERY_LIMITED_INFORMATION
+    if not handle:
+        error = ctypes.get_last_error()
+        if error == 87:  # ERROR_INVALID_PARAMETER: no such process.
+            return False
+        if error == 5:  # Access denied does not prove termination.
+            return True
+        raise ctypes.WinError(error)
+    try:
+        status = ctypes.c_uint32()
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(status)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return status.value == 259  # STILL_ACTIVE
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def _wait_for_pid_to_exit(process_id: int, *, timeout_seconds: float) -> bool:

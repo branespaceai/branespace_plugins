@@ -22,6 +22,10 @@ _HTTP_RESPONSE_READ_CHUNK_BYTES = 64 * 1024
 _HTTP_TRANSPORT_FRAME_HEADER = struct.Struct(">cQ")
 _HTTP_TRANSPORT_INPUT_LENGTH = struct.Struct(">Q")
 _HTTP_TRANSPORT_MAX_INPUT_BYTES = 32 * 1024 * 1024
+# Retain 32 MiB for the contextual base; add base64(3 * (16 MiB exchange
+# + 1 MiB catalogue) + 1024 * 256 + 37 * 128 bytes of native framing).
+# This is below 101 MiB; 104 MiB is the finite v4-only parent allowance.
+HTTP_UNIFIED_MAX_INPUT_BYTES = 104 * 1024 * 1024
 _HTTP_TRANSPORT_SUCCESS = b"S"
 _HTTP_TRANSPORT_CHUNK = b"C"
 _HTTP_TRANSPORT_TIMEOUT = b"T"
@@ -163,6 +167,7 @@ def run_ollama_http_transport_process(
     *,
     timeout: int | float,
     on_chunk: Callable[[bytes], None] | None = None,
+    max_input_bytes: int = _HTTP_TRANSPORT_MAX_INPUT_BYTES,
 ) -> bytes:
     """Run one request in an owned process bounded by one absolute deadline."""
 
@@ -174,6 +179,7 @@ def run_ollama_http_transport_process(
         request,
         timeout_seconds=timeout_seconds,
         stream_response=on_chunk is not None,
+        max_input_bytes=max_input_bytes,
     )
     try:
         custody_read_fd, custody_write_fd = os.pipe()
@@ -225,22 +231,39 @@ def run_ollama_http_transport_process(
 
 
 def _spawn_transport_process(custody_read_fd: int) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(
-        (
-            sys.executable,
-            "-I",
-            "-B",
-            "-c",
-            _HTTP_TRANSPORT_CHILD_PROGRAM,
-            str(custody_read_fd),
-        ),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        shell=False,
-        close_fds=True,
-        pass_fds=(custody_read_fd,),
-    )
+    command = (sys.executable, "-I", "-B", "-c", _HTTP_TRANSPORT_CHILD_PROGRAM)
+    options = {
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "shell": False,
+        "close_fds": True,
+    }
+    if os.name != "nt":
+        return subprocess.Popen(
+            (*command, str(custody_read_fd)), pass_fds=(custody_read_fd,), **options
+        )
+
+    import msvcrt
+
+    # CRT descriptors are process-local on Windows. Inherit only the native
+    # read handle; the noninheritable writer remains exclusively with the parent.
+    custody_handle = msvcrt.get_osfhandle(custody_read_fd)
+    startup = subprocess.STARTUPINFO()
+    startup.lpAttributeList = {"handle_list": [custody_handle]}
+    process = None
+    try:
+        os.set_handle_inheritable(custody_handle, True)
+        process = subprocess.Popen((*command, str(custody_handle)), startupinfo=startup, **options)
+    finally:
+        try:
+            os.set_handle_inheritable(custody_handle, False)
+        except BaseException:
+            # A cleanup failure must not lose an already-created child's owner.
+            if process is not None:
+                _kill_and_reap(process)
+            raise
+    return process
 
 
 def _validated_timeout(value: object) -> float:
@@ -254,6 +277,7 @@ def _input_frame(
     *,
     timeout_seconds: float,
     stream_response: bool,
+    max_input_bytes: int = _HTTP_TRANSPORT_MAX_INPUT_BYTES,
 ) -> bytes:
     _require_ollama_url(request.full_url)
     body = request.data
@@ -282,7 +306,11 @@ def _input_frame(
         sort_keys=True,
         separators=(",", ":"),
     ).encode("ascii")
-    if len(payload) > _HTTP_TRANSPORT_MAX_INPUT_BYTES:
+    if (
+        type(max_input_bytes) is not int
+        or max_input_bytes not in (_HTTP_TRANSPORT_MAX_INPUT_BYTES, HTTP_UNIFIED_MAX_INPUT_BYTES)
+        or len(payload) > max_input_bytes
+    ):
         raise OllamaHttpTransportError("provider network failure")
     return _HTTP_TRANSPORT_INPUT_LENGTH.pack(len(payload)) + payload
 
@@ -367,7 +395,10 @@ def _read_streaming_output(
             raise subprocess.TimeoutExpired(process.args, timeout_seconds)
         if process.returncode != 0:
             raise OllamaHttpTransportError("provider network failure")
-        reader.join(timeout=0)
+        reader.join(timeout=max(0.0, deadline - monotonic()))
+        if reader.is_alive() or monotonic() >= deadline:
+            raise subprocess.TimeoutExpired(process.args, timeout_seconds)
+        process.stdout.close()
         return b"".join(collected)
     except subprocess.TimeoutExpired as exc:
         _kill_and_reap(process)
@@ -465,7 +496,9 @@ import urllib.request
 
 FRAME_HEADER = struct.Struct(">cQ")
 INPUT_LENGTH = struct.Struct(">Q")
-MAX_INPUT_BYTES = 32 * 1024 * 1024
+# Parent enforces 32 MiB by default; only validated v4 opts into 104 MiB.
+# This absolute read ceiling precedes parsing and trusts the owned parent pipe.
+MAX_INPUT_BYTES = 104 * 1024 * 1024
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 SUCCESS = b"S"
@@ -549,6 +582,19 @@ def read_input():
         raise ValueError
     return payload
 
+def custody_descriptor(value):
+    descriptor = int(value)
+    if descriptor <= 0:
+        raise ValueError
+    if os.name == "nt":
+        import msvcrt
+        descriptor = msvcrt.open_osfhandle(
+            descriptor, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT
+        )
+    if descriptor < 3:
+        raise ValueError
+    return descriptor
+
 def custody_monitor(file_descriptor):
     try:
         while os.read(file_descriptor, 1):
@@ -619,9 +665,7 @@ def main():
     if len(sys.argv) != 2:
         return 2
     try:
-        custody_fd = int(sys.argv[1])
-        if custody_fd < 3:
-            raise ValueError
+        custody_fd = custody_descriptor(sys.argv[1])
         threading.Thread(target=custody_monitor, args=(custody_fd,), daemon=True).start()
         status, body = perform(read_input())
     except BaseException:
@@ -637,6 +681,7 @@ raise SystemExit(main())
 
 
 __all__ = (
+    "HTTP_UNIFIED_MAX_INPUT_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
     "OllamaHttpTransportError",
     "run_ollama_http_transport_process",
