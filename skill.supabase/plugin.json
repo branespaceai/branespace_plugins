@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.supabase",
+  "name": "Supabase (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "supabase",
+      "description": "Read rows of allowlisted Supabase tables and small text files in allowlisted Storage buckets with curl, run as approved computer commands as a signed-in project user so that the project's row-level security applies, and update one row only in a table the user set up for updates and only after the user agrees to the exact change. Use when the user asks about data in a Supabase project they allowlisted, such as rows of its tables or files in its Storage, or asks to change one row there. Reads only allowlisted tables and Storage buckets as a signed-in project user; never inserts, deletes or uploads anything, never calls database functions or the Auth API, never changes schemas, policies or settings and never uses admin keys. Requires curl and a short-lived sign-in file that the user refreshes in their own terminal.",
+      "path": "skills/supabase/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/supabase/SKILL.md",
+    "skills/supabase/commands.md",
+    "skills/supabase/safety.md",
+    "skills/supabase/setup.md"
+  ]
+}
