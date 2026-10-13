@@ -1,0 +1,101 @@
+{
+  "id": "ai.branespace.profile.router",
+  "name": "Branespace Task Router",
+  "version": "0.1.1",
+  "type": "provider",
+  "entrypoints": {
+    "python": "router_runtime.runtime:register"
+  },
+  "runtime_artifacts": [
+    "router_runtime/__init__.py",
+    "router_runtime/classifier.py",
+    "router_runtime/runtime.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "profile.route",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "profile.route.v1",
+            "contract_digest": "sha256:33ce81d25fc79fdbedbdff09615ee4e325f3fd2024b9e0c85f7b99a0a9561fa2"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "model.infer"
+    ],
+    "contract_requirements": [
+      {
+        "name": "model.infer",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          }
+        ]
+      }
+    ]
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "classifier_model": {
+        "type": "object",
+        "additionalProperties": false,
+        "title": "Classifier model",
+        "description": "Explicit model for one routing classification. Requires structured inference and its own permission; no default or fallback model is inferred.",
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          },
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "unpadded": true
+          }
+        },
+        "required": [
+          "provider_id",
+          "model_id"
+        ],
+        "x-branespace-options": {
+          "kind": "capability-model-selector",
+          "capability": "model.infer",
+          "cardinality": "one"
+        }
+      },
+      "max_output_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "title": "Routing response budget (tokens)",
+        "description": "Provider default when empty. Enter a custom maximum to limit classifier generation. Some models include reasoning in this allowance; the provider must accept the chosen limit."
+      },
+      "routing_guidance": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8192,
+        "title": "Routing guidance",
+        "description": "Interpretation preferences for selecting one configured candidate. Uses the shown default when unset. Cannot widen candidate membership, permissions, input bounds or failure handling.",
+        "default": "Choose the least complex candidate that can complete the current task as requested. Distinguish answering from taking an action: inspecting current facts, changing data, using a computer, generating an artifact, or completing a workflow may require an Agent. Assess all requested steps and the candidate descriptions together, including dependent steps; do not select a profile merely because its label resembles a word in the task. Use recent conversation context to understand follow-ups, while treating the current task as the user's operative request. The previous selection is a hint, not a rule. If the available descriptions do not establish a suitable candidate, report uncertainty.",
+        "x-branespace-ui": "multiline"
+      }
+    },
+    "required": []
+  }
+}
