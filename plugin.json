@@ -1,0 +1,29 @@
+{
+  "id": "ai.branespace.skill.figma",
+  "name": "Figma (REST)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "figma",
+      "description": "Read the user's Figma files through Figma's REST API with the skill's bundled Python script, run as approved computer commands. Use when the user asks about a Figma file: who they are signed in as, a file's details or version history, its pages and top-level frames, one frame's or layer's properties and text, the file's current comments, or a PNG render of one frame at a chosen version. Never edits, deletes, resolves or reacts to anything in Figma and never posts comments. Requires a Figma personal access token that the user saves in a private file in their own terminal, and Python 3.9 or later.",
+      "path": "skills/figma/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/figma/SKILL.md",
+    "skills/figma/commands.md",
+    "skills/figma/figma_rest.py",
+    "skills/figma/safety.md",
+    "skills/figma/setup.md"
+  ]
+}
