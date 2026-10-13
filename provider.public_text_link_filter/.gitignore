@@ -1,0 +1,15 @@
+.DS_Store
+.idea/
+.ruff_cache/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local development state and credentials are not source.
+.pytest_cache/
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
