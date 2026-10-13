@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.notion",
+  "name": "Notion (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "notion",
+      "description": "Find and read Notion pages, page content, blocks, databases and rows that the user shared with a Notion internal connection, through the Notion API with curl run as approved computer commands, and append a note to a page or create a child page only after the user agrees to the exact text. Use when the user asks to search Notion, read a Notion page or its content, list a database's rows or read a property, or add a note or a child page in Notion. Sends only fixed request shapes to api.notion.com; never updates, moves or deletes anything, never comments, uploads files or lists users, and inserts only a note or a child page after the user agrees to the exact text. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/notion/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/notion/SKILL.md",
+    "skills/notion/commands.md",
+    "skills/notion/safety.md",
+    "skills/notion/setup.md"
+  ]
+}
