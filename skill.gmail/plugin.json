@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.gmail",
+  "name": "Gmail (gog)",
+  "version": "0.1.2",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "gmail",
+      "description": "Search and read the user's Gmail and create Gmail drafts with the gog (gogcli) command-line tool, run as approved computer commands. Use when the user asks to find, list, read or summarize their email messages, threads, labels or drafts, or to draft an email or a reply that they will review and send from Gmail themselves. Never sends, deletes, trashes, archives, labels, filters, forwards or changes Gmail settings. Requires gog installed and signed in by the user in their own terminal.",
+      "path": "skills/gmail/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/gmail/SKILL.md",
+    "skills/gmail/commands.md",
+    "skills/gmail/safety.md",
+    "skills/gmail/setup.md"
+  ]
+}

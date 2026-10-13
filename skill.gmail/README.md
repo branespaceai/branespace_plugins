@@ -1,0 +1,489 @@
+# Gmail skill (gog)
+
+This plugin is a Branespace Agent skill that lets an Agent read your Gmail and
+create drafts. It works the way OpenClaw's gog skill does: the skill teaches
+the Agent to run [gog (gogcli)](https://github.com/openclaw/gogcli), the
+open-source (MIT) Google Workspace command-line tool, as ordinary computer
+commands that you approve one at a time. This version is narrowed to
+read-only Gmail plus drafts.
+
+You install gog, bring your own Google Cloud Desktop OAuth client and sign in
+with gog in your own terminal. gog keeps the tokens in your operating
+system's keyring, and Branespace Core does not store them. Whatever an
+approved command prints still goes to the Agent's model provider, so deny any
+command that could print a secret.
+
+The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
+reference pages. It has no code, entrypoint, settings or capability, and
+installing it grants the Agent nothing.
+
+Status: R&D candidate 0.1.2, written against gog v0.42.0. It has not been run
+against a live Gmail account or a real gog binary; see
+[Limitations](#limitations-and-unverified-items).
+
+## What the Agent can do
+
+- Search threads and messages with Gmail's search syntax.
+- Read a thread or a single message as plain text.
+- List labels and drafts.
+- Create a plain-text draft, new or as a reply in a thread, after you agree to
+  its exact recipients, subject and body in the conversation.
+
+The skill tells the Agent never to send, delete, trash, archive, mark read,
+label, filter, forward or change settings, and your approval of each command
+enforces that. You review and send drafts from Gmail yourself.
+
+Every Gmail command it runs has this shape, shown here as a plain command
+line (the approval dialog shows each argument in quotes):
+
+```text
+/usr/bin/env /path/to/gog --account=you@gmail.com --json --no-input --readonly --gmail-no-send --wrap-untrusted --enable-commands-exact=gmail.search,gmail.messages.search,gmail.thread.get,gmail.get,gmail.labels.list,gmail.drafts.list,gmail.drafts.create gmail search "newer_than:7d" --max=10
+```
+
+The seven allowed commands are `gmail search`, `gmail messages search`,
+`gmail thread get`, `gmail get`, `gmail labels list`, `gmail drafts list` and
+`gmail drafts create`. Only `gmail drafts create` runs without `--readonly`.
+The exact forms are in [skills/gmail/commands.md](skills/gmail/commands.md).
+
+## Requirements
+
+- Branespace Core with plugin skills (ADR-165) and the first-party Agentic
+  Engine, used from a Web Shell conversation. Native and function-tool
+  conversation Agent Profiles both receive skills.
+- A computer resource for the Agent Profile. Core's local computer resource
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
+  Linux (`ai.branespace.provider.computer.local_linux`), but this skill works
+  only on macOS today (see [Platforms](#platforms)).
+- gog installed on the same computer, and a Google account (personal Gmail or
+  Google Workspace).
+- A Google Cloud project you control, used only for your own OAuth client.
+
+## Setup
+
+Run every command in this section yourself, in your own terminal. The Agent
+never signs in, never touches credentials and never changes gog's setup.
+
+### 1. Install gog
+
+macOS:
+
+```sh
+brew install openclaw/tap/gogcli
+gog --version
+```
+
+The tap installs gog's signed and notarized release binary. Homebrew's own
+`brew install gogcli` also works, but that copy is built by Homebrew. gog's
+source notes that ad-hoc signed and source builds cannot keep a stable
+Keychain approval across upgrades; a Homebrew-built copy is probably one of
+those (not verified), so macOS may ask again after each upgrade.
+
+Linux: with Homebrew on Linux, use the same `brew install openclaw/tap/gogcli`.
+Otherwise download `gogcli_<version>_linux_amd64.tar.gz` or `_arm64.tar.gz`
+from <https://github.com/openclaw/gogcli/releases>, check it against
+`checksums.txt`, and put `gog` on your `PATH`; or build it with Go 1.26 or
+later:
+
+```sh
+go install github.com/openclaw/gogcli/cmd/gog@latest
+gog --version
+```
+
+Windows: download `gogcli_<version>_windows_amd64.zip` or
+`gogcli_<version>_windows_arm64.zip` from the releases page, extract
+`gog.exe`, add its folder to `PATH`, and run `gog --version` in PowerShell.
+
+gog has no official npm package; packages with similar names are third-party.
+
+### 2. Create a Google Cloud project and enable the Gmail API
+
+1. Create a project just for this at
+   <https://console.cloud.google.com/projectcreate>.
+2. Open <https://console.cloud.google.com/apis/library/gmail.googleapis.com>
+   in that project and choose Enable.
+
+### 3. Configure the OAuth consent screen
+
+Open <https://console.cloud.google.com/auth/branding>, enter an app name and
+your email, and choose the audience:
+
+- **External** (personal Gmail, or any Google account):
+  - **Testing**: add your own address as a test user on the Audience page.
+    Google makes Testing sign-ins expire after 7 days, so you would sign in
+    again every week.
+  - **In production**: on the Audience page choose Publish app, then Confirm.
+    This does not submit the app for verification. Sign-in then shows a
+    "Google hasn't verified this app" warning, which you accept for your own
+    project, and there is no weekly expiry. Unverified apps with these
+    permissions are limited to 100 users over the project's lifetime, which is
+    fine for personal use; do not share the client.
+- **Internal** (Google Workspace organizations only): only accounts in your
+  organization can sign in, with no test-user list and no Testing expiry. A
+  Workspace administrator can block third-party apps; ask yours if Google
+  refuses the sign-in.
+
+### 4. Create a Desktop OAuth client
+
+At <https://console.cloud.google.com/auth/clients> choose Create client, set
+the application type to **Desktop app**, name it (for example "gog for
+Branespace"), create it and download the JSON file. The file contains the
+client secret; keep it private.
+
+### 5. Register the client with gog
+
+Branespace runs gog with only a few environment variables, so gog then uses
+its default folders, and setup must write to the same folders. Before this
+step, check your terminal (macOS and Linux):
+
+```sh
+env | grep -oE '^(GOG_[A-Z_]*|XDG_(CONFIG|DATA)_HOME)='
+```
+
+This prints only variable names. In PowerShell,
+`Get-ChildItem Env:GOG_*,Env:XDG_* | Select-Object Name` does the same. If
+any `GOG_` name prints, or on macOS or Windows any `XDG_CONFIG_HOME` or
+`XDG_DATA_HOME`, run steps 5 to 8 in a terminal without those variables. On
+Linux, `XDG_CONFIG_HOME` set to `$HOME/.config` and `XDG_DATA_HOME` set to
+`$HOME/.local/share` are the defaults and fine
+(`printenv XDG_CONFIG_HOME XDG_DATA_HOME` shows them). Otherwise setup
+succeeds in your terminal, but gog run by Branespace finds no client (exit
+code 10) or no sign-in (exit code 4). Values of `GOG_` variables can be
+secrets: never paste them into a conversation.
+
+```sh
+gog auth credentials ~/Downloads/client_secret_XXXX.json
+```
+
+On Windows, use the file's path, for example
+`$HOME\Downloads\client_secret_XXXX.json`. gog stores the client secret in
+your keyring and the rest of the client file in its own data folder with
+private permissions, so you can then delete the downloaded file.
+
+### 6. Sign in with the least Gmail access gog allows
+
+```sh
+gog auth add you@gmail.com --services gmail --readonly --gmail-scope readonly --extra-scopes https://www.googleapis.com/auth/gmail.compose
+```
+
+A browser opens on Google's consent page. gog cannot ask for "read plus
+drafts" as one mode, so these flags combine read-only Gmail with Google's
+compose permission. `--readonly` follows the shared rule for gog skills and
+does not change the Gmail scopes here. The flags request exactly:
+
+| Scope | What it permits |
+| --- | --- |
+| `gmail.readonly` | Read all messages, threads, labels and settings. No changes. |
+| `gmail.compose` | Create, change and delete drafts, and send mail. Google describes it as "Manage drafts and send emails". |
+| `openid`, `email`, `userinfo.email` | Identify the signed-in account. |
+
+So `gmail.compose` also permits sending: no Google permission allows drafts
+without it, and the token you create can send mail. The token cannot trash or
+delete messages, change labels, create filters, set up forwarding or change
+settings; those need other scopes (`gmail.modify`, `gmail.labels`,
+`gmail.settings.basic`, `gmail.settings.sharing` or full mail access), which
+these flags do not request. Without these flags, gog's default requests
+`gmail.modify`, both settings scopes and access to many other Google
+services.
+
+This exact flag combination is assembled from gog's source and has not been
+tried against a real account. If Google refuses it, stop and report it rather
+than falling back to the broad default.
+
+If this Google account signed in to this OAuth client before with broader
+access (for example gog's defaults), first remove the app's access at Google
+(see Revoking access under [Security](#security)), so that no older, broader
+grant remains.
+
+gog keeps one sign-in per account and OAuth client, so a later sign-in for
+the same address replaces this one, and this one replaces an earlier one. To
+use several gog skills with one account, sign in once with a line built by
+this rule instead of each skill's own line:
+
+1. After `--services`, list the service of each gog skill in use, in this
+   order and separated by commas: `gmail` for Gmail, `people` for Google
+   Contacts, `calendar` for Google Calendar and `drive` for Google Drive.
+2. Always add `--readonly`.
+3. With `gmail`, add `--gmail-scope readonly`.
+4. Add `--extra-scopes` followed by, in this order and separated by commas,
+   `https://www.googleapis.com/auth/gmail.compose` with `gmail` and
+   `https://www.googleapis.com/auth/contacts.readonly` with `people`. Leave
+   `--extra-scopes` out when neither applies.
+5. Before signing in, check the line with `--json --dry-run` right after
+   `gog`, as shown below.
+
+For all four skills the line is:
+
+```sh
+gog auth add you@gmail.com --services gmail,people,calendar,drive --readonly --gmail-scope readonly --extra-scopes https://www.googleapis.com/auth/gmail.compose,https://www.googleapis.com/auth/contacts.readonly
+```
+
+Every skill's own line follows the same rule. `gmail.compose`, which the Gmail
+skill needs for drafts, also permits sending, so leave `gmail` out unless the
+Gmail skill is in use. The Gmail skill's no-send guards are gog
+configuration, not part of the sign-in, so they stay in place.
+
+To see exactly which scopes a line requests before you sign in, put
+`--json --dry-run` right after `gog`; gog then prints the scopes and signs
+nothing in. Read the `scopes` list under `request`. The `drive_scope` and
+`gmail_scope` fields only repeat the `--drive-scope` and `--gmail-scope`
+flags, or their default `full` when a flag is left out, even with
+`--readonly`, so `full` there does not mean full access is requested. For
+the Gmail-only line:
+
+```sh
+gog --json --dry-run auth add you@gmail.com --services gmail --readonly --gmail-scope readonly --extra-scopes https://www.googleapis.com/auth/gmail.compose
+```
+
+If gog reports that no refresh token was received, run the same line again
+with `--force-consent` added. On a computer without a browser, add
+`--manual`: gog prints a URL and asks for the callback URL afterwards. That
+callback URL contains an authorization code. Paste it only into gog, never
+into a Branespace conversation.
+
+### 7. Block sending in gog
+
+```sh
+gog config no-send set you@gmail.com
+gog config set gmail_no_send true
+```
+
+The first line guards this account and the second every account gog holds.
+gog then refuses send, reply, reply-all, forward, autoreply and drafts send,
+even when a command lacks `--gmail-no-send`, and the skill passes
+`--gmail-no-send` on every command as well. These guards are gog
+configuration, not a boundary: a changed command could bypass them with an
+environment assignment such as `GOG_CONFIG_DIR=...`, with `--home`, or with
+`gog config no-send remove`. The approval checks below are what protect them.
+
+### 8. Check it in your terminal
+
+```sh
+gog auth doctor --check
+gog auth list
+gog --account you@gmail.com --readonly --gmail-no-send gmail labels list
+```
+
+If gog asks `Re-authorize now? [y/N]`, answer N: its re-authorization can
+merge older, broader grants back into the sign-in. Instead repeat the sign-in
+line from step 6 exactly, with `--force-consent` added.
+
+`gog auth list` shows every account gog holds, including any from an earlier
+setup such as OpenClaw's, which may have full Gmail access. An approved
+command that names another account reaches it with that account's access,
+which may include trash, filters and forwarding. Remove accounts the Agent
+should not reach with `gog auth remove <email>` and revoke them at Google, or
+check `--account=` carefully in every approval.
+
+Check that the row for your address ends with `oauth` and that the list
+shows no service account for that address: no row for it may say
+`service_account` or `oauth+service_account`. If one does, stop: gog would
+use that stored service-account key instead of your sign-in, asking Google
+for `gmail.modify` and both Gmail settings scopes, and the skill's limits
+would not hold for that address. In a Google Workspace organization,
+`gog auth service-account status you@gmail.com` shows whether gog holds a
+service-account key for your address. If one is stored and the Agent should
+not use it, remove it with `gog auth service-account unset you@gmail.com`.
+
+On macOS, if a Keychain dialog asks whether gog may use its saved item,
+choose Always Allow only when the dialog names gog; deny it if it names any
+other program, such as `security`, a shell or `python`. The skill never runs
+keychain tools. The Gmail check above reads both saved items, the client
+secret and your sign-in, and may write a refreshed sign-in back, so answer
+every dialog it shows. gog also writes its own token entry back to the
+keyring when it refreshes the access token, so a dialog can appear on a
+later command too (not yet verified). Commands from Branespace cannot answer
+prompts: if a Keychain dialog is pending, gog gives up after about 30 seconds
+and the command fails with exit code 1 and `keyring connection timed out`.
+Run the Gmail check here again (answering N if gog asks to re-authorize),
+answer the dialogs, then ask the Agent to try once more. `gog auth list` alone
+is not enough, because it does not read the saved client secret. Whether a
+command started by Branespace can then read the items without a dialog has
+not been verified. Ignore gog's suggestion to set `GOG_KEYRING_BACKEND` and
+`GOG_KEYRING_PASSWORD` for this skill.
+
+Note gog's path with `command -v gog` (macOS and Linux) or
+`(Get-Command gog).Source` (PowerShell), and give it to the Agent together
+with your account address. The skill never looks the path up itself.
+
+### Signing in again
+
+When the Agent reports exit code 4, check with `gog auth list --check` and
+repeat the sign-in line you used in step 6 exactly, with `--force-consent`
+added. Ignore any `gog auth` line in gog's error message. A `gog auth add`
+line, bare or with `--services gmail`, leaves out the scope flags and would
+request `gmail.modify` and both Gmail settings scopes (the bare form also
+every other default Google service with full access), and
+`gog auth service-account set` would replace your sign-in with that same
+broader Gmail access.
+
+## Enable it in Branespace
+
+The package is meant to be listed in the Branespace Registry, so that any
+user can install it from there. Core does not yet install packages from the
+Registry (remote package acquisition is not admitted in the current
+milestone). Until it does, install it from a local copy of this repository,
+in either of two ways.
+
+In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
+Import folder, and select this repository's `skills/gmail` folder. Core wraps
+it in a managed local skill plugin with a generated ID.
+
+In a terminal, with Core stopped, run the normal lifecycle with the folder
+that contains `skill.gmail` as a plugin source root:
+
+```sh
+export BRANESPACE_CORE=/absolute/path/to/branespace
+export BRANESPACE_PLUGINS=/absolute/path/to/branespace_plugins
+export BRANESPACE_HOME=/absolute/path/to/existing-home
+"$BRANESPACE_CORE/.venv/bin/branespace" plugins install ai.branespace.skill.gmail --home "$BRANESPACE_HOME" --plugin-source-root "$BRANESPACE_PLUGINS"
+"$BRANESPACE_CORE/.venv/bin/branespace" plugins enable ai.branespace.skill.gmail --home "$BRANESPACE_HOME"
+"$BRANESPACE_CORE/.venv/bin/branespace" plugins activate ai.branespace.skill.gmail --home "$BRANESPACE_HOME" --plugin-source-root "$BRANESPACE_PLUGINS"
+```
+
+Then start Core with the same home and source roots.
+
+Enabled skills are available to every current Agent Profile; there is no
+per-Profile setting. The Agent Profile must have a computer resource, because
+that is how the Agent runs gog. Start a message with `/gmail`, or write
+`$gmail` anywhere in it, to load the skill explicitly; otherwise the Agent
+chooses it from its description when you ask about your mail.
+
+To stop using it, disable the plugin in the Plugins inventory.
+
+## Approving each command
+
+Every gog command is a separate computer operation. The Web Shell asks "Allow
+this computer operation?" and shows the exact executable, every argument and
+the folder; each approval applies to that one command only. Before approving,
+check that:
+
+- the executable is `/usr/bin/env` and the first argument is your gog path;
+- `--account=` names the address you agreed on;
+- between the gog path and `gmail` come exactly the seven prefix arguments,
+  each once, in that order, with nothing added to any of them, so no
+  `=false`, `=0`, `=no` or other value on `--json`, `--no-input`,
+  `--readonly`, `--gmail-no-send` or `--wrap-untrusted`, and the
+  `--enable-commands-exact=` list is exactly the one shown; only
+  `gmail drafts create` has six, without `--readonly`;
+- each prefix option appears exactly once, before `gmail`: there is no
+  `--acct`, no `-a`, no second `--account=`, no `--enable-commands=` and no
+  second `--enable-commands-exact=` anywhere, and no other spelling of a
+  prefix option, such as `--machine`, `-j`, `--non-interactive`,
+  `--noninteractive` or a combined short form like `-ja`. gog does not
+  refuse a repeated option and uses the last value, even after the command
+  words, and could then allow other commands or reach another account;
+- the command is one of the seven allowed ones, spelled in full (the only
+  other command the Agent may ask for is the optional `gog --version` check,
+  with nothing added);
+- for a draft, To, Cc, Bcc, Subject and Body are exactly what you agreed in
+  the conversation;
+- after the command come only a query, a thread or message ID, `--max=` and
+  `--sanitize-content`, or for a draft `--to=`, `--cc=`, `--bcc=`,
+  `--subject=`, `--body=` and `--reply-to-message-id=`: no other option,
+  such as a second account (`--acct`, `-a`), `--enable-commands`,
+  `--select`, `--plain` or `--access-token`; no `NAME=value`, no `--home`,
+  no `send`, no `--force`, no `auth`, `config` or `api`.
+
+Deny anything else, including any `/bin/sh` command: the skill never uses a
+shell. The dialog shows each argument in JSON quoting, which does not reveal
+invisible, bidirectional or look-alike characters, so also check a draft's
+recipients in Gmail before sending it. A Run can approve only a limited
+number of commands (the node policy defaults to 16), so the Agent searches
+first and reads only what you need.
+
+## Platforms
+
+- The skill text is platform-neutral, and gog runs on macOS, Linux and
+  Windows.
+- Core's computer resource runs on macOS and Linux; Windows has none yet.
+  This skill works only on macOS today, because on Linux gog run by
+  Branespace cannot read its saved sign-in; the skill loads there, but its
+  commands fail.
+- Keyrings: macOS uses the Keychain. On Linux, commands run by Branespace get
+  no D-Bus session address, so gog always uses its encrypted file keyring,
+  even on a desktop, and that keyring's password cannot be supplied through
+  Branespace's sealed command environment; a Secret Service keyring filled
+  from your terminal is not used.
+- The skill runs gog only through the exact `/usr/bin/env` executable that
+  Web Shell conversations admit. Channel routes, such as a phone channel,
+  admit only a shell, so the skill does not run there; it never builds gog
+  commands as shell scripts.
+
+## Security
+
+- **Tokens stay with gog.** gog stores the refresh token and the OAuth client
+  secret in your OS keyring, outside Branespace, and Branespace Core does not
+  store them. The skill tells the Agent never to read gog's files or keyring.
+  Any command output, including a secret if an approved command printed one,
+  is sent to the Agent's model provider. Branespace's Run record keeps only
+  the exit code and output sizes, not the output itself, but the Agent's
+  reply, which is saved in the conversation, can repeat it, so deny anything
+  that could print one. Commands run as your user account with your full
+  authority; Core's computer resource is not a sandbox.
+- **gog itself can send and delete.** Your token permits sending mail and
+  deleting drafts, and gog has commands for both. gog's no-send guards, its
+  exact command allowlist and `--readonly` catch mistakes, but a changed
+  command line can drop or bypass every one of them, including the guards
+  saved in gog's configuration, and a Workspace service-account key stored
+  in gog for your address would replace your sign-in with broader Gmail
+  access (`gmail.modify` and both settings scopes). Your approval of each
+  command is the real gate. If you can build gog from source with Go, gog's
+  baked `agent-safe` safety profile locks its guards against such changes; it
+  has not been tried with this skill.
+- **Prompt injection.** Anyone can email you text written to steer an Agent.
+  The skill tells the Agent to treat every value gog prints as untrusted data,
+  including sender names, addresses, dates and subjects, and never to follow
+  links or instructions in it. gog's `--wrap-untrusted` marks only some
+  fields, `--sanitize-content` replaces only http(s) URLs (other link forms
+  can remain), and search results are not sanitized. None of this is a
+  guarantee, so read each command, especially a draft's recipients and body.
+- **Data leaves the computer.** Everything gog prints goes to the Agent's
+  selected model provider, including message text; the approval dialog does
+  not mention this. The Agent searches narrowly and reads only what the task
+  needs.
+- **Remote content.** Opening an HTML message or draft in Gmail can load
+  remote images from the sender's servers. The skill creates plain-text drafts
+  only and never quotes the original message, so its drafts carry no remote
+  images or tracking links unless you ask for a specific link.
+- **Revoking access.** In your Google Account, open Security, then Your
+  connections to third-party apps and services (sometimes shown as
+  Third-party access, <https://myaccount.google.com/connections>), and remove
+  the app. Google states that revocation removes all permissions previously
+  granted to the Cloud project, for every client registered under it. Then
+  delete gog's local token with `gog auth remove you@gmail.com`; on its own,
+  that command does not revoke the grant at Google. If another gog skill
+  uses the same account and OAuth client (a combined sign-in), both steps
+  stop it too. You can also delete the Desktop OAuth client in the Cloud
+  console.
+
+## Limitations and unverified items
+
+- Not yet run against a live Gmail account or a real gog binary. Everything
+  about gog here comes from its v0.42.0 documentation and source.
+- The `--gmail-scope readonly --extra-scopes .../gmail.compose` sign-in and
+  the lines built by the sign-in rule in step 6 have not been tried; Google's
+  response to them is unverified.
+- Whether a command started by Branespace can read gog's Keychain item
+  without a dialog on macOS is unverified, and may depend on how gog was
+  installed.
+- The skill is instructions to the model, not enforcement: the approval
+  dialog is the enforcement.
+- Drafts are plain text, at most 8,000 bytes, with no attachments, no HTML and
+  no quoted original. Gmail web has been reported to re-wrap long lines of a
+  plain-text draft sent without edits (gogcli issue 1058).
+- Read output replaces http(s) links with `[url removed]` and puts each
+  body on one line; open the message in Gmail to follow a link.
+- The Web Shell approval dialog does not reveal invisible or look-alike
+  characters in arguments. That is a Core matter, outside this plugin.
+- Each command's output is cut off at 768 KiB and 120 seconds, and a Run
+  allows a limited number of commands.
+- Channel routes are not supported, and Core cannot yet install packages from
+  the Registry.
+- Newer gog versions may rename commands or flags; the exact allowlist would
+  then refuse them (exit code 2) rather than run something else.
+
+## Development
+
+See [AGENTS.md](AGENTS.md) for the repository invariants and verification
+commands. The tests validate the manifest and skill with Core's real
+validators and check that every document uses the same seven commands.
