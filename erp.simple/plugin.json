@@ -1,0 +1,3059 @@
+{
+  "id": "ai.branespace.erp.simple",
+  "name": "Simple ERP",
+  "version": "0.4.0",
+  "type": "feature",
+  "entrypoints": {
+    "python": "erp_remote_authority:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "domain.records.external_authority",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.domain_records",
+            "contract_id": "domain.records.external_authority.v1",
+            "contract_digest": "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
+          }
+        ]
+      },
+      {
+        "name": "relevance.query",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.relevance",
+            "contract_id": "relevance.query.v1",
+            "contract_digest": "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
+          }
+        ]
+      },
+      {
+        "name": "erp.records.dml",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.erp.simple",
+            "contract_id": "erp.records.dml.v1",
+            "contract_digest": "sha256:14c162de8ce2830cec9db269307f835aa586497e81b4405a1f69d2892f1659d7"
+          }
+        ]
+      }
+    ],
+    "requires": [],
+    "contracts": [
+      {
+        "contract_id": "erp.records.dml.v1",
+        "capability_name": "erp.records.dml",
+        "semantic_profile": {
+          "profile_id": "erp.records.dml.semantics.v1",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. No mutation is retried; incomplete scans and uncertain effects remain explicit."
+        },
+        "request_schema": {
+          "schema_id": "erp.records.dml.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "statement_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              }
+            },
+            "required": [
+              "schema_version",
+              "statement_json"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "response_schema": {
+          "schema_id": "erp.records.dml.response.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "result_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              }
+            },
+            "required": [
+              "schema_version",
+              "result_json"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "brane_types": [
+    "erp.business_partner",
+    "erp.business_partner.version",
+    "erp.item",
+    "erp.item.version",
+    "erp.warehouse",
+    "erp.warehouse.version",
+    "erp.stock_position",
+    "erp.stock_position.version",
+    "erp.order",
+    "erp.order.version",
+    "erp.order_line",
+    "erp.order_line.version",
+    "erp.invoice",
+    "erp.invoice.version",
+    "erp.payment",
+    "erp.payment.version"
+  ],
+  "relation_types": [
+    "erp.business_partner.has_version",
+    "erp.business_partner.version.has_content_object",
+    "erp.item.has_version",
+    "erp.item.version.has_content_object",
+    "erp.warehouse.has_version",
+    "erp.warehouse.version.has_content_object",
+    "erp.stock_position.has_version",
+    "erp.stock_position.version.has_content_object",
+    "erp.stock_position.version.has_item",
+    "erp.stock_position.version.has_warehouse",
+    "erp.order.has_version",
+    "erp.order.version.has_content_object",
+    "erp.order.version.has_business_partner",
+    "erp.order_line.has_version",
+    "erp.order_line.version.has_content_object",
+    "erp.order_line.version.has_order",
+    "erp.order_line.version.has_item",
+    "erp.order_line.version.has_warehouse",
+    "erp.invoice.has_version",
+    "erp.invoice.version.has_content_object",
+    "erp.invoice.version.has_business_partner",
+    "erp.invoice.version.has_order",
+    "erp.payment.has_version",
+    "erp.payment.version.has_content_object",
+    "erp.payment.version.has_invoice"
+  ],
+  "event_types": [
+    "erp.business_partner.created",
+    "erp.business_partner.replaced",
+    "erp.business_partner.tombstoned",
+    "erp.item.created",
+    "erp.item.replaced",
+    "erp.item.tombstoned",
+    "erp.warehouse.created",
+    "erp.warehouse.replaced",
+    "erp.warehouse.tombstoned",
+    "erp.stock_position.created",
+    "erp.stock_position.replaced",
+    "erp.stock_position.tombstoned",
+    "erp.order.created",
+    "erp.order.replaced",
+    "erp.order.tombstoned",
+    "erp.order_line.created",
+    "erp.order_line.replaced",
+    "erp.order_line.tombstoned",
+    "erp.invoice.created",
+    "erp.invoice.replaced",
+    "erp.invoice.tombstoned",
+    "erp.payment.created",
+    "erp.payment.replaced",
+    "erp.payment.tombstoned"
+  ],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "storage_mode": {
+        "type": "string",
+        "enum": [
+          "local",
+          "supabase"
+        ]
+      }
+    },
+    "required": [
+      "storage_mode"
+    ]
+  },
+  "connection_types": [
+    {
+      "id": "ai.branespace.erp.simple.connection.supabase",
+      "display_name": "Simple ERP Supabase",
+      "aliases": [
+        "erp_supabase"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_url"
+        ]
+      },
+      "secret_requirements": {
+        "secret_key": {
+          "kind": "api_key",
+          "required": true,
+          "display_name": "Secret API key"
+        }
+      },
+      "advertised_roles": [
+        "domain.records.external_authority",
+        "relevance.query"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "erp_remote_authority.py",
+    "erp_relevance_constants.py",
+    "erp_supabase_adapter.py",
+    "erp_supabase_relevance.py",
+    "erp_supabase_transport.py",
+    "web/simple_erp.js",
+    "web/simple_erp.css",
+    "web/contextual.js",
+    "web/contextual.css",
+    "supabase/config.toml",
+    "supabase/functions/_shared/erp_semantic_runtime.ts",
+    "supabase/functions/_shared/erp_semantic_query_loop.ts",
+    "supabase/functions/_shared/erp_semantic_work_loop.ts",
+    "supabase/functions/erp-semantic-query/index.ts",
+    "supabase/functions/erp-semantic-readiness/index.ts",
+    "supabase/functions/erp-semantic-worker/index.ts",
+    "supabase/migrations/20260901100001_create_remote_domain_record_authority_v1.sql",
+    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+    "supabase/migrations/20260925182810_contextual_views_release.sql",
+    "erp_dml/__init__.py",
+    "erp_dml/contracts.py",
+    "erp_dml/language.py",
+    "erp_dml/operations.py",
+    "supabase/migrations/20260926221900_plugin_dml_release.sql",
+    "supabase/migrations/20260927095401_relevance_cosine_contract.sql"
+  ],
+  "provider_runtime_artifacts": [
+    {
+      "provider_id": "ai.branespace.erp.simple.supabase_relevance",
+      "capability_name": "relevance.query",
+      "artifact_paths": [
+        "erp_remote_authority.py",
+        "erp_relevance_constants.py",
+        "erp_supabase_adapter.py",
+        "erp_supabase_relevance.py",
+        "erp_supabase_transport.py",
+        "supabase/config.toml",
+        "supabase/functions/_shared/erp_semantic_runtime.ts",
+        "supabase/functions/_shared/erp_semantic_query_loop.ts",
+        "supabase/functions/_shared/erp_semantic_work_loop.ts",
+        "supabase/functions/erp-semantic-query/index.ts",
+        "supabase/functions/erp-semantic-readiness/index.ts",
+        "supabase/functions/erp-semantic-worker/index.ts",
+        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+        "supabase/migrations/20260925182810_contextual_views_release.sql",
+        "erp_dml/__init__.py",
+        "erp_dml/contracts.py",
+        "erp_dml/language.py",
+        "erp_dml/operations.py",
+        "supabase/migrations/20260926221900_plugin_dml_release.sql",
+        "supabase/migrations/20260927095401_relevance_cosine_contract.sql"
+      ]
+    }
+  ],
+  "semantic_facets": [
+    {
+      "facet_id": "erp.business_partner.name.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.partner_code.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/partner_code",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.role.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/role",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.status.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.country.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/country",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.payment_terms.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/payment_terms",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.business_partner.notes.text.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.business_partner.has_version"
+    },
+    {
+      "facet_id": "erp.item.name.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.sku.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/sku",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.item_kind.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/item_kind",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.unit_of_measure.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/unit_of_measure",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.category.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/category",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.status.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.item.notes.text.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.item.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.name.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.warehouse_code.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/warehouse_code",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.city.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/city",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.country.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/country",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.status.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.warehouse.notes.text.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.warehouse.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.position_name.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/position_name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.bin_code.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/bin_code",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.status.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.last_count_date.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/last_count_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.stock_position.notes.text.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.stock_position.has_version"
+    },
+    {
+      "facet_id": "erp.order.order_number.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/order_number",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.order_kind.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/order_kind",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.order_date.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/order_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.due_date.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/due_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.status.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.currency.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/currency",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.owner.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/owner",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order.notes.text.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order.has_version"
+    },
+    {
+      "facet_id": "erp.order_line.description.text.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "material_kind": "text",
+      "material_selector": "/description",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order_line.has_version"
+    },
+    {
+      "facet_id": "erp.order_line.status.text.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order_line.has_version"
+    },
+    {
+      "facet_id": "erp.order_line.notes.text.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.order_line.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.invoice_number.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/invoice_number",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.invoice_date.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/invoice_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.due_date.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/due_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.status.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.currency.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/currency",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.invoice.notes.text.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.invoice.has_version"
+    },
+    {
+      "facet_id": "erp.payment.payment_reference.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/payment_reference",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.payment_date.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/payment_date",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.method.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/method",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.status.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/status",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    },
+    {
+      "facet_id": "erp.payment.notes.text.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "erp.payment.has_version"
+    }
+  ],
+  "relevance_routes": [
+    {
+      "authority_mode_id": "local",
+      "kind": "host_local_projection"
+    },
+    {
+      "authority_mode_id": "supabase",
+      "kind": "authority_local_provider",
+      "provider_id": "ai.branespace.erp.simple.supabase_relevance",
+      "connection_type_id": "ai.branespace.erp.simple.connection.supabase",
+      "query_mode": "authority_query"
+    }
+  ],
+  "domain_record_authority": {
+    "selector_setting": "/storage_mode",
+    "default_mode": "local",
+    "modes": [
+      {
+        "id": "local",
+        "kind": "core_local"
+      },
+      {
+        "id": "supabase",
+        "kind": "external_provider",
+        "provider_id": "ai.branespace.erp.simple.supabase",
+        "connection_type_id": "ai.branespace.erp.simple.connection.supabase"
+      }
+    ]
+  },
+  "domain_record_types": [
+    {
+      "record_type_id": "erp.business_partner.v1",
+      "stable_brane_type": "erp.business_partner",
+      "version_brane_type": "erp.business_partner.version",
+      "has_version_relation_type": "erp.business_partner.has_version",
+      "version_content_relation_type": "erp.business_partner.version.has_content_object",
+      "created_event_type": "erp.business_partner.created",
+      "replaced_event_type": "erp.business_partner.replaced",
+      "tombstoned_event_type": "erp.business_partner.tombstoned",
+      "record_schema_id": "erp.business_partner.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "partner_code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "supplier",
+              "both"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "on_hold",
+              "inactive"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "payment_terms": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "name",
+          "partner_code",
+          "role",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/partner_code",
+          "/role",
+          "/status",
+          "/country"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/partner_code",
+        "/role",
+        "/status",
+        "/country",
+        "/payment_terms",
+        "/notes"
+      ]
+    },
+    {
+      "record_type_id": "erp.item.v1",
+      "stable_brane_type": "erp.item",
+      "version_brane_type": "erp.item.version",
+      "has_version_relation_type": "erp.item.has_version",
+      "version_content_relation_type": "erp.item.version.has_content_object",
+      "created_event_type": "erp.item.created",
+      "replaced_event_type": "erp.item.replaced",
+      "tombstoned_event_type": "erp.item.tombstoned",
+      "record_schema_id": "erp.item.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "sku": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "item_kind": {
+            "type": "string",
+            "enum": [
+              "stock",
+              "service"
+            ]
+          },
+          "unit_of_measure": {
+            "type": "string",
+            "enum": [
+              "each",
+              "hour",
+              "kilogram",
+              "meter",
+              "liter"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "on_hold",
+              "discontinued"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3
+          },
+          "standard_cost_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sales_price_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reorder_point": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "name",
+          "sku",
+          "item_kind",
+          "unit_of_measure",
+          "status",
+          "currency",
+          "standard_cost_minor",
+          "sales_price_minor",
+          "reorder_point"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/sku",
+          "/item_kind",
+          "/category",
+          "/status"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/sku",
+        "/item_kind",
+        "/unit_of_measure",
+        "/category",
+        "/status",
+        "/notes"
+      ]
+    },
+    {
+      "record_type_id": "erp.warehouse.v1",
+      "stable_brane_type": "erp.warehouse",
+      "version_brane_type": "erp.warehouse.version",
+      "has_version_relation_type": "erp.warehouse.has_version",
+      "version_content_relation_type": "erp.warehouse.version.has_content_object",
+      "created_event_type": "erp.warehouse.created",
+      "replaced_event_type": "erp.warehouse.replaced",
+      "tombstoned_event_type": "erp.warehouse.tombstoned",
+      "record_schema_id": "erp.warehouse.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "warehouse_code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "on_hold",
+              "inactive"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "name",
+          "warehouse_code",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/warehouse_code",
+          "/city",
+          "/country",
+          "/status"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/warehouse_code",
+        "/city",
+        "/country",
+        "/status",
+        "/notes"
+      ]
+    },
+    {
+      "record_type_id": "erp.stock_position.v1",
+      "stable_brane_type": "erp.stock_position",
+      "version_brane_type": "erp.stock_position.version",
+      "has_version_relation_type": "erp.stock_position.has_version",
+      "version_content_relation_type": "erp.stock_position.version.has_content_object",
+      "created_event_type": "erp.stock_position.created",
+      "replaced_event_type": "erp.stock_position.replaced",
+      "tombstoned_event_type": "erp.stock_position.tombstoned",
+      "record_schema_id": "erp.stock_position.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "position_name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "item_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "warehouse_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "bin_code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "quantity_on_hand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "reorder_point": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "on_hold",
+              "inactive"
+            ]
+          },
+          "last_count_date": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "position_name",
+          "item_id",
+          "warehouse_id",
+          "quantity_on_hand",
+          "reorder_point",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/position_name",
+        "summary_fields": [
+          "/bin_code",
+          "/status",
+          "/last_count_date"
+        ]
+      },
+      "semantic_fields": [
+        "/position_name",
+        "/bin_code",
+        "/status",
+        "/last_count_date",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "item_id",
+          "target_record_type_id": "erp.item.v1",
+          "relation_type": "erp.stock_position.version.has_item"
+        },
+        {
+          "field": "warehouse_id",
+          "target_record_type_id": "erp.warehouse.v1",
+          "relation_type": "erp.stock_position.version.has_warehouse"
+        }
+      ]
+    },
+    {
+      "record_type_id": "erp.order.v1",
+      "stable_brane_type": "erp.order",
+      "version_brane_type": "erp.order.version",
+      "has_version_relation_type": "erp.order.has_version",
+      "version_content_relation_type": "erp.order.version.has_content_object",
+      "created_event_type": "erp.order.created",
+      "replaced_event_type": "erp.order.replaced",
+      "tombstoned_event_type": "erp.order.tombstoned",
+      "record_schema_id": "erp.order.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "order_number": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "partner_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "order_kind": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "sales"
+            ]
+          },
+          "order_date": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 1
+          },
+          "due_date": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "approved",
+              "in_progress",
+              "fulfilled",
+              "cancelled"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3
+          },
+          "owner": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "order_number",
+          "partner_id",
+          "order_kind",
+          "order_date",
+          "status",
+          "currency"
+        ]
+      },
+      "display": {
+        "label_field": "/order_number",
+        "summary_fields": [
+          "/order_kind",
+          "/order_date",
+          "/due_date",
+          "/status",
+          "/currency"
+        ]
+      },
+      "semantic_fields": [
+        "/order_number",
+        "/order_kind",
+        "/order_date",
+        "/due_date",
+        "/status",
+        "/currency",
+        "/owner",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "partner_id",
+          "target_record_type_id": "erp.business_partner.v1",
+          "relation_type": "erp.order.version.has_business_partner"
+        }
+      ]
+    },
+    {
+      "record_type_id": "erp.order_line.v1",
+      "stable_brane_type": "erp.order_line",
+      "version_brane_type": "erp.order_line.version",
+      "has_version_relation_type": "erp.order_line.has_version",
+      "version_content_relation_type": "erp.order_line.version.has_content_object",
+      "created_event_type": "erp.order_line.created",
+      "replaced_event_type": "erp.order_line.replaced",
+      "tombstoned_event_type": "erp.order_line.tombstoned",
+      "record_schema_id": "erp.order_line.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1
+          },
+          "order_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "item_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "warehouse_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "line_number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "unit_price_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "fulfilled",
+              "cancelled"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "description",
+          "order_id",
+          "item_id",
+          "line_number",
+          "quantity",
+          "unit_price_minor",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/description",
+        "summary_fields": [
+          "/status"
+        ]
+      },
+      "semantic_fields": [
+        "/description",
+        "/status",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "order_id",
+          "target_record_type_id": "erp.order.v1",
+          "relation_type": "erp.order_line.version.has_order"
+        },
+        {
+          "field": "item_id",
+          "target_record_type_id": "erp.item.v1",
+          "relation_type": "erp.order_line.version.has_item"
+        },
+        {
+          "field": "warehouse_id",
+          "target_record_type_id": "erp.warehouse.v1",
+          "relation_type": "erp.order_line.version.has_warehouse"
+        }
+      ]
+    },
+    {
+      "record_type_id": "erp.invoice.v1",
+      "stable_brane_type": "erp.invoice",
+      "version_brane_type": "erp.invoice.version",
+      "has_version_relation_type": "erp.invoice.has_version",
+      "version_content_relation_type": "erp.invoice.version.has_content_object",
+      "created_event_type": "erp.invoice.created",
+      "replaced_event_type": "erp.invoice.replaced",
+      "tombstoned_event_type": "erp.invoice.tombstoned",
+      "record_schema_id": "erp.invoice.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "invoice_number": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "partner_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "order_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "invoice_date": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 1
+          },
+          "due_date": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "issued",
+              "part_paid",
+              "paid",
+              "void"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3
+          },
+          "total_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "invoice_number",
+          "partner_id",
+          "invoice_date",
+          "status",
+          "currency",
+          "total_minor"
+        ]
+      },
+      "display": {
+        "label_field": "/invoice_number",
+        "summary_fields": [
+          "/invoice_date",
+          "/due_date",
+          "/status",
+          "/currency"
+        ]
+      },
+      "semantic_fields": [
+        "/invoice_number",
+        "/invoice_date",
+        "/due_date",
+        "/status",
+        "/currency",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "partner_id",
+          "target_record_type_id": "erp.business_partner.v1",
+          "relation_type": "erp.invoice.version.has_business_partner"
+        },
+        {
+          "field": "order_id",
+          "target_record_type_id": "erp.order.v1",
+          "relation_type": "erp.invoice.version.has_order"
+        }
+      ]
+    },
+    {
+      "record_type_id": "erp.payment.v1",
+      "stable_brane_type": "erp.payment",
+      "version_brane_type": "erp.payment.version",
+      "has_version_relation_type": "erp.payment.has_version",
+      "version_content_relation_type": "erp.payment.version.has_content_object",
+      "created_event_type": "erp.payment.created",
+      "replaced_event_type": "erp.payment.replaced",
+      "tombstoned_event_type": "erp.payment.tombstoned",
+      "record_schema_id": "erp.payment.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "payment_reference": {
+            "type": "string",
+            "maxLength": 96,
+            "minLength": 1
+          },
+          "invoice_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "payment_date": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 1
+          },
+          "amount_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "card",
+              "cash",
+              "other"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "settled",
+              "reversed"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "payment_reference",
+          "invoice_id",
+          "payment_date",
+          "amount_minor",
+          "method",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/payment_reference",
+        "summary_fields": [
+          "/payment_date",
+          "/method",
+          "/status"
+        ]
+      },
+      "semantic_fields": [
+        "/payment_reference",
+        "/payment_date",
+        "/method",
+        "/status",
+        "/notes"
+      ],
+      "record_references": [
+        {
+          "field": "invoice_id",
+          "target_record_type_id": "erp.invoice.v1",
+          "relation_type": "erp.payment.version.has_invoice"
+        }
+      ]
+    }
+  ],
+  "domain_record_presentations": [
+    {
+      "id": "erp.business_partner.presentation.create.v1",
+      "domain_record_type_id": "erp.business_partner.v1",
+      "operation": "create",
+      "title": "Create business partner",
+      "description": "A customer, supplier, or dual-role trading partner.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Partner name",
+          "control": "text"
+        },
+        {
+          "name": "partner_code",
+          "label": "Partner code",
+          "control": "text"
+        },
+        {
+          "name": "role",
+          "label": "Partner role",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "country",
+          "label": "Country",
+          "control": "text"
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "control": "email"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "payment_terms",
+          "label": "Payment terms",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Create business partner"
+    },
+    {
+      "id": "erp.business_partner.presentation.read.v1",
+      "domain_record_type_id": "erp.business_partner.v1",
+      "operation": "read",
+      "title": "Business partner details",
+      "description": "Review the current business partner record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Partner name",
+          "control": "text"
+        },
+        {
+          "name": "partner_code",
+          "label": "Partner code",
+          "control": "text"
+        },
+        {
+          "name": "role",
+          "label": "Partner role",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "country",
+          "label": "Country",
+          "control": "text"
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "control": "email"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "payment_terms",
+          "label": "Payment terms",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ]
+    },
+    {
+      "id": "erp.business_partner.presentation.update.v1",
+      "domain_record_type_id": "erp.business_partner.v1",
+      "operation": "update",
+      "title": "Update business partner",
+      "description": "Replace the current business partner fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Partner name",
+          "control": "text"
+        },
+        {
+          "name": "partner_code",
+          "label": "Partner code",
+          "control": "text"
+        },
+        {
+          "name": "role",
+          "label": "Partner role",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "country",
+          "label": "Country",
+          "control": "text"
+        },
+        {
+          "name": "email",
+          "label": "Email",
+          "control": "email"
+        },
+        {
+          "name": "phone",
+          "label": "Phone",
+          "control": "tel"
+        },
+        {
+          "name": "payment_terms",
+          "label": "Payment terms",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Save business partner"
+    },
+    {
+      "id": "erp.business_partner.presentation.delete.v1",
+      "domain_record_type_id": "erp.business_partner.v1",
+      "operation": "delete",
+      "title": "Remove business partner",
+      "description": "Remove this business partner from active ERP results.",
+      "action_label": "Remove business partner",
+      "confirmation": "Remove this business partner from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.item.presentation.create.v1",
+      "domain_record_type_id": "erp.item.v1",
+      "operation": "create",
+      "title": "Create item",
+      "description": "A stocked product or service offered or purchased by the business.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Item name",
+          "control": "text"
+        },
+        {
+          "name": "sku",
+          "label": "SKU",
+          "control": "text"
+        },
+        {
+          "name": "item_kind",
+          "label": "Item kind",
+          "control": "select"
+        },
+        {
+          "name": "unit_of_measure",
+          "label": "Unit of measure",
+          "control": "select"
+        },
+        {
+          "name": "category",
+          "label": "Category",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "standard_cost_minor",
+          "label": "Standard cost (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "sales_price_minor",
+          "label": "Sales price (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "reorder_point",
+          "label": "Reorder point",
+          "control": "integer"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Create item"
+    },
+    {
+      "id": "erp.item.presentation.read.v1",
+      "domain_record_type_id": "erp.item.v1",
+      "operation": "read",
+      "title": "Item details",
+      "description": "Review the current item record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Item name",
+          "control": "text"
+        },
+        {
+          "name": "sku",
+          "label": "SKU",
+          "control": "text"
+        },
+        {
+          "name": "item_kind",
+          "label": "Item kind",
+          "control": "select"
+        },
+        {
+          "name": "unit_of_measure",
+          "label": "Unit of measure",
+          "control": "select"
+        },
+        {
+          "name": "category",
+          "label": "Category",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "standard_cost_minor",
+          "label": "Standard cost (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "sales_price_minor",
+          "label": "Sales price (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "reorder_point",
+          "label": "Reorder point",
+          "control": "integer"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ]
+    },
+    {
+      "id": "erp.item.presentation.update.v1",
+      "domain_record_type_id": "erp.item.v1",
+      "operation": "update",
+      "title": "Update item",
+      "description": "Replace the current item fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Item name",
+          "control": "text"
+        },
+        {
+          "name": "sku",
+          "label": "SKU",
+          "control": "text"
+        },
+        {
+          "name": "item_kind",
+          "label": "Item kind",
+          "control": "select"
+        },
+        {
+          "name": "unit_of_measure",
+          "label": "Unit of measure",
+          "control": "select"
+        },
+        {
+          "name": "category",
+          "label": "Category",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "standard_cost_minor",
+          "label": "Standard cost (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "sales_price_minor",
+          "label": "Sales price (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "reorder_point",
+          "label": "Reorder point",
+          "control": "integer"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Save item"
+    },
+    {
+      "id": "erp.item.presentation.delete.v1",
+      "domain_record_type_id": "erp.item.v1",
+      "operation": "delete",
+      "title": "Remove item",
+      "description": "Remove this item from active ERP results.",
+      "action_label": "Remove item",
+      "confirmation": "Remove this item from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.warehouse.presentation.create.v1",
+      "domain_record_type_id": "erp.warehouse.v1",
+      "operation": "create",
+      "title": "Create warehouse",
+      "description": "A physical or logical inventory location.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Warehouse name",
+          "control": "text"
+        },
+        {
+          "name": "warehouse_code",
+          "label": "Warehouse code",
+          "control": "text"
+        },
+        {
+          "name": "city",
+          "label": "City",
+          "control": "text"
+        },
+        {
+          "name": "country",
+          "label": "Country",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create warehouse"
+    },
+    {
+      "id": "erp.warehouse.presentation.read.v1",
+      "domain_record_type_id": "erp.warehouse.v1",
+      "operation": "read",
+      "title": "Warehouse details",
+      "description": "Review the current warehouse record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Warehouse name",
+          "control": "text"
+        },
+        {
+          "name": "warehouse_code",
+          "label": "Warehouse code",
+          "control": "text"
+        },
+        {
+          "name": "city",
+          "label": "City",
+          "control": "text"
+        },
+        {
+          "name": "country",
+          "label": "Country",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "erp.warehouse.presentation.update.v1",
+      "domain_record_type_id": "erp.warehouse.v1",
+      "operation": "update",
+      "title": "Update warehouse",
+      "description": "Replace the current warehouse fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Warehouse name",
+          "control": "text"
+        },
+        {
+          "name": "warehouse_code",
+          "label": "Warehouse code",
+          "control": "text"
+        },
+        {
+          "name": "city",
+          "label": "City",
+          "control": "text"
+        },
+        {
+          "name": "country",
+          "label": "Country",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save warehouse"
+    },
+    {
+      "id": "erp.warehouse.presentation.delete.v1",
+      "domain_record_type_id": "erp.warehouse.v1",
+      "operation": "delete",
+      "title": "Remove warehouse",
+      "description": "Remove this warehouse from active ERP results.",
+      "action_label": "Remove warehouse",
+      "confirmation": "Remove this warehouse from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.stock_position.presentation.create.v1",
+      "domain_record_type_id": "erp.stock_position.v1",
+      "operation": "create",
+      "title": "Create stock position",
+      "description": "The recorded quantity of one item at one warehouse.",
+      "fields": [
+        {
+          "name": "position_name",
+          "label": "Position name",
+          "control": "text"
+        },
+        {
+          "name": "item_id",
+          "label": "Item",
+          "control": "record_reference"
+        },
+        {
+          "name": "warehouse_id",
+          "label": "Warehouse",
+          "control": "record_reference"
+        },
+        {
+          "name": "bin_code",
+          "label": "Bin code",
+          "control": "text"
+        },
+        {
+          "name": "quantity_on_hand",
+          "label": "Quantity on hand",
+          "control": "integer"
+        },
+        {
+          "name": "reorder_point",
+          "label": "Reorder point",
+          "control": "integer"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "last_count_date",
+          "label": "Last count date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create stock position"
+    },
+    {
+      "id": "erp.stock_position.presentation.read.v1",
+      "domain_record_type_id": "erp.stock_position.v1",
+      "operation": "read",
+      "title": "Stock position details",
+      "description": "Review the current stock position record.",
+      "fields": [
+        {
+          "name": "position_name",
+          "label": "Position name",
+          "control": "text"
+        },
+        {
+          "name": "item_id",
+          "label": "Item",
+          "control": "record_reference"
+        },
+        {
+          "name": "warehouse_id",
+          "label": "Warehouse",
+          "control": "record_reference"
+        },
+        {
+          "name": "bin_code",
+          "label": "Bin code",
+          "control": "text"
+        },
+        {
+          "name": "quantity_on_hand",
+          "label": "Quantity on hand",
+          "control": "integer"
+        },
+        {
+          "name": "reorder_point",
+          "label": "Reorder point",
+          "control": "integer"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "last_count_date",
+          "label": "Last count date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "erp.stock_position.presentation.update.v1",
+      "domain_record_type_id": "erp.stock_position.v1",
+      "operation": "update",
+      "title": "Update stock position",
+      "description": "Replace the current stock position fields.",
+      "fields": [
+        {
+          "name": "position_name",
+          "label": "Position name",
+          "control": "text"
+        },
+        {
+          "name": "item_id",
+          "label": "Item",
+          "control": "record_reference"
+        },
+        {
+          "name": "warehouse_id",
+          "label": "Warehouse",
+          "control": "record_reference"
+        },
+        {
+          "name": "bin_code",
+          "label": "Bin code",
+          "control": "text"
+        },
+        {
+          "name": "quantity_on_hand",
+          "label": "Quantity on hand",
+          "control": "integer"
+        },
+        {
+          "name": "reorder_point",
+          "label": "Reorder point",
+          "control": "integer"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "last_count_date",
+          "label": "Last count date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save stock position"
+    },
+    {
+      "id": "erp.stock_position.presentation.delete.v1",
+      "domain_record_type_id": "erp.stock_position.v1",
+      "operation": "delete",
+      "title": "Remove stock position",
+      "description": "Remove this stock position from active ERP results.",
+      "action_label": "Remove stock position",
+      "confirmation": "Remove this stock position from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.order.presentation.create.v1",
+      "domain_record_type_id": "erp.order.v1",
+      "operation": "create",
+      "title": "Create order",
+      "description": "A purchase or sales order header for one business partner.",
+      "fields": [
+        {
+          "name": "order_number",
+          "label": "Order number",
+          "control": "text"
+        },
+        {
+          "name": "partner_id",
+          "label": "Business partner",
+          "control": "record_reference"
+        },
+        {
+          "name": "order_kind",
+          "label": "Order kind",
+          "control": "select"
+        },
+        {
+          "name": "order_date",
+          "label": "Order date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "due_date",
+          "label": "Due date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "owner",
+          "label": "Owner",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Create order"
+    },
+    {
+      "id": "erp.order.presentation.read.v1",
+      "domain_record_type_id": "erp.order.v1",
+      "operation": "read",
+      "title": "Order details",
+      "description": "Review the current order record.",
+      "fields": [
+        {
+          "name": "order_number",
+          "label": "Order number",
+          "control": "text"
+        },
+        {
+          "name": "partner_id",
+          "label": "Business partner",
+          "control": "record_reference"
+        },
+        {
+          "name": "order_kind",
+          "label": "Order kind",
+          "control": "select"
+        },
+        {
+          "name": "order_date",
+          "label": "Order date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "due_date",
+          "label": "Due date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "owner",
+          "label": "Owner",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ]
+    },
+    {
+      "id": "erp.order.presentation.update.v1",
+      "domain_record_type_id": "erp.order.v1",
+      "operation": "update",
+      "title": "Update order",
+      "description": "Replace the current order fields.",
+      "fields": [
+        {
+          "name": "order_number",
+          "label": "Order number",
+          "control": "text"
+        },
+        {
+          "name": "partner_id",
+          "label": "Business partner",
+          "control": "record_reference"
+        },
+        {
+          "name": "order_kind",
+          "label": "Order kind",
+          "control": "select"
+        },
+        {
+          "name": "order_date",
+          "label": "Order date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "due_date",
+          "label": "Due date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "owner",
+          "label": "Owner",
+          "control": "text"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        }
+      ],
+      "action_label": "Save order"
+    },
+    {
+      "id": "erp.order.presentation.delete.v1",
+      "domain_record_type_id": "erp.order.v1",
+      "operation": "delete",
+      "title": "Remove order",
+      "description": "Remove this order from active ERP results.",
+      "action_label": "Remove order",
+      "confirmation": "Remove this order from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.order_line.presentation.create.v1",
+      "domain_record_type_id": "erp.order_line.v1",
+      "operation": "create",
+      "title": "Create order line",
+      "description": "One item and quantity belonging to an order.",
+      "fields": [
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "text"
+        },
+        {
+          "name": "order_id",
+          "label": "Order",
+          "control": "record_reference"
+        },
+        {
+          "name": "item_id",
+          "label": "Item",
+          "control": "record_reference"
+        },
+        {
+          "name": "warehouse_id",
+          "label": "Warehouse",
+          "control": "record_reference"
+        },
+        {
+          "name": "line_number",
+          "label": "Line number",
+          "control": "integer"
+        },
+        {
+          "name": "quantity",
+          "label": "Quantity",
+          "control": "integer"
+        },
+        {
+          "name": "unit_price_minor",
+          "label": "Unit price (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create order line"
+    },
+    {
+      "id": "erp.order_line.presentation.read.v1",
+      "domain_record_type_id": "erp.order_line.v1",
+      "operation": "read",
+      "title": "Order line details",
+      "description": "Review the current order line record.",
+      "fields": [
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "text"
+        },
+        {
+          "name": "order_id",
+          "label": "Order",
+          "control": "record_reference"
+        },
+        {
+          "name": "item_id",
+          "label": "Item",
+          "control": "record_reference"
+        },
+        {
+          "name": "warehouse_id",
+          "label": "Warehouse",
+          "control": "record_reference"
+        },
+        {
+          "name": "line_number",
+          "label": "Line number",
+          "control": "integer"
+        },
+        {
+          "name": "quantity",
+          "label": "Quantity",
+          "control": "integer"
+        },
+        {
+          "name": "unit_price_minor",
+          "label": "Unit price (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "erp.order_line.presentation.update.v1",
+      "domain_record_type_id": "erp.order_line.v1",
+      "operation": "update",
+      "title": "Update order line",
+      "description": "Replace the current order line fields.",
+      "fields": [
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "text"
+        },
+        {
+          "name": "order_id",
+          "label": "Order",
+          "control": "record_reference"
+        },
+        {
+          "name": "item_id",
+          "label": "Item",
+          "control": "record_reference"
+        },
+        {
+          "name": "warehouse_id",
+          "label": "Warehouse",
+          "control": "record_reference"
+        },
+        {
+          "name": "line_number",
+          "label": "Line number",
+          "control": "integer"
+        },
+        {
+          "name": "quantity",
+          "label": "Quantity",
+          "control": "integer"
+        },
+        {
+          "name": "unit_price_minor",
+          "label": "Unit price (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save order line"
+    },
+    {
+      "id": "erp.order_line.presentation.delete.v1",
+      "domain_record_type_id": "erp.order_line.v1",
+      "operation": "delete",
+      "title": "Remove order line",
+      "description": "Remove this order line from active ERP results.",
+      "action_label": "Remove order line",
+      "confirmation": "Remove this order line from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.invoice.presentation.create.v1",
+      "domain_record_type_id": "erp.invoice.v1",
+      "operation": "create",
+      "title": "Create invoice",
+      "description": "An issued or draft amount due from a business partner.",
+      "fields": [
+        {
+          "name": "invoice_number",
+          "label": "Invoice number",
+          "control": "text"
+        },
+        {
+          "name": "partner_id",
+          "label": "Business partner",
+          "control": "record_reference"
+        },
+        {
+          "name": "order_id",
+          "label": "Order",
+          "control": "record_reference"
+        },
+        {
+          "name": "invoice_date",
+          "label": "Invoice date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "due_date",
+          "label": "Due date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "total_minor",
+          "label": "Total (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create invoice"
+    },
+    {
+      "id": "erp.invoice.presentation.read.v1",
+      "domain_record_type_id": "erp.invoice.v1",
+      "operation": "read",
+      "title": "Invoice details",
+      "description": "Review the current invoice record.",
+      "fields": [
+        {
+          "name": "invoice_number",
+          "label": "Invoice number",
+          "control": "text"
+        },
+        {
+          "name": "partner_id",
+          "label": "Business partner",
+          "control": "record_reference"
+        },
+        {
+          "name": "order_id",
+          "label": "Order",
+          "control": "record_reference"
+        },
+        {
+          "name": "invoice_date",
+          "label": "Invoice date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "due_date",
+          "label": "Due date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "total_minor",
+          "label": "Total (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "erp.invoice.presentation.update.v1",
+      "domain_record_type_id": "erp.invoice.v1",
+      "operation": "update",
+      "title": "Update invoice",
+      "description": "Replace the current invoice fields.",
+      "fields": [
+        {
+          "name": "invoice_number",
+          "label": "Invoice number",
+          "control": "text"
+        },
+        {
+          "name": "partner_id",
+          "label": "Business partner",
+          "control": "record_reference"
+        },
+        {
+          "name": "order_id",
+          "label": "Order",
+          "control": "record_reference"
+        },
+        {
+          "name": "invoice_date",
+          "label": "Invoice date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "due_date",
+          "label": "Due date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "currency",
+          "label": "Currency code",
+          "control": "text"
+        },
+        {
+          "name": "total_minor",
+          "label": "Total (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save invoice"
+    },
+    {
+      "id": "erp.invoice.presentation.delete.v1",
+      "domain_record_type_id": "erp.invoice.v1",
+      "operation": "delete",
+      "title": "Remove invoice",
+      "description": "Remove this invoice from active ERP results.",
+      "action_label": "Remove invoice",
+      "confirmation": "Remove this invoice from active ERP results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "erp.payment.presentation.create.v1",
+      "domain_record_type_id": "erp.payment.v1",
+      "operation": "create",
+      "title": "Create payment",
+      "description": "A payment recorded against one invoice.",
+      "fields": [
+        {
+          "name": "payment_reference",
+          "label": "Payment reference",
+          "control": "text"
+        },
+        {
+          "name": "invoice_id",
+          "label": "Invoice",
+          "control": "record_reference"
+        },
+        {
+          "name": "payment_date",
+          "label": "Payment date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "amount_minor",
+          "label": "Amount (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "method",
+          "label": "Method",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create payment"
+    },
+    {
+      "id": "erp.payment.presentation.read.v1",
+      "domain_record_type_id": "erp.payment.v1",
+      "operation": "read",
+      "title": "Payment details",
+      "description": "Review the current payment record.",
+      "fields": [
+        {
+          "name": "payment_reference",
+          "label": "Payment reference",
+          "control": "text"
+        },
+        {
+          "name": "invoice_id",
+          "label": "Invoice",
+          "control": "record_reference"
+        },
+        {
+          "name": "payment_date",
+          "label": "Payment date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "amount_minor",
+          "label": "Amount (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "method",
+          "label": "Method",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "erp.payment.presentation.update.v1",
+      "domain_record_type_id": "erp.payment.v1",
+      "operation": "update",
+      "title": "Update payment",
+      "description": "Replace the current payment fields.",
+      "fields": [
+        {
+          "name": "payment_reference",
+          "label": "Payment reference",
+          "control": "text"
+        },
+        {
+          "name": "invoice_id",
+          "label": "Invoice",
+          "control": "record_reference"
+        },
+        {
+          "name": "payment_date",
+          "label": "Payment date (YYYY-MM-DD)",
+          "control": "text"
+        },
+        {
+          "name": "amount_minor",
+          "label": "Amount (minor units)",
+          "control": "integer"
+        },
+        {
+          "name": "method",
+          "label": "Method",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save payment"
+    },
+    {
+      "id": "erp.payment.presentation.delete.v1",
+      "domain_record_type_id": "erp.payment.v1",
+      "operation": "delete",
+      "title": "Remove payment",
+      "description": "Remove this payment from active ERP results.",
+      "action_label": "Remove payment",
+      "confirmation": "Remove this payment from active ERP results? Its append-only history remains for integrity."
+    }
+  ],
+  "view_types": [
+    {
+      "view_type_id": "erp.simple.workspace.view.v1",
+      "title": "Simple ERP",
+      "description": "Manage partners, items, warehouses, inventory, orders, invoices, and payments.",
+      "script_path": "web/simple_erp.js",
+      "style_path": "web/simple_erp.css",
+      "record_access": [
+        {
+          "record_type_id": "erp.business_partner.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.item.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.warehouse.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.stock_position.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.order.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.order_line.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.invoice.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "erp.payment.v1",
+          "operations": [
+            "query",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        }
+      ]
+    },
+    {
+      "view_type_id": "erp.simple.stock_position.contextual.v1",
+      "title": "Inventory planning",
+      "description": "Review stock availability and replenishment estimates.",
+      "script_path": "web/contextual.js",
+      "style_path": "web/contextual.css",
+      "record_access": [
+        {
+          "record_type_id": "erp.stock_position.v1",
+          "operations": [
+            "read",
+            "propose_update"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "erp.stock_position.v1"
+        }
+      ]
+    }
+  ]
+}

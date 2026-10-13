@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.erp.simple",
+  "summary": "Manage business partners, inventory, orders, invoices and payments.",
+  "description": "Adds a small ERP application with related record grids and forms. It tracks business records; recording a payment is not a bank transfer. Local storage is the default. Optional Supabase authority uses a separately configured dataset, without automatic migration or synchronization. Related-record search needs compatible relevance configuration and permissions."
+}

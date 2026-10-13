@@ -1,0 +1,8 @@
+[functions.erp-semantic-query]
+verify_jwt = false
+
+[functions.erp-semantic-worker]
+verify_jwt = false
+
+[functions.erp-semantic-readiness]
+verify_jwt = false
