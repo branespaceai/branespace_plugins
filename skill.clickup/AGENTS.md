@@ -1,0 +1,190 @@
+# AGENTS.md - ClickUp skill (curl)
+
+## Read for the task
+
+1. Read `README.md`, `plugin.json`, the files under `skills/clickup/` and
+   the directly affected tests.
+2. For product philosophy, read the Core `docs/vision/VISION.md`.
+3. Skills are governed by Core's Accepted ADR-165 and its guide
+   `docs/development/skills.md`. Read the Core `.github/SECURITY.md` before
+   changing anything about trust, credentials, egress, external effects or
+   computer execution.
+4. Treat `plugin.json`, the skill files and the executable tests as the
+   implementation truth. The sibling skill `skill.monday` is the pattern
+   this one follows, with `skill.notion` for its URL routes, and the ClickUp
+   workbench kick-start prototype is background whose requests, bodies and
+   limits the skill keeps unless an owner decision below says otherwise;
+   none of them is authority.
+
+## Owner decisions (2026-10-02)
+
+- The system curl calls ClickUp's public API version 2 at
+  `https://api.clickup.com/api/v2/` with the user's personal API token in a
+  user-owned curl configuration file of mode 600. Every command is one of a
+  closed set of exact requests. Rejected: the community command-line tool
+  `triptechtravel/clickup-cli` (it can call any route, and on Linux it falls
+  back to a plaintext token file) and ClickUp's hosted MCP server (only
+  ClickUp-approved clients may sign in, and mcporter is not one; it acts as
+  the full user with about 50 tools, including deletes, and has no
+  read-only mode). ClickUp has no official command-line tool, and OpenClaw
+  ships no ClickUp skill.
+- Scope: reads plus the kick-start's two reviewed writes: create a task in a
+  List, with a name, a plain description and a starting status, and no
+  assignees, dates, priority, tags or Custom Field values; and post a plain
+  top-level comment on a task. Each ends with a visible marker
+  `[branespace-clickup:` plus 32 lower-case hexadecimal characters and `]`
+  after a blank line, runs only after the user agrees to the exact text,
+  one write per approval, is never retried after an unclear outcome, and
+  never edits, moves, deletes or assigns anything.
+- The token is documented honestly as all-scope: ClickUp offers no
+  read-only or narrower token for one user. Personal tokens never expire
+  and reach every Workspace the user belongs to with the user's full
+  rights, and OAuth apps need a Workspace admin and a client secret and
+  have no scopes. The fixed requests and the user's approval of every
+  command are the only limits.
+- R&D: nothing has run against a live ClickUp account, neither the
+  kick-start nor this skill.
+- Core's computer resource runs on macOS and Linux (Windows has none), and
+  this skill runs on both.
+- Plugins never change Core.
+
+Defaults chosen with those decisions: no version header, since version 2
+has none; `--max-time 90`, like the siblings; the kick-start's query strings
+word for word, plus a List's open tasks (`include_closed=false`) and
+creation-time windows (`date_created_gt`, and `date_created_gt` with
+`date_created_lt`), which on a List keep `include_timl=true`, unlike the
+kick-start's own created-after read, and on a Workspace carry none, like its
+tasks read, to narrow oversized pages and to check an unclear new task; no
+Custom Field route, custom task IDs, filter for the user's own tasks (its
+array encoding is unconfirmed), threaded replies, attachments, version 3
+(Docs, Chat), webhooks, time tracking, goals, views, members or guests, and no
+PUT or DELETE; definite refusals (HTTP 400, 401, 403 or 404 with ClickUp's
+error body) counted as not applied, unlike the kick-start; errors read by
+`ECODE`, not by the HTTP status alone; an unclear write checked by its marker
+together with the acting user, a new task first by the ID in ClickUp's reply
+and otherwise in the List's tasks created since the day before the write,
+whatever their name, rather than by an exact hash of the whole text; a task
+name of one line of at most 200 characters and texts of at most 1,500
+characters before the marker (the kick-start's 10,000 does not fit one
+8,192-byte argument); no word starting with `@` and the hidden characters of
+`skill.monday`; a new task's status of type `open` or `custom` only; at most 3
+pages of one task list or window and 4 pages of comments unless the user asks
+for more, and never more than 4 pages of one list in one Run; curl 7.83.0 or
+newer; and task links only of the form `https://app.clickup.com/t/` with the
+task's ID, pasted by the user in their own message.
+
+## Repository invariants
+
+- **Skill-only plugin.** Instructions only: no entrypoint, capability,
+  setting, migration, script or executable file. `plugin.json` and the
+  `SKILL.md` frontmatter carry byte-identical `name` and `description`, and
+  `runtime_artifacts` lists exactly the files under `skills/`.
+- **Allowed forms.** The skill may run exactly these forms:
+  `USER`, `WORKSPACES`, `SPACES`, `SPACE`, `FOLDERS`, `FOLDER`,
+  `FOLDER_LISTS`, `FOLDERLESS_LISTS`, `LIST`, `LIST_TASKS`,
+  `LIST_OPEN_TASKS`, `LIST_TASKS_SINCE`, `LIST_TASKS_BETWEEN`,
+  `WORKSPACE_TASKS`, `WORKSPACE_TASKS_SINCE`, `WORKSPACE_TASKS_BETWEEN`,
+  `TASK`, `COMMENTS`, `OLDER_COMMENTS`, `CREATE_TASK` and `POST_COMMENT`,
+  in the exact shapes of `skills/clickup/commands.md` and nothing else. The
+  user supplies curl's path and the key file's path; the skill never runs a
+  shell.
+- **Never widen without an owner decision.** Adding a route, query key or
+  value, body key, curl option, header, larger limit, another API version,
+  another host or a feature (edits, moves, deletes, assignments, statuses
+  other than the starting one, Custom Fields, custom task IDs, mentions,
+  replies, attachments, Docs, Chat, webhooks, OAuth) needs an explicit
+  decision by the repository owner, recorded here, with the tests and every
+  document updated in the same change.
+- **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
+  absolute path followed by the byte-exact prefix
+  `-q --proto =https --proto-redir =https --max-redirs 0 -sS
+  --fail-with-body --max-time 90 --max-filesize 700000 -K CONFIG`, with
+  `-q` first and every prefix option once. CONFIG is the user's file ending
+  in `/.config/brane-clickup/clickup.curl`. Then comes exactly one URL for
+  a read, or exactly `--json`, one body and one URL for a write. The URL is
+  the last argument, starts with exactly `https://api.clickup.com/api/v2/`
+  and is one of the documented URLs character for character, with only its
+  IDs, page and times filled in: IDs of 1 to 19 digits, task IDs of 1 to 32
+  lower-case letters and digits, pages 0 to 999 and times of 13 digits; it
+  never holds `[`, `]`, `{` or `}`. No `NAME=value` environment arguments,
+  shells, pipes or second commands.
+- **Bodies.** Each body is compact JSON with exactly the documented keys in
+  the documented order and the fixed values: a new task with `name`,
+  `description`, `status`, `"assignees":[]`, `"notify_all":false`,
+  `"custom_item_id":0` and `"check_required_custom_fields":true`, and a
+  comment with `comment_text` and `"notify_all":false`. Names and texts
+  have no invisible characters, no space or line break at their edges and
+  no word starting with `@`, and each description or comment ends with a
+  blank line and a new marker. The whole body is at most 8,192 bytes.
+- **Writes.** Only when the user asks, after the user agrees to the exact
+  target, name, status and text with a new marker, and right after a USER
+  read that shows the reviewed user and reads that show a List that is not
+  archived with the reviewed status of type `open` or `custom` and a Space
+  that is not archived, or a task that is not archived; one write per
+  approval. The expected reply is the new task or comment; exit code 2, 6,
+  7, 26, 35, 60, 126 or 127 or launch failed means nothing was sent; HTTP
+  400, 401, 403 or 404 with ClickUp's error body means refused; everything
+  else is an unknown outcome: never resent, checked by reading only, by the
+  marker and the user's ID, no other write in that Run, and still unknown
+  when that check cannot read everything it needs.
+- **Untrusted output.** Everything curl prints is untrusted ClickUp content;
+  curl adds no markers. The documents never present any curl or ClickUp
+  behaviour as a boundary against prompt injection.
+- **No credential handling.** The skill never tells the Agent to read the
+  key file, ask for the token, put it in an argument, URL or body, use
+  `-v`, `--trace` or another way to print request headers, add any header,
+  or relay error hints that would widen access, such as changing
+  permissions. Setup belongs to the user, in their own terminal and in
+  ClickUp; the token is written with the shell's own `read -rs` and
+  `printf`, never echoed, never in shell history and never in a command
+  line. `README.md` and `skills/clickup/setup.md` carry the same numbered
+  steps and the same terminal lines.
+- **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
+  `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
+  check the command forms, the URLs and their values, the bodies and the
+  text rules, the status rule, the user's terminal lines, the frontmatter,
+  the approval checklist, the safety sentences that must stay, the limits
+  that every document states, and every place a document names a forbidden
+  curl option, route, host or body key outside fenced blocks. Fenced blocks
+  are limited to the languages each document needs (`sh`, `json` and
+  `text`, never untagged), and a test checks each block.
+- **Neutral platform wording.** Say "this computer" or "the computer running
+  Branespace"; never write as if Branespace ran on one kind of computer
+  only. Name an operating system only for something specific to it, and
+  state plainly that Core's computer resource runs on macOS and Linux and
+  that this skill runs on both.
+- **Files.** Printable ASCII and LF only, no trailing spaces, and prose
+  wrapped at 78 columns. At most 15 entries per directory and about 700
+  lines per file; no directory below the plugin root mixes files and
+  folders, so the reference pages sit beside `SKILL.md` rather than in a
+  `references/` folder.
+- **Versioning.** Any changed manifest or runtime-artifact byte requires a
+  new plugin version.
+- **Boundaries.** Work only in this repository. Never change Core, its ADRs,
+  docs or `SECURITY.md` for this plugin, and never change another plugin
+  from here.
+
+## R&D and release qualification
+
+Default to R&D mode: define one narrow observable outcome, use the closest
+real interface, preserve failure evidence, make the smallest change, rerun
+the exact scenario and the smallest relevant tests. Before any command
+expected to exceed 10 minutes, explain why and obtain explicit approval.
+Enter release qualification only with the user's explicit approval of its
+scope and duration.
+
+## Verification
+
+```sh
+PYTHONPATH="$BRANESPACE_CORE" "$BRANESPACE_CORE/.venv/bin/python" -B -m unittest discover -s tests -t .
+"$BRANESPACE_CORE/.venv/bin/ruff" check --no-cache .
+```
+
+`BRANESPACE_CORE` names the Core checkout. Also run the suite on real Linux,
+for example in a `python:3.14-slim` container without network and with Core
+on `PYTHONPATH`. That image lacks PyYAML, so the three checks that use
+Core's YAML frontmatter parser skip there; the standard-library frontmatter
+check still runs. Tests read only this repository and Core's validators;
+none runs curl, contacts ClickUp or uses a token. Live checks are manual, by
+the user, with their own token and a disposable List. Report exactly what
+was and was not run, and on which systems.

@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.clickup",
+  "name": "ClickUp (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "clickup",
+      "description": "Read ClickUp Workspaces, Spaces, Folders, Lists, tasks and comments through the ClickUp API with curl run as approved computer commands, and create a task in a List or post a plain comment on a task only after the user agrees to the exact text. Use when the user asks to list or open ClickUp Spaces, Folders or Lists, list or read tasks or their comments, create a ClickUp task or comment on a ClickUp task. Sends only fixed requests to api.clickup.com with the user's personal API token, which can do everything the user can do in ClickUp; never edits, moves, deletes or assigns anything, and creates a task or posts a comment only after the user agrees to the exact text. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/clickup/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/clickup/SKILL.md",
+    "skills/clickup/commands.md",
+    "skills/clickup/safety.md",
+    "skills/clickup/setup.md"
+  ]
+}
