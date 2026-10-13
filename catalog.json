@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.spatial.local_lexical",
+  "summary": "Rank related conversations and records by shared words, without model calls.",
+  "description": "A deterministic local keyword-ranking implementation for spatial related-item views. It compares normalized words in the candidates supplied by Core and omits zero-overlap matches. It needs no embedding model, network connection or separate index. Keyword overlap is useful as a lightweight option but is not equivalent to semantic vector retrieval."
+}
