@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.core.connections",
+  "summary": "Handles approved OAuth sign-in for compatible service connections.",
+  "description": "Provides OAuth metadata discovery, browser sign-in, code exchange, token refresh and client setup. Use it with MCP Connections and MCP Gateway when an MCP server requires OAuth. It is not the MCP protocol client and does not create a connection or grant access automatically. Configure the connection and complete its Sign-in and tools steps."
+}
