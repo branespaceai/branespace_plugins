@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.computer.local_windows",
+  "summary": "Run approved commands on the exact tested Windows R&D runtime.",
+  "description": "Separate Windows current-user computer provider. Its current gate accepts only the exercised CPython 3.14.8 / Windows Server 2025 build 26100 / x86-64 envelope. Other Windows builds and architectures remain unavailable. Each operation requires Core authority and approval. Trusted-host execution is not a sandbox; installation grants no execution authority. Source R&D candidate, not release-qualified."
+}

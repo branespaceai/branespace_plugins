@@ -76,8 +76,12 @@ The macOS provider retains its existing native boundary. A separate
 [Linux R&D candidate](plugins/provider.computer.local_linux/README.md) now exists
 for one exact tested CPython 3.14.7/aarch64 LinuxKit container envelope. Its
 container-native evidence does not establish desktop Linux or production
-qualification; other Linux runtimes fail closed. A Windows runtime is not yet
-implemented. Each platform has a separate identity and native gate. The
+qualification; other Linux runtimes fail closed. A separate
+[Windows R&D candidate](plugins/provider.computer.local_windows/README.md) now
+passes signed-package installation, activation, approved execution and remount on
+the exact CPython 3.14.8/Server 2025 build 26100/x86-64 test envelope. Windows
+onboarding and release qualification remain open. Each platform has a separate
+identity and native gate. The
 historical Debian fixtures remain NO_GO evidence, not Linux readiness.
 No universal runtime or cross-platform fallback is provided.
 

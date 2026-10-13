@@ -1,0 +1,41 @@
+{
+  "id": "ai.branespace.provider.computer.local_windows",
+  "name": "Local Windows Computer Provider",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "branespace_computer_local_windows.runtime:register"
+  },
+  "runtime_artifacts": [
+    "branespace_computer_local_windows/__init__.py",
+    "branespace_computer_local_windows/errors.py",
+    "branespace_computer_local_windows/execution.py",
+    "branespace_computer_local_windows/native.py",
+    "branespace_computer_local_windows/principal.py",
+    "branespace_computer_local_windows/resources.py",
+    "branespace_computer_local_windows/runtime.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "computer.execute",
+        "risk_class": "critical",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.computer_resources",
+            "contract_id": "computer.execute.trusted_host.windows_create_process.v1",
+            "contract_digest": "sha256:fe203dd7519ca4a26a861f6bfbe87d69a69d6a602e5afee5e232d135290d531b"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {}
+}
