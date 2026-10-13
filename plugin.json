@@ -1,12 +1,128 @@
 {
   "id": "ai.branespace.channel.slack",
-  "name": "Slack Channel",
-  "version": "0.1.0",
+  "name": "Slack",
+  "version": "0.3.0",
   "type": "channel",
-  "entrypoints": {},
+  "entrypoints": {
+    "python": "slack_channel.provider:register"
+  },
   "capabilities": {
-    "provides": [],
-    "requires": []
+    "provides": [
+      {
+        "name": "channel.inspect",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.inspect.v1",
+            "contract_digest": "sha256:582a871aeddb8324805cd811e509c4e4a3f7548dae888f50c0948e905f2d2560"
+          }
+        ]
+      },
+      {
+        "name": "channel.receive_text",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.receive_text.v1",
+            "contract_digest": "sha256:b5e99355cea2894cf7056dbf4d890767025e385f5a2aac5f4638b51395233f8e"
+          }
+        ]
+      },
+      {
+        "name": "channel.send_text",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.send_text.v1",
+            "contract_digest": "sha256:cbe6ccb6df3b136491d1e0ef3aaac5da88e39b2970c674493be43ce18f605d31"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.inspect",
+        "risk_class": "low",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.inspect.v1",
+            "contract_digest": "sha256:fe67a5e2252a76960dc64021a92e7049fc961c7d9378745a897a3e7003fe18ab"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.action",
+        "risk_class": "critical",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.action.v1",
+            "contract_digest": "sha256:713c6e094848109c6df5588a60101557a531d8f9923cee7ed2363d8fe7987444"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "channel.inspect",
+      "channel.receive_text",
+      "channel.send_text",
+      "channel.setup.inspect",
+      "channel.setup.action"
+    ],
+    "contract_requirements": [
+      {
+        "name": "channel.inspect",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.inspect.v1",
+            "contract_digest": "sha256:582a871aeddb8324805cd811e509c4e4a3f7548dae888f50c0948e905f2d2560"
+          }
+        ]
+      },
+      {
+        "name": "channel.receive_text",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.receive_text.v1",
+            "contract_digest": "sha256:b5e99355cea2894cf7056dbf4d890767025e385f5a2aac5f4638b51395233f8e"
+          }
+        ]
+      },
+      {
+        "name": "channel.send_text",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.send_text.v1",
+            "contract_digest": "sha256:cbe6ccb6df3b136491d1e0ef3aaac5da88e39b2970c674493be43ce18f605d31"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.inspect",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.inspect.v1",
+            "contract_digest": "sha256:fe67a5e2252a76960dc64021a92e7049fc961c7d9378745a897a3e7003fe18ab"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.action",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.action.v1",
+            "contract_digest": "sha256:713c6e094848109c6df5588a60101557a531d8f9923cee7ed2363d8fe7987444"
+          }
+        ]
+      }
+    ]
   },
   "brane_types": [],
   "relation_types": [],
@@ -19,24 +135,43 @@
     {
       "id": "ai.branespace.channel.slack.connection.workspace",
       "display_name": "Slack Workspace",
-      "aliases": ["slack"],
+      "aliases": [
+        "slack"
+      ],
       "settings_schema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {
-          "workspace_id": {"type": "string"}
-        },
+        "properties": {},
         "required": []
       },
       "secret_requirements": {
         "bot_token": {
           "kind": "bearer_token",
           "required": true,
-          "display_name": "Bot token"
+          "display_name": "Bot token (xoxb-)"
+        },
+        "app_token": {
+          "kind": "bearer_token",
+          "required": true,
+          "display_name": "App-level token (xapp-)"
         }
       },
-      "advertised_roles": ["channel.send_message"],
+      "advertised_roles": [
+        "channel.send_message"
+      ],
       "default_recommended": false
     }
+  ],
+  "runtime_artifacts": [
+    "slack_channel/__init__.py",
+    "slack_channel/app_manifest.json",
+    "slack_channel/native_open.py",
+    "slack_channel/native_process.py",
+    "slack_channel/native_setup.py",
+    "slack_channel/provider.py",
+    "slack_channel/routing.py",
+    "slack_channel/socket_mode.py",
+    "slack_channel/web_api.py",
+    "slack_channel/websocket.py"
   ]
 }
