@@ -1,0 +1,53 @@
+{
+  "id": "ai.branespace.scheduler.local",
+  "name": "Local Scheduler",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "scheduler_runtime.runtime:register"
+  },
+  "runtime_artifacts": [
+    "scheduler_runtime/__init__.py",
+    "scheduler_runtime/calendar.py",
+    "scheduler_runtime/runtime.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "schedule.next",
+        "risk_class": "low",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "schedule.next.v1",
+            "contract_digest": "sha256:c6f55b4b4643a5eb5c36b4c2206799a7960ff018e34686747d66996ec356df31"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {
+    "type": "object",
+    "properties": {
+      "conversation_mode": {
+        "type": "string",
+        "enum": [
+          "new",
+          "reuse"
+        ],
+        "default": "new",
+        "title": "Conversations for scheduled runs",
+        "description": "Default for newly created schedules: new creates a separate conversation for each run; reuse continues one conversation belonging to the scheduled task."
+      }
+    },
+    "additionalProperties": false,
+    "required": []
+  }
+}
