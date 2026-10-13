@@ -21,11 +21,13 @@ release qualification, native platform support or live-service interoperability.
 
 ## History preservation
 
-The import retains source commits and authors without squashing. Original branch
-heads are retained under `archive/<folder>/<original-branch>`; historical tags are
-namespaced under `archive/<folder>/`. These tags retain their original meaning
-and do not create a new Branespace release. The default branch places each
-plugin's reviewed source snapshot under its existing folder name.
+The import retains source commits and authors without squashing. Every original
+branch head is an ancestor of `main`, which carries those histories remotely.
+The `archive/<folder>/<original-branch>` references remain local and in private
+recovery backups; they are not published as redundant remote branches. Three
+existing historical tags are namespaced under `archive/<folder>/`. They retain
+their original meaning and do not create a new Branespace release. The default
+branch places each plugin's reviewed source snapshot under its existing folder.
 
 Existing release and conformance tooling that assumes each folder is a separate
 Git root must be adapted and verified for commit-plus-subpath coordinates before
@@ -44,7 +46,7 @@ Licenses belong to their stated files and components. This repository does not
 apply Core's license to folders that lack a license or resolve pending ownership
 or third-party terms. Those decisions remain prerequisites for public publication.
 
-The user explicitly selected this 47-folder monorepo layout. Its root therefore
-retains those cohesive source folders despite the usual 15-entry structure limit;
+The approved repository layout intentionally retains these 47 cohesive plugin
+folders at the monorepo root despite the usual 15-entry structure limit;
 README.md and .gitignore are standard repository metadata. This bounded root
 layout choice does not exempt plugin internals from their structural rules.
