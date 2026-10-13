@@ -56,7 +56,7 @@ INSERT INTO plugins (
   'The official Simple CRM R&D example. The plugin owns every CRM schema, relation, semantic facet, CRUD presentation, and its bounded sandbox view. Local mode uses private local Branespace record truth and host-local semantic projection. The optional Supabase mode makes one configured remote database authoritative and performs gte-small embedding plus HNSW cosine retrieval inside that authority without synchronization, local mirroring, or host fallback. The browser view remains sandboxed. Install this development checkout from the explicit local plugin source root.',
   'trusted-native',
   'official',
-  '0.4.0',
+  '0.7.0',
   'alpha',
   'AGPL-3.0-only',
   NULL,
@@ -118,11 +118,11 @@ INSERT INTO plugin_permissions (
 INSERT INTO plugin_contributions (
   plugin_id, kind, contribution_count, label
 ) VALUES
-  ('ai.branespace.crm.simple', 'domain-record-type', 5, 'CRM record types'),
-  ('ai.branespace.crm.simple', 'presentation', 20, 'CRM CRUD forms'),
-  ('ai.branespace.crm.simple', 'view', 1, 'Sandboxed Simple CRM application'),
+  ('ai.branespace.crm.simple', 'domain-record-type', 6, 'CRM record types'),
+  ('ai.branespace.crm.simple', 'presentation', 21, 'CRM CRUD forms'),
+  ('ai.branespace.crm.simple', 'view', 3, 'Sandboxed Simple CRM application'),
   ('ai.branespace.crm.simple', 'external-authority-provider', 1, 'Optional Supabase CRM authority'),
-  ('ai.branespace.crm.simple', 'semantic-facet', 22, 'Mode-independent CRM semantic facets'),
+  ('ai.branespace.crm.simple', 'semantic-facet', 23, 'Mode-independent CRM semantic facets'),
   ('ai.branespace.crm.simple', 'relevance-provider', 1, 'Supabase authority-local semantic relevance');
 
 INSERT INTO plugin_versions (
@@ -132,14 +132,14 @@ INSERT INTO plugin_versions (
   signature_status, compatibility_json, status
 ) VALUES (
   'ai.branespace.crm.simple',
-  '0.4.0',
+  '0.7.0',
   'alpha',
   '2026-09-04T00:00:00.000Z',
   'Adds mode-independent semantic facets and an authority-local Supabase gte-small/pgvector HNSW relevance projection with durable checkpointing, content-free readiness, and no local mirror or fallback. Install from the explicit plugin source root; Registry acquisition is unavailable.',
-  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.4.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with optional Supabase record authority and authority-local semantic relevance.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","relevance.query.remote","secrets.supabase"],"dependencies":[]}',
-  '55d920cf3bde0ae05decf04dd08009f4664c638d2fb82619bc90c395a20a7390',
-  'development-unavailable/ai.branespace.crm.simple/0.4.0',
-  '52775f762fede584548b245e5462b4d2254373608c78951c74ead54649628a17',
+  '{"$schema":"https://branespace.ai/schemas/plugin-manifest.schema.json","manifestVersion":"1.0","id":"ai.branespace.crm.simple","name":"Simple CRM","version":"0.7.0","publisher":"ai.branespace","license":"AGPL-3.0-only","trust":"trusted-native","summary":"A local-first CRM with optional Supabase record authority and authority-local semantic relevance.","compatibility":{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]},"permissions":["backend.trusted-native","domain.records.external-authority","network.configured-supabase","relevance.query.remote","secrets.supabase"],"dependencies":[]}',
+  '3511007e1f028a00d958ab296ef84f720a7bbd5da876a3f0cd0b79125b17e0e2',
+  'development-unavailable/ai.branespace.crm.simple/0.7.0',
+  '94b1127caeb44c8443f643b83a4bd2b8aaf93c70642011904e7367bd0c7c2c7c',
   0,
   'prototype-unsigned',
   '{"kernel":">=0.1.0rc1 <0.2.0","platforms":["macOS","Linux","Windows"]}',

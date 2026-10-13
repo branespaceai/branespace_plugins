@@ -23,7 +23,7 @@ def migration() -> str:
 
 
 class SupabaseMigrationContractTests(unittest.TestCase):
-    def test_baseline_migration_remains_byte_exact_and_precedes_one_additive_migration(
+    def test_baseline_migration_remains_byte_exact_before_additive_migrations(
         self,
     ) -> None:
         source = migration()
@@ -39,6 +39,10 @@ class SupabaseMigrationContractTests(unittest.TestCase):
             (
                 "20260831100001_create_remote_domain_record_authority_v1.sql",
                 "20260904000001_add_semantic_relevance_v1.sql",
+                "20260925182810_contextual_views_release.sql",
+                "20260926221857_plugin_dml_release.sql",
+                "20260927095400_relevance_cosine_contract.sql",
+                "20260927234831_query_reports_generation_2.sql",
             ),
         )
         self.assertEqual(hashlib.sha256(MIGRATION_PATH.read_bytes()).hexdigest(), BASELINE_SHA256)

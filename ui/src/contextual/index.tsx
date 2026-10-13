@@ -1,0 +1,11 @@
+import { render } from "solid-js/web";
+import "@brane-uikit/styles.css";
+import "./contextual.css";
+import { applyDefaultAppearance } from "../common/appearance";
+import { createContextBridge } from "./bridge";
+import { ContextualApp } from "./App";
+import { config } from "./config";
+applyDefaultAppearance();
+const bridge = createContextBridge(config.viewTypeId);
+const dispose = render(() => <ContextualApp bridge={bridge} config={config} />, document.body);
+window.addEventListener("pagehide", () => { dispose(); bridge.dispose(); }, { once: true });

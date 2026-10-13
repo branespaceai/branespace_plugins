@@ -1,0 +1,10 @@
+.query-result-categories { display:flex; flex-wrap:wrap; gap:var(--br-space-2, .5rem); margin-block:1rem; }
+.query-result-categories [aria-pressed="true"] { outline:2px solid var(--br-accent, #bba3f4); outline-offset:2px; }
+.query-result-app .report-table th { white-space:nowrap; }
+.query-result-app .report-table td { max-width:24rem; overflow-wrap:anywhere; }
+
+/* A particle is a compact visualization; secondary controls follow the data. */
+.query-result-app { padding: .75rem; }
+.query-result-app .report-coverage { margin: 0 0 .6rem; padding: .5rem .65rem; font-size: .75rem; }
+.query-result-app .report-overview { padding: .6rem; }
+.query-result-app .report-filters { margin-block-start: .9rem; }

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unittest
 from pathlib import Path
@@ -108,14 +110,18 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
         self.assertIn("'gte-small'", source)
         for digest in (
             CRM_SUPABASE_RELEVANCE_ALGORITHM_DIGEST,
-            CRM_SUPABASE_RELEVANCE_GENERATION_DIGEST,
+            "sha256:408a39b68eefa55933aa307ab7fe34cbaaf9fc0494f5c601ae5c0314cbe32487",
             CRM_SUPABASE_RELEVANCE_RANKING_SPACE_DIGEST,
             CRM_SUPABASE_RELEVANCE_REPRESENTATION_RECIPE_DIGEST,
             CRM_SUPABASE_RELEVANCE_RERANK_RULE_DIGEST,
-            *CRM_SEMANTIC_FACET_DIGESTS.values(),
+            *(
+                digest
+                for facet, digest in CRM_SEMANTIC_FACET_DIGESTS.items()
+                if facet != "crm.query_report.summary.text.v1"
+            ),
         ):
             self.assertIn(digest, source)
-        self.assertIn(CRM_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST.removeprefix("sha256:"), source)
+        self.assertIn("a3cd20c1e2546ace475def3b191a1d59c3329d8294bd0ef35aed76eb11da59de", source)
 
     def test_queue_claim_retry_checkpoint_and_stale_completion_are_durable(self) -> None:
         source = migration().casefold()
@@ -431,6 +437,286 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
         )
         for role in ("public", "anon", "authenticated"):
             self.assertIsNone(re.search(rf"grant\s+.+?\s+to\s+{role}(?:\s|;)", lowered))
+
+    def test_current_cosine_contract_upgrade_preserves_exact_seals_and_scores(self) -> None:
+        from branespace.plugin_api.contracts.relevance.query_v1 import (
+            RELEVANCE_QUERY_CONTRACT_DIGEST,
+            RelevanceQueryRequest,
+        )
+
+        manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text())
+        version = manifest["version"]
+        upgrade = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_relevance_cosine_contract.sql")
+        )
+        source = upgrade.read_text()
+        self.assertIn(str(upgrade.relative_to(REPOSITORY_ROOT)), manifest["runtime_artifacts"])
+        self.assertIn(
+            str(upgrade.relative_to(REPOSITORY_ROOT)),
+            manifest["provider_runtime_artifacts"][0]["artifact_paths"],
+        )
+        previous = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_plugin_dml_release.sql")
+        ).read_text()
+        old = "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+        marker = "'score', jsonb_build_object("
+        replacement = "'score', jsonb_build_object('metric', 'cosine_similarity',"
+        for schema, name in (
+            ("api", "semantic_relevance_readiness"),
+            ("private", "semantic_query_preflight_receipt"),
+            ("api", "query_semantic_relevance"),
+        ):
+            full = f"branespace_crm_{schema}.{name}"
+            pattern = rf"create or replace function {re.escape(full)}\([\s\S]*?as \$function\$([\s\S]*?)\$function\$;"
+            body = re.search(pattern, migration()).group(1)
+            body = body.replace("'0.4.0'", "'0.6.0'")
+            expected = body.replace(old, RELEVANCE_QUERY_CONTRACT_DIGEST)
+            self.assertNotEqual(body, expected)
+            if name == "query_semantic_relevance":
+                self.assertEqual(body.count(marker), 1)
+                self.assertIn("operator(extensions.<=>)", body)
+                self.assertIn("canonical_decimal(1.0 - claim.distance)", body)
+                expected = expected.replace(marker, replacement)
+            else:
+                self.assertIn(hashlib.sha256(body.encode()).hexdigest(), previous)
+            self.assertIn(hashlib.sha256(body.encode()).hexdigest(), source)
+            self.assertIn(hashlib.sha256(expected.encode()).hexdigest(), source)
+        self.assertIn("if v_digest = v_entry.upgraded_digest then", source)
+        self.assertIn("if v_digest <> v_entry.baseline_digest then", source)
+        self.assertIn("pg_catalog.pg_get_functiondef(v_oid)", source)
+        self.assertIn(marker, source)
+        self.assertIn(replacement, source)
+        self.assertTrue(source.rstrip().endswith("commit;"))
+        for forbidden in ("drop ", "grant ", "revoke ", "alter table", "update ", "delete "):
+            self.assertNotIn(forbidden, source.casefold())
+
+        fixture = (REPOSITORY_ROOT / "tests/semantic_query_preflight.sql").read_text()
+        match = re.search(r"\$request\$\s*(\{.*?\})\s*\$request\$", fixture, re.S)
+        request = json.loads(match.group(1))
+        parsed = RelevanceQueryRequest.from_payload(request)
+        self.assertEqual(
+            parsed.payload["route"]["contract_digest"], RELEVANCE_QUERY_CONTRACT_DIGEST
+        )
+        self.assertEqual(request["route"]["source_plugin_version"], version)
+        self.assertEqual(request["route"]["provider_plugin_version"], version)
+
+        def digest(value):
+            encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            return "sha256:" + hashlib.sha256(encoded.encode()).hexdigest()
+
+        server = digest(
+            {
+                "digest_protocol": "semantic.query.preflight.server_request_digest.v1",
+                "request": request,
+            }
+        )
+        receipt = {
+            "schema_id": "crm.semantic.query.preflight.receipt.v1",
+            "schema_version": 1,
+            "accepted": True,
+            "operation_id": request["operation_id"],
+            "request_digest": request["operation_seal"]["request_digest"],
+            "operation_route_digest": request["route"]["route_digest"],
+            "authority_scope_digest": request["route"]["authority_scope_digest"],
+            "deadline_unix_ms": request["deadline_unix_ms"],
+            "corpus_revision": request["route"]["corpus_revision"],
+            "server_request_digest": server,
+        }
+        receipt_digest = digest(
+            {
+                "digest_protocol": "semantic.query.preflight.receipt_digest.v1",
+                "receipt": receipt,
+            }
+        )
+        self.assertIn(server, fixture)
+        self.assertIn(receipt_digest, fixture)
+
+    def test_report_upgrade_fences_all_six_function_bodies_and_preserves_privileges(self) -> None:
+        source = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_query_reports_generation_2.sql")
+        ).read_text()
+        prior = (
+            migration()
+            + (
+                REPOSITORY_ROOT
+                / "supabase/migrations"
+                / "20260831100001_create_remote_domain_record_authority_v1.sql"
+            ).read_text()
+        )
+        bodies = dict(
+            re.findall(
+                r"create or replace function (branespace_crm_[a-z]+\.[a-z_]+)\(.*?as \$function\$(.*?)\$function\$;",
+                prior,
+                re.S | re.I,
+            )
+        )
+        cosine = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_relevance_cosine_contract.sql")
+        ).read_text()
+        old_contract = "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+        new_contract = "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
+        for name in (
+            "branespace_crm_api.semantic_relevance_readiness",
+            "branespace_crm_private.semantic_query_preflight_receipt",
+        ):
+            bodies[name] = (
+                bodies[name].replace("'0.4.0'", "'0.6.0'").replace(old_contract, new_contract)
+            )
+        name = "branespace_crm_api.query_semantic_relevance"
+        bodies[name] = (
+            bodies[name]
+            .replace(old_contract, new_contract)
+            .replace(
+                "'score', jsonb_build_object(",
+                "'score', jsonb_build_object('metric', 'cosine_similarity',",
+            )
+        )
+        entries = re.findall(
+            r"\('(branespace_crm_[^']+)', '([a-f0-9]{64})', '([a-f0-9]{64})'\)", source
+        )
+        self.assertEqual(len(entries), 6)
+        for signature, before, after in entries:
+            body = bodies[signature.split("(")[0]]
+            self.assertEqual(hashlib.sha256(body.encode()).hexdigest(), before)
+            if "readiness" in signature or "query_" in signature:
+                self.assertIn(before, cosine)
+            replacements = source.split(") as replacements(before, after)", 1)[0].rsplit(
+                "for v_replace in select * from (values", 1
+            )[1]
+            for first, second in re.findall(
+                r"\('((?:[^']|'')*)', '((?:[^']|'')*)'\)", replacements
+            ):
+                body = body.replace(first.replace("''", "'"), second.replace("''", "'"))
+            self.assertEqual(hashlib.sha256(body.encode()).hexdigest(), after)
+            if "assert_fence" in signature:
+                self.assertIn("metadata.plugin_version = '0.7.0'", body)
+            else:
+                self.assertNotIn("generation = 1", body)
+                self.assertNotIn("'index_generation', 1", body)
+        for forbidden in ("drop ", "grant ", "revoke ", "alter table", "delete from"):
+            self.assertNotIn(forbidden, source.casefold())
+        self.assertIn("pg_catalog.pg_get_functiondef(v_oid)", source)
+        self.assertIn("if v_digest <> v_entry.baseline_digest then", source)
+        self.assertIn("if v_digest = v_entry.upgraded_digest then continue", source)
+
+    def test_report_declaration_facets_and_generation_match_the_manifest(self) -> None:
+        source = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_query_reports_generation_2.sql")
+        ).read_text()
+        manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text())
+
+        def digest(value):
+            return (
+                "sha256:"
+                + hashlib.sha256(
+                    json.dumps(
+                        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                    ).encode()
+                ).hexdigest()
+            )
+
+        def normalize(value):
+            if isinstance(value, dict):
+                return {
+                    key: sorted(item) if key in {"required", "enum"} else normalize(item)
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [normalize(item) for item in value]
+            return value
+
+        records = {
+            item["record_type_id"]: digest(
+                {
+                    "protocol": "branespace.domain_record_declaration_digest.v1",
+                    "plugin_id": manifest["id"],
+                    "declaration": normalize(item),
+                }
+            )
+            for item in manifest["domain_record_types"]
+        }
+        record_set = digest(
+            {
+                "protocol": "branespace.domain_record_declaration_set_digest.v1",
+                "plugin_id": manifest["id"],
+                "declarations": [
+                    {"record_type_id": key, "declaration_digest": records[key]}
+                    for key in sorted(records)
+                ],
+            }
+        )
+        authority = digest(
+            {
+                "protocol": "branespace.domain_record_authority_declaration_digest.v1",
+                "plugin_id": manifest["id"],
+                "declaration": manifest["domain_record_authority"],
+                "record_declaration_set_digest": record_set,
+            }
+        )
+        self.assertEqual(len(records), 6)
+        for expected in (
+            records["crm.query_report.v1"],
+            record_set,
+            authority,
+            CRM_SUPABASE_RELEVANCE_GENERATION_DIGEST,
+        ):
+            self.assertIn(expected, source)
+        record_by_stable = {
+            item["stable_brane_type"]: item for item in manifest["domain_record_types"]
+        }
+        rows = []
+        for facet in sorted(manifest["semantic_facets"], key=lambda item: item["facet_id"]):
+            record = record_by_stable[facet["stable_brane_type"]]
+            facet_digest = digest(
+                {
+                    "protocol": "branespace.semantic_facet_declaration_digest.v1",
+                    "plugin_id": manifest["id"],
+                    "declaration": facet,
+                }
+            )
+            self.assertEqual(CRM_SEMANTIC_FACET_DIGESTS[facet["facet_id"]], facet_digest)
+            rows.append(
+                "|".join(
+                    (
+                        facet["facet_id"],
+                        facet_digest,
+                        record["record_type_id"],
+                        records[record["record_type_id"]],
+                        facet["stable_brane_type"],
+                        facet["version_brane_type"],
+                        facet["has_version_relation_type"],
+                        facet["material_selector"],
+                        facet["representation_recipe_id"],
+                        facet["presentable_source_relation_type"],
+                        "true",
+                    )
+                )
+            )
+        self.assertEqual(len(rows), 23)
+        self.assertEqual(
+            "sha256:" + hashlib.sha256("\n".join(rows).encode()).hexdigest(),
+            CRM_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST,
+        )
+        self.assertIn(CRM_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST[7:], source)
+
+    def test_report_backfill_runs_once_and_retains_prior_generation_and_unknown_work(self) -> None:
+        source = next(
+            (REPOSITORY_ROOT / "supabase/migrations").glob("*_query_reports_generation_2.sql")
+        ).read_text()
+        self.assertIn("in share row exclusive mode", source)
+        self.assertIn("do $original_generation$", source)
+        self.assertIn("do $report_generation$", source)
+        self.assertIn("with new_generation as (", source)
+        self.assertIn(
+            "on conflict (generation) do nothing\n    returning generation, backfill_revision",
+            source,
+        )
+        self.assertIn("from new_generation as generation", source)
+        self.assertIn("where current_record.lifecycle_state = 'active'", source)
+        self.assertIn("advance_semantic_checkpoint(2)", source)
+        self.assertNotIn("update branespace_crm_private.domain_record_current", source)
+        self.assertNotIn("update branespace_crm_private.semantic_embedding_work", source)
+        self.assertNotIn("update branespace_crm_private.semantic_index_generations", source)
 
 
 if __name__ == "__main__":

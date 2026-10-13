@@ -15,7 +15,7 @@ CRM_SUPABASE_RELEVANCE_ALGORITHM_ID = "crm.semantic.pgvector_hnsw_cosine.v1"
 CRM_SUPABASE_RELEVANCE_ALGORITHM_DIGEST = (
     "sha256:6483ad9efcdab4b9050af146f952f62f46b23c677b1f9b8fc7c988137a0ee665"
 )
-CRM_SUPABASE_RELEVANCE_INDEX_GENERATION = 1
+CRM_SUPABASE_RELEVANCE_INDEX_GENERATION = 2
 CRM_SUPABASE_RELEVANCE_RANKING_SPACE_ID = "crm.semantic.gte_small_cosine.v1"
 CRM_SUPABASE_RELEVANCE_RANKING_SPACE_DIGEST = (
     "sha256:d8e4f7540657eb094252c9abbd8ad29f7f5517e60cda20f6ee9916f9e16e21d5"
@@ -32,12 +32,12 @@ CRM_SUPABASE_RELEVANCE_SCORE_SEMANTICS_DIGEST = (
     "sha256:0eadd103b2621832b373abea5f4e39a9336121e6ea514f225b138a0dfe3ee3b5"
 )
 CRM_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST = (
-    "sha256:a3cd20c1e2546ace475def3b191a1d59c3329d8294bd0ef35aed76eb11da59de"
+    "sha256:36915b373928c208bae1073e8514910bc261cdf8012136d2da92e0c711183ee5"
 )
 CRM_SUPABASE_RELEVANCE_GENERATION_DESCRIPTOR_JSON = (
     '{"corpus_id":"crm.simple.supabase.records.v1",'
-    '"facet_bundle_digest":"sha256:a3cd20c1e2546ace475def3b191a1d59c3329d8294bd0ef35aed76eb11da59de",'
-    '"generation":1,"model":{"dimensions":384,"model_id":"gte-small",'
+    '"facet_bundle_digest":"sha256:36915b373928c208bae1073e8514910bc261cdf8012136d2da92e0c711183ee5",'
+    '"generation":2,"model":{"dimensions":384,"model_id":"gte-small",'
     '"normalization":"unit_l2","pooling":"mean_pool",'
     '"runtime":"supabase.edge_runtime.builtin"},'
     '"ranking":{"algorithm_digest":'
@@ -59,7 +59,7 @@ CRM_SUPABASE_RELEVANCE_GENERATION_DESCRIPTOR_JSON = (
     '"schema_id":"crm.semantic.generation.v1","schema_version":1}'
 )
 CRM_SUPABASE_RELEVANCE_GENERATION_DIGEST = (
-    "sha256:408a39b68eefa55933aa307ab7fe34cbaaf9fc0494f5c601ae5c0314cbe32487"
+    "sha256:34c203206fa9d575ee92b2d7ead25745f4c5b27a56815ced87d4f183751fcafb"
 )
 
 CRM_SEMANTIC_FACETS = (
@@ -175,6 +175,12 @@ CRM_SEMANTIC_FACETS = (
         "crm.activity.version",
         "/details",
     ),
+    (
+        "crm.query_report.summary.text.v1",
+        "crm.query_report",
+        "crm.query_report.version",
+        "/semantic_summary",
+    ),
 )
 
 CRM_SEMANTIC_FACET_DIGESTS = {
@@ -208,6 +214,7 @@ CRM_SEMANTIC_FACET_DIGESTS = {
     "crm.activity.activity_type.text.v1": "sha256:e4ca031d206af4552cbf3673973c9eb8f4102e273eb281aebd03a85327b8f8ef",
     "crm.activity.status.text.v1": "sha256:9a3612c24dcbb5c277a47010c2df34a731a5bd427bb8200a5b909d85b2881a34",
     "crm.activity.details.text.v1": "sha256:16ef779460e808ced26571a6a85465744d0af0f8f90e84dd3dec64a1020a207e",
+    "crm.query_report.summary.text.v1": "sha256:ab614bd655e23df51097db5215222e12a48755f16a1987752d5670c782eedd0e",
 }
 
 

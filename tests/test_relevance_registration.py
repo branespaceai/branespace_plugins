@@ -16,11 +16,23 @@ from crm_supabase_adapter import CRM_SUPABASE_CONNECTION_TYPE_ID
 
 class _RegistrationContext:
     def __init__(self) -> None:
+        self.tool_families = []
+        self.tool_policies = []
+        self.tool_projections = []
         self.capabilities: list[dict[str, object]] = []
         self.contracts: list[dict[str, object]] = []
         self.authorities: list[dict[str, object]] = []
         self.relevance_runtimes: list[dict[str, object]] = []
         self.readiness: list[dict[str, object]] = []
+
+    def declare_agent_tool_contract(self, **values: object) -> None:
+        self.tool_families.append(values)
+
+    def declare_agent_tool_policy(self, **values: object) -> None:
+        self.tool_policies.append(values)
+
+    def declare_agent_tool_projection(self, **values: object) -> None:
+        self.tool_projections.append(values)
 
     def provide_capability(self, **values: object) -> None:
         self.capabilities.append(values)

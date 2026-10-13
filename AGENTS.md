@@ -18,9 +18,10 @@ fields, and declarative CRUD presentations.
 - The manifest is inert data. Presentation declarations may contain only the
   admitted closed declarative vocabulary; do not add HTML, CSS, JavaScript,
   URLs, import paths, or executable expressions.
-- The Python runtime is exactly the high-risk external-authority and relevance
-  providers, strict stdlib HTTPS transport, and Supabase adapters declared by
-  the manifest. They must use only the public Branespace plugin API, the
+- The Python runtime contributes the manifest-declared external-authority and
+  relevance providers, strict stdlib HTTPS transport, Supabase adapters and one
+  general logical-record DML Agent tool. External adapters use only the public
+  Branespace plugin API, the
   selected same-plugin connection, and its exact `secret_key` requirement.
   They receive no generic connection selector, SQL surface, Core store, event
   writer, or cross-plugin capability invoker.
@@ -52,9 +53,29 @@ fields, and declarative CRUD presentations.
 - The browser runtime remains the declared verified JS/CSS pair in the ADR-153
   opaque-origin iframe. It never receives the Supabase URL or secret and must
   never perform direct browser networking.
-- Browser code must use only `branespace.sandbox_view.bridge.v1`. It receives
-  no raw transport or bearer, performs no direct fetch, and asks the trusted
-  host to present create/update/delete forms rather than sending mutations.
+- The workspace view retains `branespace.sandbox_view.bridge.v1` and its
+  host-presented CRUD forms. The additive contextual view uses bridge v3 to read
+  its bound opportunity and propose a complete revision-fenced replacement for
+  trusted host review. It receives no raw transport, bearer, credentials or
+  action identity and performs no direct networking. Preserve drafts on
+  conflict; never retry or rebase an uncertain save automatically.
+- The general DML tool interprets its own bounded logical-record language. It
+  uses only the optional public `DomainRecordServiceV1` wrapper over the exact
+  invocation-scoped host service; SQL, arbitrary capability invocation, native
+  database handles and a second record store remain prohibited. Schema/read
+  access and effects stay bound to the selected same-plugin authority.
+  Preserve explicit scan continuations, corpus revision fences, per-operation
+  reviews and uncertain-effect custody. Never retry a mutation automatically.
+- Saved contact reports require an explicit `report` DML operation; ordinary
+  selections stay read-only. Persist reports as canonical same-authority domain
+  records, with bounded historical rows and explicit partial coverage. Their
+  read-only contextual view must not silently refresh or change source contacts.
+- Local completed SELECT may emit a bounded `presentation_json` field for the
+  declared v4 tool-result view. This is a historical snapshot of exactly the
+  returned rows, not a business write or a saved report. Keep the 50-row,
+  12-column, 24-KiB limits and explicit omissions/partial coverage. The v4 frame
+  reads only its bound snapshot and appearance; it cannot query or mutate data.
+  Do not retain a remote result through this local-only profile.
 - Do not import another plugin or a Core-private module. Add a public plugin API
   import only when an Accepted Core contract explicitly requires it.
 - Remote writes are atomic, compare-and-swap, and action-idempotent. Preserve

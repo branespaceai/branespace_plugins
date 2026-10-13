@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   runSemanticWorkBatch,
+  drainSemanticWork,
 } from "../supabase/functions/_shared/crm_semantic_work_loop.ts";
 
 const JOB = Object.freeze({
@@ -181,4 +182,114 @@ test("a committed completion wins when every settlement response is lost", async
   assert.equal(durableState, "completed");
   assert.equal(modelCalls, 1);
   assert.equal(completionCalls, 2);
+});
+
+
+function drainDependencies(count, overrides = {}) {
+  const pending = Array.from({ length: count }, (_, index) => ({
+    ...JOB, job_id: `job-${index}`,
+  }));
+  const claims = [];
+  const embedded = [];
+  let identity = 0;
+  return {
+    claims,
+    embedded,
+    pending,
+    dependencies: {
+      ...baseDependencies({}),
+      randomUuid: () => `identity-${identity++}`,
+      nowMs: () => 0,
+      claimWork: async (leaseToken, limit) => {
+        claims.push({ leaseToken, limit });
+        return pending.splice(0, limit);
+      },
+      beginEffect: async (request) => {
+        embedded.push(request.job_id);
+        return receipt("effect_unresolved");
+      },
+      ...overrides,
+    },
+  };
+}
+
+test("one scheduled call drains sixty ready facets with distinct custody", async () => {
+  const fixture = drainDependencies(60);
+  const result = await drainSemanticWork(fixture.dependencies);
+  assert.deepEqual(result, { claimed: 60, completed: 60, failed: 0, unresolved: 0 });
+  assert.equal(fixture.claims.length, 8);
+  assert.equal(new Set(fixture.claims.map((claim) => claim.leaseToken)).size, 8);
+  assert.equal(new Set(fixture.embedded).size, 60);
+  assert.equal(fixture.pending.length, 0);
+});
+
+test("a nonempty queue cannot exceed sixty-four claimed jobs", async () => {
+  const fixture = drainDependencies(1000);
+  const result = await drainSemanticWork(fixture.dependencies);
+  assert.equal(result.claimed, 64);
+  assert.equal(fixture.claims.length, 8);
+  assert.equal(fixture.pending.length, 936);
+});
+
+test("elapsed admission budget finishes a claimed batch and opens no successor", async () => {
+  let elapsed = 0;
+  const fixture = drainDependencies(60, {
+    nowMs: () => elapsed,
+    embed: async () => {
+      elapsed += 3000;
+      return VECTOR;
+    },
+  });
+  const result = await drainSemanticWork(fixture.dependencies);
+  assert.equal(result.claimed, 8);
+  assert.equal(result.completed, 8);
+  assert.equal(fixture.claims.length, 1);
+});
+
+test("unknown model effects stop the drain without repeating execution", async () => {
+  let calls = 0;
+  const fixture = drainDependencies(60, {
+    embed: async () => {
+      calls += 1;
+      throw new Error("model response lost");
+    },
+  });
+  const result = await drainSemanticWork(fixture.dependencies);
+  assert.deepEqual(result, { claimed: 8, completed: 0, failed: 0, unresolved: 8 });
+  assert.equal(calls, 8);
+  assert.equal(fixture.claims.length, 1);
+});
+
+test("empty queue still receives exactly one heartbeat claim", async () => {
+  const fixture = drainDependencies(0);
+  const result = await drainSemanticWork(fixture.dependencies);
+  assert.deepEqual(result, { claimed: 0, completed: 0, failed: 0, unresolved: 0 });
+  assert.equal(fixture.claims.length, 1);
+});
+
+
+test("pre-dispatch failures stop new claims without invoking the model", async () => {
+  let calls = 0;
+  const fixture = drainDependencies(60, {
+    digestMaterial: async () => { throw new Error("unavailable before dispatch"); },
+    embed: async () => { calls += 1; return VECTOR; },
+  });
+  const result = await drainSemanticWork(fixture.dependencies);
+  assert.deepEqual(result, { claimed: 8, completed: 0, failed: 8, unresolved: 0 });
+  assert.equal(calls, 0);
+  assert.equal(fixture.claims.length, 1);
+});
+
+test("a later ambiguous claim is not retried after earlier work completed", async () => {
+  const fixture = drainDependencies(60);
+  const originalClaim = fixture.dependencies.claimWork;
+  let calls = 0;
+  fixture.dependencies.claimWork = async (...args) => {
+    calls += 1;
+    if (calls === 2) throw new Error("claim response lost");
+    return originalClaim(...args);
+  };
+  await assert.rejects(drainSemanticWork(fixture.dependencies));
+  assert.equal(calls, 2);
+  assert.equal(fixture.embedded.length, 8);
 });

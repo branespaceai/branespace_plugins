@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.crm.simple",
   "name": "Simple CRM",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "type": "feature",
   "entrypoints": {
     "python": "crm_remote_authority:register"
@@ -26,12 +26,85 @@
           {
             "steward_plugin_id": "ai.branespace.core.relevance",
             "contract_id": "relevance.query.v1",
-            "contract_digest": "sha256:8eb345326571fa669fed6f2c7fc12a6bae2bb333453e53a21daed10397ebf078"
+            "contract_digest": "sha256:5d33a2c6edb14239c1c714bb8f8f69e5f4d925a419b1482236c314f622364323"
+          }
+        ]
+      },
+      {
+        "name": "crm.records.dml",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.crm.simple",
+            "contract_id": "crm.records.dml.v3",
+            "contract_digest": "sha256:8caa68a285991cdc09fadd35a481bd930fb7666d6f5fe0ff583a43dba53e53d7"
           }
         ]
       }
     ],
-    "requires": []
+    "requires": [],
+    "contracts": [
+      {
+        "contract_id": "crm.records.dml.v3",
+        "capability_name": "crm.records.dml",
+        "semantic_profile": {
+          "profile_id": "crm.records.dml.semantics.v3",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. No mutation is retried; incomplete scans and uncertain effects remain explicit. An explicit report operation saves one bounded historical contact selection as crm.query_report.v1 using canonical create; ordinary select has no effect. Captured coverage and source revisions are historical, not an atomic live query. Reports cannot be inserted or replaced directly by this tool. Successful SELECT also returns a bounded presentation_json snapshot for an opt-in installed tool-result view; empty string for other operations. This changes no CRM records. Snapshot coverage and omitted columns are explicit."
+        },
+        "request_schema": {
+          "schema_id": "crm.records.dml.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "statement_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              }
+            },
+            "required": [
+              "schema_version",
+              "statement_json"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "response_schema": {
+          "schema_id": "crm.records.dml.response.v2",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "result_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              },
+              "presentation_json": {
+                "type": "string",
+                "maxLength": 32768
+              }
+            },
+            "required": [
+              "schema_version",
+              "result_json",
+              "presentation_json"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
   },
   "brane_types": [
     "crm.account",
@@ -43,7 +116,9 @@
     "crm.opportunity",
     "crm.opportunity.version",
     "crm.activity",
-    "crm.activity.version"
+    "crm.activity.version",
+    "crm.query_report",
+    "crm.query_report.version"
   ],
   "relation_types": [
     "crm.account.has_version",
@@ -63,7 +138,9 @@
     "crm.activity.version.has_content_object",
     "crm.activity.version.has_account",
     "crm.activity.version.has_contact",
-    "crm.activity.version.has_opportunity"
+    "crm.activity.version.has_opportunity",
+    "crm.query_report.has_version",
+    "crm.query_report.version.has_content_object"
   ],
   "event_types": [
     "crm.account.created",
@@ -80,7 +157,10 @@
     "crm.opportunity.tombstoned",
     "crm.activity.created",
     "crm.activity.replaced",
-    "crm.activity.tombstoned"
+    "crm.activity.tombstoned",
+    "crm.query_report.created",
+    "crm.query_report.replaced",
+    "crm.query_report.tombstoned"
   ],
   "projections": [],
   "streams": [],
@@ -142,6 +222,8 @@
     "crm_supabase_transport.py",
     "web/simple_crm.js",
     "web/simple_crm.css",
+    "web/contextual.js",
+    "web/contextual.css",
     "supabase/config.toml",
     "supabase/functions/_shared/crm_semantic_query_flow.ts",
     "supabase/functions/_shared/crm_semantic_runtime.ts",
@@ -150,7 +232,21 @@
     "supabase/functions/crm-semantic-readiness/index.ts",
     "supabase/functions/crm-semantic-worker/index.ts",
     "supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql",
-    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+    "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+    "supabase/migrations/20260925182810_contextual_views_release.sql",
+    "crm_dml/__init__.py",
+    "crm_dml/contracts.py",
+    "crm_dml/language.py",
+    "crm_dml/operations.py",
+    "supabase/migrations/20260926221857_plugin_dml_release.sql",
+    "supabase/migrations/20260927095400_relevance_cosine_contract.sql",
+    "crm_dml/reports.py",
+    "web/query_report.js",
+    "web/query_report.css",
+    "supabase/migrations/20260927234831_query_reports_generation_2.sql",
+    "crm_dml/presentation.py",
+    "web/query_result.js",
+    "web/query_result.css"
   ],
   "provider_runtime_artifacts": [
     {
@@ -169,7 +265,17 @@
         "supabase/functions/crm-semantic-query/index.ts",
         "supabase/functions/crm-semantic-readiness/index.ts",
         "supabase/functions/crm-semantic-worker/index.ts",
-        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql"
+        "supabase/migrations/20260904000001_add_semantic_relevance_v1.sql",
+        "supabase/migrations/20260925182810_contextual_views_release.sql",
+        "crm_dml/__init__.py",
+        "crm_dml/contracts.py",
+        "crm_dml/language.py",
+        "crm_dml/operations.py",
+        "supabase/migrations/20260926221857_plugin_dml_release.sql",
+        "supabase/migrations/20260927095400_relevance_cosine_contract.sql",
+        "crm_dml/reports.py",
+        "supabase/migrations/20260927234831_query_reports_generation_2.sql",
+        "crm_dml/presentation.py"
       ]
     }
   ],
@@ -409,6 +515,16 @@
       "material_selector": "/details",
       "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
       "presentable_source_relation_type": "crm.activity.has_version"
+    },
+    {
+      "facet_id": "crm.query_report.summary.text.v1",
+      "stable_brane_type": "crm.query_report",
+      "version_brane_type": "crm.query_report.version",
+      "has_version_relation_type": "crm.query_report.has_version",
+      "material_kind": "text",
+      "material_selector": "/semantic_summary",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "crm.query_report.has_version"
     }
   ],
   "relevance_routes": [
@@ -884,6 +1000,181 @@
           "target_record_type_id": "crm.opportunity.v1",
           "relation_type": "crm.activity.version.has_opportunity"
         }
+      ]
+    },
+    {
+      "record_type_id": "crm.query_report.v1",
+      "stable_brane_type": "crm.query_report",
+      "version_brane_type": "crm.query_report.version",
+      "has_version_relation_type": "crm.query_report.has_version",
+      "version_content_relation_type": "crm.query_report.version.has_content_object",
+      "created_event_type": "crm.query_report.created",
+      "replaced_event_type": "crm.query_report.replaced",
+      "tombstoned_event_type": "crm.query_report.tombstoned",
+      "record_schema_id": "crm.query_report.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "query_description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "source_record_type": {
+            "type": "string",
+            "const": "crm.contact.v2"
+          },
+          "query_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "source_corpus_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "selected_fields": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "full_name",
+                "lifecycle_stage",
+                "job_title"
+              ]
+            }
+          },
+          "scanned": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          },
+          "matched_in_window": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          },
+          "returned_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          },
+          "offset": {
+            "type": "integer",
+            "const": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "order_scope": {
+            "type": "string",
+            "const": "scanned_window"
+          },
+          "scan_complete": {
+            "type": "boolean"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "record_id": {
+                  "type": "string",
+                  "minLength": 36,
+                  "maxLength": 36
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "full_name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "lifecycle_stage": {
+                  "type": "string",
+                  "enum": [
+                    "lead",
+                    "qualified",
+                    "customer",
+                    "other"
+                  ]
+                },
+                "job_title": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "record_id",
+                "revision",
+                "full_name",
+                "lifecycle_stage"
+              ]
+            }
+          },
+          "semantic_summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1800
+          }
+        },
+        "required": [
+          "schema_version",
+          "title",
+          "query_description",
+          "source_record_type",
+          "query_json",
+          "source_corpus_revision",
+          "selected_fields",
+          "scanned",
+          "matched_in_window",
+          "returned_count",
+          "offset",
+          "limit",
+          "order_scope",
+          "scan_complete",
+          "complete",
+          "has_more",
+          "rows",
+          "semantic_summary"
+        ]
+      },
+      "display": {
+        "label_field": "/title",
+        "summary_fields": [
+          "/query_description",
+          "/semantic_summary"
+        ]
+      },
+      "semantic_fields": [
+        "/semantic_summary"
       ]
     }
   ],
@@ -1692,6 +1983,15 @@
       "description": "Remove this activity from active CRM results.",
       "action_label": "Remove activity",
       "confirmation": "Remove this activity from active CRM results? Its append-only history remains for integrity."
+    },
+    {
+      "id": "crm.query_report.presentation.delete.v1",
+      "domain_record_type_id": "crm.query_report.v1",
+      "operation": "delete",
+      "title": "Remove contact report",
+      "description": "Remove this saved report from active CRM results.",
+      "action_label": "Remove report",
+      "confirmation": "Remove this historical report from active CRM results? Its append-only history remains."
     }
   ],
   "view_types": [
@@ -1748,6 +2048,74 @@
           ]
         }
       ]
+    },
+    {
+      "view_type_id": "crm.simple.opportunity.contextual.v1",
+      "title": "Opportunity potential",
+      "description": "Explore opportunity value and win probability.",
+      "script_path": "web/contextual.js",
+      "style_path": "web/contextual.css",
+      "record_access": [
+        {
+          "record_type_id": "crm.opportunity.v1",
+          "operations": [
+            "read",
+            "propose_update"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "crm.opportunity.v1"
+        }
+      ]
+    },
+    {
+      "view_type_id": "crm.simple.query_report.contextual.v1",
+      "title": "Contact query report",
+      "description": "Explore a saved historical contact selection using charts and a filterable table.",
+      "script_path": "web/query_report.js",
+      "style_path": "web/query_report.css",
+      "record_access": [
+        {
+          "record_type_id": "crm.query_report.v1",
+          "operations": [
+            "read"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "crm.query_report.v1"
+        }
+      ]
+    },
+    {
+      "view_type_id": "crm.simple.query_result.contextual.v1",
+      "title": "CRM query chart",
+      "description": "Explore the actual CRM selection using interactive grouping, filtering, charts and a sortable table.",
+      "script_path": "web/query_result.js",
+      "style_path": "web/query_result.css",
+      "bridge_version": 4,
+      "placement": "contextual",
+      "record_access": [],
+      "operation_access": [],
+      "tool_result_access": {
+        "provider_id": "ai.branespace.crm.simple.dml",
+        "capability_name": "crm.records.dml",
+        "contract_reference": {
+          "steward_plugin_id": "ai.branespace.crm.simple",
+          "contract_id": "crm.records.dml.v3",
+          "contract_digest": "sha256:8caa68a285991cdc09fadd35a481bd930fb7666d6f5fe0ff583a43dba53e53d7"
+        },
+        "response_field": "presentation_json"
+      }
     }
   ]
 }

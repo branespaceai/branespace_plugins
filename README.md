@@ -4,18 +4,20 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-Version 0.4.0 owns five related record types without adding CRM vocabulary to
+Version 0.7.0 owns five related business record types without adding CRM vocabulary to
 Core: accounts, contacts, account-contact relationships, opportunities, and
 activities. Each type has immutable version branes, a closed bounded document
 schema, declared semantic fields, typed references, and four host-rendered CRUD
-presentations. Remove is a logical tombstone rather than physical erasure.
+presentations. An additional saved-report type owns historical contact snapshots,
+a contextual chart/table, and a logical-remove presentation. Remove is a logical
+tombstone rather than physical erasure.
 
 Core interprets those declarations through its generic activated-plugin domain
 record contract. Every accepted local mutation, including each present record
 reference, is committed atomically to canonical brane, content-object,
-relation, and event truth. The Shell renders only the closed declarative
-presentation vocabulary; this repository ships no frontend markup or
-same-realm module.
+relation, and event truth. The Shell retains the closed declarative CRUD
+presentation vocabulary alongside independently sandboxed plugin views; no
+plugin code runs in the Shell realm.
 
 The plugin also declares a **Simple CRM** application in the `+ View` picker.
 Its self-contained JavaScript and CSS run in the host's fixed opaque-origin
@@ -28,6 +30,29 @@ The application uses compact full-width record grids with page-local search,
 type-specific summary columns, update times, revisions, and per-row actions. It
 does not retain an empty detail pane: **Edit** opens the host-owned record editor
 only when requested.
+
+## Interactive contextual view
+
+An opportunity particle can open **Opportunity potential**, a plugin-owned
+interface with synchronized probability slider and numeric controls, value,
+pipeline stage, next step, and a live weighted-value estimate. Amounts retain
+the existing integer-cent schema; currency is the opportunity's business
+context, not a host assumption. Every unrelated field and reference is retained
+in the proposed full document.
+
+The view is an exact installed JS/CSS artifact using the contextual v3 bridge.
+After the user authorizes its conversation scope, it receives only its bound
+subject and explicitly read record. **Review & save** proposes the full document
+and observed revision to the trusted host; Branespace owns review, permission,
+action identity and the existing canonical CRUD replacement. No conversation
+text, embeddings, raw transport or credentials are passed to the component.
+Existing workspace views and all declarative CRUD forms remain available.
+
+Cancellation and conflicts preserve the in-memory draft. A conflict requires an
+explicit discard/reload; an uncertain save blocks repeat saves in that view and
+must be reconciled in Branespace. Closing or refreshing the Shell discards
+unsaved drafts. Source verification includes protocol-driven component tests;
+it is R&D evidence, not release qualification.
 
 ## CRM model
 
@@ -46,18 +71,98 @@ the generic graph; it does not know what an account, opportunity, or activity
 means. Private contact channels such as email and phone remain available in an
 explicit record read but are excluded from semantic projection.
 
+## General Agent data operations
+
+The plugin contributes one `crm_dml` function tool. Select it in a compatible
+function-tool Agent profile after installing this release. Selection grants no
+record access or effect: exact source/model disclosure and per-operation
+reviews remain host-owned. Existing CRUD forms and plugin views stay available.
+
+Its `statement_json` argument contains one bounded JSON logical-record statement;
+it does not accept SQL. Start with `{"operation":"schema"}` to discover the
+currently authorized record types, field schemas, references and operation syntax.
+Use optional `record_type_id` to narrow schema discovery. For example:
+
+```json
+{"operation":"select","record_type_id":"crm.contact.v2","where":{"field":"primary_account_id.billing_city","op":"eq","value":"Havirov","text":"folded"},"fields":["full_name","primary_account_id.billing_city"],"limit":25}
+```
+
+`select` accepts `where`, `fields`, `order_by`, `limit`, `cursor`, `offset` and
+`corpus_revision`. Predicates compose `{"and":[...]}`, `{"or":[...]}` and
+`{"not":...}`; leaf predicates contain `field`, `op`, `value` and optional
+`text` (`exact` or Unicode case/diacritic `folded`). Operators are `eq`, `ne`,
+`lt`, `le`, `gt`, `ge`, `in`, `contains`, `starts_with` and `is_null`. Only
+manifest-declared outgoing references may be traversed with dot paths, up to
+three hops. This is not an arbitrary join or expression engine.
+
+Selection reads active canonical records, at most 50 per window; reference
+paths reduce the window to stay within 64 host service calls. Results disclose
+`scanned`, `matched_in_window`, `scan_complete`, `corpus_revision`, and `next`.
+Apply the returned `next` fields to the same statement until `next` is null
+before claiming an exhaustive answer. `order_by` contains `field` and `direction`
+(`asc` or `desc`) and sorts within each window, not across an unread corpus.
+A corpus change rejects continuation and requires an explicit new selection.
+Use `fields` and `limit` to keep the response within 64 KiB.
+
+`insert` supplies a record type and full `document`; `update` supplies the type,
+`record_id`, `expected_revision` and a complete replacement `document`; `delete`
+supplies the type, id and expected revision and creates a logical tombstone.
+There is no bulk mutation or automatic retry. Host schema/reference validation,
+canonical events, authority fences, action identity and uncertain-effect
+reconciliation remain shared with ordinary CRUD. The public SDK carries an
+opaque service call and knows no plugin DML or business vocabulary.
+
+An account billing-city match identifies an associated organization, not a
+person's hometown. Contacts have no separate city field in the current schema.
+
+## Saved interactive contact reports
+
+Ask a configured CRM Agent to **save an interactive contact report or chart**.
+The explicit `report` operation creates one canonical `crm.query_report.v1`
+record in the selected CRM authority. Ordinary `select` operations stay read-only.
+For example:
+
+```json
+{"operation":"report","title":"Contacts associated with Havirov","query_description":"Contacts whose primary account is billed in Havirov","select":{"record_type_id":"crm.contact.v2","where":{"field":"primary_account_id.billing_city","op":"eq","value":"Havirov","text":"folded"},"limit":50}}
+```
+
+This first report supports contacts only. Its nested selection accepts
+`record_type_id`, `where`, `order_by`, and `limit` (1–50, default 50). It captures
+the first bounded scan window, without continuation cursors. Reference traversal
+can reduce that window. Saved rows contain only names, lifecycle stages, optional
+job titles, and source record IDs/revisions; the document also retains the query,
+selected fields, corpus revision, scan/match/return counts, limit and coverage.
+`complete` requires both an exhausted scan and no omitted matching rows. A result
+limited to 2 of 3 matches remains partial even if its scan reached the end.
+
+The report particle opens a plugin-owned UIKit donut and searchable, sortable
+contact table. Stage and text filters update the chart and table locally. The
+view displays capture time and partial coverage; it never reruns the query or
+writes source contacts. The report is a historical snapshot: saving happens in a
+later canonical transaction, not an atomic live-source query. Source changes do
+not refresh it. The semantic summary participates in the existing CRM relevance
+route when indexing is authorized and ready; appearance or rank in a particular
+turn is not guaranteed.
+
+Only `report` creates reports through this tool; direct report inserts and updates
+are rejected. A report may be read, selected, or logically deleted using its exact
+revision. Query JSON is limited to 4 KiB and the saved document to 24 KiB; an
+oversized snapshot fails before create and can be requested with a smaller limit.
+An uncertain save is never retried automatically. Existing business CRUD and the
+opportunity editor are unchanged.
+
 ## Record authority modes
 
 Local mode remains the default. Core's generic local domain-record substrate is
 canonical and the trusted Shell renders the inert CRUD descriptions.
 
-Version 0.4.0 also admits one explicitly selected `supabase` mode. In that mode,
-one already-provisioned Supabase database is the singular authority for all five
-record types. Branespace does not mirror, synchronize, cache, or fall back to
+Version 0.7.0 also admits one explicitly selected `supabase` mode. In that mode,
+one already-provisioned Supabase database is the singular authority for all six
+record types, including saved query reports. Branespace does not mirror, synchronize, cache, or fall back to
 local CRM records. Switching modes simply exposes another dataset; it copies,
 merges, or deletes nothing.
 
-The plugin's Python runtime implements only the public
+The plugin's external-authority adapter implements the public
 `domain.records.external_authority.v1` capability. Its strict stdlib HTTPS
 adapter can call six fixed functions in the fixed `branespace_crm_api` schema.
 It receives the exact selected connection and `secret_key` only for one bounded
@@ -78,7 +183,7 @@ can access records only through the host's bounded record bridge.
 
 ## Semantic relevance
 
-The same 22 text facets are declared for both authority modes. They use the
+The same 23 text facets are declared for both authority modes. They use the
 shared `semantic.text.field_utf8_nfkc.v1` representation recipe and bind every
 presentable source to the record's exact `has_version` relation. Email, phone,
 reference IDs, amounts, and dates are deliberately outside this first semantic
@@ -96,7 +201,7 @@ is unavailable.
 The remote projection uses Supabase Edge Runtime's built-in `gte-small` model
 for both document and query embeddings with mean pooling and normalization. It
 stores 384-dimensional vectors in a private pgvector table and searches the
-immutable generation-1 HNSW cosine index (`m = 16`, `ef_construction = 64`,
+immutable generation-2 HNSW cosine index (`m = 16`, `ef_construction = 64`,
 `ef_search = 100`). Exact model, representation, algorithm, ranking-space,
 rerank, and score-semantics digests fence the generation. A future recipe or
 index change must create a new generation rather than silently changing these
@@ -138,6 +243,33 @@ filename order with a Supabase database owner or migration role:
 
 1. `supabase/migrations/20260831100001_create_remote_domain_record_authority_v1.sql`
 2. `supabase/migrations/20260904000001_add_semantic_relevance_v1.sql`
+3. `supabase/migrations/20260925182810_contextual_views_release.sql`
+4. `supabase/migrations/20260926221857_plugin_dml_release.sql`
+5. `supabase/migrations/20260927095400_relevance_cosine_contract.sql`
+6. `supabase/migrations/20260927234831_query_reports_generation_2.sql`
+
+For an existing deployment, apply every migration not yet recorded by your
+migration runner, in filename order. Earlier migrations advance the exact
+plugin-version and cosine-score contract checks. The final migration admits the
+sixth canonical type, `crm.query_report.v1`, and its `/semantic_summary` facet.
+It switches the fixed query, readiness and worker RPCs to generation 2 for CRM
+0.7.0. Generation 2 backfills all 23 facets using the same gte-small recipe;
+readiness stays indexing or lagging until the separately scheduled worker has
+caught up. Saved report rows remain canonical remote records, with no local
+mirror. Generation 1, its vectors and unresolved effect history remain intact.
+
+The upgrade compares the existing declarations, generation and function bodies
+before changing them. Existing records, source revisions, model recipes,
+policies, function ownership and grants are preserved. Reapplying the exact
+upgrade does not reset checkpoints or enqueue a second backfill. Old source
+versions and generation-1 query requests fail closed after the upgrade. Apply
+this SQL only as explicit provisioning for the matching plugin source; source
+verification alone does not establish compatibility of a deployed database.
+
+Plugin installation, activation, and connection setup never apply remote
+migrations or deploy Edge Functions. Until the matching remote migrations and
+functions are explicitly provisioned, remote relevance fails closed. Local
+source verification does not establish compatibility of a remote deployment.
 
 Use a transactional migration runner such as `supabase db push` /
 `supabase db reset`, or invoke `psql` with `-v ON_ERROR_STOP=1 -f`; never execute
@@ -192,11 +324,18 @@ select cron.schedule(
       )
     ),
     body := '{}'::jsonb,
-    timeout_milliseconds := 10000
+    timeout_milliseconds := 60000
   );
   $schedule$
 );
 ```
+
+Each invocation claims eight leases at a time and drains up to 64 facets.
+It stops admitting another batch after 20 seconds, an empty/short claim, or
+any failed/uncertain batch. Already claimed work finishes under its existing
+lease; the 20-second budget is not cancellation. This avoids waiting another
+minute after each eight-facet batch. Deploy the updated worker and update the
+existing schedule's HTTP timeout to apply these bounds.
 
 The exact job name, cadence, header, and empty JSON body are part of the
 deployment recipe. Query handling never invokes the worker. Each scheduled
@@ -235,7 +374,7 @@ python3.14 -I -B scripts/verify.py
 ```
 
 The verifier covers source boundaries, strict transport, provider mapping,
-uncertain outcomes, the Edge Function recipe, and both SQL migration contracts
+uncertain outcomes, the Edge Function recipe, and SQL migration contracts
 without contacting a real Supabase project. This is focused R&D evidence.
 Canonical release qualification additionally requires a committed clean
 checkout, an exact Core compatibility coordinate, immutable artifact digests,
@@ -290,3 +429,45 @@ qualified artifacts, and the separately approved publication workflow.
 ## License
 
 The source is licensed under `AGPL-3.0-only`. See `LICENSE`.
+
+### Building and checking this source release
+
+Before the Python source verifier, install the pinned UI dependencies with
+`npm --prefix ui ci`, then run `npm --prefix ui run build:check` and
+`npm --prefix ui test`. The Python contextual-view test runs that UI suite too.
+The shipped JS/CSS assets are built from local Solid/UIKit sources; runtime
+iframes load no npm package or CDN.
+
+For optional Supabase installations, follow the complete ordered migration list
+under [Provisioning Supabase](#provisioning-supabase). Apply all missing
+migrations explicitly before using this source release's remote relevance.
+
+
+## Development: interactive results from ordinary SELECT
+
+The current development source adds `crm.records.dml.v3` while retaining the
+existing 0.7.0 development package coordinate and remote schema. Exact manifest,
+contract and runtime digests distinguish this revision; no release artifact or
+remote migration is published by this change. Refresh the installed source and
+saved Agent tool selection after updating Core.
+
+In local Core storage, each successful `select` may supply a bounded
+`presentation_json` snapshot to the installed v4 query-result view. The Related
+panel offers the actual returned rows as a chart and sortable table, independent
+of fuzzy relevance or indexing readiness. One renderer/source/conversation
+consent lets subsequent result cards open in that conversation. Group by a
+returned scalar field, choose a category, search, or sort; these controls neither
+write CRM records nor repeat the tool call.
+
+The snapshot contains at most 50 rows, 12 scalar columns and 24 KiB. Long or
+structured columns and unsafe integers are omitted explicitly; partial scan,
+continuation and truncation facts remain visible. It is historical evidence, not
+a live or whole-database count. Only the opted-in presentation field is retained
+by Core after proved successful settlement, with invocation/conversation
+provenance. The raw tool transcript remains ephemeral. Failed, uncertain,
+schema, rejected and mutation responses offer no query chart. Existing explicit
+saved reports and all CRUD dialogs remain available.
+
+This v4 retention profile is local-only; it does not mirror Supabase results.
+Earlier conversation turns have no retained SELECT payload and cannot produce
+these charts retroactively. Run a fresh SELECT after updating the source/binding.

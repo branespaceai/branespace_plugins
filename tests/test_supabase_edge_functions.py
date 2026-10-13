@@ -53,7 +53,7 @@ class SupabaseSemanticEdgeFunctionTests(unittest.TestCase):
         self.assertIn('req.method !== "POST"', worker)
         self.assertIn('req.method !== "POST"', readiness)
         self.assertIn("Object.keys(body).length !== 0", worker)
-        self.assertIn("const MAX_JOBS = 8", worker)
+        self.assertIn("await drainSemanticWork({", worker)
         self.assertNotIn("fetch(", query)
         self.assertNotIn("fetch(", worker)
         self.assertNotIn("fetch(", readiness)

@@ -120,7 +120,7 @@ def _request(
     route: dict[str, object] = {
         "route_kind": "authority_local_provider",
         "source_plugin_id": CRM_PLUGIN_ID,
-        "source_plugin_version": "0.4.0",
+        "source_plugin_version": "0.7.0",
         "source_manifest_digest": _sha("a"),
         "source_runtime": {"kind": "artifact", "artifact_digest": _sha("b")},
         "authority_kind": "external_provider",
@@ -134,7 +134,7 @@ def _request(
         "provider_id": provider_id,
         "provider_plugin_id": CRM_PLUGIN_ID,
         "provider_class": "cloud_api",
-        "provider_plugin_version": "0.4.0",
+        "provider_plugin_version": "0.7.0",
         "provider_manifest_digest": _sha("a"),
         "provider_runtime_artifact_digest": _sha("e"),
         "contract_id": RELEVANCE_QUERY_CONTRACT_ID,
@@ -428,6 +428,56 @@ class CrmSupabaseRelevanceTests(unittest.TestCase):
             context.captured,
             [CRM_SUPABASE_CONNECTION_TYPE_ID, "secret_key"],
         )
+
+    def test_report_facet_is_admitted_only_at_generation_two(self) -> None:
+        request = _request()
+        request["target_classes"] = [
+            {
+                "source_plugin_id": CRM_PLUGIN_ID,
+                "brane_type_id": "crm.query_report",
+                "version_brane_type_id": "crm.query_report.version",
+                "facet_id": "crm.query_report.summary.text.v1",
+                "facet_declaration_digest": CRM_SEMANTIC_FACET_DIGESTS[
+                    "crm.query_report.summary.text.v1"
+                ],
+            }
+        ]
+        seal = request.pop("operation_seal")
+        seal["request_digest"] = relevance_query_request_digest(request)
+        request["operation_seal"] = seal
+
+        def response(payload):
+            result = _response(payload)
+            claim = result["claims"][0]
+            claim["target"]["brane_type_id"] = "crm.query_report"
+            claim["target"]["version_brane_type_id"] = "crm.query_report.version"
+            claim["facet"]["facet_id"] = "crm.query_report.summary.text.v1"
+            claim["facet"]["facet_declaration_digest"] = CRM_SEMANTIC_FACET_DIGESTS[
+                "crm.query_report.summary.text.v1"
+            ]
+            claim["source_lineage"][0]["relation_type_id"] = "crm.query_report.has_version"
+            return result
+
+        _FakeTransport.response_factory = staticmethod(response)
+        result = self.adapter.execute(request_payload=request, context=_context())
+        self.assertEqual(result["claims"][0]["target"]["brane_type_id"], "crm.query_report")
+        self.assertEqual(request["route"]["ranking"]["index_generation"], 2)
+        self.assertEqual(
+            _FakeTransport.instances[0].calls[0][1]["target_classes"], request["target_classes"]
+        )
+
+    def test_old_generation_is_rejected_before_transport_even_with_valid_seal(self) -> None:
+        request = _request()
+        request["route"]["ranking"]["index_generation"] = 1
+        request["route"].pop("route_digest")
+        request["route"]["route_digest"] = relevance_query_route_digest(request["route"])
+        seal = request.pop("operation_seal")
+        seal["route_digest"] = request["route"]["route_digest"]
+        seal["request_digest"] = relevance_query_request_digest(request)
+        request["operation_seal"] = seal
+        with self.assertRaises(CrmSupabaseRelevanceRejected):
+            self.adapter.execute(request_payload=request, context=_context())
+        self.assertEqual(_FakeTransport.instances, [])
 
     def test_route_and_facet_drift_are_rejected_before_transport(self) -> None:
         for payload in (
