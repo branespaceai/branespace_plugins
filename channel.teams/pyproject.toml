@@ -1,0 +1,13 @@
+[project]
+name = "branespace-channel-teams"
+version = "0.2.0"
+description = "Branespace Microsoft Teams channel integration candidate"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
