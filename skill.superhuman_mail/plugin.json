@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.superhuman_mail",
+  "name": "Superhuman Mail (mcporter)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "superhuman-mail",
+      "description": "Read the user's Superhuman Mail threads, messages, drafts, labels and linked accounts, find free meeting times and ask Superhuman's AI about their mail and calendar, with mcporter against Superhuman's hosted MCP server, run as approved computer commands. Use when the user asks to list, find, read or summarize their Superhuman email or drafts, find a meeting time, ask Superhuman AI about their mail or calendar, or draft an email or a reply that they will send from Superhuman themselves. Never sends, updates or discards anything, and creates a draft only after the user agrees to the exact recipients or thread, subject and text. The sign-in can do everything the user can do in Superhuman, including sending, so mcporter's allowed-tools list, the fixed commands and the user's approval of each command are the only limits. Requires mcporter installed, configured and signed in to Superhuman by the user in their own terminal.",
+      "path": "skills/superhuman-mail/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/superhuman-mail/SKILL.md",
+    "skills/superhuman-mail/commands.md",
+    "skills/superhuman-mail/safety.md",
+    "skills/superhuman-mail/setup.md"
+  ]
+}
