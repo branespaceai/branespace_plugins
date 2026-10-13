@@ -1,0 +1,151 @@
+{
+  "id": "ai.branespace.channel.signal",
+  "name": "Signal",
+  "version": "0.2.0",
+  "type": "channel",
+  "entrypoints": {
+    "python": "signal_channel.provider:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "channel.inspect",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.inspect.v1",
+            "contract_digest": "sha256:582a871aeddb8324805cd811e509c4e4a3f7548dae888f50c0948e905f2d2560"
+          }
+        ]
+      },
+      {
+        "name": "channel.receive_text",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.receive_text.v1",
+            "contract_digest": "sha256:b5e99355cea2894cf7056dbf4d890767025e385f5a2aac5f4638b51395233f8e"
+          }
+        ]
+      },
+      {
+        "name": "channel.send_text",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.send_text.v1",
+            "contract_digest": "sha256:cbe6ccb6df3b136491d1e0ef3aaac5da88e39b2970c674493be43ce18f605d31"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.inspect",
+        "risk_class": "low",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.inspect.v1",
+            "contract_digest": "sha256:fe67a5e2252a76960dc64021a92e7049fc961c7d9378745a897a3e7003fe18ab"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.action",
+        "risk_class": "critical",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.action.v1",
+            "contract_digest": "sha256:713c6e094848109c6df5588a60101557a531d8f9923cee7ed2363d8fe7987444"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "channel.inspect",
+      "channel.receive_text",
+      "channel.send_text",
+      "channel.setup.inspect",
+      "channel.setup.action"
+    ],
+    "contract_requirements": [
+      {
+        "name": "channel.inspect",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.inspect.v1",
+            "contract_digest": "sha256:582a871aeddb8324805cd811e509c4e4a3f7548dae888f50c0948e905f2d2560"
+          }
+        ]
+      },
+      {
+        "name": "channel.receive_text",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.receive_text.v1",
+            "contract_digest": "sha256:b5e99355cea2894cf7056dbf4d890767025e385f5a2aac5f4638b51395233f8e"
+          }
+        ]
+      },
+      {
+        "name": "channel.send_text",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.send_text.v1",
+            "contract_digest": "sha256:cbe6ccb6df3b136491d1e0ef3aaac5da88e39b2970c674493be43ce18f605d31"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.inspect",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.inspect.v1",
+            "contract_digest": "sha256:fe67a5e2252a76960dc64021a92e7049fc961c7d9378745a897a3e7003fe18ab"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.action",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.action.v1",
+            "contract_digest": "sha256:713c6e094848109c6df5588a60101557a531d8f9923cee7ed2363d8fe7987444"
+          }
+        ]
+      }
+    ]
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "runtime_artifacts": [
+    "signal_channel/__init__.py",
+    "signal_channel/devices.py",
+    "signal_channel/framing.py",
+    "signal_channel/linking.py",
+    "signal_channel/local_state.py",
+    "signal_channel/native_open.py",
+    "signal_channel/native_process.py",
+    "signal_channel/native_setup.py",
+    "signal_channel/provider.py",
+    "signal_channel/qr.py",
+    "signal_channel/routing.py",
+    "signal_channel/rpc.py",
+    "signal_channel/session.py",
+    "signal_channel/signal_cli.py",
+    "signal_channel/stdio_transport.py"
+  ]
+}
