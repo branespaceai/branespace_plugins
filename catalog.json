@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.public_text_link_filter",
+  "summary": "Remove HTTP and HTTPS links from explicitly selected final agent responses.",
+  "description": "An optional response-construction operator that removes lexical web-link spans from the public text candidate before disclosure. Select it in the applicable construction flow. It performs no network requests and does not filter every conversation automatically. This is a text transformation, not a general content-safety or data-loss-prevention guarantee."
+}
