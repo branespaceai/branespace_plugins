@@ -1,0 +1,13 @@
+[project]
+name = "branespace-channel-imessage"
+version = "0.1.4"
+description = "Branespace iMessage channel integration candidate"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
