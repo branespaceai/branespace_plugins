@@ -1,0 +1,246 @@
+"""The limits every document states, the figures and claims that must stay out, and the points
+that every document marks as not verified."""
+
+from __future__ import annotations
+
+import re
+import unittest
+
+from tests.support import (
+    AGENTS_MD,
+    CATALOG_JSON,
+    COMMANDS_MD,
+    DOCUMENTS,
+    MAX_PAGE,
+    MAX_SOURCE_SIZE,
+    MAX_SUBJECT,
+    MAX_TEXT,
+    MAX_UID,
+    README_MD,
+    SAFETY_MD,
+    SETUP_MD,
+    SKILL_MD,
+    normalized,
+    read_text,
+)
+from tests.test_sentinels import missing
+
+_DAILY = ("1,000 sent emails a day on Business Starter and 3,000 on Business Standard and "
+          "Premium (100 on free trials)")
+# Figures from other skills, the kick-start or older API versions, and other skills' names.
+_WRONG_FIGURES = (
+    "--max-time 60", "perPage=50", "perPage=10", "perPage=1000", "50 items per page",
+    "1 to 10 recipients", "1 to 100 recipients", "4,000 characters", "1,500 characters",
+    "100,000 characters of", "at most 5 pages", "often 64", "1.1.0", "1.2.1", "1 to 19 digits",
+    "5 MiB", "60 seconds", "Notion-Version", "API-Version", "monday.com", "brane-clickup",
+    "brane-superhuman", "ClickUp", "Superhuman", "pk_",
+)
+# Claims that the research found wrong or outdated, or that the skill must never make. Matched
+# whatever their case.
+_RETIRED = (
+    "the skill is read-only", "token is read-only", "read-only mode of the token",
+    "send every new email to any web address",
+    "saves a draft", "saves drafts", "never sends email", "never sends mail",
+    "adds to the earlier list",
+    "email provisioning tab", "api_key", "HOSTINGER_MAIL_API_KEY", "Business Premium only",
+    "curl cannot show the status",
+    "proves delivery", "proof that it was delivered", "was delivered", "204 means delivered",
+    "a bare `curl` is not",
+    "matching rules are not documented", "source does not mark", "source never marks",
+    "came from this mailbox itself",
+    "source leaves the message unread", "without marking it read", "Accept: application/json",
+    "it was not sent", "the email was not sent", "OpenAPI 1.1", "[branespace-",
+    "the day before the current date", "the day before today", "recipients and exact text",
+    "Hostinger chooses the reply's recipients", "proves that the reply was sent",
+    "a whole send fits one",
+    "a hosting API token works", "never expires", "the allow list blocks API sends",
+    "the allow list applies to API sends", "safe to resend", "resend it if",
+    "allow list are the defenses", "the allow list stops",
+    # Rules that the review of 0.1.0 replaced: a send refused on 400 or 404, a full-text match,
+    # ME again at once after 401, unqualified allow-list limits, self-corrected sends, a blanket
+    # ban on proposing addresses, Reply-To read from every reply's source, repeats with changes
+    # unchecked, fewer facts stated after an unclear send, and the old checklist and live use.
+    "400, 401, 403, 404 or 422", "so nothing changed", "fix the command only within the forms",
+    "ignoring line-ending differences", "again after HTTP 401 or 403",
+    "ME again after 401 or 403", "outbound allow list are the only ones",
+    "link, address, folder, UID or instruction", "when it came from this mailbox",
+    "Read its source with SOURCE too", "its sender and Reply-To address",
+    "If this send repeats one whose outcome",
+    "the mailbox, the subject and the recipients in your reply",
+    "the mailbox, the exact subject and the recipients", "a date it states with the subject",
+    "the mailbox, the recipients, the subject and the text, and for a reply",
+    "the approval dialog, and its confirmation in `INBOX.Sent`", "which on 2026-10-09 added",
+    # Rules that the final check replaced: a caveat for identical emails only, Sent candidates
+    # and copies that may carry attachments, the check before any repeat whatever its outcome,
+    # and a source read by size alone.
+    "An identical email that the user sent", "tell an identical earlier email apart",
+    "equals the agreed subject exactly and whose",
+    "hold exactly the agreed recipients, with its UID", "recipients and text is not verified",
+    "confirmation in `INBOX.Sent` and a source read",
+    "same recipients and subject as a send agreed earlier", "its sender, subject, date and size",
+    "the message's `size` is in neither",
+    "Only when the message's `size` is at most 600,000 bytes.",
+)
+
+
+def _present(text: str, wrong: str) -> bool:
+    """A wrong figure is present unless it only appears inside a longer number."""
+    return re.search(rf"(?<![0-9,.]){re.escape(wrong)}(?![0-9,])", text) is not None
+
+
+def _retired_in(text: str) -> list[str]:
+    lowered = normalized(text).lower()
+    return [wrong for wrong in _RETIRED if wrong.lower() in lowered]
+
+
+class DocumentTests(unittest.TestCase):
+    def test_limits_agree_across_documents(self) -> None:
+        # Each document states the limits in its own words; a figure changed in one alone fails.
+        figures = {
+            SKILL_MD: (
+                "25 at a time", "1 to 62 ASCII letters and digits", "1 to 200 ASCII letters, "
+                "digits", f"from 1 to {MAX_UID}", f"a whole number from 1 to {MAX_PAGE}",
+                "at most 8,192 bytes, each key once", "of 1 to 320 characters for `from` and "
+                "`to` and of 1 to 1,024 for `subject` and `text`", "`to` holds 1 to 20 ADDRESS "
+                "values", "at most 254 characters", "1 to 64 ASCII letters", "each 1 to 63 ASCII "
+                "letters", f"SUBJECT is one line of 1 to {MAX_SUBJECT} characters",
+                f"BODY is the email's plain text: 1 to {MAX_TEXT:,} characters",
+                "up to 100 a page", "up to 25 messages", "Read at most 4 pages (100 messages)",
+                f"at most {MAX_SOURCE_SIZE:,} bytes", "larger than 700,000 bytes", "(often 16)",
+                _DAILY,
+            ),
+            COMMANDS_MD: (
+                "| `--max-time 90` |", "stops after 90 seconds", "120 seconds", "786,432 bytes",
+                "larger than 700,000 bytes", "at most 128 arguments and 8,192 bytes per argument",
+                "(often 16)", "curl 7.83.0 or newer", "8.4.0 or newer is recommended",
+                f"at most {MAX_SOURCE_SIZE:,} bytes", "up to 100 folders", "up to 25 messages",
+                "at most 4 pages", "at most 3", "at most 8,192 bytes",
+                "version 1.2.2 of 2026-10-09", "up to 50 MB",
+            ),
+            README_MD: (
+                "25 at a time", f"at most {MAX_SOURCE_SIZE:,} bytes",
+                f"a subject of up to {MAX_SUBJECT} characters, a plain text of up to "
+                f"{MAX_TEXT:,} characters and up to 20 recipients",
+                f"one line of 1 to {MAX_SUBJECT} characters and the text 1 to {MAX_TEXT:,} "
+                "characters", "(the kick-start's 100,000 characters do not fit)",
+                "`--max-time 90`", "at most 4 pages (100 messages)", "768 KiB and 120 seconds",
+                "curl 7.83.0 or newer", "`AC` and 1 to 62 letters and digits",
+                f"a UID 1 to 10 digits and a page a number from 1 to {MAX_PAGE}",
+                "at most 10 per order", "1,000 emails a day on Business Starter and 3,000 on "
+                "Business Standard and Premium (100 on free trials)", "reference 1.2.2",
+                "1 to 20 distinct plain ASCII addresses",
+            ),
+            SAFETY_MD: (
+                "curl 7.83.0 or newer", "`AC` and 1 to 62 letters and digits",
+                f"from 1 to {MAX_PAGE}", _DAILY,
+            ),
+            SETUP_MD: ("curl 7.83.0 or newer", "at most 10 tokens"),
+            AGENTS_MD: (
+                "`--max-time 90`", f"one line of at most {MAX_SUBJECT} characters",
+                f"a plain text of at most {MAX_TEXT:,} characters",
+                "(the kick-start's 100,000 does not fit one 8,192-byte argument)",
+                "1 to 20 distinct plain ASCII recipients", f"at most {MAX_SOURCE_SIZE:,} bytes",
+                "curl 7.83.0 or newer", "mailbox IDs of `AC` and 1 to 62 letters and digits",
+                "folder paths of 1 to 200 letters", f"UIDs from 1 to {MAX_UID} and pages from 1 "
+                f"to {MAX_PAGE}", "at most 8,192 bytes", "reference 1.2.2",
+            ),
+            CATALOG_JSON: ("25 at a time",),
+        }
+        for path, phrases in figures.items():
+            self.assertEqual(missing(path, phrases), [], f"{path.name} lost figures")
+        for path in DOCUMENTS:
+            text = normalized(read_text(path))
+            found = [wrong for wrong in _WRONG_FIGURES if _present(text, wrong)]
+            self.assertEqual(found, [], path.name)
+            self.assertNotRegex(text, r"(forms|commands) need curl 7\.8[0-2]\.", path.name)
+
+    def test_retired_wording_stays_out(self) -> None:
+        # The API has no drafts, the skill sends, a 204 or a Sent copy is not delivery, search
+        # matching is documented since 1.2.1, nothing says that the source read leaves mail
+        # unread, the forms add no Accept header, an unclear send is never called "not sent",
+        # the skill adds no marker, and the allow list's effect on API sends is not verified.
+        for path in DOCUMENTS:
+            self.assertEqual(_retired_in(read_text(path)), [], path.name)
+            # The check after an unclear send keeps the send's date as its anchor, never today.
+            self.assertNotRegex(normalized(read_text(path)),
+                                r"(?i)day before (today|the current date|the check)", path.name)
+
+    def test_retired_wording_check_ignores_case(self) -> None:
+        for text in ("The Skill Is Read-Only.", "It was NOT sent.", "MATCHING RULES ARE NOT "
+                     "documented.", "Accept: Application/JSON", "it Saves A Draft",
+                     "[Branespace-mail:00]"):
+            self.assertTrue(_retired_in(text), text)
+        self.assertEqual(_retired_in("The token is not read-only. Nothing was sent."), [])
+
+    def test_wrong_figures_check_reads_whole_numbers(self) -> None:
+        self.assertTrue(_present("written against 1.1.0", "1.1.0"))
+        self.assertFalse(_present("version 11.1.0 and 1.1.01", "1.1.0"))
+        self.assertTrue(_present("use --max-time 60 here", "--max-time 60"))
+
+    def test_unverified_points_are_marked(self) -> None:
+        # The research left these open; every document that states one says it is not verified.
+        points = {
+            README_MD: (
+                "(whether the free email that comes with a hosting plan includes it is not "
+                "verified)",
+                "(with exit code 6, 7, 28 or 60; not verified)",
+                "(that every Hostinger Mail API token passes this check is not verified)",
+                "is not verified: step 8 tests it",
+                "answers as sent and drops it (not verified)",
+                "a token works until it is revoked (inferred)",
+                "In which time zone the days count, and how matching works on a live mailbox, "
+                "are not verified",
+                "How Hostinger expects other characters in a folder path is not verified.",
+                "whose effect on sends through the Mail API is not verified, are the only ones",
+                "including the source as raw mail, is not verified",
+                "That Hostinger refuses a hosting API token at the Mail API, and that every Mail "
+                "API token passes the setup's character check, are not verified.",
+                "whether that read marks the message read is not verified",
+                "that Hostinger's copy keeps them unchanged is not verified",
+            ),
+            COMMANDS_MD: (
+                "(most likely with exit code 6, 7 or 28; not verified)",
+                "state their size in advance is not verified",
+                "whether Hostinger refuses a read without them is not verified",
+                "`size` is presumably in bytes (not verified)",
+                "whether `date` is the message's Date header or the time the server received it "
+                "is not documented",
+                "(an estimate, not verified)",
+                "The time zone of the days and the matching on a live mailbox are not verified.",
+                "under usual mail-server practice it leaves the message unread (inferred)",
+                "That Hostinger answers curl with the raw message is not verified.",
+                "the check cannot tell them apart",
+                "Whether this read marks the message read is not documented (not verified)",
+                "or a hosting API token (not verified)",
+                "Whether a token without the SMTP/IMAP permission gets the same answer is not "
+                "verified.",
+                "A server error can follow a real submission without a Sent copy (inferred)",
+                "That Hostinger's copy keeps the agreed subject, recipients and text and lists no "
+                "attachments is not verified",
+            ),
+            SKILL_MD: (
+                "Whether this read marks the message read is not documented (not verified)",
+                "means that Hostinger refused the send before sending anything (inferred)",
+                "whose effect on sends through the Mail API is not verified, are the only ones",
+                "a server error can follow a real submission without a Sent copy (inferred)",
+            ),
+            SAFETY_MD: (
+                "whether a blocked send is refused or answered as sent and dropped, is not verified",
+                "a server error can follow a real submission without a Sent copy (inferred)",
+                "Whether the SOURCE read marks a message read is not documented (not verified)",
+                "so it works until the user revokes it in hPanel (inferred)",
+            ),
+            SETUP_MD: (
+                "(that every Hostinger Mail API token passes this check is not verified)",
+                "(with exit code 6, 7, 28 or 60; not verified)",
+                "is not verified: step 8 tests it",
+                "answers as sent and drops it (not verified)",
+                "so a token works until it is revoked (inferred)",
+            ),
+        }
+        for path, phrases in points.items():
+            self.assertEqual(missing(path, phrases), [], f"{path.name} lost unverified marks")
+
+
+if __name__ == "__main__":
+    unittest.main()
