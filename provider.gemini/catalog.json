@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.gemini",
+  "summary": "Google Gemini configuration placeholder; inference is not implemented yet.",
+  "description": "Declares Gemini account connection and settings shapes. The current candidate has no executable inference or embedding provider, so installing it does not make Gemini available for chatting or agent runs. Use an implemented provider until the runtime is available."
+}
