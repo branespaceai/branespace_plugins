@@ -1,0 +1,30 @@
+{
+  "id": "ai.branespace.skill.shopify",
+  "name": "Shopify (Admin API)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "shopify",
+      "description": "Read the user's own Shopify store through the Shopify Admin GraphQL API with the skill's bundled Python script, run as approved computer commands. Use when the user asks about their store: which shop and access the credential has, products with their variants, prices and descriptions, collections, inventory quantities by location for one variant, or orders from the last 60 days without customer details. Never changes anything in Shopify, never reads customer records and never runs other GraphQL. Requires the user's own Shopify app credential for that store, saved by the user in a private file in their own terminal, and /usr/bin/python3 3.9 or later.",
+      "path": "skills/shopify/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/shopify/SKILL.md",
+    "skills/shopify/commands.md",
+    "skills/shopify/safety.md",
+    "skills/shopify/setup.md",
+    "skills/shopify/shopify_admin.py",
+    "skills/shopify/shopify_model.py"
+  ]
+}
