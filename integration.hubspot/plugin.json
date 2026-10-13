@@ -1,0 +1,57 @@
+{
+  "id": "ai.branespace.integration.hubspot",
+  "name": "HubSpot",
+  "version": "0.1.0",
+  "type": "integration",
+  "entrypoints": {
+    "python": "hubspot_mcp:register"
+  },
+  "runtime_artifacts": [
+    "hubspot_mcp.py"
+  ],
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "connection_types": [
+    {
+      "id": "ai.branespace.integration.hubspot.mcp",
+      "display_name": "HubSpot MCP",
+      "aliases": [
+        "hubspot"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        }
+      },
+      "secret_requirements": {
+        "client_secret": {
+          "kind": "client_secret",
+          "required": true,
+          "display_name": "MCP connector client secret"
+        }
+      },
+      "advertised_roles": [
+        "agent.tool.remote_source"
+      ],
+      "default_recommended": false
+    }
+  ],
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {}
+}
