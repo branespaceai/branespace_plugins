@@ -181,6 +181,19 @@ class McpTransportTests(unittest.TestCase):
         self.assertEqual(b"".join(response.body()), b"{}")
         self.assertEqual(bytes(response.raw), raw)
 
+    def test_repeated_set_cookie_is_discarded_unread_while_raw_bytes_stay_observed(self):
+        # CDN edges such as HubSpot's set two cookies on every POST.
+        head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n"
+        cookies = b"Set-Cookie: __cf_bm=a; Secure\r\nset-cookie: _cfuvid=b; HttpOnly\r\n"
+        raw = head + cookies + b"\r\n{}"
+        response = self.http.Response(BytesSocket([raw]), self.http.Budget())
+        self.assertEqual(b"".join(response.body()), b"{}")
+        self.assertNotIn("set-cookie", response.headers)
+        self.assertEqual(bytes(response.raw), raw)
+        for extra in (b"Set-Cookie: a=\x7f\r\n", cookies + b"Vary: a\r\nVary: b\r\n"):
+            with self.subTest(extra=extra), self.assertRaises(self.http.TransportRejected):
+                self.http.Response(BytesSocket([head + extra + b"\r\n{}"]), self.http.Budget())
+
     def test_stream_framing_survives_every_byte_boundary_and_discards_no_unterminated_result(self):
         final = {
             "jsonrpc": "2.0",

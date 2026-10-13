@@ -203,10 +203,14 @@ def _declare_client(context: RemoteToolClientRegistrationV1):
             "client_id": CLIENT_ID,
             "catalog_provider_id": CATALOG_PROVIDER_ID,
             "invoke_provider_id": INVOKE_PROVIDER_ID,
+            # Core offers this client only to a connection whose type is a
+            # literal member. Core requires the list to be sorted and unique.
             "connection_type_ids": [
+                "ai.branespace.integration.hubspot.mcp",
                 "ai.branespace.integration.mcp.oauth",
                 "ai.branespace.integration.mcp.public",
                 "ai.branespace.integration.mcp.static_bearer",
+                "ai.branespace.integration.salesforce.mcp",
             ],
             "transport_class": "streamable_http",
             "catalog_contract_id": MCP_CATALOG_READ_CONTRACT_ID,

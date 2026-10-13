@@ -260,7 +260,10 @@ def _open_connection(endpoint, budget):
 
 
 class Response:
-    """Reads bounded HTTP/1.x framing while retaining the exact observed bytes."""
+    """Reads bounded HTTP/1.x framing while retaining the exact observed bytes.
+
+    Set-Cookie fields are checked and then discarded unread; there is no cookie jar.
+    """
 
     def __init__(self, connection, budget, *, observed_raw=None):
         self.connection, self.budget = connection, budget
@@ -279,7 +282,11 @@ class Response:
             if not separator or not _TOKEN.fullmatch(name.decode("ascii", "strict")):
                 raise TransportRejected
             key = name.decode("ascii").lower()
-            if key in self.headers or any(byte < 32 and byte != 9 or byte > 126 for byte in value):
+            if any(byte < 32 and byte != 9 or byte > 126 for byte in value):
+                raise TransportRejected
+            if key == "set-cookie":
+                continue
+            if key in self.headers:
                 raise TransportRejected
             self.headers[key] = value.strip(b" \t").decode("ascii")
         encoding = self.headers.get("content-encoding", "identity").lower()

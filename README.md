@@ -7,12 +7,16 @@ Each call requires a host-created remote connection context.
 
 ## Runtime behavior
 
-The gateway registers one inert client for the three explicit connection types
-owned by MCP Connections: public HTTPS, static Bearer HTTPS, and OAuth. Core derives
-the client's catalog and invocation policy digests from the exact mounted
-provider pair. The connection owner and gateway activate independently, with
-no cross-plugin import. Registration does not select the sole client or grant
-connection access.
+The gateway registers one inert client for five explicit connection types: the
+three owned by MCP Connections (public HTTPS, static Bearer HTTPS, and OAuth),
+`ai.branespace.integration.hubspot.mcp`, and
+`ai.branespace.integration.salesforce.mcp`. Core offers the client only to a
+connection whose type is a literal member of that list. Naming a type installs,
+activates or grants nothing, and a type whose plugin is absent never matches.
+Core derives the client's catalog and invocation policy digests from the exact
+mounted provider pair. The connection owners and gateway activate independently,
+with no cross-plugin import. Registration does not select the sole client or
+grant connection access.
 
 The two providers explicitly target MCP **2026-07-28** Streamable HTTP. They send
 the version and request metadata on every POST, accept JSON or request-scoped
@@ -40,6 +44,13 @@ text, without rounding their numeric tokens. Canonical-compatible results keep
 their existing canonical field. Both paths retain the combined 64 KiB result
 limit and credential checks; rendered text cannot satisfy a sealed result schema.
 This follows the selected revision's [structured-result shape](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content).
+Version 0.1.5 discards `Set-Cookie` response fields unread, so a server whose
+CDN edge sets several cookies, such as HubSpot's, is reachable. Every other
+repeated header still rejects, and the gateway never stores or sends a cookie.
+Version 0.1.6 adds the HubSpot and Salesforce connection types to the client's
+list, so their sources can select this gateway; earlier versions offer those
+sources no client. Wire, transport and credential behavior are unchanged.
+Another integration's connection type needs a gateway version that names it.
 Update the plugin through its normal lifecycle to
 activate these source changes; restarting alone retains staged plugin bytes.
 

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.mcp",
+  "summary": "Read tool catalogs and call approved tools on compatible MCP servers.",
+  "description": "The protocol client used with MCP Connections. It reads an authorized catalog and invokes the exact tools selected for an Agent profile. Install MCP Connections to add the server; OAuth servers also need Core Connection Authorization. Select this gateway in the connection’s Sign-in and tools setup, review catalog access, then add tools to a profile. Supports the implemented Streamable HTTP protocol at a public HTTPS endpoint; it does not launch local stdio servers or automatically authorize tools."
+}
