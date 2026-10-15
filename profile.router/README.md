@@ -20,7 +20,9 @@ Each saved routing Profile keeps its own user-chosen name.
 2. In this module's settings, choose **Classifier model**. The generic selector
    lists registered inference providers and their available model options. This
    router requires a classifier that supports the exact structured inference
-   contract; choosing or saving a model does not authorize its use.
+   contract. Its settings schema marks this choice as required, so an
+   unconfigured router cannot be offered as a ready routing selection. Choosing
+   or saving a model does not authorize its use.
 3. Leave **Routing response budget (tokens)** empty to use the selected
    provider's default, or enter a positive integer for a custom generation maximum.
    Some models count reasoning within this allowance. This is a ceiling, not a

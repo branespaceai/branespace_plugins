@@ -96,6 +96,6 @@
         "x-branespace-ui": "multiline"
       }
     },
-    "required": []
+    "required": ["classifier_model"]
   }
 }
