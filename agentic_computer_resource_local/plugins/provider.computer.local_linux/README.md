@@ -7,7 +7,7 @@ It imports no macOS provider and supplies no cross-platform fallback.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_linux` (`0.1.1`) |
+| Plugin | `ai.branespace.provider.computer.local_linux` (`0.1.2`) |
 | Provider | `ai.branespace.provider.computer.local_linux.current_user` |
 | Logical resource | `local_linux.current_user` |
 
@@ -58,6 +58,27 @@ Linux permission bits, every route identity, and bounded executable bytes are
 checked before and after observation. Executing a later absolute path is not
 an atomic executable snapshot and is not protection against host compromise.
 No request-time shell or PATH substitution is performed.
+
+Version `0.1.2` corrects false shell revision changes caused by unrelated entries
+in a parent directory. The advertised revision retains every directory's device,
+inode, mode and owner, plus complete symlink/executable identity and executable
+bytes. Directory size, link count and timestamps are excluded from that revision
+because they also describe unrelated children. Full before/after observations
+still reject concurrent route changes; real executable, symlink, ownership,
+permission or directory replacement still invalidates the resource. Core's exact
+mounted-declaration and permission checks are unchanged. The revised plugin must
+be installed and activated normally; an existing loaded release is not patched.
+
+The correction passed 34 focused tests without skips on the second native pair
+above, including seven new shell-identity tests. A controlled installed Firefox
+comparison reproduced the first-turn rejection with `0.1.1`; normally activated
+`0.1.2` completed fresh onboarding and four explicit conversations across
+background handoff, Stop/Resume and a test-user service-manager restart. Browser
+bindings and unsent drafts survived without automatic message replay. The exact
+filesystem trigger in the earlier intermittent incident remains unobserved.
+Private R&D evidence is under
+`/private/tmp/branespace-linux-shell-identity-20261015` on the development machine.
+This does not qualify a release or widen the native admission envelope.
 
 One attempt uses literal argv, an explicit cwd, a closed environment, EOF stdin,
 bounded binary streams, and one exact direct child. Error-pipe evidence separates

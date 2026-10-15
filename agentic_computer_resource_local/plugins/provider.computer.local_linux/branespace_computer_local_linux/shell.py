@@ -100,6 +100,19 @@ def _check_route(observations):
             _fail()
 
 
+def _revision_route(observations):
+    """Bind the shell route, without treating sibling entries as shell changes."""
+    result = []
+    for path, identity, target in observations:
+        device, inode, mode, _, uid, gid, *_ = identity
+        if stat.S_ISDIR(mode):
+            # Directory size, link count and times describe all child entries.
+            # Their full values still fence each individual observation below.
+            identity = (device, inode, mode, uid, gid)
+        result.append((path, identity, target))
+    return tuple(result)
+
+
 def observe_shell() -> tuple[str, str]:
     try:
         path, route = _observe_route()
@@ -128,7 +141,11 @@ def observe_shell() -> tuple[str, str]:
             _check_route(route)
         finally:
             os.close(fd)
-        envelope = {"path": path, "route": route, "content_sha256": digest.hexdigest()}
+        envelope = {
+            "path": path,
+            "route": _revision_route(route),
+            "content_sha256": digest.hexdigest(),
+        }
         serialized = json.dumps(
             envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True
         ).encode("ascii")
