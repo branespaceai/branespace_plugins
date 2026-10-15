@@ -1,6 +1,12 @@
 # Anthropic Provider
 
-Source version **0.1.1** implements `model.infer.v1`,
+Source version 0.1.2 passes the runtime-selected CA file and directory explicitly
+to its isolated HTTPS client. This prevents Python on Windows from adding
+OS-store roots to a prepared runtime's pinned public bundle. Without selected
+CA paths, ordinary interpreter defaults remain in effect. This source change
+requires normal plugin activation; it does not update active profiles or grants.
+
+Source version **0.1.2** implements `model.infer.v1`,
 `model.infer.contextual.v1` and `model.infer.structured.v1` using Anthropic's
 nonstreaming Messages API. Provider ID: `ai.branespace.provider.anthropic.default`.
 

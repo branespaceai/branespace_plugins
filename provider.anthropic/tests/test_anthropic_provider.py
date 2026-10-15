@@ -304,7 +304,7 @@ class AnthropicDiscoveryTests(unittest.TestCase):
         provider.register(ctx)
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["entrypoints"]["python"], "anthropic_provider:register")
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.2")
         refs = manifest["capabilities"]["provides"][0]["contract_references"]
         self.assertEqual(
             {call.kwargs["contract_id"] for call in ctx.declare_provider_contract.call_args_list},

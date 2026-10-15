@@ -1,5 +1,11 @@
 # Branespace Gemini provider
 
+Source version 0.1.2 passes the runtime-selected CA file and directory explicitly
+to its isolated HTTPS client. This prevents Python on Windows from adding
+OS-store roots to a prepared runtime's pinned public bundle. Without selected
+CA paths, ordinary interpreter defaults remain in effect. This source change
+requires normal plugin activation; it does not update active profiles or grants.
+
 First-party Gemini text inference and authenticated model discovery, implemented
 through Google's REST API and Branespace's existing provider contracts. Version
 0.1.1 adds the executable runtime to the former connection-only stub.
@@ -62,7 +68,7 @@ PYTHONPATH=/absolute/path/to/branespace:tests /absolute/path/to/python -B -m uni
 
 Tests use synthetic fixtures and disposable local HTTP peers. They make no Google
 API request and establish no live account/model conformance. To use changed source,
-activate version 0.1.1 through the normal plugin lifecycle and review current exact
+activate version 0.1.2 through the normal plugin lifecycle and review current exact
 bindings and permissions; editing files or restarting Core alone does not replace
 an activated release.
 
