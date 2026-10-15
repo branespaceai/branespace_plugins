@@ -158,4 +158,4 @@ class GeminiProviderTests(unittest.TestCase):
             provider.CONNECTION_TYPE,
         )
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
-        self.assertEqual(manifest["version"], "0.1.2")
+        self.assertEqual(manifest["version"], "0.1.1")

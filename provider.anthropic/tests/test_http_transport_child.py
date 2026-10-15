@@ -376,33 +376,6 @@ sys.addaudithook(test_loopback_only)
         self.assertEqual(target.requests, ["/v1/responses"])
         self.assertEqual(proxy.requests, [])
 
-    def test_child_fails_before_request_when_selected_ca_file_is_missing(self) -> None:
-        child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM.removesuffix(
-            "\nraise SystemExit(main())\n"
-        )
-        namespace: dict[str, object] = {}
-        exec(child_program, namespace)
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.dict(os.environ, {"SSL_CERT_FILE": str(Path(directory) / "missing.pem")}),
-            patch("urllib.request.build_opener") as build_opener,
-        ):
-            status, body = namespace["perform"](
-                {
-                    "url": "https://example.invalid/",
-                    "method": "GET",
-                    "headers": {},
-                    "body_present": False,
-                    "body_base64": "",
-                    "timeout_seconds": 1,
-                    "max_response_bytes": 8,
-                    "stream_response": False,
-                }
-            )
-        self.assertEqual(status, namespace["NETWORK_FAILURE"])
-        self.assertEqual(body, b"")
-        build_opener.assert_not_called()
-
     def test_child_constructs_proxy_free_redirect_rejecting_opener(self) -> None:
         self.assertIn(
             "urllib.request.ProxyHandler({})",
@@ -438,14 +411,7 @@ sys.addaudithook(test_loopback_only)
             captured_handlers.extend(handlers)
             return Opener()
 
-        with (
-            patch("urllib.request.build_opener", side_effect=build_opener),
-            patch.dict(
-                os.environ,
-                {"SSL_CERT_FILE": "/fixture/ca.pem", "SSL_CERT_DIR": "/fixture/empty-ca"},
-            ),
-            patch("ssl.create_default_context") as trust,
-        ):
+        with patch("urllib.request.build_opener", side_effect=build_opener):
             status, body = namespace["perform"](
                 {
                     "url": ANTHROPIC_RESPONSES_URL,
@@ -461,13 +427,10 @@ sys.addaudithook(test_loopback_only)
 
         self.assertEqual(status, namespace["SUCCESS"])
         self.assertEqual(body, b"{}")
-        self.assertEqual(len(captured_handlers), 3)
+        self.assertEqual(len(captured_handlers), 2)
         self.assertIsInstance(captured_handlers[0], urllib.request.ProxyHandler)
         self.assertEqual(captured_handlers[0].proxies, {})
         self.assertEqual(type(captured_handlers[1]).__name__, "RejectRedirects")
-        self.assertIsInstance(captured_handlers[2], urllib.request.HTTPSHandler)
-        self.assertIs(captured_handlers[2]._context, trust.return_value)
-        trust.assert_called_once_with(cafile="/fixture/ca.pem", capath="/fixture/empty-ca")
 
 
 HARD_CRASH_PARENT_PROGRAM = r"""

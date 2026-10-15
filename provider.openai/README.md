@@ -1,11 +1,5 @@
 # Branespace OpenAI provider
 
-Source version 0.1.44 passes the runtime-selected CA file and directory explicitly
-to its isolated HTTPS client. This prevents Python on Windows from adding
-OS-store roots to a prepared runtime's pinned public bundle. Without selected
-CA paths, ordinary interpreter defaults remain in effect. This source change
-requires normal plugin activation; it does not update active profiles or grants.
-
 Independent first-party Branespace plugin source for OpenAI inference,
 embeddings, image generation, and web search. Secrets are supplied through
 Branespace connection and secret references; they do not belong in this

@@ -541,7 +541,6 @@ import http.client
 import json
 import math
 import os
-import ssl
 import re
 import struct
 import sys
@@ -715,10 +714,6 @@ def perform(payload):
         opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
             RejectRedirects(),
-            urllib.request.HTTPSHandler(context=ssl.create_default_context(
-                cafile=os.environ.get("SSL_CERT_FILE"),
-                capath=os.environ.get("SSL_CERT_DIR"),
-            )),
         )
         with opener.open(request, timeout=payload["timeout_seconds"]) as response:
             return SUCCESS, read_body(
