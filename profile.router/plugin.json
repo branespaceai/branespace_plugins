@@ -55,7 +55,7 @@
         "type": "object",
         "additionalProperties": false,
         "title": "Classifier model",
-        "description": "Explicit model for one routing classification. Requires structured inference and its own permission; no default or fallback model is inferred.",
+        "description": "Saved model for one routing classification. Initial setup uses your Basic Inference default when available. You can change it here. Requires structured inference and its own permission; no model is substituted during routing.",
         "properties": {
           "provider_id": {
             "type": "string",

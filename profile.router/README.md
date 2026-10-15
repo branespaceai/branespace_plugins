@@ -17,12 +17,15 @@ Each saved routing Profile keeps its own user-chosen name.
 
 1. Discover, install, enable and activate this plugin through the normal module
    lifecycle on a Core version implementing Accepted ADR-171.
-2. In this module's settings, choose **Classifier model**. The generic selector
-   lists registered inference providers and their available model options. This
-   router requires a classifier that supports the exact structured inference
-   contract. Its settings schema marks this choice as required, so an
-   unconfigured router cannot be offered as a ready routing selection. Choosing
-   or saving a model does not authorize its use.
+2. On Core with ADR-171's 2026-10-15 setup amendment, initial setup saves your
+   current **Basic Inference default** as **Classifier model** when it supports
+   structured inference and is available. Setup can finish after model onboarding
+   or the normal activation restart. Review or change the saved choice in this
+   module's settings. If there is no usable default, choose a model there; the
+   selector lists registered inference providers and their available options.
+   Existing settings are preserved, and later changes to the Basic Inference
+   default do not change this router. Choosing or saving a model does not
+   authorize its use. An unconfigured router remains unavailable for routing.
 3. Leave **Routing response budget (tokens)** empty to use the selected
    provider's default, or enter a positive integer for a custom generation maximum.
    Some models count reasoning within this allowance. This is a ceiling, not a
@@ -42,6 +45,13 @@ Changing module settings or a target Profile invalidates previously captured
 coordinates. Save/review the routing Profile again to select the new revisions;
 there is no automatic model or target substitution. The routing Profile remains
 selected for future turns; the actual executable Profile is separate provenance.
+
+Plugin authors can supply literal settings-schema defaults, including an exact
+classifier selector. Core validates those before considering the instance default;
+an unavailable or incomplete authored classifier requires explicit configuration.
+This first-party router supplies guidance defaults but deliberately names no model
+or provider, so it starts from the user's saved inference choice. Initialization
+saves one ordinary settings revision; discovery and message dispatch stay read-only.
 
 ## Policy and data boundary
 
