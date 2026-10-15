@@ -7,19 +7,40 @@ It imports no macOS provider and supplies no cross-platform fallback.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_linux` (`0.1.0`) |
+| Plugin | `ai.branespace.provider.computer.local_linux` (`0.1.1`) |
 | Provider | `ai.branespace.provider.computer.local_linux.current_user` |
 | Logical resource | `local_linux.current_user` |
 
-The current registration gate is deliberately limited to the observed R&D
-container envelope: Linux `7.0.12-linuxkit`, kernel build
-`#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026`, `aarch64`; non-debug,
-GIL-enabled CPython `3.14.7`, build `main / Sep 19 2026 01:05:36`, ABI
+Registration admits two separately tested R&D interpreter/kernel pairs. Both
+require `aarch64`, non-debug GIL-enabled CPython, ABI
 `cpython-314-aarch64-linux-gnu`, and the exact checked POSIX launcher source.
-Other runtimes fail closed before contributing a handler. Passing these
-container tests does not qualify a Linux desktop, another kernel, architecture,
-interpreter, or production release. Expanding this envelope requires explicit
-native evidence and a source change; there is no runtime override setting.
+
+| CPython | Interpreter build | Linux kernel | Kernel build |
+| --- | --- | --- | --- |
+| `3.14.7` | `main / Sep 19 2026 01:05:36` | `7.0.12-linuxkit` | `#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026` |
+| `3.14.8` | `main / Oct 14 2026 01:05:37` | `7.0.14-linuxkit` | `#1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026` |
+
+These are paired observations, not independent interpreter and kernel allowlists:
+unobserved cross-combinations also fail closed before contributing a handler.
+The original pair remains admitted. The new version preserves exact launcher
+recognition and independent principal checks; it does not widen effect authority.
+Passing these container tests does not qualify a Linux desktop, other OS/ABI
+bounds, another architecture or interpreter, or a production release. Wider
+public support bounds still require native evidence; this candidate does not
+make ordinary Linux distributions generally supported. Expanding admission
+requires a source change, with no runtime override setting.
+
+On 2026-10-15 the second pair passed 27 focused tests with zero skips against the
+installed Core `b2264f457591d18ecd8b5e16bb197432b5da4780` and portable Python
+3.14.8 in Debian 13, as uid/gid 65534 with external networking disconnected.
+Coverage included source admission/principal/shell regressions, real literal
+argv and binary streams, sealed environment/EOF stdin, deadline/output limits,
+pre-cancellation, launch failure, competing-reaper uncertainty, exact staged
+Core supervision, operation-affine cancellation and parent/worker death.
+The private CPython launcher implementation still matched. This is R&D
+conformance evidence; the macOS release verifier and Linux qualification were
+not run. Diagnostics remain under
+`/private/tmp/branespace-linux-provider-20261015` on the development machine.
 
 The provider independently reads bounded `/proc/thread-self/status` and the
 current thread's user-namespace identity, cross-checks real/effective/saved IDs

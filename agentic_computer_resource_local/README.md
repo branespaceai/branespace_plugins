@@ -74,9 +74,11 @@ execution-readiness evidence.
 
 The macOS provider retains its existing native boundary. A separate
 [Linux R&D candidate](plugins/provider.computer.local_linux/README.md) now exists
-for one exact tested CPython 3.14.7/aarch64 LinuxKit container envelope. Its
-container-native evidence does not establish desktop Linux or production
-qualification; other Linux runtimes fail closed. A separate
+for two exact, separately tested aarch64 LinuxKit container envelopes:
+CPython 3.14.7/kernel 7.0.12 and CPython 3.14.8/kernel 7.0.14. Interpreter and
+kernel builds remain paired; its container-native evidence does not establish
+desktop Linux, wider OS/ABI ranges or production qualification. Other Linux
+runtimes fail closed. A separate
 [Windows R&D candidate](plugins/provider.computer.local_windows/README.md) now
 passes signed-package installation, activation, approved execution and remount on
 the exact CPython 3.14.8/Server 2025 build 26100/x86-64 test envelope. Windows

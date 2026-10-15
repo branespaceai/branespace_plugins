@@ -1,4 +1,4 @@
-"""Linux-only registration with an exact, separately tested native envelope."""
+"""Linux-only registration with exact, separately tested native envelopes."""
 
 from __future__ import annotations
 
@@ -20,19 +20,41 @@ from .principal import observe_principal
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_linux"
 PROVIDER_ID = f"{PLUGIN_ID}.current_user"
-_QUALIFIED_INTERPRETER = (
-    "cpython",
-    (3, 14, 7, "final", 0),
-    ("main", "Sep 19 2026 01:05:36"),
-    "cpython-314-aarch64-linux-gnu",
-    0,
-    0,
-)
-_QUALIFIED_KERNEL = (
-    "Linux",
-    "7.0.12-linuxkit",
-    "#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026",
-    "aarch64",
+# Keep each interpreter and kernel paired: independent allowlists would admit
+# combinations without native evidence. No setting can widen this source list.
+_NATIVE_ENVELOPES = (
+    (
+        (
+            "cpython",
+            (3, 14, 7, "final", 0),
+            ("main", "Sep 19 2026 01:05:36"),
+            "cpython-314-aarch64-linux-gnu",
+            0,
+            0,
+        ),
+        (
+            "Linux",
+            "7.0.12-linuxkit",
+            "#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026",
+            "aarch64",
+        ),
+    ),
+    (
+        (
+            "cpython",
+            (3, 14, 8, "final", 0),
+            ("main", "Oct 14 2026 01:05:37"),
+            "cpython-314-aarch64-linux-gnu",
+            0,
+            0,
+        ),
+        (
+            "Linux",
+            "7.0.14-linuxkit",
+            "#1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026",
+            "aarch64",
+        ),
+    ),
 )
 
 
@@ -56,7 +78,7 @@ def _require_supported_host():
         if sys.platform != "linux" or os.name != "posix":
             raise ValueError
         identity = _observe_interpreter_identity()
-        if identity != _QUALIFIED_INTERPRETER or tuple(type(v) for v in identity) != (
+        if type(identity) is not tuple or tuple(type(v) for v in identity) != (
             str,
             tuple,
             tuple,
@@ -66,7 +88,8 @@ def _require_supported_host():
         ):
             raise ValueError
         uname = os.uname()
-        if (uname.sysname, uname.release, uname.version, uname.machine) != _QUALIFIED_KERNEL:
+        kernel = (uname.sysname, uname.release, uname.version, uname.machine)
+        if (identity, kernel) not in _NATIVE_ENVELOPES:
             raise ValueError
         observe_principal()
         return
