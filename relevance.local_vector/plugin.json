@@ -19,7 +19,8 @@
     "relevance_local_vector/vectors.py",
     "relevance_local_vector/runtime.py",
     "relevance_local_vector/maintenance_protocol.py",
-    "relevance_local_vector/projection.py"
+    "relevance_local_vector/projection.py",
+    "relevance_local_vector/native_lexical.py"
   ],
   "provider_runtime_artifacts": [
     {
@@ -38,7 +39,8 @@
         "relevance_local_vector/vectors.py",
         "relevance_local_vector/runtime.py",
         "relevance_local_vector/maintenance_protocol.py",
-        "relevance_local_vector/projection.py"
+        "relevance_local_vector/projection.py",
+        "relevance_local_vector/native_lexical.py"
       ]
     }
   ],

@@ -30,6 +30,8 @@ from .constants import (
     SCORE_SEMANTICS_ID,
 )
 from .conversation import canonical_priority, rank_conversation, reference_key
+from .native_lexical import hydrate as hydrate_native_documents
+from .native_lexical import read_corpus as read_native_corpus
 from .projection import (
     Document,
     Generation,
@@ -124,6 +126,10 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
         candidates = tuple({item.key: item for item in candidates}.values()) + tuple(
             by_key[key] for key in lexical_keys if key not in {item.key for item in candidates}
         )
+        if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+            candidates = hydrate_native_documents(
+                context, generation, target_classes, candidates, revision=documents_digest
+            )
         ranked = sorted(
             (
                 (
@@ -188,6 +194,7 @@ def _candidates(
             target_classes,
             query_vector,
             max(ANN_MIN_CANDIDATES, maximum * ANN_CANDIDATE_MULTIPLIER),
+            revision=documents_digest,
         )
     if algorithm_id != HNSW_ALGORITHM_ID:
         return None
@@ -508,6 +515,8 @@ def _lexical_cache_cost(documents):
 
 
 def _cached_index(context, route, generation, classes):
+    if route.get("ranking", {}).get("algorithm_id") == NATIVE_IVF_ALGORITHM_ID:
+        return read_native_corpus(context, generation, classes)
     # Authority, lineage and record validation are fresh even on a derived-cache hit.
     documents = _load_current_documents(
         context=context, route=route, generation=generation, target_classes=classes
@@ -609,6 +618,12 @@ def _conversation_query(parsed, context, route, generation):
     ):
         unavailable()
     by_reference = {reference_key(item.claim_payload["target"]): item for item in documents}
+    if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+        required = tuple(by_reference[key] for key in all_focus_keys if key in by_reference)
+        hydrated = hydrate_native_documents(
+            context, generation, classes, required, revision=documents_digest
+        )
+        by_reference = {reference_key(item.claim_payload["target"]): item for item in hydrated}
     focus = []
     expected_count = parsed.payload["query"]["snapshot"]["message_count"]
     multimodal = (
@@ -652,7 +667,9 @@ def _conversation_query(parsed, context, route, generation):
     if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
 
         def nominate(vector, count):
-            return native_documents(context, generation, classes, vector, count)
+            return native_documents(
+                context, generation, classes, vector, count, revision=documents_digest
+            )
 
     elif route["ranking"]["algorithm_id"] == HNSW_ALGORITHM_ID:
         family_key = canonical_digest(
@@ -673,6 +690,14 @@ def _conversation_query(parsed, context, route, generation):
             )
     elif len(documents) > EXACT_SCAN_LIMIT:
         unavailable()
+    hydrate = None
+    if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+
+        def hydrate(values):
+            return hydrate_native_documents(
+                context, generation, classes, values, revision=documents_digest
+            )
+
     ranked, _sigma, _neutral_count = rank_conversation(
         documents=documents,
         focus=tuple(focus),
@@ -682,6 +707,7 @@ def _conversation_query(parsed, context, route, generation):
         lexical_index=lexical,
         lexical_scores=focus_lexical_scores,
         excluded_references=all_focus_keys,
+        hydrate=hydrate,
     )
     state, coverage, freshness = _coverage(generation, route["corpus_revision"])
     response = _response_base(

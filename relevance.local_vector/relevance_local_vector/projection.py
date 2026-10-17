@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import MessageVectorCandidate
+
 from .constants import (
     EXACT_SCAN_LIMIT,
     HOST_PROJECTION_GENERATION_SCHEMA_ID,
@@ -67,6 +69,7 @@ class Document:
     claim_payload: dict[str, Any]
     vector: tuple[float, ...]
     lexical: dict[str, int] | None = None
+    candidate: MessageVectorCandidate | None = None
 
 
 def projection_key_for(
@@ -224,7 +227,7 @@ def _message_facet(header, target_classes):
     return facet if target_class in target_classes else None
 
 
-def _document(row, header, space, facet):
+def _document(row, header, space, facet, *, lexical_only=False):
     target = {
         "authority_id": header.target_authority_id,
         "brane_type_id": "core.message",
@@ -250,8 +253,9 @@ def _document(row, header, space, facet):
                 ),
             },
         },
-        vector=decode_f32(row.vector_f32le, dimensions=space.dimensions),
+        vector=() if lexical_only else decode_f32(row.vector_f32le, dimensions=space.dimensions),
         lexical={term.token: term.count for term in row.lexical_terms},
+        candidate=MessageVectorCandidate(row.message_id, row.content_object_id),
     )
 
 
@@ -282,7 +286,7 @@ def read_documents(context, generation, target_classes):
     return context.projection_storage.with_snapshot(read)
 
 
-def native_documents(context, generation, target_classes, vector, count):
+def native_documents(context, generation, target_classes, vector, count, *, revision=None):
     """Selected-store nomination and exact hydration; never another ANN backend."""
     space = context.vector_space
 
@@ -293,6 +297,8 @@ def native_documents(context, generation, target_classes, vector, count):
         facet = _message_facet(header, target_classes)
         if facet is None:
             return ()
+        if revision is not None and view.lexical_revision() != revision:
+            unavailable()
         candidates = view.native_candidates(query_f32le=encode_f32(vector), limit=min(count, 2048))
         documents = []
         for offset in range(0, len(candidates), 32):

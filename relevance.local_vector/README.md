@@ -28,9 +28,14 @@ text and does not admit image vectors.
 The query integration still admits a sealed source-item upper bound of at most
 **4,096**. The source may conservatively count multiple declared facets per
 message, so this is not a promise of 4,096 messages. Larger fresh generations are
-rejected before embedding begins. Native nomination is connected, but the lexical
-ranking path still reads the bounded corpus to obtain global document frequencies
-and norms. This checkpoint does not establish large-corpus query performance.
+rejected before embedding begins. Native queries read only hashed lexical counts
+and identities on a cold cache; vectors are fetched for native candidates,
+lexically nominated candidates, conversation focus and explicit feedback targets.
+The lexical cache uses a fresh selected-history/generation/source-revision/count
+key. Unchanged queries skip the lexical corpus read too. Global document frequencies
+and norms still use every eligible indexed message, not only nominated candidates.
+Cold lexical construction remains bounded and this checkpoint does not establish
+large-corpus query performance.
 
 The worker receives one captured operation and source batch. Model calls occur
 outside database transactions. After a validated model response, vectors, lexical
@@ -92,9 +97,16 @@ original float32 vectors with parent-frequency TF-IDF cosine:
   The context anchor is the exact dense winner, with deterministic reference-key
   tie breaking. Focus members are excluded from related-message candidates.
 
-Feedback affects priority separately from the published cosine. The lexical
-cache retains only derived keys and weights, is bounded, and is reused only
-after fresh authorized reads and an exact digest of the current documents.
+Feedback affects priority separately from the published cosine. The exact-profile
+lexical cache retains derived keys and weights after fresh document reads. The
+native-profile cache retains bounded immutable identities, hashed counts and
+derived lexical weights, with no source bodies, dense vectors or authorization
+answers. Every hit requires a fresh authorized snapshot; archive/restore changes
+its revision even when the eligible count returns to the same value. Claims are
+reconstructed from that snapshot, and candidate hydration rechecks the revision.
+The native cache is limited to four entries and aggregate input budgets of 4,096
+documents, 262,144 terms and 8 MiB of identity/token bytes. Those are input budgets,
+not a measurement of Python heap usage.
 Changed recipes require a new generation; historical descriptors are not
 silently reinterpreted. Native IVF nominates dense candidates through the scoped
 selected-storage interface, then hydrates their original float32 vectors in

@@ -38,6 +38,7 @@ def rank_conversation(
     passages: tuple[dict[str, int], ...] | None = None,
     lexical_scores: dict[tuple[str, ...], float] | None = None,
     excluded_references: set[tuple[str, str, str]] | None = None,
+    hydrate: Callable[[tuple[Document, ...]], tuple[Document, ...]] | None = None,
 ) -> tuple[tuple[RankedMessage, ...], float, int]:
     if not focus:
         raise ValueError("conversation focus is empty")
@@ -74,7 +75,12 @@ def rank_conversation(
             (key for key in lexical_scores if key in eligible),
             key=lambda key: (-lexical_scores[key], key),
         )
-        neutral.update((key, eligible[key]) for key in lexical_keys[:512] if key in eligible)
+        neutral.update((key, eligible[key]) for key in lexical_keys[:512] if key not in neutral)
+    if hydrate is not None:
+        values = hydrate(tuple(neutral.values()))
+        if tuple(item.key for item in values) != tuple(neutral):
+            raise ValueError("candidate hydration changed the selected identities")
+        neutral = {item.key: item for item in values}
     scores = score_candidates(tuple(neutral.values()), focus)
     if lexical_focus is not None:
         scores = {
@@ -104,6 +110,11 @@ def rank_conversation(
         for item in eligible.values()
         if item.key not in neutral and votes.get(reference_key(item.claim_payload["target"]), 0) > 0
     )
+    if hydrate is not None and promoted:
+        values = hydrate(promoted)
+        if tuple(item.key for item in values) != tuple(item.key for item in promoted):
+            raise ValueError("feedback hydration changed the selected identities")
+        promoted = values
     promoted_scores = score_candidates(promoted, focus)
     if lexical_focus is not None:
         by_key = {item.key: item for item in promoted}

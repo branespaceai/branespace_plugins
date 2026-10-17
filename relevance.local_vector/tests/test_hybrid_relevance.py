@@ -421,3 +421,218 @@ class LexicalCacheTests(unittest.TestCase):
             first_result[1].scores(documents[0].lexical),
             second_result[1].scores(documents[0].lexical),
         )
+
+
+class CandidateHydrationTests(unittest.TestCase):
+    def test_lexical_overlap_keeps_the_already_hydrated_native_candidate(self):
+        from dataclasses import replace
+
+        complete = document("candidate", "city river", (1.0, 0.0))
+        metadata = replace(complete, vector=())
+        focus = (
+            (
+                {"authority_id": "test/local", "brane_id": "focus", "version_brane_id": "focus"},
+                (1.0, 0.0),
+            ),
+        )
+        observed = []
+
+        def hydrate(values):
+            observed.extend(values)
+            return values
+
+        result, _, _ = rank_conversation(
+            documents=(metadata,),
+            focus=focus,
+            nominate=lambda *_: (complete,),
+            assessments=(),
+            lexical_focus=lexical_features("city"),
+            lexical_scores={complete.key: 1.0},
+            hydrate=hydrate,
+        )
+        self.assertEqual(observed, [complete])
+        self.assertEqual(result[0].document, complete)
+
+    def test_candidate_and_feedback_hydration_preserve_exact_ranking(self):
+        from dataclasses import replace
+
+        complete = (
+            document("first", "city", (1.0, 0.0)),
+            document("second", "road", (0.0, 1.0)),
+            document("promoted", "river", (0.6, 0.8)),
+        )
+        metadata = tuple(replace(item, vector=()) for item in complete)
+        focus = (
+            (
+                {"authority_id": "test/local", "brane_id": "focus", "version_brane_id": "focus"},
+                (1.0, 0.0),
+            ),
+        )
+        assessments = (
+            {
+                "command": {
+                    "kind": "context_usefulness",
+                    "direction": 1,
+                    "strength": 1,
+                    "target": {
+                        "authority_id": "test/local",
+                        "brane_id": "promoted",
+                        "version_id": "promoted",
+                    },
+                }
+            },
+        )
+        common = dict(focus=focus, assessments=assessments, lexical_focus={}, lexical_scores={})
+        expected = rank_conversation(documents=complete, nominate=lambda *_: complete[:2], **common)
+        reads = []
+        by_key = {item.key: item for item in complete}
+
+        def hydrate(values):
+            reads.append(tuple(item.key for item in values))
+            return tuple(by_key[item.key] for item in values)
+
+        actual = rank_conversation(
+            documents=metadata, nominate=lambda *_: metadata[:2], hydrate=hydrate, **common
+        )
+        self.assertEqual(actual, expected)
+        self.assertEqual(reads, [(complete[0].key, complete[1].key), (complete[2].key,)])
+        with self.assertRaises(ValueError):
+            rank_conversation(
+                documents=metadata,
+                nominate=lambda *_: metadata[:2],
+                hydrate=lambda _: (complete[2],),
+                **common,
+            )
+
+
+class NativeLexicalCacheTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from uuid import uuid4
+
+        from branespace.kernel.domain.substrate.objects import ObjectId
+        from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+            MessageLexicalDocument,
+            MessageLexicalTerm,
+        )
+
+        from relevance_local_vector import native_lexical
+
+        self.native = native_lexical
+        with native_lexical._LOCK:
+            native_lexical._CACHE.clear()
+        self.addCleanup(native_lexical._CACHE.clear)
+        self.generation = SimpleNamespace(
+            target_generation_digest="generation",
+            projection_key="projection",
+            provider_runtime_artifact_digest="runtime",
+            authority_binding_digest="authority",
+        )
+        self.header = SimpleNamespace(target_authority_id="test/local", source_plugin_id="test")
+        self.facet = {
+            "source_plugin_id": "test",
+            "facet_id": "message.text",
+            "facet_declaration_digest": "sha256:" + "a" * 64,
+        }
+        self.rows = tuple(
+            sorted(
+                (
+                    MessageLexicalDocument(
+                        str(uuid4()),
+                        ObjectId.from_bytes(text.encode()),
+                        tuple(
+                            MessageLexicalTerm(token, count)
+                            for token, count in sorted(lexical_features(text).items())
+                        ),
+                    )
+                    for text in ("rare city river", "city street", "another valley")
+                ),
+                key=lambda row: row.message_id,
+            )
+        )
+        self.revision, self.reads, self.allowed, self.snapshots = "revision-1", 0, True, 0
+        self.enterContext(patch.object(native_lexical, "_generation", lambda *_: self.generation))
+        self.enterContext(patch.object(native_lexical, "_message_facet", lambda *_: self.facet))
+        view = SimpleNamespace(
+            generation=lambda: self.header,
+            lexical_revision=lambda: self.revision,
+            vector_count=lambda: len(self.rows),
+            lexical_documents=self.read_page,
+        )
+
+        def snapshot(work):
+            self.snapshots += 1
+            if not self.allowed:
+                raise RuntimeError("Synthetic revoked query")
+            return work(view)
+
+        self.context = SimpleNamespace(
+            vector_space=SimpleNamespace(dimensions=3),
+            projection_storage=SimpleNamespace(with_snapshot=snapshot),
+        )
+
+    def read_page(self, *, after_message_id=None):
+        self.reads += 1
+        return tuple(
+            row
+            for row in self.rows
+            if after_message_id is None or row.message_id > after_message_id
+        )[:32]
+
+    def read(self):
+        return self.native.read_corpus(self.context, self.generation, ())
+
+    def test_fresh_authorized_cache_hit_keeps_global_lexical_statistics_without_vectors(self):
+        first, index, revision = self.read()
+        second, reused, same = self.read()
+        self.assertEqual(self.reads, 1)
+        self.assertEqual(self.snapshots, 2)
+        self.assertIs(index, reused)
+        self.assertEqual(revision, same)
+        self.assertEqual(first, second)
+        self.assertIsNot(first[0], second[0])
+        self.assertTrue(all(not item.vector for item in first))
+        self.assertEqual(index.idf, LexicalIndex(first).idf)
+        self.assertEqual(
+            index.scores(lexical_features("rare city")),
+            LexicalIndex(first).scores(lexical_features("rare city")),
+        )
+        with self.native._LOCK:
+            retained = next(iter(self.native._CACHE.values()))[0]
+        self.assertTrue(
+            all(
+                not hasattr(row, "vector_f32le") and not hasattr(row, "claim_payload")
+                for row in retained
+            )
+        )
+        self.allowed = False
+        with self.assertRaises(RuntimeError):
+            self.read()
+
+    def test_revision_change_back_and_authority_partition_force_fresh_read(self):
+        _, index, _ = self.read()
+        original = self.rows
+        self.rows, self.revision = original[:1], "revision-2"
+        _, changed, _ = self.read()
+        self.assertIsNot(changed, index)
+        self.rows, self.revision = original, "revision-3"
+        _, restored, _ = self.read()
+        self.assertIsNot(restored, index)
+        self.assertEqual(restored.idf, index.idf)
+        self.generation.authority_binding_digest = "new-authority"
+        self.read()
+        self.assertEqual(self.reads, 4)
+
+    def test_empty_revision_replaces_prior_corpus_and_revocation_still_fails(self):
+        from unittest.mock import patch
+
+        self.read()
+        self.revision = "revision-2"
+        with patch.object(self, "rows", ()):
+            documents, index, _ = self.read()
+        self.assertEqual(documents, ())
+        self.assertEqual(index.keys, ())
+        self.allowed = False
+        with self.assertRaises(RuntimeError):
+            self.read()
