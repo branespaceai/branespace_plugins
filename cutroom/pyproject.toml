@@ -1,6 +1,6 @@
 [project]
 name = "branespace-cutroom"
-version = "0.1.0"
+version = "0.2.0"
 description = "Cutroom Studio: a basic in-browser video and effects editor plugin for Branespace"
 requires-python = ">=3.14"
 license = "AGPL-3.0-only"

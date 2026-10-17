@@ -1,0 +1,217 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cutroom contextual harness</title>
+<style>
+body{font:13px system-ui;margin:12px;background:#111;color:#ddd} pre{white-space:pre-wrap;border:1px solid #555;padding:8px;overflow:auto}
+#log{height:110px;font-size:11px} iframe{width:100%;height:560px;border:1px solid #666;background:#000} .bar{display:flex;gap:10px;align-items:center;margin:6px 0;flex-wrap:wrap}
+button,select{font:inherit;padding:4px 8px} #plain{width:100%;min-height:560px;border:1px solid #666;background:#000;position:relative}
+#plain:empty{display:none}
+</style>
+<div class="bar"><strong>Cutroom contextual harness</strong> <span id="mode"></span>
+  <label>Outcome <select id="outcome"><option value="">host review (confirm dialog)</option><option>completed</option><option>cancelled</option><option>conflict</option><option>unavailable</option><option>outcome_unknown</option></select></label>
+  <button id="bump">Edit record elsewhere</button> <button id="print">Set fingerprint…</button> <button id="reset">Reset record</button>
+  <button id="sample" hidden>Generate sample clip and drop it into the view</button> <span id="state"></span></div>
+<pre id="log"></pre>
+<div id="frameSlot"></div>
+<div id="plain"></div>
+<script type="module">
+const params = new URLSearchParams(location.search);
+const view = params.get("view") === "player" ? "player" : "card";
+const frameMode = ["url", "plain"].includes(params.get("frame")) ? params.get("frame") : "srcdoc";
+// ?width=360 narrows the view's own viewport to the Shell's inline card width; the Shell card is about 280 to 800 px wide.
+const width = Number(params.get("width"));
+if (width >= 200 && width <= 1600) { const rule = document.createElement("style"); rule.textContent = `iframe, #plain { width: ${width}px; }`; document.head.append(rule); }
+document.getElementById("mode").textContent = `view=${view} frame=${frameMode} (view=card|player, frame=srcdoc|url|plain, width=px; plain runs the bundle in this page for file drops)`;
+const logNode = document.getElementById("log");
+const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; logNode.scrollTop = logNode.scrollHeight; console.info("[harness]", line); };
+const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
+const HOST = "branespace.sandbox_view.host.v1";
+const PROTOCOL = "branespace.sandbox_view.bridge.v3";
+const PLUGIN_ID = "ai.branespace.cutroom";
+const VIEW = view === "player"
+  ? { typeId: "cutroom.media_player.contextual.v1", recordTypeId: "cutroom.media.v1", script: "/web/media_player.js", style: "/web/media_player.css" }
+  : { typeId: "cutroom.project_card.contextual.v1", recordTypeId: "cutroom.project.v1", script: "/web/project_card.js", style: "/web/project_card.css" };
+const DIGEST = "sha256:" + "0".repeat(64);
+const RECORD_ID = "2f7b1c6e-4d0b-4f08-9d76-3a1b1a2c3d4e";
+
+// ------------------------------------------------------------ one bound record (session memory only)
+const seedDocument = () => view === "player"
+  ? { name: "cutroom-sample-720p.mp4", kind: "video", description: "Second interview, take three.", tags: ["interview", "b-roll"], notes: "Good lighting from 0:02.", marks: [{ label: "intro", in_ms: 0, out_ms: 1500 }] }
+  : { name: "Product trailer", description: "Thirty seconds for the landing page.", format: "vertical_1080x1920", frame_rate: "25", status: "in_progress", tags: ["marketing", "q4"], notes: "Use take 3 for the opening.\nRender before Friday." };
+let sequence = 1;
+const record = { revision: 1, document: seedDocument(), changed_at: new Date().toISOString() };
+const observedRevision = record.revision;
+const showState = () => { document.getElementById("state").textContent = `revision ${record.revision} · ${JSON.stringify(record.document).length} bytes`; };
+showState();
+document.getElementById("bump").addEventListener("click", () => { record.revision += 1; sequence += 1; record.document = { ...record.document, notes: `${record.document.notes}\nEdited elsewhere at revision ${record.revision}.` }; record.changed_at = new Date().toISOString(); showState(); log("record changed elsewhere; next proposal at the old revision conflicts"); });
+document.getElementById("print").addEventListener("click", () => { const value = window.prompt("Fingerprint for the record (sha256:… or empty to clear)", record.document.fingerprint ?? ""); if (value === null) return; record.revision += 1; sequence += 1; record.document = { ...record.document }; if (value) record.document.fingerprint = value; else delete record.document.fingerprint; showState(); log("fingerprint set; reload the view to read it"); });
+document.getElementById("reset").addEventListener("click", () => { record.revision += 1; sequence += 1; record.document = seedDocument(); showState(); log("record reset; reload the view to read it"); });
+
+function readResult() {
+  return { schema_version: 1,
+    subject: { kind: "domain_record", declaring_plugin_id: PLUGIN_ID, record_type_id: VIEW.recordTypeId, declaration_digest: DIGEST, record_id: RECORD_ID, observed_revision: observedRevision, authority_id: "ai.branespace.core/local" },
+    record: { schema_version: 1, record: { record_id: RECORD_ID, revision: record.revision, lifecycle_state: "active", label: String(record.document.name), summary: "", created_event_sequence: 1,
+      created_at: "2026-10-17T08:00:00Z", changed_event_sequence: sequence, changed_at: record.changed_at, declaring_plugin_id: PLUGIN_ID, record_type_id: VIEW.recordTypeId, declaration_digest: DIGEST },
+      document: record.document, corpus_revision: sequence },
+    host: { theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", display_mode: "inline" } };
+}
+function strictJson(value, depth = 0) {
+  if (depth > 32) throw new Error("too deep");
+  if (value === null || typeof value === "boolean" || typeof value === "string") return;
+  if (typeof value === "number") { if (!Number.isSafeInteger(value)) throw new Error(`non-integer number ${value}`); return; }
+  if (Array.isArray(value)) { value.forEach((item) => strictJson(item, depth + 1)); return; }
+  if (typeof value !== "object") throw new Error(`unsupported value ${typeof value}`);
+  Object.values(value).forEach((item) => strictJson(item, depth + 1));
+}
+function diff(before, after) {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+  return keys.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map((key) => `${key}: ${JSON.stringify(before[key]) ?? "(absent)"} -> ${JSON.stringify(after[key]) ?? "(absent)"}`).join("\n") || "(no field differs)";
+}
+function handleRequest(message, reply) {
+  const ok = (result) => reply({ kind: "response", method: message.method, outcome: "completed", ...(result === undefined ? {} : { result }) });
+  const outcome = (value) => reply({ kind: "response", method: message.method, outcome: value });
+  const fail = (code, text) => reply({ kind: "error", code, message: text });
+  switch (message.method) {
+    case "host.appearance.subscribe":
+      return ok({ schema_version: 1, skin: params.get("skin") ?? (window.matchMedia("(prefers-color-scheme: light)").matches ? "pearl" : "lunar"), density: "comfortable", motion: "system", glass: true, roundness: 60 });
+    case "context.read":
+      return ok(readResult());
+    case "domain_records.propose_update": {
+      const keys = Object.keys(message).sort().join();
+      if (keys !== "document,expected_revision,kind,method,mount_nonce,protocol,request_id") return fail("invalid_request", `Unexpected proposal keys: ${keys}`);
+      try { strictJson(message.document); } catch (error) { return fail("invalid_request", `Proposal is not strict JSON: ${error.message}`); }
+      const bytes = new TextEncoder().encode(JSON.stringify(message.document)).length;
+      if (bytes > 65536) return fail("invalid_request", `Proposal exceeds 64 KiB (${bytes}).`);
+      log(`proposal at revision ${message.expected_revision} (${bytes} bytes):\n${diff(record.document, message.document)}`);
+      const forced = document.getElementById("outcome").value;
+      if (forced) { if (forced === "completed") apply(message.document); return outcome(forced); }
+      if (message.expected_revision !== record.revision) return outcome("conflict");
+      if (!window.confirm(`Host review (simulated): replace ${VIEW.recordTypeId} ${record.document.name} at revision ${record.revision}?\n\n${diff(record.document, message.document)}`)) return outcome("cancelled");
+      apply(message.document);
+      return outcome("completed");
+    }
+    default: return fail("invalid_request", "Unsupported method on the v3 contextual bridge.");
+  }
+}
+function apply(document_) { record.revision += 1; sequence += 1; record.document = JSON.parse(JSON.stringify(document_)); record.changed_at = new Date().toISOString(); showState(); log(`applied; record now at revision ${record.revision}`); }
+
+// ------------------------------------------------------------ sample clip (plain mode only): WebCodecs + mp4-muxer, dropped into the view
+async function generateSample() {
+  const { Muxer, ArrayBufferTarget } = await import("/ui/node_modules/mp4-muxer/build/mp4-muxer.mjs");
+  const width = 1280, height = 720, seconds = 6, fps = 30;
+  const videoConfig = { codec: "avc1.640028", width, height, bitrate: 6_000_000, framerate: fps, avc: { format: "avc" } };
+  const audioConfig = { codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2, bitrate: 128_000 };
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: "in-memory", video: { codec: "avc", width, height, frameRate: fps }, audio: { codec: "aac", numberOfChannels: 2, sampleRate: 48000 } });
+  const failures = [];
+  const videoEncoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (error) => failures.push(error.message) });
+  videoEncoder.configure(videoConfig);
+  const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
+  const context = canvas.getContext("2d");
+  for (let index = 0; index < seconds * fps; index++) {
+    const t = index / fps;
+    const gradient = context.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, `hsl(${(index * 2) % 360} 60% 35%)`); gradient.addColorStop(1, "#0b1020");
+    context.fillStyle = gradient; context.fillRect(0, 0, width, height);
+    context.fillStyle = "rgba(255,255,255,0.9)"; context.beginPath();
+    context.arc(width * (0.15 + 0.7 * ((t / seconds) % 1)), height * (0.5 + 0.3 * Math.sin(t * 2)), height * 0.07, 0, Math.PI * 2); context.fill();
+    context.fillStyle = "#fff"; context.font = `${Math.round(height / 14)}px system-ui, sans-serif`; context.textAlign = "left";
+    context.fillText("Cutroom sample", width * 0.06, height * 0.16);
+    context.font = `${Math.round(height / 22)}px ui-monospace, monospace`;
+    context.fillText(`${t.toFixed(2)} s · frame ${index}`, width * 0.06, height * 0.24);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round((index * 1_000_000) / fps), duration: Math.round(1_000_000 / fps) });
+    videoEncoder.encode(frame, { keyFrame: index % fps === 0 }); frame.close();
+    if (videoEncoder.encodeQueueSize > 8) await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  await videoEncoder.flush(); videoEncoder.close();
+  const audioEncoder = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (error) => failures.push(error.message) });
+  audioEncoder.configure(audioConfig);
+  const sampleRate = 48000, chunkFrames = 1024, total = seconds * sampleRate;
+  for (let offset = 0; offset < total; offset += chunkFrames) {
+    const count = Math.min(chunkFrames, total - offset);
+    const data = new Float32Array(count * 2);
+    for (let frame = 0; frame < count; frame++) { const time = (offset + frame) / sampleRate; const value = Math.sin(2 * Math.PI * (Math.floor(time) % 2 ? 660 : 440) * time) * 0.15 * (1 - (time % 1)); data[frame * 2] = value; data[frame * 2 + 1] = value; }
+    audioEncoder.encode(new AudioData({ format: "f32", sampleRate, numberOfChannels: 2, numberOfFrames: count, timestamp: Math.round((offset * 1_000_000) / sampleRate), data }));
+  }
+  await audioEncoder.flush(); audioEncoder.close();
+  if (failures.length) throw new Error(failures.join(" "));
+  muxer.finalize();
+  return new File([muxer.target.buffer], "cutroom-sample-720p.mp4", { type: "video/mp4" });
+}
+
+// ------------------------------------------------------------ mount
+const script = new Uint8Array(await (await fetch(VIEW.script)).arrayBuffer());
+const style = new Uint8Array(await (await fetch(VIEW.style)).arrayBuffer());
+log("assets", VIEW.typeId, script.length, style.length);
+const nonce = random();
+const started = performance.now();
+const stamp = () => `+${(performance.now() - started).toFixed(0)}ms`;
+function attachApplicationPort(port1) {
+  port1.onmessage = (ev) => {
+    const d = ev.data;
+    if (!d || d.protocol !== PROTOCOL || d.mount_nonce !== nonce) { log(stamp(), "invalid app message", d); return; }
+    if (d.kind === "ready") { log(stamp(), "app ready"); return; }
+    if (d.kind !== "request" || typeof d.request_id !== "string") { log(stamp(), "unexpected app message", d.kind); return; }
+    log(stamp(), "request", d.method);
+    try { handleRequest(d, (reply) => port1.postMessage({ protocol: d.protocol, mount_nonce: nonce, request_id: d.request_id, ...reply })); }
+    catch (error) { log("handler error", String(error)); }
+  };
+  port1.start();
+}
+if (frameMode === "plain") {
+  // The bundle runs in this document (no sandbox, no CSP): only for driving file drops; not the Shell frame.
+  const host = document.getElementById("plain");
+  host.innerHTML = '<div id="branespace-plugin-root"></div>';
+  const styleNode = document.createElement("style"); styleNode.textContent = new TextDecoder().decode(style); document.head.append(styleNode);
+  (0, eval)(new TextDecoder().decode(script));
+  const channel = new MessageChannel();
+  attachApplicationPort(channel.port1);
+  window.dispatchEvent(new MessageEvent("message", { data: { protocol: PROTOCOL, kind: "initialize", mount_nonce: nonce, view_type_id: VIEW.typeId }, origin: location.origin, source: window, ports: [channel.port2] }));
+  log(stamp(), "initialized in the page");
+  const sampleButton = document.getElementById("sample");
+  sampleButton.hidden = view !== "player";
+  sampleButton.addEventListener("click", async () => {
+    sampleButton.disabled = true;
+    try {
+      const file = await generateSample();
+      log(`sample clip ${file.name}: ${file.size} bytes`);
+      const stage = host.querySelector(".ctx-stage");
+      const transfer = new DataTransfer(); transfer.items.add(file);
+      stage.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      log("dropped into the view");
+    } catch (error) { log("sample failed", String(error)); }
+    finally { sampleButton.disabled = false; }
+  });
+} else {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  const challenge = random();
+  let loads = 0;
+  frame.addEventListener("load", () => {
+    loads += 1;
+    if (loads > 1) { log(stamp(), "frame navigated again; the Shell would tear the view down"); return; }
+    log(stamp(), "frame loaded");
+    const control = new MessageChannel();
+    control.port1.onmessage = (event) => {
+      log(stamp(), "control <-", event.data.kind, event.data.message ?? "");
+      if (event.data && event.data.kind === "ready") {
+        const app = new MessageChannel();
+        attachApplicationPort(app.port1);
+        control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: VIEW.typeId, application_protocol: PROTOCOL,
+          script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
+      }
+    };
+    control.port1.start();
+    frame.contentWindow.postMessage({ protocol: HOST, kind: "challenge", challenge }, "*", [control.port2]);
+  });
+  if (frameMode === "url") frame.src = "/rd/harness/host.html";
+  else {
+    const hostHtml = await (await fetch("/rd/harness/host.html")).text();
+    const patched = hostHtml.replace("var expectedParentOrigin = new URL(initialLocation).origin;", "var expectedParentOrigin = " + JSON.stringify(location.origin) + ";");
+    if (patched === hostHtml) log("WARNING: origin line not patched");
+    frame.srcdoc = patched;
+  }
+  document.getElementById("frameSlot").append(frame);
+}
+</script>

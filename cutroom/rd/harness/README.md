@@ -26,3 +26,13 @@ The probe harness answers only `host.appearance.subscribe`. The Studio
 harness adds an in-memory fake record host: v1 query, read and the
 three `present_*` operations, simulated with browser prompts; records
 live only in that page. It is not Core and grants nothing.
+
+`contextual.html` replays the v3 contextual protocol for the mini-apps:
+`?view=card` (project card) or `?view=player` (media player), with the
+same `frame=srcdoc|url` choice plus `frame=plain`, which evaluates the
+bundle in the page itself (no sandbox) so the harness can synthesize a
+sample MP4 with WebCodecs and drop it into the player. The fake host
+answers `context.read` from one in-memory record and `propose_update`
+with a confirm dialog showing the field differences, or with a forced
+outcome chosen in the toolbar; "Edit record elsewhere" bumps the
+revision so the next proposal conflicts.

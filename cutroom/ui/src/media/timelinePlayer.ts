@@ -158,7 +158,8 @@ export class ProgramPlayer {
   private pumpStreams(): void {
     if (!this.playing || !this.document) return;
     const now = this.clockNow();
-    this.time_us = Math.min(now, this.duration_us);
+    // Integer microseconds: the timeline state stores the reported time rounded, and a fractional report would read back as an external seek and restart the streams on every tick.
+    this.time_us = Math.min(Math.round(now), this.duration_us);
     this.ensureLanes(now);
     for (const lane of this.video.values()) {
       let chosen: VideoFrame | null = null;

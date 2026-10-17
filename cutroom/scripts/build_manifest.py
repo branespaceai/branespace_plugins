@@ -11,12 +11,41 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 VIEW_TYPE_ID = "cutroom.studio.view.v1"
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
+# Contextual mini-apps (bridge v3): one bound record each, opened from that record's particle.
+CONTEXTUAL_VIEWS: tuple[dict[str, Any], ...] = (
+    {
+        "view_type_id": "cutroom.project_card.contextual.v1",
+        "title": "Cutroom project card",
+        "description": (
+            "Shows a project's format, frame rate, status, tags, description and notes "
+            "beside the conversation. Read-only: it changes nothing."
+        ),
+        "stem": "project",
+        "script_path": "web/project_card.js",
+        "style_path": "web/project_card.css",
+        "operations": ["read"],
+    },
+    {
+        "view_type_id": "cutroom.media_player.contextual.v1",
+        "title": "Cutroom media player",
+        "description": (
+            "Plays a media asset after you re-open its file from your disk, verifies the "
+            "file by fingerprint, and lets you set in and out marks. Saving the file's facts "
+            "and your marks goes through Branespace's review. The bytes never leave your "
+            "computer."
+        ),
+        "stem": "media",
+        "script_path": "web/media_player.js",
+        "style_path": "web/media_player.css",
+        "operations": ["read", "propose_update"],
+    },
+)
 RECIPE = "semantic.text.field_utf8_nfkc.v1"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -262,6 +291,21 @@ def semantic_facets(record: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def contextual_view(view: dict[str, Any]) -> dict[str, Any]:
+    type_id = record_type_id(view["stem"])
+    return {
+        "view_type_id": view["view_type_id"],
+        "title": view["title"],
+        "description": view["description"],
+        "script_path": view["script_path"],
+        "style_path": view["style_path"],
+        "record_access": [{"record_type_id": type_id, "operations": list(view["operations"])}],
+        "bridge_version": 3,
+        "placement": "contextual",
+        "subject_access": [{"kind": "domain_record", "record_type_id": type_id}],
+    }
+
+
 def manifest() -> dict[str, Any]:
     stems = [record["stem"] for record in RECORDS]
     return {
@@ -291,7 +335,15 @@ def manifest() -> dict[str, Any]:
         "streams": [],
         "migrations": [],
         "settings_schema": {},
-        "runtime_artifacts": [SCRIPT_PATH, STYLE_PATH],
+        "runtime_artifacts": [
+            SCRIPT_PATH,
+            STYLE_PATH,
+            *(
+                path
+                for view in CONTEXTUAL_VIEWS
+                for path in (view["script_path"], view["style_path"])
+            ),
+        ],
         "domain_record_types": [domain_record_type(record) for record in RECORDS],
         "domain_record_presentations": [
             item for record in RECORDS for item in presentations(record)
@@ -322,7 +374,8 @@ def manifest() -> dict[str, Any]:
                     }
                     for record in RECORDS
                 ],
-            }
+            },
+            *(contextual_view(view) for view in CONTEXTUAL_VIEWS),
         ],
     }
 

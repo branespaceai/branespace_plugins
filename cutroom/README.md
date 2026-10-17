@@ -2,7 +2,12 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
-Version 0.1.0 is the first complete R&D build: the workspace view opens
+Version 0.2.0 adds two contextual mini-apps that open from a record's
+particle beside a conversation: a read-only **project card** and a
+**media player** that re-opens the asset's file from your disk, verifies
+it by fingerprint, plays it, and saves in/out marks and the file's facts
+through Branespace's reviewed `propose_update` path. Version 0.1.0 was
+the first complete R&D build: the workspace view opens
 from "+ View" with a professional editing layout (browser, viewer,
 inspector, timeline), lists projects and media assets, hands create,
 edit and remove to the host-owned forms, reads a project's settings,
@@ -37,10 +42,38 @@ from the Effects tab onto clips.
   codecs, duration, dimensions, size, fingerprint, marks) but never its
   bytes.
 - The cut itself is session state inside the open tab. Closing the tab
-  discards it. A later contextual view will save timelines through the
-  reviewed `propose_update` path.
-- Media bytes stay in the user's files. The view reads them with the
-  File API in this tab only; nothing is uploaded, stored or sent.
+  discards it. A later contextual editor may save timelines through the
+  reviewed `propose_update` path; marks on media assets already take
+  that path today.
+- Media bytes stay in the user's files. The views read them with the
+  File API in their own frame only; nothing is uploaded, stored or sent.
+- The media player writes computed facts (container, codecs, duration,
+  dimensions, size, fingerprint) and marks into the media record only
+  through the host's review dialog, which shows the whole before and
+  after document. A conflict keeps the draft; an unknown outcome blocks
+  further saves in that frame instead of retrying.
+- Relevance text (`yield_text`) is curated from the asset name, tags,
+  mark labels and notes. It never carries a fingerprint or a path. Like
+  the names, notes and descriptions, it follows the user's embedding
+  configuration.
+
+## Contextual mini-apps
+
+- **Cutroom project card** (`cutroom.project_card.contextual.v1`):
+  bound to `cutroom.project.v1`, read-only. Shows format, frame rate,
+  status, tags, description and notes.
+- **Cutroom media player** (`cutroom.media_player.contextual.v1`):
+  bound to `cutroom.media.v1` with `read` and `propose_update`. Starts
+  offline; "Open file…" or a drop relinks the file. A recorded
+  fingerprint must match, otherwise the file is refused. A record without
+  a fingerprint binds to the chosen file with a visible warning, and the
+  first save records the fingerprint. Transport, I/O keys, marks with
+  "Go to", "Play" and "Remove", then "Review & save".
+
+Both record types keep their host read forms, so a particle opens the
+form and offers the mini-app as a separate action. Dropping a read form
+to make the mini-app open directly is an owner decision recorded in
+`docs/design/2026-10-17-phase6-contextual-views.md`.
 - Rendered output cannot leave the sandbox as a file today; the design
   notes record that as an owner decision.
 
@@ -50,7 +83,7 @@ The UI is a Vite project with SolidJS, Kobalte and a digest-pinned
 snapshot of the Web Shell UIKit. Node 24 and Python 3.14 are used.
 
 ```sh
-cd ui && npm ci && npm run build        # writes web/cutroom.js and .css
+cd ui && npm ci && npm run build        # writes web/cutroom, project_card and media_player .js/.css
 cd ui && npm run build:check && npm test
 python3.14 -I -B scripts/verify.py      # manifest, tests, ruff
 ```
@@ -69,8 +102,11 @@ python3 -I -m http.server 5199 --bind 127.0.0.1   # from this folder
 ```
 
 Open `http://127.0.0.1:5199/rd/harness/studio.html` (add `?frame=url`
-in Chrome for the exact sandboxed frame). The harness grants nothing
-and is not Core.
+in Chrome for the exact sandboxed frame). `rd/harness/contextual.html`
+replays the v3 contextual protocol for the mini-apps (`?view=card` or
+`?view=player`; `&frame=plain` runs the bundle in the page so a sample
+clip can be dropped into the player). The harness grants nothing and is
+not Core.
 
 ## Install into Core (R&D)
 
@@ -81,7 +117,8 @@ branespace plugins activate ai.branespace.cutroom --home "$HOME_DEV" --plugin-so
 ```
 
 Then start Core and the Shell as in Core's plugin workspace guide and
-open "+ View" > Installed modules > Cutroom Studio.
+open "+ View" > Installed modules > Cutroom Studio. The mini-apps are
+offered from a project's or media asset's particle in a conversation.
 
 ## Licensing
 

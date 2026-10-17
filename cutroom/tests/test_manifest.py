@@ -11,6 +11,7 @@ from tests.support import (
     RECORD_OPERATIONS,
     RECORD_TYPE_IDS,
     ROOT,
+    RUNTIME_ARTIFACTS,
     SCRIPT_PATH,
     STYLE_PATH,
     VIEW_TYPE_ID,
@@ -81,12 +82,14 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(value["settings_schema"], {})
         for key in ("connection_types", "provider_runtime_artifacts", "settings_actions", "skills"):
             self.assertNotIn(key, value)
-        self.assertEqual(value["runtime_artifacts"], [SCRIPT_PATH, STYLE_PATH])
+        self.assertEqual(value["runtime_artifacts"], RUNTIME_ARTIFACTS)
         for path in value["runtime_artifacts"]:
             self.assertTrue((ROOT / path).is_file(), path)
 
-    def test_single_workspace_view_reads_and_presents_both_record_types(self) -> None:
-        (view,) = manifest()["view_types"]
+    def test_workspace_view_reads_and_presents_both_record_types(self) -> None:
+        views = manifest()["view_types"]
+        self.assertEqual(len(views), 3)
+        view = views[0]
         self.assertEqual(view["view_type_id"], VIEW_TYPE_ID)
         self.assertRegex(
             view["view_type_id"], r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*\.v[1-9][0-9]*$"

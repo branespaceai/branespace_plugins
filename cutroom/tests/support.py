@@ -10,6 +10,29 @@ RECORD_TYPE_IDS = ("cutroom.project.v1", "cutroom.media.v1")
 RECORD_OPERATIONS = ["query", "read", "present_create", "present_update", "present_delete"]
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
+CONTEXTUAL_VIEWS = {
+    "cutroom.project_card.contextual.v1": {
+        "record_type_id": "cutroom.project.v1",
+        "operations": ["read"],
+        "script_path": "web/project_card.js",
+        "style_path": "web/project_card.css",
+    },
+    "cutroom.media_player.contextual.v1": {
+        "record_type_id": "cutroom.media.v1",
+        "operations": ["read", "propose_update"],
+        "script_path": "web/media_player.js",
+        "style_path": "web/media_player.css",
+    },
+}
+RUNTIME_ARTIFACTS = [
+    SCRIPT_PATH,
+    STYLE_PATH,
+    *(
+        path
+        for view in CONTEXTUAL_VIEWS.values()
+        for path in (view["script_path"], view["style_path"])
+    ),
+]
 IGNORED_DIRECTORIES = {"node_modules", ".git", "__pycache__", ".ruff_cache", ".pytest_cache"}
 
 

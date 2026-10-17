@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -34,7 +34,11 @@
   "settings_schema": {},
   "runtime_artifacts": [
     "web/cutroom.js",
-    "web/cutroom.css"
+    "web/cutroom.css",
+    "web/project_card.js",
+    "web/project_card.css",
+    "web/media_player.js",
+    "web/media_player.css"
   ],
   "domain_record_types": [
     {
@@ -757,6 +761,53 @@
             "present_update",
             "present_delete"
           ]
+        }
+      ]
+    },
+    {
+      "view_type_id": "cutroom.project_card.contextual.v1",
+      "title": "Cutroom project card",
+      "description": "Shows a project's format, frame rate, status, tags, description and notes beside the conversation. Read-only: it changes nothing.",
+      "script_path": "web/project_card.js",
+      "style_path": "web/project_card.css",
+      "record_access": [
+        {
+          "record_type_id": "cutroom.project.v1",
+          "operations": [
+            "read"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "cutroom.project.v1"
+        }
+      ]
+    },
+    {
+      "view_type_id": "cutroom.media_player.contextual.v1",
+      "title": "Cutroom media player",
+      "description": "Plays a media asset after you re-open its file from your disk, verifies the file by fingerprint, and lets you set in and out marks. Saving the file's facts and your marks goes through Branespace's review. The bytes never leave your computer.",
+      "script_path": "web/media_player.js",
+      "style_path": "web/media_player.css",
+      "record_access": [
+        {
+          "record_type_id": "cutroom.media.v1",
+          "operations": [
+            "read",
+            "propose_update"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "cutroom.media.v1"
         }
       ]
     }

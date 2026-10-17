@@ -131,7 +131,7 @@ export class Player {
   private pumpStreams(): void {
     if (!this.playing) return;
     const now = this.clockNow();
-    this.time_us = Math.min(now, this.duration_us);
+    this.time_us = Math.min(Math.round(now), this.duration_us);
     let chosen: VideoFrame | null = null;
     while (this.pending.length && this.pending[0]!.timestamp <= now) { chosen?.close(); chosen = this.pending.shift()!; }
     if (chosen) { this.current?.close(); this.current = chosen; this.dirty = true; }

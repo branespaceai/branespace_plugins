@@ -120,8 +120,8 @@ function handleRequest(message, reply) {
 
 // ------------------------------------------------------------ frame protocol replay
 (async () => {
-  const script = new Uint8Array(await (await fetch("/web/cutroom.js")).arrayBuffer());
-  const style = new Uint8Array(await (await fetch("/web/cutroom.css")).arrayBuffer());
+  const script = new Uint8Array(await (await fetch("/web/cutroom.js", { cache: "no-store" })).arrayBuffer());
+  const style = new Uint8Array(await (await fetch("/web/cutroom.css", { cache: "no-store" })).arrayBuffer());
   log("assets", script.length, style.length);
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -159,7 +159,7 @@ function handleRequest(message, reply) {
   if (frameMode === "url") {
     frame.src = "/rd/harness/host.html";
   } else {
-    const hostHtml = await (await fetch("/rd/harness/host.html")).text();
+    const hostHtml = await (await fetch("/rd/harness/host.html", { cache: "no-store" })).text();
     const patched = hostHtml.replace("var expectedParentOrigin = new URL(initialLocation).origin;", "var expectedParentOrigin = " + JSON.stringify(location.origin) + ";");
     if (patched === hostHtml) log("WARNING: origin line not patched");
     frame.srcdoc = patched;

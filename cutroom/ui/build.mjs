@@ -8,7 +8,12 @@ import { join, resolve } from "node:path";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const check = process.argv.includes("--check");
-const name = "cutroom";
+// One classic bundle per view: the Studio workspace and the two contextual mini-apps.
+const entries = [
+  ["src/app/index.tsx", "cutroom", "BranespaceCutroom"],
+  ["src/contextual/cardEntry.tsx", "project_card", "BranespaceCutroomProjectCard"],
+  ["src/contextual/playerEntry.tsx", "media_player", "BranespaceCutroomMediaPlayer"],
+];
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // Core's activation text rules (branespace/app/services/extensions/views/assets.py).
 const forbiddenScript = [
@@ -22,6 +27,7 @@ for (const [path, sha256] of Object.entries(snapshot.files_sha256)) {
 }
 const temporary = await mkdtemp(join(tmpdir(), "branespace-cutroom-ui-"));
 try {
+  for (const [entry, name, globalName] of entries) {
   const results = await build({
     configFile: false, root, logLevel: "warn", plugins: [solid()],
     resolve: { dedupe: ["solid-js"], alias: [
@@ -30,7 +36,7 @@ try {
     ] },
     build: {
       target: "es2022", outDir: temporary, emptyOutDir: false, sourcemap: false, minify: true,
-      lib: { entry: join(root, "src/app/index.tsx"), name: "BranespaceCutroom", formats: ["iife"], fileName: () => `${name}.js`, cssFileName: name },
+      lib: { entry: join(root, entry), name: globalName, formats: ["iife"], fileName: () => `${name}.js`, cssFileName: name },
     },
   });
   for (const result of Array.isArray(results) ? results : [results]) {
@@ -59,6 +65,7 @@ try {
       await copyFile(join(temporary, path), destination);
     }
     console.log(`${check ? "Verified" : "Built"} ${path}: ${bytes.length} bytes; sha256:${digest(bytes)}`);
+  }
   }
 } finally {
   await rm(temporary, { recursive: true, force: true });
