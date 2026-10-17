@@ -48,8 +48,18 @@ The unused private-SQL runtime, its three migrations and obsolete SQL-based
 test fixtures have been removed. Plugin tests now exercise the typed corpus,
 manager and rebuild interfaces; Core integration checks supply the actual
 selected database, lifecycle and permission boundaries.
-Native Memory ANN, SQL Server execution/recovery and the full packaged
-installation/recovery workflow still require work before dev activation.
+Oracle native Memory preparation and recall now pass a focused actual-plugin
+workflow. After the first successful embedding response, the plugin requests its
+exact generation through the host context before entering the retention callback.
+The selected adapter prepares the model-sized native table/index; the existing
+transaction publishes the generation, Memory data and receipt together. Remount,
+native recall and subsequent retention require no new schema operation. Revoked
+permission and interrupted preparation cannot publish an incomplete generation.
+The plugin never receives operator credentials or a DDL callback.
+
+Native ANN on the other engines, scalable index training, SQL Server
+execution/recovery and the full packaged installation/recovery workflow still
+require work before dev activation.
 Failed selected-store access never falls back to private SQLite. This is not an
 old-home migration or release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
@@ -119,8 +129,10 @@ manager is available; source changes do not update an already active release.
   Core-canonical truth or grant cross-plugin access.
 - Observation replay is idempotent. Declined observations retain no prompt or
   extracted content; an accepted retained replay cannot replace its vectors.
-- Recall has no lexical or FTS fallback and fails closed above 4,096 current
-  candidates in one scope.
+- Recall has no lexical or FTS fallback. The declared exact recipe fails closed
+  above 4,096 current candidates in one scope. An admitted native recipe uses at
+  most 32 scoped candidates before plugin-owned cosine reranking; an unavailable
+  native index cannot silently switch to the scan recipe.
 - Current autonomous revectorization admission permits only the exact local,
   secretless embedding profile accepted by Core. Broader cloud-egress policy
   is separate work.

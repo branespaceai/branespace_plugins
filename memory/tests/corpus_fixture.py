@@ -183,6 +183,7 @@ class _GenerationAccess:
             _DESIRED_REVISION if self.state == "empty" else None
         )
         self.confirmed = False
+        self.prepared = None
 
     def confirm_current(self, **facts):
         self._once()
@@ -192,10 +193,26 @@ class _GenerationAccess:
         else:
             self._require(facts, self.generation)
 
+    def prepare_initial(self, *, generation):
+        if (
+            self.database.in_transaction
+            or self.generation is not None
+            or self.prepared is not None
+        ):
+            raise AssertionError("invalid generation preparation")
+        if (
+            generation.desired_settings_revision
+            != self.desired_embedding_settings_revision
+        ):
+            raise AssertionError("generation preparation settings differ")
+        self.prepared = generation
+
     def confirm_established(self, **facts):
         self._once()
         if (
             self.generation is not None
+            or self.prepared is None
+            or facts["generation_pin"] != self.prepared.generation_pin
             or facts["desired_embedding_settings_revision"] != _DESIRED_REVISION
         ):
             raise AssertionError("invalid generation establishment")

@@ -170,6 +170,10 @@ def observe_structured(request, context):
         # Reconstruct through the public immutable value; no plugin SQL or
         # dimension-specific schema knowledge is needed.
         space = ModelEmbeddingVectorSpace.from_payload(response.vector_space.payload)
+        initial = None
+        if generation is None:
+            initial = MemoryCorpusGeneration(str(uuid4()), space, revision)
+            context.embedding_generation.prepare_initial(generation=initial)
 
         def commit(database):
             if database.snapshot().generation != generation:
@@ -180,7 +184,7 @@ def observe_structured(request, context):
                 _confirm(context, generation)
             retained_generation = generation
             if generation is None:
-                pin = str(uuid4())
+                pin = initial.generation_pin
                 context.embedding_generation.confirm_established(
                     generation_pin=pin,
                     embedding_provider_id=space.payload["provider_id"],
@@ -189,7 +193,7 @@ def observe_structured(request, context):
                     vector_space_digest=space.digest,
                     desired_embedding_settings_revision=revision,
                 )
-                retained_generation = MemoryCorpusGeneration(pin, space, revision)
+                retained_generation = initial
             else:
                 values._require_same_vector_space(
                     _generation(generation), embedding.vector_space
