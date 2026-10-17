@@ -5,6 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    NativeVectorIndexCapability,
+)
+
 from .constants import (
     EXACT_ALGORITHM_DIGEST,
     EXACT_ALGORITHM_ID,
@@ -20,6 +24,8 @@ from .constants import (
     HOST_PROJECTION_GENERATION_SCHEMA_ID,
     HOST_PROJECTION_RANKING_DESCRIPTOR_SCHEMA_ID,
     METRIC,
+    NATIVE_IVF_ALGORITHM_DIGEST,
+    NATIVE_IVF_ALGORITHM_ID,
     NORMALIZATION,
     QUERY_AGGREGATION_DIGEST,
     QUERY_AGGREGATION_ID,
@@ -183,9 +189,12 @@ def parse_ranking_descriptor(
             algorithm_digest,
             index_kind_id,
             index_kind_digest,
-        ) not in _SUPPORTED_PROFILES:
+        ) not in _SUPPORTED_PROFILES and (algorithm_id, algorithm_digest) != (
+            NATIVE_IVF_ALGORITHM_ID,
+            NATIVE_IVF_ALGORITHM_DIGEST,
+        ):
             failure()
-    elif (algorithm_id, index_kind_id) not in {
+    elif algorithm_id != NATIVE_IVF_ALGORITHM_ID and (algorithm_id, index_kind_id) not in {
         (profile[0], profile[2]) for profile in _SUPPORTED_PROFILES
     }:
         failure()
@@ -326,12 +335,26 @@ def ranking_descriptor_for(
     vector_space_digest: str,
     dimensions: int,
     use_hnsw: bool,
+    native_index: NativeVectorIndexCapability | None = None,
 ) -> dict[str, Any]:
     """Build and self-validate one exact provider-owned ranking recipe."""
 
     if type(use_hnsw) is not bool or type(dimensions) is not int or not 1 <= dimensions <= 8_192:
         failure()
-    if use_hnsw:
+    if native_index is not None:
+        if (
+            type(native_index) is not NativeVectorIndexCapability
+            or native_index.algorithm != "ivf"
+            or use_hnsw
+            or not native_index.minimum_dimensions <= dimensions <= native_index.maximum_dimensions
+        ):
+            failure()
+        algorithm_id, algorithm_digest = NATIVE_IVF_ALGORITHM_ID, NATIVE_IVF_ALGORITHM_DIGEST
+        index_kind_id, index_kind_digest = (
+            native_index.index_kind_id,
+            native_index.index_kind_digest,
+        )
+    elif use_hnsw:
         algorithm_id = HNSW_ALGORITHM_ID
         algorithm_digest = HNSW_ALGORITHM_DIGEST
         index_kind_id = HNSW_INDEX_KIND_ID

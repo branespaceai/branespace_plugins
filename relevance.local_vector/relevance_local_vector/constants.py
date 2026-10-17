@@ -33,6 +33,10 @@ EXACT_ALGORITHM_ID = "relevance.local_vector.hybrid_exact.v1"
 EXACT_ALGORITHM_DIGEST = "sha256:becb7d1fcf27d12b71d442e7946b8ca5cfeaa4721b4fd6ebd8d9e5394d9f5342"
 HNSW_ALGORITHM_ID = "relevance.local_vector.hybrid_hnsw.v1"
 HNSW_ALGORITHM_DIGEST = "sha256:2a210387f95258f704bf1d986fea1712e850dca2f0145a854fce7a1a001ba7e8"
+NATIVE_IVF_ALGORITHM_ID = "relevance.local_vector.hybrid_native_ivf.v1"
+NATIVE_IVF_ALGORITHM_DIGEST = (
+    "sha256:4fedf5732379eb4991138ad211351bd6927fb5fe0542839b0e4686ffe730f86c"
+)
 EXACT_INDEX_KIND_ID = "relevance.index.exact_f32.v1"
 EXACT_INDEX_KIND_DIGEST = "sha256:ee24fc47bf26eb2f270f6f5700f3f773962266e1e8b78cd5d643a614c60f16ab"
 HNSW_INDEX_KIND_ID = "relevance.index.usearch_hnsw.v1"

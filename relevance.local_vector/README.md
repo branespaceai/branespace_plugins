@@ -19,11 +19,18 @@ database. Source deletion and eligibility are enforced there. Physical upload
 and generated-artifact bytes remain in their file store.
 
 The provider's planner selects a configured exact embedding target and authors
-an immutable ranking descriptor. The current query integration admits a sealed
-source upper bound of at most **4,096 vectors**. Larger fresh generations are
-rejected before embedding begins. Native ANN provisioning and query composition
-are still in progress; the presence of an accelerator or an adapter-level native
-index test does not make larger corpora available through this path.
+an immutable ranking descriptor. A supported personal Oracle deployment with
+its admitted operator port now automatically prepares native vector storage and
+an IVF index for the exact model space. The ordinary Conversations source keeps
+its text and generated-image declarations; this text-only model profile indexes
+text and does not admit image vectors.
+
+The query integration still admits a sealed source-item upper bound of at most
+**4,096**. The source may conservatively count multiple declared facets per
+message, so this is not a promise of 4,096 messages. Larger fresh generations are
+rejected before embedding begins. Native nomination is connected, but the lexical
+ranking path still reads the bounded corpus to obtain global document frequencies
+and norms. This checkpoint does not establish large-corpus query performance.
 
 The worker receives one captured operation and source batch. Model calls occur
 outside database transactions. After a validated model response, vectors, lexical
@@ -44,23 +51,30 @@ but permission decisions are not retained across transactions. Revocation fences
 result release and does not promise cancellation of a native driver call.
 
 Core and plugin integration tests exercise the real indexing worker and HTTP
-query on SQLite, PostgreSQL, MySQL and Oracle. The Oracle cases cover a related
-message and revoked permission before result release; they are not whole-engine
-qualification. SQL Server execution remains unverified. Record-source projections,
-generated-image facets, native ANN composition and whole-instance storage cutover
-remain unfinished.
-There is no legacy private-database fallback.
+query on SQLite, PostgreSQL, MySQL and Oracle. Oracle now also has disposable
+native-flow checks covering automatic layout/index preparation, native HTTP
+retrieval, lost DDL acknowledgement reconciliation, incremental vector reuse,
+queries against the published generation while a replacement is pending, and
+refusal when its native index is missing. These use a deterministic test model
+and do not qualify the whole engine. SQL Server execution remains unverified.
+Record-source projections, generated-image facets, other native database profiles
+and whole-instance storage cutover remain unfinished. There is no legacy
+private-database fallback.
 
-The pure planner receives validated native index capabilities for supported
-text-only message scopes in the selected store. These are inert facts, without SQL, credentials or DDL
-callbacks. The current planner still constructs only the bounded exact recipe;
-capability discovery does not yet enable native ANN or lift the 4,096-item limit.
+The pure planner receives validated native index capabilities for supported text
+message scopes in the selected store. These are inert facts, without SQL,
+credentials or DDL callbacks. An admitted IVF capability selects the distinct
+`relevance.local_vector.hybrid_native_ivf.v1` recipe and captures the adapter's
+exact index identity. Without that capability, fresh construction uses the bounded
+exact recipe. A captured native recipe requires the same capability on revalidation;
+it cannot silently become an exact scan. Core invokes the trusted adapter before
+model dispatch and before generation finalization. The plugin never performs DDL.
 
 ## Ranking
 
 Ranking remains provider behavior. Canonical branes, source authority and
-permission decisions remain with their respective owners. The exact text recipe
-combines float32 dense cosine with parent-frequency TF-IDF cosine:
+permission decisions remain with their respective owners. Both text recipes rerank
+original float32 vectors with parent-frequency TF-IDF cosine:
 
 - Text uses Unicode NFKD/case and accent folding, a fixed English stoplist,
   word unigrams and adjacent bigrams. At most 2,048 hashed features are retained
@@ -82,8 +96,11 @@ Feedback affects priority separately from the published cosine. The lexical
 cache retains only derived keys and weights, is bounded, and is reused only
 after fresh authorized reads and an exact digest of the current documents.
 Changed recipes require a new generation; historical descriptors are not
-silently reinterpreted. Pure accelerator tests remain useful, but do not prove
-that native ANN is connected to this selected-storage workflow.
+silently reinterpreted. Native IVF nominates dense candidates through the scoped
+selected-storage interface, then hydrates their original float32 vectors in
+batches of at most 32. Independently nominated lexical candidates join them for
+the same hybrid rerank. Corpus-wide lexical statistics remain corpus-wide; a
+missing native index neither triggers DDL during a query nor switches backends.
 
 ## Configuration and development
 

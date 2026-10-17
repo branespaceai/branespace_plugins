@@ -22,6 +22,8 @@ from .constants import (
     EXACT_SCAN_LIMIT,
     HNSW_ALGORITHM_DIGEST,
     HNSW_ALGORITHM_ID,
+    NATIVE_IVF_ALGORITHM_DIGEST,
+    NATIVE_IVF_ALGORITHM_ID,
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
     SCORE_SEMANTICS_DIGEST,
@@ -31,6 +33,7 @@ from .conversation import canonical_priority, rank_conversation, reference_key
 from .projection import (
     Document,
     Generation,
+    native_documents,
     projection_key_for,
     read_documents,
     read_generation,
@@ -178,6 +181,14 @@ def _candidates(
     algorithm_id = route["ranking"]["algorithm_id"]
     if algorithm_id == EXACT_ALGORITHM_ID:
         return documents if len(documents) <= EXACT_SCAN_LIMIT else None
+    if algorithm_id == NATIVE_IVF_ALGORITHM_ID:
+        return native_documents(
+            context,
+            generation,
+            target_classes,
+            query_vector,
+            max(ANN_MIN_CANDIDATES, maximum * ANN_CANDIDATE_MULTIPLIER),
+        )
     if algorithm_id != HNSW_ALGORITHM_ID:
         return None
     count = max(ANN_MIN_CANDIDATES, maximum * ANN_CANDIDATE_MULTIPLIER)
@@ -226,6 +237,7 @@ def _require_route(route: Any, request_mode: str) -> None:
     expected_algorithm = {
         EXACT_ALGORITHM_ID: EXACT_ALGORITHM_DIGEST,
         HNSW_ALGORITHM_ID: HNSW_ALGORITHM_DIGEST,
+        NATIVE_IVF_ALGORITHM_ID: NATIVE_IVF_ALGORITHM_DIGEST,
     }
     if (
         route["route_kind"] != "host_local_projection"
@@ -637,7 +649,12 @@ def _conversation_query(parsed, context, route, generation):
         if cursor is None:
             break
     nominate = None
-    if route["ranking"]["algorithm_id"] == HNSW_ALGORITHM_ID:
+    if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+
+        def nominate(vector, count):
+            return native_documents(context, generation, classes, vector, count)
+
+    elif route["ranking"]["algorithm_id"] == HNSW_ALGORITHM_ID:
         family_key = canonical_digest(
             {
                 "projection": generation.projection_key,

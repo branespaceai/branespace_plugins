@@ -18,6 +18,7 @@ from relevance_local_vector.constants import (
     EXACT_SCAN_LIMIT,
     HOST_PROJECTION_PLANNER_FACET_ID,
     MAX_INDEX_ITEMS,
+    NATIVE_IVF_ALGORITHM_ID,
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
 )
@@ -172,7 +173,7 @@ class LocalVectorPlannerTests(unittest.TestCase):
         with self.assertRaises(LocalVectorRelevanceError):
             plan_host_projection(unsupported.payload, _context(unsupported))
 
-    def test_native_facts_do_not_silently_change_the_exact_recipe_or_lift_its_bound(self):
+    def test_native_facts_seal_distinct_recipe_without_lifting_lexical_read_bound(self):
         from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
             NativeVectorIndexCapability,
         )
@@ -185,7 +186,23 @@ class LocalVectorPlannerTests(unittest.TestCase):
             "synthetic.ivf.v1", digest("a"), "ivf", "float32", "cosine", "unit_l2", 1, 8192
         )
         observed = replace(request, storage_index_capabilities=(cap,))
-        self.assertEqual(_invoke(observed).ranking_descriptor, _invoke(request).ranking_descriptor)
+        descriptor = _invoke(observed).ranking_descriptor
+        self.assertEqual(descriptor.algorithm_id, NATIVE_IVF_ALGORITHM_ID)
+        self.assertEqual(descriptor.index_kind_id, cap.index_kind_id)
+        self.assertEqual(descriptor.index_kind_digest, cap.index_kind_digest)
+        self.assertNotEqual(descriptor.digest, _invoke(request).ranking_descriptor.digest)
+        revalidate = replace(
+            _ranking_request(
+                phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,
+                upper_bound=None,
+                expected=descriptor,
+            ),
+            storage_index_capabilities=(cap,),
+        )
+        self.assertEqual(_invoke(revalidate).ranking_descriptor, descriptor)
+        for capabilities in ((), (replace(cap, index_kind_digest=digest("b")),)):
+            with self.assertRaises(LocalVectorRelevanceError):
+                _invoke(replace(revalidate, storage_index_capabilities=capabilities))
         oversized = replace(observed, source_item_upper_bound=EXACT_SCAN_LIMIT + 1)
         with self.assertRaises(LocalVectorRelevanceError):
             _invoke(oversized)

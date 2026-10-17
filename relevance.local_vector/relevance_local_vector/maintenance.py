@@ -17,7 +17,13 @@ from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
 )
 
 from .accelerator import accelerator_available
-from .constants import EXACT_INDEX_KIND_ID, EXACT_SCAN_LIMIT, HNSW_INDEX_KIND_ID, MAX_INDEX_ITEMS
+from .constants import (
+    EXACT_INDEX_KIND_ID,
+    EXACT_SCAN_LIMIT,
+    HNSW_INDEX_KIND_ID,
+    MAX_INDEX_ITEMS,
+    NATIVE_IVF_ALGORITHM_ID,
+)
 from .maintenance_protocol import (
     _context_vector_space,
     _parse_request,
@@ -245,6 +251,7 @@ def _finalize(state, request):
     count = state.vector_count()
     available = count <= MAX_INDEX_ITEMS and (
         (request.ranking.index_kind_id == EXACT_INDEX_KIND_ID and count <= EXACT_SCAN_LIMIT)
+        or (request.ranking.algorithm_id == NATIVE_IVF_ALGORITHM_ID and count <= EXACT_SCAN_LIMIT)
         or (
             request.ranking.index_kind_id == HNSW_INDEX_KIND_ID
             and accelerator_available(dimensions=request.ranking.dimensions)

@@ -20,6 +20,7 @@ from .constants import (
     HOST_PROJECTION_PLANNER_RESPONSE_SCHEMA_ID,
     MAX_ELIGIBLE_EMBEDDING_TARGETS,
     METRIC,
+    NATIVE_IVF_ALGORITHM_ID,
     NORMALIZATION,
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
@@ -315,13 +316,21 @@ def _describe_ranking(
         or payload["expected_ranking_descriptor"] is not None
     ):
         failure()
-    # The selected-storage query slice currently admits only bounded exact
-    # reads. Do not authorize paid embedding for an index it cannot query.
+    # Lexical corpus statistics still require the bounded whole-corpus reader.
+    # Native nomination does not silently lift that separate bound.
+    candidates = tuple(
+        NativeVectorIndexCapability.from_payload(value)
+        for value in payload["storage_index_capabilities"]
+        if value["algorithm"] == "ivf"
+    )
+    if len(candidates) > 1:
+        failure()
     return ranking_descriptor_for(
         index_generation=payload["generation"],
         vector_space_digest=vector_space.digest,
         dimensions=vector_space.dimensions,
         use_hnsw=False,
+        native_index=candidates[0] if candidates else None,
     )
 
 
@@ -339,14 +348,28 @@ def _revalidate_ranking(
         expected.index_generation != payload["generation"]
         or expected.vector_space_digest != vector_space.digest
         or expected.dimensions != vector_space.dimensions
-        or expected.algorithm_id not in {EXACT_ALGORITHM_ID, HNSW_ALGORITHM_ID}
+        or expected.algorithm_id
+        not in {EXACT_ALGORITHM_ID, HNSW_ALGORITHM_ID, NATIVE_IVF_ALGORITHM_ID}
     ):
         failure()
+    native_index = None
+    if expected.algorithm_id == NATIVE_IVF_ALGORITHM_ID:
+        candidates = tuple(
+            NativeVectorIndexCapability.from_payload(value)
+            for value in payload["storage_index_capabilities"]
+            if value["algorithm"] == "ivf"
+            and value["index_kind_id"] == expected.index_kind_id
+            and value["index_kind_digest"] == expected.index_kind_digest
+        )
+        if len(candidates) != 1:
+            failure()
+        native_index = candidates[0]
     recomputed = ranking_descriptor_for(
         index_generation=payload["generation"],
         vector_space_digest=vector_space.digest,
         dimensions=vector_space.dimensions,
         use_hnsw=expected.algorithm_id == HNSW_ALGORITHM_ID,
+        native_index=native_index,
     )
     # Core distinguishes a proved recipe change from unavailable validation.
     # Only this planner response may differ; storage and query parsing stay exact.

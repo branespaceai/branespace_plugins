@@ -18,7 +18,7 @@ from .validation import (
     target_key,
     unavailable,
 )
-from .vectors import decode_f32
+from .vectors import decode_f32, encode_f32
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +211,50 @@ def read_generation(context):
     )
 
 
+def _message_facet(header, target_classes):
+    facets = tuple(item for item in header.facets.declarations if item.facet_id == "message.text")
+    if len(facets) != 1:
+        unavailable()
+    facet = {"source_plugin_id": header.source_plugin_id, **dict(facets[0].payload)}
+    target_class = {
+        **facet,
+        "brane_type_id": "core.message",
+        "version_brane_type_id": "core.message",
+    }
+    return facet if target_class in target_classes else None
+
+
+def _document(row, header, space, facet):
+    target = {
+        "authority_id": header.target_authority_id,
+        "brane_type_id": "core.message",
+        "brane_id": row.message_id,
+        "version_brane_type_id": "core.message",
+        "version_brane_id": row.message_id,
+    }
+    return Document(
+        key=target_key(target, facet),
+        claim_payload={
+            "target": target,
+            "facet": facet,
+            "presentable_parent": target,
+            "source_lineage": [],
+            "evidence": {
+                "evidence_type_id": "relevance.material.v1",
+                "evidence_digest": canonical_digest(
+                    {
+                        "target": target,
+                        "content_object_id": row.content_object_id.value,
+                        "facet": facet,
+                    }
+                ),
+            },
+        },
+        vector=decode_f32(row.vector_f32le, dimensions=space.dimensions),
+        lexical={term.token: term.count for term in row.lexical_terms},
+    )
+
+
 def read_documents(context, generation, target_classes):
     space = context.vector_space
 
@@ -218,18 +262,8 @@ def read_documents(context, generation, target_classes):
         header = view.generation()
         if _generation(header, space) != generation:
             unavailable()
-        facets = tuple(
-            item for item in header.facets.declarations if item.facet_id == "message.text"
-        )
-        if len(facets) != 1:
-            unavailable()
-        facet = {"source_plugin_id": header.source_plugin_id, **dict(facets[0].payload)}
-        target_class = {
-            **facet,
-            "brane_type_id": "core.message",
-            "version_brane_type_id": "core.message",
-        }
-        if target_class not in target_classes:
+        facet = _message_facet(header, target_classes)
+        if facet is None:
             return ()
         count = view.vector_count()
         if count > EXACT_SCAN_LIMIT:
@@ -239,40 +273,33 @@ def read_documents(context, generation, target_classes):
             rows = view.vectors(after_message_id=cursor)
             if not rows or len(documents) + len(rows) > count:
                 unavailable()
-            for row in rows:
-                target = {
-                    "authority_id": header.target_authority_id,
-                    "brane_type_id": "core.message",
-                    "brane_id": row.message_id,
-                    "version_brane_type_id": "core.message",
-                    "version_brane_id": row.message_id,
-                }
-                documents.append(
-                    Document(
-                        key=target_key(target, facet),
-                        claim_payload={
-                            "target": target,
-                            "facet": facet,
-                            "presentable_parent": target,
-                            "source_lineage": [],
-                            "evidence": {
-                                "evidence_type_id": "relevance.material.v1",
-                                "evidence_digest": canonical_digest(
-                                    {
-                                        "target": target,
-                                        "content_object_id": row.content_object_id.value,
-                                        "facet": facet,
-                                    }
-                                ),
-                            },
-                        },
-                        vector=decode_f32(row.vector_f32le, dimensions=space.dimensions),
-                        lexical={term.token: term.count for term in row.lexical_terms},
-                    )
-                )
+            documents.extend(_document(row, header, space, facet) for row in rows)
             if cursor == rows[-1].message_id:
                 unavailable()
             cursor = rows[-1].message_id
         return tuple(sorted(documents, key=lambda item: item.key))
+
+    return context.projection_storage.with_snapshot(read)
+
+
+def native_documents(context, generation, target_classes, vector, count):
+    """Selected-store nomination and exact hydration; never another ANN backend."""
+    space = context.vector_space
+
+    def read(view):
+        header = view.generation()
+        if _generation(header, space) != generation:
+            unavailable()
+        facet = _message_facet(header, target_classes)
+        if facet is None:
+            return ()
+        candidates = view.native_candidates(query_f32le=encode_f32(vector), limit=min(count, 2048))
+        documents = []
+        for offset in range(0, len(candidates), 32):
+            documents.extend(
+                _document(row, header, space, facet)
+                for row in view.candidate_vectors(candidates[offset : offset + 32])
+            )
+        return tuple(documents)
 
     return context.projection_storage.with_snapshot(read)
