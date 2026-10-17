@@ -44,9 +44,11 @@ but permission decisions are not retained across transactions. Revocation fences
 result release and does not promise cancellation of a native driver call.
 
 Core and plugin integration tests exercise the real indexing worker and HTTP
-query on SQLite, PostgreSQL and MySQL. The full Oracle workflow and SQL Server
-execution remain unverified. Record-source projections, generated-image facets,
-native ANN composition and whole-instance storage cutover remain unfinished.
+query on SQLite, PostgreSQL, MySQL and Oracle. The Oracle cases cover a related
+message and revoked permission before result release; they are not whole-engine
+qualification. SQL Server execution remains unverified. Record-source projections,
+generated-image facets, native ANN composition and whole-instance storage cutover
+remain unfinished.
 There is no legacy private-database fallback.
 
 ## Ranking
