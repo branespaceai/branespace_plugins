@@ -117,6 +117,9 @@ class _CorpusView:
             current = self.context.high_water
         return MemoryCorpusSnapshot(self.database.generation, current)
 
+    def native_search_profile(self):
+        return None
+
     def observation(self):
         return self.database.receipts.get(self.context.observation_id)
 

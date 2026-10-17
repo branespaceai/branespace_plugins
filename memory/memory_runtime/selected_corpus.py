@@ -5,10 +5,12 @@ what to retain, confirms model generations and ranks its bounded recall set.
 Manager and revectorization use their own scoped selected-store views.
 """
 
+import struct
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from branespace.plugin_api.memory.corpus_v1 import (
     MemoryCorpusGeneration,
+    MemoryNativeSearchProfile,
     MemoryRetainedItem,
     ModelEmbeddingVectorSpace,
 )
@@ -234,25 +236,19 @@ def recall(_request, context):
         def initial(database):
             snapshot = database.snapshot()
             _confirm(context, snapshot.generation)
-            return snapshot
+            profile = database.native_search_profile()
+            _require_search_profile(profile)
+            return snapshot, profile
 
-        snapshot = context.provider_database.with_transaction(initial)
+        snapshot, search_profile = context.provider_database.with_transaction(initial)
         generation = snapshot.generation
         embedding = values._embedding_batch(context.embed_query(), expected_count=None)
         values._require_same_vector_space(
             _generation(generation), embedding.vector_space
         )
         query = values._mean_unit_vector(embedding.float_vectors)
-        ranked, cursor, scanned = [], None, 0
-        while True:
-
-            def page(database, after=cursor):
-                _snapshot(database, context, generation)
-                return database.read_page(
-                    after=after, limit=values.MAX_DATABASE_PAGE_ROWS
-                )
-
-            rows = context.provider_database.with_transaction(page)
+        ranked, scanned = [], 0
+        for rows in _recall_pages(context, generation, search_profile, query):
             for row in rows:
                 if not 1 <= row.mutation_sequence <= snapshot.high_water_sequence:
                     raise values._failure()
@@ -264,11 +260,9 @@ def recall(_request, context):
                 score = values._cosine_similarity(query, vector)
                 if score >= values.MIN_COSINE_SIMILARITY:
                     ranked.append((score, item.memory_id, text))
-                cursor, scanned = row.cursor, scanned + 1
+                scanned += 1
                 if scanned > values.MAX_SCAN_CANDIDATES:
                     raise values._failure()
-            if len(rows) < values.MAX_DATABASE_PAGE_ROWS:
-                break
         ranked.sort(key=lambda item: (-item[0], item[1]))
         selected, seen = [], set()
         for _score, _id, text in ranked:
@@ -283,3 +277,47 @@ def recall(_request, context):
         return {"schema_version": 1, "items": [{"text": text} for text in selected]}
     except Exception:
         raise values._failure() from None
+
+
+def _require_search_profile(profile):
+    if profile is not None:
+        if (
+            type(profile) is not MemoryNativeSearchProfile
+            or profile.algorithm != "ivf"
+            or profile.representation != "float32"
+            or profile.metric != "cosine"
+        ):
+            raise values._failure()
+        profile.__post_init__()
+
+
+def _recall_pages(context, generation, profile, query):
+    if profile is not None:
+
+        def native(database):
+            _snapshot(database, context, generation)
+            return database.search_native(
+                profile=profile,
+                query_f32le=struct.pack(f"<{len(query)}f", *query),
+                limit=32,
+            )
+
+        candidates = context.provider_database.with_transaction(native)
+        if len(candidates) > 32:
+            raise values._failure()
+        yield candidates
+        return
+    # Explicit bounded exact-scan recipe for generations without native intent.
+    # A failed native request never enters this path.
+    cursor = None
+    while True:
+
+        def page(database, after=cursor):
+            _snapshot(database, context, generation)
+            return database.read_page(after=after, limit=values.MAX_DATABASE_PAGE_ROWS)
+
+        candidates = context.provider_database.with_transaction(page)
+        yield candidates
+        if len(candidates) < values.MAX_DATABASE_PAGE_ROWS:
+            return
+        cursor = candidates[-1].cursor
