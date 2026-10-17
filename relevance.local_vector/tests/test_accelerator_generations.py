@@ -21,7 +21,7 @@ from relevance_local_vector.accelerator import (
     document_snapshot_digest,
     hnsw_candidates,
 )
-from relevance_local_vector.store import Document
+from relevance_local_vector.projection import Document
 
 
 class AcceleratorGenerationTests(unittest.TestCase):

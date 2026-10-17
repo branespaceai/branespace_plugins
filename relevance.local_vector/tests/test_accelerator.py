@@ -9,7 +9,7 @@ from relevance_local_vector.accelerator import (
     hnsw_candidates,
     require_accelerator_runtime,
 )
-from relevance_local_vector.store import Document
+from relevance_local_vector.projection import Document
 
 
 class _Matches:

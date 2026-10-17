@@ -1,6 +1,6 @@
 """Process-local USearch candidate accelerator.
 
-SQLite vectors remain the durable truth of this projection. The HNSW index is
+The selected instance database retains this projection's vectors. The HNSW index is
 an expendable cache rebuilt after restart; every nominated candidate is scored
 again by the exact float32 oracle before publication.
 """
@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - exercised through the availability pat
     _numpy = None
 
 from .constants import ANN_CACHE_GENERATIONS
-from .store import Document
+from .projection import Document
 from .validation import canonical_json, unavailable
 
 try:

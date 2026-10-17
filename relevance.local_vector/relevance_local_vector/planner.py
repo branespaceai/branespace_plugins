@@ -16,7 +16,6 @@ from .constants import (
     HOST_PROJECTION_PLANNER_REQUEST_SCHEMA_ID,
     HOST_PROJECTION_PLANNER_RESPONSE_SCHEMA_ID,
     MAX_ELIGIBLE_EMBEDDING_TARGETS,
-    MAX_INDEX_ITEMS,
     METRIC,
     NORMALIZATION,
     PLUGIN_ID,
@@ -295,16 +294,17 @@ def _describe_ranking(
     upper_bound = payload["source_item_upper_bound"]
     if (
         type(upper_bound) is not int
-        or not 0 <= upper_bound <= MAX_INDEX_ITEMS
+        or not 0 <= upper_bound <= EXACT_SCAN_LIMIT
         or payload["expected_ranking_descriptor"] is not None
     ):
         failure()
-    use_hnsw = upper_bound > EXACT_SCAN_LIMIT
+    # The selected-storage query slice currently admits only bounded exact
+    # reads. Do not authorize paid embedding for an index it cannot query.
     return ranking_descriptor_for(
         index_generation=payload["generation"],
         vector_space_digest=vector_space.digest,
         dimensions=vector_space.dimensions,
-        use_hnsw=use_hnsw,
+        use_hnsw=False,
     )
 
 

@@ -3,7 +3,7 @@ import random
 import unittest
 
 from relevance_local_vector.conversation import rank_conversation, score_candidates
-from relevance_local_vector.store import Document
+from relevance_local_vector.projection import Document
 from relevance_local_vector.vectors import cosine_f32, unit_f32
 
 

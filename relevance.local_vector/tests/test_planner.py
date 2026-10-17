@@ -16,7 +16,6 @@ from support import SOURCE_AUTHORITY_ID, SOURCE_PLUGIN_ID, digest, vector_space
 from relevance_local_vector.constants import (
     EXACT_ALGORITHM_ID,
     EXACT_SCAN_LIMIT,
-    HNSW_ALGORITHM_ID,
     HOST_PROJECTION_PLANNER_FACET_ID,
     MAX_INDEX_ITEMS,
     PLUGIN_ID,
@@ -157,23 +156,21 @@ class LocalVectorPlannerTests(unittest.TestCase):
         with self.assertRaises(LocalVectorRelevanceError):
             plan_host_projection(request.payload, _context(request))
 
-    def test_describe_selects_exact_then_hnsw_at_the_closed_boundary(self) -> None:
-        for upper_bound, algorithm in (
-            (EXACT_SCAN_LIMIT, EXACT_ALGORITHM_ID),
-            (EXACT_SCAN_LIMIT + 1, HNSW_ALGORITHM_ID),
-        ):
-            with self.subTest(upper_bound=upper_bound):
-                request = _ranking_request(
-                    phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
-                    upper_bound=upper_bound,
-                )
-                response = _invoke(request)
-
-                descriptor = response.ranking_descriptor
-                assert descriptor is not None
-                self.assertEqual(descriptor.algorithm_id, algorithm)
-                self.assertEqual(descriptor.index_generation, request.generation)
-                self.assertEqual(descriptor.vector_space_digest, request.vector_space.digest)
+    def test_describe_admits_exact_and_rejects_unavailable_large_index(self) -> None:
+        request = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=EXACT_SCAN_LIMIT,
+        )
+        descriptor = _invoke(request).ranking_descriptor
+        self.assertEqual(descriptor.algorithm_id, EXACT_ALGORITHM_ID)
+        self.assertEqual(descriptor.index_generation, request.generation)
+        self.assertEqual(descriptor.vector_space_digest, request.vector_space.digest)
+        unsupported = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=EXACT_SCAN_LIMIT + 1,
+        )
+        with self.assertRaises(LocalVectorRelevanceError):
+            plan_host_projection(unsupported.payload, _context(unsupported))
 
     def test_describe_rejects_too_large_source(self) -> None:
         oversized = _ranking_request(
@@ -205,7 +202,20 @@ class LocalVectorPlannerTests(unittest.TestCase):
             phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
             upper_bound=EXACT_SCAN_LIMIT + 1,
         )
-        descriptor = _invoke(described).ranking_descriptor
+        from branespace.kernel.domain.relevance.host_projection_jobs import (
+            RelevanceHostProjectionRankingDescriptor,
+        )
+
+        from relevance_local_vector.ranking import ranking_descriptor_for
+
+        descriptor = RelevanceHostProjectionRankingDescriptor.from_payload(
+            ranking_descriptor_for(
+                index_generation=described.generation,
+                vector_space_digest=described.vector_space.digest,
+                dimensions=described.vector_space.dimensions,
+                use_hnsw=True,
+            )
+        )
         assert descriptor is not None
         revalidate = _ranking_request(
             phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,

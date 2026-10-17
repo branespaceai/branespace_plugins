@@ -1,7 +1,7 @@
 import unittest
 
 from relevance_local_vector.conversation import rank_conversation
-from relevance_local_vector.store import Document
+from relevance_local_vector.projection import Document
 from relevance_local_vector.vectors import (
     LexicalIndex,
     blend_relevance,

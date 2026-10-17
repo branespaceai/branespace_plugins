@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from .store import Document
+from .projection import Document
 from .vectors import LexicalIndex, blend_relevance, cosine_f32
 
 

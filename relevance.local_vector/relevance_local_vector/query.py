@@ -22,28 +22,20 @@ from .constants import (
     EXACT_SCAN_LIMIT,
     HNSW_ALGORITHM_DIGEST,
     HNSW_ALGORITHM_ID,
-    MAX_COW_SCANNED_ROWS,
-    MAX_INDEX_ITEMS,
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
     SCORE_SEMANTICS_DIGEST,
     SCORE_SEMANTICS_ID,
 )
 from .conversation import canonical_priority, rank_conversation, reference_key
-from .store import (
+from .projection import (
     Document,
     Generation,
-    load_generation,
     projection_key_for,
-    storage_base_generation,
+    read_documents,
+    read_generation,
     validate_generation_descriptor,
 )
-from .store.journal import load_ready_generation_chain
-from .store.query_snapshot import (
-    query_record_streams,
-    revalidate_lineage,
-)
-from .store.records import document_stable_key
 from .validation import (
     LocalVectorRelevanceError,
     canonical_digest,
@@ -76,14 +68,7 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
         route = parsed.payload["route"]
         _require_route(route, parsed.request_mode)
         _validate_context_binding(parsed, context)
-        projection_key = _route_projection_key(route)
-        generation = context.provider_database.with_transaction(
-            lambda database: load_generation(
-                database,
-                projection_key=projection_key,
-                index_generation=route["ranking"]["index_generation"],
-            )
-        )
+        generation = read_generation(context)
         if not _generation_matches_route(generation, route):
             return _validated_response(parsed, _unavailable_response(parsed, generation))
         if not _context_vector_space_matches_generation(context, generation):
@@ -104,13 +89,7 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
             return _validated_response(parsed, _unavailable_response(parsed, generation))
         query_vector = embedding.vectors[0]
         target_classes = tuple(dict(item) for item in parsed.target_classes)
-        generation = context.provider_database.with_transaction(
-            lambda database: load_generation(
-                database,
-                projection_key=projection_key,
-                index_generation=route["ranking"]["index_generation"],
-            )
-        )
+        generation = read_generation(context)
         if not _generation_matches_route(generation, route):
             return _validated_response(parsed, _unavailable_response(parsed, generation))
         documents, lexical, documents_digest = _cached_index(
@@ -239,107 +218,7 @@ def _load_current_documents(
 ) -> tuple[Document, ...]:
     if not _generation_matches_route(generation, route):
         unavailable()
-    leaf = generation
-    ancestors = load_ready_generation_chain(
-        context.provider_database,
-        projection_key=leaf.projection_key,
-        provider_id=leaf.provider_id,
-        corpus_id=leaf.corpus_id,
-        source_authority_id=leaf.source_authority_id,
-        target_authority_id=leaf.target_authority_id,
-        source_plugin_id=leaf.source_plugin_id,
-        privacy_scope_digest=leaf.privacy_scope_digest,
-        tenant_scope_digest=leaf.tenant_scope_digest,
-        authority_binding_digest=leaf.authority_binding_digest,
-        provider_runtime_artifact_digest=leaf.provider_runtime_artifact_digest,
-        base_generation=storage_base_generation(leaf),
-        maintenance_route_digest=leaf.maintenance_route_digest,
-        projection_space_digest=leaf.projection_space_digest,
-        snapshot_group_size=8,
-    )
-    classes = tuple(
-        dict(item)
-        for item in sorted(
-            {canonical_json(item): item for item in target_classes}.values(),
-            key=canonical_json,
-        )
-    )
-    document_classes = frozenset(_document_class_key(item) for item in classes)
-    tombstone_classes = frozenset(_tombstone_class_key(item) for item in classes)
-    current: dict[tuple[str, ...], Document] = {}
-    scanned = 0
-    lineage = (*ancestors, leaf)
-    document_stream, tombstone_stream, complete_snapshot = query_record_streams(
-        context.provider_database, lineage
-    )
-    document_item = next(document_stream, None)
-    tombstone_item = next(tombstone_stream, None)
-    for generation in lineage:
-        generation_tombstones: dict[tuple[str, ...], int] = {}
-        while tombstone_item is not None and tombstone_item[0] == generation.index_generation:
-            _, tombstone = tombstone_item
-            scanned += 1
-            if scanned > MAX_COW_SCANNED_ROWS:
-                unavailable()
-            if _stored_tombstone_class_key(tombstone.key) in tombstone_classes:
-                existing = generation_tombstones.get(tombstone.key)
-                if existing is not None and existing != tombstone.source_revision:
-                    failure()
-                generation_tombstones[tombstone.key] = tombstone.source_revision
-                current.pop(tombstone.key, None)
-            tombstone_item = next(tombstone_stream, None)
-
-        generation_documents: dict[tuple[str, ...], tuple[str, ...]] = {}
-        while document_item is not None and document_item[0] == generation.index_generation:
-            _, document = document_item
-            scanned += 1
-            if scanned > MAX_COW_SCANNED_ROWS:
-                unavailable()
-            if _stored_document_class_key(document.key) in document_classes:
-                stable_key = document_stable_key(document.key)
-                existing = generation_documents.get(stable_key)
-                if (
-                    existing is not None and existing != document.key
-                ) or stable_key in generation_tombstones:
-                    failure()
-                generation_documents[stable_key] = document.key
-                current[stable_key] = document
-            document_item = next(document_stream, None)
-
-    if document_item is not None or tombstone_item is not None:
-        failure()
-    if not complete_snapshot:
-        revalidate_lineage(context.provider_database, lineage)
-    if len(current) > MAX_INDEX_ITEMS:
-        unavailable()
-    return tuple(sorted(current.values(), key=lambda document: document.key))
-
-
-def _document_class_key(target_class: dict[str, Any]) -> tuple[str, ...]:
-    return (
-        target_class["source_plugin_id"],
-        target_class["brane_type_id"],
-        target_class["version_brane_type_id"],
-        target_class["facet_id"],
-        target_class["facet_declaration_digest"],
-    )
-
-
-def _tombstone_class_key(target_class: dict[str, Any]) -> tuple[str, ...]:
-    return (
-        target_class["source_plugin_id"],
-        target_class["brane_type_id"],
-        target_class["facet_id"],
-        target_class["facet_declaration_digest"],
-    )
-
-
-def _stored_document_class_key(key: tuple[str, ...]) -> tuple[str, ...]:
-    return (key[5], key[1], key[3], key[6], key[7])
-
-
-def _stored_tombstone_class_key(key: tuple[str, ...]) -> tuple[str, ...]:
-    return (key[3], key[1], key[4], key[5])
+    return read_documents(context, generation, target_classes)
 
 
 def _require_route(route: Any, request_mode: str) -> None:

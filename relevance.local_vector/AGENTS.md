@@ -16,8 +16,9 @@ host-local projection and ranking implementation for `relevance.query.v1`.
   only host-sealed batches and typed operation-scoped selected-database views.
   All relational projection state belongs to the selected instance database.
   The plugin receives no SQL executor, native database handle or DDL authority.
-  Legacy private-SQL query code is pending replacement and is not an approved
-  fallback. Keep ranking and recovery-proof behavior in this plugin.
+  Query reads use the same typed selected-database boundary. Do not reintroduce
+  private SQL or plugin migrations as a fallback. Keep ranking and recovery-proof
+  behavior in this plugin.
 - Model calls flow only through the invocation context supplied by Core. Never
   import or call a concrete embedding provider.
 - Exact float32 dense cosine and parent-frequency TF-IDF cosine form the

@@ -19,6 +19,7 @@ from .constants import (
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
 )
+from .projection import projection_key_for
 from .ranking import (
     BaseGeneration,
     RankingDescriptor,
@@ -27,7 +28,6 @@ from .ranking import (
     parse_ranking_descriptor,
     parse_target_generation,
 )
-from .store import projection_key_for
 from .validation import (
     LocalVectorRelevanceError,
     canonical_digest,

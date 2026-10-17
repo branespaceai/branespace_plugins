@@ -253,14 +253,7 @@ class ContractAndRegistrationTests(unittest.TestCase):
             [("relevance.query", "high")],
         )
         self.assertNotIn("relevance.projection.maintain", json.dumps(raw))
-        self.assertEqual(
-            raw["migrations"],
-            [
-                "migrations/001_local_vector_relevance.sql",
-                "migrations/002_operator_retirement.sql",
-                "migrations/003_recovery_journal_indexes.sql",
-            ],
-        )
+        self.assertEqual(raw["migrations"], [])
         self.assertEqual(
             {
                 item["contract_id"]
@@ -273,28 +266,17 @@ class ContractAndRegistrationTests(unittest.TestCase):
             "relevance_local_vector/maintenance_protocol.py",
             raw["provider_runtime_artifacts"][0]["artifact_paths"],
         )
-        self.assertIn(
-            "migrations/001_local_vector_relevance.sql",
-            raw["runtime_artifacts"],
-        )
         self.assertEqual(raw["version"], "0.1.9")
-        for storage_path in (
-            "relevance_local_vector/store/__init__.py",
-            "relevance_local_vector/store/journal.py",
-            "relevance_local_vector/store/records.py",
+        for artifacts in (
+            raw["runtime_artifacts"],
+            raw["provider_runtime_artifacts"][0]["artifact_paths"],
         ):
-            self.assertIn(storage_path, raw["runtime_artifacts"])
-            self.assertIn(storage_path, raw["provider_runtime_artifacts"][0]["artifact_paths"])
-        self.assertNotIn("relevance_local_vector/store.py", raw["runtime_artifacts"])
-        self.assertIn("relevance_local_vector/planner.py", raw["runtime_artifacts"])
-        self.assertIn(
-            "migrations/001_local_vector_relevance.sql",
-            raw["provider_runtime_artifacts"][0]["artifact_paths"],
-        )
-        self.assertIn(
-            "relevance_local_vector/planner.py",
-            raw["provider_runtime_artifacts"][0]["artifact_paths"],
-        )
+            self.assertIn("relevance_local_vector/projection.py", artifacts)
+            self.assertIn("relevance_local_vector/planner.py", artifacts)
+            self.assertFalse(
+                any(path.startswith("migrations/") or "/store/" in path for path in artifacts)
+            )
+            self.assertTrue(all((ROOT / path).is_file() for path in artifacts))
 
     def test_runtime_registers_private_facets_only_for_supported_core_local_feed(self) -> None:
         context = _RegistrationContext()
