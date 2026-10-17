@@ -6,6 +6,7 @@ import type { RecordSummary } from "../bridge/validation";
 import type { Artwork } from "../media/artwork";
 import { timecode } from "../media/time";
 import { EFFECT_CATALOG, EFFECT_TYPES, TRANSITION_LABELS, TRANSITION_TYPES, type EffectType, type TransitionType } from "../timeline/effects";
+import { FrameControls, type FrameState } from "./Frame";
 import { StudioIcon } from "./icons";
 
 export type BrowserTab = "media" | "library" | "effects";
@@ -14,6 +15,9 @@ export const TRANSITION_DRAG_TYPE = "application/x-cutroom-transition";
 export const SESSION_DRAG_TYPE = "application/x-cutroom-session";
 
 export interface BrowserProps {
+  tab: Accessor<BrowserTab>;
+  onTab: (tab: BrowserTab) => void;
+  frame?: FrameState;
   projects: Accessor<RecordSummary[]>;
   records: Accessor<RecordSummary[]>;
   session: Accessor<SessionMedia[]>;
@@ -57,7 +61,8 @@ function thumbStyle(art: Artwork | undefined, kind: string | undefined): Record<
 
 /** The browser: the session bin with poster frames, the Branespace library, and the effects catalogue. */
 export function Browser(props: BrowserProps) {
-  const [tab, setTab] = createSignal<BrowserTab>("media");
+  const tab = () => props.tab();
+  const setTab = (next: BrowserTab) => props.onTab(next);
   const [dragging, setDragging] = createSignal(false);
   let input: HTMLInputElement | undefined;
   const isSelected = (kind: Selection["kind"], id: string) => { const current = props.selection(); return current.kind === kind && "id" in current && current.id === id; };
@@ -67,7 +72,7 @@ export function Browser(props: BrowserProps) {
     if (input) input.value = "";
   }
   const tabs: [BrowserTab, string, (() => number) | null][] = [["media", "Media", () => props.session().length], ["library", "Library", () => props.projects().length + props.records().length], ["effects", "Effects", null]];
-  return <section class="studio-panel studio-browser" aria-label="Browser"
+  return <section class="studio-panel studio-browser" aria-label="Browser" data-panel="browser"
     onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
     onDrop={(event) => { if (!event.dataTransfer?.types.includes("Files")) return; event.preventDefault(); setDragging(false); setTab("media"); pickFiles(event.dataTransfer.files); }}
@@ -87,6 +92,7 @@ export function Browser(props: BrowserProps) {
         <Show when={tab() === "library"}>
           <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Add asset" title="Add a media asset record" disabled={props.disabled()} onClick={() => props.onCreateRecord()}><Icon name="plus" /></Button>
         </Show>
+        <FrameControls frame={props.frame} />
       </div>
     </header>
     <div class="studio-panel-body studio-browser-body">

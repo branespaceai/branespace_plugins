@@ -2,8 +2,15 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
-Version 0.2.0 adds two contextual mini-apps that open from a record's
-particle beside a conversation: a read-only **project card** and a
+Version 0.3.0 adds workspace layouts: splitters between the browser,
+viewer, inspector and timeline frames (drag, or focus a splitter and use
+the arrow keys), panels that fold into rails, one maximised frame
+(the ` key, as in Premiere, or the frame's own button) and four named
+workspaces in the toolbar (Edit, Effects, Assembly, Review) with reset
+and "show all panels". The layout lives as long as the tab, like the
+cut, because the sandbox offers no storage. Version 0.2.0 added two
+contextual mini-apps that open from a record's particle beside a
+conversation: a read-only **project card** and a
 **media player** that re-opens the asset's file from your disk, verifies
 it by fingerprint, plays it, and saves in/out marks and the file's facts
 through Branespace's reviewed `propose_update` path. Version 0.1.0 was
@@ -31,8 +38,11 @@ file. The design notes in `docs/design/` record each slice.
 Keyboard: Space play/pause, L play, K pause, J pause and jump back one
 second, S split, Delete remove, [ and ] trim the selected clip to the
 playhead, Home/End, arrows step one frame (Shift: one second),
-Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo. Effects and transitions drag
-from the Effects tab onto clips.
+Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo, ` maximise or restore the
+frame under the last click. Splitters take focus and move with the
+arrow keys (Shift for larger steps), Home and End, Enter to fold or
+unfold, double-click to reset. Effects and transitions drag from the
+Effects tab onto clips.
 
 ## What is durable, what is not
 

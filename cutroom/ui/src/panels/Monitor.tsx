@@ -7,6 +7,7 @@ import { timecode } from "../media/time";
 import { ProgramPlayer, type ProgramSources } from "../media/timelinePlayer";
 import { Compositor } from "../render/compositor";
 import { frameDuration, timelineDuration, type TimelineDocument } from "../timeline/model";
+import { FrameControls, type FrameState } from "./Frame";
 import { StudioIcon } from "./icons";
 
 export type MonitorMode = "source" | "program";
@@ -24,6 +25,7 @@ export interface MonitorProps {
   playhead: Accessor<number>;
   onPlayhead: (time_us: number) => void;
   onController: (control: MonitorControl) => void;
+  frame?: FrameState;
 }
 
 /** The viewer: the Program monitor plays the timeline, the Source monitor previews one file; one canvas, one transport. */
@@ -147,7 +149,7 @@ export function Monitor(props: MonitorProps) {
     }
   };
   const title = () => isProgram() ? (props.projectName() ?? "Untitled cut") : (props.mediaName() ?? "No file");
-  return <div class="studio-monitor" tabindex="0" onKeyDown={(event) => { if (event.key === " ") { event.preventDefault(); event.stopPropagation(); toggle(); } }}>
+  return <div class="studio-monitor" tabindex="0" data-panel="viewer" onKeyDown={(event) => { if (event.key === " ") { event.preventDefault(); event.stopPropagation(); toggle(); } }}>
     <header class="studio-panel-head">
       <div class="studio-tabs" role="tablist" aria-label="Monitor mode">
         <button type="button" role="tab" class="studio-tab" aria-selected={!isProgram()} classList={{ "studio-tab-active": !isProgram() }} disabled={!props.media()} onClick={() => props.onModeChange("source")}>Source</button>
@@ -155,6 +157,7 @@ export function Monitor(props: MonitorProps) {
       </div>
       <span class="studio-panel-sub studio-monitor-name">{title()}</span>
       <span class="studio-panel-sub studio-mono">{dimensions().width}×{dimensions().height}</span>
+      <span class="studio-panel-tools"><FrameControls frame={props.frame} /></span>
     </header>
     <div class="studio-monitor-stage" ref={stage}>
       <div class="studio-monitor-frame" style={frameSize()}>

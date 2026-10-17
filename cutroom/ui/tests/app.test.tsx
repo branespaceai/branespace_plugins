@@ -90,4 +90,34 @@ describe("studio application", () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain("Made in form"));
     expect(document.body.textContent).toContain("Saved in Branespace.");
   });
+
+  it("collapses panels into rails, maximises a frame with the backquote key and exposes keyboard splitters", async () => {
+    const bridge = fakeBridge({ [projectType.id]: { records: [] } });
+    mount(bridge);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Loaded 0 projects"));
+    const main = document.querySelector<HTMLElement>("main.studio")!;
+    expect(main.style.gridTemplateRows).toContain("252px");
+    expect(document.querySelectorAll("[role='separator']")).toHaveLength(3);
+    const browserSplitter = document.querySelector<HTMLElement>("[aria-label='Browser width']")!;
+    expect(browserSplitter.getAttribute("aria-valuenow")).toBe("280");
+    browserSplitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(browserSplitter.getAttribute("aria-valuenow")).toBe("296");
+    expect(document.body.textContent).toContain("Custom");
+    const browser = document.querySelector<HTMLElement>("[data-panel='browser']")!;
+    browser.querySelector<HTMLButtonElement>("[aria-label='Collapse panel']")!.click();
+    expect(browser.closest<HTMLElement>(".studio-cell")!.hidden).toBe(true);
+    const rail = document.querySelector<HTMLButtonElement>("[aria-label='Expand Browser']")!;
+    expect(rail).not.toBeNull();
+    rail.click();
+    expect(browser.closest<HTMLElement>(".studio-cell")!.hidden).toBe(false);
+    expect(document.querySelector("[aria-label='Expand Browser']")).toBeNull();
+    const timeline = document.querySelector<HTMLElement>("[data-panel='timeline']")!;
+    timeline.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "`" }));
+    expect(main.getAttribute("data-maximized")).toBe("timeline");
+    expect(document.querySelector<HTMLElement>(".studio-body")!.hidden).toBe(true);
+    timeline.querySelector<HTMLButtonElement>("[aria-label='Restore panel']")!.click();
+    expect(main.getAttribute("data-maximized")).toBeNull();
+    expect(document.querySelector<HTMLElement>(".studio-body")!.hidden).toBe(false);
+  });
 });

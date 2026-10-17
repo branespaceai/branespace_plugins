@@ -1,5 +1,5 @@
-import { Button, Icon } from "@brane-uikit";
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Button, DropdownMenu, Icon } from "@brane-uikit";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { PresentationMethod, StudioBridge } from "../bridge/client";
 import type { Document, RecordSummary } from "../bridge/validation";
 import { inspectFile, type MediaFacts } from "../media/inspect";
@@ -10,11 +10,15 @@ import { ClipInspector } from "../panels/ClipInspector";
 import { RenderPanel, type RenderRequest } from "../panels/RenderPanel";
 import { renderTimeline, type RenderFacts } from "../export/renderer";
 import { generateArtwork, type Artwork } from "../media/artwork";
-import { Browser } from "../panels/Browser";
+import { Browser, type BrowserTab } from "../panels/Browser";
+import { Rail, type FrameState } from "../panels/Frame";
 import { Monitor, type MonitorControl, type MonitorMode } from "../panels/Monitor";
+import { Splitter } from "../panels/Splitter";
 import { StudioIcon } from "../panels/icons";
 import { Timeline } from "../panels/Timeline";
 import { formats, mediaType, projectType, requestBudget, title } from "./config";
+import { DEFAULT_PRESET, MIN_SIDE_PX, MIN_TIMELINE_PX, PRESET_IDS, PRESETS, RAIL_PX, clampLayout, gridTemplate, matchingPreset, panelShown, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized,
+  type PanelId, type ResizablePanel, type Viewport, type WorkspaceLayout, type WorkspacePreset } from "./layout";
 import { createTimelineState } from "./timelineState";
 
 /** Waveform ink on the green audio clip body; the picture is a session convenience, never durable. */
@@ -63,6 +67,17 @@ export function StudioApp(props: { bridge: StudioBridge }) {
   const [monitorMode, setMonitorMode] = createSignal<MonitorMode>("program");
   const [artwork, setArtwork] = createSignal<Record<string, Artwork>>({});
   let monitor: MonitorControl | null = null;
+  // Workspace layout: session-only, like the cut; the sandbox has no storage to keep it in.
+  const [viewport, setViewport] = createSignal<Viewport>({ width: 0, height: 0 });
+  const [layout, setLayoutRaw] = createSignal<WorkspaceLayout>(presetLayout(DEFAULT_PRESET));
+  const [lastPreset, setLastPreset] = createSignal<WorkspacePreset>(DEFAULT_PRESET);
+  const [browserTab, setBrowserTab] = createSignal<BrowserTab>("media");
+  const setLayout = (next: WorkspaceLayout) => setLayoutRaw(clampLayout(next, viewport()));
+  const template = createMemo(() => gridTemplate(layout(), viewport()));
+  const activePreset = createMemo(() => matchingPreset(layout()));
+  let dragBase: WorkspaceLayout | null = null;
+  let focusedPanel: PanelId = "viewer";
+  let main: HTMLElement | undefined;
   const [renderOpen, setRenderOpen] = createSignal(false);
   const [renderBusy, setRenderBusy] = createSignal(false);
   const [renderProgress, setRenderProgress] = createSignal({ fraction: 0, stage: "" });
@@ -234,6 +249,7 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     if (meta && event.key.toLowerCase() === "y") { event.preventDefault(); timeline.redo(); return; }
     if (meta) return;
     switch (event.key) {
+      case "`": event.preventDefault(); setLayout(toggleMaximized(layout(), focusedPanel)); return;
       case " ": event.preventDefault(); setMonitorMode("program"); monitor?.toggle(); return;
       case "l": case "L": event.preventDefault(); monitor?.play(); return;
       case "k": case "K": event.preventDefault(); monitor?.pause(); return;
@@ -251,6 +267,37 @@ export function StudioApp(props: { bridge: StudioBridge }) {
   }
   onMount(() => window.addEventListener("keydown", handleKey));
   onCleanup(() => window.removeEventListener("keydown", handleKey));
+  onMount(() => {
+    if (!main || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => { const rect = entries[0]?.contentRect; if (rect) setViewport({ width: rect.width, height: rect.height }); });
+    observer.observe(main);
+    onCleanup(() => observer.disconnect());
+  });
+  createEffect(on(viewport, (size) => setLayoutRaw(clampLayout(layout(), size)), { defer: true }));
+  function applyPreset(id: WorkspacePreset) {
+    setLayout(presetLayout(id)); setLastPreset(id);
+    const tab = PRESETS[id].browserTab; if (tab) setBrowserTab(tab);
+    report(`${PRESETS[id].label} workspace.`);
+  }
+  /** The frame controls a panel header shows; collapse folds the panel into its rail. */
+  function frame(id: PanelId, collapse?: ResizablePanel, collapseIcon?: "left" | "right" | "chevron"): FrameState {
+    return { id, maximized: layout().maximized === id, onMaximize: () => setLayout(toggleMaximized(layout(), id)),
+      onCollapse: collapse ? () => setLayout(setCollapsed(layout(), collapse, true)) : undefined, collapseIcon };
+  }
+  function rememberPanel(target: EventTarget | null) {
+    const panel = (target as HTMLElement | null)?.closest?.("[data-panel]")?.getAttribute("data-panel") as PanelId | null;
+    if (panel) focusedPanel = panel;
+  }
+  const splitterHandlers = (panel: ResizablePanel) => ({
+    onDragStart: () => { dragBase = layout(); },
+    onDrag: (delta: number) => { if (dragBase) setLayout(resizePanel(dragBase, panel, delta, viewport())); },
+    onDragEnd: () => { dragBase = null; },
+    onStep: (delta: number) => setLayout(resizePanel(layout(), panel, delta, viewport())),
+    onReset: () => { const preset = PRESETS[lastPreset()].layout; setLayout({ ...layout(), [panel]: preset[panel], collapsed: { ...layout().collapsed, [panel]: false } }); },
+    onToggle: () => setLayout(setCollapsed(layout(), panel, !layout().collapsed[panel])),
+  });
+  const shown = (id: PanelId) => panelShown(layout(), id);
+  const folded = (panel: ResizablePanel) => layout().collapsed[panel] && !template().stacked && shown(panel);
 
   const inspector = createMemo((): { title: string; rows: InspectorRow[]; note: string } => {
     const current = selection();
@@ -304,7 +351,8 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     const settings = timeline.document().settings;
     return `${chosen ? formats[chosen]!.label : `${settings.width} × ${settings.height}`} · ${settings.fps_num / settings.fps_den} fps`;
   };
-  return <main class="studio" aria-label={`${title} workspace`}>
+  return <main class="studio" ref={main} aria-label={`${title} workspace`} data-maximized={layout().maximized ?? undefined} classList={{ "studio-stacked": template().stacked }}
+    style={template().stacked ? undefined : { "grid-template-rows": template().rows }} onPointerDown={(event) => rememberPanel(event.target)} onFocusIn={(event) => rememberPanel(event.target)}>
     <header class="studio-toolbar">
       <div class="studio-brand"><StudioIcon name="clapper" class="studio-brand-mark" /><h1>{title}</h1></div>
       <div class="studio-toolbar-project">
@@ -312,6 +360,20 @@ export function StudioApp(props: { bridge: StudioBridge }) {
         <span class="studio-toolbar-readout studio-mono">{projectReadout()}</span>
       </div>
       <div class="studio-toolbar-actions">
+        <DropdownMenu placement="bottom-end" gutter={4}>
+          <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="studio-workspace-trigger" aria-label="Workspace" title="Workspace layouts">
+            <StudioIcon name="layout" />{activePreset() ? PRESETS[activePreset()!].label : "Custom"}<Icon name="chevron" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal><DropdownMenu.Content class="br-popup br-menu studio-workspace-menu" aria-label="Workspaces">
+            <For each={PRESET_IDS}>{(id) => <DropdownMenu.Item class="br-menu-item" textValue={PRESETS[id].label} onSelect={() => applyPreset(id)}>
+              <span>{PRESETS[id].label}</span><Show when={activePreset() === id}><Icon name="check" /></Show>
+            </DropdownMenu.Item>}</For>
+            <DropdownMenu.Separator class="br-menu-separator" />
+            <DropdownMenu.Item class="br-menu-item" onSelect={() => applyPreset(lastPreset())}>Reset workspace</DropdownMenu.Item>
+            <DropdownMenu.Item class="br-menu-item" onSelect={() => setLayout(showAllPanels(layout()))}>Show all panels</DropdownMenu.Item>
+          </DropdownMenu.Content></DropdownMenu.Portal>
+        </DropdownMenu>
+        <span class="studio-toolbar-divider" aria-hidden="true" />
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Undo" title="Undo (⌘Z)" disabled={!timeline.historyState().canUndo} onClick={() => timeline.undo()}><StudioIcon name="undo" /></Button>
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!timeline.historyState().canRedo} onClick={() => timeline.redo()}><StudioIcon name="redo" /></Button>
         <span class="studio-toolbar-divider" aria-hidden="true" />
@@ -321,32 +383,44 @@ export function StudioApp(props: { bridge: StudioBridge }) {
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Refresh records" title="Refresh records" disabled={disabled()} onClick={() => void refresh()}><Icon name="reset" /></Button>
       </div>
     </header>
-    <div class="studio-body">
-      <Browser projects={projects} records={mediaRecords} session={sessionMedia} artwork={artwork} selection={selection} disabled={disabled} loaded={loaded} generating={generating} canApply={canApply}
-        onAddFiles={(files) => void addFiles(files)} onSampleClip={() => void sampleClip()}
-        onSelectProject={(id) => void select("project", id)} onEditProject={(id) => void present("domain_records.present_update", projectType.id, id)}
-        onDeleteProject={(id) => void present("domain_records.present_delete", projectType.id, id)}
-        onCreateRecord={() => void present("domain_records.present_create", mediaType.id)} onSelectRecord={(id) => void select("media", id)}
-        onEditRecord={(id) => void present("domain_records.present_update", mediaType.id, id)} onDeleteRecord={(id) => void present("domain_records.present_delete", mediaType.id, id)}
-        onSelectSession={(id) => { setSelection({ kind: "session", id }); setMonitorMode("source"); }} onRemoveSession={removeSession}
-        onAddToTimeline={(id) => { if (timeline.addSource(id)) setMonitorMode("program"); }}
-        onApplyEffect={(type) => timeline.addClipEffect(type)} onApplyTransition={(type) => { const id = timeline.selectedClipId(); if (id) timeline.setTransitionOn(id, type); }} />
-      <section class="studio-viewer"><Monitor mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={() => selectedProject()?.label ?? null}
+    <div class="studio-body" hidden={layout().maximized === "timeline"} style={template().stacked ? undefined : { "grid-template-columns": template().columns }}>
+      <div class="studio-cell" hidden={!shown("browser") || folded("browser")}>
+        <Browser tab={browserTab} onTab={setBrowserTab} frame={frame("browser", "browser", "left")} projects={projects} records={mediaRecords} session={sessionMedia} artwork={artwork} selection={selection} disabled={disabled} loaded={loaded} generating={generating} canApply={canApply}
+          onAddFiles={(files) => void addFiles(files)} onSampleClip={() => void sampleClip()}
+          onSelectProject={(id) => void select("project", id)} onEditProject={(id) => void present("domain_records.present_update", projectType.id, id)}
+          onDeleteProject={(id) => void present("domain_records.present_delete", projectType.id, id)}
+          onCreateRecord={() => void present("domain_records.present_create", mediaType.id)} onSelectRecord={(id) => void select("media", id)}
+          onEditRecord={(id) => void present("domain_records.present_update", mediaType.id, id)} onDeleteRecord={(id) => void present("domain_records.present_delete", mediaType.id, id)}
+          onSelectSession={(id) => { setSelection({ kind: "session", id }); setMonitorMode("source"); }} onRemoveSession={removeSession}
+          onAddToTimeline={(id) => { if (timeline.addSource(id)) setMonitorMode("program"); }}
+          onApplyEffect={(type) => timeline.addClipEffect(type)} onApplyTransition={(type) => { const id = timeline.selectedClipId(); if (id) timeline.setTransitionOn(id, type); }} />
+      </div>
+      <Show when={folded("browser")}><Rail label="Browser" orientation="vertical" icon="right" onExpand={() => setLayout(setCollapsed(layout(), "browser", false))} /></Show>
+      <Splitter orientation="vertical" label="Browser width" value={layout().collapsed.browser ? RAIL_PX : layout().browser} min={MIN_SIDE_PX} max={sideLimit(layout(), "browser", viewport())} collapsed={layout().collapsed.browser} {...splitterHandlers("browser")} />
+      <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={frame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={() => selectedProject()?.label ?? null}
         document={timeline.document} sources={timeline.programSources} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
         onController={(control) => { monitor = control; }} /></section>
-      <Inspector title={() => inspector().title} rows={() => inspector().rows} note={() => inspector().note}>
-        <Show when={selection().kind === "clip" && timeline.selectedClip()}>
-          <ClipInspector clip={timeline.selectedClip} media={timeline.selectedMedia} isVideoTrack={timeline.selectedOnVideoTrack}
-            onEdit={timeline.editClip} onAddEffect={timeline.addClipEffect} onEffectParam={timeline.editEffect} onEffectEnabled={timeline.toggleEffect}
-            onRemoveEffect={timeline.removeClipEffect} onTitle={timeline.editTitle} />
-        </Show>
-      </Inspector>
+      <Splitter orientation="vertical" label="Inspector width" value={layout().collapsed.inspector ? RAIL_PX : layout().inspector} min={MIN_SIDE_PX} max={sideLimit(layout(), "inspector", viewport())} collapsed={layout().collapsed.inspector} invert {...splitterHandlers("inspector")} />
+      <Show when={folded("inspector")}><Rail label="Inspector" orientation="vertical" icon="left" onExpand={() => setLayout(setCollapsed(layout(), "inspector", false))} /></Show>
+      <div class="studio-cell" hidden={!shown("inspector") || folded("inspector")}>
+        <Inspector frame={frame("inspector", "inspector", "right")} title={() => inspector().title} rows={() => inspector().rows} note={() => inspector().note}>
+          <Show when={selection().kind === "clip" && timeline.selectedClip()}>
+            <ClipInspector clip={timeline.selectedClip} media={timeline.selectedMedia} isVideoTrack={timeline.selectedOnVideoTrack}
+              onEdit={timeline.editClip} onAddEffect={timeline.addClipEffect} onEffectParam={timeline.editEffect} onEffectEnabled={timeline.toggleEffect}
+              onRemoveEffect={timeline.removeClipEffect} onTitle={timeline.editTitle} />
+          </Show>
+        </Inspector>
+      </div>
     </div>
-    <Timeline document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
-      onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
-      onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
-      onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
-      onTrackFlag={timeline.setTrackFlag} />
+    <Splitter orientation="horizontal" label="Timeline height" value={layout().collapsed.timeline ? RAIL_PX : layout().timeline} min={MIN_TIMELINE_PX} max={timelineLimit(viewport())} collapsed={layout().collapsed.timeline} invert {...splitterHandlers("timeline")} />
+    <Show when={folded("timeline")}><Rail label="Timeline" orientation="horizontal" icon="up" onExpand={() => setLayout(setCollapsed(layout(), "timeline", false))} /></Show>
+    <div class="studio-cell" hidden={!shown("timeline") || folded("timeline")}>
+      <Timeline frame={frame("timeline", "timeline", "chevron")} document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
+        onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
+        onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
+        onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
+        onTrackFlag={timeline.setTrackFlag} />
+    </div>
     <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFormat={format}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}
       onStart={(request) => void startRender(request)} onCancel={cancelRender} onClose={() => { if (!renderBusy()) setRenderOpen(false); }}

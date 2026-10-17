@@ -6,6 +6,7 @@ import { EFFECT_CATALOG, TRANSITION_LABELS, type EffectType, type TransitionType
 import { clipDuration, clipEnd, frameDuration, timelineDuration, toFrameGrid, type TimelineClip, type TimelineDocument, type TimelineMedia, type TrackFlag } from "../timeline/model";
 import { snapCandidates, snapTime } from "../timeline/snapping";
 import { EFFECT_DRAG_TYPE, SESSION_DRAG_TYPE, TRANSITION_DRAG_TYPE } from "./Browser";
+import { FrameControls, type FrameState } from "./Frame";
 import { StudioIcon } from "./icons";
 
 export type TimelineEdit =
@@ -26,6 +27,7 @@ export interface TimelineProps {
   onApplyEffect: (clipId: string, type: EffectType) => void;
   onApplyTransition: (clipId: string, type: TransitionType) => void;
   onTrackFlag: (track: number, flag: TrackFlag, value: boolean) => void;
+  frame?: FrameState;
 }
 const SNAP_PX = 8;
 const MIN_PPS = 4;
@@ -126,7 +128,7 @@ export function Timeline(props: TimelineProps) {
   const flagLabel = (flag: TrackFlag, value: boolean, name: string) =>
     flag === "hidden" ? `${value ? "Show" : "Hide"} ${name}` : flag === "muted" ? `${value ? "Unmute" : "Mute"} ${name}` : `${value ? "Unlock" : "Lock"} ${name}`;
 
-  return <section class="studio-timeline" aria-label="Timeline">
+  return <section class="studio-timeline" aria-label="Timeline" data-panel="timeline">
     <header class="studio-panel-head">
       <span class="studio-panel-title">Timeline</span>
       <span class="studio-timecode studio-timeline-timecode" aria-label="Playhead time">{timecode(props.playhead(), fpsMilli())}</span>
@@ -136,6 +138,7 @@ export function Timeline(props: TimelineProps) {
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(1 / 1.5)}><Icon name="minus" /></Button>
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1.5)}><Icon name="plus" /></Button>
         <Button variant="quiet" size="small" class="studio-tool-text" title="Fit the cut to the panel" onClick={fit}>Fit</Button>
+        <FrameControls frame={props.frame} />
       </span>
     </header>
     <div class="studio-timeline-scroll" ref={scroller}>

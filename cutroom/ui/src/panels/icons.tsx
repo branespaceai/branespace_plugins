@@ -23,6 +23,9 @@ const paths = {
   image: ["M4 5h16v14H4z", "m4 16 5-5 4 4 3-3 4 4", "M15 9h.01"],
   clapper: ["M3 9h18v11H3z", "M3 9 5 4l16 1-2 4", "m7 9 2-4m4 4.3 2-4m4 4 2-4"],
   snapshot: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M3 7h4l2-3h6l2 3h4v13H3z"],
+  maximize: ["M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"],
+  restore: ["M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"],
+  layout: ["M3 4h18v16H3z", "M3 10h18M9 10v10M15 10v10"],
 } as const;
 export type StudioIconName = keyof typeof paths;
 

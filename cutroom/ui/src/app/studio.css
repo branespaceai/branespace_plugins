@@ -25,13 +25,15 @@
   --cut-tick: #4a4c55;
   --cut-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --cut-radius: 4px;
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr);
-  height: 100vh; overflow: hidden; gap: 6px; padding: 6px; box-sizing: border-box;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) 6px 252px auto; grid-template-columns: minmax(0, 1fr);
+  height: 100vh; overflow: hidden; gap: 0; row-gap: 0; padding: 6px; box-sizing: border-box;
   background: var(--cut-bg); color: var(--cut-text); font-family: var(--br-font-ui); font-size: 12px; line-height: 1.35;
 }
 .studio > * { min-width: 0; }
 .studio .studio-mono, .studio .studio-timecode { font-family: var(--cut-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .studio-hidden { display: none !important; }
+/* The UIKit's hidden rule lives in a cascade layer, which these unlayered display rules would outrank. */
+.studio [hidden], .studio-cell[hidden] { display: none !important; }
 .studio h1, .studio h2, .studio h3 { margin: 0; font-weight: 600; }
 /* Compact controls for a dense tool surface. */
 .studio .br-button[data-size="small"] { min-height: 26px; padding: 0 9px; font-size: 12px; gap: 5px; border-radius: var(--cut-radius); }
@@ -44,7 +46,10 @@
 .br-uikit[data-glass="true"] .br-popup { background: var(--br-popup); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* Toolbar */
-.studio-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 36px; padding: 0 10px; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; }
+.studio-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 36px; margin-bottom: 6px; padding: 0 10px; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; }
+.studio-workspace-trigger { gap: 5px; }
+.studio-workspace-menu { min-width: 13rem; }
+.studio-workspace-menu .br-menu-item .br-icon:last-child { margin-left: auto; color: var(--cut-accent); }
 .studio-brand { display: flex; align-items: center; gap: 8px; }
 .studio-brand h1 { font-size: 12.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--cut-text-dim); }
 .studio-brand-mark { width: 18px; height: 18px; color: var(--cut-accent); }
@@ -55,7 +60,35 @@
 .studio-toolbar-divider { width: 1px; height: 18px; background: var(--cut-border); margin: 0 4px; }
 
 /* Body: browser, viewer, inspector */
-.studio-body { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(250px, 300px); gap: 6px; min-height: 0; }
+.studio-body { display: grid; grid-template-columns: 280px 6px minmax(280px, 1fr) 6px 300px; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.studio-cell { display: contents; }
+/* Splitters and rails */
+.studio-splitter { position: relative; display: flex; align-items: center; justify-content: center; background: transparent; touch-action: none; user-select: none; z-index: 2; outline: none; }
+.studio-splitter-vertical { cursor: col-resize; width: 6px; height: 100%; }
+.studio-splitter-horizontal { cursor: row-resize; height: 6px; width: 100%; }
+.studio-splitter-grip { display: block; border-radius: 2px; background: var(--cut-border-strong); transition: background 120ms; }
+.studio-splitter-vertical .studio-splitter-grip { width: 2px; height: 28px; }
+.studio-splitter-horizontal .studio-splitter-grip { height: 2px; width: 28px; }
+.studio-splitter:hover, .studio-splitter-active, .studio-splitter:focus-visible { background: color-mix(in srgb, var(--cut-accent) 22%, transparent); }
+.studio-splitter:hover .studio-splitter-grip, .studio-splitter-active .studio-splitter-grip, .studio-splitter:focus-visible .studio-splitter-grip { background: var(--cut-accent); }
+.studio-splitter-active { background: color-mix(in srgb, var(--cut-accent) 35%, transparent); }
+.studio-rail { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0; border: 1px solid var(--cut-border); border-radius: 6px; background: var(--cut-head); color: var(--cut-text-dim); font: inherit; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; min-width: 0; min-height: 0; }
+.studio-rail:hover { color: var(--cut-text); background: var(--cut-raised); }
+.studio-rail:focus-visible { outline: 2px solid var(--cut-accent); outline-offset: -2px; }
+.studio-rail .br-icon { width: 14px; height: 14px; flex: 0 0 auto; }
+.studio-rail-vertical { flex-direction: column; width: 28px; height: 100%; padding-top: 8px; }
+.studio-rail-vertical .studio-rail-label { writing-mode: vertical-rl; transform: rotate(180deg); }
+.studio-rail-horizontal { flex-direction: row; height: 28px; width: 100%; padding: 0 10px; }
+.studio-frame-controls { display: inline-flex; align-items: center; gap: 0; margin-left: 2px; }
+/* One maximised frame hides everything else, including the splitters. */
+.studio[data-maximized] .studio-splitter, .studio[data-maximized] .studio-rail { display: none; }
+.studio[data-maximized] .studio-body { grid-template-columns: minmax(0, 1fr); }
+/* Narrow frames stack the panels and drop the splitters. */
+.studio-stacked { height: auto; min-height: 100vh; overflow: auto; }
+.studio-stacked .studio-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-auto-rows: auto; gap: 6px; }
+.studio-stacked .studio-splitter, .studio-stacked .studio-rail { display: none; }
+.studio-stacked .studio-monitor-stage { min-height: 240px; }
+.studio-stacked .studio-timeline { height: 252px; margin-top: 6px; }
 .studio-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; overflow: hidden; }
 .studio-panel-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; height: 30px; padding: 0 4px 0 8px; background: var(--cut-head); border-bottom: 1px solid var(--cut-border); }
 .studio-panel-title { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cut-text-dim); white-space: nowrap; }
@@ -152,7 +185,7 @@
 .studio-chip-fx { background: #e9d7ff; color: #4a2a86; }
 
 /* Timeline */
-.studio-timeline { display: flex; flex-direction: column; height: 252px; min-width: 0; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; overflow: hidden; }
+.studio-timeline { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; box-sizing: border-box; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; overflow: hidden; }
 .studio-timeline-timecode { font-size: 13px; color: var(--cut-text); }
 .studio-timeline-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--cut-lane); }
 .studio-timeline-body { position: relative; min-width: 100%; }
@@ -206,7 +239,7 @@
 .studio-timeline-hint { margin: 0; padding: 4px 10px; flex: 0 0 auto; background: var(--cut-head); border-top: 1px solid var(--cut-border); }
 
 /* Status bar */
-.studio-status { display: flex; justify-content: space-between; gap: 12px; align-items: center; height: 22px; padding: 0 10px; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; font-size: 11px; color: var(--cut-text-muted); }
+.studio-status { display: flex; justify-content: space-between; gap: 12px; align-items: center; height: 22px; margin-top: 6px; padding: 0 10px; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; font-size: 11px; color: var(--cut-text-muted); }
 .studio-status p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-status-text { color: var(--cut-text-dim); }
 .studio-status-text.br-error { color: var(--br-danger); }
@@ -219,5 +252,3 @@
 .studio-sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .studio-progress { height: 6px; border-radius: 3px; background: var(--cut-raised); overflow: hidden; }
 .studio-progress-bar { height: 100%; background: var(--cut-accent); transition: width 120ms linear; }
-
-@media (max-width: 960px) { .studio-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) auto; } .studio { height: auto; min-height: 100vh; overflow: auto; } }
