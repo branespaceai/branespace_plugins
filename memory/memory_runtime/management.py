@@ -9,8 +9,10 @@ from collections.abc import Mapping
 from typing import Any, NoReturn
 from uuid import UUID
 
+from branespace.plugin_api.memory.management_v1 import MemoryManagerTransaction
+
 MAX_QUERY_LIMIT = 50
-# Core's sealed provider-database facade returns at most 256 rows.  Reserve one
+# Core's scoped manager view returns at most 256 candidates.  Reserve one
 # row as continuation evidence so each searchable scan remains provably bounded.
 MAX_QUERY_SCAN_CANDIDATES = 255
 MAX_QUERY_RESPONSE_BYTES = 917_504
@@ -76,15 +78,10 @@ def forget_item(request: Any, context: Any) -> dict[str, object]:
     """Idempotently deactivate one exact current Memory revision."""
 
     try:
-        action_id, memory_id, memory_scope_id, expected_revision = _forget_inputs(
-            request
-        )
+        _, _, _, expected_revision = _forget_inputs(request)
         outcome = context.provider_database.with_transaction(
             lambda database: _forget_item_transaction(
                 database=database,
-                action_id=action_id,
-                memory_id=memory_id,
-                memory_scope_id=memory_scope_id,
                 expected_revision=expected_revision,
             )
         )
@@ -97,214 +94,44 @@ def forget_item(request: Any, context: Any) -> dict[str, object]:
 
 def _query_candidate_window(
     *,
-    database: Any,
+    database: MemoryManagerTransaction,
     limit: int,
     search: str | None,
     cursor: tuple[int, str] | None,
 ) -> tuple[tuple[Any, ...], ...]:
-    cursor_sequence = cursor[0] if cursor is not None else None
-    cursor_memory_id = cursor[1] if cursor is not None else None
     candidate_limit = MAX_QUERY_SCAN_CANDIDATES + 1 if search is not None else limit + 1
-    rows = database.fetch_all(
-        """
-        SELECT revision.memory_id,
-               revision.memory_scope_id,
-               revision.revision,
-               revision.mutation_sequence,
-               revision.proposition_text
-        FROM memory_revisions AS revision
-        JOIN memories AS memory
-          ON memory.memory_scope_id = revision.memory_scope_id
-         AND memory.memory_id = revision.memory_id
-         AND memory.current_revision = revision.revision
-        LEFT JOIN memory_item_tombstones AS tombstone
-          ON tombstone.memory_scope_id = revision.memory_scope_id
-         AND tombstone.memory_id = revision.memory_id
-        WHERE tombstone.memory_id IS NULL
-          AND (
-              ? IS NULL
-              OR revision.mutation_sequence < ?
-              OR (
-                  revision.mutation_sequence = ?
-                  AND revision.memory_id < ?
-              )
-          )
-        ORDER BY revision.mutation_sequence DESC, revision.memory_id DESC
-        LIMIT ?
-        """.strip(),
-        (
-            cursor_sequence,
-            cursor_sequence,
-            cursor_sequence,
-            cursor_memory_id,
-            candidate_limit,
-        ),
-    )
-    if type(rows) is not tuple or len(rows) > candidate_limit:
+    items = database.query_items(before=cursor, limit=candidate_limit)
+    if type(items) is not tuple or len(items) > candidate_limit:
         raise _failure()
-    return rows
+    return tuple(
+        (
+            item.memory_id,
+            item.memory_scope_id,
+            item.revision,
+            item.retained_sequence,
+            item.proposition,
+        )
+        for item in items
+    )
 
 
 def _forget_item_transaction(
-    *,
-    database: Any,
-    action_id: str,
-    memory_id: str,
-    memory_scope_id: str,
-    expected_revision: int,
+    *, database: MemoryManagerTransaction, expected_revision: int
 ) -> str:
-    replay = database.fetch_one(
-        """
-        SELECT memory_scope_id, memory_id, expected_revision, outcome
-        FROM memory_item_forget_actions
-        WHERE action_id = ?
-        """.strip(),
-        (action_id,),
-    )
-    if replay is not None:
-        return _replayed_outcome(
-            replay,
-            memory_scope_id=memory_scope_id,
-            memory_id=memory_id,
-            expected_revision=expected_revision,
-        )
-
-    live_revectorization = database.fetch_one(
-        """
-        SELECT 1
-        FROM memory_revectorizations
-        WHERE memory_scope_id = ?
-          AND state IN ('requested', 'building', 'ready')
-        LIMIT 1
-        """.strip(),
-        (memory_scope_id,),
-    )
-    if live_revectorization is not None:
-        if live_revectorization != (1,):
-            raise _failure()
+    state = database.forget_state()
+    if state.replayed_outcome is not None:
+        return _require_one_of(state.replayed_outcome, _STABLE_FORGET_OUTCOMES)
+    if state.rebuild_phase is not None:
         return "revectorization_in_progress"
-
-    memory_row = database.fetch_one(
-        """
-        SELECT current_revision
-        FROM memories
-        WHERE memory_scope_id = ? AND memory_id = ?
-        """.strip(),
-        (memory_scope_id, memory_id),
-    )
-    if memory_row is None:
-        return _record_forget_action(
-            database=database,
-            action_id=action_id,
-            memory_scope_id=memory_scope_id,
-            memory_id=memory_id,
-            expected_revision=expected_revision,
-            outcome="not_found",
-        )
-    if type(memory_row) is not tuple or len(memory_row) != 1:
-        raise _failure()
-    current_revision = _require_revision(memory_row[0])
-    if current_revision != expected_revision:
-        return _record_forget_action(
-            database=database,
-            action_id=action_id,
-            memory_scope_id=memory_scope_id,
-            memory_id=memory_id,
-            expected_revision=expected_revision,
-            outcome="revision_conflict",
-        )
-
-    tombstone = database.fetch_one(
-        """
-        SELECT forgotten_revision
-        FROM memory_item_tombstones
-        WHERE memory_scope_id = ? AND memory_id = ?
-        """.strip(),
-        (memory_scope_id, memory_id),
-    )
-    if tombstone is not None:
-        if (
-            type(tombstone) is not tuple
-            or len(tombstone) != 1
-            or _require_revision(tombstone[0]) > current_revision
-        ):
-            raise _failure()
-        return _record_forget_action(
-            database=database,
-            action_id=action_id,
-            memory_scope_id=memory_scope_id,
-            memory_id=memory_id,
-            expected_revision=expected_revision,
-            outcome="already_forgotten",
-        )
-
-    _record_forget_action(
-        database=database,
-        action_id=action_id,
-        memory_scope_id=memory_scope_id,
-        memory_id=memory_id,
-        expected_revision=expected_revision,
-        outcome="forgotten",
-    )
-    changed = database.execute(
-        """
-        INSERT INTO memory_item_tombstones (
-            memory_scope_id, memory_id, forgotten_revision, forget_action_id
-        ) VALUES (?, ?, ?, ?)
-        """.strip(),
-        (memory_scope_id, memory_id, expected_revision, action_id),
-    )
-    if changed != 1:
-        raise _failure()
-    return "forgotten"
-
-
-def _record_forget_action(
-    *,
-    database: Any,
-    action_id: str,
-    memory_scope_id: str,
-    memory_id: str,
-    expected_revision: int,
-    outcome: str,
-) -> str:
-    normalized_outcome = _require_one_of(outcome, _STABLE_FORGET_OUTCOMES)
-    changed = database.execute(
-        """
-        INSERT INTO memory_item_forget_actions (
-            action_id, memory_scope_id, memory_id, expected_revision, outcome
-        ) VALUES (?, ?, ?, ?, ?)
-        """.strip(),
-        (
-            action_id,
-            memory_scope_id,
-            memory_id,
-            expected_revision,
-            normalized_outcome,
-        ),
-    )
-    if changed != 1:
-        raise _failure()
-    return normalized_outcome
-
-
-def _replayed_outcome(
-    row: Any,
-    *,
-    memory_scope_id: str,
-    memory_id: str,
-    expected_revision: int,
-) -> str:
-    if type(row) is not tuple or len(row) != 4:
-        raise _failure()
-    replay_scope_id, replay_memory_id, replay_revision, outcome = row
-    if (
-        _require_identifier(replay_scope_id) != memory_scope_id
-        or _require_identifier(replay_memory_id) != memory_id
-        or _require_revision(replay_revision) != expected_revision
-    ):
-        raise _failure()
-    return _require_one_of(outcome, _STABLE_FORGET_OUTCOMES)
+    if state.current_revision is None:
+        outcome = "not_found"
+    elif state.current_revision != expected_revision:
+        outcome = "revision_conflict"
+    elif state.forgotten_revision is not None:
+        outcome = "already_forgotten"
+    else:
+        outcome = "forgotten"
+    return database.record_forget(outcome=outcome)
 
 
 def _item_from_row(row: Any) -> dict[str, object]:

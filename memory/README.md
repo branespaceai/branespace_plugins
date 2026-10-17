@@ -25,10 +25,17 @@ Those checks remove the disposable legacy private database before invoking the
 handler. First-generation establishment also obeys the host's existing rule of
 one generation confirmation per callback.
 
-Manager/forget operations and revectorization still require conversion before
-this source can be activated as a complete plugin. Failed selected-store access
-never falls back to private SQLite. This is not an old-home migration or
-release-qualified functionality. No dev instance was changed.
+The manager now uses Core's scoped `management_v1` interface too. Listing,
+search filtering and exact-revision forgetting pass through the actual handler
+without its old private database. The plugin chooses the forget outcome; the
+selected adapter enforces matching receipts, tombstone references and atomicity.
+Rebuild interlocks defer forgetting without a final receipt, and promotion
+readiness still permits completed receipt replay and decline.
+
+Revectorization shadow generations, checkpoints and promotion still require
+conversion before this source can be activated as a complete plugin. Failed
+selected-store access never falls back to private SQLite. This is not an old-home
+migration or release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
 commands, captured-scope facade checks and remaining boundaries.
 
