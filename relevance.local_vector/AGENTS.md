@@ -43,6 +43,11 @@ host-local projection and ranking implementation for `relevance.query.v1`.
   generation only when every dispatched embedding operation has an exact
   completed receipt and no reserved, unresolved, or unfinished operation
   remains.
+- Explicit operator retirement under ADR-161 is separate from ordinary recovery.
+  Use only the host-captured `abandon_generation` selected-storage view, preserve
+  the prior operation outcome, and return the exact receipt only after retained
+  retirement. A lost reply permits read-only receipt lookup; absent proof does
+  not authorize another write, a model call, or a fabricated generation.
 - Recovery must not resolve or read a model/vector-space binding. When no
   generation or operation reservation exists, persist a detached exact
   no-effect proof; never fabricate generation/vector facts for recovery.

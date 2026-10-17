@@ -50,6 +50,21 @@ def maintain_host_projection(request, context):
         or bound.phase != parsed.phase
     ):
         failure()
+    if parsed.phase == "abandon_generation":
+        retained = storage.with_snapshot(lambda state: state.retirement())
+        if retained is None:
+            retained = storage.with_transaction(lambda state: state.retire_generation())
+        if retained.job_id != bound.job_id or retained.request_digest != parsed.request_digest:
+            failure()
+        return {
+            "schema_id": "branespace.relevance_projection.host_local.retirement_receipt.v1",
+            "schema_version": 1,
+            "request_digest": parsed.request_digest,
+            "operation_digest": parsed.operation_digest,
+            "target_generation_digest": parsed.target_generation.digest,
+            "outcome": "abandoned",
+            "previous_effect_outcome": "outcome_unknown",
+        }
     if parsed.phase == "recover_receipt":
         return storage.with_transaction(lambda state: _recover(state, parsed, bound))
     if parsed.phase != "execute":
