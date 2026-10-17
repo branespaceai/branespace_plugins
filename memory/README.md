@@ -44,9 +44,12 @@ on restart. SQL and database lifecycle routines remain behind the selected adapt
 
 Current-version Memory snapshot/archive replacement also passes focused checks
 on those four engines, preserving unfinished rebuilds, vectors and tombstones.
-Native Memory ANN, SQL Server execution/recovery, removal of unused private-SQL
-helpers/tests and the full packaged installation/recovery workflow still require
-work before this source is ready for dev activation.
+The unused private-SQL runtime, its three migrations and obsolete SQL-based
+test fixtures have been removed. Plugin tests now exercise the typed corpus,
+manager and rebuild interfaces; Core integration checks supply the actual
+selected database, lifecycle and permission boundaries.
+Native Memory ANN, SQL Server execution/recovery and the full packaged
+installation/recovery workflow still require work before dev activation.
 Failed selected-store access never falls back to private SQLite. This is not an
 old-home migration or release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
@@ -138,31 +141,36 @@ state, not permission grants or fallback preferences.
 
 ## Develop
 
-The legacy private-SQL test inventory has not yet been fully converted; neither
-candidate nor installed release verification is currently claimed. The current
-selected-store integration checks live in Core under `tests/integration/memory`,
-with exact commands in `docs/design/storage/memory-corpus-storage-rd.md`.
+The current inventory has 60 plugin contract/strategy/verifier tests and four
+source integration tests. The source tests invoke eight existing Core scenarios
+with this plugin's runtime and disposable SQLite storage. Those scenarios cover
+the full manifest for activation/retention/recall/forgetting, and the actual
+rebuild handler with a synthetic capability fixture for Job recovery. They do
+not prove a fresh-process installed-artifact workflow or native ANN.
+Exact commands and evidence limits are in Core's
+`docs/design/storage/memory-corpus-storage-rd.md`.
 
 Run the smallest relevant test module while changing behavior, for example:
 
 ```bash
-BRANESPACE_CORE_ROOT=/path/to/branespace \
+PYTHONPATH=/path/to/branespace:/path/to/branespace_plugins/memory:/path/to/branespace_plugins/memory/tests \
   /path/to/branespace/.venv/bin/python -B -m unittest \
-  tests.test_local_vector_memory_strategy
+  test_local_vector_memory_strategy
 ```
 
-For an integrated but explicitly unpinned development check:
+For the focused selected-database integration check:
 
 ```bash
-BRANESPACE_CORE_ROOT=/path/to/branespace \
-  /path/to/branespace/.venv/bin/python -B scripts/verify_candidate.py
+PYTHONPATH=/path/to/branespace:/path/to/branespace_plugins/memory:/path/to/branespace_plugins/memory/tests \
+  /path/to/branespace/.venv/bin/python -B -m unittest \
+  test_local_vector_memory_core_acceptance
 ```
 
-Candidate success is not release evidence.
-
-Candidate mode includes the four private Core integration tests. Those tests
-remain an R&D source regression and are deliberately unavailable as a second
-release-classification path.
+The existing `scripts/verify_candidate.py` and installed verifier still require
+standalone Git repositories; their parent checks have not yet been adapted to
+the plugins monorepo and managed worktrees. Neither full verifier is claimed
+here. The source integration tests are R&D regression checks and cannot
+substitute for installed-artifact qualification.
 
 ## Qualify a release
 

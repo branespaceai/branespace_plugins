@@ -66,6 +66,14 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
             ("installed", verification._INSTALLED_TEST_MODULES),
             ("source", verification._SOURCE_TEST_MODULES),
         ):
+            for module in modules:
+                self.assertEqual(
+                    unittest.defaultTestLoader.loadTestsFromName(
+                        module
+                    ).countTestCases(),
+                    _test_method_count(_ROOT / "tests" / f"{module}.py"),
+                    module,
+                )
             self.assertEqual(
                 sum(
                     _test_method_count(_ROOT / "tests" / f"{module}.py")

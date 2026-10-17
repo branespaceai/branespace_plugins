@@ -5,40 +5,20 @@ import unittest
 from types import SimpleNamespace
 from uuid import uuid4
 
-from test_local_vector_memory_strategy import (
+from corpus_fixture import (
     _SCOPE_ID,
     _GenerationAccess,
     _ObserveContext,
     _ProviderDatabase,
     _retention_payload,
+    _StructuredContext,
     _VectorSpace,
 )
 
 from memory_runtime import runtime
 from memory_runtime.retention import _RETENTION_INSTRUCTION
-from memory_runtime.strategy import LocalVectorMemoryError, resolve_active_generation
-
-
-class _StructuredContext(_ObserveContext):
-    def __init__(self, *args, outcome="complete", **kwargs):
-        super().__init__(*args, **kwargs)
-        self.outcome = outcome
-        self.schemas = []
-
-    def infer_retention(self, **kwargs):
-        raise AssertionError("structured handler attempted the ordinary callback")
-
-    def infer_retention_structured(
-        self, *, text_inputs, result_schema, max_output_tokens=None
-    ):
-        if self.provider_database.in_transaction:
-            raise AssertionError("inference ran inside a database transaction")
-        self.inference_calls.append((text_inputs, max_output_tokens))
-        self.schemas.append(result_schema)
-        return SimpleNamespace(
-            outcome=self.outcome,
-            payload={"value_canonical_json": self._inference_output},
-        )
+from memory_runtime.selected_corpus import resolve_active_generation
+from memory_runtime.strategy import LocalVectorMemoryError
 
 
 class LocalVectorMemoryStructuredRetentionTests(unittest.TestCase):
@@ -66,13 +46,9 @@ class LocalVectorMemoryStructuredRetentionTests(unittest.TestCase):
     def _assert_reserved(self, context):
         self.assertEqual(context.embedding_calls, [])
         self.assertEqual(
-            self.database.connection.execute(
-                "SELECT status, disposition FROM memory_observations WHERE observation_id = ?",
-                (context.observation_id,),
-            ).fetchone(),
-            ("reserved", None),
+            self.database.receipts[context.observation_id].disposition, "reserved"
         )
-        self.assertEqual(self.database.scalar("SELECT COUNT(*) FROM memories"), 0)
+        self.assertEqual(self.database.candidates, [])
 
     def test_registered_handler_uses_static_schema_and_preserves_all_input_blocks(self):
         inputs = ("  padded text  ", "   ", *(f"block-{i}" for i in range(62)))
@@ -115,8 +91,8 @@ class LocalVectorMemoryStructuredRetentionTests(unittest.TestCase):
             ),
         )
         self.assertEqual(context.embedding_calls, [])
-        self.assertEqual(self.database.scalar("SELECT COUNT(*) FROM memories"), 0)
-        self.assertNotIn(inputs[0], "\n".join(self.database.connection.iterdump()))
+        self.assertEqual(len(self.database.candidates), 0)
+        self.assertNotIn(inputs[0], repr(self.database.receipts))
 
     def test_complete_retention_commits_propositions_once_and_replay_keeps_vectors(
         self,
@@ -133,8 +109,8 @@ class LocalVectorMemoryStructuredRetentionTests(unittest.TestCase):
         )
         self.assertEqual(len(context.inference_calls), 1)
         self.assertEqual(context.embedding_calls, [(proposition,)])
-        stored = self.database.scalar("SELECT vector_data FROM memory_vectors")
-        pin = self.database.with_transaction(
+        stored = self.database.candidates[0].item.vector_f32le
+        self.database.with_transaction(
             lambda database: resolve_active_generation(
                 SimpleNamespace(memory_scope_id=_SCOPE_ID),
                 SimpleNamespace(provider_database=database),
@@ -143,7 +119,7 @@ class LocalVectorMemoryStructuredRetentionTests(unittest.TestCase):
         replay = self._context(
             "must not be called",
             observation_id=observation_id,
-            generation=_GenerationAccess(self.database, state="active", pin_result=pin),
+            generation=_GenerationAccess(self.database, state="active"),
             document_vectors={proposition: (0.5, 0.5, 0.0)},
         )
         self.assertEqual(
@@ -151,12 +127,8 @@ class LocalVectorMemoryStructuredRetentionTests(unittest.TestCase):
         )
         self.assertEqual(replay.inference_calls, [])
         self.assertEqual(replay.embedding_calls, [(proposition,)])
-        self.assertEqual(
-            self.database.scalar("SELECT vector_data FROM memory_vectors"), stored
-        )
-        self.assertEqual(
-            self.database.scalar("SELECT COUNT(*) FROM memory_mutations"), 1
-        )
+        self.assertEqual(self.database.candidates[0].item.vector_f32le, stored)
+        self.assertEqual(self.database.retains, 1)
 
     def test_completed_decline_replay_never_calls_a_model(self):
         observation_id = str(uuid4())
