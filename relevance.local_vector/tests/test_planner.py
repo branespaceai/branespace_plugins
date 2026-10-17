@@ -9,6 +9,7 @@ from branespace.app.services.relevance.maintenance.planner_protocol import (
     RelevanceHostProjectionPlannerPhase,
     RelevanceHostProjectionPlannerRequest,
     RelevanceHostProjectionPlannerResponse,
+    RelevanceHostProjectionPlannerValidationError,
     RelevanceHostProjectionRankingIncompatible,
 )
 from support import SOURCE_AUTHORITY_ID, SOURCE_PLUGIN_ID, digest, vector_space
@@ -172,6 +173,46 @@ class LocalVectorPlannerTests(unittest.TestCase):
         )
         with self.assertRaises(LocalVectorRelevanceError):
             plan_host_projection(unsupported.payload, _context(unsupported))
+
+    def test_native_hnsw_seals_its_own_recipe_and_refuses_algorithm_or_width_drift(self):
+        from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+            NativeVectorIndexCapability,
+        )
+
+        from relevance_local_vector.constants import NATIVE_HNSW_ALGORITHM_ID
+
+        request = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=32,
+        )
+        cap = NativeVectorIndexCapability(
+            "synthetic.hnsw.v1",
+            digest("a"),
+            "hnsw",
+            "float32",
+            "cosine",
+            "unit_l2",
+            1,
+            2000,
+        )
+        descriptor = _invoke(replace(request, storage_index_capabilities=(cap,))).ranking_descriptor
+        self.assertEqual(descriptor.algorithm_id, NATIVE_HNSW_ALGORITHM_ID)
+        self.assertEqual(descriptor.index_kind_id, cap.index_kind_id)
+        revalidate = replace(
+            _ranking_request(
+                phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,
+                upper_bound=None,
+                expected=descriptor,
+            ),
+            storage_index_capabilities=(cap,),
+        )
+        self.assertEqual(_invoke(revalidate).ranking_descriptor, descriptor)
+        with self.assertRaises(LocalVectorRelevanceError):
+            _invoke(
+                replace(revalidate, storage_index_capabilities=(replace(cap, algorithm="ivf"),))
+            )
+        with self.assertRaises(RelevanceHostProjectionPlannerValidationError):
+            replace(request, storage_index_capabilities=(replace(cap, maximum_dimensions=1),))
 
     def test_native_facts_seal_distinct_recipe_without_lifting_lexical_read_bound(self):
         from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (

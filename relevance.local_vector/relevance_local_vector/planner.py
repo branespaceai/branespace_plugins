@@ -20,7 +20,8 @@ from .constants import (
     HOST_PROJECTION_PLANNER_RESPONSE_SCHEMA_ID,
     MAX_ELIGIBLE_EMBEDDING_TARGETS,
     METRIC,
-    NATIVE_IVF_ALGORITHM_ID,
+    NATIVE_ALGORITHM_DIGESTS,
+    NATIVE_ALGORITHMS,
     NORMALIZATION,
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
@@ -321,7 +322,7 @@ def _describe_ranking(
     candidates = tuple(
         NativeVectorIndexCapability.from_payload(value)
         for value in payload["storage_index_capabilities"]
-        if value["algorithm"] == "ivf"
+        if value["algorithm"] in NATIVE_ALGORITHMS
     )
     if len(candidates) > 1:
         failure()
@@ -349,15 +350,16 @@ def _revalidate_ranking(
         or expected.vector_space_digest != vector_space.digest
         or expected.dimensions != vector_space.dimensions
         or expected.algorithm_id
-        not in {EXACT_ALGORITHM_ID, HNSW_ALGORITHM_ID, NATIVE_IVF_ALGORITHM_ID}
+        not in {EXACT_ALGORITHM_ID, HNSW_ALGORITHM_ID, *NATIVE_ALGORITHM_DIGESTS}
     ):
         failure()
     native_index = None
-    if expected.algorithm_id == NATIVE_IVF_ALGORITHM_ID:
+    if expected.algorithm_id in NATIVE_ALGORITHM_DIGESTS:
         candidates = tuple(
             NativeVectorIndexCapability.from_payload(value)
             for value in payload["storage_index_capabilities"]
-            if value["algorithm"] == "ivf"
+            if value["algorithm"] in NATIVE_ALGORITHMS
+            and NATIVE_ALGORITHMS[value["algorithm"]][0] == expected.algorithm_id
             and value["index_kind_id"] == expected.index_kind_id
             and value["index_kind_digest"] == expected.index_kind_digest
         )

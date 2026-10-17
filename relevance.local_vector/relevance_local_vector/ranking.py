@@ -24,8 +24,8 @@ from .constants import (
     HOST_PROJECTION_GENERATION_SCHEMA_ID,
     HOST_PROJECTION_RANKING_DESCRIPTOR_SCHEMA_ID,
     METRIC,
-    NATIVE_IVF_ALGORITHM_DIGEST,
-    NATIVE_IVF_ALGORITHM_ID,
+    NATIVE_ALGORITHM_DIGESTS,
+    NATIVE_ALGORITHMS,
     NORMALIZATION,
     QUERY_AGGREGATION_DIGEST,
     QUERY_AGGREGATION_ID,
@@ -189,12 +189,12 @@ def parse_ranking_descriptor(
             algorithm_digest,
             index_kind_id,
             index_kind_digest,
-        ) not in _SUPPORTED_PROFILES and (algorithm_id, algorithm_digest) != (
-            NATIVE_IVF_ALGORITHM_ID,
-            NATIVE_IVF_ALGORITHM_DIGEST,
-        ):
+        ) not in _SUPPORTED_PROFILES and (
+            algorithm_id,
+            algorithm_digest,
+        ) not in NATIVE_ALGORITHMS.values():
             failure()
-    elif algorithm_id != NATIVE_IVF_ALGORITHM_ID and (algorithm_id, index_kind_id) not in {
+    elif algorithm_id not in NATIVE_ALGORITHM_DIGESTS and (algorithm_id, index_kind_id) not in {
         (profile[0], profile[2]) for profile in _SUPPORTED_PROFILES
     }:
         failure()
@@ -344,12 +344,12 @@ def ranking_descriptor_for(
     if native_index is not None:
         if (
             type(native_index) is not NativeVectorIndexCapability
-            or native_index.algorithm != "ivf"
+            or native_index.algorithm not in NATIVE_ALGORITHMS
             or use_hnsw
             or not native_index.minimum_dimensions <= dimensions <= native_index.maximum_dimensions
         ):
             failure()
-        algorithm_id, algorithm_digest = NATIVE_IVF_ALGORITHM_ID, NATIVE_IVF_ALGORITHM_DIGEST
+        algorithm_id, algorithm_digest = NATIVE_ALGORITHMS[native_index.algorithm]
         index_kind_id, index_kind_digest = (
             native_index.index_kind_id,
             native_index.index_kind_digest,

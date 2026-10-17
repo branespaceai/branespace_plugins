@@ -22,8 +22,7 @@ from .constants import (
     EXACT_SCAN_LIMIT,
     HNSW_ALGORITHM_DIGEST,
     HNSW_ALGORITHM_ID,
-    NATIVE_IVF_ALGORITHM_DIGEST,
-    NATIVE_IVF_ALGORITHM_ID,
+    NATIVE_ALGORITHM_DIGESTS,
     PLUGIN_ID,
     QUERY_PROVIDER_ID,
     SCORE_SEMANTICS_DIGEST,
@@ -126,7 +125,7 @@ def query_relevance(request: Any, context: Any) -> dict[str, Any]:
         candidates = tuple({item.key: item for item in candidates}.values()) + tuple(
             by_key[key] for key in lexical_keys if key not in {item.key for item in candidates}
         )
-        if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+        if route["ranking"]["algorithm_id"] in NATIVE_ALGORITHM_DIGESTS:
             candidates = hydrate_native_documents(
                 context, generation, target_classes, candidates, revision=documents_digest
             )
@@ -187,7 +186,7 @@ def _candidates(
     algorithm_id = route["ranking"]["algorithm_id"]
     if algorithm_id == EXACT_ALGORITHM_ID:
         return documents if len(documents) <= EXACT_SCAN_LIMIT else None
-    if algorithm_id == NATIVE_IVF_ALGORITHM_ID:
+    if algorithm_id in NATIVE_ALGORITHM_DIGESTS:
         return native_documents(
             context,
             generation,
@@ -244,7 +243,7 @@ def _require_route(route: Any, request_mode: str) -> None:
     expected_algorithm = {
         EXACT_ALGORITHM_ID: EXACT_ALGORITHM_DIGEST,
         HNSW_ALGORITHM_ID: HNSW_ALGORITHM_DIGEST,
-        NATIVE_IVF_ALGORITHM_ID: NATIVE_IVF_ALGORITHM_DIGEST,
+        **NATIVE_ALGORITHM_DIGESTS,
     }
     if (
         route["route_kind"] != "host_local_projection"
@@ -515,7 +514,7 @@ def _lexical_cache_cost(documents):
 
 
 def _cached_index(context, route, generation, classes):
-    if route.get("ranking", {}).get("algorithm_id") == NATIVE_IVF_ALGORITHM_ID:
+    if route.get("ranking", {}).get("algorithm_id") in NATIVE_ALGORITHM_DIGESTS:
         return read_native_corpus(context, generation, classes)
     # Authority, lineage and record validation are fresh even on a derived-cache hit.
     documents = _load_current_documents(
@@ -618,7 +617,7 @@ def _conversation_query(parsed, context, route, generation):
     ):
         unavailable()
     by_reference = {reference_key(item.claim_payload["target"]): item for item in documents}
-    if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+    if route["ranking"]["algorithm_id"] in NATIVE_ALGORITHM_DIGESTS:
         required = tuple(by_reference[key] for key in all_focus_keys if key in by_reference)
         hydrated = hydrate_native_documents(
             context, generation, classes, required, revision=documents_digest
@@ -664,7 +663,7 @@ def _conversation_query(parsed, context, route, generation):
         if cursor is None:
             break
     nominate = None
-    if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+    if route["ranking"]["algorithm_id"] in NATIVE_ALGORITHM_DIGESTS:
 
         def nominate(vector, count):
             return native_documents(
@@ -691,7 +690,7 @@ def _conversation_query(parsed, context, route, generation):
     elif len(documents) > EXACT_SCAN_LIMIT:
         unavailable()
     hydrate = None
-    if route["ranking"]["algorithm_id"] == NATIVE_IVF_ALGORITHM_ID:
+    if route["ranking"]["algorithm_id"] in NATIVE_ALGORITHM_DIGESTS:
 
         def hydrate(values):
             return hydrate_native_documents(

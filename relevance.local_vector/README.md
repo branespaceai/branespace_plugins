@@ -26,9 +26,9 @@ retain separate vectors, while ordinary ranking returns one result per record.
 Record reads use the bounded exact profile; native record ANN is unfinished.
 
 The provider's planner selects a configured exact embedding target and authors
-an immutable ranking descriptor. A supported personal Oracle deployment with
-its admitted operator port now automatically prepares native vector storage and
-an IVF index for the exact model space. The ordinary Conversations source keeps
+an immutable ranking descriptor. A supported personal Oracle or PostgreSQL deployment
+with its admitted operator port automatically prepares native vector storage and
+an IVF or HNSW index, respectively, for the exact model space. The ordinary Conversations source keeps
 its text and generated-image declarations; this text-only model profile indexes
 text and does not admit image vectors.
 
@@ -67,8 +67,13 @@ worker and HTTP query on SQLite, PostgreSQL, MySQL and Oracle. Oracle now also h
 native-flow checks covering automatic layout/index preparation, native HTTP
 retrieval, lost DDL acknowledgement reconciliation, incremental vector reuse,
 queries against the published generation while a replacement is pending, and
-refusal when its native index is missing. These use a deterministic test model
-and do not qualify the whole engine. SQL Server execution remains unverified.
+refusal when its native index is missing. PostgreSQL now has real plugin/HTTP
+checks for automatic HNSW preparation and retrieval, lost index acknowledgement
+reconciliation without repeating embedding, and pre-dispatch rejection of an
+incompatible model. These use a deterministic test model and do not qualify the
+whole engine. The PostgreSQL R&D profile is version 17 with preinstalled pgvector
+0.8.7 in an owner-controlled schema and supports 1–2,000 float32 dimensions.
+It preserves full precision; larger native widths are not silently converted. SQL Server execution remains unverified.
 Generated-image facets, native record indexing, other native database profiles
 and whole-instance storage cutover remain unfinished. The older private-SQLite
 test harness also still needs conversion to the selected-storage interfaces;
@@ -77,10 +82,12 @@ fallback.
 
 The pure planner receives validated native index capabilities for supported text
 message scopes in the selected store. These are inert facts, without SQL,
-credentials or DDL callbacks. An admitted IVF capability selects the distinct
-`relevance.local_vector.hybrid_native_ivf.v1` recipe and captures the adapter's
-exact index identity. Without that capability, fresh construction uses the bounded
-exact recipe. A captured native recipe requires the same capability on revalidation;
+credentials or DDL callbacks. An admitted IVF or HNSW capability selects the distinct
+`relevance.local_vector.hybrid_native_ivf.v1` or
+`relevance.local_vector.hybrid_native_hnsw.v1` recipe and captures the adapter's
+exact index identity. Stores without a native profile use the declared bounded
+exact recipe. A known native profile incompatible with the selected model is
+rejected before embedding; it cannot silently switch algorithms. A captured native recipe requires the same capability on revalidation;
 it cannot silently become an exact scan. Core invokes the trusted adapter before
 model dispatch and before generation finalization. The plugin never performs DDL.
 
