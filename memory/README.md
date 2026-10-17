@@ -8,6 +8,22 @@ The product philosophy and architectural north star live in `VISION.md` in the
 Branespace Core repository. This repository documents only this plugin's
 current behavior and development boundary.
 
+## Selected-database R&D status
+
+The approved single-database correction is in progress. The staged
+[`selected_corpus.py`](memory_runtime/selected_corpus.py) path uses Core's scoped
+`branespace.plugin_api.memory.corpus_v1` interface for retention, receipts, active
+generation reads and recall. It issues no SQL and retains plugin-owned extraction,
+model-space validation and cosine ranking. Five focused workflow cases pass with
+real SQLite, PostgreSQL, Oracle and MySQL databases and synthetic model callbacks.
+
+`runtime.py` still registers the existing implementation. Its full host authority
+composition, manager/forget operations and revectorization lifecycle must switch
+together before activation. The new source is not an enabled fallback, an old-home
+migration or release-qualified functionality. No dev instance was changed.
+See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
+commands, captured-scope facade checks and remaining boundaries.
+
 ## What it provides
 
 Plugin identity: `ai.branespace.memory.local_vector` (`0.2.4`).

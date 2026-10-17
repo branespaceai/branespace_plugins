@@ -12,6 +12,7 @@
     "memory_runtime/retention.py",
     "memory_runtime/revectorization.py",
     "memory_runtime/runtime.py",
+    "memory_runtime/selected_corpus.py",
     "memory_runtime/strategy.py",
     "memory_runtime/manager.js",
     "memory_runtime/manager.css"
