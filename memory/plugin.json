@@ -107,11 +107,7 @@
   "event_types": [],
   "projections": [],
   "streams": [],
-  "migrations": [
-    "migrations/001_memory.sql",
-    "migrations/002_revectorization_invariants.sql",
-    "migrations/003_memory_manager.sql"
-  ],
+  "migrations": [],
   "settings_schema": {
     "type": "object",
     "additionalProperties": false,

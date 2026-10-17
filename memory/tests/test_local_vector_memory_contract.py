@@ -211,16 +211,25 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
         self.manifest = PluginManifest.from_source_mapping(self.source)
 
     def test_manager_view_owns_its_assets_and_exact_memory_contracts(self):
-        view, = self.manifest.view_types
+        (view,) = self.manifest.view_types
         self.assertEqual((view.bridge_version, view.placement), (2, "system.module"))
         self.assertEqual(view.record_access, ())
         self.assertEqual(view.script_path, "memory_runtime/manager.js")
         self.assertEqual(view.style_path, "memory_runtime/manager.css")
-        self.assertEqual({item.operation_id for item in view.operation_access}, {"query", "forget"})
+        self.assertEqual(
+            {item.operation_id for item in view.operation_access}, {"query", "forget"}
+        )
         for item in view.operation_access:
             self.assertTrue(item.provider_id.startswith(runtime.PLUGIN_ID + "."))
         script = (_ROOT / view.script_path).read_text(encoding="utf-8")
-        for forbidden in ("fetch(", "XMLHttpRequest", "localStorage", "action_id:", "innerHTML", "/api/"):
+        for forbidden in (
+            "fetch(",
+            "XMLHttpRequest",
+            "localStorage",
+            "action_id:",
+            "innerHTML",
+            "/api/",
+        ):
             self.assertNotIn(forbidden, script)
         self.assertIn('"branespace.sandbox_view.bridge.v2"', script)
 
@@ -240,17 +249,11 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                 "memory_runtime/retention.py",
                 "memory_runtime/revectorization.py",
                 "memory_runtime/runtime.py",
+                "memory_runtime/selected_corpus.py",
                 "memory_runtime/strategy.py",
             ),
         )
-        self.assertEqual(
-            self.manifest.migrations,
-            (
-                "migrations/001_memory.sql",
-                "migrations/002_revectorization_invariants.sql",
-                "migrations/003_memory_manager.sql",
-            ),
-        )
+        self.assertEqual(self.manifest.migrations, ())
 
         provisions = {
             provision.name: (
@@ -405,6 +408,11 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
             "typing",
             "uuid",
         }
+        selected_storage_interfaces = {
+            "branespace.plugin_api.memory.corpus_v1",
+            "branespace.plugin_api.memory.management_v1",
+            "branespace.plugin_api.memory.rebuild_v1",
+        }
         imported_roots: set[str] = set()
         for relative_path in self.manifest.runtime_artifacts:
             path = _ROOT / relative_path
@@ -417,7 +425,10 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
                         alias.name.partition(".")[0] for alias in node.names
                     )
                 elif isinstance(node, ast.ImportFrom) and node.level == 0:
-                    imported_roots.add((node.module or "").partition(".")[0])
+                    if (node.module or "").startswith("branespace."):
+                        self.assertIn(node.module, selected_storage_interfaces)
+                    else:
+                        imported_roots.add((node.module or "").partition(".")[0])
         self.assertTrue(imported_roots <= allowed_roots, imported_roots - allowed_roots)
 
     def test_private_migration_applies_cleanly_to_independent_databases(self) -> None:

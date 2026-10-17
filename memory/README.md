@@ -21,9 +21,12 @@ real SQLite, PostgreSQL, Oracle and MySQL databases and synthetic model callback
 `runtime.py` now registers the selected-store observation, recall and generation
 handlers. Mounted-runtime checks cover ordinary and profile permissions on SQLite,
 including the actual structured-retention handler with host-mediated test models.
-Those checks remove the disposable legacy private database before invoking the
-handler. First-generation establishment also obeys the host's existing rule of
-one generation confirmation per callback.
+The actual first-party manifest now declares no private migrations. Installation,
+activation, retention, remount/recall and forgetting pass on SQLite, PostgreSQL,
+Oracle and MySQL without ever creating a private database. The complete manifest
+and runtime are copied unchanged; model providers are deterministic test fixtures.
+First-generation establishment obeys the host's existing rule of one generation
+confirmation per callback.
 
 The manager now uses Core's scoped `management_v1` interface too. Listing,
 search filtering and exact-revision forgetting pass through the actual handler
@@ -39,8 +42,11 @@ lost acknowledgements, cancellation and premature-promotion rejection. Model
 calls remain outside storage callbacks; committed batches are not embedded again
 on restart. SQL and database lifecycle routines remain behind the selected adapter.
 
-Native Memory ANN, SQL Server execution, backup/restore and the full activation
-cutover still require verification before this source is ready for dev activation.
+Current-version Memory snapshot/archive replacement also passes focused checks
+on those four engines, preserving unfinished rebuilds, vectors and tombstones.
+Native Memory ANN, SQL Server execution/recovery, removal of unused private-SQL
+helpers/tests and the full packaged installation/recovery workflow still require
+work before this source is ready for dev activation.
 Failed selected-store access never falls back to private SQLite. This is not an
 old-home migration or release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
@@ -105,8 +111,9 @@ manager is available; source changes do not update an already active release.
 
 - The plugin imports no concrete model provider and no Core application
   service. It uses only the narrow operation context supplied by the host.
-- Each Memory plugin owns its private corpus and settings. Its database is not
-  canonical Core truth, a cross-plugin store, or an OS sandbox.
+- Each Memory plugin owns its logically private corpus and settings in the
+  instance's selected database. Physical co-location does not make that corpus
+  Core-canonical truth or grant cross-plugin access.
 - Observation replay is idempotent. Declined observations retain no prompt or
   extracted content; an accepted retained replay cannot replace its vectors.
 - Recall has no lexical or FTS fallback and fails closed above 4,096 current
@@ -130,6 +137,11 @@ Both selectors contain an exact provider and model identity. They are desired
 state, not permission grants or fallback preferences.
 
 ## Develop
+
+The legacy private-SQL test inventory has not yet been fully converted; neither
+candidate nor installed release verification is currently claimed. The current
+selected-store integration checks live in Core under `tests/integration/memory`,
+with exact commands in `docs/design/storage/memory-corpus-storage-rd.md`.
 
 Run the smallest relevant test module while changing behavior, for example:
 
