@@ -64,6 +64,7 @@ class RebuildFixture:
         self.view.confirm_promoted.side_effect = lambda: self.record
         self.view.abandon.side_effect = self.abandon
         self.context = SimpleNamespace(
+            prepare_generation=Mock(side_effect=self.prepare_generation),
             job_id=self.job_id,
             phase="build",
             memory_scope_id="tests.memory.scope",
@@ -81,6 +82,16 @@ class RebuildFixture:
             confirm_promoted=Mock(side_effect=self.transaction),
             complete_abandonment=Mock(side_effect=self.transaction),
         )
+
+    def prepare_generation(self):
+        if (
+            self.in_transaction
+            or not self.view.begin.called
+            or self.record.state != "building"
+        ):
+            raise AssertionError(
+                "preparation must follow committed generation creation"
+            )
 
     def transaction(self, work):
         if self.in_transaction:

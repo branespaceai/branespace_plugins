@@ -35,6 +35,7 @@ class LocalVectorMemoryRevectorizationTests(unittest.TestCase):
             ],
             [8, 2],
         )
+        fixture.context.prepare_generation.assert_called_once_with()
         fixture.context.promote.assert_called_once()
         self.assertEqual(fixture.transaction_count, len(fixture.confirmations))
         self.assertEqual(fixture.record.cursor, (10, "memory-10"))
@@ -233,3 +234,14 @@ class LocalVectorMemoryRevectorizationTests(unittest.TestCase):
             text_inputs=("Synthetic fact 1",)
         )
         self.assertEqual(fixture.view.ready.call_count, 2)
+
+    def test_preparation_failure_prevents_model_call_or_promotion(self):
+        fixture = RebuildFixture()
+        fixture.context.prepare_generation.side_effect = RuntimeError(
+            "synthetic unknown preparation"
+        )
+        with self.assertRaises(RuntimeError):
+            self.run_rebuild(fixture)
+        fixture.context.embed_documents.assert_not_called()
+        fixture.view.commit_page.assert_not_called()
+        fixture.context.promote.assert_not_called()

@@ -159,6 +159,8 @@ def revectorize(request: Any, context: Any) -> dict[str, object]:
             inputs,
             {"building", "ready"},
         )
+        if state.state == "building":
+            context.prepare_generation()
         while state.state == "building":
             _require_active_checkpoint(context, inputs)
             page = transaction(
