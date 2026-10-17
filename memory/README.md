@@ -1,8 +1,9 @@
 # Local Vector Memory
 
 A first-party local semantic-memory provider for branespace. It decides what
-to retain, stores propositions and vectors in its private SQLite database, and
-recalls relevant Memory through kernel-mediated capability contracts.
+to retain and recalls relevant Memory through kernel-mediated capability
+contracts. Its logically private corpus is being moved into the instance's
+selected database; this branch is an incomplete R&D checkpoint.
 
 The product philosophy and architectural north star live in `VISION.md` in the
 Branespace Core repository. This repository documents only this plugin's
@@ -17,10 +18,17 @@ generation reads and recall. It issues no SQL and retains plugin-owned extractio
 model-space validation and cosine ranking. Five focused workflow cases pass with
 real SQLite, PostgreSQL, Oracle and MySQL databases and synthetic model callbacks.
 
-`runtime.py` still registers the existing implementation. Its full host authority
-composition, manager/forget operations and revectorization lifecycle must switch
-together before activation. The new source is not an enabled fallback, an old-home
-migration or release-qualified functionality. No dev instance was changed.
+`runtime.py` now registers the selected-store observation, recall and generation
+handlers. Mounted-runtime checks cover ordinary and profile permissions on SQLite,
+including the actual structured-retention handler with host-mediated test models.
+Those checks remove the disposable legacy private database before invoking the
+handler. First-generation establishment also obeys the host's existing rule of
+one generation confirmation per callback.
+
+Manager/forget operations and revectorization still require conversion before
+this source can be activated as a complete plugin. Failed selected-store access
+never falls back to private SQLite. This is not an old-home migration or
+release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
 commands, captured-scope facade checks and remaining boundaries.
 

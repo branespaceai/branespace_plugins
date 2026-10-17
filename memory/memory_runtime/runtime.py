@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .management import forget_item, query_items
 from .revectorization import revectorize
-from .strategy import observe_structured, recall, resolve_active_generation
+from .selected_corpus import observe_structured, recall, resolve_active_generation
 
 PLUGIN_ID = "ai.branespace.memory.local_vector"
 OBSERVE_PROVIDER_ID = f"{PLUGIN_ID}.observe"

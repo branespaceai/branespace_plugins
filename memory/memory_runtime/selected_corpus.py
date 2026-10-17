@@ -2,7 +2,7 @@
 
 The host owns transaction custody and exact scope. This plugin still decides
 what to retain, confirms model generations and ranks its bounded recall set.
-Runtime registration switches only when the remaining lifecycle views are wired.
+Manager and revectorization lifecycle storage is being converted separately.
 """
 
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -170,7 +170,12 @@ def observe_structured(request, context):
         space = ModelEmbeddingVectorSpace.from_payload(response.vector_space.payload)
 
         def commit(database):
-            _snapshot(database, context, generation)
+            if database.snapshot().generation != generation:
+                raise values._failure()
+            # Establishment is the one confirmation for this callback after
+            # embedding an empty corpus; the host rejects double confirmation.
+            if generation is not None:
+                _confirm(context, generation)
             retained_generation = generation
             if generation is None:
                 pin = str(uuid4())
