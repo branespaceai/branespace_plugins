@@ -57,9 +57,20 @@ native recall and subsequent retention require no new schema operation. Revoked
 permission and interrupted preparation cannot publish an incomplete generation.
 The plugin never receives operator credentials or a DDL callback.
 
-Native ANN on the other engines, scalable index training, SQL Server
-execution/recovery and the full packaged installation/recovery workflow still
-require work before dev activation.
+PostgreSQL native Memory preparation and recall now also pass focused checks on
+PostgreSQL 17 with preinstalled pgvector 0.8.7, using float32 cosine HNSW for
+1–2,000 dimensions. Both existing normalization values (`none` and `unit_l2`) are
+preserved without rewriting the vectors. The actual plugin's first retention,
+remount/recall and model-changing rebuild pass through the selected adapter.
+A completed index can be reconciled after a lost acknowledgement without another
+embedding or build; an unresolved absent index keeps the old generation active.
+The plugin admits the host's HNSW nomination profile and retains its exact cosine
+ranking, deduplication and result bounds. It receives no database credentials or
+DDL authority. Oracle's existing IVF workflow still passes.
+
+Native ANN on the remaining engines, scalable index training, managed/native
+restore and retirement, SQL Server execution/recovery and the full packaged
+installation/recovery workflow still require work before dev activation.
 Failed selected-store access never falls back to private SQLite. This is not an
 old-home migration or release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test

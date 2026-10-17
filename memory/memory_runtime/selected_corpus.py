@@ -287,7 +287,7 @@ def _require_search_profile(profile):
     if profile is not None:
         if (
             type(profile) is not MemoryNativeSearchProfile
-            or profile.algorithm != "ivf"
+            or profile.algorithm not in {"ivf", "hnsw"}
             or profile.representation != "float32"
             or profile.metric != "cosine"
         ):

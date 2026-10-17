@@ -289,46 +289,72 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
         chosen[1] = replace(
             chosen[1], item=replace(chosen[1].item, proposition="fact-7")
         )
-        profile = MemoryNativeSearchProfile(
-            "test.ivf.v1", "sha256:" + "a" * 64, "ivf", "float32", "cosine"
-        )
-        with (
-            patch.object(_CorpusView, "native_search_profile", return_value=profile),
-            patch.object(
-                _CorpusView, "search_native", create=True, return_value=tuple(chosen)
-            ) as search,
-            patch.object(
-                _CorpusView, "read_page", side_effect=AssertionError("exact scan")
-            ),
-        ):
-            result = runtime.handle_recall(None, self.context(causal_id="query"))
-        self.assertEqual(
-            [v["text"] for v in result["items"]], [f"fact-{i}" for i in range(8)]
-        )
-        search.assert_called_once_with(
-            profile=profile, query_f32le=struct.pack("<3f", 1, 0, 0), limit=32
-        )
+        for algorithm in ("ivf", "hnsw"):
+            with self.subTest(algorithm=algorithm):
+                profile = MemoryNativeSearchProfile(
+                    "test." + algorithm + ".v1",
+                    "sha256:" + "a" * 64,
+                    algorithm,
+                    "float32",
+                    "cosine",
+                )
+                with (
+                    patch.object(
+                        _CorpusView, "native_search_profile", return_value=profile
+                    ),
+                    patch.object(
+                        _CorpusView,
+                        "search_native",
+                        create=True,
+                        return_value=tuple(chosen),
+                    ) as search,
+                    patch.object(
+                        _CorpusView,
+                        "read_page",
+                        side_effect=AssertionError("exact scan"),
+                    ),
+                ):
+                    result = runtime.handle_recall(
+                        None, self.context(causal_id="query")
+                    )
+                self.assertEqual(
+                    [v["text"] for v in result["items"]],
+                    [f"fact-{i}" for i in range(8)],
+                )
+                search.assert_called_once_with(
+                    profile=profile, query_f32le=struct.pack("<3f", 1, 0, 0), limit=32
+                )
 
     def test_failed_native_query_does_not_fall_back_to_scan(self):
         self.seed()
-        profile = MemoryNativeSearchProfile(
-            "test.ivf.v1", "sha256:" + "a" * 64, "ivf", "float32", "cosine"
-        )
-        with (
-            patch.object(_CorpusView, "native_search_profile", return_value=profile),
-            patch.object(
-                _CorpusView,
-                "search_native",
-                create=True,
-                side_effect=RuntimeError("synthetic unavailable"),
-            ),
-            patch.object(
-                _CorpusView, "read_page", side_effect=AssertionError("exact scan")
-            ) as scan,
-            self.assertRaises(values.LocalVectorMemoryError),
-        ):
-            runtime.handle_recall(None, self.context(causal_id="query"))
-        scan.assert_not_called()
+        for algorithm in ("ivf", "hnsw"):
+            with self.subTest(algorithm=algorithm):
+                profile = MemoryNativeSearchProfile(
+                    "test." + algorithm + ".v1",
+                    "sha256:" + "a" * 64,
+                    algorithm,
+                    "float32",
+                    "cosine",
+                )
+                with (
+                    patch.object(
+                        _CorpusView, "native_search_profile", return_value=profile
+                    ),
+                    patch.object(
+                        _CorpusView,
+                        "search_native",
+                        create=True,
+                        side_effect=RuntimeError("synthetic unavailable"),
+                    ),
+                    patch.object(
+                        _CorpusView,
+                        "read_page",
+                        side_effect=AssertionError("exact scan"),
+                    ) as scan,
+                    self.assertRaises(values.LocalVectorMemoryError),
+                ):
+                    runtime.handle_recall(None, self.context(causal_id="query"))
+                scan.assert_not_called()
 
     def test_unsupported_native_profile_is_not_reinterpreted(self):
         self.seed()
