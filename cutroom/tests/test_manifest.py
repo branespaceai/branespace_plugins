@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tomllib
+import unittest
+
+from tests.support import (
+    PLUGIN_ID,
+    RECORD_OPERATIONS,
+    RECORD_TYPE_IDS,
+    ROOT,
+    SCRIPT_PATH,
+    STYLE_PATH,
+    VIEW_TYPE_ID,
+    manifest,
+)
+
+ALLOWED_SCHEMA_TYPES = {"object", "array", "string", "integer", "boolean", "null"}
+CONTROLS = {
+    "text",
+    "email",
+    "tel",
+    "multiline_text",
+    "select",
+    "tags",
+    "integer",
+    "record_reference",
+}
+RECIPE = "semantic.text.field_utf8_nfkc.v1"
+
+
+def walk_schema(schema: dict, seen: list[dict]) -> None:
+    seen.append(schema)
+    for child in schema.get("properties", {}).values():
+        walk_schema(child, seen)
+    if "items" in schema:
+        walk_schema(schema["items"], seen)
+
+
+def walk_numbers(value: object, found: list[object]) -> None:
+    if isinstance(value, bool):
+        return
+    if isinstance(value, float):
+        found.append(value)
+    elif isinstance(value, dict):
+        for item in value.values():
+            walk_numbers(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            walk_numbers(item, found)
+
+
+class ManifestTests(unittest.TestCase):
+    def test_manifest_is_generated_output(self) -> None:
+        completed = subprocess.run(
+            (sys.executable, "-I", "-B", "scripts/build_manifest.py", "--check"),
+            cwd=ROOT,
+            check=False,
+            timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0)
+
+    def test_identity_and_version_agree_across_files(self) -> None:
+        value = manifest()
+        package = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(value["id"], PLUGIN_ID)
+        self.assertEqual(value["name"], "Cutroom Studio")
+        self.assertRegex(value["version"], r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        self.assertEqual(package["project"]["version"], value["version"])
+        self.assertIn(f"Version {value['version']}", readme)
+
+    def test_view_only_shape_needs_no_python_and_no_capabilities(self) -> None:
+        value = manifest()
+        self.assertEqual(value["entrypoints"], {})
+        self.assertEqual(value["capabilities"], {"provides": [], "requires": []})
+        for key in ("projections", "streams", "migrations"):
+            self.assertEqual(value[key], [])
+        self.assertEqual(value["settings_schema"], {})
+        for key in ("connection_types", "provider_runtime_artifacts", "settings_actions", "skills"):
+            self.assertNotIn(key, value)
+        self.assertEqual(value["runtime_artifacts"], [SCRIPT_PATH, STYLE_PATH])
+        for path in value["runtime_artifacts"]:
+            self.assertTrue((ROOT / path).is_file(), path)
+
+    def test_single_workspace_view_reads_and_presents_both_record_types(self) -> None:
+        (view,) = manifest()["view_types"]
+        self.assertEqual(view["view_type_id"], VIEW_TYPE_ID)
+        self.assertRegex(
+            view["view_type_id"], r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*\.v[1-9][0-9]*$"
+        )
+        self.assertEqual(view["script_path"], SCRIPT_PATH)
+        self.assertEqual(view["style_path"], STYLE_PATH)
+        for key in ("bridge_version", "placement", "operation_access", "subject_access"):
+            self.assertNotIn(key, view)
+        self.assertLessEqual(len(view["title"].encode()), 128)
+        self.assertLessEqual(len(view["description"].encode()), 1024)
+        self.assertEqual(
+            view["record_access"],
+            [
+                {"record_type_id": type_id, "operations": RECORD_OPERATIONS}
+                for type_id in RECORD_TYPE_IDS
+            ],
+        )
+
+    def test_record_types_use_closed_integer_only_schemas(self) -> None:
+        value = manifest()
+        types = {item["record_type_id"]: item for item in value["domain_record_types"]}
+        self.assertEqual(tuple(types), RECORD_TYPE_IDS)
+        floats: list[object] = []
+        walk_numbers(value, floats)
+        self.assertEqual(floats, [])
+        for type_id, declaration in types.items():
+            stem = type_id.split(".")[1]
+            schema = declaration["record_schema"]
+            self.assertEqual(schema["type"], "object")
+            self.assertFalse(schema["additionalProperties"])
+            self.assertTrue(set(schema["required"]).issubset(schema["properties"]))
+            seen: list[dict] = []
+            walk_schema(schema, seen)
+            for node in seen:
+                self.assertIn(node["type"], ALLOWED_SCHEMA_TYPES)
+                if node["type"] == "string" and "enum" not in node:
+                    self.assertLessEqual(node["maxLength"], 4096)
+                if node["type"] == "object":
+                    self.assertFalse(node["additionalProperties"])
+            self.assertEqual(declaration["display"]["label_field"], "/name")
+            for pointer in (
+                declaration["display"]["summary_fields"] + declaration["semantic_fields"]
+            ):
+                self.assertEqual(schema["properties"][pointer[1:]]["type"], "string", pointer)
+            self.assertLessEqual(len(declaration["display"]["summary_fields"]), 8)
+            self.assertIn("/yield_text", declaration["semantic_fields"])
+            self.assertEqual(schema["properties"]["yield_text"]["maxLength"], 2048)
+            self.assertEqual(declaration["stable_brane_type"], f"cutroom.{stem}")
+            self.assertEqual(declaration["version_brane_type"], f"cutroom.{stem}.version")
+            self.assertIn(declaration["stable_brane_type"], value["brane_types"])
+            self.assertIn(declaration["version_brane_type"], value["brane_types"])
+            self.assertIn(declaration["has_version_relation_type"], value["relation_types"])
+            self.assertIn(declaration["version_content_relation_type"], value["relation_types"])
+            for key in ("created_event_type", "replaced_event_type", "tombstoned_event_type"):
+                self.assertIn(declaration[key], value["event_types"])
+        self.assertNotIn(
+            "path", str(sorted(types["cutroom.media.v1"]["record_schema"]["properties"]))
+        )
+
+    def test_presentations_cover_crud_with_required_fields_and_closed_controls(self) -> None:
+        value = manifest()
+        schemas = {
+            item["record_type_id"]: item["record_schema"] for item in value["domain_record_types"]
+        }
+        presentations = value["domain_record_presentations"]
+        self.assertEqual(len(presentations), 4 * len(RECORD_TYPE_IDS))
+        for type_id in RECORD_TYPE_IDS:
+            operations = [
+                item["operation"]
+                for item in presentations
+                if item["domain_record_type_id"] == type_id
+            ]
+            self.assertEqual(operations, ["create", "read", "update", "delete"])
+        for item in presentations:
+            schema = schemas[item["domain_record_type_id"]]
+            self.assertRegex(item["id"], r"^cutroom\.[a-z_]+\.presentation\.[a-z]+\.v1$")
+            if item["operation"] == "delete":
+                self.assertNotIn("fields", item)
+                self.assertIn("confirmation", item)
+                continue
+            names = [field["name"] for field in item["fields"]]
+            self.assertEqual(len(names), len(set(names)))
+            for field in item["fields"]:
+                self.assertIn(field["control"], CONTROLS)
+                self.assertIn(field["name"], schema["properties"])
+                self.assertLessEqual(len(field["label"].encode()), 128)
+                property_schema = schema["properties"][field["name"]]
+                if field["control"] == "integer":
+                    self.assertEqual(property_schema["type"], "integer")
+                if field["control"] == "select":
+                    self.assertIn("enum", property_schema)
+                if field["control"] == "tags":
+                    self.assertEqual(property_schema["type"], "array")
+            if item["operation"] in {"create", "update"}:
+                self.assertTrue(set(schema["required"]).issubset(names))
+            self.assertNotIn("yield_text", names)
+            self.assertNotIn("marks", names)
+
+    def test_text_facets_follow_declared_semantic_fields_on_the_local_route(self) -> None:
+        value = manifest()
+        semantic = {
+            item["record_type_id"]: set(item["semantic_fields"])
+            for item in value["domain_record_types"]
+        }
+        self.assertEqual(
+            value["relevance_routes"],
+            [{"authority_mode_id": "local", "kind": "host_local_projection"}],
+        )
+        facets = value["semantic_facets"]
+        self.assertEqual(len(facets), sum(len(fields) for fields in semantic.values()))
+        for facet in facets:
+            stem = facet["stable_brane_type"].split(".")[1]
+            self.assertEqual(facet["material_kind"], "text")
+            self.assertEqual(facet["representation_recipe_id"], RECIPE)
+            self.assertIn(facet["material_selector"], semantic[f"cutroom.{stem}.v1"])
+            self.assertEqual(
+                facet["facet_id"], f"cutroom.{stem}.{facet['material_selector'][1:]}.text.v1"
+            )
+            self.assertEqual(
+                facet["presentable_source_relation_type"], f"cutroom.{stem}.has_version"
+            )
+        self.assertEqual(len({facet["facet_id"] for facet in facets}), len(facets))
+        self.assertTrue(
+            re.fullmatch(r"[\x00-\x7f]*", (ROOT / "plugin.json").read_text(encoding="utf-8"))
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

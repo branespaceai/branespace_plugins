@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>probe harness</title>
+<style>body{font:13px system-ui;margin:12px} pre{white-space:pre-wrap;border:1px solid #aaa;padding:8px;overflow:auto} #log{height:70px} #results{min-height:200px} iframe{width:100%;height:560px;border:1px solid #888}</style>
+<h3>Plugin-view host harness (srcdoc variant, replays the Shell protocol)</h3>
+<pre id="log"></pre>
+<div id="frameSlot"></div>
+<p>Mirrored probe status: <span id="status">-</span></p>
+<pre id="results">(no results yet)</pre>
+<script>
+const logNode = document.getElementById("log");
+const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; console.info("[harness]", line); };
+const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
+const HOST = "branespace.sandbox_view.host.v1";
+const MIRROR = "<script>setInterval(function(){try{var pre=document.querySelector('pre');if(pre)parent.postMessage({harness_results:pre.textContent},'*');var st=document.querySelector('.status');if(st)parent.postMessage({harness_status:st.textContent},'*');}catch(e){}},1500);<\/script>";
+window.addEventListener("message", (event) => {
+  const data = event.data;
+  if (data && typeof data.harness_results === "string") document.getElementById("results").textContent = data.harness_results;
+  if (data && typeof data.harness_status === "string") document.getElementById("status").textContent = data.harness_status;
+});
+(async () => {
+  const script = new Uint8Array(await (await fetch("/rd/probe/web/probe.js")).arrayBuffer());
+  const style = new Uint8Array(await (await fetch("/rd/probe/web/probe.css")).arrayBuffer());
+  log("assets", script.length, style.length);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  const hostHtml = await (await fetch("/rd/harness/host.html")).text();
+  const patched = hostHtml.replace("var expectedParentOrigin = new URL(initialLocation).origin;", "var expectedParentOrigin = " + JSON.stringify(location.origin) + ";");
+  if (patched === hostHtml) log("WARNING: origin line not patched");
+  frame.srcdoc = patched.replace("</body>", MIRROR + "</body>");
+  let loads = 0;
+  const challenge = random(), nonce = random();
+  const started = performance.now();
+  const stamp = () => `+${(performance.now() - started).toFixed(0)}ms`;
+  frame.addEventListener("load", () => {
+    loads += 1;
+    log(stamp(), "frame loaded", loads);
+    if (loads > 1) return;
+    const control = new MessageChannel();
+    control.port1.onmessage = (event) => {
+      log(stamp(), "control <-", event.data);
+      if (event.data && event.data.kind === "ready") {
+        const app = new MessageChannel();
+        app.port1.onmessage = (ev) => {
+          const d = ev.data;
+          log(stamp(), "app <-", typeof d === "object" ? { kind: d.kind, method: d.method, request_id: d.request_id } : d);
+          if (d && d.kind === "request") {
+            const reply = d.method === "host.appearance.subscribe"
+              ? { protocol: d.protocol, kind: "response", mount_nonce: nonce, request_id: d.request_id, method: d.method, outcome: "completed", result: { schema_version: 1, skin: "lunar", density: "comfortable", motion: "system", glass: true, roundness: 60 } }
+              : { protocol: d.protocol, kind: "error", mount_nonce: nonce, request_id: d.request_id, code: "invalid_request", message: "harness" };
+            app.port1.postMessage(reply);
+          }
+        };
+        app.port1.start();
+        control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: "cutroom.probe.workspace.view.v1", script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
+        log(stamp(), "install posted");
+      }
+    };
+    control.port1.start();
+    frame.contentWindow.postMessage({ protocol: HOST, kind: "challenge", challenge }, "*", [control.port2]);
+    log(stamp(), "challenge posted");
+  });
+  document.getElementById("frameSlot").append(frame);
+})();
+</script>
