@@ -51,6 +51,11 @@ generated-image facets, native ANN composition and whole-instance storage cutove
 remain unfinished.
 There is no legacy private-database fallback.
 
+The pure planner receives validated native index capabilities for supported
+text-only message scopes in the selected store. These are inert facts, without SQL, credentials or DDL
+callbacks. The current planner still constructs only the bounded exact recipe;
+capability discovery does not yet enable native ANN or lift the 4,096-item limit.
+
 ## Ranking
 
 Ranking remains provider behavior. Canonical branes, source authority and

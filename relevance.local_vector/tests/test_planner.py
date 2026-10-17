@@ -172,6 +172,47 @@ class LocalVectorPlannerTests(unittest.TestCase):
         with self.assertRaises(LocalVectorRelevanceError):
             plan_host_projection(unsupported.payload, _context(unsupported))
 
+    def test_native_facts_do_not_silently_change_the_exact_recipe_or_lift_its_bound(self):
+        from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+            NativeVectorIndexCapability,
+        )
+
+        request = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=EXACT_SCAN_LIMIT,
+        )
+        cap = NativeVectorIndexCapability(
+            "synthetic.ivf.v1", digest("a"), "ivf", "float32", "cosine", "unit_l2", 1, 8192
+        )
+        observed = replace(request, storage_index_capabilities=(cap,))
+        self.assertEqual(_invoke(observed).ranking_descriptor, _invoke(request).ranking_descriptor)
+        oversized = replace(observed, source_item_upper_bound=EXACT_SCAN_LIMIT + 1)
+        with self.assertRaises(LocalVectorRelevanceError):
+            _invoke(oversized)
+
+    def test_untrusted_capability_payload_cannot_supply_authority_or_change_space(self):
+        from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+            NativeVectorIndexCapability,
+        )
+
+        request = _ranking_request(
+            phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+            upper_bound=1,
+        )
+        cap = NativeVectorIndexCapability(
+            "synthetic.ivf.v1", digest("a"), "ivf", "float32", "cosine", "unit_l2", 1, 8192
+        )
+        for values in (
+            [{**cap.payload, "ddl": "CREATE TABLE"}],
+            [cap.payload] * 2,
+            [{**cap.payload, "minimum_dimensions": 8192}],
+            [{**cap.payload, "representation": "float16"}],
+            [{**cap.payload, "minimum_dimensions": True}],
+        ):
+            raw = {**request.payload, "storage_index_capabilities": values}
+            with self.subTest(count=len(values)), self.assertRaises(LocalVectorRelevanceError):
+                plan_host_projection(raw, _context(request))
+
     def test_describe_rejects_too_large_source(self) -> None:
         oversized = _ranking_request(
             phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,

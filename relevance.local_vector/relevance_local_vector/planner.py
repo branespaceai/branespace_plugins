@@ -6,6 +6,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from branespace.plugin_api.contracts.models.embed_v1 import ModelEmbeddingVectorSpace
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    NativeVectorIndexCapability,
+)
 
 from .constants import (
     EXACT_ALGORITHM_ID,
@@ -62,6 +65,7 @@ _REQUEST_FIELDS = frozenset(
         "embedding_binding_digest",
         "vector_space",
         "source_item_upper_bound",
+        "storage_index_capabilities",
         "expected_ranking_descriptor",
     }
 )
@@ -148,6 +152,19 @@ def _request_payload(value: Any) -> dict[str, Any]:
     require_digest(payload["route_support_digest"])
     _text(payload["settings_revision"], maximum=255)
     require_digest(payload["settings_digest"])
+    capabilities = tuple(
+        NativeVectorIndexCapability.from_payload(value)
+        for value in _sequence(payload["storage_index_capabilities"], maximum=8)
+    )
+    keys = tuple(value.index_kind_id for value in capabilities)
+    if keys != tuple(sorted(set(keys))):
+        failure()
+    if capabilities:
+        if payload["phase"] == "select_embedding_target":
+            failure()
+        space = parse_vector_space(payload["vector_space"])
+        if any(not value.supports(space) for value in capabilities):
+            failure()
     return payload
 
 
