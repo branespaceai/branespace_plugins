@@ -197,6 +197,7 @@ def revectorize(request: Any, context: Any) -> dict[str, object]:
                 inputs,
                 {"building"},
             )
+        context.prepare_index()
         _require_exact_checkpoint(context, "active")
     elif inputs.phase == _PHASE_CUTOVER_RECONCILIATION:
         _require_exact_checkpoint(context, "cutover_reserved")

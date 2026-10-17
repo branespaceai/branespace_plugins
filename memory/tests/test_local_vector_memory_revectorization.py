@@ -36,6 +36,7 @@ class LocalVectorMemoryRevectorizationTests(unittest.TestCase):
             [8, 2],
         )
         fixture.context.prepare_generation.assert_called_once_with()
+        fixture.context.prepare_index.assert_called_once_with()
         fixture.context.promote.assert_called_once()
         self.assertEqual(fixture.transaction_count, len(fixture.confirmations))
         self.assertEqual(fixture.record.cursor, (10, "memory-10"))
@@ -245,3 +246,23 @@ class LocalVectorMemoryRevectorizationTests(unittest.TestCase):
         fixture.context.embed_documents.assert_not_called()
         fixture.view.commit_page.assert_not_called()
         fixture.context.promote.assert_not_called()
+
+    def test_index_failure_preserves_ready_shadow_without_promotion(self):
+        fixture = RebuildFixture()
+        fixture.context.prepare_index.side_effect = RuntimeError(
+            "synthetic unknown index"
+        )
+        with self.assertRaises(RuntimeError):
+            self.run_rebuild(fixture)
+        self.assertEqual(fixture.record.state, "ready")
+        self.assertEqual(fixture.context.embed_documents.call_count, 2)
+        fixture.context.promote.assert_not_called()
+
+    def test_ready_shadow_resume_builds_index_without_reembedding(self):
+        fixture = RebuildFixture()
+        fixture.record = replace(fixture.record, state="ready")
+        self.run_rebuild(fixture)
+        fixture.context.embed_documents.assert_not_called()
+        fixture.context.prepare_generation.assert_not_called()
+        fixture.context.prepare_index.assert_called_once_with()
+        fixture.context.promote.assert_called_once()

@@ -65,6 +65,7 @@ class RebuildFixture:
         self.view.abandon.side_effect = self.abandon
         self.context = SimpleNamespace(
             prepare_generation=Mock(side_effect=self.prepare_generation),
+            prepare_index=Mock(side_effect=self.prepare_index),
             job_id=self.job_id,
             phase="build",
             memory_scope_id="tests.memory.scope",
@@ -91,6 +92,12 @@ class RebuildFixture:
         ):
             raise AssertionError(
                 "preparation must follow committed generation creation"
+            )
+
+    def prepare_index(self):
+        if self.in_transaction or self.record.state != "ready":
+            raise AssertionError(
+                "index construction requires committed complete vector coverage"
             )
 
     def transaction(self, work):
