@@ -636,3 +636,110 @@ class NativeLexicalCacheTests(unittest.TestCase):
         self.allowed = False
         with self.assertRaises(RuntimeError):
             self.read()
+
+
+class RecordProjectionReadTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+
+        from relevance_local_vector import projection
+        from relevance_local_vector.vectors import encode_f32
+
+        self.projection, self.space = projection, SimpleNamespace(dimensions=3)
+        self.facets, declarations, self.rows = [], [], []
+        for index, name in enumerate(("note", "title")):
+            digest = "sha256:" + str(index) * 64
+            facet = {
+                "source_plugin_id": "test.records",
+                "facet_id": "record." + name,
+                "facet_declaration_digest": digest,
+            }
+            self.facets.append(facet)
+            declarations.append(
+                SimpleNamespace(
+                    facet_id=facet["facet_id"],
+                    stable_brane_type="test.record",
+                    version_brane_type="test.record.version",
+                    presentable_source_relation_type="test.record.has_version",
+                )
+            )
+            self.rows.append(
+                SimpleNamespace(
+                    source=SimpleNamespace(
+                        record_id="record",
+                        version_id="version",
+                        key=("version", digest),
+                        content_object_id=SimpleNamespace(value="sha256:" + "a" * 64),
+                        facet_id=facet["facet_id"],
+                        facet_declaration_digest=digest,
+                    ),
+                    vector_f32le=encode_f32((1.0, 0.0, 0.0)),
+                    lexical_terms=(),
+                )
+            )
+        self.header = SimpleNamespace(
+            source_plugin_id="test.records",
+            target_authority_id="test.records/local",
+            semantic_facets=tuple(declarations),
+            facets=SimpleNamespace(
+                declarations=tuple(
+                    SimpleNamespace(
+                        facet_id=facet["facet_id"],
+                        facet_declaration_digest=facet["facet_declaration_digest"],
+                        payload={
+                            key: value for key, value in facet.items() if key != "source_plugin_id"
+                        },
+                    )
+                    for facet in self.facets
+                )
+            ),
+        )
+        self.cursors = []
+
+        def page(*, after=None):
+            self.cursors.append(after)
+            return tuple(row for row in self.rows if after is None or row.source.key > after)[:1]
+
+        self.view = SimpleNamespace(vector_count=lambda: len(self.rows), record_vectors=page)
+        self.target_classes = tuple(
+            facet | {"brane_type_id": "test.record", "version_brane_type_id": "test.record.version"}
+            for facet in self.facets
+        )
+
+    def read(self, classes):
+        return self.projection._record_documents(self.view, self.header, self.space, classes)
+
+    def test_filtering_first_facet_does_not_truncate_later_pages(self):
+        (document,) = self.read(self.target_classes[1:])
+        self.assertEqual(self.cursors, [None, self.rows[0].source.key])
+        self.assertEqual(document.claim_payload["facet"], self.facets[1])
+        self.assertEqual(document.claim_payload["target"]["version_brane_id"], "version")
+        self.assertEqual(
+            document.claim_payload["source_lineage"],
+            [
+                {
+                    "relation_type_id": "test.record.has_version",
+                    "source": document.claim_payload["target"],
+                }
+            ],
+        )
+        self.assertEqual(document.vector, (1.0, 0.0, 0.0))
+        self.assertIsNone(document.candidate)
+
+    def test_distinct_facets_are_preserved_before_record_ranking(self):
+        documents = self.read(self.target_classes)
+        self.assertEqual(len(documents), 2)
+        self.assertNotEqual(documents[0].key, documents[1].key)
+        self.assertNotEqual(
+            documents[0].claim_payload["evidence"], documents[1].claim_payload["evidence"]
+        )
+
+    def test_unknown_facet_is_rejected_and_oversized_corpus_is_not_read(self):
+        self.rows[0].source.facet_declaration_digest = "sha256:" + "f" * 64
+        with self.assertRaises(RuntimeError):
+            self.read(self.target_classes)
+        self.cursors.clear()
+        self.view.vector_count = lambda: 4097
+        with self.assertRaises(RuntimeError):
+            self.read(self.target_classes)
+        self.assertEqual(self.cursors, [])

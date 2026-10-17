@@ -13,10 +13,17 @@ Core's ordinary plugin lifecycle after the remaining integration gates pass.
 
 ## Current supported slice
 
-The real worker indexes canonical Core text messages. Each vector references an
-exact message, content object, embedding space and generation in the selected
-database. Source deletion and eligibility are enforced there. Physical upload
-and generated-artifact bytes remain in their file store.
+The real worker indexes canonical Core text messages and declared text facets of
+Core-local records. Each vector references its exact message or record version,
+content object, facet where applicable, embedding space and generation in the
+selected database. Source replacement, deletion and eligibility are enforced there.
+Physical upload and generated-artifact bytes remain in their file store.
+
+Record queries reconstruct the declared source relationship from the exact active
+facet declarations. Current ownership is checked before vectors reach the provider;
+result release still checks current source and permission state. Multiple facets
+retain separate vectors, while ordinary ranking returns one result per record.
+Record reads use the bounded exact profile; native record ANN is unfinished.
 
 The provider's planner selects a configured exact embedding target and authors
 an immutable ranking descriptor. A supported personal Oracle deployment with
@@ -55,16 +62,18 @@ cannot run inside a snapshot. A connection may be reused within one invocation,
 but permission decisions are not retained across transactions. Revocation fences
 result release and does not promise cancellation of a native driver call.
 
-Core and plugin integration tests exercise the real indexing worker and HTTP
-query on SQLite, PostgreSQL, MySQL and Oracle. Oracle now also has disposable
+Core and plugin integration tests exercise the real message and record indexing
+worker and HTTP query on SQLite, PostgreSQL, MySQL and Oracle. Oracle now also has disposable
 native-flow checks covering automatic layout/index preparation, native HTTP
 retrieval, lost DDL acknowledgement reconciliation, incremental vector reuse,
 queries against the published generation while a replacement is pending, and
 refusal when its native index is missing. These use a deterministic test model
 and do not qualify the whole engine. SQL Server execution remains unverified.
-Record-source projections, generated-image facets, other native database profiles
-and whole-instance storage cutover remain unfinished. There is no legacy
-private-database fallback.
+Generated-image facets, native record indexing, other native database profiles
+and whole-instance storage cutover remain unfinished. The older private-SQLite
+test harness also still needs conversion to the selected-storage interfaces;
+its broad legacy suite is not claimed passing. There is no legacy private-database
+fallback.
 
 The pure planner receives validated native index capabilities for supported text
 message scopes in the selected store. These are inert facts, without SQL,

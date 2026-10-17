@@ -259,6 +259,82 @@ def _document(row, header, space, facet, *, lexical_only=False):
     )
 
 
+def _record_documents(view, header, space, target_classes):
+    facets = {}
+    for declaration in header.semantic_facets:
+        matches = tuple(
+            facet for facet in header.facets.declarations if facet.facet_id == declaration.facet_id
+        )
+        if len(matches) != 1:
+            unavailable()
+        facet = {"source_plugin_id": header.source_plugin_id, **dict(matches[0].payload)}
+        target_class = {
+            **facet,
+            "brane_type_id": declaration.stable_brane_type,
+            "version_brane_type_id": declaration.version_brane_type,
+        }
+        facets[(declaration.facet_id, matches[0].facet_declaration_digest)] = (
+            facet,
+            declaration,
+            target_class in target_classes,
+        )
+    count = view.vector_count()
+    if count > EXACT_SCAN_LIMIT:
+        unavailable()
+    cursor, scanned, documents = None, 0, []
+    while scanned < count:
+        rows = view.record_vectors(after=cursor)
+        if not rows or scanned + len(rows) > count:
+            unavailable()
+        for row in rows:
+            source = row.source
+            selected = facets.get((source.facet_id, source.facet_declaration_digest))
+            if selected is None:
+                unavailable()
+            facet, declaration, requested = selected
+            if not requested:
+                continue
+            target = {
+                "authority_id": header.target_authority_id,
+                "brane_type_id": declaration.stable_brane_type,
+                "brane_id": source.record_id,
+                "version_brane_type_id": declaration.version_brane_type,
+                "version_brane_id": source.version_id,
+            }
+            documents.append(
+                Document(
+                    key=target_key(target, facet),
+                    claim_payload={
+                        "target": target,
+                        "facet": facet,
+                        "presentable_parent": target,
+                        "source_lineage": [
+                            {
+                                "relation_type_id": declaration.presentable_source_relation_type,
+                                "source": target,
+                            }
+                        ],
+                        "evidence": {
+                            "evidence_type_id": "relevance.material.v1",
+                            "evidence_digest": canonical_digest(
+                                {
+                                    "target": target,
+                                    "content_object_id": source.content_object_id.value,
+                                    "facet": facet,
+                                }
+                            ),
+                        },
+                    },
+                    vector=decode_f32(row.vector_f32le, dimensions=space.dimensions),
+                    lexical={term.token: term.count for term in row.lexical_terms},
+                )
+            )
+        if cursor == rows[-1].source.key:
+            unavailable()
+        cursor, scanned = rows[-1].source.key, scanned + len(rows)
+    return tuple(sorted(documents, key=lambda item: item.key))
+
+
 def read_documents(context, generation, target_classes):
     space = context.vector_space
 
@@ -266,6 +342,8 @@ def read_documents(context, generation, target_classes):
         header = view.generation()
         if _generation(header, space) != generation:
             unavailable()
+        if header.corpus_id == "kernel.domain_records":
+            return _record_documents(view, header, space, target_classes)
         facet = _message_facet(header, target_classes)
         if facet is None:
             return ()

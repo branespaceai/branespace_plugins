@@ -8,6 +8,7 @@ from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
     MessageVector,
     ProjectionGenerationRecord,
     ProjectionOperationRecord,
+    RecordVector,
 )
 from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
     ProjectionOperationState as Operation,
@@ -61,16 +62,25 @@ def maintain_host_projection(request, context):
         cursor, copied = None, 0
         while True:
             page = storage.with_transaction(
-                lambda state, cursor=cursor: state.seed_vectors(after_message_id=cursor)
+                lambda state, cursor=cursor: state.seed_vectors(
+                    **(
+                        {"after_record": cursor}
+                        if bound.source_kind == "record"
+                        else {"after_message_id": cursor}
+                    )
+                )
             )
             copied += page.copied
             if copied > MAX_INDEX_ITEMS:
                 failure()
             if page.complete:
                 break
-            if page.after_message_id is None or page.after_message_id == cursor:
+            following = (
+                page.after_record if bound.source_kind == "record" else page.after_message_id
+            )
+            if following is None or following == cursor:
                 failure()
-            cursor = page.after_message_id
+            cursor = following
         revision = parsed.base_generation.indexed_through_revision
         receipt = _provider_receipt(
             request=parsed,
@@ -151,14 +161,7 @@ def _dispatch(state):
 
 def _apply(request, context, vector_space):
     storage = context.projection_storage
-    references = {item.message_id: item for item in storage.binding.message_sources}
-    if len(references) != len(request.items) or any(
-        item["target"]["brane_id"] not in references
-        or item["facet"]["facet_id"] != "message.text"
-        or "document_text" not in item
-        for item in request.items
-    ):
-        failure()
+    references = _source_references(request.items, storage.binding)
     vectors = ()
     if request.items:
         response = context.embed_documents(
@@ -172,18 +175,20 @@ def _apply(request, context, vector_space):
             or embedding.dimensions != vector_space.dimensions
         ):
             failure()
-        vectors = tuple(
-            MessageVector(
-                item["target"]["brane_id"],
-                references[item["target"]["brane_id"]].content_object_id,
-                raw,
-                tuple(
-                    MessageLexicalTerm(token, count)
-                    for token, count in sorted(lexical_features(item["document_text"]).items())
-                ),
+        values = []
+        for item, reference, raw in zip(
+            request.items, references, embedding.encoded_vectors, strict=True
+        ):
+            terms = tuple(
+                MessageLexicalTerm(token, count)
+                for token, count in sorted(lexical_features(item["document_text"]).items())
             )
-            for item, raw in zip(request.items, embedding.encoded_vectors, strict=True)
-        )
+            values.append(
+                RecordVector(reference, raw, terms)
+                if storage.binding.source_kind == "record"
+                else MessageVector(reference.message_id, reference.content_object_id, raw, terms)
+            )
+        vectors = tuple(values)
     revision = request.indexed_through_revision
     receipt = _provider_receipt(
         request=request,
@@ -201,6 +206,49 @@ def _apply(request, context, vector_space):
 
     # Eligibility/deletion remain canonical selected-database facts.
     return storage.with_transaction(publish)
+
+
+def _source_references(items, binding):
+    if binding.source_kind == "message":
+        sources = {value.message_id: value for value in binding.message_sources}
+        keys = tuple(item["target"]["brane_id"] for item in items)
+        if binding.record_sources or any(
+            item["facet"]["facet_id"] != "message.text" for item in items
+        ):
+            failure()
+    elif binding.source_kind == "record":
+        sources = {
+            (
+                value.record_id,
+                value.version_id,
+                value.facet_id,
+                value.facet_declaration_digest,
+            ): value
+            for value in binding.record_sources
+        }
+        keys = tuple(
+            (
+                item["target"]["brane_id"],
+                item["target"]["version_brane_id"],
+                item["facet"]["facet_id"],
+                item["facet"]["facet_declaration_digest"],
+            )
+            for item in items
+        )
+        if binding.message_sources:
+            failure()
+    else:
+        failure()
+    if (
+        len(sources) != len(items)
+        or len(set(keys)) != len(keys)
+        or any(
+            key not in sources or "document_text" not in item
+            for key, item in zip(keys, items, strict=True)
+        )
+    ):
+        failure()
+    return tuple(sources[key] for key in keys)
 
 
 def _complete(state, request, receipt, *, inherited=False):
