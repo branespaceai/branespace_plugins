@@ -32,10 +32,17 @@ selected adapter enforces matching receipts, tombstone references and atomicity.
 Rebuild interlocks defer forgetting without a final receipt, and promotion
 readiness still permits completed receipt replay and decline.
 
-Revectorization shadow generations, checkpoints and promotion still require
-conversion before this source can be activated as a complete plugin. Failed
-selected-store access never falls back to private SQLite. This is not an old-home
-migration or release-qualified functionality. No dev instance was changed.
+Revectorization now uses the scoped `rebuild_v1` interface for shadow generations,
+checkpoints and promotion as well. The actual handler completes the host Job
+workflow on SQLite, PostgreSQL, Oracle and MySQL. SQLite checks cover restart,
+lost acknowledgements, cancellation and premature-promotion rejection. Model
+calls remain outside storage callbacks; committed batches are not embedded again
+on restart. SQL and database lifecycle routines remain behind the selected adapter.
+
+Native Memory ANN, SQL Server execution, backup/restore and the full activation
+cutover still require verification before this source is ready for dev activation.
+Failed selected-store access never falls back to private SQLite. This is not an
+old-home migration or release-qualified functionality. No dev instance was changed.
 See Core's `docs/design/storage/memory-corpus-storage-rd.md` for the exact test
 commands, captured-scope facade checks and remaining boundaries.
 

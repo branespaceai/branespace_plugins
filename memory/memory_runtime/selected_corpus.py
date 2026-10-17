@@ -2,7 +2,7 @@
 
 The host owns transaction custody and exact scope. This plugin still decides
 what to retain, confirms model generations and ranks its bounded recall set.
-Manager and revectorization lifecycle storage is being converted separately.
+Manager and revectorization use their own scoped selected-store views.
 """
 
 from uuid import NAMESPACE_URL, uuid4, uuid5
