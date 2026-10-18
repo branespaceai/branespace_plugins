@@ -117,7 +117,7 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
             *(
                 digest
                 for facet, digest in CRM_SEMANTIC_FACET_DIGESTS.items()
-                if facet != "crm.query_report.summary.text.v1"
+                if not facet.startswith("crm.query_report.")
             ),
         ):
             self.assertIn(digest, source)
@@ -601,7 +601,9 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
 
     def test_report_declaration_facets_and_generation_match_the_manifest(self) -> None:
         source = next(
-            (REPOSITORY_ROOT / "supabase/migrations").glob("*_query_reports_generation_2.sql")
+            (REPOSITORY_ROOT / "supabase/migrations").glob(
+                "*_typed_report_history_generation_3.sql"
+            )
         ).read_text()
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text())
 
@@ -655,7 +657,7 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
         )
         self.assertEqual(len(records), 6)
         for expected in (
-            records["crm.query_report.v1"],
+            records["crm.query_report.v2"],
             record_set,
             authority,
             CRM_SUPABASE_RELEVANCE_GENERATION_DIGEST,

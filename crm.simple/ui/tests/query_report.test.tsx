@@ -9,8 +9,8 @@ beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} unobserv
 afterEach(() => { cleanups.splice(0).forEach(cleanup => cleanup()); document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 function reportDocument(): ReportDocument {
-  return { schema_version: 1, title: "Contacts associated with Havířov accounts", query_description: "Contacts whose associated organization's billing city is Havířov.",
-    source_record_type: "crm.contact.v2", query_json: '{"operation":"select","record_type_id":"crm.contact.v2","limit":50}', source_corpus_revision: 8,
+  return { schema_version: 2, title: "Contacts associated with Havířov accounts", query_description: "Contacts whose associated organization's billing city is Havířov.",
+    source_record_type: "crm.contact.v2", query: { conditions: [], order_by: [] }, row_projection: "crm.contact.summary.v1", source_corpus_revision: 8,
     selected_fields: ["full_name", "lifecycle_stage", "job_title"], scanned: 30, matched_in_window: 3, returned_count: 3, offset: 0, limit: 50,
     order_scope: "scanned_window", scan_complete: false, complete: false, has_more: true, semantic_summary: "Three saved contact rows associated with Havířov accounts. Partial query snapshot.",
     rows: [{ record_id: uuid(1), revision: 2, full_name: "Zoë Novák", lifecycle_stage: "lead", job_title: "Buyer" },
@@ -18,7 +18,7 @@ function reportDocument(): ReportDocument {
       { record_id: uuid(3), revision: 3, full_name: "Boris Černý", lifecycle_stage: "lead" }] };
 }
 function context(doc = reportDocument()) {
-  const binding = { declaring_plugin_id: "ai.branespace.crm.simple", record_type_id: "crm.query_report.v1", record_id: uuid(99), declaration_digest: `sha256:${"a".repeat(64)}` };
+  const binding = { declaring_plugin_id: "ai.branespace.crm.simple", record_type_id: "crm.query_report.v2", record_id: uuid(99), declaration_digest: `sha256:${"a".repeat(64)}` };
   return { schema_version: 1, subject: { kind: "domain_record", ...binding, observed_revision: 1 }, record: { schema_version: 1, corpus_revision: 10, document: doc,
     record: { ...binding, revision: 2, lifecycle_state: "active", label: doc.title, created_at: "2026-09-28T12:30:00+00:00" } }, host: { theme: "light", display_mode: "inline" } };
 }
@@ -110,6 +110,27 @@ describe("saved contacts report with real UIKit controls", () => {
 });
 
 describe("report boundary validation", () => {
+  it("accepts typed literals and ordered boolean query facts", () => {
+    const doc = reportDocument();
+    doc.query = { conditions: [
+      { kind: "predicate", field: "notes", operator: "in", text_mode: "exact", values: [
+        { kind: "null" }, { kind: "integer", integer_value: 3 }, { kind: "boolean", boolean_value: false },
+        { kind: "float", float_negative: true, float_coefficient: 0, float_exponent: -53 },
+      ] },
+      { kind: "not", operand_count: 1 },
+    ], order_by: [{ field: "full_name", direction: "desc" }] };
+    expect(readReport(context(doc)).document.query).toEqual(doc.query);
+  });
+  it.each([
+    { conditions: [{ kind: "and", operand_count: 2 }], order_by: [] },
+    { conditions: [{ kind: "predicate", field: "notes", operator: "eq", text_mode: "exact", values: [] }], order_by: [] },
+    { conditions: [{ kind: "predicate", field: "notes", operator: "is_null", text_mode: "exact", values: [{ kind: "string", string_value: "true" }] }], order_by: [] },
+    { conditions: [{ kind: "predicate", field: "notes", operator: "eq", text_mode: "exact", values: [{ kind: "string", string_value: "x", hidden: "x" }] }], order_by: [] },
+    { conditions: [], order_by: [{ field: "full_name", direction: "sql" }] },
+  ])("rejects invalid query structure %#", query => {
+    const doc = reportDocument(); doc.query = query;
+    expect(() => readReport(context(doc))).toThrow();
+  });
   it("accepts a newer bound record revision without confusing report corpus with contact corpus", () => {
     const result = readReport(context()); expect(result.revision).toBe(2); expect(result.document.source_corpus_revision).toBe(8);
     expect(stageData(visibleRows(result.document.rows, "all_stages", "", "full_name", false)).map(item => item.value)).toEqual([2, 0, 1, 0]);

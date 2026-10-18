@@ -429,16 +429,16 @@ class CrmSupabaseRelevanceTests(unittest.TestCase):
             [CRM_SUPABASE_CONNECTION_TYPE_ID, "secret_key"],
         )
 
-    def test_report_facet_is_admitted_only_at_generation_two(self) -> None:
+    def test_report_facet_is_admitted_only_at_generation_three(self) -> None:
         request = _request()
         request["target_classes"] = [
             {
                 "source_plugin_id": CRM_PLUGIN_ID,
                 "brane_type_id": "crm.query_report",
                 "version_brane_type_id": "crm.query_report.version",
-                "facet_id": "crm.query_report.summary.text.v1",
+                "facet_id": "crm.query_report.summary.text.v2",
                 "facet_declaration_digest": CRM_SEMANTIC_FACET_DIGESTS[
-                    "crm.query_report.summary.text.v1"
+                    "crm.query_report.summary.text.v2"
                 ],
             }
         ]
@@ -451,9 +451,9 @@ class CrmSupabaseRelevanceTests(unittest.TestCase):
             claim = result["claims"][0]
             claim["target"]["brane_type_id"] = "crm.query_report"
             claim["target"]["version_brane_type_id"] = "crm.query_report.version"
-            claim["facet"]["facet_id"] = "crm.query_report.summary.text.v1"
+            claim["facet"]["facet_id"] = "crm.query_report.summary.text.v2"
             claim["facet"]["facet_declaration_digest"] = CRM_SEMANTIC_FACET_DIGESTS[
-                "crm.query_report.summary.text.v1"
+                "crm.query_report.summary.text.v2"
             ]
             claim["source_lineage"][0]["relation_type_id"] = "crm.query_report.has_version"
             return result
@@ -461,23 +461,25 @@ class CrmSupabaseRelevanceTests(unittest.TestCase):
         _FakeTransport.response_factory = staticmethod(response)
         result = self.adapter.execute(request_payload=request, context=_context())
         self.assertEqual(result["claims"][0]["target"]["brane_type_id"], "crm.query_report")
-        self.assertEqual(request["route"]["ranking"]["index_generation"], 2)
+        self.assertEqual(request["route"]["ranking"]["index_generation"], 3)
         self.assertEqual(
             _FakeTransport.instances[0].calls[0][1]["target_classes"], request["target_classes"]
         )
 
     def test_old_generation_is_rejected_before_transport_even_with_valid_seal(self) -> None:
-        request = _request()
-        request["route"]["ranking"]["index_generation"] = 1
-        request["route"].pop("route_digest")
-        request["route"]["route_digest"] = relevance_query_route_digest(request["route"])
-        seal = request.pop("operation_seal")
-        seal["route_digest"] = request["route"]["route_digest"]
-        seal["request_digest"] = relevance_query_request_digest(request)
-        request["operation_seal"] = seal
-        with self.assertRaises(CrmSupabaseRelevanceRejected):
-            self.adapter.execute(request_payload=request, context=_context())
-        self.assertEqual(_FakeTransport.instances, [])
+        for generation in (1, 2):
+            with self.subTest(generation=generation):
+                request = _request()
+                request["route"]["ranking"]["index_generation"] = generation
+                request["route"].pop("route_digest")
+                request["route"]["route_digest"] = relevance_query_route_digest(request["route"])
+                seal = request.pop("operation_seal")
+                seal["route_digest"] = request["route"]["route_digest"]
+                seal["request_digest"] = relevance_query_request_digest(request)
+                request["operation_seal"] = seal
+                with self.assertRaises(CrmSupabaseRelevanceRejected):
+                    self.adapter.execute(request_payload=request, context=_context())
+                self.assertEqual(_FakeTransport.instances, [])
 
     def test_route_and_facet_drift_are_rejected_before_transport(self) -> None:
         for payload in (

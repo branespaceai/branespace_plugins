@@ -7,8 +7,9 @@ from collections import Counter
 from uuid import UUID
 
 from .language import plain, reject
+from .report_query import snapshot
 
-REPORT_TYPE = "crm.query_report.v1"
+REPORT_TYPE = "crm.query_report.v2"
 SOURCE_TYPE = "crm.contact.v2"
 SELECTED_FIELDS = ["full_name", "lifecycle_stage", "job_title"]
 MAX_REPORT_BYTES = 24_576
@@ -57,12 +58,13 @@ def save_report(command, service, definitions, selection_type):
         "fields": SELECTED_FIELDS,
         "limit": command["select"].get("limit", 50),
     }
-    query_json = compact(selection)
-    if len(query_json.encode("utf-8")) > 4096:
+    if len(compact(selection).encode("utf-8")) > 4096:
         reject("report_query_too_large")
     # Reserve the 64th granted host call for one create after describe, two
     # query calls and at most 60 record reads. Selection never retries.
-    result = selection_type(service, definitions, selection, max_reads=60).execute()
+    prepared = selection_type(service, definitions, selection, max_reads=60)
+    query = snapshot(selection)
+    result = prepared.execute()
     rows = [captured_row(row) for row in result["rows"]]
     if len({row["record_id"] for row in rows}) != len(rows):
         reject("invalid_report_source_identity")
@@ -78,11 +80,12 @@ def save_report(command, service, definitions, selection_type):
     # Preserve coverage even when non-ASCII description text reaches its limit.
     summary = summary.encode("utf-8")[:1800].decode("utf-8", errors="ignore")
     document = {
-        "schema_version": 1,
+        "schema_version": 2,
         "title": command["title"],
         "query_description": command["query_description"],
         "source_record_type": SOURCE_TYPE,
-        "query_json": query_json,
+        "query": query,
+        "row_projection": "crm.contact.summary.v1",
         "source_corpus_revision": result["corpus_revision"],
         "selected_fields": SELECTED_FIELDS,
         "scanned": result["scanned"],

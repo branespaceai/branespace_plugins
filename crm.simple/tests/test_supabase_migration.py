@@ -43,6 +43,7 @@ class SupabaseMigrationContractTests(unittest.TestCase):
                 "20260926221857_plugin_dml_release.sql",
                 "20260927095400_relevance_cosine_contract.sql",
                 "20260927234831_query_reports_generation_2.sql",
+                "20261018023713_typed_report_history_generation_3.sql",
             ),
         )
         self.assertEqual(hashlib.sha256(MIGRATION_PATH.read_bytes()).hexdigest(), BASELINE_SHA256)
@@ -201,6 +202,42 @@ class SupabaseMigrationContractTests(unittest.TestCase):
             self.assertIsNone(re.search(rf"grant\s+.+?\s+to\s+{role}(?:\s|;)", source))
         self.assertNotIn("create role", source)
         self.assertNotIn("alter role", source)
+
+    def test_typed_reports_enforce_private_exact_version_references(self) -> None:
+        source = next(
+            MIGRATION_PATH.parent.glob("*_typed_report_history_generation_3.sql")
+        ).read_text()
+        prior = next(MIGRATION_PATH.parent.glob("*_query_reports_generation_2.sql")).read_text()
+        rows = r"\('(branespace_crm_[^']+)', '([a-f0-9]{64})', '([a-f0-9]{64})'\)"
+        baselines = {name: after for name, _, after in re.findall(rows, prior)}
+        upgrades = re.findall(rows, source)
+        self.assertEqual({name for name, _, _ in upgrades}, set(baselines))
+        for name, before, after in upgrades:
+            self.assertEqual(before, baselines[name])
+            self.assertNotEqual(after, before)
+        for invariant in (
+            "primary key (report_version_brane_id, row_ordinal)",
+            "foreign key (contact_version_brane_id, contact_record_id, contact_record_type_id,",
+            "(version_brane_id, record_id, record_type_id, declaration_digest, revision)",
+            "row_ordinal between 1 and 50",
+            "where record_id = v_record_id and revision = v_revision",
+            "CRM report source version is unavailable",
+            "CRM typed reports require a fresh authority",
+            "query_report_contact_versions enable row level security",
+            "query_report_contact_versions force row level security",
+            "from public, anon, authenticated",
+            "security invoker set search_path = pg_catalog",
+            "after insert on branespace_crm_private.domain_record_versions",
+            "on conflict (generation) do nothing",
+            "from new_generation as generation",
+            "advance_semantic_checkpoint(3)",
+        ):
+            self.assertIn(invariant, source)
+        self.assertNotIn("security definer", source.casefold())
+        self.assertNotIn("grant update", source.casefold())
+        self.assertNotIn("grant delete", source.casefold())
+        self.assertNotIn("delete from", source.casefold())
+        self.assertNotIn("update branespace_crm_private.domain_record_current", source)
 
 
 if __name__ == "__main__":

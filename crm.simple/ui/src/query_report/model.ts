@@ -1,7 +1,8 @@
 import type { PieDatum } from "@brane-uikit";
+import { validQuery, type QuerySnapshot } from "./query";
 import { object } from "../contextual/bridge";
 export const viewTypeId = "crm.simple.query_report.contextual.v1";
-const pluginId = "ai.branespace.crm.simple", recordTypeId = "crm.query_report.v1";
+const pluginId = "ai.branespace.crm.simple", recordTypeId = "crm.query_report.v2";
 export const stages = ["lead", "qualified", "customer", "other"] as const;
 export type Stage = typeof stages[number];
 export interface ReportRow {
@@ -9,8 +10,8 @@ export interface ReportRow {
   job_title?: string;
 }
 export interface ReportDocument {
-  schema_version: 1; title: string; query_description: string; source_record_type: "crm.contact.v2";
-  query_json: string; source_corpus_revision: number; scanned: number; matched_in_window: number;
+  schema_version: 2; title: string; query_description: string; source_record_type: "crm.contact.v2";
+  query: QuerySnapshot; row_projection: "crm.contact.summary.v1"; source_corpus_revision: number; scanned: number; matched_in_window: number;
   returned_count: number; offset: 0; limit: number; order_scope: "scanned_window";
   selected_fields: ["full_name", "lifecycle_stage", "job_title"]; scan_complete: boolean; has_more: boolean;
   complete: boolean; rows: ReportRow[]; semantic_summary: string;
@@ -25,7 +26,7 @@ const integer = (value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value 
 const identity = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 const digest = (value: unknown): value is string => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
 const timestamp = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
-const documentFields = ["schema_version", "title", "query_description", "source_record_type", "query_json", "source_corpus_revision", "scanned", "matched_in_window", "returned_count", "offset", "limit", "order_scope", "selected_fields", "scan_complete", "has_more", "complete", "rows", "semantic_summary"];
+const documentFields = ["schema_version", "title", "query_description", "source_record_type", "query", "row_projection", "source_corpus_revision", "scanned", "matched_in_window", "returned_count", "offset", "limit", "order_scope", "selected_fields", "scan_complete", "has_more", "complete", "rows", "semantic_summary"];
 export function readReport(value: unknown): Report {
   if (!object(value) || value.schema_version !== 1 || !object(value.subject) || !object(value.record) || value.record.schema_version !== 1 ||
       !object(value.record.record) || !object(value.record.document)) throw new Error("Invalid report context.");
@@ -37,8 +38,8 @@ export function readReport(value: unknown): Report {
     throw new Error("This report is no longer available for this view.");
   }
   const doc = value.record.document;
-  if (!keys(doc, documentFields) || doc.schema_version !== 1 || doc.source_record_type !== "crm.contact.v2" ||
-      !text(doc.title, 160, 1) || !text(doc.query_description, 512, 1) || !text(doc.query_json, 4096, 1) || !text(doc.semantic_summary, 1800, 1) ||
+  if (!keys(doc, documentFields) || doc.schema_version !== 2 || doc.source_record_type !== "crm.contact.v2" ||
+      !text(doc.title, 160, 1) || !text(doc.query_description, 512, 1) || !validQuery(doc.query) || doc.row_projection !== "crm.contact.summary.v1" || !text(doc.semantic_summary, 1800, 1) ||
       !integer(doc.source_corpus_revision) || !integer(doc.scanned, 0, 50) || !integer(doc.matched_in_window, 0, Number(doc.scanned)) ||
       !integer(doc.returned_count, 0, Number(doc.matched_in_window)) || !integer(doc.limit, 1, 50) || Number(doc.returned_count) > Number(doc.limit) ||
       doc.offset !== 0 || doc.order_scope !== "scanned_window" || !Array.isArray(doc.selected_fields) ||

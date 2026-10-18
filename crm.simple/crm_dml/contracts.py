@@ -5,7 +5,7 @@ from __future__ import annotations
 PLUGIN_ID = "ai.branespace.crm.simple"
 CAPABILITY = "crm.records.dml"
 PROVIDER_ID = PLUGIN_ID + ".dml"
-CONTRACT_DIGEST = "sha256:8caa68a285991cdc09fadd35a481bd930fb7666d6f5fe0ff583a43dba53e53d7"
+CONTRACT_DIGEST = "sha256:194128b44423cf3f6a23f10b54b0d6193d5fe9feb9f698b02475e581e6363d1b"
 PUBLIC_NAME = "crm_dml"
 RECORD_TYPES = (
     "crm.account.v1",
@@ -13,7 +13,7 @@ RECORD_TYPES = (
     "crm.contact_account_relationship.v1",
     "crm.opportunity.v1",
     "crm.activity.v1",
-    "crm.query_report.v1",
+    "crm.query_report.v2",
 )
 POLICY = {
     "effect_floor": "non_idempotent_write",
@@ -60,10 +60,10 @@ def package() -> dict:
         }
 
     return {
-        "contract_id": CAPABILITY + ".v3",
+        "contract_id": CAPABILITY + ".v4",
         "capability_name": CAPABILITY,
         "semantic_profile": {
-            "profile_id": CAPABILITY + ".semantics.v3",
+            "profile_id": CAPABILITY + ".semantics.v4",
             "media_type": "text/markdown;charset=utf-8",
             "document": (
                 "One bounded logical_record_dml.v1 statement for activated same-plugin records. "
@@ -75,7 +75,8 @@ def package() -> dict:
                 "supported. All operations carry write-risk per-operation approval. "
                 "No mutation is retried; incomplete scans and uncertain effects remain explicit. "
                 "An explicit report operation saves one bounded historical contact selection "
-                "as crm.query_report.v1 using canonical create; ordinary select has no effect. "
+                "as crm.query_report.v2 with typed query facts and exact retained-version references "
+                "using canonical create; ordinary select has no effect. "
                 "Captured coverage and source revisions are historical, not an atomic live query. "
                 "Reports cannot be inserted or replaced directly by this tool. "
                 "Successful SELECT also returns a bounded presentation_json snapshot for an "
@@ -119,7 +120,7 @@ def declaration() -> dict:
                                 "record_type_id": record_type,
                                 "operations": (
                                     ["describe", "query", "read", "create", "tombstone"]
-                                    if record_type == "crm.query_report.v1"
+                                    if record_type == "crm.query_report.v2"
                                     else [
                                         "describe",
                                         "query",

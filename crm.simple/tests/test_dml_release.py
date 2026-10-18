@@ -20,7 +20,7 @@ class DmlReleaseTests(unittest.TestCase):
             declaration(), steward_plugin_id=PLUGIN_ID
         )
         self.assertEqual(family.policy.payload["contract_digest"], CONTRACT_DIGEST)
-        self.assertEqual(declaration()["package"]["contract_id"], "crm.records.dml.v3")
+        self.assertEqual(declaration()["package"]["contract_id"], "crm.records.dml.v4")
         self.assertEqual(
             declaration()["package"]["request_schema"]["schema_id"], "crm.records.dml.request.v1"
         )

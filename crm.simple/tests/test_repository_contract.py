@@ -119,9 +119,11 @@ class ManifestContractTests(unittest.TestCase):
                 "web/query_report.js",
                 "web/query_report.css",
                 "supabase/migrations/20260927234831_query_reports_generation_2.sql",
+                "supabase/migrations/20261018023713_typed_report_history_generation_3.sql",
                 "crm_dml/presentation.py",
                 "web/query_result.js",
                 "web/query_result.css",
+                "crm_dml/report_query.py",
             ],
         )
         (provider_runtime,) = value["provider_runtime_artifacts"]
@@ -150,7 +152,9 @@ class ManifestContractTests(unittest.TestCase):
                 "supabase/migrations/20260927095400_relevance_cosine_contract.sql",
                 "crm_dml/reports.py",
                 "supabase/migrations/20260927234831_query_reports_generation_2.sql",
+                "supabase/migrations/20261018023713_typed_report_history_generation_3.sql",
                 "crm_dml/presentation.py",
+                "crm_dml/report_query.py",
             ],
         )
         record_provider, relevance_provider, dml_provider = value["capabilities"]["provides"]
@@ -233,10 +237,10 @@ class ManifestContractTests(unittest.TestCase):
 
         self.assertEqual(
             tuple(item["record_type_id"] for item in declarations),
-            (*RECORD_TYPE_IDS, "crm.query_report.v1"),
+            (*RECORD_TYPE_IDS, "crm.query_report.v2"),
         )
         self.assertEqual(len(value["brane_types"]), 12)
-        self.assertEqual(len(value["relation_types"]), 20)
+        self.assertEqual(len(value["relation_types"]), 21)
         self.assertEqual(len(value["event_types"]), 18)
         self.assertEqual(len(set(value["brane_types"])), len(value["brane_types"]))
         self.assertEqual(len(set(value["relation_types"])), len(value["relation_types"]))
@@ -289,13 +293,13 @@ class ManifestContractTests(unittest.TestCase):
             self.assertTrue(set(schema["required"]).issubset(schema["properties"]))
             self.assertGreaterEqual(len(schema["required"]), 1)
 
-            def bounded(property_schema):
+            def bounded(property_schema, path=()):
                 kind = property_schema["type"]
                 self.assertIn(kind, {"object", "string", "array", "integer", "boolean"})
                 if kind == "object":
                     self.assertIs(property_schema["additionalProperties"], False)
-                    for child in property_schema["properties"].values():
-                        bounded(child)
+                    for name, child in property_schema["properties"].items():
+                        bounded(child, (*path, name))
                 elif (
                     kind == "string"
                     and "enum" not in property_schema
@@ -303,10 +307,15 @@ class ManifestContractTests(unittest.TestCase):
                 ):
                     self.assertGreaterEqual(property_schema["maxLength"], 1)
                 elif kind == "array":
-                    self.assertLessEqual(property_schema["maxItems"], 50)
-                    bounded(property_schema["items"])
+                    limit = {
+                        ("query", "conditions"): 256,
+                        ("query", "conditions", None, "values"): 64,
+                    }.get(path, 50)
+                    self.assertLessEqual(property_schema["maxItems"], limit)
+                    bounded(property_schema["items"], (*path, None))
                 elif kind == "integer" and "const" not in property_schema:
-                    self.assertGreaterEqual(property_schema["minimum"], 0)
+                    minimum = -(2**53 - 1) if path and path[0] == "query" else 0
+                    self.assertGreaterEqual(property_schema["minimum"], minimum)
                     self.assertLessEqual(property_schema["maximum"], 2**53 - 1)
 
             bounded(schema)
@@ -317,6 +326,18 @@ class ManifestContractTests(unittest.TestCase):
                 *declaration["semantic_fields"],
             }
             for reference in declaration.get("record_references", []):
+                if "field" not in reference:
+                    self.assertEqual(declaration["record_type_id"], "crm.query_report.v2")
+                    self.assertEqual(
+                        reference,
+                        {
+                            "record_id_path": ["rows", None, "record_id"],
+                            "revision_path": ["rows", None, "revision"],
+                            "target_record_type_id": "crm.contact.v2",
+                            "relation_type": "crm.query_report.version.captures_contact_version",
+                        },
+                    )
+                    continue
                 self.assertIn(reference["field"], schema["properties"])
                 self.assertIn(reference["target_record_type_id"], by_id)
                 self.assertIn(reference["relation_type"], relation_types)
@@ -336,9 +357,9 @@ class ManifestContractTests(unittest.TestCase):
         counts = Counter(item["domain_record_type_id"] for item in presentations)
 
         self.assertEqual(len(presentations), 21)
-        self.assertEqual(set(counts), {*RECORD_TYPE_IDS, "crm.query_report.v1"})
+        self.assertEqual(set(counts), {*RECORD_TYPE_IDS, "crm.query_report.v2"})
         self.assertEqual({counts[key] for key in RECORD_TYPE_IDS}, {4})
-        self.assertEqual(counts["crm.query_report.v1"], 1)
+        self.assertEqual(counts["crm.query_report.v2"], 1)
         self.assertEqual(len({item["id"] for item in presentations}), 21)
         for record_type_id in RECORD_TYPE_IDS:
             operations = {
@@ -366,7 +387,11 @@ class ManifestContractTests(unittest.TestCase):
             self.assertTrue(set(controls).issubset(declaration["record_schema"]["properties"]))
             if operation in {"create", "update"}:
                 self.assertTrue(set(declaration["record_schema"]["required"]).issubset(controls))
-            reference_fields = {item["field"] for item in declaration.get("record_references", [])}
+            reference_fields = {
+                item["field"]
+                for item in declaration.get("record_references", [])
+                if "field" in item
+            }
             for name, control in controls.items():
                 property_schema = declaration["record_schema"]["properties"][name]
                 if name in reference_fields:

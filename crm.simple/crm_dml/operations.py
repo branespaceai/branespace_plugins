@@ -40,7 +40,7 @@ def execute(statement: str, service: Any) -> dict[str, Any]:
         from .reports import save_report
 
         return save_report(command, service, definitions, Selection)
-    if record_type == "crm.query_report.v1" and operation in ("insert", "update"):
+    if record_type == "crm.query_report.v2" and operation in ("insert", "update"):
         reject("reports_require_explicit_report_operation")
     arguments = {key: value for key, value in command.items() if key != "operation"}
     # Host schema/reference checks, current authority, durable action identity and
@@ -111,6 +111,7 @@ class Selection:
                 references = {
                     ref["field"]: ref["target_record_type_id"]
                     for ref in definition["record_references"]
+                    if "field" in ref
                 }
                 target = references.get(part)
                 if target not in self.definitions:
@@ -148,6 +149,7 @@ class Selection:
             references = {
                 ref["field"]: ref["target_record_type_id"]
                 for ref in definition["record_references"]
+                if "field" in ref
             }
             target = references[part]
             current = self.read(target, value)

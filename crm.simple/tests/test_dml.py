@@ -386,7 +386,7 @@ class DmlTests(unittest.TestCase):
 
 
 REPORT_ROOT = Path(__file__).resolve().parents[1]
-REPORT = "crm.query_report.v1"
+REPORT = "crm.query_report.v2"
 CONTACT = "crm.contact.v2"
 
 
@@ -395,7 +395,7 @@ class ReportService:
         self.calls, self.revision, self.uncertain = [], 7, False
         self.records = [
             {
-                "record_id": str(UUID(int=index + 1)),
+                "record_id": str(UUID(int=index + 1, version=4)),
                 "revision": index + 1,
                 "lifecycle_state": "active",
                 "document": {
@@ -456,7 +456,11 @@ class ReportService:
         self.calls.append(("create", kwargs))
         if self.uncertain:
             raise RuntimeError("outcome unknown")
-        return {"result_state": "created", "record_id": str(UUID(int=999)), "revision": 1}
+        return {
+            "result_state": "created",
+            "record_id": str(UUID(int=999, version=4)),
+            "revision": 1,
+        }
 
 
 class ReportContext:
@@ -489,6 +493,72 @@ def run_report(service, value=None):
 
 
 class ReportTests(unittest.TestCase):
+    def test_typed_query_preserves_boolean_structure_and_literal_types(self):
+        import math
+
+        from crm_dml.report_query import snapshot
+
+        query = snapshot(
+            {
+                "where": {
+                    "and": [
+                        {"field": "notes", "op": "in", "value": [None, False, 3, -0.0, 0.1, "3"]},
+                        {"not": {"field": "full_name", "op": "eq", "value": "Excluded"}},
+                    ]
+                }
+            }
+        )
+        terms = query["conditions"]
+        self.assertEqual([item["kind"] for item in terms], ["predicate", "predicate", "not", "and"])
+        self.assertEqual([item["operand_count"] for item in terms[2:]], [1, 2])
+        values = terms[0]["values"]
+        self.assertEqual(
+            [item["kind"] for item in values],
+            ["null", "boolean", "integer", "float", "float", "string"],
+        )
+        self.assertTrue(values[3]["float_negative"])
+        self.assertEqual(
+            math.ldexp(values[4]["float_coefficient"], values[4]["float_exponent"]), 0.1
+        )
+        self.assertEqual(values[5]["string_value"], "3")
+
+    def test_saved_report_matches_its_real_inert_declaration(self):
+        from branespace.kernel.domain.extensions.domain_records import (
+            parse_domain_record_type_declarations,
+            validate_domain_record_document,
+        )
+
+        manifest = json.loads((REPORT_ROOT / "plugin.json").read_text())
+        declarations = parse_domain_record_type_declarations(
+            manifest["domain_record_types"],
+            brane_types=manifest["brane_types"],
+            relation_types=manifest["relation_types"],
+            event_types=manifest["event_types"],
+        )
+        declaration = next(item for item in declarations if item.record_type_id == REPORT)
+        service = ReportService()
+        run_report(
+            service, report_command(where={"field": "notes", "op": "contains", "value": "Ostrava"})
+        )
+        document = service.calls[-1][1]["document"]
+        validate_domain_record_document(declaration, document)
+        self.assertEqual(
+            declaration.record_references[0].record_id_path, ("rows", None, "record_id")
+        )
+        self.assertEqual(declaration.record_references[0].revision_path, ("rows", None, "revision"))
+
+    def test_unrepresentable_report_literal_fails_before_query_or_write(self):
+        for value in ({"hidden": "object"}, ["nested"], 2**53, -(2**53)):
+            service = ReportService()
+            code = "integer_out_of_range" if type(value) is int else "unsupported_report_literal"
+            with self.subTest(value=value), self.assertRaisesRegex(DmlRejected, code):
+                run_report(
+                    service, report_command(where={"field": "notes", "op": "in", "value": [value]})
+                )
+            self.assertEqual(
+                [name for name, _ in service.calls], [] if type(value) is int else ["describe"]
+            )
+
     def test_explicit_report_saves_minimal_canonical_snapshot_with_coverage(self):
         service = ReportService()
         result = run_report(service)
@@ -498,7 +568,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(create["record_type_id"], REPORT)
         doc = create["document"]
         self.assertEqual(doc["source_corpus_revision"], 7)
-        self.assertEqual(doc["rows"][0]["record_id"], str(UUID(int=1)))
+        self.assertEqual(doc["rows"][0]["record_id"], str(UUID(int=1, version=4)))
         self.assertEqual(doc["rows"][1]["revision"], 2)
         self.assertEqual(
             (doc["scanned"], doc["matched_in_window"], doc["returned_count"]), (3, 3, 3)
@@ -507,7 +577,10 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(doc["has_more"])
         self.assertNotIn("email", json.dumps(doc))
         self.assertNotIn("private-cursor", json.dumps(doc))
-        self.assertEqual(json.loads(doc["query_json"])["fields"], doc["selected_fields"])
+        self.assertNotIn("query_json", doc)
+        self.assertEqual(doc["schema_version"], 2)
+        self.assertEqual(doc["query"], {"conditions": [], "order_by": []})
+        self.assertEqual(doc["row_projection"], "crm.contact.summary.v1")
 
     def test_plain_selection_stays_read_only_and_report_receipt_is_confirmed(self):
         for value, certainty in (
@@ -549,7 +622,19 @@ class ReportTests(unittest.TestCase):
         doc = service.calls[-1][1]["document"]
         self.assertEqual(doc["rows"][0]["full_name"], "Mr. Bean")
         self.assertEqual(doc["returned_count"], 3)
-        self.assertIn("havirov", doc["query_json"])
+        self.assertEqual(
+            doc["query"]["conditions"],
+            [
+                {
+                    "kind": "predicate",
+                    "field": "notes",
+                    "operator": "contains",
+                    "text_mode": "folded",
+                    "values": [{"kind": "string", "string_value": "havirov"}],
+                }
+            ],
+        )
+        self.assertEqual(doc["query"]["order_by"], [{"field": "full_name", "direction": "desc"}])
         self.assertNotIn("notes", doc["rows"][0])
 
     def test_report_grammar_rejects_continuations_arbitrary_fields_and_other_types(self):
@@ -572,10 +657,12 @@ class ReportTests(unittest.TestCase):
             service = ReportService()
             value = {"operation": op, "record_type_id": REPORT, "document": {}}
             if op == "update":
-                value.update(record_id=str(UUID(int=999)), expected_revision=1)
+                value.update(record_id=str(UUID(int=999, version=4)), expected_revision=1)
             with self.assertRaisesRegex(DmlRejected, "reports_require_explicit"):
                 run_report(service, value)
-            self.assertEqual([name for name, _ in service.calls], ["describe"])
+            self.assertEqual(
+                [name for name, _ in service.calls], [] if type(value) is int else ["describe"]
+            )
 
     def test_unknown_create_is_never_retried_or_completed(self):
         service = ReportService()
@@ -598,7 +685,7 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(any(name == "create" for name, _ in service.calls))
 
     def test_invalid_source_ids_and_duplicate_rows_fail_before_create(self):
-        for bad in ("malformed", str(UUID(int=2))):
+        for bad in ("malformed", str(UUID(int=2, version=4))):
             service = ReportService()
             service.records[0]["record_id"] = bad
             with self.assertRaises(DmlRejected):
@@ -664,7 +751,7 @@ class ReportTests(unittest.TestCase):
         facet = next(
             item
             for item in manifest["semantic_facets"]
-            if item["facet_id"] == "crm.query_report.summary.text.v1"
+            if item["facet_id"] == "crm.query_report.summary.text.v2"
         )
         self.assertEqual(facet["material_selector"], "/semantic_summary")
         self.assertIn(view["script_path"], manifest["runtime_artifacts"])

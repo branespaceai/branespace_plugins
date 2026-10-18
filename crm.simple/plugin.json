@@ -36,8 +36,8 @@
         "contract_references": [
           {
             "steward_plugin_id": "ai.branespace.crm.simple",
-            "contract_id": "crm.records.dml.v3",
-            "contract_digest": "sha256:8caa68a285991cdc09fadd35a481bd930fb7666d6f5fe0ff583a43dba53e53d7"
+            "contract_id": "crm.records.dml.v4",
+            "contract_digest": "sha256:194128b44423cf3f6a23f10b54b0d6193d5fe9feb9f698b02475e581e6363d1b"
           }
         ]
       }
@@ -45,12 +45,12 @@
     "requires": [],
     "contracts": [
       {
-        "contract_id": "crm.records.dml.v3",
+        "contract_id": "crm.records.dml.v4",
         "capability_name": "crm.records.dml",
         "semantic_profile": {
-          "profile_id": "crm.records.dml.semantics.v3",
+          "profile_id": "crm.records.dml.semantics.v4",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. No mutation is retried; incomplete scans and uncertain effects remain explicit. An explicit report operation saves one bounded historical contact selection as crm.query_report.v1 using canonical create; ordinary select has no effect. Captured coverage and source revisions are historical, not an atomic live query. Reports cannot be inserted or replaced directly by this tool. Successful SELECT also returns a bounded presentation_json snapshot for an opt-in installed tool-result view; empty string for other operations. This changes no CRM records. Snapshot coverage and omitted columns are explicit."
+          "document": "One bounded logical_record_dml.v1 statement for activated same-plugin records. Schema discovery exposes declared metadata; select scans at most 50 active records per window through authoritative reads with exact corpus revision. Predicates, outgoing reference traversal and window ordering are plugin owned. Insert, full replacement update and logical deletion use host-owned canonical CRUD and exact expected revisions. Neither SQL nor raw database access is supported. All operations carry write-risk per-operation approval. No mutation is retried; incomplete scans and uncertain effects remain explicit. An explicit report operation saves one bounded historical contact selection as crm.query_report.v2 with typed query facts and exact retained-version references using canonical create; ordinary select has no effect. Captured coverage and source revisions are historical, not an atomic live query. Reports cannot be inserted or replaced directly by this tool. Successful SELECT also returns a bounded presentation_json snapshot for an opt-in installed tool-result view; empty string for other operations. This changes no CRM records. Snapshot coverage and omitted columns are explicit."
         },
         "request_schema": {
           "schema_id": "crm.records.dml.request.v1",
@@ -140,7 +140,8 @@
     "crm.activity.version.has_contact",
     "crm.activity.version.has_opportunity",
     "crm.query_report.has_version",
-    "crm.query_report.version.has_content_object"
+    "crm.query_report.version.has_content_object",
+    "crm.query_report.version.captures_contact_version"
   ],
   "event_types": [
     "crm.account.created",
@@ -244,9 +245,11 @@
     "web/query_report.js",
     "web/query_report.css",
     "supabase/migrations/20260927234831_query_reports_generation_2.sql",
+    "supabase/migrations/20261018023713_typed_report_history_generation_3.sql",
     "crm_dml/presentation.py",
     "web/query_result.js",
-    "web/query_result.css"
+    "web/query_result.css",
+    "crm_dml/report_query.py"
   ],
   "provider_runtime_artifacts": [
     {
@@ -275,7 +278,9 @@
         "supabase/migrations/20260927095400_relevance_cosine_contract.sql",
         "crm_dml/reports.py",
         "supabase/migrations/20260927234831_query_reports_generation_2.sql",
-        "crm_dml/presentation.py"
+        "supabase/migrations/20261018023713_typed_report_history_generation_3.sql",
+        "crm_dml/presentation.py",
+        "crm_dml/report_query.py"
       ]
     }
   ],
@@ -517,7 +522,7 @@
       "presentable_source_relation_type": "crm.activity.has_version"
     },
     {
-      "facet_id": "crm.query_report.summary.text.v1",
+      "facet_id": "crm.query_report.summary.text.v2",
       "stable_brane_type": "crm.query_report",
       "version_brane_type": "crm.query_report.version",
       "has_version_relation_type": "crm.query_report.has_version",
@@ -1003,7 +1008,7 @@
       ]
     },
     {
-      "record_type_id": "crm.query_report.v1",
+      "record_type_id": "crm.query_report.v2",
       "stable_brane_type": "crm.query_report",
       "version_brane_type": "crm.query_report.version",
       "has_version_relation_type": "crm.query_report.has_version",
@@ -1011,14 +1016,14 @@
       "created_event_type": "crm.query_report.created",
       "replaced_event_type": "crm.query_report.replaced",
       "tombstoned_event_type": "crm.query_report.tombstoned",
-      "record_schema_id": "crm.query_report.record.v1",
+      "record_schema_id": "crm.query_report.record.v2",
       "record_schema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "schema_version": {
             "type": "integer",
-            "const": 1
+            "const": 2
           },
           "title": {
             "type": "string",
@@ -1033,11 +1038,6 @@
           "source_record_type": {
             "type": "string",
             "const": "crm.contact.v2"
-          },
-          "query_json": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
           },
           "source_corpus_revision": {
             "type": "integer",
@@ -1143,6 +1143,148 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1800
+          },
+          "query": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "conditions": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "predicate",
+                        "and",
+                        "or",
+                        "not"
+                      ]
+                    },
+                    "operand_count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16
+                    },
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "operator": {
+                      "type": "string",
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "lt",
+                        "le",
+                        "gt",
+                        "ge",
+                        "in",
+                        "contains",
+                        "starts_with",
+                        "is_null"
+                      ]
+                    },
+                    "text_mode": {
+                      "type": "string",
+                      "enum": [
+                        "exact",
+                        "folded"
+                      ]
+                    },
+                    "values": {
+                      "type": "array",
+                      "maxItems": 64,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "null",
+                              "string",
+                              "boolean",
+                              "integer",
+                              "float"
+                            ]
+                          },
+                          "string_value": {
+                            "type": "string",
+                            "maxLength": 4096
+                          },
+                          "boolean_value": {
+                            "type": "boolean"
+                          },
+                          "integer_value": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "float_negative": {
+                            "type": "boolean"
+                          },
+                          "float_coefficient": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "float_exponent": {
+                            "type": "integer",
+                            "minimum": -1126,
+                            "maximum": 971
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              },
+              "order_by": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "direction"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "conditions",
+              "order_by"
+            ]
+          },
+          "row_projection": {
+            "type": "string",
+            "const": "crm.contact.summary.v1"
           }
         },
         "required": [
@@ -1150,7 +1292,6 @@
           "title",
           "query_description",
           "source_record_type",
-          "query_json",
           "source_corpus_revision",
           "selected_fields",
           "scanned",
@@ -1163,7 +1304,9 @@
           "complete",
           "has_more",
           "rows",
-          "semantic_summary"
+          "semantic_summary",
+          "query",
+          "row_projection"
         ]
       },
       "display": {
@@ -1175,6 +1318,22 @@
       },
       "semantic_fields": [
         "/semantic_summary"
+      ],
+      "record_references": [
+        {
+          "record_id_path": [
+            "rows",
+            null,
+            "record_id"
+          ],
+          "revision_path": [
+            "rows",
+            null,
+            "revision"
+          ],
+          "target_record_type_id": "crm.contact.v2",
+          "relation_type": "crm.query_report.version.captures_contact_version"
+        }
       ]
     }
   ],
@@ -1986,7 +2145,7 @@
     },
     {
       "id": "crm.query_report.presentation.delete.v1",
-      "domain_record_type_id": "crm.query_report.v1",
+      "domain_record_type_id": "crm.query_report.v2",
       "operation": "delete",
       "title": "Remove contact report",
       "description": "Remove this saved report from active CRM results.",
@@ -2081,7 +2240,7 @@
       "style_path": "web/query_report.css",
       "record_access": [
         {
-          "record_type_id": "crm.query_report.v1",
+          "record_type_id": "crm.query_report.v2",
           "operations": [
             "read"
           ]
@@ -2092,7 +2251,7 @@
       "subject_access": [
         {
           "kind": "domain_record",
-          "record_type_id": "crm.query_report.v1"
+          "record_type_id": "crm.query_report.v2"
         }
       ]
     },
@@ -2111,8 +2270,8 @@
         "capability_name": "crm.records.dml",
         "contract_reference": {
           "steward_plugin_id": "ai.branespace.crm.simple",
-          "contract_id": "crm.records.dml.v3",
-          "contract_digest": "sha256:8caa68a285991cdc09fadd35a481bd930fb7666d6f5fe0ff583a43dba53e53d7"
+          "contract_id": "crm.records.dml.v4",
+          "contract_digest": "sha256:194128b44423cf3f6a23f10b54b0d6193d5fe9feb9f698b02475e581e6363d1b"
         },
         "response_field": "presentation_json"
       }

@@ -118,7 +118,7 @@ person's hometown. Contacts have no separate city field in the current schema.
 ## Saved interactive contact reports
 
 Ask a configured CRM Agent to **save an interactive contact report or chart**.
-The explicit `report` operation creates one canonical `crm.query_report.v1`
+The explicit `report` operation creates one canonical `crm.query_report.v2`
 record in the selected CRM authority. Ordinary `select` operations stay read-only.
 For example:
 
@@ -146,10 +146,20 @@ turn is not guaranteed.
 
 Only `report` creates reports through this tool; direct report inserts and updates
 are rejected. A report may be read, selected, or logically deleted using its exact
-revision. Query JSON is limited to 4 KiB and the saved document to 24 KiB; an
+revision. The input query is limited to 4 KiB and the saved document to 24 KiB; an
 oversized snapshot fails before create and can be requested with a smaller limit.
 An uncertain save is never retried automatically. Existing business CRUD and the
 opportunity editor are unchanged.
+
+The current development report stores its query as bounded typed conditions,
+scalar operands and ordered sort fields. It does not store `query_json`. Only
+scalar operands can be captured in a saved report; ordinary selection syntax
+is unchanged. `crm.contact.summary.v1` names the captured row projection. Each
+row declares its exact contact ID and revision as a historical relationship.
+The selected Core database stores that pair in a native child table with a
+foreign key to the retained source version. Editing or tombstoning a contact
+preserves existing reports; a missing source revision rejects a new capture.
+The saved view validates this model and never executes its stored query.
 
 ## Record authority modes
 
@@ -201,7 +211,7 @@ is unavailable.
 The remote projection uses Supabase Edge Runtime's built-in `gte-small` model
 for both document and query embeddings with mean pooling and normalization. It
 stores 384-dimensional vectors in a private pgvector table and searches the
-immutable generation-2 HNSW cosine index (`m = 16`, `ef_construction = 64`,
+immutable generation-3 HNSW cosine index (`m = 16`, `ef_construction = 64`,
 `ef_search = 100`). Exact model, representation, algorithm, ranking-space,
 rerank, and score-semantics digests fence the generation. A future recipe or
 index change must create a new generation rather than silently changing these
@@ -247,22 +257,29 @@ filename order with a Supabase database owner or migration role:
 4. `supabase/migrations/20260926221857_plugin_dml_release.sql`
 5. `supabase/migrations/20260927095400_relevance_cosine_contract.sql`
 6. `supabase/migrations/20260927234831_query_reports_generation_2.sql`
+7. `supabase/migrations/20261018023713_typed_report_history_generation_3.sql`
 
-For an existing deployment, apply every migration not yet recorded by your
-migration runner, in filename order. Earlier migrations advance the exact
-plugin-version and cosine-score contract checks. The final migration admits the
-sixth canonical type, `crm.query_report.v1`, and its `/semantic_summary` facet.
-It switches the fixed query, readiness and worker RPCs to generation 2 for CRM
-0.7.0. Generation 2 backfills all 23 facets using the same gte-small recipe;
-readiness stays indexing or lagging until the separately scheduled worker has
-caught up. Saved report rows remain canonical remote records, with no local
-mirror. Generation 1, its vectors and unresolved effect history remain intact.
+The final migration admits `crm.query_report.v2` and its new summary facet,
+advances the fixed relevance functions to generation 3, and adds a private
+child table with exact contact-version foreign keys. Its trigger runs in the
+same remote transaction as the report write. Generation 3 uses the same
+gte-small recipe and backfills the 23 active facets once. Prior generations
+and their uncertain work keep their original identities. No local mirror is
+created. The report's query and captured fields remain in this explicitly
+selected external authority's existing canonical document format; Core's
+native field-table layout is not imposed on this separate database.
+
+This R&D schema has no legacy report importer. If the authority contains
+`crm.query_report.v1` records, the new migration refuses the update; use a fresh
+disposable authority for this development source. Connection setup never
+performs this provisioning automatically. Apply only missing migrations in
+filename order and only for the matching plugin source.
 
 The upgrade compares the existing declarations, generation and function bodies
 before changing them. Existing records, source revisions, model recipes,
 policies, function ownership and grants are preserved. Reapplying the exact
 upgrade does not reset checkpoints or enqueue a second backfill. Old source
-versions and generation-1 query requests fail closed after the upgrade. Apply
+versions and generation-1/2 query requests fail closed after the upgrade. Apply
 this SQL only as explicit provisioning for the matching plugin source; source
 verification alone does not establish compatibility of a deployed database.
 
@@ -376,6 +393,15 @@ python3.14 -I -B scripts/verify.py
 The verifier covers source boundaries, strict transport, provider mapping,
 uncertain outcomes, the Edge Function recipe, and SQL migration contracts
 without contacting a real Supabase project. This is focused R&D evidence.
+
+`python3.14 -I -B scripts/rehearse_report_authority.py` exercises the real
+PostgreSQL RPCs, historical foreign keys, replay, replacement, tombstones,
+invalid-reference rollback and role boundaries. It requires Docker and the
+already available `pgvector/pgvector:0.8.7-pg17` image. It creates and removes
+only its randomly named container, exposes no host port, downloads no image
+and contacts no Supabase project. This does not qualify hosted PostgREST or
+Edge Function deployment.
+
 Canonical release qualification additionally requires a committed clean
 checkout, an exact Core compatibility coordinate, immutable artifact digests,
 and explicit release-qualification approval.
@@ -445,8 +471,9 @@ migrations explicitly before using this source release's remote relevance.
 
 ## Development: interactive results from ordinary SELECT
 
-The current development source adds `crm.records.dml.v3` while retaining the
-existing 0.7.0 development package coordinate and remote schema. Exact manifest,
+The current development source uses `crm.records.dml.v4` while retaining the
+0.7.0 development package coordinate. Typed reports require the new explicit
+remote provisioning above when Supabase mode is selected. Exact manifest,
 contract and runtime digests distinguish this revision; no release artifact or
 remote migration is published by this change. Refresh the installed source and
 saved Agent tool selection after updating Core.
