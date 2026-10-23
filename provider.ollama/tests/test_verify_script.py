@@ -18,7 +18,7 @@ def _fixture_git(
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         (
-            verify._trusted_git_executable(),
+            verify.sources._trusted_git_executable(),
             "--literal-pathspecs",
             "-C",
             str(root),
@@ -27,8 +27,8 @@ def _fixture_git(
         check=True,
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        env=verify._trusted_git_environment(),
-        timeout=verify._GIT_TIMEOUT_SECONDS,
+        env=verify.sources._trusted_git_environment(),
+        timeout=verify.sources._GIT_TIMEOUT_SECONDS,
     )
 
 
@@ -228,7 +228,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
             repository = Path(tmpdir).resolve() / "candidate"
             repository.mkdir()
             _create_committed_repository(repository)
-            git_environment = verify._trusted_git_environment()
+            git_environment = verify.sources._trusted_git_environment()
             fake_bin = Path(tmpdir).resolve() / "fake-bin"
             fake_bin.mkdir()
             fake_git = fake_bin / "git"
@@ -250,22 +250,22 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, git_environment)
             self.assertEqual(git_environment["GIT_CONFIG_GLOBAL"], os.devnull)
-            self.assertEqual(git_environment["PATH"], verify._TRUSTED_SYSTEM_PATH)
+            self.assertEqual(git_environment["PATH"], verify.sources._TRUSTED_SYSTEM_PATH)
 
             with mock.patch.dict(os.environ, ambient_git_environment, clear=False):
-                verify._require_clean_checkout(repository)
+                verify.sources._require_clean_checkout(repository)
             source_venv_bin = repository / ".venv" / "bin"
             source_venv_bin.mkdir(parents=True)
             (source_venv_bin / "python").write_bytes(b"source toolchain")
-            verify._require_clean_checkout(repository, allow_source_venv=True)
+            verify.sources._require_clean_checkout(repository, allow_source_venv=True)
             with self.assertRaisesRegex(SystemExit, "checkout contains ignored material"):
-                verify._require_clean_checkout(repository)
+                verify.sources._require_clean_checkout(repository)
 
             lookalike = repository / ".venv-sibling"
             lookalike.mkdir()
             (lookalike / "python").write_bytes(b"lookalike toolchain")
             with self.assertRaisesRegex(SystemExit, "checkout contains ignored material"):
-                verify._require_clean_checkout(repository, allow_source_venv=True)
+                verify.sources._require_clean_checkout(repository, allow_source_venv=True)
             (lookalike / "python").unlink()
             lookalike.rmdir()
 
@@ -275,7 +275,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
 
             with mock.patch.dict(os.environ, ambient_git_environment, clear=False):
                 self.assertEqual(
-                    verify._git(
+                    verify.sources._git(
                         repository,
                         "status",
                         "--porcelain=v1",
@@ -287,7 +287,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                     SystemExit,
                     "checkout contains ignored material",
                 ):
-                    verify._require_clean_checkout(repository, allow_source_venv=True)
+                    verify.sources._require_clean_checkout(repository, allow_source_venv=True)
 
         for index_flag in ("--skip-worktree", "--assume-unchanged"):
             with self.subTest(index_flag=index_flag), tempfile.TemporaryDirectory() as tmpdir:
@@ -307,7 +307,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                     b"",
                 )
                 with self.assertRaisesRegex(SystemExit, "index flags"):
-                    verify._require_clean_checkout(repository)
+                    verify.sources._require_clean_checkout(repository)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             repository = Path(tmpdir).resolve() / "candidate"
@@ -316,7 +316,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
             (repository / "tracked.txt").write_text("staged mutation\n", encoding="utf-8")
             _fixture_git(repository, "add", "tracked.txt")
             with self.assertRaisesRegex(SystemExit, "index differs from HEAD"):
-                verify._require_clean_checkout(repository)
+                verify.sources._require_clean_checkout(repository)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             repository = Path(tmpdir).resolve() / "candidate"
@@ -330,21 +330,21 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
             tracked.unlink()
             tracked.symlink_to(outside)
             with self.assertRaisesRegex(SystemExit, "tracked repository material"):
-                verify._require_clean_checkout(repository)
+                verify.sources._require_clean_checkout(repository)
             tracked.unlink()
             tracked.write_bytes(original)
 
             hardlink = repository / ".git" / "tracked-hardlink"
             os.link(tracked, hardlink)
             with self.assertRaisesRegex(SystemExit, "unsafe identity"):
-                verify._require_clean_checkout(repository)
+                verify.sources._require_clean_checkout(repository)
             hardlink.unlink()
 
             tracked.chmod(0o755)
             with self.assertRaisesRegex(SystemExit, "unsafe identity"):
-                verify._require_clean_checkout(repository)
+                verify.sources._require_clean_checkout(repository)
             tracked.chmod(0o644)
-            verify._require_clean_checkout(repository)
+            verify.sources._require_clean_checkout(repository)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             repository = Path(tmpdir).resolve() / "candidate"
@@ -381,7 +381,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                     else:
                         candidate.write_text("private-redirection\n", encoding="utf-8")
                     with self.assertRaises(SystemExit):
-                        verify._require_clean_checkout(repository)
+                        verify.sources._require_clean_checkout(repository)
                     if candidate.is_dir():
                         candidate.rmdir()
                     else:
@@ -436,13 +436,13 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
 
                     with (
                         mock.patch.object(
-                            verify.subprocess,
+                            verify.sources.subprocess,
                             "run",
                             side_effect=transient_authority,
                         ),
                         self.assertRaisesRegex(SystemExit, "trusted Git inspection failed"),
                     ):
-                        verify._require_clean_checkout(repository)
+                        verify.sources._require_clean_checkout(repository)
                     self.assertEqual(returncodes, [0])
 
             _fixture_git(
@@ -510,7 +510,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
 
                     with (
                         mock.patch.object(
-                            verify.subprocess,
+                            verify.sources.subprocess,
                             "run",
                             side_effect=transient_in_place_authority,
                         ),
@@ -519,7 +519,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                             "trusted Git inspection failed",
                         ),
                     ):
-                        verify._git(repository, "rev-parse", "HEAD")
+                        verify.sources._git(repository, "rev-parse", "HEAD")
                     self.assertEqual(returncodes, [0])
 
             observed_timeout: list[int | None] = []
@@ -529,11 +529,11 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                 raise subprocess.TimeoutExpired(("private-command",), 99)
 
             with (
-                mock.patch.object(verify.subprocess, "run", side_effect=git_timeout),
+                mock.patch.object(verify.sources.subprocess, "run", side_effect=git_timeout),
                 self.assertRaisesRegex(SystemExit, "trusted Git inspection failed") as caught,
             ):
-                verify._git(repository, "rev-parse", "HEAD")
-            self.assertEqual(observed_timeout, [verify._GIT_TIMEOUT_SECONDS])
+                verify.sources._git(repository, "rev-parse", "HEAD")
+            self.assertEqual(observed_timeout, [verify.sources._GIT_TIMEOUT_SECONDS])
             self.assertNotIn("private-command", str(caught.exception))
 
 

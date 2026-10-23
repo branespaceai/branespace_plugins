@@ -34,7 +34,7 @@ def _fixture_git(
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         (
-            verify.trusted_git_executable(),
+            verify.sources.trusted_git_executable(),
             "--literal-pathspecs",
             "-C",
             str(root),
@@ -43,8 +43,8 @@ def _fixture_git(
         check=True,
         input=b"" if input_bytes is None else input_bytes,
         capture_output=True,
-        env=verify.trusted_git_environment(),
-        timeout=verify.GIT_TIMEOUT_SECONDS,
+        env=verify.sources.trusted_git_environment(),
+        timeout=verify.sources.GIT_TIMEOUT_SECONDS,
     )
 
 
@@ -71,11 +71,11 @@ def _exact_repository_inputs(
     verify: ModuleType,
     root: Path,
 ) -> tuple[dict[bytes, object], bytes, bytes]:
-    commit = verify.git_text(root, "rev-parse", "--verify", "HEAD^{commit}")
+    commit = verify.sources.git_text(root, "rev-parse", "--verify", "HEAD^{commit}")
     return (
-        verify._head_tree(root, commit),
-        verify.git_bytes(root, "ls-files", "--stage", "-z"),
-        verify.git_bytes(root, "ls-files", "-v", "-z"),
+        verify.sources._head_tree(root, commit),
+        verify.sources.git_bytes(root, "ls-files", "--stage", "-z"),
+        verify.sources.git_bytes(root, "ls-files", "-v", "-z"),
     )
 
 
@@ -218,15 +218,15 @@ class VerifyScriptTests(unittest.TestCase):
 
             with mock.patch.dict(os.environ, sensitive_environment, clear=True):
                 child_environment = verify.controlled_environment(private_temp)
-                git_environment = verify.trusted_git_environment()
-                verify.repository_state(repository)
+                git_environment = verify.sources.trusted_git_environment()
+                verify.sources.repository_state(repository)
 
             self.assertEqual(
                 child_environment,
                 {
                     "LANG": "C",
                     "LC_ALL": "C",
-                    "PATH": verify.TRUSTED_SYSTEM_PATH,
+                    "PATH": verify.sources.TRUSTED_SYSTEM_PATH,
                     "PYTHONDONTWRITEBYTECODE": "1",
                     "PYTHONHASHSEED": "0",
                     "PYTHONNOUSERSITE": "1",
@@ -234,7 +234,7 @@ class VerifyScriptTests(unittest.TestCase):
                 },
             )
             self.assertEqual(git_environment["GIT_CONFIG_GLOBAL"], os.devnull)
-            self.assertEqual(git_environment["PATH"], verify.TRUSTED_SYSTEM_PATH)
+            self.assertEqual(git_environment["PATH"], verify.sources.TRUSTED_SYSTEM_PATH)
             self.assertTrue((set(sensitive_environment) - {"PATH"}).isdisjoint(child_environment))
             self.assertNotIn(str(fake_bin), child_environment.values())
             self.assertTrue(
@@ -253,28 +253,28 @@ class VerifyScriptTests(unittest.TestCase):
                 }.isdisjoint(git_environment)
             )
             _fixture_git(verify, repository, "pack-refs", "--all")
-            verify.repository_state(repository)
+            verify.sources.repository_state(repository)
             core_venv = repository / ".venv"
             (core_venv / "bin").mkdir(parents=True)
             (core_venv / "bin" / "python").write_bytes(b"source interpreter")
             with self.assertRaisesRegex(
-                verify.VerificationError,
+                verify.sources.VerificationError,
                 "forbidden ignored material",
             ):
-                verify.repository_state(repository)
-            verify.repository_state(repository, allow_source_core_venv=True)
+                verify.sources.repository_state(repository)
+            verify.sources.repository_state(repository, allow_source_core_venv=True)
             ignored_directory = repository / "__pycache__"
             ignored_directory.mkdir()
             (ignored_directory / "provider.pyc").write_bytes(b"ignored bytecode")
             with self.assertRaisesRegex(
-                verify.VerificationError,
+                verify.sources.VerificationError,
                 "forbidden ignored material",
             ):
-                verify.repository_state(repository, allow_source_core_venv=True)
+                verify.sources.repository_state(repository, allow_source_core_venv=True)
 
         self.assertEqual(
             (
-                verify.GIT_TIMEOUT_SECONDS,
+                verify.sources.GIT_TIMEOUT_SECONDS,
                 verify.TEST_TIMEOUT_SECONDS,
                 verify.RUFF_TIMEOUT_SECONDS,
                 verify.PROCESS_CLEANUP_TIMEOUT_SECONDS,
@@ -302,11 +302,13 @@ class VerifyScriptTests(unittest.TestCase):
             mock.patch.object(verify.subprocess, "Popen", return_value=process) as popen,
             mock.patch.object(verify.os, "killpg") as killpg,
             mock.patch.object(verify, "_process_group_exists", return_value=False),
-            self.assertRaisesRegex(verify.VerificationError, "private phase timed out") as caught,
+            self.assertRaisesRegex(
+                verify.sources.VerificationError, "private phase timed out"
+            ) as caught,
         ):
             verify.run_checked(
                 ("private-command", "private-secret"),
-                environment={"PATH": verify.TRUSTED_SYSTEM_PATH},
+                environment={"PATH": verify.sources.TRUSTED_SYSTEM_PATH},
                 timeout=1,
                 label="private phase",
             )
@@ -330,13 +332,13 @@ class VerifyScriptTests(unittest.TestCase):
                 side_effect=(True, False),
             ),
             self.assertRaisesRegex(
-                verify.VerificationError,
+                verify.sources.VerificationError,
                 "left a descendant process",
             ),
         ):
             verify.run_checked(
                 ("private-command",),
-                environment={"PATH": verify.TRUSTED_SYSTEM_PATH},
+                environment={"PATH": verify.sources.TRUSTED_SYSTEM_PATH},
                 timeout=1,
                 label="private phase",
             )
@@ -357,8 +359,8 @@ class VerifyScriptTests(unittest.TestCase):
                     "-z",
                 )
                 self.assertEqual(status.stdout, b"")
-                with self.assertRaises(verify.VerificationError):
-                    verify.repository_state(root)
+                with self.assertRaises(verify.sources.VerificationError):
+                    verify.sources.repository_state(root)
 
         for staged_kind in ("object", "mode"):
             with self.subTest(staged_kind=staged_kind), tempfile.TemporaryDirectory() as tmpdir:
@@ -386,13 +388,13 @@ class VerifyScriptTests(unittest.TestCase):
                 else:
                     _fixture_git(verify, root, "update-index", "--chmod=+x", "tracked.txt")
                 head, index, flags = _exact_repository_inputs(verify, root)
-                commit = verify.git_text(root, "rev-parse", "HEAD")
-                head = verify._head_tree(root, commit)
+                commit = verify.sources.git_text(root, "rev-parse", "HEAD")
+                head = verify.sources._head_tree(root, commit)
                 with self.assertRaisesRegex(
-                    verify.VerificationError,
+                    verify.sources.VerificationError,
                     "repository index differs from HEAD",
                 ):
-                    verify._tracked_digest(root, head=head, index=index, flags=flags)
+                    verify.sources._tracked_digest(root, head=head, index=index, flags=flags)
 
         for drift_kind in ("symlink", "hardlink", "mode"):
             with self.subTest(drift_kind=drift_kind), tempfile.TemporaryDirectory() as tmpdir:
@@ -413,8 +415,8 @@ class VerifyScriptTests(unittest.TestCase):
                     os.link(source, tracked)
                 else:
                     tracked.chmod(0o755)
-                with self.assertRaises(verify.VerificationError):
-                    verify._tracked_digest(root, head=head, index=index, flags=flags)
+                with self.assertRaises(verify.sources.VerificationError):
+                    verify.sources._tracked_digest(root, head=head, index=index, flags=flags)
 
         redirections = (
             ("commondir", b".\n", False),
@@ -438,8 +440,8 @@ class VerifyScriptTests(unittest.TestCase):
                     candidate.mkdir()
                 else:
                     candidate.write_bytes(payload)
-                with self.assertRaises(verify.VerificationError):
-                    verify.git_object_authority_snapshot(root)
+                with self.assertRaises(verify.sources.VerificationError):
+                    verify.sources.git_object_authority_snapshot(root)
 
         real_run = subprocess.run
         for relative, payload, is_directory in redirections:
@@ -478,10 +480,10 @@ class VerifyScriptTests(unittest.TestCase):
                             _candidate.unlink()
 
                 with (
-                    mock.patch.object(verify.subprocess, "run", side_effect=raced_run),
-                    self.assertRaises(verify.VerificationError),
+                    mock.patch.object(verify.sources.subprocess, "run", side_effect=raced_run),
+                    self.assertRaises(verify.sources.VerificationError),
                 ):
-                    verify.git_text(root, "rev-parse", "HEAD")
+                    verify.sources.git_text(root, "rev-parse", "HEAD")
                 self.assertEqual(returncodes, [0])
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -490,19 +492,19 @@ class VerifyScriptTests(unittest.TestCase):
             _create_committed_repository(verify, root)
             timeout = subprocess.TimeoutExpired(
                 ("private-command", "private-secret"),
-                verify.GIT_TIMEOUT_SECONDS,
+                verify.sources.GIT_TIMEOUT_SECONDS,
                 output=b"private-output",
                 stderr=b"private-error",
             )
             with (
-                mock.patch.object(verify.subprocess, "run", side_effect=timeout) as run,
+                mock.patch.object(verify.sources.subprocess, "run", side_effect=timeout) as run,
                 self.assertRaisesRegex(
-                    verify.VerificationError,
+                    verify.sources.VerificationError,
                     "trusted Git inspection could not run",
                 ) as caught,
             ):
-                verify.git_text(root, "rev-parse", "HEAD")
-            self.assertEqual(run.call_args.kwargs["timeout"], verify.GIT_TIMEOUT_SECONDS)
+                verify.sources.git_text(root, "rev-parse", "HEAD")
+            self.assertEqual(run.call_args.kwargs["timeout"], verify.sources.GIT_TIMEOUT_SECONDS)
             for sensitive in ("private-command", "private-secret", "private-output"):
                 self.assertNotIn(sensitive, str(caught.exception))
 
