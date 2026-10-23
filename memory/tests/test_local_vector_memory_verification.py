@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import importlib.machinery
 import importlib.util
 import io
 import json
@@ -26,6 +27,7 @@ if _SPEC is None or _SPEC.loader is None:
 verification = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = verification
 _SPEC.loader.exec_module(verification)
+source_verification = sys.modules["verify_sources"]
 
 _FROZEN_ADR121_SHA256 = (
     "6eae059b22788366052a1d4c0243491ddde6971dc7b870fa8369b24ed15bc0a7"
@@ -44,6 +46,52 @@ def _test_method_count(path: Path) -> int:
 
 
 class LocalVectorMemoryVerificationTests(unittest.TestCase):
+    def test_namespace_packages_require_the_exact_selected_search_location(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "branespace"
+            expected = root / "namespace"
+            expected.mkdir(parents=True)
+            name = "branespace.namespace"
+            with patch.dict(
+                sys.modules, {"branespace": SimpleNamespace(__path__=[str(root)])}
+            ):
+                loader = importlib.machinery.NamespaceLoader(
+                    name, [str(expected)], None
+                )
+            spec = SimpleNamespace(
+                name=name,
+                loader=loader,
+                origin=None,
+                submodule_search_locations=[str(expected)],
+            )
+            module = SimpleNamespace(
+                __name__=name, __file__=None, __spec__=spec, __path__=[str(expected)]
+            )
+            self.assertEqual(
+                verification._require_namespace_origin(module, root, label=name),
+                expected,
+            )
+            for locations in (
+                [str(root.parent)],
+                [str(expected), str(root.parent)],
+                [],
+            ):
+                with (
+                    self.subTest(locations=locations),
+                    patch.object(spec, "submodule_search_locations", locations),
+                    self.assertRaises(verification.VerificationError),
+                ):
+                    verification._require_namespace_origin(module, root, label=name)
+            with (
+                patch.object(spec, "loader", object()),
+                self.assertRaises(verification.VerificationError),
+            ):
+                verification._require_namespace_origin(module, root, label=name)
+            alias = root.parent / "alias"
+            alias.symlink_to(root)
+            with self.assertRaises(verification.VerificationError):
+                verification._require_namespace_origin(module, alias, label=name)
+
     def test_frozen_history_and_mode_specific_test_inventories_are_exact(self) -> None:
         path = _ROOT / "acceptance" / "adr121-core-baseline.json"
         self.assertEqual(
@@ -173,6 +221,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
     def test_result_fence_requires_exact_count_and_zero_exceptional_outcomes(
         self,
     ) -> None:
+        verification._require_manifest_compatibility(_ROOT)
         result = unittest.TestResult()
         result.testsRun = verification._EXPECTED_TEST_COUNTS["installed"]
         self.assertTrue(
@@ -313,7 +362,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
             root = temporary_root / "repository"
             root.mkdir()
             os.chown(root, os.geteuid(), os.getegid())
-            trusted_git = str(verification._trusted_git_executable()[0])
+            trusted_git = str(source_verification._trusted_git_executable()[0])
 
             def git(*arguments: str) -> None:
                 subprocess.run(
@@ -375,7 +424,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
                 )
                 self.assertEqual(verification._repository_state(root).root, root)
             self.assertFalse(fake_marker.exists())
-            trusted_environment = verification._trusted_git_environment()
+            trusted_environment = source_verification._trusted_git_environment()
             self.assertTrue(
                 {
                     "GIT_CONFIG_GLOBAL",
@@ -421,6 +470,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
         core_snapshot = ("2" * 40, " M core.py", "core-digest")
         stdout = io.StringIO()
         with (
+            patch.object(verification, "_ROOT", provider_root / "memory"),
             patch.dict(
                 os.environ, {"BRANESPACE_CORE_ROOT": str(core_root)}, clear=True
             ),
@@ -450,10 +500,12 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
         ):
             self.assertEqual(verification.candidate_main(), 0)
         self.assertEqual(run_child.call_args.args[0], "source")
+        self.assertEqual(run_child.call_args.args[1], provider_root / "memory")
         self.assertIn("NON-RELEASE", stdout.getvalue())
         evidence = json.loads(stdout.getvalue().splitlines()[-1])
         self.assertEqual(evidence["verification_tier"], "candidate_unpinned")
         self.assertEqual(evidence["core_status"], "dirty_unpinned")
+        self.assertEqual(evidence["provider_subdirectory"], "memory")
 
     def test_ruff_policy_excludes_only_frozen_historical_tests(self) -> None:
         policy = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))

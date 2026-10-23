@@ -22,10 +22,11 @@ if _SPEC is None or _SPEC.loader is None:
 verification = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = verification
 _SPEC.loader.exec_module(verification)
+source_verification = sys.modules["verify_sources"]
 
 
 def _fixture_git(root: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
-    executable, _identity = verification._trusted_git_executable()
+    executable, _identity = source_verification._trusted_git_executable()
     return subprocess.run(
         (str(executable), "-C", str(root), *arguments),
         check=True,
@@ -56,10 +57,100 @@ def _create_committed_repository(root: Path) -> None:
 
 
 class MemoryGitCustodyTests(unittest.TestCase):
+    def test_monorepo_source_resolves_one_root_and_detects_sibling_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "repository"
+            _create_committed_repository(root)
+            plugin = root / "memory"
+            plugin.mkdir()
+            self.assertEqual(
+                source_verification._resolve_repository_root(plugin, label="Memory"),
+                root,
+            )
+            before = source_verification._development_snapshot(root)
+            (root / "tracked.txt").write_text("changed sibling\n")
+            self.assertNotEqual(before, source_verification._development_snapshot(root))
+            alias = root.parent / "alias"
+            alias.symlink_to(plugin)
+            with self.assertRaises(verification.VerificationError):
+                source_verification._resolve_repository_root(alias, label="Memory")
+
+    def test_registered_linked_worktree_binds_its_index_and_common_objects(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "repository"
+            _create_committed_repository(root)
+            linked = root.parent / "linked"
+            _fixture_git(root, "worktree", "add", "--detach", str(linked), "HEAD")
+            self.assertEqual(
+                source_verification._resolve_repository_root(linked, label="Core"),
+                linked,
+            )
+            state = source_verification._repository_state(linked)
+            layout = state.git_metadata_authority.layout
+            self.assertEqual(layout.common, root / ".git")
+            self.assertEqual(layout.directory.parent, root / ".git" / "worktrees")
+            self.assertEqual(len(layout.links), 3)
+            _fixture_git(linked, "update-index", "--assume-unchanged", "tracked.txt")
+            with self.assertRaisesRegex(verification.VerificationError, "index flags"):
+                source_verification._repository_state(linked)
+
+    def test_linked_worktree_requires_exact_reciprocal_registration(self):
+        for changed in ("commondir", "gitdir"):
+            with (
+                self.subTest(changed=changed),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                root = Path(temporary).resolve() / "repository"
+                _create_committed_repository(root)
+                linked = root.parent / "linked"
+                _fixture_git(root, "worktree", "add", "--detach", str(linked), "HEAD")
+                layout = source_verification._git_layout(linked)
+                (layout.directory / changed).write_text("/another/location\n")
+                with self.assertRaisesRegex(
+                    verification.VerificationError, "registration is not exact"
+                ):
+                    source_verification._git_metadata_authority(linked)
+
+    def test_linked_worktree_rejects_common_object_substitution_and_its_race(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "repository"
+            _create_committed_repository(root)
+            linked = root.parent / "linked"
+            _fixture_git(root, "worktree", "add", "--detach", str(linked), "HEAD")
+            redirect = root / ".git" / "objects" / "info" / "alternates"
+            redirect.write_text("/another/objects\n")
+            with self.assertRaisesRegex(verification.VerificationError, "substitution"):
+                source_verification._git_metadata_authority(linked)
+            redirect.unlink()
+            original_run = source_verification.subprocess.run
+
+            def raced(*args, **kwargs):
+                redirect.write_text("/another/objects\n")
+                try:
+                    return original_run(*args, **kwargs)
+                finally:
+                    redirect.unlink()
+
+            with (
+                patch.object(source_verification.subprocess, "run", side_effect=raced),
+                self.assertRaisesRegex(verification.VerificationError, "failed closed"),
+            ):
+                source_verification._git(linked, "status", "--porcelain=v1")
+
+    def test_metadata_read_retains_its_size_bound(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary).resolve() / "metadata"
+            path.write_bytes(b"x" * 33)
+            with (
+                patch.object(source_verification, "_MAX_GIT_METADATA_BYTES", 32),
+                self.assertRaises(verification.VerificationError),
+            ):
+                source_verification._owned_metadata_file_snapshot(path, required=True)
+
     def test_product_inventories_remain_frozen(self) -> None:
         self.assertEqual(
             verification._EXPECTED_TEST_COUNTS,
-            {"installed": 42, "source": 45},
+            {"installed": 67, "source": 71},
         )
         self.assertTrue(
             all(
@@ -92,7 +183,7 @@ class MemoryGitCustodyTests(unittest.TestCase):
                     verification.VerificationError,
                     "index flags",
                 ):
-                    verification._repository_state(root)
+                    source_verification._repository_state(root)
 
     def test_index_inventory_binds_stage_mode_oid_and_single_link_bytes(self) -> None:
         for mutation in ("stage", "mode", "oid", "hardlink"):
@@ -102,8 +193,8 @@ class MemoryGitCustodyTests(unittest.TestCase):
             ):
                 root = Path(temporary).resolve() / "repository"
                 _create_committed_repository(root)
-                index = verification._git(root, "ls-files", "--stage", "-z")
-                flags = verification._git(root, "ls-files", "-v", "-z")
+                index = source_verification._git(root, "ls-files", "--stage", "-z")
+                flags = source_verification._git(root, "ls-files", "-v", "-z")
                 if mutation == "stage":
                     index = index.replace(b" 0\t", b" 1\t", 1)
                 elif mutation == "mode":
@@ -116,18 +207,18 @@ class MemoryGitCustodyTests(unittest.TestCase):
                     os.link(root / "tracked.txt", root.parent / "tracked-hardlink")
 
                 with self.assertRaises(verification.VerificationError):
-                    verification._tracked_digest(root, index=index, flags=flags)
+                    source_verification._tracked_digest(root, index=index, flags=flags)
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve() / "repository"
             _create_committed_repository(root)
-            index = verification._git(root, "ls-files", "--stage", "-z")
-            flags = verification._git(root, "ls-files", "-v", "-z")
+            index = source_verification._git(root, "ls-files", "--stage", "-z")
+            flags = source_verification._git(root, "ls-files", "-v", "-z")
             with self.assertRaisesRegex(
                 verification.VerificationError,
                 "index flags",
             ):
-                verification._tracked_digest(
+                source_verification._tracked_digest(
                     root,
                     index=index,
                     flags=flags.replace(b"H ", b"S ", 1),
@@ -157,7 +248,7 @@ class MemoryGitCustodyTests(unittest.TestCase):
                     candidate.write_bytes(content)
 
                 with self.assertRaises(verification.VerificationError):
-                    verification._git_metadata_authority(root)
+                    source_verification._git_metadata_authority(root)
 
     def test_git_call_detects_create_use_delete_redirection_races(self) -> None:
         cases = {
@@ -174,7 +265,7 @@ class MemoryGitCustodyTests(unittest.TestCase):
                 _create_committed_repository(root)
                 _create_committed_repository(decoy)
                 redirect = root / ".git" / relative
-                original_run = verification.subprocess.run
+                original_run = source_verification.subprocess.run
 
                 def raced_run(
                     *arguments: object,
@@ -206,7 +297,7 @@ class MemoryGitCustodyTests(unittest.TestCase):
 
                 with (
                     patch.object(
-                        verification.subprocess,
+                        source_verification.subprocess,
                         "run",
                         side_effect=raced_run,
                     ),
@@ -215,7 +306,7 @@ class MemoryGitCustodyTests(unittest.TestCase):
                         "failed closed",
                     ),
                 ):
-                    verification._git(
+                    source_verification._git(
                         root,
                         "rev-parse",
                         "--verify",
@@ -239,23 +330,27 @@ class MemoryGitCustodyTests(unittest.TestCase):
                     clear=True,
                 ),
                 patch.object(
-                    verification.subprocess,
+                    source_verification.subprocess,
                     "run",
                     return_value=completed,
                 ) as run,
             ):
-                self.assertEqual(verification._git(root, "status"), b"result\n")
+                self.assertEqual(source_verification._git(root, "status"), b"result\n")
 
             command = run.call_args.args[0]
             environment = run.call_args.kwargs["env"]
-            self.assertEqual(command[0], str(verification._trusted_git_executable()[0]))
+            self.assertEqual(
+                command[0], str(source_verification._trusted_git_executable()[0])
+            )
             self.assertIn(f"--git-dir={root / '.git'}", command)
             self.assertIn(f"--work-tree={root}", command)
             self.assertEqual(
                 run.call_args.kwargs["timeout"],
-                verification._GIT_TIMEOUT_SECONDS,
+                source_verification._GIT_TIMEOUT_SECONDS,
             )
-            self.assertEqual(environment, verification._trusted_git_environment())
+            self.assertEqual(
+                environment, source_verification._trusted_git_environment()
+            )
             self.assertTrue(
                 {"GIT_DIR", "GIT_INDEX_FILE", "LD_PRELOAD"}.isdisjoint(environment)
             )

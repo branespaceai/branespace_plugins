@@ -164,7 +164,7 @@ state, not permission grants or fallback preferences.
 
 ## Develop
 
-The current inventory has 60 plugin contract/strategy/verifier tests and four
+The current inventory has 67 plugin contract/strategy/verifier tests and four
 source integration tests. The source tests invoke eight existing Core scenarios
 with this plugin's runtime and disposable SQLite storage. Those scenarios cover
 the full manifest for activation/retention/recall/forgetting, and the actual
@@ -189,11 +189,22 @@ PYTHONPATH=/path/to/branespace:/path/to/branespace_plugins/memory:/path/to/brane
   test_local_vector_memory_core_acceptance
 ```
 
-The existing `scripts/verify_candidate.py` and installed verifier still require
-standalone Git repositories; their parent checks have not yet been adapted to
-the plugins monorepo and managed worktrees. Neither full verifier is claimed
-here. The source integration tests are R&D regression checks and cannot
-substitute for installed-artifact qualification.
+The candidate verifier accepts the plugin subdirectory in the monorepo and
+registered Git worktrees. Run it with Python from an explicit verification
+virtual environment containing Core's development dependencies and Ruff:
+
+```bash
+BRANESPACE_CORE_ROOT=/path/to/branespace \
+  /path/to/verification-venv/bin/python -I -B scripts/verify_candidate.py
+```
+
+It records the containing Git commit and plugin subdirectory, checks the whole
+repository's tracked contents before and after the run, and keeps the 71-test
+source inventory separate from the 67-test installed inventory. Linked worktrees
+must have exact reciprocal Git registration; object substitutes and path aliases
+remain rejected. The source checks are R&D regression evidence and cannot
+substitute for installed-artifact qualification. The installed gate still needs
+to be exercised with the final noneditable Core artifact during qualification.
 
 ## Qualify a release
 
@@ -208,13 +219,13 @@ artifact installed under the selected interpreter:
 Installed mode requires Python `-I -B`, rejects Core source-path environment,
 and internally derives the canonical `purelib/branespace` package root. The
 selected import spec, package origin, and every loaded `branespace` module must
-resolve there without symlink or path aliases. It runs the exact 60-test
+resolve there without symlink or path aliases. It runs the exact 67-test
 artifact-compatible inventory with no skips or expected failures, checks the
 production Python files with the repository's Ruff policy, and performs Git
 identity/currentness checks through a canonical system executable and closed
 environment. Tests and Ruff run with fixed phase timeouts, a private temporary
 root, and process-group cleanup. The four tests that require private Core test
-support remain in the 64-test source/candidate inventory; the release profile
+support remain in the 71-test source/candidate inventory; the release profile
 separately exercises installed end-to-end Memory behavior.
 
 A standalone success is repository conformance evidence, not production

@@ -4,12 +4,10 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import importlib.machinery
 import importlib.util
 import json
 import os
-import re
-import shutil
 import signal
 import stat
 import subprocess
@@ -19,12 +17,20 @@ import tempfile
 import time
 import unittest
 from contextlib import suppress
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
+# -I omits the script directory. Add only this fixed tooling directory, never
+# a caller-supplied import path or a Core source tree in installed mode.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from verify_sources import (  # noqa: E402
+    VerificationError,
+    _development_snapshot,
+    _repository_state,
+    _resolve_repository_root,
+)
+
 _ROOT = Path(__file__).resolve().parents[1]
-_COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 _SOURCE_ENVIRONMENT_KEYS = (
     "BRANESPACE_CORE_COMMIT",
     "BRANESPACE_CORE_ROOT",
@@ -44,40 +50,11 @@ _SOURCE_TEST_MODULES = (
     *_INSTALLED_TEST_MODULES,
     "test_local_vector_memory_core_acceptance",
 )
-_EXPECTED_TEST_COUNTS = {"installed": 60, "source": 64}
-_GIT_TIMEOUT_SECONDS = 30
-_MAX_GIT_METADATA_BYTES = 1_048_576
+_EXPECTED_TEST_COUNTS = {"installed": 67, "source": 71}
 _TEST_TIMEOUT_SECONDS = 180
 _RUFF_TIMEOUT_SECONDS = 60
 _PROCESS_CLEANUP_SECONDS = 5
 _TRUSTED_CHILD_PATH = "/usr/bin:/bin"
-_TRUSTED_GIT_CONFIG = (
-    ("core.autocrlf", "false"),
-    ("core.filemode", "true"),
-    ("core.fsmonitor", "false"),
-    ("core.hooksPath", os.devnull),
-    ("core.untrackedCache", "false"),
-    ("core.useReplaceRefs", "false"),
-)
-
-
-class VerificationError(RuntimeError):
-    """Raised when a verifier input or result is not exact."""
-
-
-@dataclass(frozen=True, slots=True)
-class RepositoryState:
-    root: Path
-    commit: str
-    tracked_digest: str
-    git_metadata_authority: GitMetadataAuthority
-
-
-@dataclass(frozen=True, slots=True)
-class GitMetadataAuthority:
-    directories: tuple[tuple[str, tuple[int, ...] | None], ...]
-    index: tuple[tuple[int, ...], str]
-    packed_refs: tuple[tuple[int, ...], str] | None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -110,443 +87,6 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     if not arguments.installed_core:
         parser.error("--installed-core is required")
     return arguments
-
-
-def _stable_file_identity(value: os.stat_result) -> tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_nlink,
-        value.st_uid,
-        value.st_gid,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-        getattr(value, "st_flags", 0),
-    )
-
-
-def _trusted_git_executable() -> tuple[Path, tuple[int, ...]]:
-    candidate = shutil.which("git", path=os.defpath)
-    if candidate is None:
-        raise VerificationError("Git is unavailable on the controlled system path")
-    try:
-        executable = Path(candidate).resolve(strict=True)
-        trusted_directories = {
-            Path(value).resolve(strict=True)
-            for value in os.defpath.split(os.pathsep)
-            if value
-        }
-        status = executable.lstat()
-    except OSError as error:
-        raise VerificationError("controlled Git executable is unavailable") from error
-    restricted = getattr(stat, "SF_RESTRICTED", 0)
-    status_flags = getattr(status, "st_flags", 0)
-    if (
-        not stat.S_ISREG(status.st_mode)
-        or status.st_uid != 0
-        or stat.S_IMODE(status.st_mode) & 0o022
-        or not stat.S_IMODE(status.st_mode) & 0o111
-        or (restricted and not status_flags & restricted)
-        or executable.parent not in trusted_directories
-    ):
-        raise VerificationError(
-            f"controlled Git executable is not canonical: {executable}"
-        )
-    return executable, _stable_file_identity(status)
-
-
-def _trusted_git_environment() -> dict[str, str]:
-    environment = {
-        "GIT_ATTR_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_NO_REPLACE_OBJECTS": "1",
-        "GIT_OPTIONAL_LOCKS": "0",
-        "GIT_PAGER": "/usr/bin/cat",
-        "GIT_TERMINAL_PROMPT": "0",
-        "LANG": "C",
-        "LC_ALL": "C",
-        "PATH": os.defpath,
-        "TMPDIR": "/tmp",
-        "GIT_CONFIG_COUNT": str(len(_TRUSTED_GIT_CONFIG)),
-    }
-    for index, (key, value) in enumerate(_TRUSTED_GIT_CONFIG):
-        environment[f"GIT_CONFIG_KEY_{index}"] = key
-        environment[f"GIT_CONFIG_VALUE_{index}"] = value
-    return environment
-
-
-def _owned_directory_identity(path: Path, *, required: bool) -> tuple[int, ...] | None:
-    try:
-        status = path.lstat()
-        resolved = path.resolve(strict=True)
-    except FileNotFoundError:
-        if required:
-            raise VerificationError("Git metadata authority is incomplete") from None
-        return None
-    except OSError as error:
-        raise VerificationError("Git metadata authority is unavailable") from error
-    if (
-        resolved != path.absolute()
-        or not stat.S_ISDIR(status.st_mode)
-        or status.st_uid != os.geteuid()
-        or status.st_gid != os.getegid()
-        or stat.S_IMODE(status.st_mode) & 0o022
-    ):
-        raise VerificationError("Git metadata authority is not canonical")
-    return _stable_file_identity(status)
-
-
-def _owned_metadata_file_snapshot(
-    path: Path,
-    *,
-    required: bool,
-) -> tuple[tuple[int, ...], bytes] | None:
-    try:
-        lexical_before = path.lstat()
-        resolved = path.resolve(strict=True)
-        if resolved != path.absolute():
-            raise VerificationError("Git metadata authority aliases another file")
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
-        )
-    except FileNotFoundError:
-        if required:
-            raise VerificationError("Git metadata authority is incomplete") from None
-        return None
-    except OSError as error:
-        raise VerificationError("Git metadata authority is unavailable") from error
-    try:
-        opened = os.fstat(descriptor)
-        chunks: list[bytes] = []
-        total = 0
-        while True:
-            chunk = os.read(descriptor, 65_536)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > _MAX_GIT_METADATA_BYTES:
-                raise VerificationError("Git metadata authority is unbounded")
-            chunks.append(chunk)
-        opened_after = os.fstat(descriptor)
-    except OSError as error:
-        raise VerificationError("Git metadata authority is unavailable") from error
-    finally:
-        os.close(descriptor)
-    try:
-        lexical_after = path.lstat()
-    except OSError as error:
-        raise VerificationError("Git metadata authority is unavailable") from error
-    identities = tuple(
-        _stable_file_identity(value)
-        for value in (lexical_before, opened, opened_after, lexical_after)
-    )
-    if (
-        len(set(identities)) != 1
-        or not stat.S_ISREG(opened.st_mode)
-        or opened.st_uid != os.geteuid()
-        or opened.st_gid != os.getegid()
-        or opened.st_nlink != 1
-        or stat.S_IMODE(opened.st_mode) & 0o022
-        or total != opened.st_size
-    ):
-        raise VerificationError("Git metadata authority is not stable owned data")
-    return identities[0], b"".join(chunks)
-
-
-def _git_metadata_authority(root: Path) -> GitMetadataAuthority:
-    git_directory = root / ".git"
-    directory_paths = (
-        ("root", root, True),
-        ("git", git_directory, True),
-        ("info", git_directory / "info", False),
-        ("objects", git_directory / "objects", True),
-        ("objects/info", git_directory / "objects" / "info", False),
-        ("refs", git_directory / "refs", True),
-    )
-    before = tuple(
-        (name, _owned_directory_identity(path, required=required))
-        for name, path, required in directory_paths
-    )
-    for relative in (
-        "commondir",
-        "gitdir",
-        "info/grafts",
-        "objects/info/alternates",
-        "refs/replace",
-    ):
-        try:
-            (git_directory / relative).lstat()
-        except FileNotFoundError:
-            continue
-        except OSError as error:
-            raise VerificationError(
-                "Git redirection authority is unavailable"
-            ) from error
-        raise VerificationError(
-            "forbidden Git object substitution or repository redirection"
-        )
-    index_snapshot = _owned_metadata_file_snapshot(
-        git_directory / "index",
-        required=True,
-    )
-    if index_snapshot is None:  # pragma: no cover - required=True is fail closed
-        raise VerificationError("Git index authority is unavailable")
-    index_identity, index_content = index_snapshot
-    index = index_identity, hashlib.sha256(index_content).hexdigest()
-    packed_refs_snapshot = _owned_metadata_file_snapshot(
-        git_directory / "packed-refs",
-        required=False,
-    )
-    packed_refs = None
-    if packed_refs_snapshot is not None:
-        packed_identity, packed_content = packed_refs_snapshot
-        if any(b" refs/replace/" in line for line in packed_content.splitlines()):
-            raise VerificationError("Git replacement references are forbidden")
-        packed_refs = packed_identity, hashlib.sha256(packed_content).hexdigest()
-    after = tuple(
-        (name, _owned_directory_identity(path, required=required))
-        for name, path, required in directory_paths
-    )
-    if before != after:
-        raise VerificationError("Git metadata authority changed during inspection")
-    return GitMetadataAuthority(before, index, packed_refs)
-
-
-def _git(root: Path, *arguments: str) -> bytes:
-    executable, executable_before = _trusted_git_executable()
-    authority_before = _git_metadata_authority(root)
-    try:
-        completed = subprocess.run(
-            (
-                str(executable),
-                "--literal-pathspecs",
-                f"--git-dir={root / '.git'}",
-                f"--work-tree={root}",
-                "-C",
-                str(root),
-                *arguments,
-            ),
-            check=False,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=_GIT_TIMEOUT_SECONDS,
-            env=_trusted_git_environment(),
-        )
-        executable_after = _stable_file_identity(executable.lstat())
-        authority_after = _git_metadata_authority(root)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise VerificationError("trusted Git inspection could not run") from error
-    if (
-        completed.returncode != 0
-        or executable_after != executable_before
-        or authority_after != authority_before
-    ):
-        raise VerificationError("trusted Git inspection failed closed")
-    return completed.stdout
-
-
-def _git_text(root: Path, *arguments: str) -> str:
-    try:
-        return _git(root, *arguments).decode("utf-8", errors="strict").strip()
-    except UnicodeError as error:
-        raise VerificationError(f"Git returned non-UTF-8 output for {root}") from error
-
-
-def _resolve_repository_root(value: Path, *, label: str) -> Path:
-    if not value.is_absolute():
-        raise VerificationError(f"{label} must be absolute")
-    try:
-        root = value.resolve(strict=True)
-        authority_before = _git_metadata_authority(root)
-        top_level = Path(_git_text(root, "rev-parse", "--show-toplevel")).resolve(
-            strict=True
-        )
-        git_directory = Path(
-            _git_text(root, "rev-parse", "--absolute-git-dir")
-        ).resolve(strict=True)
-        raw_common_directory = Path(_git_text(root, "rev-parse", "--git-common-dir"))
-        common_directory = (
-            raw_common_directory
-            if raw_common_directory.is_absolute()
-            else root / raw_common_directory
-        ).resolve(strict=True)
-        expected_git_directory = (root / ".git").absolute()
-        authority_after = _git_metadata_authority(root)
-    except OSError as error:
-        raise VerificationError(f"{label} is unavailable") from error
-    if (
-        root != value.absolute()
-        or top_level != root
-        or not expected_git_directory.is_dir()
-        or expected_git_directory.is_symlink()
-        or expected_git_directory.resolve(strict=True) != expected_git_directory
-        or git_directory != expected_git_directory
-        or common_directory != expected_git_directory
-        or authority_after != authority_before
-    ):
-        raise VerificationError(f"{label} is not one canonical Git worktree root")
-    return root
-
-
-def _repository_head(root: Path) -> str:
-    commit = _git_text(root, "rev-parse", "--verify", "HEAD^{commit}")
-    if _COMMIT_PATTERN.fullmatch(commit) is None:
-        raise VerificationError(f"repository HEAD is not one exact commit: {root}")
-    return commit
-
-
-def _repository_status(root: Path) -> str:
-    return _git_text(root, "status", "--porcelain=v1", "--untracked-files=all")
-
-
-def _ignored_material(root: Path) -> tuple[str, ...]:
-    raw = _git(
-        root,
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "-z",
-    )
-    try:
-        return tuple(value.decode("utf-8") for value in raw.split(b"\0") if value)
-    except UnicodeError as error:
-        raise VerificationError(
-            f"ignored repository path is not UTF-8: {root}"
-        ) from error
-
-
-def _stable_worktree_file(path: Path) -> tuple[os.stat_result, bytes]:
-    try:
-        lexical_before = path.lstat()
-        if path.resolve(strict=True) != path.absolute():
-            raise VerificationError("tracked repository path is not canonical")
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
-        )
-    except OSError as error:
-        raise VerificationError("tracked repository material is unavailable") from error
-    try:
-        opened = os.fstat(descriptor)
-        chunks: list[bytes] = []
-        while chunk := os.read(descriptor, 1_048_576):
-            chunks.append(chunk)
-        opened_after = os.fstat(descriptor)
-    except OSError as error:
-        raise VerificationError("tracked repository material is unavailable") from error
-    finally:
-        os.close(descriptor)
-    try:
-        lexical_after = path.lstat()
-    except OSError as error:
-        raise VerificationError("tracked repository material is unavailable") from error
-    identities = tuple(
-        _stable_file_identity(value)
-        for value in (lexical_before, opened, opened_after, lexical_after)
-    )
-    content = b"".join(chunks)
-    if (
-        len(set(identities)) != 1
-        or not stat.S_ISREG(opened.st_mode)
-        or opened.st_uid != os.geteuid()
-        or opened.st_gid != os.getegid()
-        or opened.st_nlink != 1
-        or len(content) != opened.st_size
-    ):
-        raise VerificationError("tracked repository material is not stable owned data")
-    return opened, content
-
-
-def _tracked_digest(
-    root: Path,
-    *,
-    index: bytes | None = None,
-    flags: bytes | None = None,
-    require_index_match: bool = True,
-) -> str:
-    selected_index = _git(root, "ls-files", "--stage", "-z") if index is None else index
-    selected_flags = _git(root, "ls-files", "-v", "-z") if flags is None else flags
-    flag_records = tuple(record for record in selected_flags.split(b"\0") if record)
-    if any(not record.startswith(b"H ") for record in flag_records):
-        raise VerificationError("repository index flags are not ordinary")
-    flag_paths = {record[2:] for record in flag_records}
-    if len(flag_paths) != len(flag_records):
-        raise VerificationError("repository index flag inventory is invalid")
-
-    digest = hashlib.sha256()
-    index_paths: set[bytes] = set()
-    records = tuple(record for record in selected_index.split(b"\0") if record)
-    for record in records:
-        try:
-            metadata, raw_relative = record.split(b"\t", 1)
-            encoded_mode, object_id, stage = metadata.split(b" ", 2)
-            relative = raw_relative.decode("utf-8", errors="strict")
-        except (OSError, UnicodeError, ValueError) as error:
-            raise VerificationError("repository index is invalid") from error
-        pure = PurePosixPath(relative)
-        if (
-            encoded_mode not in {b"100644", b"100755"}
-            or stage != b"0"
-            or len(object_id) != 40
-            or any(value not in b"0123456789abcdef" for value in object_id)
-            or pure.is_absolute()
-            or not pure.parts
-            or any(part in {"", ".", ".."} for part in pure.parts)
-            or raw_relative in index_paths
-        ):
-            raise VerificationError("repository index is not exact stage-0 data")
-        path = root.joinpath(*pure.parts)
-        status, content = _stable_worktree_file(path)
-        expected_mode = 0o755 if encoded_mode == b"100755" else 0o644
-        blob_digest = hashlib.sha1(usedforsecurity=False)
-        blob_digest.update(f"blob {len(content)}\0".encode("ascii"))
-        blob_digest.update(content)
-        if require_index_match and (
-            stat.S_IMODE(status.st_mode) != expected_mode
-            or blob_digest.hexdigest().encode("ascii") != object_id
-        ):
-            raise VerificationError(
-                "tracked repository material differs from its canonical Git blob"
-            )
-        index_paths.add(raw_relative)
-        for value in (raw_relative, encoded_mode, object_id, content):
-            digest.update(len(value).to_bytes(8, "big"))
-            digest.update(value)
-    if not records or index_paths != flag_paths:
-        raise VerificationError("tracked repository inventory is invalid")
-    return digest.hexdigest()
-
-
-def _repository_state(
-    root: Path, *, expected_commit: str | None = None
-) -> RepositoryState:
-    authority_before = _git_metadata_authority(root)
-    commit = _repository_head(root)
-    if expected_commit is not None and commit != expected_commit:
-        raise VerificationError(
-            f"repository HEAD mismatch for {root}: expected {expected_commit}, got {commit}"
-        )
-    status = _repository_status(root)
-    if status:
-        raise VerificationError(f"repository is not clean: {root}\n{status}")
-    ignored = _ignored_material(root)
-    if ignored:
-        raise VerificationError(
-            f"repository contains ignored material: {root}: {', '.join(ignored[:5])}"
-        )
-    if _git_text(root, "rev-parse", "--show-object-format") != "sha1":
-        raise VerificationError("repository Git object format is not canonical SHA-1")
-    index = _git(root, "ls-files", "--stage", "-z")
-    flags = _git(root, "ls-files", "-v", "-z")
-    tracked_digest = _tracked_digest(root, index=index, flags=flags)
-    if _git_metadata_authority(root) != authority_before:
-        raise VerificationError("Git metadata authority changed during verification")
-    return RepositoryState(root, commit, tracked_digest, authority_before)
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -676,6 +216,33 @@ def _require_installed_module_origin(
     return origin
 
 
+def _require_namespace_origin(module: Any, package_root: Path, *, label: str) -> Path:
+    parts = label.split(".")
+    if (
+        parts[0] != "branespace"
+        or len(parts) < 2
+        or not all(p.isidentifier() for p in parts)
+    ):
+        raise VerificationError("Core namespace identity is invalid")
+    expected = package_root.joinpath(*parts[1:])
+    spec = getattr(module, "__spec__", None)
+    locations = tuple(getattr(spec, "submodule_search_locations", ()) or ())
+    if (
+        getattr(module, "__name__", None) != label
+        or getattr(module, "__file__", None) is not None
+        or getattr(spec, "name", None) != label
+        or getattr(spec, "origin", None) is not None
+        or type(getattr(spec, "loader", None))
+        is not importlib.machinery.NamespaceLoader
+        or locations != (str(expected),)
+        or tuple(getattr(module, "__path__", ())) != locations
+        or expected.resolve(strict=True) != expected
+        or not expected.is_dir()
+    ):
+        raise VerificationError(f"{label} has no exact selected namespace origin")
+    return expected
+
+
 def _require_loaded_core_origins(expected_root: Path, *, installed: bool) -> int:
     modules = tuple(
         (name, module)
@@ -684,7 +251,10 @@ def _require_loaded_core_origins(expected_root: Path, *, installed: bool) -> int
         and (name == "branespace" or name.startswith("branespace."))
     )
     for name, module in modules:
-        if installed:
+        if getattr(module, "__file__", None) is None:
+            package_root = expected_root if installed else expected_root / "branespace"
+            _require_namespace_origin(module, package_root, label=name)
+        elif installed:
             _require_installed_module_origin(module, expected_root, label=name)
         else:
             _require_module_origin(module, expected_root, label=name)
@@ -703,7 +273,7 @@ def _expected_manifest_references() -> tuple[
     tuple[str, ContractIdentity],
 ]:
     from branespace.kernel.domain.memory import memory_operations as memory
-    from branespace.plugin_api.contracts.models import embed_v1, infer_v1
+    from branespace.plugin_api.contracts.models import embed_v1, infer_structured_v1
 
     provides = (
         (
@@ -749,11 +319,11 @@ def _expected_manifest_references() -> tuple[
     )
     requirements = (
         (
-            infer_v1.MODEL_INFER_CAPABILITY_NAME,
+            infer_structured_v1.MODEL_INFER_CAPABILITY_NAME,
             (
-                infer_v1.MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
-                infer_v1.MODEL_INFER_CONTRACT_ID,
-                infer_v1.MODEL_INFER_CONTRACT_DIGEST,
+                infer_structured_v1.MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+                infer_structured_v1.MODEL_INFER_STRUCTURED_CONTRACT_ID,
+                infer_structured_v1.MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
             ),
         ),
         (
@@ -840,7 +410,7 @@ def _require_exact_manifest_reference_shape(
 
 
 def _require_manifest_compatibility(provider_root: Path) -> None:
-    from branespace.app.runtime.plugin_manifest_io import load_plugin_manifest
+    from branespace.app.runtime.plugins.manifest_io import load_plugin_manifest
     from branespace.kernel.domain.extensions.plugins import ManifestValidationPhase
 
     manifest = load_plugin_manifest(
@@ -1148,7 +718,7 @@ def _verify_parent() -> dict[str, str]:
         environment = _controlled_environment(Path(temporary).resolve(strict=True))
         _run_child(
             "installed",
-            provider_root,
+            _ROOT,
             expected_core_root,
             interpreter,
             environment,
@@ -1162,26 +732,10 @@ def _verify_parent() -> dict[str, str]:
     return {
         "core_mode": "installed",
         "provider_commit": provider_before.commit,
+        "provider_subdirectory": _ROOT.relative_to(provider_root).as_posix(),
         "provider_tracked_digest": provider_before.tracked_digest,
         "result": "passed",
     }
-
-
-def _development_snapshot(root: Path) -> tuple[str, str, str]:
-    authority_before = _git_metadata_authority(root)
-    commit = _repository_head(root)
-    status = _repository_status(root)
-    index = _git(root, "ls-files", "--stage", "-z")
-    flags = _git(root, "ls-files", "-v", "-z")
-    tracked_digest = _tracked_digest(
-        root,
-        index=index,
-        flags=flags,
-        require_index_match=False,
-    )
-    if _git_metadata_authority(root) != authority_before:
-        raise VerificationError("Git metadata authority changed during inspection")
-    return commit, status, tracked_digest
 
 
 def candidate_main() -> int:
@@ -1202,14 +756,14 @@ def candidate_main() -> int:
         provider_before = _development_snapshot(provider_root)
         core_before = _development_snapshot(core_root)
         interpreter = _selected_interpreter(
-            core_root / ".venv" / "bin" / "python", prefix=core_root / ".venv"
+            Path(sys.executable), prefix=Path(sys.prefix)
         )
         with tempfile.TemporaryDirectory(
             prefix="branespace-memory-candidate-",
             dir=str(Path("/tmp").resolve(strict=True)),
         ) as temporary:
             environment = _controlled_environment(Path(temporary).resolve(strict=True))
-            _run_child("source", provider_root, core_root, interpreter, environment)
+            _run_child("source", _ROOT, core_root, interpreter, environment)
             _run_ruff(interpreter, environment)
         if _development_snapshot(provider_root) != provider_before:
             raise VerificationError(
@@ -1226,6 +780,7 @@ def candidate_main() -> int:
         "core_commit": core_before[0],
         "core_status": "dirty_unpinned" if core_before[1] else "clean_unpinned",
         "provider_commit": provider_before[0],
+        "provider_subdirectory": _ROOT.relative_to(provider_root).as_posix(),
         "provider_status": "dirty_unpinned" if provider_before[1] else "clean_unpinned",
         "verification_tier": "candidate_unpinned",
     }
