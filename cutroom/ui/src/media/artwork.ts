@@ -1,5 +1,6 @@
 import { decodeAudioRange } from "../export/audio";
 import type { IsoMedia } from "./iso";
+import type { MediaSource } from "./source";
 import { VideoReader } from "./videoReader";
 
 /** Browser-side pictures for the bin and the timeline: a filmstrip of poster frames and a waveform. Never part of a document. */
@@ -60,6 +61,30 @@ export function accumulatePeaks(peaks: Float32Array, planes: Float32Array[], fra
     }
   }
 }
+/** One contain-fitted poster frame of a still, in the filmstrip's frame size. The source bitmap is stored bottom-up for WebGL, so it is drawn flipped back. */
+export function stillStrip(bitmap: ImageBitmap): string | null {
+  const surface = canvas2d(STRIP_FRAME_WIDTH, STRIP_FRAME_HEIGHT);
+  if (!surface || !bitmap.width || !bitmap.height) return null;
+  surface.context.fillStyle = "#000";
+  surface.context.fillRect(0, 0, STRIP_FRAME_WIDTH, STRIP_FRAME_HEIGHT);
+  const scale = Math.min(STRIP_FRAME_WIDTH / bitmap.width, STRIP_FRAME_HEIGHT / bitmap.height);
+  const width = Math.max(1, Math.round(bitmap.width * scale)); const height = Math.max(1, Math.round(bitmap.height * scale));
+  const top = Math.floor((STRIP_FRAME_HEIGHT - height) / 2);
+  surface.context.save();
+  surface.context.translate(0, top + height); surface.context.scale(1, -1);
+  surface.context.drawImage(bitmap, Math.floor((STRIP_FRAME_WIDTH - width) / 2), 0, width, height);
+  surface.context.restore();
+  return surface.canvas.toDataURL("image/jpeg", 0.8);
+}
+/** Peaks over a decoded buffer's first WAVEFORM_LIMIT_US; nothing is decoded again. */
+export function bufferPeaks(buffer: AudioBuffer, bins = WAVEFORM_BINS): Float32Array | null {
+  const total = Math.min(buffer.length, Math.ceil((WAVEFORM_LIMIT_US / 1_000_000) * buffer.sampleRate));
+  if (total <= 0) return null;
+  const peaks = new Float32Array(bins);
+  const planes = Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel).subarray(0, total));
+  accumulatePeaks(peaks, planes, 0, total);
+  return peaks;
+}
 /** Peaks over the first part of the file's audio, bounded by WAVEFORM_LIMIT_US. */
 export async function audioPeaks(media: IsoMedia, bins = WAVEFORM_BINS): Promise<Float32Array | null> {
   const track = media.audio;
@@ -83,8 +108,18 @@ export function waveformImage(peaks: Float32Array, color: string, height = WAVEF
   }
   return surface.canvas.toDataURL("image/png");
 }
-/** Everything the browser can picture about a file; failures leave the slot empty rather than failing the import. */
-export async function generateArtwork(media: IsoMedia, waveformColor: string): Promise<Artwork> {
+/** Everything the browser can picture about a source; failures leave the slot empty rather than failing the import. */
+export async function generateArtwork(source: MediaSource, waveformColor: string): Promise<Artwork> {
+  if (source.kind === "image") {
+    const strip = stillStrip(source.bitmap);
+    return { strip, frames: strip ? 1 : 0, waveform: null, waveform_us: 0 };
+  }
+  if (source.kind === "audio") {
+    const peaks = bufferPeaks(source.buffer);
+    const waveform = peaks ? waveformImage(peaks, waveformColor) : null;
+    return { strip: null, frames: 0, waveform, waveform_us: waveform ? Math.min(source.duration_us, WAVEFORM_LIMIT_US) : 0 };
+  }
+  const media = source.iso;
   const frames = stripFrameCount(media.duration_us);
   const strip = media.video ? await filmstrip(media, frames).catch(() => null) : null;
   const peaks = media.audio ? await audioPeaks(media).catch(() => null) : null;

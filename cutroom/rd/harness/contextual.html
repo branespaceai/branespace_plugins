@@ -16,12 +16,13 @@ button,select{font:inherit;padding:4px 8px} #plain{width:100%;min-height:560px;b
 <div id="plain"></div>
 <script type="module">
 const params = new URLSearchParams(location.search);
-const view = params.get("view") === "player" ? "player" : "card";
+const view = ["player", "editor"].includes(params.get("view")) ? params.get("view") : "card";
 const frameMode = ["url", "plain"].includes(params.get("frame")) ? params.get("frame") : "srcdoc";
 // ?width=360 narrows the view's own viewport to the Shell's inline card width; the Shell card is about 280 to 800 px wide.
 const width = Number(params.get("width"));
 if (width >= 200 && width <= 1600) { const rule = document.createElement("style"); rule.textContent = `iframe, #plain { width: ${width}px; }`; document.head.append(rule); }
-document.getElementById("mode").textContent = `view=${view} frame=${frameMode} (view=card|player, frame=srcdoc|url|plain, width=px; plain runs the bundle in this page for file drops)`;
+if (view === "editor") { const rule = document.createElement("style"); rule.textContent = "iframe, #plain { height: 760px; min-height: 760px; }"; document.head.append(rule); }
+document.getElementById("mode").textContent = `view=${view} frame=${frameMode} (view=card|player|editor, frame=srcdoc|url|plain, width=px; plain runs the bundle in this page for file drops)`;
 const logNode = document.getElementById("log");
 const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; logNode.scrollTop = logNode.scrollHeight; console.info("[harness]", line); };
 const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -31,14 +32,25 @@ const PROTOCOL = "branespace.sandbox_view.bridge.v3";
 const PLUGIN_ID = "ai.branespace.cutroom";
 const VIEW = view === "player"
   ? { typeId: "cutroom.media_player.contextual.v1", recordTypeId: "cutroom.media.v1", script: "/web/media_player.js", style: "/web/media_player.css" }
-  : { typeId: "cutroom.project_card.contextual.v1", recordTypeId: "cutroom.project.v1", script: "/web/project_card.js", style: "/web/project_card.css" };
+  : view === "editor"
+    ? { typeId: "cutroom.editor.contextual.v1", recordTypeId: "cutroom.project.v1", script: "/web/editor.js", style: "/web/editor.css" }
+    : { typeId: "cutroom.project_card.contextual.v1", recordTypeId: "cutroom.project.v1", script: "/web/project_card.js", style: "/web/project_card.css" };
 const DIGEST = "sha256:" + "0".repeat(64);
 const RECORD_ID = "2f7b1c6e-4d0b-4f08-9d76-3a1b1a2c3d4e";
 
 // ------------------------------------------------------------ one bound record (session memory only)
+// The editor seed carries a saved cut with one title, so a fresh mount shows a loaded timeline before any file is opened.
+const seedTimeline = () => ({ schema: "cutroom.project.timeline.v1", settings: { width: 1280, height: 720, fps_num: 30, fps_den: 1, sample_rate: 48000 },
+  media: [{ id: "title-seed", name: "Hello from the record", size_bytes: 0, fingerprint: "", duration_us: 0, has_video: true, has_audio: false, kind: "title",
+    title: { text: "Hello from the record", font_px: 96, color: "#ffffff", align: "center", y_milli: 500, weight: "bold" } }],
+  tracks: [{ id: "v2", kind: "video", name: "V2" }, { id: "v1", kind: "video", name: "V1" }, { id: "a1", kind: "audio", name: "A1" }, { id: "a2", kind: "audio", name: "A2" }],
+  clips: [{ id: "clip-seed", media_id: "title-seed", track: 1, start_us: 0, in_us: 0, out_us: 4000000, gain_milli: 1000, opacity_milli: 1000,
+    transform: { x_milli: 0, y_milli: 0, scale_milli: 1000, rotation_millideg: 0 }, effects: [], fade_in_us: 500000, fade_out_us: 500000 }] });
 const seedDocument = () => view === "player"
   ? { name: "cutroom-sample-720p.mp4", kind: "video", description: "Second interview, take three.", tags: ["interview", "b-roll"], notes: "Good lighting from 0:02.", marks: [{ label: "intro", in_ms: 0, out_ms: 1500 }] }
-  : { name: "Product trailer", description: "Thirty seconds for the landing page.", format: "vertical_1080x1920", frame_rate: "25", status: "in_progress", tags: ["marketing", "q4"], notes: "Use take 3 for the opening.\nRender before Friday." };
+  : view === "editor"
+    ? { name: "Product trailer", description: "Thirty seconds for the landing page.", format: "720p", frame_rate: "30", status: "in_progress", tags: ["marketing", "q4"], notes: "Use take 3 for the opening.", timeline: seedTimeline() }
+    : { name: "Product trailer", description: "Thirty seconds for the landing page.", format: "vertical_1080x1920", frame_rate: "25", status: "in_progress", tags: ["marketing", "q4"], notes: "Use take 3 for the opening.\nRender before Friday." };
 let sequence = 1;
 const record = { revision: 1, document: seedDocument(), changed_at: new Date().toISOString() };
 const observedRevision = record.revision;
@@ -140,8 +152,9 @@ async function generateSample() {
 }
 
 // ------------------------------------------------------------ mount
-const script = new Uint8Array(await (await fetch(VIEW.script)).arrayBuffer());
-const style = new Uint8Array(await (await fetch(VIEW.style)).arrayBuffer());
+// cache: "no-store" so a rebuilt bundle is never served from the browser's heuristic cache.
+const script = new Uint8Array(await (await fetch(VIEW.script, { cache: "no-store" })).arrayBuffer());
+const style = new Uint8Array(await (await fetch(VIEW.style, { cache: "no-store" })).arrayBuffer());
 log("assets", VIEW.typeId, script.length, style.length);
 const nonce = random();
 const started = performance.now();
@@ -169,13 +182,13 @@ if (frameMode === "plain") {
   window.dispatchEvent(new MessageEvent("message", { data: { protocol: PROTOCOL, kind: "initialize", mount_nonce: nonce, view_type_id: VIEW.typeId }, origin: location.origin, source: window, ports: [channel.port2] }));
   log(stamp(), "initialized in the page");
   const sampleButton = document.getElementById("sample");
-  sampleButton.hidden = view !== "player";
+  sampleButton.hidden = view === "card";
   sampleButton.addEventListener("click", async () => {
     sampleButton.disabled = true;
     try {
       const file = await generateSample();
       log(`sample clip ${file.name}: ${file.size} bytes`);
-      const stage = host.querySelector(".ctx-stage");
+      const stage = host.querySelector(".ctx-stage") ?? host.querySelector(".studio-browser");
       const transfer = new DataTransfer(); transfer.items.add(file);
       stage.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
       log("dropped into the view");

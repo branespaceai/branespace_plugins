@@ -1,13 +1,12 @@
 import { rasterTitle } from "./titles";
 import type { Layer } from "./compositor";
-import { IDENTITY_TRANSFORM, clipEnd, clipsOnTrack, type TimelineClip, type TimelineDocument } from "../timeline/model";
+import { clipTransformAt, clipValueAt, fadeFactor } from "../timeline/keyframes";
+import { clipEnd, clipsOnTrack, type TimelineClip, type TimelineDocument } from "../timeline/model";
 
-/** Opacity of a clip at a timeline time: fades, the clip opacity and an incoming dissolve or dip. */
+/** Opacity of a clip at a timeline time: fades, the (possibly keyframed) clip opacity and an incoming dissolve or dip. */
 export function clipOpacity(clip: TimelineClip, time_us: number, incoming: boolean): number {
-  const local = time_us - clip.start_us; const length = clipEnd(clip) - clip.start_us;
-  let opacity = clip.opacity_milli / 1000;
-  if (clip.fade_in_us > 0 && local < clip.fade_in_us) opacity *= Math.max(0, local / clip.fade_in_us);
-  if (clip.fade_out_us > 0 && length - local < clip.fade_out_us) opacity *= Math.max(0, (length - local) / clip.fade_out_us);
+  const local = time_us - clip.start_us;
+  let opacity = (clipValueAt(clip, "opacity_milli", time_us) / 1000) * fadeFactor(clip, local);
   const transition = clip.transition_in;
   if (incoming && transition && local < transition.duration_us) {
     const progress = local / transition.duration_us;
@@ -25,7 +24,7 @@ export function outgoingFor(document: TimelineDocument, clip: TimelineClip, time
 export function outgoingOpacity(clip: TimelineClip, incoming: TimelineClip, time_us: number): number {
   const transition = incoming.transition_in!;
   const progress = (time_us - incoming.start_us) / transition.duration_us;
-  const base = clip.opacity_milli / 1000;
+  const base = clipValueAt(clip, "opacity_milli", time_us) / 1000;
   return transition.type === "dip_to_black" ? base * Math.max(0, 1 - progress * 2) : base;
 }
 /** Clips whose frames are needed at a time: visible clips on shown tracks plus outgoing sides of running transitions. */
@@ -44,19 +43,26 @@ export function clipsNeededAt(document: TimelineDocument, time_us: number): Time
 }
 /** The time inside the clip's media that plays at a timeline time; may run past the out point for an outgoing transition. */
 export function mediaTimeFor(clip: TimelineClip, timeline_us: number): number { return timeline_us - clip.start_us + clip.in_us; }
-/** Builds the compositor layer stack bottom to top for a time from a frame lookup. */
-export function buildLayers(document: TimelineDocument, time_us: number, frameFor: (clip: TimelineClip) => VideoFrame | null, width: number, height: number): Layer[] {
+/** A decoded video frame or a still's bitmap; the two report their size differently. */
+export type ClipImage = VideoFrame | ImageBitmap;
+export function imageSize(image: ClipImage): { width: number; height: number } {
+  return "displayWidth" in image ? { width: image.displayWidth, height: image.displayHeight } : { width: image.width, height: image.height };
+}
+/** Builds the compositor layer stack bottom to top for a time from an image lookup (video frames or still bitmaps); the one place a clip becomes a layer. */
+export function buildLayers(document: TimelineDocument, time_us: number, frameFor: (clip: TimelineClip) => ClipImage | null, width: number, height: number): Layer[] {
   const layers: Layer[] = [];
   const layerFor = (clip: TimelineClip, opacity: number): Layer | null => {
     const media = document.media.find((item) => item.id === clip.media_id);
     if (!media) return null;
+    const transform = clipTransformAt(clip, time_us);
     if (media.kind === "title" && media.title) {
       const image = rasterTitle(media.title, width, height);
-      return { image, width, height, transform: clip.transform ?? IDENTITY_TRANSFORM, opacity, effects: clip.effects ?? [] };
+      return { image, width, height, transform, opacity, effects: clip.effects ?? [] };
     }
     const frame = frameFor(clip);
     if (!frame) return null;
-    return { image: frame, width: frame.displayWidth, height: frame.displayHeight, transform: clip.transform ?? IDENTITY_TRANSFORM, opacity, effects: clip.effects ?? [] };
+    const size = imageSize(frame);
+    return { image: frame, width: size.width, height: size.height, transform, opacity, effects: clip.effects ?? [] };
   };
   for (let track = document.tracks.length - 1; track >= 0; track--) {
     if (document.tracks[track]!.kind !== "video" || document.tracks[track]!.hidden) continue;

@@ -1,8 +1,10 @@
 import { readRanges } from "../media/bytes";
 import { sampleIndexAt, type IsoMedia } from "../media/iso";
-import { clipEnd, type TimelineClip, type TimelineDocument } from "../timeline/model";
+import { sourceHasAudio, type SourceLookup } from "../media/source";
+import { clipHasGain, gainEnvelope } from "../timeline/keyframes";
+import { clipDuration, type TimelineClip, type TimelineDocument } from "../timeline/model";
 
-export interface MixSources { media(id: string): IsoMedia | null }
+export type MixSources = SourceLookup;
 const CHUNK = 32;
 
 /** Decoded audio handed to a consumer as planar f32 channels; `frame` is the first sample's index counted from `in_us`. */
@@ -73,29 +75,29 @@ export async function decodeClipAudio(media: IsoMedia, context: BaseAudioContext
   }, signal);
   return decoded ? buffer : null;
 }
-/** Mixes every audible clip on an unmuted track into one stereo buffer with gains and fades, through an offline context. */
+/** Mixes every audible clip on an unmuted track into one stereo buffer with keyframed gains and fades, through an offline context. */
 export async function mixTimelineAudio(document: TimelineDocument, sources: MixSources, duration_us: number, sampleRate: number, signal?: AbortSignal, onProgress?: (fraction: number) => void): Promise<AudioBuffer | null> {
   if (typeof OfflineAudioContext === "undefined") return null;
   const length = Math.max(1, Math.ceil((duration_us / 1_000_000) * sampleRate));
   const context = new OfflineAudioContext(2, length, sampleRate);
-  const audible = document.clips.filter((clip) => clip.gain_milli > 0 && !document.tracks[clip.track]?.muted && sources.media(clip.media_id)?.audio);
+  const audible = document.clips.filter((clip) => clipHasGain(clip) && !document.tracks[clip.track]?.muted && sourceHasAudio(sources.media(clip.media_id)));
   let done = 0;
   for (const clip of audible) {
     const media = sources.media(clip.media_id)!;
-    const decoded = await decodeClipAudio(media, context, clip.in_us, clip.out_us, signal);
+    // ISO audio is decoded for the clip's range; a decoded audio file plays its range straight from its buffer.
+    const decoded = media.kind === "iso" ? await decodeClipAudio(media.iso, context, clip.in_us, clip.out_us, signal) : media.kind === "audio" ? media.buffer : null;
     done++;
     onProgress?.(done / Math.max(1, audible.length));
     if (!decoded) continue;
     const source = context.createBufferSource();
     source.buffer = decoded;
     const gain = context.createGain();
-    const level = clip.gain_milli / 1000;
-    const start = clip.start_us / 1_000_000; const end = clipEnd(clip) / 1_000_000;
-    gain.gain.setValueAtTime(clip.fade_in_us > 0 ? 0 : level, start);
-    if (clip.fade_in_us > 0) gain.gain.linearRampToValueAtTime(level, start + clip.fade_in_us / 1_000_000);
-    if (clip.fade_out_us > 0) { gain.gain.setValueAtTime(level, end - clip.fade_out_us / 1_000_000); gain.gain.linearRampToValueAtTime(0, end); }
+    const start = clip.start_us / 1_000_000;
+    const [first, ...ramps] = gainEnvelope(clip);
+    gain.gain.setValueAtTime(first!.level, start);
+    for (const point of ramps) gain.gain.linearRampToValueAtTime(point.level, start + point.t_us / 1_000_000);
     source.connect(gain).connect(context.destination);
-    source.start(start);
+    if (media.kind === "audio") source.start(start, clip.in_us / 1_000_000, clipDuration(clip) / 1_000_000); else source.start(start);
   }
   if (!audible.length) return null;
   return context.startRendering();

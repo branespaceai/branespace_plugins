@@ -13,6 +13,7 @@
   --cut-accent: #4f9cf7;
   --cut-selection: #f5f6f8;
   --cut-playhead: #ff4d4d;
+  --cut-keyframe: #ffd166;
   --cut-video: #3a6ea5;
   --cut-video-bar: #2f5986;
   --cut-audio: #2f8a5d;
@@ -164,9 +165,25 @@
 .studio-group-head .br-icon { width: 13px; height: 13px; color: var(--cut-text-muted); }
 .studio-group-count { margin-left: auto; font-family: var(--cut-mono); font-weight: 500; color: var(--cut-text-muted); }
 .studio-group-body { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 8px; }
-.studio-field { display: grid; grid-template-columns: 64px 1fr 56px 42px; align-items: center; gap: 6px; font-size: 11.5px; }
-.studio-field-block { grid-template-columns: 64px 1fr; }
-.studio-field-label { color: var(--cut-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-field { display: grid; grid-template-columns: 80px 1fr 56px 42px; align-items: center; gap: 6px; font-size: 11.5px; }
+.studio-field-block { grid-template-columns: 80px 1fr; }
+.studio-field-label { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--cut-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-field-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Keyframe animation controls: the stopwatch leads the label; the navigator sits under the slider while the stopwatch is on. */
+.studio-stopwatch { flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--cut-text-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.studio-stopwatch .br-icon { width: 13px; height: 13px; }
+.studio-stopwatch:hover { color: var(--cut-text); background: var(--br-highlight); }
+.studio-stopwatch[aria-pressed="true"] { color: var(--cut-keyframe); }
+.studio-keyframe-nav { grid-column: 2 / -1; display: flex; align-items: center; gap: 2px; margin-top: -2px; }
+.studio-keyframe-button { height: 18px; min-width: 18px; padding: 0 3px; border: 0; border-radius: 3px; background: transparent; color: var(--cut-text-muted); font: inherit; font-size: 9.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.studio-keyframe-button .br-icon { width: 12px; height: 12px; }
+.studio-keyframe-button:hover:not(:disabled) { color: var(--cut-text); background: var(--br-highlight); }
+.studio-keyframe-button:disabled { opacity: 0.35; cursor: default; }
+.studio-keyframe-toggle[aria-pressed="true"] { color: var(--cut-keyframe); }
+.studio-keyframe-toggle[aria-pressed="true"] .studio-icon { fill: currentColor; }
+.studio-keyframe-ease[aria-pressed="true"] { color: var(--cut-accent); background: color-mix(in srgb, var(--cut-accent) 16%, transparent); }
+.studio-keyframe-count { margin-left: auto; font-family: var(--cut-mono); font-size: 10px; color: var(--cut-text-muted); }
+.studio-stopwatch:focus-visible, .studio-keyframe-button:focus-visible, .studio-keyframes-label:focus-visible { outline: 2px solid var(--cut-accent); outline-offset: -1px; }
 .studio-field-range { width: 100%; min-width: 0; height: 14px; margin: 0; accent-color: var(--cut-accent); }
 .studio-field-number { width: 100%; min-width: 0; min-height: 22px; padding: 1px 4px; font-size: 11px; font-family: var(--cut-mono); text-align: right; }
 .studio-field-unit { color: var(--cut-text-muted); font-family: var(--cut-mono); font-size: 10.5px; white-space: nowrap; text-align: right; }
@@ -234,6 +251,15 @@
 .studio-clip-handle-start { left: 0; }
 .studio-clip-handle-end { right: 0; }
 .studio-clip-handle:hover { background: rgba(255, 255, 255, 0.3); }
+/* Keyframe diamonds of the selected clip's shown property, on a dashed line under the clip's name bar; they stay outside the clip's clipping box. */
+.studio-keyframes { position: absolute; top: 19px; height: 14px; z-index: 2; pointer-events: none; }
+.studio-keyframes::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; border-top: 1px dashed rgba(255, 255, 255, 0.5); }
+.studio-keyframes-label { position: absolute; left: 3px; top: 1px; height: 12px; padding: 0 4px; border: 0; border-radius: 2px; background: rgba(0, 0, 0, 0.62); color: #fff; font: inherit; font-size: 9px; font-weight: 600; letter-spacing: 0.02em; line-height: 12px; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.studio-keyframe { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; padding: 0; border: 1px solid #fff; border-radius: 1px; background: var(--cut-keyframe); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); transform: rotate(45deg); pointer-events: auto; cursor: ew-resize; z-index: 1; }
+.studio-keyframe-ease { border-radius: 50%; }
+.studio-keyframe-current { background: #fff; border-color: var(--cut-keyframe); }
+.studio-keyframe:focus-visible { outline: 2px solid var(--cut-accent); outline-offset: 1px; }
+.studio-track-locked .studio-keyframe { cursor: not-allowed; }
 .studio-playhead { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--cut-playhead); pointer-events: none; z-index: 5; }
 .studio-playhead::before { content: ""; position: absolute; top: 0; left: -6px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--cut-playhead); }
 .studio-timeline-hint { margin: 0; padding: 4px 10px; flex: 0 0 auto; background: var(--cut-head); border-top: 1px solid var(--cut-border); }

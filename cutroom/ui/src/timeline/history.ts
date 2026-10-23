@@ -19,6 +19,8 @@ export class TimelineHistory {
     this.current = document;
     return document;
   }
+  /** Starts over from a loaded document: no past, no future. */
+  reset(document: TimelineDocument): TimelineDocument { this.past = []; this.future = []; this.current = document; return document; }
   /** Replaces the current state without a history entry, for transient drags. */
   replace(document: TimelineDocument): TimelineDocument { this.current = document; return document; }
   undo(): TimelineDocument {

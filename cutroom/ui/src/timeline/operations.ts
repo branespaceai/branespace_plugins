@@ -1,7 +1,11 @@
 import { clampParams, defaultParams, type EffectType, type TitleSpec, type TransitionType } from "./effects";
 import { clipDuration, clipEnd, clipsOnTrack, defaultClipFields, toFrameGrid, type ClipTransform, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineTrack } from "./model";
+import { ANIMATED_PROPERTIES, clampValue, fitAnimation, interpolate, isTransformProperty, keyframesOf, localKeyframeTime, moveKeyframeTo, removeKeyframeAt, setKeyframeValue, staticValue,
+  type AnimatedProperty, type ClipAnimation, type Easing, type Keyframe } from "./keyframes";
 
 export type OperationResult = { ok: true; document: TimelineDocument; clipId?: string } | { ok: false; reason: string };
+/** Editable clip properties as the inspector sends them. */
+export type ClipPatch = Partial<Pick<TimelineClip, "gain_milli" | "opacity_milli" | "fade_in_us" | "fade_out_us" | "transition_in">> & { transform?: Partial<ClipTransform> };
 const MIN_CLIP_US = 1;
 const DEFAULT_TITLE_US = 5_000_000;
 
@@ -28,6 +32,23 @@ export function setTrackFlags(document: TimelineDocument, track: number, patch: 
 }
 function replaceClip(document: TimelineDocument, clip: TimelineClip): TimelineDocument {
   return { ...document, clips: document.clips.map((item) => item.id === clip.id ? clip : item) };
+}
+/** The clip with its animation replaced; an empty animation leaves the field out so documents stay small. */
+function withAnimation(clip: TimelineClip, animation: ClipAnimation | undefined): TimelineClip {
+  const next = { ...clip };
+  if (animation && Object.keys(animation).length) next.animation = animation; else delete next.animation;
+  return next;
+}
+function withKeyframes(clip: TimelineClip, property: AnimatedProperty, frames: readonly Keyframe[] | null): TimelineClip {
+  const animation: ClipAnimation = { ...clip.animation };
+  if (frames && frames.length) animation[property] = [...frames]; else delete animation[property];
+  return withAnimation(clip, animation);
+}
+/** The clip with a property's static value replaced, within the property's range. */
+function withStaticValue(clip: TimelineClip, property: AnimatedProperty, value: number): TimelineClip {
+  const clamped = clampValue(property, value);
+  if (isTransformProperty(property)) return { ...clip, transform: { ...clip.transform, [property]: clamped } };
+  return { ...clip, [property]: clamped };
 }
 /** Whether a span is free on the track, ignoring one clip. */
 export function spanIsFree(document: TimelineDocument, track: number, start_us: number, end_us: number, ignoreId?: string): boolean {
@@ -86,7 +107,8 @@ export function trimClipStart(document: TimelineDocument, clipId: string, wanted
   const earliest = Math.max(0, clip.start_us - clip.in_us, ...clipsOnTrack(document, clip.track).filter((item) => item.id !== clipId && clipEnd(item) <= clip.start_us).map(clipEnd));
   const start = Math.min(end - MIN_CLIP_US, Math.max(earliest, toFrameGrid(wanted_us, document.settings)));
   const delta = start - clip.start_us;
-  return { ok: true, document: replaceClip(document, { ...clip, start_us: start, in_us: clip.in_us + delta }), clipId };
+  const trimmed: TimelineClip = { ...clip, start_us: start, in_us: clip.in_us + delta };
+  return { ok: true, document: replaceClip(document, withAnimation(trimmed, fitAnimation(clip.animation, -delta, clipDuration(trimmed)))), clipId };
 }
 /** Trims the clip's tail within the media length and before the next clip. */
 export function trimClipEnd(document: TimelineDocument, clipId: string, wanted_us: number): OperationResult {
@@ -98,7 +120,8 @@ export function trimClipEnd(document: TimelineDocument, clipId: string, wanted_u
   const next = clipsOnTrack(document, clip.track).find((item) => item.id !== clipId && item.start_us >= clipEnd(clip));
   const latest = Math.min(mediaLimit, next ? next.start_us : Number.MAX_SAFE_INTEGER);
   const end = Math.max(clip.start_us + MIN_CLIP_US, Math.min(latest, toFrameGrid(wanted_us, document.settings)));
-  return { ok: true, document: replaceClip(document, { ...clip, out_us: clip.in_us + (end - clip.start_us) }), clipId };
+  const trimmed: TimelineClip = { ...clip, out_us: clip.in_us + (end - clip.start_us) };
+  return { ok: true, document: replaceClip(document, withAnimation(trimmed, fitAnimation(clip.animation, 0, clipDuration(trimmed)))), clipId };
 }
 export function splitClip(document: TimelineDocument, clipId: string, at_us: number): OperationResult {
   const found = editableClip(document, clipId);
@@ -107,8 +130,8 @@ export function splitClip(document: TimelineDocument, clipId: string, at_us: num
   const at = toFrameGrid(at_us, document.settings);
   if (at <= clip.start_us || at >= clipEnd(clip)) return { ok: false, reason: "The playhead is not inside this clip." };
   const offset = at - clip.start_us;
-  const head: TimelineClip = { ...clip, out_us: clip.in_us + offset };
-  const tail: TimelineClip = { ...clip, id: newId("clip"), start_us: at, in_us: clip.in_us + offset };
+  const head = withAnimation({ ...clip, out_us: clip.in_us + offset }, fitAnimation(clip.animation, 0, offset));
+  const tail = withAnimation({ ...clip, id: newId("clip"), start_us: at, in_us: clip.in_us + offset }, fitAnimation(clip.animation, -offset, clipDuration(clip) - offset));
   return { ok: true, document: { ...document, clips: document.clips.flatMap((item) => item.id === clipId ? [head, tail] : [item]) }, clipId: tail.id };
 }
 export function removeClip(document: TimelineDocument, clipId: string): OperationResult {
@@ -143,7 +166,7 @@ export function updateTitle(document: TimelineDocument, mediaId: string, patch: 
   return { ok: true, document: { ...document, media: document.media.map((item) => item.id === mediaId ? { ...item, title, name: title.text.slice(0, 40) || "Title" } : item) } };
 }
 /** Replaces editable clip properties; levels, fades and transforms are clamped to their documented ranges. */
-export function updateClip(document: TimelineDocument, clipId: string, patch: Partial<Pick<TimelineClip, "gain_milli" | "opacity_milli" | "fade_in_us" | "fade_out_us" | "transition_in">> & { transform?: Partial<ClipTransform> }): OperationResult {
+export function updateClip(document: TimelineDocument, clipId: string, patch: ClipPatch): OperationResult {
   const found = editableClip(document, clipId);
   if ("reason" in found) return { ok: false, reason: found.reason };
   const clip = found.clip;
@@ -184,4 +207,62 @@ export function removeEffect(document: TimelineDocument, clipId: string, effectI
   if ("reason" in found) return { ok: false, reason: found.reason };
   const clip = found.clip;
   return { ok: true, document: replaceClip(document, { ...clip, effects: clip.effects.filter((item) => item.id !== effectId) }), clipId };
+}
+
+/** Turns a property's stopwatch on (one keyframe at the time holding the static value) or off (the value at the time becomes static). */
+export function setAnimated(document: TimelineDocument, clipId: string, property: AnimatedProperty, animated: boolean, time_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const frames = keyframesOf(clip, property);
+  if (animated === (frames !== null)) return { ok: true, document, clipId };
+  const local = localKeyframeTime(clip, time_us);
+  if (animated) return { ok: true, document: replaceClip(document, withKeyframes(clip, property, [{ t_us: local, value: staticValue(clip, property), ease: "linear" }])), clipId };
+  return { ok: true, document: replaceClip(document, withStaticValue(withKeyframes(clip, property, null), property, interpolate(frames!, local))), clipId };
+}
+/** Adds a keyframe at the time holding the property's value there, or removes the keyframe already there; removing the last one ends the animation and keeps its value. */
+export function toggleKeyframe(document: TimelineDocument, clipId: string, property: AnimatedProperty, time_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const frames = keyframesOf(clip, property);
+  if (!frames) return setAnimated(document, clipId, property, true, time_us);
+  const local = localKeyframeTime(clip, time_us);
+  if (!frames.some((frame) => frame.t_us === local)) return { ok: true, document: replaceClip(document, withKeyframes(clip, property, setKeyframeValue(frames, local, interpolate(frames, local)))), clipId };
+  if (frames.length === 1) return setAnimated(document, clipId, property, false, time_us);
+  return { ok: true, document: replaceClip(document, withKeyframes(clip, property, removeKeyframeAt(frames, local))), clipId };
+}
+/** Moves a keyframe in time within the clip; refused when another keyframe already holds the target time. */
+export function moveKeyframe(document: TimelineDocument, clipId: string, property: AnimatedProperty, from_us: number, to_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const frames = keyframesOf(clip, property);
+  const moved = frames ? moveKeyframeTo(frames, from_us, localKeyframeTime(clip, clip.start_us + to_us)) : null;
+  if (!moved) return { ok: false, reason: "Another keyframe is already there." };
+  return { ok: true, document: replaceClip(document, withKeyframes(clip, property, moved)), clipId };
+}
+export function setKeyframeEase(document: TimelineDocument, clipId: string, property: AnimatedProperty, time_us: number, ease: Easing): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const frames = keyframesOf(clip, property);
+  const local = localKeyframeTime(clip, time_us);
+  if (!frames?.some((frame) => frame.t_us === local)) return { ok: false, reason: "No keyframe under the playhead." };
+  return { ok: true, document: replaceClip(document, withKeyframes(clip, property, frames.map((frame) => frame.t_us === local ? { ...frame, ease } : frame))), clipId };
+}
+/** Applies an inspector edit at a time: animated properties get the value as a keyframe there, everything else changes statically. */
+export function applyClipEdit(document: TimelineDocument, clipId: string, patch: ClipPatch, time_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  let clip = found.clip;
+  const rest: ClipPatch = { ...patch, transform: { ...patch.transform } };
+  for (const property of ANIMATED_PROPERTIES) {
+    const value = isTransformProperty(property) ? rest.transform![property] : rest[property];
+    const frames = keyframesOf(clip, property);
+    if (value === undefined || !frames) continue;
+    clip = withKeyframes(clip, property, setKeyframeValue(frames, localKeyframeTime(clip, time_us), clampValue(property, value)));
+    if (isTransformProperty(property)) delete rest.transform![property]; else delete rest[property];
+  }
+  return updateClip(replaceClip(document, clip), clipId, rest);
 }

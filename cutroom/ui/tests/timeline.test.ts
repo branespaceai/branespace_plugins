@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { createRoot } from "solid-js";
+import { describe, expect, it, vi } from "vitest";
+import { createTimelineState } from "../src/app/timelineState";
+import type { IsoMedia } from "../src/media/iso";
 import { TimelineHistory } from "../src/timeline/history";
-import { clipEnd, emptyTimeline, serializedSize, timelineDuration, validateTimeline, videoClipAt, type TimelineMedia } from "../src/timeline/model";
-import { addClip, addEffect, addTitle, moveClip, nearestFreeStart, removeClip, removeEffect, setTrackFlags, splitClip, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle } from "../src/timeline/operations";
+import { MAX_KEYFRAMES, fitKeyframes, interpolate, keyframesOf, neighbourKeyframe, validateAnimation, type Keyframe } from "../src/timeline/keyframes";
+import { clipEnd, emptyTimeline, serializedSize, timelineDuration, validateTimeline, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../src/timeline/model";
+import { addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, nearestFreeStart, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle } from "../src/timeline/operations";
 import { DEFAULT_TITLE, defaultParams } from "../src/timeline/effects";
 import { snapCandidates, snapTime } from "../src/timeline/snapping";
 
@@ -176,5 +180,208 @@ describe("timeline operations", () => {
     expect(setTrackFlags(document, 9, { muted: true }).ok).toBe(false);
     const broken = { ...document, tracks: document.tracks.map((track, index) => index === 2 ? { ...track, muted: "yes" as unknown as boolean } : track) };
     expect(validateTimeline(broken)).toBe("Track A1 has an invalid muted flag.");
+  });
+});
+
+const SECOND = 1_000_000;
+const linear = (t_us: number, value: number): Keyframe => ({ t_us, value, ease: "linear" });
+/** A four-second clip on V1 whose position X runs from 0 to 1000 and whose opacity dips to zero in the middle. */
+function animatedDocument(): { document: TimelineDocument; id: string } {
+  const added = ok(addClip(emptyTimeline(), media("a", 4 * SECOND), 1, 0));
+  const id = added.clipId!;
+  let document = added.document;
+  document = ok(setAnimated(document, id, "x_milli", true, 0)).document;
+  document = ok(applyClipEdit(document, id, { transform: { x_milli: 1000 } }, 4 * SECOND)).document;
+  document = ok(setAnimated(document, id, "opacity_milli", true, 0)).document;
+  document = ok(applyClipEdit(document, id, { opacity_milli: 0 }, 2 * SECOND)).document;
+  document = ok(applyClipEdit(document, id, { opacity_milli: 1000 }, 4 * SECOND)).document;
+  return { document, id };
+}
+const clipOf = (document: TimelineDocument, id: string): TimelineClip => document.clips.find((clip) => clip.id === id)!;
+
+describe("keyframes", () => {
+  it("holds outside the first and last keyframes and interpolates linearly or with ease in and out between them", () => {
+    const frames: Keyframe[] = [linear(SECOND, 0), { t_us: 3 * SECOND, value: 1000, ease: "ease_in_out" }, linear(5 * SECOND, 0)];
+    expect(interpolate(frames, 0)).toBe(0);
+    expect(interpolate(frames, 9 * SECOND)).toBe(0);
+    expect(interpolate(frames, 2 * SECOND)).toBe(500);
+    expect(interpolate(frames, 1_500_000)).toBe(250);
+    expect(interpolate(frames, 4 * SECOND)).toBe(500);
+    expect(interpolate(frames, 3_500_000)).toBe(844);
+    expect(interpolate(frames, 4_500_000)).toBe(156);
+    expect(interpolate([linear(0, 1), linear(3, 2)], 1)).toBe(1);
+    expect(neighbourKeyframe(frames, 2 * SECOND, 1)?.t_us).toBe(3 * SECOND);
+    expect(neighbourKeyframe(frames, 3 * SECOND, 1)?.t_us).toBe(5 * SECOND);
+    expect(neighbourKeyframe(frames, 3 * SECOND, -1)?.t_us).toBe(SECOND);
+    expect(neighbourKeyframe(frames, SECOND, -1)).toBeNull();
+    expect(neighbourKeyframe(frames, 5 * SECOND, 1)).toBeNull();
+  });
+
+  it("validates sorted, unique, in-clip, bounded, integer keyframes with known easings", () => {
+    const length = 4 * SECOND;
+    expect(validateAnimation(undefined, length)).toBeNull();
+    expect(validateAnimation({ x_milli: [linear(0, -2000), { t_us: length, value: 2000, ease: "ease_in_out" }] }, length)).toBeNull();
+    expect(validateAnimation([], length)).toMatch(/invalid animation/);
+    expect(validateAnimation({ speed: [linear(0, 1)] }, length)).toMatch(/unknown property speed/);
+    expect(validateAnimation({ x_milli: [] }, length)).toMatch(/empty keyframe list/);
+    expect(validateAnimation({ x_milli: Array.from({ length: MAX_KEYFRAMES + 1 }, (_, index) => linear(index, 0)) }, length)).toMatch(/more than 32/);
+    expect(validateAnimation({ x_milli: [linear(SECOND, 0), linear(SECOND, 5)] }, length)).toMatch(/out of order/);
+    expect(validateAnimation({ x_milli: [linear(SECOND, 0), linear(0, 5)] }, length)).toMatch(/out of order/);
+    expect(validateAnimation({ x_milli: [linear(length + 1, 0)] }, length)).toMatch(/outside the clip/);
+    expect(validateAnimation({ x_milli: [linear(-1, 0)] }, length)).toMatch(/outside the clip/);
+    expect(validateAnimation({ x_milli: [linear(0.5, 0)] }, length)).toMatch(/outside the clip/);
+    expect(validateAnimation({ x_milli: [linear(0, 2001)] }, length)).toMatch(/value out of range/);
+    expect(validateAnimation({ opacity_milli: [linear(0, 10.5)] }, length)).toMatch(/value out of range/);
+    expect(validateAnimation({ gain_milli: [{ t_us: 0, value: 1000, ease: "bounce" as "linear" }] }, length)).toMatch(/unknown easing/);
+    expect(validateAnimation({ x_milli: [null] }, length)).toMatch(/invalid x_milli keyframe/);
+    const { document, id } = animatedDocument();
+    expect(validateTimeline(document)).toBeNull();
+    const broken = { ...document, clips: [{ ...clipOf(document, id), animation: { x_milli: [linear(5 * SECOND, 0)] } }] };
+    expect(validateTimeline(broken)).toBe(`Clip ${id} has a x_milli keyframe outside the clip.`);
+  });
+
+  it("turns the stopwatch on and off, writes keyframes under the playhead and toggles them", () => {
+    const { document, id } = animatedDocument();
+    const clip = clipOf(document, id);
+    expect(keyframesOf(clip, "x_milli")).toEqual([linear(0, 0), linear(4 * SECOND, 1000)]);
+    expect(keyframesOf(clip, "opacity_milli")).toEqual([linear(0, 1000), linear(2 * SECOND, 0), linear(4 * SECOND, 1000)]);
+    expect(clip.transform.x_milli).toBe(0);
+    expect(keyframesOf(clip, "y_milli")).toBeNull();
+    const nudged = ok(applyClipEdit(document, id, { transform: { x_milli: 400, y_milli: 50 }, gain_milli: 500 }, 2 * SECOND)).document;
+    expect(keyframesOf(clipOf(nudged, id), "x_milli")).toEqual([linear(0, 0), linear(2 * SECOND, 400), linear(4 * SECOND, 1000)]);
+    expect(clipOf(nudged, id).transform.y_milli).toBe(50);
+    expect(clipOf(nudged, id).gain_milli).toBe(500);
+    const eased = ok(setKeyframeEase(nudged, id, "x_milli", 2 * SECOND, "ease_in_out")).document;
+    expect(keyframesOf(clipOf(eased, id), "x_milli")![1]).toEqual({ t_us: 2 * SECOND, value: 400, ease: "ease_in_out" });
+    expect(keyframesOf(clipOf(ok(applyClipEdit(eased, id, { transform: { x_milli: 450 } }, 2 * SECOND)).document, id), "x_milli")![1]!.ease).toBe("ease_in_out");
+    expect(setKeyframeEase(nudged, id, "x_milli", SECOND, "ease_in_out").ok).toBe(false);
+    const outside = ok(applyClipEdit(nudged, id, { transform: { x_milli: 700 } }, 9 * SECOND)).document;
+    expect(keyframesOf(clipOf(outside, id), "x_milli")!.at(-1)).toEqual(linear(4 * SECOND, 700));
+    const added = ok(toggleKeyframe(nudged, id, "x_milli", 3 * SECOND)).document;
+    expect(keyframesOf(clipOf(added, id), "x_milli")!.map((frame) => frame.value)).toEqual([0, 400, 700, 1000]);
+    const removed = ok(toggleKeyframe(added, id, "x_milli", 2 * SECOND)).document;
+    expect(keyframesOf(clipOf(removed, id), "x_milli")!.map((frame) => frame.t_us)).toEqual([0, 3 * SECOND, 4 * SECOND]);
+    const off = ok(setAnimated(removed, id, "x_milli", false, 3 * SECOND)).document;
+    expect(keyframesOf(clipOf(off, id), "x_milli")).toBeNull();
+    expect(clipOf(off, id).transform.x_milli).toBe(700);
+    expect(clipOf(off, id).animation).toEqual({ opacity_milli: keyframesOf(clip, "opacity_milli") });
+    expect(ok(setAnimated(off, id, "x_milli", false, 0)).document).toBe(off);
+    let single = ok(setAnimated(off, id, "opacity_milli", false, SECOND)).document;
+    expect(clipOf(single, id).opacity_milli).toBe(500);
+    expect(clipOf(single, id).animation).toBeUndefined();
+    single = ok(toggleKeyframe(single, id, "gain_milli", SECOND)).document;
+    expect(keyframesOf(clipOf(single, id), "gain_milli")).toEqual([linear(SECOND, 500)]);
+    single = ok(toggleKeyframe(single, id, "gain_milli", SECOND)).document;
+    expect(clipOf(single, id).animation).toBeUndefined();
+    expect(clipOf(single, id).gain_milli).toBe(500);
+    const clamped = ok(applyClipEdit(ok(setAnimated(single, id, "rotation_millideg", true, 0)).document, id, { transform: { rotation_millideg: 9_999_999 } }, SECOND)).document;
+    expect(keyframesOf(clipOf(clamped, id), "rotation_millideg")!.at(-1)!.value).toBe(3_600_000);
+    expect(validateTimeline(clamped)).toBeNull();
+    const locked = ok(setTrackFlags(document, 1, { locked: true })).document;
+    for (const result of [setAnimated(locked, id, "y_milli", true, 0), toggleKeyframe(locked, id, "x_milli", SECOND), moveKeyframe(locked, id, "x_milli", 0, SECOND),
+      setKeyframeEase(locked, id, "x_milli", 0, "ease_in_out"), applyClipEdit(locked, id, { opacity_milli: 1 }, 0)]) expect(!result.ok && result.reason).toBe("V1 is locked.");
+  });
+
+  it("moves keyframes in time within the clip and refuses a time another keyframe holds", () => {
+    const { document, id } = animatedDocument();
+    const moved = ok(moveKeyframe(document, id, "opacity_milli", 2 * SECOND, 3 * SECOND)).document;
+    expect(keyframesOf(clipOf(moved, id), "opacity_milli")!.map((frame) => frame.t_us)).toEqual([0, 3 * SECOND, 4 * SECOND]);
+    expect(moveKeyframe(document, id, "opacity_milli", 2 * SECOND, 4 * SECOND).ok).toBe(false);
+    expect(moveKeyframe(document, id, "opacity_milli", SECOND, 3 * SECOND).ok).toBe(false);
+    expect(moveKeyframe(document, id, "y_milli", 0, SECOND).ok).toBe(false);
+    const clamped = ok(moveKeyframe(document, id, "x_milli", 4 * SECOND, 9 * SECOND)).document;
+    expect(keyframesOf(clipOf(clamped, id), "x_milli")).toEqual(keyframesOf(clipOf(document, id), "x_milli"));
+    expect(moveKeyframe(document, id, "opacity_milli", 2 * SECOND, -SECOND).ok).toBe(false);
+    expect(validateTimeline(moved)).toBeNull();
+  });
+
+  it("keeps keyframes glued to the content through trims and splits", () => {
+    const frames = [linear(0, 0), linear(4 * SECOND, 1000)];
+    expect(fitKeyframes(frames, -SECOND, 3 * SECOND)).toEqual([linear(0, 250), linear(3 * SECOND, 1000)]);
+    expect(fitKeyframes(frames, 0, 2 * SECOND)).toEqual([linear(0, 0), linear(2 * SECOND, 500)]);
+    expect(fitKeyframes(frames, SECOND, 5 * SECOND)).toEqual([linear(SECOND, 0), linear(5 * SECOND, 1000)]);
+    expect(fitKeyframes(frames, -5 * SECOND, 2 * SECOND)).toEqual([linear(0, 1000)]);
+    expect(fitKeyframes([{ t_us: 0, value: 0, ease: "ease_in_out" }, linear(2 * SECOND, 1000)], -SECOND, SECOND)).toEqual([{ t_us: 0, value: 500, ease: "ease_in_out" }, linear(SECOND, 1000)]);
+    const { document, id } = animatedDocument();
+    const headTrimmed = ok(trimClipStart(document, id, SECOND)).document;
+    const trimmedClip = clipOf(headTrimmed, id);
+    expect(trimmedClip.start_us).toBe(999_990);
+    expect(keyframesOf(trimmedClip, "x_milli")).toEqual([linear(0, 250), linear(4 * SECOND - 999_990, 1000)]);
+    expect(keyframesOf(trimmedClip, "opacity_milli")!.map((frame) => frame.t_us)).toEqual([0, 2 * SECOND - 999_990, 4 * SECOND - 999_990]);
+    expect(validateTimeline(headTrimmed)).toBeNull();
+    const tailTrimmed = ok(trimClipEnd(document, id, 2 * SECOND)).document;
+    expect(keyframesOf(clipOf(tailTrimmed, id), "x_milli")).toEqual([linear(0, 0), linear(1_999_980, 500)]);
+    expect(keyframesOf(clipOf(tailTrimmed, id), "opacity_milli")).toEqual([linear(0, 1000), linear(1_999_980, 0)]);
+    expect(validateTimeline(tailTrimmed)).toBeNull();
+    const split = ok(splitClip(document, id, 2 * SECOND)).document;
+    const [head, tail] = split.clips;
+    expect(keyframesOf(head!, "x_milli")).toEqual([linear(0, 0), linear(1_999_980, 500)]);
+    expect(keyframesOf(tail!, "x_milli")).toEqual([linear(0, 500), linear(2_000_020, 1000)]);
+    expect(keyframesOf(tail!, "opacity_milli")).toEqual([linear(0, 0), linear(20, 0), linear(2_000_020, 1000)]);
+    expect(validateTimeline(split)).toBeNull();
+    const grown = ok(trimClipStart(headTrimmed, id, 0)).document;
+    expect(keyframesOf(clipOf(grown, id), "x_milli")).toEqual([linear(999_990, 250), linear(4 * SECOND, 1000)]);
+  });
+
+  it("bounds the keyframe count and the document budget", () => {
+    const { document, id } = animatedDocument();
+    let crowded = document;
+    for (let index = 1; index < MAX_KEYFRAMES - 1; index++) crowded = ok(applyClipEdit(crowded, id, { transform: { x_milli: index } }, index * 10_000)).document;
+    expect(keyframesOf(clipOf(crowded, id), "x_milli")).toHaveLength(MAX_KEYFRAMES);
+    expect(validateTimeline(crowded)).toBeNull();
+    const over = ok(applyClipEdit(crowded, id, { transform: { x_milli: 5 } }, 3 * SECOND)).document;
+    expect(validateTimeline(over)).toMatch(/more than 32 keyframes/);
+    expect(serializedSize(crowded)).toBeLessThan(3_000);
+  });
+
+  it("edits keyframes through the editing state with transient previews and undo", () => {
+    createRoot((dispose) => {
+      const iso = { duration_us: 4 * SECOND, video: { width: 1280, height: 720 }, audio: null } as unknown as IsoMedia;
+      const report = vi.fn();
+      const state = createTimelineState({ sources: () => [{ id: "s1", file: new File(["x"], "s1.mp4"), source: { kind: "iso", file: new File(["x"], "s1.mp4"), iso }, fingerprint: null }], report });
+      expect(state.addSource("s1")).toBe(true);
+      const id = state.selectedClipId()!;
+      state.setPlayhead(SECOND);
+      state.animateProperty("x_milli", true);
+      expect(keyframesOf(state.selectedClip()!, "x_milli")).toEqual([linear(SECOND, 0)]);
+      expect(state.shownProperty()).toBe("x_milli");
+      state.setPlayhead(3 * SECOND);
+      state.editClip({ transform: { x_milli: 300 } }, true);
+      state.editClip({ transform: { x_milli: 600 } }, true);
+      expect(state.historyState()).toEqual({ canUndo: true, canRedo: false });
+      state.editClip({ transform: { x_milli: 800 } }, false);
+      expect(keyframesOf(state.selectedClip()!, "x_milli")).toEqual([linear(SECOND, 0), linear(3 * SECOND, 800)]);
+      state.keyframeAction("x_milli", "previous");
+      expect(state.playhead()).toBe(SECOND);
+      state.keyframeAction("x_milli", "next");
+      expect(state.playhead()).toBe(3 * SECOND);
+      state.keyframeAction("x_milli", "next");
+      expect(state.playhead()).toBe(3 * SECOND);
+      state.easeKeyframe("x_milli", "ease_in_out");
+      expect(keyframesOf(state.selectedClip()!, "x_milli")![1]!.ease).toBe("ease_in_out");
+      state.previewEdit({ kind: "keyframe", clipId: id, property: "x_milli", from_us: 3 * SECOND, time_us: 2 * SECOND });
+      state.previewEdit({ kind: "keyframe", clipId: id, property: "x_milli", from_us: 3 * SECOND, time_us: 2_500_000 });
+      state.commitEdit();
+      expect(keyframesOf(state.document().clips[0]!, "x_milli")!.map((frame) => frame.t_us)).toEqual([SECOND, 2_500_000]);
+      state.undo();
+      expect(keyframesOf(state.document().clips[0]!, "x_milli")!.map((frame) => frame.t_us)).toEqual([SECOND, 3 * SECOND]);
+      state.undo();
+      expect(keyframesOf(state.document().clips[0]!, "x_milli")![1]!.ease).toBe("linear");
+      state.undo();
+      expect(keyframesOf(state.document().clips[0]!, "x_milli")).toEqual([linear(SECOND, 0)]);
+      state.redo(); state.redo(); state.redo();
+      expect(keyframesOf(state.document().clips[0]!, "x_milli")).toEqual([linear(SECOND, 0), { t_us: 2_500_000, value: 800, ease: "ease_in_out" }]);
+      state.setSelectedClipId(id);
+      state.setPlayhead(2_500_000);
+      state.keyframeAction("x_milli", "toggle");
+      expect(keyframesOf(state.selectedClip()!, "x_milli")).toEqual([linear(SECOND, 0)]);
+      state.setPlayhead(SECOND);
+      state.keyframeAction("x_milli", "toggle");
+      expect(state.selectedClip()!.animation).toBeUndefined();
+      expect(state.selectedClip()!.transform.x_milli).toBe(0);
+      expect(validateTimeline(state.document())).toBeNull();
+      expect(report).not.toHaveBeenCalledWith(expect.any(String), true);
+      dispose();
+    });
   });
 });

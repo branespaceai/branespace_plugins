@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 import { artworkWindow, type Artwork } from "../media/artwork";
 import { timecode } from "../media/time";
 import { EFFECT_CATALOG, TRANSITION_LABELS, type EffectType, type TransitionType } from "../timeline/effects";
+import { PROPERTY_LABELS, animatedProperties, keyframesOf, type AnimatedProperty, type Keyframe } from "../timeline/keyframes";
 import { clipDuration, clipEnd, frameDuration, timelineDuration, toFrameGrid, type TimelineClip, type TimelineDocument, type TimelineMedia, type TrackFlag } from "../timeline/model";
 import { snapCandidates, snapTime } from "../timeline/snapping";
 import { EFFECT_DRAG_TYPE, SESSION_DRAG_TYPE, TRANSITION_DRAG_TYPE } from "./Browser";
@@ -12,7 +13,9 @@ import { StudioIcon } from "./icons";
 export type TimelineEdit =
   | { kind: "move"; clipId: string; start_us: number; track: number }
   | { kind: "trim_start"; clipId: string; time_us: number }
-  | { kind: "trim_end"; clipId: string; time_us: number };
+  | { kind: "trim_end"; clipId: string; time_us: number }
+  /** A keyframe of one property dragged in time; both times are clip-relative. */
+  | { kind: "keyframe"; clipId: string; property: AnimatedProperty; from_us: number; time_us: number };
 export interface TimelineProps {
   document: Accessor<TimelineDocument>;
   playhead: Accessor<number>;
@@ -27,13 +30,18 @@ export interface TimelineProps {
   onApplyEffect: (clipId: string, type: EffectType) => void;
   onApplyTransition: (clipId: string, type: TransitionType) => void;
   onTrackFlag: (track: number, flag: TrackFlag, value: boolean) => void;
+  /** The animated property whose keyframes the selected clip shows; the first animated one when unset or not animated. */
+  shownProperty: Accessor<AnimatedProperty | null>;
+  onShowProperty: (property: AnimatedProperty) => void;
+  /** Asks the app to choose a file for offline media; a clip shows the action while its media is offline. */
+  onRelink?: (mediaId: string) => void;
   frame?: FrameState;
 }
 const SNAP_PX = 8;
 const MIN_PPS = 4;
 const MAX_PPS = 400;
 const HEAD_WIDTH_PX = 92;
-type ClipKind = "video" | "audio" | "title";
+type ClipKind = "video" | "audio" | "title" | "image";
 
 export function Timeline(props: TimelineProps) {
   const [pps, setPps] = createSignal(40);
@@ -50,7 +58,10 @@ export function Timeline(props: TimelineProps) {
   const deltaUs = (px: number) => Math.round((px / pps()) * 1_000_000);
   const mediaFor = (clip: TimelineClip): TimelineMedia | undefined => props.document().media.find((item) => item.id === clip.media_id);
   const mediaName = (clip: TimelineClip) => mediaFor(clip)?.name ?? clip.media_id;
-  const clipKind = (clip: TimelineClip): ClipKind => mediaFor(clip)?.kind === "title" ? "title" : props.document().tracks[clip.track]?.kind === "audio" ? "audio" : "video";
+  const clipKind = (clip: TimelineClip): ClipKind => {
+    const kind = mediaFor(clip)?.kind;
+    return kind === "title" ? "title" : kind === "image" ? "image" : props.document().tracks[clip.track]?.kind === "audio" ? "audio" : "video";
+  };
   const tickStep = createMemo(() => pps() >= 160 ? 1 : pps() >= 60 ? 2 : pps() >= 24 ? 5 : pps() >= 10 ? 10 : 30);
   const ticks = createMemo(() => { const step = tickStep(); return Array.from({ length: Math.floor(visibleSeconds() / step) + 1 }, (_, index) => index * step); });
   const minorPx = () => Math.max(4, toPx((tickStep() * 1_000_000) / 5));
@@ -101,6 +112,39 @@ export function Timeline(props: TimelineProps) {
     const up = () => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
       if (moved) props.onCommit();
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  /** Which property's keyframes a clip shows: the chosen one when the clip animates it, otherwise its first animated property. */
+  function shownFor(clip: TimelineClip): AnimatedProperty | null {
+    const animated = animatedProperties(clip);
+    if (!animated.length) return null;
+    const wanted = props.shownProperty();
+    return wanted && animated.includes(wanted) ? wanted : animated[0]!;
+  }
+  function cycleShown(clip: TimelineClip, property: AnimatedProperty) {
+    const animated = animatedProperties(clip);
+    props.onShowProperty(animated[(animated.indexOf(property) + 1) % animated.length]!);
+  }
+  /** Drags one keyframe in time with snapping to clip edges, the playhead and the property's other keyframes; a plain click seeks to it. */
+  function startKeyframeDrag(event: PointerEvent, clip: TimelineClip, property: AnimatedProperty, frame: Keyframe) {
+    if (event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    props.onSelect(clip.id);
+    const origin = clip.start_us + frame.t_us;
+    if (props.document().tracks[clip.track]?.locked) return;
+    const originX = event.clientX;
+    let moved = false;
+    const move = (moveEvent: PointerEvent) => {
+      moved = true;
+      const others = (keyframesOf(clip, property) ?? []).filter((item) => item.t_us !== frame.t_us).map((item) => clip.start_us + item.t_us);
+      const candidates = [...snapCandidates(props.document(), props.playhead()), ...others];
+      const wanted = snapTime(Math.max(0, origin + deltaUs(moveEvent.clientX - originX)), candidates, threshold());
+      props.onPreview({ kind: "keyframe", clipId: clip.id, property, from_us: frame.t_us, time_us: Math.max(0, Math.min(clipDuration(clip), wanted - clip.start_us)) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      if (moved) props.onCommit(); else props.onSeek(origin);
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   }
@@ -182,7 +226,8 @@ export function Timeline(props: TimelineProps) {
               const art = () => props.artwork()[clip.media_id];
               const media = () => mediaFor(clip);
               const widthPx = () => Math.max(2, toPx(clipDuration(clip)));
-              return <div class="studio-clip" data-kind={kind()}
+              const shown = () => props.selectedClipId() === clip.id ? shownFor(clip) : null;
+              return <><div class="studio-clip" data-kind={kind()}
                 classList={{ "studio-clip-selected": props.selectedClipId() === clip.id, "studio-clip-offline": props.offlineMediaIds().has(clip.media_id), "studio-clip-drop": dropClip() === clip.id }}
                 style={{ left: `${toPx(clip.start_us)}px`, width: `${widthPx()}px` }}
                 role="button" tabindex="0" aria-label={`${mediaName(clip)} clip`} aria-pressed={props.selectedClipId() === clip.id}
@@ -192,6 +237,7 @@ export function Timeline(props: TimelineProps) {
                 onDragLeave={() => { if (dropClip() === clip.id) setDropClip(null); }}
                 onDrop={(event) => { if (event.dataTransfer && applyDrop(event.dataTransfer, clip)) { event.preventDefault(); event.stopPropagation(); setDropClip(null); setDragOverTrack(null); } }}>
                 <Show when={kind() === "video" && art()?.strip}><span class="studio-clip-art" style={artStyle(clip, art()?.strip, media()?.duration_us ?? 0)} aria-hidden="true" /></Show>
+                <Show when={kind() === "image" && art()?.strip}><span class="studio-clip-art studio-clip-art-still" style={{ "background-image": `url(${art()!.strip})` }} aria-hidden="true" /></Show>
                 <Show when={kind() === "audio" && art()?.waveform}><span class="studio-clip-art studio-clip-art-wave" style={artStyle(clip, art()?.waveform, art()?.waveform_us ?? 0)} aria-hidden="true" /></Show>
                 <Show when={kind() === "video" && media()?.has_audio && art()?.waveform}><span class="studio-clip-wave" style={artStyle(clip, art()?.waveform, art()?.waveform_us ?? 0)} aria-hidden="true" /></Show>
                 <Show when={clip.fade_in_us > 0}><span class="studio-clip-fade studio-clip-fade-in" style={{ width: `${toPx(clip.fade_in_us)}px` }} aria-hidden="true" /></Show>
@@ -199,13 +245,23 @@ export function Timeline(props: TimelineProps) {
                 <Show when={clip.transition_in}>{(transition) => <span class="studio-clip-transition" style={{ width: `${toPx(transition().duration_us)}px` }} title={TRANSITION_LABELS[transition().type]}>
                   <span class="studio-clip-transition-label">{TRANSITION_LABELS[transition().type]}</span></span>}</Show>
                 <span class="studio-clip-bar">
-                  <StudioIcon name={kind() === "title" ? "text" : kind() === "audio" ? "music" : "film"} />
+                  <StudioIcon name={kind() === "title" ? "text" : kind() === "audio" ? "music" : kind() === "image" ? "image" : "film"} />
                   <span class="studio-clip-name">{mediaName(clip)}</span>
                   <Show when={clip.effects.length > 0}><span class="studio-chip studio-chip-fx" title={clip.effects.map((effect) => EFFECT_CATALOG[effect.type].label).join(", ")}>fx</span></Show>
+                  <Show when={props.offlineMediaIds().has(clip.media_id) && props.onRelink}><button type="button" class="studio-clip-relink" title="The file is not open in this session; choose it to relink" aria-label={`Relink ${mediaName(clip)}`}
+                    onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); props.onRelink?.(clip.media_id); }}>Relink…</button></Show>
                 </span>
                 <span class="studio-clip-handle studio-clip-handle-start" aria-hidden="true" onPointerDown={(event) => startClipDrag(event, clip, "start", event.currentTarget.parentElement!.parentElement!)} />
                 <span class="studio-clip-handle studio-clip-handle-end" aria-hidden="true" onPointerDown={(event) => startClipDrag(event, clip, "end", event.currentTarget.parentElement!.parentElement!)} />
-              </div>;
+              </div>
+              <Show when={shown()}>{(property) => <div class="studio-keyframes" style={{ left: `${toPx(clip.start_us)}px`, width: `${widthPx()}px` }} data-property={property()}>
+                <button type="button" class="studio-keyframes-label" title="Show the next animated property's keyframes" onClick={() => cycleShown(clip, property())}>{PROPERTY_LABELS[property()]}</button>
+                <For each={keyframesOf(clip, property()) ?? []}>{(frame) => <button type="button" class="studio-keyframe"
+                  classList={{ "studio-keyframe-ease": frame.ease === "ease_in_out", "studio-keyframe-current": props.playhead() === clip.start_us + frame.t_us }}
+                  style={{ left: `${toPx(frame.t_us)}px` }} aria-label={`${PROPERTY_LABELS[property()]} keyframe at ${timecode(clip.start_us + frame.t_us, fpsMilli())}`}
+                  title={`${PROPERTY_LABELS[property()]} keyframe · drag to move, click to go there`}
+                  onPointerDown={(event) => startKeyframeDrag(event, clip, property(), frame)} />}</For>
+              </div>}</Show></>;
             }}</For>
           </div>
         </div>}</For>

@@ -1,35 +1,29 @@
 import { Button, DropdownMenu, Icon } from "@brane-uikit";
 import { Choice } from "./Choice";
 import { StudioIcon } from "./icons";
+import { Field, KeyframeField, type KeyframeAction } from "./KeyframeField";
 import { For, Show, type Accessor } from "solid-js";
 import { EFFECT_CATALOG, EFFECT_TYPES, TRANSITION_LABELS, TRANSITION_TYPES, type EffectType, type TitleSpec, type TransitionType } from "../timeline/effects";
+import type { AnimatedProperty, Easing } from "../timeline/keyframes";
 import { clipDuration, type TimelineClip, type TimelineMedia } from "../timeline/model";
+import type { ClipPatch } from "../timeline/operations";
 
-export interface ClipEdit {
-  transform?: { x_milli?: number; y_milli?: number; scale_milli?: number; rotation_millideg?: number };
-  opacity_milli?: number; gain_milli?: number; fade_in_us?: number; fade_out_us?: number;
-  transition_in?: { type: TransitionType; duration_us: number } | null;
-}
+/** An inspector edit; animated properties land as keyframes at the playhead. */
+export type ClipEdit = ClipPatch;
 export interface ClipInspectorProps {
   clip: Accessor<TimelineClip | null>;
   media: Accessor<TimelineMedia | null>;
   isVideoTrack: Accessor<boolean>;
+  playhead: Accessor<number>;
   onEdit: (edit: ClipEdit, transient: boolean) => void;
+  onAnimate: (property: AnimatedProperty, animated: boolean) => void;
+  onKeyframe: (property: AnimatedProperty, action: KeyframeAction) => void;
+  onEase: (property: AnimatedProperty, ease: Easing) => void;
   onAddEffect: (type: EffectType) => void;
   onEffectParam: (effectId: string, key: string, value: number, transient: boolean) => void;
   onEffectEnabled: (effectId: string, enabled: boolean) => void;
   onRemoveEffect: (effectId: string) => void;
   onTitle: (patch: Partial<TitleSpec>, transient: boolean) => void;
-}
-function Field(props: { label: string; value: number; min: number; max: number; step: number; unit?: string; format?: (value: number) => string; onChange: (value: number, transient: boolean) => void }) {
-  return <label class="studio-field">
-    <span class="studio-field-label">{props.label}</span>
-    <input type="range" class="studio-field-range" min={props.min} max={props.max} step={props.step} value={props.value}
-      onInput={(event) => props.onChange(Number(event.currentTarget.value), true)} onChange={(event) => props.onChange(Number(event.currentTarget.value), false)} />
-    <input type="number" class="br-input studio-field-number" min={props.min} max={props.max} step={props.step} value={props.value}
-      onChange={(event) => props.onChange(Number(event.currentTarget.value), false)} />
-    <span class="studio-field-unit">{props.format ? props.format(props.value) : props.unit ?? ""}</span>
-  </label>;
 }
 const TRANSITION_OPTIONS = [{ value: "none", label: "None" }, ...TRANSITION_TYPES.map((type) => ({ value: type, label: TRANSITION_LABELS[type] }))];
 const ALIGN_OPTIONS = [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }];
@@ -40,18 +34,18 @@ const degrees = (value: number) => `${(value / 1000).toFixed(1)}°`;
 
 /** Property editing for the selected clip: geometry, opacity, audio, fades, the incoming transition, effects and titles. */
 export function ClipInspector(props: ClipInspectorProps) {
-  const transform = () => props.clip()!.transform;
   const duration = () => clipDuration(props.clip()!);
+  const animation = () => ({ clip: props.clip()!, playhead: props.playhead(), onAnimate: props.onAnimate, onKeyframe: props.onKeyframe, onEase: props.onEase });
   return <Show when={props.clip()} fallback={<p class="br-caption studio-note">Select a clip to edit its geometry, opacity, audio, transition and effects.</p>}>
     <div class="studio-inspector-sections">
       <Show when={props.isVideoTrack()}>
         <details class="studio-group" open>
           <summary class="studio-group-head"><Icon name="sliders" />Transform</summary><div class="studio-group-body">
-          <Field label="Position X" value={transform().x_milli} min={-2000} max={2000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ transform: { x_milli: value } }, transient)} />
-          <Field label="Position Y" value={transform().y_milli} min={-2000} max={2000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ transform: { y_milli: value } }, transient)} />
-          <Field label="Scale" value={transform().scale_milli} min={1} max={4000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ transform: { scale_milli: value } }, transient)} />
-          <Field label="Rotation" value={transform().rotation_millideg} min={-180_000} max={180_000} step={500} format={degrees} onChange={(value, transient) => props.onEdit({ transform: { rotation_millideg: value } }, transient)} />
-          <Field label="Opacity" value={props.clip()!.opacity_milli} min={0} max={1000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ opacity_milli: value }, transient)} />
+          <KeyframeField property="x_milli" {...animation()} min={-2000} max={2000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ transform: { x_milli: value } }, transient)} />
+          <KeyframeField property="y_milli" {...animation()} min={-2000} max={2000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ transform: { y_milli: value } }, transient)} />
+          <KeyframeField property="scale_milli" {...animation()} min={1} max={4000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ transform: { scale_milli: value } }, transient)} />
+          <KeyframeField property="rotation_millideg" {...animation()} min={-180_000} max={180_000} step={500} format={degrees} onChange={(value, transient) => props.onEdit({ transform: { rotation_millideg: value } }, transient)} />
+          <KeyframeField property="opacity_milli" {...animation()} min={0} max={1000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ opacity_milli: value }, transient)} />
           <div class="studio-field-actions"><Button variant="quiet" size="small" onClick={() => props.onEdit({ transform: { x_milli: 0, y_milli: 0, scale_milli: 1000, rotation_millideg: 0 }, opacity_milli: 1000 }, false)}><Icon name="reset" />Reset</Button></div>
         </div></details>
       </Show>
@@ -60,7 +54,7 @@ export function ClipInspector(props: ClipInspectorProps) {
         <Field label="Fade in" value={props.clip()!.fade_in_us} min={0} max={Math.min(duration(), 10_000_000)} step={33_333} format={seconds} onChange={(value, transient) => props.onEdit({ fade_in_us: value }, transient)} />
         <Field label="Fade out" value={props.clip()!.fade_out_us} min={0} max={Math.min(duration(), 10_000_000)} step={33_333} format={seconds} onChange={(value, transient) => props.onEdit({ fade_out_us: value }, transient)} />
         <Show when={props.media()?.has_audio}>
-          <Field label="Audio gain" value={props.clip()!.gain_milli} min={0} max={2000} step={10} format={milli} onChange={(value, transient) => props.onEdit({ gain_milli: value }, transient)} />
+          <KeyframeField property="gain_milli" {...animation()} min={0} max={2000} step={10} format={milli} onChange={(value, transient) => props.onEdit({ gain_milli: value }, transient)} />
         </Show>
       </div></details>
       <Show when={props.isVideoTrack()}>

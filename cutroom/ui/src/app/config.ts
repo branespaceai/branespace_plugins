@@ -3,6 +3,7 @@ export const viewTypeId = "cutroom.studio.view.v1";
 /** Contextual mini-apps (bridge v3), each bound to one record type. */
 export const projectCardViewTypeId = "cutroom.project_card.contextual.v1";
 export const mediaPlayerViewTypeId = "cutroom.media_player.contextual.v1";
+export const editorViewTypeId = "cutroom.editor.contextual.v1";
 export const title = "Cutroom Studio";
 
 export interface RecordType {

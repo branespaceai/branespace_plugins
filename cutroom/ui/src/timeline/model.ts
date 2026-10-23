@@ -1,4 +1,5 @@
 import { EFFECT_CATALOG, HEX_COLOR, TRANSITION_LABELS, clampParams, type EffectType, type TitleSpec, type TransitionType } from "./effects";
+import { validateAnimation, type ClipAnimation } from "./keyframes";
 
 /** Timeline document: integer microseconds and thousandths only, so it can cross the bridge and fit a record. */
 export const TIMELINE_SCHEMA = "cutroom.project.timeline.v1";
@@ -9,10 +10,13 @@ export interface ClipTransition { type: TransitionType; duration_us: number }
 export const IDENTITY_TRANSFORM: ClipTransform = { x_milli: 0, y_milli: 0, scale_milli: 1000, rotation_millideg: 0 };
 
 export interface TimelineSettings { width: number; height: number; fps_num: number; fps_den: number; sample_rate: number }
+/** `file` is a demuxed MP4, MOV or M4A; `image` a still with no length of its own; `audio` a decoded plain audio file; `title` lives in the document. */
+export type MediaKind = "file" | "title" | "image" | "audio";
+export const MEDIA_KINDS: readonly MediaKind[] = ["file", "title", "image", "audio"];
 export interface TimelineMedia {
   id: string; name: string; size_bytes: number; fingerprint: string; duration_us: number;
   width: number | null; height: number | null; has_video: boolean; has_audio: boolean;
-  kind?: "file" | "title"; title?: TitleSpec;
+  kind?: MediaKind; title?: TitleSpec;
 }
 /** Track flags are optional so older documents stay valid; a missing flag means false. */
 export type TrackFlag = "hidden" | "muted" | "locked";
@@ -23,6 +27,8 @@ export interface TimelineClip {
   gain_milli: number; opacity_milli: number;
   transform: ClipTransform; effects: ClipEffect[]; transition_in: ClipTransition | null;
   fade_in_us: number; fade_out_us: number;
+  /** Keyframes per animated property; absent when every property is static. */
+  animation?: ClipAnimation;
 }
 export function defaultClipFields(): Pick<TimelineClip, "gain_milli" | "opacity_milli" | "transform" | "effects" | "transition_in" | "fade_in_us" | "fade_out_us"> {
   return { gain_milli: 1000, opacity_milli: 1000, transform: { ...IDENTITY_TRANSFORM }, effects: [], transition_in: null, fade_in_us: 0, fade_out_us: 0 };
@@ -88,6 +94,7 @@ export function validateTimeline(document: TimelineDocument): string | null {
   if (!integer(settings.width, 2) || !integer(settings.height, 2) || !integer(settings.fps_num, 1) || !integer(settings.fps_den, 1) || !integer(settings.sample_rate, 8000)) return "Settings must be positive integers.";
   const mediaIds = new Set(document.media.map((media) => media.id));
   if (mediaIds.size !== document.media.length) return "Media ids must be unique.";
+  for (const media of document.media) if (media.kind !== undefined && !MEDIA_KINDS.includes(media.kind)) return `Media ${media.id} has an unknown kind.`;
   for (const track of document.tracks) {
     if ((track.kind !== "video" && track.kind !== "audio") || typeof track.name !== "string") return "Tracks must declare a kind and a name.";
     for (const flag of ["hidden", "muted", "locked"] as const) if (track[flag] !== undefined && typeof track[flag] !== "boolean") return `Track ${track.name} has an invalid ${flag} flag.`;
@@ -112,6 +119,8 @@ export function validateTimeline(document: TimelineDocument): string | null {
       if (Object.keys(clamped).some((key) => clamped[key] !== effect.params[key])) return `Clip ${clip.id} has an effect parameter out of range.`;
     }
     if (!integer(clip.fade_in_us) || !integer(clip.fade_out_us) || clip.fade_in_us + clip.fade_out_us > clipDuration(clip)) return `Clip ${clip.id} fades longer than it lasts.`;
+    const animation = validateAnimation(clip.animation, clipDuration(clip));
+    if (animation) return `Clip ${clip.id} ${animation}.`;
     if (clip.transition_in !== null) {
       if (!(clip.transition_in.type in TRANSITION_LABELS) || !integer(clip.transition_in.duration_us, 1) || clip.transition_in.duration_us > clipDuration(clip)) return `Clip ${clip.id} has an invalid transition.`;
     }

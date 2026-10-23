@@ -1,12 +1,13 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import type { IsoMedia } from "../media/iso";
+import type { SourceLookup } from "../media/source";
 import { VideoReader } from "../media/videoReader";
 import { Compositor } from "../render/compositor";
 import { buildLayers, clipsNeededAt, mediaTimeFor } from "../render/layers";
 import { clipEnd, timelineDuration, type TimelineClip, type TimelineDocument } from "../timeline/model";
 import { mixTimelineAudio } from "./audio";
 
-export interface RenderSources { media(id: string): IsoMedia | null }
+export type RenderSources = SourceLookup;
 export interface RenderOptions {
   width: number; height: number; fps: number; videoBitrate: number; audioBitrate: number;
   signal?: AbortSignal;
@@ -77,14 +78,19 @@ export async function renderTimeline(document: TimelineDocument, sources: Render
       const needed = clipsNeededAt(document, time_us).filter((clip) => document.media.find((item) => item.id === clip.media_id)?.kind !== "title");
       for (const clip of needed) {
         if (lanes.has(clip.id)) continue;
-        const media = sources.media(clip.media_id);
-        if (!media?.video) continue;
+        const source = sources.media(clip.media_id);
+        if (source?.kind !== "iso" || !source.iso.video) continue;
+        const media = source.iso;
         const outgoingUntil = Math.max(clipEnd(clip), ...document.clips.filter((item) => item.track === clip.track && item.start_us === clipEnd(clip) && item.transition_in).map((item) => item.start_us + item.transition_in!.duration_us));
         lanes.set(clip.id, new ExportLane(media, clip, mediaTimeFor(clip, time_us), Math.min(media.duration_us || Number.MAX_SAFE_INTEGER, mediaTimeFor(clip, outgoingUntil))));
       }
       for (const [id, lane] of lanes) if (!needed.some((clip) => clip.id === id)) { lane.dispose(); lanes.delete(id); }
-      const frames = new Map<string, VideoFrame | null>();
-      for (const clip of needed) { const lane = lanes.get(clip.id); frames.set(clip.id, lane ? await lane.frameAt(mediaTimeFor(clip, time_us)) : null); }
+      const frames = new Map<string, VideoFrame | ImageBitmap | null>();
+      for (const clip of needed) {
+        const source = sources.media(clip.media_id);
+        if (source?.kind === "image") { frames.set(clip.id, source.bitmap); continue; }
+        const lane = lanes.get(clip.id); frames.set(clip.id, lane ? await lane.frameAt(mediaTimeFor(clip, time_us)) : null);
+      }
       compositor.render(buildLayers(document, time_us, (clip) => frames.get(clip.id) ?? null, width, height));
       const frame = new VideoFrame(canvas, { timestamp: time_us, duration: frameDuration });
       encoder.encode(frame, { keyFrame: index % Math.round(fps) === 0 });

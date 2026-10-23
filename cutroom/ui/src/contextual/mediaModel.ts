@@ -20,6 +20,8 @@ export interface MediaRecord {
   marks: Mark[];
 }
 export interface Mark { label: string; in_ms: number; out_ms: number }
+/** What a relink decision needs from a record or a timeline media entry. */
+export interface LinkSubject { name: string; size_bytes: number | null; fingerprint: string }
 export type LinkVerdict = { ok: true; verified: boolean; warnings: string[] } | { ok: false; reason: string };
 export interface FactChange { key: FactKey; before: string; after: string }
 export type FactKey = "kind" | "container" | "video_codec" | "audio_codec" | "duration_ms" | "width" | "height" | "size_bytes" | "fingerprint";
@@ -71,7 +73,7 @@ export function markProblem(label: unknown, in_ms: unknown, out_ms: unknown): st
 }
 
 /** Decides whether a file the user opened is the one the record describes. A recorded fingerprint is authoritative. */
-export function matchFile(record: MediaRecord, facts: MediaFacts): LinkVerdict {
+export function matchFile(record: LinkSubject, facts: MediaFacts): LinkVerdict {
   if (record.fingerprint) {
     return facts.fingerprint === record.fingerprint ? { ok: true, verified: true, warnings: [] }
       : { ok: false, reason: `${facts.name} is not the file this asset describes: its fingerprint differs from the recorded one. Choose the original file, or clear the fingerprint in the record form to bind a different one.` };

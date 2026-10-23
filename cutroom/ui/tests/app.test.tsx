@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
-import { StudioApp } from "../src/app/App";
+import { StudioWorkspace } from "../src/app/workspaceHost";
 import type { StudioBridge } from "../src/bridge/client";
 import { mediaType, projectType } from "../src/app/config";
 import type { Document, RecordPage, RecordRead, RecordSummary } from "../src/bridge/validation";
@@ -32,7 +32,7 @@ function fakeBridge(pages: Record<string, RecordPage>) {
 function mount(bridge: StudioBridge) {
   const root = document.createElement("div");
   document.body.append(root);
-  cleanups.push(render(() => <StudioApp bridge={bridge} />, root));
+  cleanups.push(render(() => <StudioWorkspace bridge={bridge} />, root));
 }
 function button(label: string): HTMLButtonElement {
   const element = [...document.querySelectorAll<HTMLButtonElement>("button")]

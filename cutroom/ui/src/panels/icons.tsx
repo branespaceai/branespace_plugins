@@ -26,6 +26,8 @@ const paths = {
   maximize: ["M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"],
   restore: ["M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"],
   layout: ["M3 4h18v16H3z", "M3 10h18M9 10v10M15 10v10"],
+  stopwatch: ["M12 21a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M10 2h4M12 2v5M12 14l3-3", "m19 7-1.5 1.5"],
+  keyframe: ["m12 4 8 8-8 8-8-8z"],
 } as const;
 export type StudioIconName = keyof typeof paths;
 

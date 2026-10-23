@@ -1,11 +1,12 @@
 import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 import { formats } from "../app/config";
-import type { IsoMedia } from "../media/iso";
+import { isoVideo, sourceDuration, sourceHasAudio, sourceSize, type MediaSource } from "../media/source";
 import { Player, type PlayerState } from "../media/player";
 import { timecode } from "../media/time";
 import { ProgramPlayer, type ProgramSources } from "../media/timelinePlayer";
 import { Compositor } from "../render/compositor";
+import { clipHasGain } from "../timeline/keyframes";
 import { frameDuration, timelineDuration, type TimelineDocument } from "../timeline/model";
 import { FrameControls, type FrameState } from "./Frame";
 import { StudioIcon } from "./icons";
@@ -16,12 +17,14 @@ export interface MonitorControl { toggle(): void; play(): void; pause(): void; s
 export interface MonitorProps {
   mode: Accessor<MonitorMode>;
   onModeChange: (mode: MonitorMode) => void;
-  media: Accessor<IsoMedia | null>;
+  media: Accessor<MediaSource | null>;
   mediaName: Accessor<string | null>;
   format: Accessor<string | null>;
   projectName: Accessor<string | null>;
   document: Accessor<TimelineDocument>;
   sources: ProgramSources;
+  /** Timeline media without a session source; a change re-installs the document so lanes follow relinks. */
+  offlineMediaIds?: Accessor<Set<string>>;
   playhead: Accessor<number>;
   onPlayhead: (time_us: number) => void;
   onController: (control: MonitorControl) => void;
@@ -43,17 +46,16 @@ export function Monitor(props: MonitorProps) {
   const [stageSize, setStageSize] = createSignal({ width: 0, height: 0 });
   let reportedPlayhead = -1;
   const isProgram = () => props.mode() === "program";
-  const frameRate = () => isProgram() ? Math.round((props.document().settings.fps_num * 1000) / props.document().settings.fps_den) : props.media()?.video?.frameRateMilli ?? null;
-  const duration = () => isProgram() ? timelineDuration(props.document()) : (props.media()?.duration_us ?? 0);
+  const frameRate = () => isProgram() ? Math.round((props.document().settings.fps_num * 1000) / props.document().settings.fps_den) : isoVideo(props.media())?.frameRateMilli ?? null;
+  const duration = () => isProgram() ? timelineDuration(props.document()) : sourceDuration(props.media());
   const time = () => isProgram() ? props.playhead() : sourceTime();
   const loaded = () => isProgram() ? props.document().clips.length > 0 : (state() !== "idle" && state() !== "loading" && state() !== "error");
-  const hasAudio = () => isProgram() ? props.document().clips.some((clip) => clip.gain_milli > 0) : props.media()?.audio !== null;
+  const hasAudio = () => isProgram() ? props.document().clips.some(clipHasGain) : sourceHasAudio(props.media());
   const playing = () => state() === "playing";
   const frameStep = () => { const rate = frameRate(); return isProgram() ? frameDuration(props.document().settings) : rate && rate > 0 ? Math.round(1_000_000_000 / rate) : 33_333; };
   const dimensions = () => {
     if (isProgram()) { const chosen = props.format() ? formats[props.format()!] : undefined; return { width: chosen?.width ?? props.document().settings.width, height: chosen?.height ?? props.document().settings.height }; }
-    const video = props.media()?.video;
-    return video ? { width: video.width, height: video.height } : { width: 16, height: 9 };
+    return sourceSize(props.media()) ?? { width: 16, height: 9 };
   };
   /** The frame fits the stage while keeping the picture's aspect ratio. */
   const frameSize = createMemo(() => {
@@ -130,6 +132,9 @@ export function Monitor(props: MonitorProps) {
     if (!program || !isProgram()) return;
     program.setDocument(document, props.sources);
     if (document.clips.length === 0) { setState("idle"); drawPlaceholder(); }
+  }, { defer: true }));
+  createEffect(on(() => props.offlineMediaIds?.(), () => {
+    if (program && isProgram()) program.setDocument(props.document(), props.sources);
   }, { defer: true }));
   createEffect(on(() => props.playhead(), (value) => {
     if (!program || !isProgram() || value === reportedPlayhead) return;

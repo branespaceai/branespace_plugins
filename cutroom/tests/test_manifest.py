@@ -88,7 +88,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_workspace_view_reads_and_presents_both_record_types(self) -> None:
         views = manifest()["view_types"]
-        self.assertEqual(len(views), 3)
+        self.assertEqual(len(views), 4)
         view = views[0]
         self.assertEqual(view["view_type_id"], VIEW_TYPE_ID)
         self.assertRegex(

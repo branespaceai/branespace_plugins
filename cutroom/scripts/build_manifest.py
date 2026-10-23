@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.3.0"
+VERSION = "0.5.0"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 VIEW_TYPE_ID = "cutroom.studio.view.v1"
@@ -45,6 +45,21 @@ CONTEXTUAL_VIEWS: tuple[dict[str, Any], ...] = (
         "style_path": "web/media_player.css",
         "operations": ["read", "propose_update"],
     },
+    {
+        "view_type_id": "cutroom.editor.contextual.v1",
+        "title": "Cutroom editor",
+        "description": (
+            "Opens Cutroom Studio on this project beside the conversation. The saved cut "
+            "loads with its clips, effects, transitions and titles; media files are "
+            "re-opened from your disk and matched by fingerprint. Saving replaces the "
+            "project's timeline through Branespace's review. The bytes never leave your "
+            "computer."
+        ),
+        "stem": "project",
+        "script_path": "web/editor.js",
+        "style_path": "web/editor.css",
+        "operations": ["read", "propose_update"],
+    },
 )
 RECIPE = "semantic.text.field_utf8_nfkc.v1"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
@@ -73,6 +88,221 @@ def tags() -> dict[str, Any]:
     }
 
 
+def boolean() -> dict[str, Any]:
+    return {"type": "boolean"}
+
+
+def closed(properties: dict[str, dict[str, Any]], required: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": properties,
+        "required": list(required),
+    }
+
+
+def array(items: dict[str, Any], maximum: int) -> dict[str, Any]:
+    return {"type": "array", "items": items, "maxItems": maximum}
+
+
+# The saved cut: the `cutroom.project.timeline.v1` document of ui/src/timeline/model.ts in its
+# stored form (ui/src/timeline/storage.ts): integers only, closed objects, and absent keys where
+# the editor keeps null. tests/test_contextual.py checks the vocabulary against the TypeScript.
+TIMELINE_SCHEMA_ID = "cutroom.project.timeline.v1"
+DAY_US = 86_400_000_000
+MAX_TIMELINE_MEDIA = 64
+MAX_TIMELINE_TRACKS = 8
+MAX_TIMELINE_CLIPS = 256
+MAX_CLIP_EFFECTS = 16
+EFFECT_TYPES = (
+    "color",
+    "grayscale",
+    "sepia",
+    "invert",
+    "blur",
+    "sharpen",
+    "vignette",
+    "pixelate",
+    "chroma_key",
+)
+TRANSITION_TYPES = (
+    "cross_dissolve",
+    "dip_to_black",
+    "wipe_left",
+    "wipe_right",
+    "slide_left",
+    "slide_right",
+)
+MAX_KEYFRAMES = 32
+EASINGS = ("linear", "ease_in_out")
+# Keyframe value ranges per animated clip property (ui/src/timeline/keyframes.ts PROPERTY_RANGES);
+# the static transform and level fields share them.
+ANIMATED_PROPERTIES: dict[str, tuple[int, int]] = {
+    "x_milli": (-2000, 2000),
+    "y_milli": (-2000, 2000),
+    "scale_milli": (1, 10_000),
+    "rotation_millideg": (-3_600_000, 3_600_000),
+    "opacity_milli": (0, 1000),
+    "gain_milli": (0, 2000),
+}
+MEDIA_KINDS = ("file", "title", "image", "audio")
+# Every effect parameter of the catalogue with the widest range any effect gives it.
+EFFECT_PARAMETERS: dict[str, tuple[int, int]] = {
+    "brightness_milli": (-1000, 1000),
+    "contrast_milli": (0, 3000),
+    "saturation_milli": (0, 3000),
+    "hue_millideg": (-180_000, 180_000),
+    "amount_milli": (0, 2000),
+    "radius_px": (0, 60),
+    "softness_milli": (0, 1000),
+    "size_px": (2, 200),
+    "red": (0, 255),
+    "green": (0, 255),
+    "blue": (0, 255),
+    "similarity_milli": (0, 1000),
+    "smoothness_milli": (0, 1000),
+}
+
+
+def timeline_schema() -> dict[str, Any]:
+    identifier = text(minimum=1, maximum=64)
+    time_us = integer(maximum=DAY_US)
+    settings = closed(
+        {
+            "width": integer(minimum=2, maximum=16_384),
+            "height": integer(minimum=2, maximum=16_384),
+            "fps_num": integer(minimum=1, maximum=1000),
+            "fps_den": integer(minimum=1, maximum=1001),
+            "sample_rate": integer(minimum=8000, maximum=192_000),
+        },
+        ("width", "height", "fps_num", "fps_den", "sample_rate"),
+    )
+    title = closed(
+        {
+            "text": text(maximum=400),
+            "font_px": integer(minimum=8, maximum=400),
+            "color": text(minimum=7, maximum=7),
+            "background": text(minimum=7, maximum=7),
+            "align": choice("left", "center", "right"),
+            "y_milli": integer(maximum=1000),
+            "weight": choice("normal", "bold"),
+        },
+        ("text", "font_px", "color", "align", "y_milli", "weight"),
+    )
+    media = closed(
+        {
+            "id": identifier,
+            "name": text(minimum=1, maximum=255),
+            "size_bytes": integer(),
+            "fingerprint": text(maximum=80),
+            "duration_us": time_us,
+            "width": integer(minimum=1, maximum=16_384),
+            "height": integer(minimum=1, maximum=16_384),
+            "has_video": boolean(),
+            "has_audio": boolean(),
+            "kind": choice(*MEDIA_KINDS),
+            "title": title,
+        },
+        ("id", "name", "size_bytes", "fingerprint", "duration_us", "has_video", "has_audio"),
+    )
+    track = closed(
+        {
+            "id": text(minimum=1, maximum=16),
+            "kind": choice("video", "audio"),
+            "name": text(minimum=1, maximum=32),
+            "hidden": boolean(),
+            "muted": boolean(),
+            "locked": boolean(),
+        },
+        ("id", "kind", "name"),
+    )
+    bounded = {
+        name: integer(minimum=low, maximum=high)
+        for name, (low, high) in ANIMATED_PROPERTIES.items()
+    }
+    transform = closed(
+        {
+            name: bounded[name]
+            for name in ("x_milli", "y_milli", "scale_milli", "rotation_millideg")
+        },
+        ("x_milli", "y_milli", "scale_milli", "rotation_millideg"),
+    )
+    animation = closed(
+        {
+            name: array(
+                closed(
+                    {"t_us": time_us, "value": bounded[name], "ease": choice(*EASINGS)},
+                    ("t_us", "value", "ease"),
+                ),
+                MAX_KEYFRAMES,
+            )
+            for name in ANIMATED_PROPERTIES
+        },
+        (),
+    )
+    effect = closed(
+        {
+            "id": identifier,
+            "type": choice(*EFFECT_TYPES),
+            "enabled": boolean(),
+            "params": closed(
+                {
+                    key: integer(minimum=low, maximum=high)
+                    for key, (low, high) in EFFECT_PARAMETERS.items()
+                },
+                (),
+            ),
+        },
+        ("id", "type", "enabled", "params"),
+    )
+    transition = closed(
+        {"type": choice(*TRANSITION_TYPES), "duration_us": integer(minimum=1, maximum=DAY_US)},
+        ("type", "duration_us"),
+    )
+    clip = closed(
+        {
+            "id": identifier,
+            "media_id": identifier,
+            "track": integer(maximum=MAX_TIMELINE_TRACKS - 1),
+            "start_us": time_us,
+            "in_us": time_us,
+            "out_us": integer(minimum=1, maximum=DAY_US),
+            "gain_milli": bounded["gain_milli"],
+            "opacity_milli": bounded["opacity_milli"],
+            "transform": transform,
+            "effects": array(effect, MAX_CLIP_EFFECTS),
+            "transition_in": transition,
+            "fade_in_us": time_us,
+            "fade_out_us": time_us,
+            "animation": animation,
+        },
+        (
+            "id",
+            "media_id",
+            "track",
+            "start_us",
+            "in_us",
+            "out_us",
+            "gain_milli",
+            "opacity_milli",
+            "transform",
+            "effects",
+            "fade_in_us",
+            "fade_out_us",
+        ),
+    )
+    return closed(
+        {
+            "schema": choice(TIMELINE_SCHEMA_ID),
+            "settings": settings,
+            "media": array(media, MAX_TIMELINE_MEDIA),
+            "tracks": array(track, MAX_TIMELINE_TRACKS),
+            "clips": array(clip, MAX_TIMELINE_CLIPS),
+        },
+        ("schema", "settings", "media", "tracks", "clips"),
+    )
+
+
 PROJECT_FIELDS: dict[str, dict[str, Any]] = {
     "name": text(minimum=1, maximum=160),
     "description": text(maximum=1024),
@@ -82,6 +312,7 @@ PROJECT_FIELDS: dict[str, dict[str, Any]] = {
     "tags": tags(),
     "notes": text(maximum=4096),
     "yield_text": text(maximum=2048),
+    "timeline": timeline_schema(),
 }
 MEDIA_FIELDS: dict[str, dict[str, Any]] = {
     "name": text(minimum=1, maximum=255),
@@ -356,8 +587,8 @@ def manifest() -> dict[str, Any]:
                 "title": PLUGIN_NAME,
                 "description": (
                     "Arrange media on a timeline, apply effects and titles, and render "
-                    "in the browser. Projects and media assets are Branespace records; "
-                    "the cut itself stays in this tab."
+                    "in the browser. Projects and media assets are Branespace records. "
+                    "This workspace cannot save a cut; the project's Cutroom editor can."
                 ),
                 "script_path": SCRIPT_PATH,
                 "style_path": STYLE_PATH,

@@ -3,17 +3,22 @@
 <title>Cutroom Studio harness</title>
 <style>
 body{font:13px system-ui;margin:12px;background:#111;color:#ddd} pre{white-space:pre-wrap;border:1px solid #555;padding:8px;overflow:auto}
-#log{height:84px;font-size:11px} iframe{width:100%;height:760px;border:1px solid #666;background:#000} .bar{display:flex;gap:12px;align-items:center;margin:6px 0}
-button{font:inherit;padding:4px 8px}
+#log{height:84px;font-size:11px} iframe{width:100%;height:760px;border:1px solid #666;background:#000} .bar{display:flex;gap:12px;align-items:center;margin:6px 0;flex-wrap:wrap}
+button{font:inherit;padding:4px 8px} .bar[hidden]{display:none}
 </style>
 <div class="bar"><strong>Cutroom Studio harness</strong> <span id="mode"></span>
   <button id="seed">Seed sample records</button> <button id="clear">Clear records</button> <span id="count"></span></div>
+<div class="bar" id="filesBar" hidden><span>Test files (same-origin frame):</span>
+  <button id="dropPng">Drop a test PNG</button> <button id="dropWav">Drop a test WAV</button>
+  <label>Forward files from disk: <input id="forward" type="file" multiple></label> <span id="filesState"></span></div>
 <pre id="log"></pre>
 <div id="frameSlot"></div>
 <script>
 const params = new URLSearchParams(location.search);
 const frameMode = params.get("frame") === "url" ? "url" : "srcdoc";
-document.getElementById("mode").textContent = `frame=${frameMode} (add ?frame=url for the exact Shell frame in Chrome)`;
+// files=1 relaxes the sandbox to allow-same-origin so this page can hand generated or chosen files to the bin; it is NOT the Shell's frame.
+const filesMode = params.get("files") === "1" && frameMode === "srcdoc";
+document.getElementById("mode").textContent = `frame=${frameMode}${filesMode ? " files=1 (same-origin test frame, not the Shell's)" : ""} (add ?frame=url for the exact Shell frame in Chrome, ?files=1 for test-file drops)`;
 const logNode = document.getElementById("log");
 const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; logNode.scrollTop = logNode.scrollHeight; console.info("[harness]", line); };
 const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -124,7 +129,7 @@ function handleRequest(message, reply) {
   const style = new Uint8Array(await (await fetch("/web/cutroom.css", { cache: "no-store" })).arrayBuffer());
   log("assets", script.length, style.length);
   const frame = document.createElement("iframe");
-  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("sandbox", filesMode ? "allow-scripts allow-same-origin" : "allow-scripts");
   frame.referrerPolicy = "no-referrer";
   const challenge = random(), nonce = random();
   const started = performance.now();
@@ -165,5 +170,45 @@ function handleRequest(message, reply) {
     frame.srcdoc = patched;
   }
   document.getElementById("frameSlot").append(frame);
+  if (filesMode) installFileTools(frame);
 })();
+
+// ------------------------------------------------------------ test files (files=1 only): generated in this page, dropped onto the Studio's bin
+function wavFile(seconds, name) {
+  const rate = 48000, frames = seconds * rate, data = new DataView(new ArrayBuffer(44 + frames * 4));
+  const text = (offset, value) => { for (let i = 0; i < value.length; i++) data.setUint8(offset + i, value.charCodeAt(i)); };
+  text(0, "RIFF"); data.setUint32(4, 36 + frames * 4, true); text(8, "WAVE"); text(12, "fmt "); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 2, true);
+  data.setUint32(24, rate, true); data.setUint32(28, rate * 4, true); data.setUint16(32, 4, true); data.setUint16(34, 16, true); text(36, "data"); data.setUint32(40, frames * 4, true);
+  for (let i = 0; i < frames; i++) {
+    const t = i / rate, beat = Math.floor(t) % 2 === 0 ? 523 : 392, value = Math.round(Math.sin(2 * Math.PI * beat * t) * 0.35 * (1 - (t % 1)) * 32767);
+    data.setInt16(44 + i * 4, value, true); data.setInt16(46 + i * 4, value, true);
+  }
+  return new File([data.buffer], name, { type: "audio/wav" });
+}
+async function pngFile(name) {
+  const canvas = document.createElement("canvas"); canvas.width = 1600; canvas.height = 900;
+  const context = canvas.getContext("2d");
+  const gradient = context.createLinearGradient(0, 0, 1600, 900); gradient.addColorStop(0, "#f2a63a"); gradient.addColorStop(1, "#2a3b8f");
+  context.fillStyle = gradient; context.fillRect(0, 0, 1600, 900);
+  context.fillStyle = "rgba(255,255,255,0.9)"; context.beginPath(); context.arc(1100, 320, 140, 0, Math.PI * 2); context.fill();
+  context.fillStyle = "#fff"; context.font = "bold 96px system-ui, sans-serif"; context.fillText("STILL 1600 x 900", 90, 760);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return new File([blob], name, { type: "image/png" });
+}
+function installFileTools(frame) {
+  const bar = document.getElementById("filesBar"); bar.hidden = false;
+  const state = document.getElementById("filesState");
+  const drop = (files) => {
+    const target = frame.contentDocument && frame.contentDocument.querySelector(".studio-browser");
+    if (!target) { state.textContent = "the Studio's browser panel is not mounted yet"; return; }
+    const transfer = new DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    state.textContent = `dropped ${files.map((file) => `${file.name} (${file.size} bytes)`).join(", ")}`;
+    log("dropped into the bin:", files.map((file) => file.name).join(", "));
+  };
+  document.getElementById("dropPng").addEventListener("click", async () => drop([await pngFile("test-still.png")]));
+  document.getElementById("dropWav").addEventListener("click", () => drop([wavFile(4, "test-tone.wav")]));
+  document.getElementById("forward").addEventListener("change", (event) => { const files = Array.from(event.target.files || []); if (files.length) drop(files); event.target.value = ""; });
+}
 </script>

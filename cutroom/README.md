@@ -2,6 +2,35 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.5.0 adds keyframe animation in the After Effects manner: the
+stopwatch beside Position X and Y, Scale, Rotation, Opacity and Audio
+gain in the inspector turns the value into keyframes at the playhead;
+while it is on, every edit sets the keyframe under the playhead, the
+navigator under the slider steps to the previous or next keyframe, adds
+or removes one at the playhead and switches it between linear and
+ease-in-out, and the selected clip shows one property's keyframes as
+diamonds on the timeline that drag in time with snapping (click one to
+go there, click the label to show the next animated property).
+Keyframes are integers in the clip's own units, stay glued to the
+clip's content through trims and splits, play the same way in the
+Program monitor and in the rendered MP4, and undo and redo with the rest
+of the cut. Version 0.5.0 also places still images (PNG, JPEG, WebP,
+GIF, AVIF) and plain audio files (MP3, WAV, OGG, FLAC) on the timeline:
+a still is shown for its clip's length (five seconds by default, like a
+title) with the usual transform and effects, kept at most 4096 pixels on
+a side for playback; a plain audio file is decoded whole with
+`decodeAudioData` into memory, so it is accepted up to 128 MiB and ten
+minutes with at most two channels, and gets a waveform from the decoded
+buffer. Media whose file is no longer open is marked offline in the bin
+and on its clips; **Relink** opens a file chooser and accepts only a file
+whose fingerprint matches the one recorded when the media was opened.
+Version 0.5.0 also keeps a cut beyond the tab: a project record gains a
+closed `timeline` field, and the **Cutroom editor** mini-app opens the
+Studio on a project from its particle, loads the saved cut with its
+clips, effects, transitions, titles and keyframes, relinks media files by
+fingerprint, and saves the cut as a complete document through
+Branespace's reviewed `propose_update` path. The workspace view opened
+from "+ View" still cannot write a cut and says so in its status bar.
 Version 0.3.0 adds workspace layouts: splitters between the browser,
 viewer, inspector and timeline frames (drag, or focus a splitter and use
 the arrow keys), panels that fold into rails, one maximised frame
@@ -51,10 +80,15 @@ Effects tab onto clips.
   tags and notes; media assets describe a file (name, kind, container,
   codecs, duration, dimensions, size, fingerprint, marks) but never its
   bytes.
-- The cut itself is session state inside the open tab. Closing the tab
-  discards it. A later contextual editor may save timelines through the
-  reviewed `propose_update` path; marks on media assets already take
-  that path today.
+- A cut lives in the open tab until it is saved. The workspace view
+  cannot write records, so a cut made there dies with the tab. The
+  Cutroom editor, opened from a project's particle, saves the cut into
+  the project's `timeline` field through the reviewed `propose_update`
+  path, as marks on media assets already do; the host read and update
+  forms never show that field, and a form edit keeps it. The stored cut
+  holds integers only: settings, the media list (name, size, fingerprint,
+  length, dimensions, titles), tracks and clips with their effects,
+  transitions, fades and keyframes. It never holds media bytes or paths.
 - Media bytes stay in the user's files. The views read them with the
   File API in their own frame only; nothing is uploaded, stored or sent.
 - The media player writes computed facts (container, codecs, duration,
@@ -80,8 +114,19 @@ Effects tab onto clips.
   first save records the fingerprint. Transport, I/O keys, marks with
   "Go to", "Play" and "Remove", then "Review & save".
 
+- **Cutroom editor** (`cutroom.editor.contextual.v1`): bound to
+  `cutroom.project.v1` with `read` and `propose_update`. The whole
+  Studio beside the conversation: the saved cut loads on open, its media
+  files are listed as offline until you open or relink them (a file is
+  accepted when its fingerprint matches), and **Save to Branespace**
+  proposes the complete project document with the cut and fresh
+  relevance text (tags, title texts and file names). A conflict keeps
+  the cut in the editor until you reload; an unknown outcome blocks
+  further saves in that frame.
+
 Both record types keep their host read forms, so a particle opens the
-form and offers the mini-app as a separate action. Dropping a read form
+form and offers the mini-app as a separate action; a project's particle
+offers the card and the editor. Dropping a read form
 to make the mini-app open directly is an owner decision recorded in
 `docs/design/2026-10-17-phase6-contextual-views.md`.
 - Rendered output cannot leave the sandbox as a file today; the design
@@ -113,9 +158,9 @@ python3 -I -m http.server 5199 --bind 127.0.0.1   # from this folder
 
 Open `http://127.0.0.1:5199/rd/harness/studio.html` (add `?frame=url`
 in Chrome for the exact sandboxed frame). `rd/harness/contextual.html`
-replays the v3 contextual protocol for the mini-apps (`?view=card` or
-`?view=player`; `&frame=plain` runs the bundle in the page so a sample
-clip can be dropped into the player). The harness grants nothing and is
+replays the v3 contextual protocol for the mini-apps (`?view=card`,
+`?view=player` or `?view=editor`; `&frame=plain` runs the bundle in the
+page so a sample clip can be dropped into the player or the editor). The harness grants nothing and is
 not Core.
 
 ## Install into Core (R&D)
