@@ -100,6 +100,11 @@ plugins/provider.computer.local_macos/
 `CORE_PIN` preserves the last source-checkout rehearsal coordinate as historical
 metadata only. The final Branespace compatibility lock owns the current Core
 coordinate; the release verifier does not read a plugin-local Core pin.
+The project may be a standalone checkout or the direct
+`agentic_computer_resource_local` child of the shared plugin repository. Tests,
+compilation and lint run from the project directory. Source verification checks
+the entire containing repository before and after those phases, including its
+sibling projects; it never searches arbitrary ancestor directories for Git.
 Historical Debian isolation fixtures remain explicit `NO_GO` test evidence for
 those candidates. In particular, the rejected systemd design could not close a
 numeric-PID cgroup-attachment race without risking collateral movement after
@@ -135,10 +140,19 @@ data, never as executable Core source. The verifier rejects Core source-path
 environment variables, requires every loaded `branespace.*` module beneath the
 selected interpreter's installed package, binds repository custody to the
 root-owned `/usr/bin/git`, binds fixture compilation to the root-owned
-`/usr/bin/cc`, and runs Ruff plus the exact 94-source, 24-native, and
+`/usr/bin/cc`, and runs Ruff plus the exact 111-source, 24-native, and
 2-Core-integration inventories as bounded process groups under one private
 verifier temp root. The seven fixed Debian source-fixture skips remain the only
 source skips; both native inventories require zero skips.
+
+Each source snapshot uses seven Git commands for at most 16,384 tracked files.
+It checks the full index against the captured commit's tree and reads committed
+blobs in one batch, retaining exact byte comparisons, file modes, ownership,
+metadata stability and SHA-256 snapshot digests. Changed, untracked or ignored
+material and hidden index flags remain refusals. Tool-input custody is kept in
+`scripts/computer_sources.py`; installed Core and inert catalog checks live in
+`scripts/computer_core.py`. The separate `scripts/test_verify_project.py` is a
+focused R&D check, not a native conformance or release-qualification result.
 
 Running this repository-owned verifier directly establishes provider
 conformance only. Production readiness additionally requires the exact

@@ -10,36 +10,22 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
-import importlib
-import importlib.metadata
 import os
-import secrets
-import shutil
 import signal
-import stat
 import subprocess
 import sys
-import sysconfig
-import tempfile
 import time
 import unittest
-from collections.abc import Iterator
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-CORE_CATALOG_ROOT_ENV = "BRANESPACE_CORE_CATALOG_ROOT"
+# Isolated Python omits the script directory. Admit only this fixed tooling path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import computer_core as core  # noqa: E402
+import computer_sources as sources  # noqa: E402
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 VERIFIER_TEMP_ROOT_ENV = "BRANESPACE_MACOS_PROVIDER_VERIFIER_TEMP_ROOT"
-FORBIDDEN_CORE_SOURCE_ENV = (
-    "BRANESPACE_CORE_COMMIT",
-    "BRANESPACE_CORE_ROOT",
-    "BRANESPACE_REPO",
-    "PYTHONHOME",
-    "PYTHONPATH",
-)
-COMPUTER_STEWARD_PLUGIN_ID = "ai.branespace.core.computer_resources"
-COMPUTER_CONTRACT_ID = "computer.execute.trusted_host.posix_argv.v1"
-COMPUTER_CONTRACT_DIGEST = "sha256:5f3e7cc852e6b57e0b670d3bb3b52aaac0d50364a1ef3c06c7618f07617c267c"
 SOURCE_TEST_MODULES = (
     "test_current_documentation",
     "test_fixture_repository_boundaries",
@@ -48,9 +34,11 @@ SOURCE_TEST_MODULES = (
     "test_macos_resource_resolver",
     "test_native_fixture_build",
     "test_trusted_host_fixture",
-    "test_verify_reporting",
+    "verifier.test_reporting",
+    "verifier.test_sources",
+    "test_macos_artifact_acquisition",
 )
-EXPECTED_SOURCE_TEST_COUNT = 94
+EXPECTED_SOURCE_TEST_COUNT = 111
 EXPECTED_SOURCE_SKIP_METHODS = frozenset(
     (
         "test_cwd_is_not_a_containment_boundary",
@@ -102,21 +90,12 @@ DEDICATED_EFFECTFUL_TEST_FILENAMES = frozenset(
         "test_macos_provider_core_integration.py",
     }
 )
-SYSTEM_COMPILER_EXECUTABLE = Path("/usr/bin/cc")
-SYSTEM_GIT_EXECUTABLE = Path("/usr/bin/git")
-SYSTEM_GIT_PATH_DIRECTORIES = (Path("/usr/bin"), Path("/bin"))
-SYSTEM_GIT_TEMP_DIRECTORY = Path("/private/tmp")
-SYSTEM_TEMP_ALIAS = Path("/tmp")
-TRUSTED_CHILD_PATH = "/usr/bin:/bin"
 SOURCE_SUITE_TIMEOUT_SECONDS = 600
 NATIVE_SUITE_TIMEOUT_SECONDS = 2_100
 CORE_INTEGRATION_SUITE_TIMEOUT_SECONDS = 2_100
 ISOLATED_SUPERVISOR_TIMEOUT_SECONDS = 30
 RUFF_PHASE_TIMEOUT_SECONDS = 90
 PROCESS_TERMINATION_GRACE_SECONDS = 5
-GIT_INVOCATION_TIMEOUT_SECONDS = 5
-MAX_TRACKED_FILE_COUNT = 128
-MAX_GIT_INVOCATION_COUNT = 2 * (5 + MAX_TRACKED_FILE_COUNT)
 CORE_WRAPPER_PHASE_TIMEOUT_SECONDS = 6_600
 VERIFIER_PHASE_TIMEOUT_BUDGET_SECONDS = (
     SOURCE_SUITE_TIMEOUT_SECONDS
@@ -124,55 +103,9 @@ VERIFIER_PHASE_TIMEOUT_BUDGET_SECONDS = (
     + CORE_INTEGRATION_SUITE_TIMEOUT_SECONDS
     + ISOLATED_SUPERVISOR_TIMEOUT_SECONDS
     + 2 * RUFF_PHASE_TIMEOUT_SECONDS
-    + MAX_GIT_INVOCATION_COUNT * GIT_INVOCATION_TIMEOUT_SECONDS
+    + sources.MAX_GIT_INVOCATION_COUNT * sources.GIT_INVOCATION_TIMEOUT_SECONDS
     + 2 * PROCESS_TERMINATION_GRACE_SECONDS
 )
-SYSTEM_GIT_ARGUMENTS = (
-    "--no-pager",
-    "--literal-pathspecs",
-    "-c",
-    "core.autocrlf=false",
-    "-c",
-    "core.filemode=true",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.untrackedCache=false",
-    "-c",
-    "maintenance.auto=false",
-)
-
-
-class VerificationError(RuntimeError):
-    """A fixed, content-safe release-verification failure."""
-
-
-@dataclass(frozen=True, slots=True)
-class RepositorySnapshot:
-    commit: str
-    index: bytes
-    flags: bytes
-    files: tuple[tuple[str, int, int, str], ...]
-
-
-@dataclass(frozen=True, slots=True)
-class GitRepositoryBoundarySnapshot:
-    directories: tuple[tuple[str, tuple[int, ...]], ...]
-    packed_refs: tuple[int, ...] | None
-
-
-@dataclass(frozen=True, slots=True)
-class CoreCatalogSnapshot:
-    root: Path
-    manifest_sha256: str
-
-
-@dataclass(frozen=True, slots=True)
-class PrivateVerifierTempRoot:
-    path: Path
-    identity: tuple[int, ...]
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
@@ -197,666 +130,6 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     if not arguments.installed_core:
         parser.error("--installed-core is required")
     return arguments
-
-
-def _authenticated_system_git() -> tuple[Path, os.stat_result]:
-    try:
-        metadata = SYSTEM_GIT_EXECUTABLE.lstat()
-        resolved = SYSTEM_GIT_EXECUTABLE.resolve(strict=True)
-    except OSError as exc:
-        raise VerificationError("authenticated system Git is unavailable") from exc
-    if (
-        resolved != SYSTEM_GIT_EXECUTABLE
-        or not stat.S_ISREG(metadata.st_mode)
-        or metadata.st_uid != 0
-        or metadata.st_gid != 0
-        or stat.S_IMODE(metadata.st_mode) != 0o755
-    ):
-        raise VerificationError("authenticated system Git is invalid")
-    return SYSTEM_GIT_EXECUTABLE, metadata
-
-
-def _trusted_system_temp_parent() -> Path:
-    try:
-        resolved_alias = SYSTEM_TEMP_ALIAS.resolve(strict=True)
-        metadata = resolved_alias.lstat()
-    except OSError as exc:
-        raise VerificationError("trusted verifier temp parent is unavailable") from exc
-    if (
-        resolved_alias != SYSTEM_GIT_TEMP_DIRECTORY
-        or not stat.S_ISDIR(metadata.st_mode)
-        or metadata.st_uid != 0
-        or metadata.st_gid != 0
-        or stat.S_IMODE(metadata.st_mode) != 0o1777
-        or getattr(metadata, "st_flags", 0) != 0
-    ):
-        raise VerificationError("trusted verifier temp parent is invalid")
-    return resolved_alias
-
-
-def _private_verifier_temp_identity(path: Path) -> tuple[int, ...]:
-    try:
-        metadata = path.lstat()
-        resolved = path.resolve(strict=True)
-    except OSError as exc:
-        raise VerificationError("private verifier temp root is unavailable") from exc
-    if (
-        path != path.absolute()
-        or resolved != path
-        or path.parent != _trusted_system_temp_parent()
-        or not stat.S_ISDIR(metadata.st_mode)
-        or metadata.st_uid != os.geteuid()
-        or stat.S_IMODE(metadata.st_mode) != 0o700
-        or getattr(metadata, "st_flags", 0) != 0
-    ):
-        raise VerificationError("private verifier temp root is invalid")
-    return (
-        metadata.st_dev,
-        metadata.st_ino,
-        metadata.st_mode,
-        metadata.st_uid,
-        metadata.st_gid,
-        getattr(metadata, "st_flags", 0),
-    )
-
-
-def _require_private_verifier_temp_current(root: PrivateVerifierTempRoot) -> Path:
-    if _private_verifier_temp_identity(root.path) != root.identity:
-        raise VerificationError("private verifier temp root changed")
-    return root.path
-
-
-def _create_private_verifier_temp_root() -> PrivateVerifierTempRoot:
-    parent = _trusted_system_temp_parent()
-    path: Path | None = None
-    try:
-        path = Path(
-            tempfile.mkdtemp(
-                prefix="branespace-macos-provider-verifier-",
-                dir=parent,
-            )
-        ).resolve(strict=True)
-        return PrivateVerifierTempRoot(
-            path=path,
-            identity=_private_verifier_temp_identity(path),
-        )
-    except BaseException as exc:
-        if path is not None and shutil.rmtree.avoids_symlink_attacks:
-            with contextlib.suppress(OSError):
-                shutil.rmtree(path)
-        if isinstance(exc, VerificationError):
-            raise
-        raise VerificationError("private verifier temp root could not be created") from exc
-
-
-def _cleanup_private_verifier_temp_root(root: PrivateVerifierTempRoot) -> None:
-    _require_private_verifier_temp_current(root)
-    if not shutil.rmtree.avoids_symlink_attacks:
-        raise VerificationError("private verifier temp cleanup is unavailable")
-    cleanup_path = root.path.with_name(f".{root.path.name}-cleanup-{secrets.token_hex(16)}")
-    try:
-        cleanup_path.lstat()
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        raise VerificationError("private verifier temp cleanup path is unavailable") from exc
-    else:
-        raise VerificationError("private verifier temp cleanup path already exists")
-    try:
-        root.path.rename(cleanup_path)
-        renamed = PrivateVerifierTempRoot(path=cleanup_path, identity=root.identity)
-        _require_private_verifier_temp_current(renamed)
-        original_replaced = root.path.exists() or root.path.is_symlink()
-        shutil.rmtree(cleanup_path)
-    except OSError as exc:
-        raise VerificationError("private verifier temp cleanup failed") from exc
-    if cleanup_path.exists() or cleanup_path.is_symlink():
-        raise VerificationError("private verifier temp cleanup was incomplete")
-    if original_replaced:
-        raise VerificationError("private verifier temp path was replaced during cleanup")
-
-
-@contextlib.contextmanager
-def _private_verifier_temp_root() -> Iterator[PrivateVerifierTempRoot]:
-    root = _create_private_verifier_temp_root()
-    try:
-        yield root
-    except BaseException as primary:
-        try:
-            _cleanup_private_verifier_temp_root(root)
-        except VerificationError as cleanup_error:
-            primary.add_note(f"private verifier temp cleanup also failed: {cleanup_error}")
-        raise
-    else:
-        _cleanup_private_verifier_temp_root(root)
-
-
-def _closed_git_environment(root: PrivateVerifierTempRoot) -> dict[str, str]:
-    temporary_path = _require_private_verifier_temp_current(root)
-    try:
-        path_metadata = tuple(
-            (directory, directory.lstat(), directory.resolve(strict=True))
-            for directory in SYSTEM_GIT_PATH_DIRECTORIES
-        )
-    except OSError as exc:
-        raise VerificationError("authenticated system Git environment is unavailable") from exc
-    if any(
-        resolved != directory
-        or not stat.S_ISDIR(metadata.st_mode)
-        or metadata.st_uid != 0
-        or metadata.st_gid != 0
-        or stat.S_IMODE(metadata.st_mode) & 0o022
-        for directory, metadata, resolved in path_metadata
-    ):
-        raise VerificationError("authenticated system Git environment is invalid")
-    return {
-        "GIT_ATTR_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_NO_REPLACE_OBJECTS": "1",
-        "GIT_OPTIONAL_LOCKS": "0",
-        "GIT_TERMINAL_PROMPT": "0",
-        "LANG": "C",
-        "LC_ALL": "C",
-        "PATH": TRUSTED_CHILD_PATH,
-        "TMPDIR": os.fspath(temporary_path),
-    }
-
-
-def _authenticated_system_compiler() -> tuple[Path, os.stat_result]:
-    try:
-        metadata = SYSTEM_COMPILER_EXECUTABLE.lstat()
-        resolved = SYSTEM_COMPILER_EXECUTABLE.resolve(strict=True)
-    except OSError as exc:
-        raise VerificationError("authenticated system compiler is unavailable") from exc
-    if (
-        resolved != SYSTEM_COMPILER_EXECUTABLE
-        or not stat.S_ISREG(metadata.st_mode)
-        or metadata.st_uid != 0
-        or metadata.st_gid != 0
-        or stat.S_IMODE(metadata.st_mode) != 0o755
-    ):
-        raise VerificationError("authenticated system compiler is invalid")
-    return SYSTEM_COMPILER_EXECUTABLE, metadata
-
-
-def _closed_compile_environment(root: PrivateVerifierTempRoot) -> dict[str, str]:
-    git_environment = _closed_git_environment(root)
-    return {
-        name: git_environment[name]
-        for name in (
-            "LANG",
-            "LC_ALL",
-            "PATH",
-            "TMPDIR",
-        )
-    }
-
-
-def _run_git(
-    project_root: Path,
-    *arguments: str,
-    temporary_root: PrivateVerifierTempRoot,
-) -> bytes:
-    boundary_before = _git_repository_boundary_snapshot(project_root)
-    executable, before = _authenticated_system_git()
-    try:
-        completed = subprocess.run(
-            (
-                os.fspath(executable),
-                *SYSTEM_GIT_ARGUMENTS,
-                f"--git-dir={project_root / '.git'}",
-                f"--work-tree={project_root}",
-                *arguments,
-            ),
-            cwd=project_root,
-            check=False,
-            capture_output=True,
-            env=_closed_git_environment(temporary_root),
-            stdin=subprocess.DEVNULL,
-            timeout=GIT_INVOCATION_TIMEOUT_SECONDS,
-        )
-        after = executable.lstat()
-        boundary_after = _git_repository_boundary_snapshot(project_root)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise VerificationError("provider repository Git verification failed") from exc
-    if (
-        completed.returncode != 0
-        or _stable_file_identity(before) != _stable_file_identity(after)
-        or boundary_after != boundary_before
-    ):
-        raise VerificationError("provider repository Git verification failed")
-    _require_private_verifier_temp_current(temporary_root)
-    return completed.stdout
-
-
-def _optional_packed_refs_snapshot(git_directory: Path) -> tuple[int, ...] | None:
-    candidate = git_directory / "packed-refs"
-    try:
-        before = candidate.lstat()
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        raise VerificationError("provider repository Git boundary is unavailable") from exc
-    try:
-        contents = candidate.read_bytes()
-        after = candidate.lstat()
-    except OSError as exc:
-        raise VerificationError("provider repository Git boundary is unavailable") from exc
-    if (
-        not stat.S_ISREG(before.st_mode)
-        or before.st_uid != os.getuid()
-        or stat.S_IMODE(before.st_mode) & 0o022
-        or _stable_file_identity(before) != _stable_file_identity(after)
-        or len(contents) != before.st_size
-        or any(b" refs/replace/" in line for line in contents.splitlines())
-    ):
-        raise VerificationError("provider repository Git boundary is invalid")
-    return (*_stable_file_identity(before), int(hashlib.sha256(contents).hexdigest(), 16))
-
-
-def _git_repository_boundary_snapshot(project_root: Path) -> GitRepositoryBoundarySnapshot:
-    git_directory = project_root / ".git"
-    required_directories = (
-        (project_root, "."),
-        (git_directory, ".git"),
-        (git_directory / "objects", ".git/objects"),
-        (git_directory / "objects" / "info", ".git/objects/info"),
-        (git_directory / "info", ".git/info"),
-        (git_directory / "refs", ".git/refs"),
-    )
-    directory_snapshots: list[tuple[str, tuple[int, ...]]] = []
-    root_device: int | None = None
-    for directory, relative in required_directories:
-        try:
-            metadata = directory.lstat()
-            resolved = directory.resolve(strict=True)
-        except OSError as exc:
-            raise VerificationError("provider repository Git boundary is unavailable") from exc
-        if root_device is None:
-            root_device = metadata.st_dev
-        if (
-            resolved != directory.absolute()
-            or not stat.S_ISDIR(metadata.st_mode)
-            or metadata.st_dev != root_device
-            or metadata.st_uid != os.getuid()
-            or metadata.st_gid != os.getgid()
-            or stat.S_IMODE(metadata.st_mode) & 0o022
-            or getattr(metadata, "st_flags", 0) != 0
-        ):
-            raise VerificationError("provider repository Git boundary is invalid")
-        directory_snapshots.append((relative, _stable_file_identity(metadata)))
-    forbidden_redirects = (
-        git_directory / "commondir",
-        git_directory / "gitdir",
-        git_directory / "info" / "grafts",
-        git_directory / "objects" / "info" / "alternates",
-        git_directory / "refs" / "replace",
-    )
-    for candidate in forbidden_redirects:
-        try:
-            candidate.lstat()
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            raise VerificationError("provider repository Git boundary is unavailable") from exc
-        raise VerificationError("provider repository Git redirect is unsupported")
-    packed_refs = _optional_packed_refs_snapshot(git_directory)
-    final_snapshots: list[tuple[str, tuple[int, ...]]] = []
-    for directory, relative in required_directories:
-        try:
-            metadata = directory.lstat()
-        except OSError as exc:
-            raise VerificationError("provider repository Git boundary is unavailable") from exc
-        final_snapshots.append((relative, _stable_file_identity(metadata)))
-    if final_snapshots != directory_snapshots:
-        raise VerificationError("provider repository Git boundary changed during verification")
-    return GitRepositoryBoundarySnapshot(
-        directories=tuple(directory_snapshots),
-        packed_refs=packed_refs,
-    )
-
-
-def _repository_snapshot(
-    project_root: Path,
-    *,
-    temporary_root: PrivateVerifierTempRoot,
-) -> RepositorySnapshot:
-    try:
-        root = project_root.resolve(strict=True)
-    except OSError as exc:
-        raise VerificationError("provider repository root is unavailable") from exc
-    if root != project_root.absolute() or not root.is_dir():
-        raise VerificationError("provider repository root is not canonical")
-    boundary_before = _git_repository_boundary_snapshot(root)
-    try:
-        reported = Path(
-            _run_git(
-                root,
-                "rev-parse",
-                "--show-toplevel",
-                temporary_root=temporary_root,
-            )
-            .decode("utf-8")
-            .strip()
-        ).resolve(strict=True)
-        commit = (
-            _run_git(
-                root,
-                "rev-parse",
-                "--verify",
-                "HEAD^{commit}",
-                temporary_root=temporary_root,
-            )
-            .decode("ascii")
-            .strip()
-        )
-    except (OSError, UnicodeError) as exc:
-        raise VerificationError("provider repository identity is invalid") from exc
-    if (
-        reported != root
-        or len(commit) != 40
-        or any(character not in "0123456789abcdef" for character in commit)
-    ):
-        raise VerificationError("provider repository identity is invalid")
-    status = _run_git(
-        root,
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all",
-        "--ignored=matching",
-        temporary_root=temporary_root,
-    )
-    if status:
-        raise VerificationError(
-            "provider repository contains modified, untracked, or ignored material"
-        )
-    index = _run_git(
-        root,
-        "ls-files",
-        "--stage",
-        "-z",
-        temporary_root=temporary_root,
-    )
-    flags = _run_git(
-        root,
-        "ls-files",
-        "-v",
-        "-z",
-        temporary_root=temporary_root,
-    )
-    snapshot = RepositorySnapshot(
-        commit=commit,
-        index=index,
-        flags=flags,
-        files=_tracked_file_snapshot(
-            root,
-            index=index,
-            flags=flags,
-            temporary_root=temporary_root,
-        ),
-    )
-    if _git_repository_boundary_snapshot(root) != boundary_before:
-        raise VerificationError("provider repository Git boundary changed during verification")
-    return snapshot
-
-
-def _tracked_file_snapshot(
-    project_root: Path,
-    *,
-    index: bytes,
-    flags: bytes,
-    temporary_root: PrivateVerifierTempRoot,
-) -> tuple[tuple[str, int, int, str], ...]:
-    flag_records = tuple(record for record in flags.split(b"\0") if record)
-    index_records = tuple(record for record in index.split(b"\0") if record)
-    if any(not record.startswith(b"H ") for record in flag_records):
-        raise VerificationError("provider repository index flags are unsupported")
-    if len(index_records) > MAX_TRACKED_FILE_COUNT:
-        raise VerificationError("provider repository tracked inventory exceeds its bound")
-    flag_paths = {record[2:] for record in flag_records}
-    records: list[tuple[str, int, int, str]] = []
-    index_paths: set[bytes] = set()
-    for record in index_records:
-        try:
-            metadata, encoded_path = record.split(b"\t", 1)
-            encoded_mode, object_id, stage = metadata.split(b" ", 2)
-            relative = encoded_path.decode("utf-8")
-        except (UnicodeError, ValueError) as exc:
-            raise VerificationError("provider repository index is invalid") from exc
-        pure = PurePosixPath(relative)
-        if (
-            encoded_mode not in {b"100644", b"100755"}
-            or stage != b"0"
-            or len(object_id) != 40
-            or any(value not in b"0123456789abcdef" for value in object_id)
-            or pure.is_absolute()
-            or not pure.parts
-            or any(part in {"", ".", ".."} for part in pure.parts)
-            or encoded_path in index_paths
-        ):
-            raise VerificationError("provider repository index is invalid")
-        candidate = project_root.joinpath(*pure.parts)
-        try:
-            before = candidate.lstat()
-            contents = candidate.read_bytes()
-            committed_contents = _run_git(
-                project_root,
-                "cat-file",
-                "blob",
-                object_id.decode("ascii"),
-                temporary_root=temporary_root,
-            )
-            after = candidate.lstat()
-        except OSError as exc:
-            raise VerificationError("provider repository tracked file is unavailable") from exc
-        expected_mode = 0o755 if encoded_mode == b"100755" else 0o644
-        if (
-            not stat.S_ISREG(before.st_mode)
-            or before.st_uid != os.getuid()
-            or stat.S_IMODE(before.st_mode) != expected_mode
-            or _stable_file_identity(before) != _stable_file_identity(after)
-            or len(contents) != before.st_size
-            or contents != committed_contents
-        ):
-            raise VerificationError("provider repository tracked file is invalid")
-        index_paths.add(encoded_path)
-        records.append(
-            (
-                relative,
-                expected_mode,
-                len(contents),
-                hashlib.sha256(contents).hexdigest(),
-            )
-        )
-    if index_paths != flag_paths or not records:
-        raise VerificationError("provider repository tracked inventory is invalid")
-    return tuple(sorted(records))
-
-
-def _stable_file_identity(value: os.stat_result) -> tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_nlink,
-        value.st_uid,
-        value.st_gid,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-        getattr(value, "st_flags", 0),
-    )
-
-
-def _installed_core_package_root() -> Path:
-    if (
-        sys.flags.isolated != 1
-        or sys.flags.dont_write_bytecode != 1
-        or sys.flags.no_user_site != 1
-        or any(name in os.environ for name in FORBIDDEN_CORE_SOURCE_ENV)
-    ):
-        raise VerificationError("installed Core verification is not isolated")
-    try:
-        purelib = Path(sysconfig.get_path("purelib")).resolve(strict=True)
-        core = importlib.import_module("branespace")
-        core_file = Path(core.__file__).resolve(strict=True)
-        distribution_root = Path(
-            importlib.metadata.distribution("branespace").locate_file("")
-        ).resolve(strict=True)
-    except (AttributeError, ImportError, OSError, RuntimeError) as exc:
-        raise VerificationError("installed Core artifact is unavailable") from exc
-    package_root = core_file.parent
-    if (
-        core_file.name != "__init__.py"
-        or package_root.parent != purelib
-        or distribution_root != purelib
-        or not package_root.is_dir()
-    ):
-        raise VerificationError("Core resolved outside the installed artifact")
-    _require_loaded_core_provenance(package_root)
-    return package_root
-
-
-def _installed_core_file_snapshot(
-    package_root: Path,
-) -> tuple[tuple[str, int, int, str], ...]:
-    records: list[tuple[str, int, int, str]] = []
-    try:
-        root_metadata = package_root.lstat()
-    except OSError as exc:
-        raise VerificationError("installed Core artifact inventory is unavailable") from exc
-    if (
-        not stat.S_ISDIR(root_metadata.st_mode)
-        or root_metadata.st_uid != os.getuid()
-        or stat.S_IMODE(root_metadata.st_mode) & 0o022
-    ):
-        raise VerificationError("installed Core artifact inventory is invalid")
-    for candidate in sorted(package_root.rglob("*")):
-        relative = candidate.relative_to(package_root).as_posix()
-        try:
-            before = candidate.lstat()
-        except OSError as exc:
-            raise VerificationError("installed Core artifact inventory is unavailable") from exc
-        if stat.S_ISDIR(before.st_mode):
-            if before.st_uid != os.getuid() or stat.S_IMODE(before.st_mode) & 0o022:
-                raise VerificationError("installed Core artifact inventory is invalid")
-            continue
-        if not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid():
-            raise VerificationError("installed Core artifact inventory is invalid")
-        try:
-            contents = candidate.read_bytes()
-            after = candidate.lstat()
-        except OSError as exc:
-            raise VerificationError("installed Core artifact inventory is unavailable") from exc
-        mode = stat.S_IMODE(before.st_mode)
-        if (
-            mode & 0o022
-            or _stable_file_identity(before) != _stable_file_identity(after)
-            or len(contents) != before.st_size
-        ):
-            raise VerificationError("installed Core artifact inventory is invalid")
-        records.append((relative, mode, len(contents), hashlib.sha256(contents).hexdigest()))
-    if not records:
-        raise VerificationError("installed Core artifact inventory is empty")
-    return tuple(records)
-
-
-def _require_loaded_core_provenance(package_root: Path) -> None:
-    saw_package = False
-    for module_name, module in tuple(sys.modules.items()):
-        if module_name != "branespace" and not module_name.startswith("branespace."):
-            continue
-        module_file = getattr(module, "__file__", None)
-        if module is None or not isinstance(module_file, str):
-            raise VerificationError("loaded Core module provenance is incomplete")
-        try:
-            actual_path = Path(module_file).resolve(strict=True)
-        except (OSError, RuntimeError) as exc:
-            raise VerificationError("loaded Core module provenance is invalid") from exc
-        if not actual_path.is_relative_to(package_root):
-            raise VerificationError("Core source-tree import crossed artifact isolation")
-        saw_package = saw_package or module_name == "branespace"
-    if not saw_package:
-        raise VerificationError("installed Core package was not loaded")
-
-
-def _core_catalog_snapshot() -> CoreCatalogSnapshot:
-    selected = os.environ.get(CORE_CATALOG_ROOT_ENV)
-    if not selected:
-        raise VerificationError("exact Core contract catalog root was not supplied")
-    candidate = Path(selected)
-    try:
-        root = candidate.resolve(strict=True)
-    except OSError as exc:
-        raise VerificationError("exact Core contract catalog root is unavailable") from exc
-    if not candidate.is_absolute() or candidate.absolute() != root or not root.is_dir():
-        raise VerificationError("exact Core contract catalog root is not canonical")
-    manifest_path = root / "core.computer_resources" / "plugin.json"
-    try:
-        root_metadata = root.lstat()
-        if root_metadata.st_uid != os.getuid() or stat.S_IMODE(root_metadata.st_mode) & 0o022:
-            raise VerificationError("Core computer contract catalog is invalid")
-        inventory: set[str] = set()
-        for item in root.rglob("*"):
-            metadata = item.lstat()
-            relative = item.relative_to(root).as_posix()
-            if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) & 0o022:
-                raise VerificationError("Core computer contract catalog is invalid")
-            if stat.S_ISDIR(metadata.st_mode):
-                inventory.add(relative + "/")
-            elif stat.S_ISREG(metadata.st_mode):
-                inventory.add(relative)
-            else:
-                raise VerificationError("Core computer contract catalog is invalid")
-        if inventory != {
-            "core.computer_resources/",
-            "core.computer_resources/plugin.json",
-        }:
-            raise VerificationError("Core computer contract catalog inventory is invalid")
-        before = manifest_path.lstat()
-        manifest_bytes = manifest_path.read_bytes()
-        after = manifest_path.lstat()
-        if (
-            not stat.S_ISREG(before.st_mode)
-            or before.st_uid != os.getuid()
-            or stat.S_IMODE(before.st_mode) & 0o022
-            or _stable_file_identity(before) != _stable_file_identity(after)
-            or len(manifest_bytes) != before.st_size
-        ):
-            raise VerificationError("Core computer contract catalog is invalid")
-        from branespace.app.runtime.plugin_manifest_io import load_plugin_manifest
-        from branespace.kernel.domain.capabilities.contract_manifests import (
-            capability_contract_digest,
-        )
-        from branespace.kernel.domain.extensions.plugins import ManifestValidationPhase
-
-        manifest = load_plugin_manifest(
-            manifest_path,
-            phase=ManifestValidationPhase.SOURCE,
-        )
-        packages = tuple(
-            package
-            for package in manifest.capabilities.contracts
-            if package.contract_id == COMPUTER_CONTRACT_ID
-        )
-    except Exception as exc:
-        raise VerificationError("Core computer contract catalog is invalid") from exc
-    if (
-        manifest.id != COMPUTER_STEWARD_PLUGIN_ID
-        or len(packages) != 1
-        or capability_contract_digest(
-            steward_plugin_id=COMPUTER_STEWARD_PLUGIN_ID,
-            package=packages[0],
-        )
-        != COMPUTER_CONTRACT_DIGEST
-    ):
-        raise VerificationError("Core computer contract catalog is incompatible")
-    return CoreCatalogSnapshot(
-        root=root,
-        manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
-    )
 
 
 def _expected_provider_module_path(
@@ -923,7 +196,7 @@ def _load_production_runtime_modules(
     try:
         from branespace_computer_local_macos import execution, resources, runtime
 
-        _require_loaded_core_provenance(core_package_root)
+        core._require_loaded_core_provenance(core_package_root)
     except Exception:
         return None
     if not _loaded_provider_modules_use_selected_checkout(plugin_import_root):
@@ -968,13 +241,13 @@ def _native_evidence_eligible(
     project_root: Path,
     core_package_root: Path,
     *,
-    temporary_root: PrivateVerifierTempRoot,
+    temporary_root: sources.PrivateVerifierTempRoot,
 ) -> bool:
     """Mirror every native admission gate, including runtime and compiler."""
 
     try:
-        _authenticated_system_compiler()
-        _closed_compile_environment(temporary_root)
+        sources._authenticated_system_compiler()
+        sources._closed_compile_environment(temporary_root)
         return (
             sys.platform == "darwin"
             and os.name == "posix"
@@ -985,7 +258,7 @@ def _native_evidence_eligible(
             and os.getgid() == os.getegid()
             and signal.getsignal(signal.SIGCHLD) is signal.SIG_DFL
         )
-    except AttributeError, OSError, ValueError, VerificationError:
+    except AttributeError, OSError, ValueError, sources.VerificationError:
         return False
 
 
@@ -1017,9 +290,16 @@ def _load_named_suite(project_root: Path, modules: tuple[str, ...]) -> unittest.
 
 def _run_source_suite(project_root: Path) -> bool:
     test_root = project_root / "tests"
-    discovered_names = frozenset(path.name for path in test_root.glob("test_*.py"))
+    discovered_names = frozenset(
+        path.relative_to(test_root).as_posix()
+        for directory in (test_root, test_root / "verifier")
+        for path in directory.glob("test_*.py")
+    )
     expected_names = frozenset(
-        {*(f"{module}.py" for module in SOURCE_TEST_MODULES), *DEDICATED_EFFECTFUL_TEST_FILENAMES}
+        {
+            *(module.replace(".", "/") + ".py" for module in SOURCE_TEST_MODULES),
+            *DEDICATED_EFFECTFUL_TEST_FILENAMES,
+        }
     )
     if discovered_names != expected_names:
         print(
@@ -1115,42 +395,44 @@ def _run_dedicated_native_evidence_suite(project_root: Path) -> bool:
     )
 
 
-def _suite_child_temp_root() -> PrivateVerifierTempRoot:
+def _suite_child_temp_root() -> sources.PrivateVerifierTempRoot:
     selected = os.environ.get("TMPDIR")
     if not selected:
-        raise VerificationError("suite child has no private verifier temp root")
+        raise sources.VerificationError("suite child has no private verifier temp root")
     path = Path(selected)
-    return PrivateVerifierTempRoot(
+    return sources.PrivateVerifierTempRoot(
         path=path,
-        identity=_private_verifier_temp_identity(path),
+        identity=sources._private_verifier_temp_identity(path),
     )
 
 
 def _require_suite_child_environment(
-    temporary_root: PrivateVerifierTempRoot,
-    catalog: CoreCatalogSnapshot,
+    temporary_root: sources.PrivateVerifierTempRoot,
+    catalog: core.CoreCatalogSnapshot,
 ) -> None:
     expected = _verification_environment(temporary_root, catalog)
     allowed_platform_injected = {"__CF_USER_TEXT_ENCODING"}
     unexpected = set(os.environ) - set(expected) - allowed_platform_injected
     if unexpected or any(os.environ.get(name) != value for name, value in expected.items()):
-        raise VerificationError("suite child environment is not closed")
+        raise sources.VerificationError("suite child environment is not closed")
 
 
 def _run_suite_child(mode: str) -> int:
     if sys.flags.isolated != 1 or sys.flags.dont_write_bytecode != 1:
-        raise VerificationError("suite child requires canonical Python -I -B flags")
-    project_root = Path(__file__).resolve().parents[1]
+        raise sources.VerificationError("suite child requires canonical Python -I -B flags")
+    project_root = PROJECT_ROOT
     temporary_root = _suite_child_temp_root()
-    core_package_root = _installed_core_package_root()
-    catalog = _core_catalog_snapshot()
+    core_package_root = core._installed_core_package_root()
+    catalog = core._core_catalog_snapshot()
     _require_suite_child_environment(temporary_root, catalog)
     if mode in {"native", "core-integration"} and not _native_evidence_eligible(
         project_root,
         core_package_root,
         temporary_root=temporary_root,
     ):
-        raise VerificationError("suite child host is ineligible for native release evidence")
+        raise sources.VerificationError(
+            "suite child host is ineligible for native release evidence"
+        )
     if mode == "source":
         passed = _run_source_suite(project_root)
     elif mode == "native":
@@ -1158,9 +440,9 @@ def _run_suite_child(mode: str) -> int:
     elif mode == "core-integration":
         passed = _run_dedicated_core_integration_suite(project_root)
     else:
-        raise VerificationError("suite child mode is invalid")
-    _require_loaded_core_provenance(core_package_root)
-    _require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError("suite child mode is invalid")
+    core._require_loaded_core_provenance(core_package_root)
+    sources._require_private_verifier_temp_current(temporary_root)
     return int(not passed)
 
 
@@ -1169,7 +451,7 @@ def _run_suite_phase(
     *,
     project_root: Path,
     environment: dict[str, str],
-    temporary_root: PrivateVerifierTempRoot,
+    temporary_root: sources.PrivateVerifierTempRoot,
     timeout: int,
 ) -> None:
     _run_checked_phase(
@@ -1190,12 +472,12 @@ def _run_suite_phase(
 
 
 def _verification_environment(
-    temporary_root: PrivateVerifierTempRoot,
-    catalog: CoreCatalogSnapshot,
+    temporary_root: sources.PrivateVerifierTempRoot,
+    catalog: core.CoreCatalogSnapshot,
 ) -> dict[str, str]:
-    temporary_path = _require_private_verifier_temp_current(temporary_root)
+    temporary_path = sources._require_private_verifier_temp_current(temporary_root)
     return {
-        CORE_CATALOG_ROOT_ENV: os.fspath(catalog.root),
+        core.CORE_CATALOG_ROOT_ENV: os.fspath(catalog.root),
         VERIFIER_TEMP_ROOT_ENV: os.fspath(temporary_path),
         "GIT_ATTR_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
@@ -1206,7 +488,7 @@ def _verification_environment(
         "HOME": os.fspath(temporary_path),
         "LANG": "C",
         "LC_ALL": "C",
-        "PATH": TRUSTED_CHILD_PATH,
+        "PATH": sources.TRUSTED_CHILD_PATH,
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONHASHSEED": "0",
         "PYTHONNOUSERSITE": "1",
@@ -1223,7 +505,9 @@ def _process_group_exists(group_id: int) -> bool:
     except ProcessLookupError:
         return False
     except (OSError, PermissionError) as exc:
-        raise VerificationError("verification process-group custody is unavailable") from exc
+        raise sources.VerificationError(
+            "verification process-group custody is unavailable"
+        ) from exc
     return True
 
 
@@ -1233,7 +517,7 @@ def _signal_process_group(group_id: int, signal_number: signal.Signals) -> None:
     except ProcessLookupError:
         return
     except (OSError, PermissionError) as exc:
-        raise VerificationError("verification process-group cleanup failed") from exc
+        raise sources.VerificationError("verification process-group cleanup failed") from exc
 
 
 def _wait_for_process_group_exit(group_id: int, *, timeout: float) -> bool:
@@ -1256,12 +540,12 @@ def _terminate_process_group(process: subprocess.Popen[bytes]) -> None:
     try:
         process.wait(timeout=PROCESS_TERMINATION_GRACE_SECONDS)
     except subprocess.TimeoutExpired as exc:
-        raise VerificationError("verification process leader could not be reaped") from exc
+        raise sources.VerificationError("verification process leader could not be reaped") from exc
     if not _wait_for_process_group_exit(
         group_id,
         timeout=PROCESS_TERMINATION_GRACE_SECONDS,
     ):
-        raise VerificationError("verification descendant process group survived cleanup")
+        raise sources.VerificationError("verification descendant process group survived cleanup")
 
 
 def _run_checked_phase(
@@ -1269,13 +553,13 @@ def _run_checked_phase(
     *,
     project_root: Path,
     environment: dict[str, str],
-    temporary_root: PrivateVerifierTempRoot,
+    temporary_root: sources.PrivateVerifierTempRoot,
     phase: str,
     timeout: int,
 ) -> None:
     if type(timeout) is not int or timeout <= 0:
-        raise VerificationError("verification phase timeout is invalid")
-    _require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError("verification phase timeout is invalid")
+    sources._require_private_verifier_temp_current(temporary_root)
     print(f"verify-phase={phase}", flush=True)
     try:
         process = subprocess.Popen(
@@ -1286,41 +570,41 @@ def _run_checked_phase(
             start_new_session=True,
         )
     except OSError as exc:
-        raise VerificationError(f"verification phase could not start: {phase}") from exc
+        raise sources.VerificationError(f"verification phase could not start: {phase}") from exc
     try:
         returncode = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         _terminate_process_group(process)
-        _require_private_verifier_temp_current(temporary_root)
-        raise VerificationError(f"verification phase timed out: {phase}") from exc
+        sources._require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError(f"verification phase timed out: {phase}") from exc
     except BaseException as primary:
         try:
             _terminate_process_group(process)
-        except VerificationError as cleanup_error:
+        except sources.VerificationError as cleanup_error:
             primary.add_note(f"process-group cleanup also failed: {cleanup_error}")
         raise
     if returncode != 0:
         _terminate_process_group(process)
-        _require_private_verifier_temp_current(temporary_root)
-        raise VerificationError(f"verification phase failed: {phase}")
+        sources._require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError(f"verification phase failed: {phase}")
     if _process_group_exists(process.pid):
         _terminate_process_group(process)
-        _require_private_verifier_temp_current(temporary_root)
-        raise VerificationError(f"verification phase left descendants: {phase}")
-    _require_private_verifier_temp_current(temporary_root)
+        sources._require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError(f"verification phase left descendants: {phase}")
+    sources._require_private_verifier_temp_current(temporary_root)
 
 
 def _run_captured_phase(
     command: tuple[str, ...],
     *,
     environment: dict[str, str],
-    temporary_root: PrivateVerifierTempRoot,
+    temporary_root: sources.PrivateVerifierTempRoot,
     phase: str,
     timeout: int,
 ) -> bytes:
     if type(timeout) is not int or timeout <= 0:
-        raise VerificationError("verification phase timeout is invalid")
-    _require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError("verification phase timeout is invalid")
+    sources._require_private_verifier_temp_current(temporary_root)
     print(f"verify-phase={phase}", flush=True)
     try:
         process = subprocess.Popen(
@@ -1333,28 +617,28 @@ def _run_captured_phase(
             start_new_session=True,
         )
     except OSError as exc:
-        raise VerificationError(f"verification phase could not start: {phase}") from exc
+        raise sources.VerificationError(f"verification phase could not start: {phase}") from exc
     try:
         stdout, _stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         _terminate_process_group(process)
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.communicate(timeout=PROCESS_TERMINATION_GRACE_SECONDS)
-        _require_private_verifier_temp_current(temporary_root)
-        raise VerificationError(f"verification phase timed out: {phase}") from exc
+        sources._require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError(f"verification phase timed out: {phase}") from exc
     except BaseException as primary:
         try:
             _terminate_process_group(process)
-        except VerificationError as cleanup_error:
+        except sources.VerificationError as cleanup_error:
             primary.add_note(f"process-group cleanup also failed: {cleanup_error}")
         raise
     if process.returncode != 0:
         _terminate_process_group(process)
-        raise VerificationError(f"verification phase failed: {phase}")
+        raise sources.VerificationError(f"verification phase failed: {phase}")
     if _process_group_exists(process.pid):
         _terminate_process_group(process)
-        raise VerificationError(f"verification phase left descendants: {phase}")
-    _require_private_verifier_temp_current(temporary_root)
+        raise sources.VerificationError(f"verification phase left descendants: {phase}")
+    sources._require_private_verifier_temp_current(temporary_root)
     return stdout
 
 
@@ -1362,14 +646,14 @@ def _isolated_supervisor_uses_installed_core(
     core_package_root: Path,
     *,
     environment: dict[str, str],
-    temporary_root: PrivateVerifierTempRoot,
+    temporary_root: sources.PrivateVerifierTempRoot,
 ) -> bool:
     probe = "\n".join(
         (
             "import branespace",
-            "from branespace.app.runtime import computer_supervisor_worker",
+            "from branespace.app.runtime.computer import worker",
             "print(branespace.__file__)",
-            "print(computer_supervisor_worker.__file__)",
+            "print(worker.__file__)",
         )
     )
     try:
@@ -1383,11 +667,11 @@ def _isolated_supervisor_uses_installed_core(
         imported_paths = tuple(
             Path(os.fsdecode(line)).resolve(strict=True) for line in stdout.splitlines()
         )
-    except OSError, RuntimeError, VerificationError:
+    except OSError, RuntimeError, sources.VerificationError:
         return False
     return imported_paths == (
         core_package_root / "__init__.py",
-        core_package_root / "app" / "runtime" / "computer_supervisor_worker.py",
+        core_package_root / "app" / "runtime" / "computer" / "worker.py",
     )
 
 
@@ -1401,18 +685,20 @@ def _ruff_executable() -> Path:
             lexical_interpreter,
             os.X_OK,
         ):
-            raise VerificationError("selected Python is unavailable")
+            raise sources.VerificationError("selected Python is unavailable")
         candidate = (lexical_interpreter.parent / "ruff").resolve(strict=True)
     except OSError as exc:
-        raise VerificationError("Ruff is unavailable beside the selected Python") from exc
+        raise sources.VerificationError("Ruff is unavailable beside the selected Python") from exc
     except ValueError as exc:
-        raise VerificationError("selected Python is outside its interpreter prefix") from exc
+        raise sources.VerificationError(
+            "selected Python is outside its interpreter prefix"
+        ) from exc
     if not candidate.is_file() or not os.access(candidate, os.X_OK):
-        raise VerificationError("Ruff is unavailable beside the selected Python")
+        raise sources.VerificationError("Ruff is unavailable beside the selected Python")
     try:
         candidate.relative_to(prefix)
     except ValueError as exc:
-        raise VerificationError("Ruff resolved outside the selected Python prefix") from exc
+        raise sources.VerificationError("Ruff resolved outside the selected Python prefix") from exc
     return candidate
 
 
@@ -1420,7 +706,7 @@ def _run_ruff(
     project_root: Path,
     *,
     environment: dict[str, str],
-    temporary_root: PrivateVerifierTempRoot,
+    temporary_root: sources.PrivateVerifierTempRoot,
 ) -> bool:
     executable = _ruff_executable()
     for arguments in (
@@ -1436,8 +722,8 @@ def _run_ruff(
                 phase="ruff-" + arguments[0],
                 timeout=RUFF_PHASE_TIMEOUT_SECONDS,
             )
-        except VerificationError as exc:
-            raise VerificationError("Ruff verification could not run") from exc
+        except sources.VerificationError as exc:
+            raise sources.VerificationError("Ruff verification could not run") from exc
     return True
 
 
@@ -1447,29 +733,32 @@ def main(argv: list[str] | None = None) -> int:
         if arguments._suite_child is not None:
             return _run_suite_child(arguments._suite_child)
         if VERIFIER_PHASE_TIMEOUT_BUDGET_SECONDS > CORE_WRAPPER_PHASE_TIMEOUT_SECONDS:
-            raise VerificationError("verifier phase budgets exceed the Core wrapper allocation")
-        project_root = Path(__file__).resolve().parents[1]
-        with _private_verifier_temp_root() as temporary_root:
-            provider_before = _repository_snapshot(
-                project_root,
+            raise sources.VerificationError(
+                "verifier phase budgets exceed the Core wrapper allocation"
+            )
+        project_root = PROJECT_ROOT
+        repository_root = sources.provider_repository_root(project_root)
+        with sources._private_verifier_temp_root() as temporary_root:
+            provider_before = sources._repository_snapshot(
+                repository_root,
                 temporary_root=temporary_root,
             )
-            core_package_root = _installed_core_package_root()
-            core_before = _installed_core_file_snapshot(core_package_root)
-            catalog_before = _core_catalog_snapshot()
+            core_package_root = core._installed_core_package_root()
+            core_before = core._installed_core_file_snapshot(core_package_root)
+            catalog_before = core._core_catalog_snapshot()
             environment = _verification_environment(temporary_root, catalog_before)
             if not _run_ruff(
                 project_root,
                 environment=environment,
                 temporary_root=temporary_root,
             ):
-                raise VerificationError("Ruff verification failed")
+                raise sources.VerificationError("Ruff verification failed")
             if not _native_evidence_eligible(
                 project_root,
                 core_package_root,
                 temporary_root=temporary_root,
             ):
-                raise VerificationError("host is ineligible for native release evidence")
+                raise sources.VerificationError("host is ineligible for native release evidence")
             _run_suite_phase(
                 "source",
                 project_root=project_root,
@@ -1482,7 +771,7 @@ def main(argv: list[str] | None = None) -> int:
                 environment=environment,
                 temporary_root=temporary_root,
             ):
-                raise VerificationError(
+                raise sources.VerificationError(
                     "isolated computer supervisor escaped the installed Core artifact"
                 )
             _run_suite_phase(
@@ -1499,25 +788,27 @@ def main(argv: list[str] | None = None) -> int:
                 temporary_root=temporary_root,
                 timeout=CORE_INTEGRATION_SUITE_TIMEOUT_SECONDS,
             )
-            _require_loaded_core_provenance(core_package_root)
+            core._require_loaded_core_provenance(core_package_root)
             plugin_import_root = (
                 project_root / "plugins" / "provider.computer.local_macos"
             ).resolve()
             if not _loaded_provider_modules_use_selected_checkout(plugin_import_root):
-                raise VerificationError("loaded provider module provenance is invalid")
-            if _core_catalog_snapshot() != catalog_before:
-                raise VerificationError("Core contract catalog changed during verification")
-            if _installed_core_file_snapshot(core_package_root) != core_before:
-                raise VerificationError("installed Core artifact changed during verification")
+                raise sources.VerificationError("loaded provider module provenance is invalid")
+            if core._core_catalog_snapshot() != catalog_before:
+                raise sources.VerificationError("Core contract catalog changed during verification")
+            if core._installed_core_file_snapshot(core_package_root) != core_before:
+                raise sources.VerificationError(
+                    "installed Core artifact changed during verification"
+                )
             if (
-                _repository_snapshot(
-                    project_root,
+                sources._repository_snapshot(
+                    repository_root,
                     temporary_root=temporary_root,
                 )
                 != provider_before
             ):
-                raise VerificationError("provider repository changed during verification")
-    except VerificationError as exc:
+                raise sources.VerificationError("provider repository changed during verification")
+    except sources.VerificationError as exc:
         print(str(exc), file=sys.stderr)
         return 1
     print(_verification_success_message())

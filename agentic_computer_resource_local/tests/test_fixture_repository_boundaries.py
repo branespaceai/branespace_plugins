@@ -18,10 +18,40 @@ EXPECTED_RUNTIME_ROOT = (
     PROJECT_ROOT / "plugins" / "provider.computer.local_macos" / "branespace_computer_local_macos"
 )
 EXPECTED_RUNTIME_FILES = {
+    "plugins/provider.computer.local_macos/branespace_computer_local_macos/artifact_acquisition.py",
     "plugins/provider.computer.local_macos/branespace_computer_local_macos/__init__.py",
     "plugins/provider.computer.local_macos/branespace_computer_local_macos/execution.py",
     "plugins/provider.computer.local_macos/branespace_computer_local_macos/resources.py",
     "plugins/provider.computer.local_macos/branespace_computer_local_macos/runtime.py",
+}
+PLATFORM_RUNTIME_FILES = {
+    "provider.computer.local_linux": (
+        "__init__.py",
+        "custody.py",
+        "errors.py",
+        "execution.py",
+        "launch.py",
+        "principal.py",
+        "resources.py",
+        "runtime.py",
+        "shell.py",
+        "streams.py",
+        "types.py",
+    ),
+    "provider.computer.local_windows": (
+        "__init__.py",
+        "errors.py",
+        "execution.py",
+        "native.py",
+        "principal.py",
+        "resources.py",
+        "runtime.py",
+    ),
+}
+PLATFORM_MANIFESTS = {
+    "plugins/provider.computer.local_macos/plugin.json",
+    "plugins/provider.computer.local_linux/plugin.json",
+    "plugins/provider.computer.local_windows/plugin.json",
 }
 EXPECTED_TEST_SUPPORT_FILES = {
     "tests/support/mounted_parent_death_harness.py",
@@ -35,12 +65,16 @@ class RecordingRegistration:
         self.providers: list[dict[str, object]] = []
         self.resolvers: list[dict[str, object]] = []
         self.contracts: list[dict[str, object]] = []
+        self.acquisitions: list[dict[str, object]] = []
 
     def provide_capability(self, **kwargs: object) -> None:
         self.providers.append(dict(kwargs))
 
     def declare_computer_resource_resolver(self, **kwargs: object) -> None:
         self.resolvers.append(dict(kwargs))
+
+    def declare_computer_artifact_acquisition(self, **kwargs: object) -> None:
+        self.acquisitions.append(dict(kwargs))
 
     def declare_provider_contract(self, **kwargs: object) -> None:
         self.contracts.append(dict(kwargs))
@@ -122,7 +156,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
             for path in (PROJECT_ROOT / "plugins").rglob("plugin.json")
         }
         self.assertEqual(
-            {"plugins/provider.computer.local_macos/plugin.json"},
+            PLATFORM_MANIFESTS,
             manifests,
         )
         runtime_files = {
@@ -144,7 +178,26 @@ class RepositoryBoundaryTests(unittest.TestCase):
         fixture_root = PROJECT_ROOT / "tests" / "fixtures"
         tests_root = PROJECT_ROOT / "tests"
         test_support_root = tests_root / "support"
-        allowed_exact = {PROJECT_ROOT / "scripts" / "verify.py"}
+        allowed_exact = {
+            PROJECT_ROOT / "scripts" / name
+            for name in (
+                "verify.py",
+                "computer_sources.py",
+                "computer_core.py",
+                "test_verify_project.py",
+            )
+        }
+        for plugin, files in PLATFORM_RUNTIME_FILES.items():
+            package = "branespace_computer_" + plugin.removeprefix("provider.computer.").replace(
+                ".", "_"
+            )
+            allowed_exact.update(
+                PROJECT_ROOT / "plugins" / plugin / package / name for name in files
+            )
+        allowed_exact.update(
+            tests_root / "verifier" / name
+            for name in ("__init__.py", "support.py", "test_reporting.py", "test_sources.py")
+        )
         allowed_exact.update(PROJECT_ROOT / path for path in EXPECTED_RUNTIME_FILES)
         executable_suffixes = {".py", ".c", ".h", ".sh", ".service"}
         support_files = {
@@ -159,6 +212,8 @@ class RepositoryBoundaryTests(unittest.TestCase):
                 continue
             if path in allowed_exact:
                 continue
+            if any(path.is_relative_to(tests_root / platform) for platform in ("linux", "windows")):
+                continue
             if path.is_relative_to(fixture_root):
                 continue
             if path.is_relative_to(test_support_root):
@@ -168,10 +223,10 @@ class RepositoryBoundaryTests(unittest.TestCase):
             unexpected.append(path.relative_to(PROJECT_ROOT).as_posix())
         self.assertEqual([], unexpected)
 
-    def test_manifest_declares_one_exact_critical_contract_reference(self) -> None:
+    def test_manifest_declares_exact_critical_contract_references(self) -> None:
         manifest = json.loads(EXPECTED_MANIFEST_PATH.read_text(encoding="utf-8"))
         self.assertEqual(EXPECTED_PLUGIN_ID, manifest["id"])
-        self.assertEqual("0.3.1", manifest["version"])
+        self.assertEqual("0.3.2", manifest["version"])
         self.assertEqual("provider", manifest["type"])
         self.assertEqual(
             "branespace_computer_local_macos.runtime:register",
@@ -180,6 +235,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
         self.assertEqual(
             [
                 "branespace_computer_local_macos/__init__.py",
+                "branespace_computer_local_macos/artifact_acquisition.py",
                 "branespace_computer_local_macos/execution.py",
                 "branespace_computer_local_macos/resources.py",
                 "branespace_computer_local_macos/runtime.py",
@@ -198,7 +254,20 @@ class RepositoryBoundaryTests(unittest.TestCase):
                             "contract_digest": EXPECTED_CONTRACT_DIGEST,
                         }
                     ],
-                }
+                },
+                {
+                    "name": "computer.artifact.acquire",
+                    "risk_class": "critical",
+                    "contract_references": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.computer_resources",
+                            "contract_id": "computer.artifact.acquire.v1",
+                            "contract_digest": (
+                                "sha256:20ae5c0036089d3d222c8380468b17f77458b2d6e8dd5014b965200ab5438a82"
+                            ),
+                        }
+                    ],
+                },
             ],
             manifest["capabilities"]["provides"],
         )
@@ -232,6 +301,17 @@ class RepositoryBoundaryTests(unittest.TestCase):
 
         host_check.assert_called_once_with()
         launcher_check.assert_called_once_with()
+        self.assertEqual(1, len(registration.acquisitions))
+        acquisition = registration.acquisitions[0]
+        self.assertEqual(EXPECTED_PROVIDER_ID, acquisition["provider_id"])
+        self.assertEqual(
+            runtime.ARTIFACT_ACQUISITION_PROVIDER_ID, acquisition["acquisition_provider_id"]
+        )
+        self.assertEqual("computer.artifact.acquire.v1", acquisition["contract_id"])
+        self.assertEqual(
+            "branespace_computer_local_macos.artifact_acquisition",
+            acquisition["handler"].__module__,
+        )
         self.assertEqual(1, len(registration.providers))
         provider = registration.providers[0]
         self.assertEqual(EXPECTED_PROVIDER_ID, provider["provider_id"])
@@ -562,6 +642,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, combined)
         approved_core_imports = {
+            "branespace.plugin_api.contracts.computer.artifact_acquisition_v1",
             "branespace.plugin_api.contracts.computer.trusted_host_v1",
             "branespace.plugin_api.runtime.computer.execution_v1",
         }

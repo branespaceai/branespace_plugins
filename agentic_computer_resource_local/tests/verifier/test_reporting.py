@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import importlib.util
 import io
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,23 +12,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from support import system_compiler
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-VERIFY_PATH = PROJECT_ROOT / "scripts" / "verify.py"
-
-
-def load_verify_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "local_computer_provider_verify",
-        VERIFY_PATH,
-    )
-    if spec is None or spec.loader is None:
-        raise AssertionError("unable to load provider verification module")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+from verifier.support import PROJECT_ROOT, VERIFY_PATH, load_verify_module
 
 
 @contextlib.contextmanager
@@ -42,13 +24,13 @@ def patched_main_verification(
     integration_passes: bool = True,
     repository_changes: bool = False,
 ):
-    initial = verify.RepositorySnapshot("0" * 40, b"index", b"flags", ())
+    initial = verify.sources.RepositorySnapshot("0" * 40, b"index", b"flags", ())
     final = (
-        verify.RepositorySnapshot("1" * 40, b"index", b"flags", ())
+        verify.sources.RepositorySnapshot("1" * 40, b"index", b"flags", ())
         if repository_changes
         else initial
     )
-    catalog = verify.CoreCatalogSnapshot(PROJECT_ROOT, "0" * 64)
+    catalog = verify.core.CoreCatalogSnapshot(PROJECT_ROOT, "0" * 64)
     source = Mock()
     native = Mock()
     integration = Mock()
@@ -61,17 +43,20 @@ def patched_main_verification(
         }[mode]
         selected[0]()
         if not selected[1]:
-            raise verify.VerificationError(f"fixed {mode} verification failed")
+            raise verify.sources.VerificationError(f"fixed {mode} verification failed")
 
     with (
-        patch.object(verify, "_repository_snapshot", side_effect=(initial, final)) as repository,
+        patch.object(verify.sources, "provider_repository_root", return_value=PROJECT_ROOT),
         patch.object(
-            verify,
+            verify.sources, "_repository_snapshot", side_effect=(initial, final)
+        ) as repository,
+        patch.object(
+            verify.core,
             "_installed_core_package_root",
             return_value=PROJECT_ROOT,
         ),
-        patch.object(verify, "_installed_core_file_snapshot", side_effect=((), ())),
-        patch.object(verify, "_core_catalog_snapshot", side_effect=(catalog, catalog)),
+        patch.object(verify.core, "_installed_core_file_snapshot", side_effect=((), ())),
+        patch.object(verify.core, "_core_catalog_snapshot", side_effect=(catalog, catalog)),
         patch.object(verify, "_run_ruff", return_value=True),
         patch.object(verify, "_run_suite_phase", side_effect=run_suite),
         patch.object(
@@ -84,7 +69,7 @@ def patched_main_verification(
             "_isolated_supervisor_uses_installed_core",
             return_value=True,
         ) as isolated,
-        patch.object(verify, "_require_loaded_core_provenance"),
+        patch.object(verify.core, "_require_loaded_core_provenance"),
         patch.object(
             verify,
             "_loaded_provider_modules_use_selected_checkout",
@@ -133,16 +118,16 @@ class VerifyReportingTests(unittest.TestCase):
                 return_value=disposition,
             ),
             patch.object(
-                self.verify,
+                self.verify.sources,
                 "_authenticated_system_compiler",
                 return_value=(Path(compiler or "/usr/bin/cc"), SimpleNamespace()),
                 side_effect=(
                     None
                     if compiler is not None
-                    else self.verify.VerificationError("compiler is unavailable")
+                    else self.verify.sources.VerificationError("compiler is unavailable")
                 ),
             ),
-            patch.object(self.verify, "_closed_compile_environment", return_value={}),
+            patch.object(self.verify.sources, "_closed_compile_environment", return_value={}),
             patch.object(
                 self.verify,
                 "_production_interpreter_qualified",
@@ -289,8 +274,8 @@ class VerifyReportingTests(unittest.TestCase):
             self.verify.VERIFIER_PHASE_TIMEOUT_BUDGET_SECONDS,
             self.verify.CORE_WRAPPER_PHASE_TIMEOUT_SECONDS,
         )
-        catalog = self.verify.CoreCatalogSnapshot(PROJECT_ROOT, "0" * 64)
-        with self.verify._private_verifier_temp_root() as verifier_temp:
+        catalog = self.verify.core.CoreCatalogSnapshot(PROJECT_ROOT, "0" * 64)
+        with self.verify.sources._private_verifier_temp_root() as verifier_temp:
             metadata = verifier_temp.path.lstat()
             self.assertEqual(verifier_temp.path, verifier_temp.path.resolve(strict=True))
             self.assertEqual(Path("/tmp").resolve(strict=True), verifier_temp.path.parent)
@@ -353,13 +338,13 @@ class VerifyReportingTests(unittest.TestCase):
             verifier_temp.path.chmod(0o755)
             try:
                 with self.assertRaisesRegex(
-                    self.verify.VerificationError,
+                    self.verify.sources.VerificationError,
                     "temp root is invalid",
                 ):
-                    self.verify._require_private_verifier_temp_current(verifier_temp)
+                    self.verify.sources._require_private_verifier_temp_current(verifier_temp)
             finally:
                 verifier_temp.path.chmod(0o700)
-            self.verify._require_private_verifier_temp_current(verifier_temp)
+            self.verify.sources._require_private_verifier_temp_current(verifier_temp)
 
             terminated_groups: list[int] = []
             real_terminate = self.verify._terminate_process_group
@@ -375,7 +360,7 @@ class VerifyReportingTests(unittest.TestCase):
                     side_effect=record_termination,
                 ),
                 self.assertRaisesRegex(
-                    self.verify.VerificationError,
+                    self.verify.sources.VerificationError,
                     "timed out",
                 ),
             ):
@@ -412,12 +397,12 @@ class VerifyReportingTests(unittest.TestCase):
                     "_signal_process_group",
                 ) as signal_group,
                 patch.object(
-                    self.verify,
+                    self.verify.sources,
                     "_require_private_verifier_temp_current",
                     return_value=verifier_temp.path,
                 ),
                 self.assertRaisesRegex(
-                    self.verify.VerificationError,
+                    self.verify.sources.VerificationError,
                     "left descendants",
                 ),
             ):
@@ -451,7 +436,7 @@ class VerifyReportingTests(unittest.TestCase):
                     return_value=False,
                 ),
                 self.assertRaisesRegex(
-                    self.verify.VerificationError,
+                    self.verify.sources.VerificationError,
                     "survived cleanup",
                 ),
             ):
@@ -543,7 +528,7 @@ class VerifyReportingTests(unittest.TestCase):
         import branespace
 
         core_package_root = Path(branespace.__file__).resolve(strict=True).parent
-        selected_worker = core_package_root / "app" / "runtime" / "computer_supervisor_worker.py"
+        selected_worker = core_package_root / "app" / "runtime" / "computer" / "worker.py"
         selected_package = core_package_root / "__init__.py"
         cases = (
             ((selected_package, selected_worker), True),
@@ -551,7 +536,7 @@ class VerifyReportingTests(unittest.TestCase):
             ((VERIFY_PATH, selected_worker), False),
             ((selected_package, VERIFY_PATH), False),
         )
-        environment = {"PATH": self.verify.TRUSTED_CHILD_PATH}
+        environment = {"PATH": self.verify.sources.TRUSTED_CHILD_PATH}
         temporary_root = SimpleNamespace(path=PROJECT_ROOT)
         for imported_paths, expected in cases:
             with (
@@ -670,10 +655,10 @@ class VerifyReportingTests(unittest.TestCase):
                 ),
             ):
                 if expected:
-                    self.verify._require_loaded_core_provenance(core_package_root)
+                    self.verify.core._require_loaded_core_provenance(core_package_root)
                 else:
-                    with self.assertRaises(self.verify.VerificationError):
-                        self.verify._require_loaded_core_provenance(core_package_root)
+                    with self.assertRaises(self.verify.sources.VerificationError):
+                        self.verify.core._require_loaded_core_provenance(core_package_root)
 
         self.assertEqual(
             Path(self.verify.sys.executable).absolute().parent / "ruff",
@@ -681,12 +666,12 @@ class VerifyReportingTests(unittest.TestCase):
         )
         with (
             patch.object(self.verify.sys, "executable", "/usr/bin/python3"),
-            self.assertRaises(self.verify.VerificationError),
+            self.assertRaises(self.verify.sources.VerificationError),
         ):
             self.verify._ruff_executable()
 
     def test_core_catalog_is_one_inert_digest_bound_manifest(self) -> None:
-        selected = os.environ.get(self.verify.CORE_CATALOG_ROOT_ENV)
+        selected = os.environ.get(self.verify.core.CORE_CATALOG_ROOT_ENV)
         if selected is not None:
             source_manifest = Path(selected) / "core.computer_resources" / "plugin.json"
         else:
@@ -705,228 +690,15 @@ class VerifyReportingTests(unittest.TestCase):
             shutil.copy2(source_manifest, steward_root / "plugin.json")
             with patch.dict(
                 self.verify.os.environ,
-                {self.verify.CORE_CATALOG_ROOT_ENV: os.fspath(catalog_root)},
+                {self.verify.core.CORE_CATALOG_ROOT_ENV: os.fspath(catalog_root)},
                 clear=False,
             ):
-                snapshot = self.verify._core_catalog_snapshot()
+                snapshot = self.verify.core._core_catalog_snapshot()
                 self.assertEqual(catalog_root, snapshot.root)
                 self.assertRegex(snapshot.manifest_sha256, r"^[0-9a-f]{64}$")
                 (catalog_root / "unexpected").write_bytes(b"not inert catalog data")
-                with self.assertRaises(self.verify.VerificationError):
-                    self.verify._core_catalog_snapshot()
-
-    def test_git_verification_ignores_ambient_repository_and_executable_overrides(
-        self,
-    ) -> None:
-        with (
-            self.verify._private_verifier_temp_root() as verifier_temp,
-            tempfile.TemporaryDirectory() as directory,
-        ):
-            temporary_root = Path(directory).resolve()
-            fake_bin = temporary_root / "bin"
-            fake_bin.mkdir()
-            marker = temporary_root / "fake-git-ran"
-            fake_git = fake_bin / "git"
-            fake_git.write_text(
-                f"#!/bin/sh\nprintf fake > {marker}\n",
-                encoding="utf-8",
-            )
-            fake_git.chmod(0o755)
-            fake_git_directory = temporary_root / "hostile-git-dir"
-            fake_git_directory.mkdir()
-            hostile_environment = {
-                "DYLD_INSERT_LIBRARIES": os.fspath(temporary_root / "hostile.dylib"),
-                "GIT_ALTERNATE_OBJECT_DIRECTORIES": os.fspath(temporary_root / "objects"),
-                "GIT_CONFIG_COUNT": "1",
-                "GIT_CONFIG_KEY_0": "alias.rev-parse",
-                "GIT_CONFIG_VALUE_0": "!false",
-                "GIT_DIR": os.fspath(fake_git_directory),
-                "GIT_EXEC_PATH": os.fspath(fake_bin),
-                "GIT_INDEX_FILE": os.fspath(temporary_root / "index"),
-                "GIT_OBJECT_DIRECTORY": os.fspath(temporary_root / "objects"),
-                "GIT_WORK_TREE": os.fspath(temporary_root),
-                "LD_PRELOAD": os.fspath(temporary_root / "hostile.so"),
-                "PATH": os.fspath(fake_bin),
-            }
-            real_run = self.verify.subprocess.run
-            with (
-                patch.dict(self.verify.os.environ, hostile_environment, clear=False),
-                patch.object(self.verify.subprocess, "run", wraps=real_run) as run,
-            ):
-                output = self.verify._run_git(
-                    PROJECT_ROOT,
-                    "rev-parse",
-                    "--is-inside-work-tree",
-                    temporary_root=verifier_temp,
-                )
-            self.assertEqual(b"true\n", output)
-            self.assertFalse(marker.exists())
-            command = run.call_args.args[0]
-            self.assertEqual("/usr/bin/git", command[0])
-            self.assertEqual(
-                self.verify.SYSTEM_GIT_ARGUMENTS,
-                command[1 : 1 + len(self.verify.SYSTEM_GIT_ARGUMENTS)],
-            )
-            self.assertEqual(
-                self.verify._closed_git_environment(verifier_temp),
-                run.call_args.kwargs["env"],
-            )
-            self.assertEqual(
-                self.verify.GIT_INVOCATION_TIMEOUT_SECONDS,
-                run.call_args.kwargs["timeout"],
-            )
-            for name, value in hostile_environment.items():
-                self.assertNotEqual(value, run.call_args.kwargs["env"].get(name))
-
-            hostile_compile_environment = {
-                **hostile_environment,
-                "CC": os.fspath(fake_git),
-                "CFLAGS": "-include /private/hostile.h",
-                "CPATH": os.fspath(temporary_root),
-                "DEVELOPER_DIR": os.fspath(temporary_root),
-                "SDKROOT": os.fspath(temporary_root),
-                "TOOLCHAINS": "hostile",
-                self.verify.VERIFIER_TEMP_ROOT_ENV: os.fspath(verifier_temp.path),
-            }
-            with (
-                patch.dict(os.environ, hostile_compile_environment, clear=False),
-                patch.object(
-                    system_compiler.subprocess,
-                    "run",
-                    return_value=SimpleNamespace(returncode=0, stdout="", stderr=""),
-                ) as compile_run,
-            ):
-                system_compiler.run_system_compiler(("--version",))
-                expected_compile_environment = system_compiler.closed_compile_environment()
-                verifier_compile_environment = self.verify._closed_compile_environment(
-                    verifier_temp
-                )
-            compile_command = compile_run.call_args.args[0]
-            self.assertEqual("/usr/bin/cc", compile_command[0])
-            self.assertEqual(
-                expected_compile_environment,
-                compile_run.call_args.kwargs["env"],
-            )
-            self.assertEqual("/", compile_run.call_args.kwargs["cwd"])
-            self.assertEqual(120, compile_run.call_args.kwargs["timeout"])
-            self.assertEqual(
-                expected_compile_environment,
-                verifier_compile_environment,
-            )
-            for name, value in hostile_compile_environment.items():
-                self.assertNotEqual(value, compile_run.call_args.kwargs["env"].get(name))
-
-            def initialize_repository(root: Path) -> None:
-                completed = real_run(
-                    ("/usr/bin/git", "init", "--quiet", os.fspath(root)),
-                    check=False,
-                    capture_output=True,
-                    env=self.verify._closed_git_environment(verifier_temp),
-                    stdin=subprocess.DEVNULL,
-                    timeout=self.verify.GIT_INVOCATION_TIMEOUT_SECONDS,
-                )
-                self.assertEqual(0, completed.returncode, completed.stderr)
-
-            valid_root = temporary_root / "valid"
-            initialize_repository(valid_root)
-            boundary = self.verify._git_repository_boundary_snapshot(valid_root)
-            self.assertIsNone(boundary.packed_refs)
-            self.assertEqual(
-                (
-                    ".",
-                    ".git",
-                    ".git/objects",
-                    ".git/objects/info",
-                    ".git/info",
-                    ".git/refs",
-                ),
-                tuple(relative for relative, _identity in boundary.directories),
-            )
-
-            gitfile_root = temporary_root / "gitfile"
-            gitfile_root.mkdir()
-            (gitfile_root / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
-            symlink_root = temporary_root / "symlink"
-            symlink_root.mkdir()
-            symlink_target = temporary_root / "symlink-target"
-            symlink_target.mkdir()
-            (symlink_root / ".git").symlink_to(symlink_target, target_is_directory=True)
-            redirect_cases = {
-                "alternates": Path("objects/info/alternates"),
-                "commondir": Path("commondir"),
-                "grafts": Path("info/grafts"),
-                "gitdir": Path("gitdir"),
-                "replace": Path("refs/replace"),
-            }
-            invalid_roots = [gitfile_root, symlink_root]
-            for name, relative in redirect_cases.items():
-                root = temporary_root / name
-                initialize_repository(root)
-                redirect = root / ".git" / relative
-                redirect.parent.mkdir(parents=True, exist_ok=True)
-                redirect.write_bytes(b"redirect")
-                invalid_roots.append(root)
-            packed_root = temporary_root / "packed"
-            initialize_repository(packed_root)
-            packed_git = packed_root / ".git"
-            (packed_git / "packed-refs").write_bytes(
-                b"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f refs/replace/"
-                b"1111111111111111111111111111111111111111\n"
-            )
-            invalid_roots.append(packed_root)
-            for root in invalid_roots:
-                with (
-                    self.subTest(root=root.name),
-                    self.assertRaises(self.verify.VerificationError),
-                ):
-                    self.verify._git_repository_boundary_snapshot(root)
-
-            transient_redirects = (
-                (Path("objects/info/alternates"), "file"),
-                (Path("commondir"), "file"),
-                (Path("info/grafts"), "file"),
-                (Path("gitdir"), "file"),
-                (Path("refs/replace"), "directory"),
-                (Path("packed-refs"), "file"),
-            )
-            for index, (relative, kind) in enumerate(transient_redirects):
-                with self.subTest(transient=relative.as_posix()):
-                    root = temporary_root / f"transient-{index}"
-                    initialize_repository(root)
-                    redirect = root / ".git" / relative
-
-                    def run_then_create_and_delete_redirect(
-                        *args,
-                        target: Path = redirect,
-                        target_kind: str = kind,
-                        **kwargs,
-                    ):
-                        completed = real_run(*args, **kwargs)
-                        if target_kind == "directory":
-                            target.mkdir()
-                            target.rmdir()
-                        else:
-                            target.write_bytes(b"transient redirect\n")
-                            target.unlink()
-                        return completed
-
-                    with (
-                        patch.object(
-                            self.verify.subprocess,
-                            "run",
-                            side_effect=run_then_create_and_delete_redirect,
-                        ),
-                        self.assertRaisesRegex(
-                            self.verify.VerificationError,
-                            "Git verification failed",
-                        ),
-                    ):
-                        self.verify._run_git(
-                            root,
-                            "rev-parse",
-                            "--is-inside-work-tree",
-                            temporary_root=verifier_temp,
-                        )
+                with self.assertRaises(self.verify.sources.VerificationError):
+                    self.verify.core._core_catalog_snapshot()
 
     def test_loaded_provider_provenance_requires_every_exact_source_file(
         self,
@@ -974,9 +746,12 @@ class VerifyReportingTests(unittest.TestCase):
         stderr = io.StringIO()
         with (
             patch.object(
-                self.verify,
+                self.verify.sources, "provider_repository_root", return_value=PROJECT_ROOT
+            ),
+            patch.object(
+                self.verify.sources,
                 "_repository_snapshot",
-                return_value=self.verify.RepositorySnapshot(
+                return_value=self.verify.sources.RepositorySnapshot(
                     "0" * 40,
                     b"index",
                     b"flags",
@@ -984,9 +759,9 @@ class VerifyReportingTests(unittest.TestCase):
                 ),
             ),
             patch.object(
-                self.verify,
+                self.verify.core,
                 "_installed_core_package_root",
-                side_effect=self.verify.VerificationError(
+                side_effect=self.verify.sources.VerificationError(
                     "Core resolved outside the installed artifact"
                 ),
             ),

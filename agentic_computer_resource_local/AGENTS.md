@@ -59,6 +59,10 @@ the evidence and return to R&D mode.
 ## Verification
 
 Use the smallest source, native-mechanics, or Core-integration test during R&D.
+`scripts/test_verify_project.py` checks standalone/shared source layout and
+whole-repository Git custody without running the native release gate. Its
+temporary repositories are independent clones or fixtures, not linked Git
+worktrees; the verifier's existing Git redirection refusals remain in force.
 `scripts/verify.py --installed-core` is the exhaustive installed-artifact
 release gate. It requires the exact inert Core computer-contract catalog,
 proves Core imports resolve from the selected interpreter's installed package,
