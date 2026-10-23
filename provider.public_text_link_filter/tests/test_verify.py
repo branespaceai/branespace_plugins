@@ -15,18 +15,18 @@ from scripts import verify
 
 
 def _fixture_git(root: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
-    executable, before = verify._trusted_git_executable()
-    with verify._private_temporary_root() as temporary_root:
+    executable, before = verify.sources._trusted_git_executable()
+    with verify.sources._private_temporary_root() as temporary_root:
         completed = subprocess.run(
             (str(executable), "--literal-pathspecs", *arguments),
             cwd=root,
             check=True,
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            env=verify._trusted_git_environment(temporary_root),
-            timeout=verify._GIT_TIMEOUT_SECONDS,
+            env=verify.sources._trusted_git_environment(temporary_root),
+            timeout=verify.sources._GIT_TIMEOUT_SECONDS,
         )
-    if verify._stable_file_identity(executable.lstat()) != before:
+    if verify.sources._stable_file_identity(executable.lstat()) != before:
         raise RuntimeError("trusted Git changed during fixture construction")
     return completed
 
@@ -68,11 +68,11 @@ class ProductionVerifierTests(unittest.TestCase):
             "PYTHONHOME": "private-python-home",
             "PYTHONPATH": "private-python-path",
         }
-        with verify._private_temporary_root() as temporary_root:
+        with verify.sources._private_temporary_root() as temporary_root:
             with patch.dict(os.environ, sensitive_names, clear=True):
-                environment = verify._controlled_environment(temporary_root)
-                git_environment = verify._trusted_git_environment(temporary_root)
-                with self.assertRaises(verify.VerificationError):
+                environment = verify.sources._controlled_environment(temporary_root)
+                git_environment = verify.sources._trusted_git_environment(temporary_root)
+                with self.assertRaises(verify.sources.VerificationError):
                     verify._require_installed_environment()
             self.assertEqual(environment["TMPDIR"], str(temporary_root))
             self.assertEqual(git_environment["TMPDIR"], str(temporary_root))
@@ -84,14 +84,14 @@ class ProductionVerifierTests(unittest.TestCase):
             {
                 "LANG": "C",
                 "LC_ALL": "C",
-                "PATH": verify._TRUSTED_SYSTEM_PATH,
+                "PATH": verify.sources._TRUSTED_SYSTEM_PATH,
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "PYTHONHASHSEED": "0",
                 "PYTHONNOUSERSITE": "1",
             },
         )
         self.assertFalse(retained_path.exists())
-        self.assertEqual(git_environment["PATH"], verify._TRUSTED_SYSTEM_PATH)
+        self.assertEqual(git_environment["PATH"], verify.sources._TRUSTED_SYSTEM_PATH)
         self.assertEqual(git_environment["GIT_CONFIG_GLOBAL"], os.devnull)
         self.assertTrue(
             {name for name in sensitive_names if name.startswith("GIT_")}.isdisjoint(
@@ -120,7 +120,7 @@ class ProductionVerifierTests(unittest.TestCase):
         self.assertNotIn("private-command-path", git_environment.values())
         self.assertEqual(
             (
-                verify._GIT_TIMEOUT_SECONDS,
+                verify.sources._GIT_TIMEOUT_SECONDS,
                 verify._TEST_TIMEOUT_SECONDS,
                 verify._RUFF_TIMEOUT_SECONDS,
             ),
@@ -141,7 +141,10 @@ class ProductionVerifierTests(unittest.TestCase):
     def test_phase_timeout_cleans_the_complete_descendant_group(self) -> None:
         real_popen = verify.subprocess.Popen
         for failure in ("timeout", "interrupt"):
-            with self.subTest(failure=failure), verify._private_temporary_root() as temporary_root:
+            with (
+                self.subTest(failure=failure),
+                verify.sources._private_temporary_root() as temporary_root,
+            ):
                 marker_path = temporary_root / "descendant-survived"
                 child_program = (
                     "import pathlib, time; time.sleep(1); "
@@ -155,7 +158,7 @@ class ProductionVerifierTests(unittest.TestCase):
                 )
 
                 if failure == "timeout":
-                    context = self.assertRaises(verify.VerificationError)
+                    context = self.assertRaises(verify.sources.VerificationError)
                     popen_patch = patch.object(verify.subprocess, "Popen", real_popen)
                     timeout = 0.2
                 else:
@@ -187,7 +190,7 @@ class ProductionVerifierTests(unittest.TestCase):
                 with popen_patch, context as caught:
                     verify._run_checked(
                         (sys.executable, "-I", "-B", "-c", parent_program),
-                        environment=verify._controlled_environment(temporary_root),
+                        environment=verify.sources._controlled_environment(temporary_root),
                         phase=f"adversarial-{failure}",
                         timeout=timeout,
                     )
@@ -209,7 +212,7 @@ class ProductionVerifierTests(unittest.TestCase):
             with (
                 patch.object(verify.sys, "prefix", str(prefix)),
                 patch.object(verify.sysconfig, "get_path", return_value=str(purelib)),
-                self.assertRaises(verify.VerificationError),
+                self.assertRaises(verify.sources.VerificationError),
             ):
                 verify._installed_core_package_root()
 
@@ -230,7 +233,7 @@ class ProductionVerifierTests(unittest.TestCase):
             resolved_interpreter = interpreter.resolve()
             ruff = bin_directory / "ruff"
             ruff.symlink_to(Path(sys.executable).resolve())
-            with self.assertRaises(verify.VerificationError):
+            with self.assertRaises(verify.sources.VerificationError):
                 verify._selected_executable(ruff, prefix=prefix, label="Ruff")
 
         self.assertEqual(selected, interpreter.absolute())
@@ -241,12 +244,12 @@ class ProductionVerifierTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir).resolve()
             _create_committed_repository(root)
-            canonical = verify._canonical_repository_root(root)
-            verify._repository_state(canonical)
+            canonical = verify.sources._canonical_repository_root(root)
+            verify.sources._repository_state(canonical)
             (root / sensitive_name).write_text("private-content\n", encoding="utf-8")
 
-            with self.assertRaises(verify.VerificationError) as caught:
-                verify._repository_state(canonical)
+            with self.assertRaises(verify.sources.VerificationError) as caught:
+                verify.sources._repository_state(canonical)
 
         self.assertNotIn(sensitive_name, str(caught.exception))
 
@@ -254,24 +257,24 @@ class ProductionVerifierTests(unittest.TestCase):
             with self.subTest(index_flag=index_flag), tempfile.TemporaryDirectory() as tmpdir:
                 root = Path(tmpdir).resolve()
                 _create_committed_repository(root)
-                canonical = verify._canonical_repository_root(root)
+                canonical = verify.sources._canonical_repository_root(root)
                 _fixture_git(root, "update-index", index_flag, "tracked.txt")
                 (root / "tracked.txt").write_text("hidden mutation\n", encoding="utf-8")
                 status = _fixture_git(root, "status", "--porcelain=v1", "-z")
                 self.assertEqual(status.stdout, b"")
 
-                with self.assertRaises(verify.VerificationError):
-                    verify._repository_state(canonical)
+                with self.assertRaises(verify.sources.VerificationError):
+                    verify.sources._repository_state(canonical)
 
     def test_trusted_git_rejects_a_symlink_to_the_system_binary(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             git_link = Path(tmpdir) / "git"
-            git_link.symlink_to(verify._TRUSTED_GIT)
+            git_link.symlink_to(verify.sources._TRUSTED_GIT)
             with (
-                patch.object(verify, "_TRUSTED_GIT", git_link),
-                self.assertRaises(verify.VerificationError),
+                patch.object(verify.sources, "_TRUSTED_GIT", git_link),
+                self.assertRaises(verify.sources.VerificationError),
             ):
-                verify._trusted_git_executable()
+                verify.sources._trusted_git_executable()
 
     def test_git_boundary_rejects_gitfiles_and_symlinked_metadata(self) -> None:
         for boundary_kind in ("gitfile", "symlink"):
@@ -285,8 +288,8 @@ class ProductionVerifierTests(unittest.TestCase):
                 else:
                     (root / ".git").symlink_to(metadata, target_is_directory=True)
 
-                with self.assertRaises(verify.VerificationError):
-                    verify._git_boundary(root)
+                with self.assertRaises(verify.sources.VerificationError):
+                    verify.sources._git_boundary(root)
 
     def test_git_boundary_rejects_object_and_history_redirection(self) -> None:
         for relative in (
@@ -312,8 +315,8 @@ class ProductionVerifierTests(unittest.TestCase):
                 else:
                     candidate.write_text("private-redirection\n", encoding="utf-8")
 
-                with self.assertRaises(verify.VerificationError):
-                    verify._git_boundary(root)
+                with self.assertRaises(verify.sources.VerificationError):
+                    verify.sources._git_boundary(root)
 
         transient_redirects = (
             (Path("commondir"), "file"),
@@ -350,13 +353,13 @@ class ProductionVerifierTests(unittest.TestCase):
 
                 with (
                     patch.object(
-                        verify.subprocess,
+                        verify.sources.subprocess,
                         "run",
                         side_effect=run_then_create_and_delete_redirect,
                     ),
-                    self.assertRaises(verify.VerificationError),
+                    self.assertRaises(verify.sources.VerificationError),
                 ):
-                    verify._git(root, "rev-parse", "--is-inside-work-tree")
+                    verify.sources._git(root, "rev-parse", "--is-inside-work-tree")
 
     def test_test_inventory_rejects_an_unfrozen_module(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -368,7 +371,7 @@ class ProductionVerifierTests(unittest.TestCase):
             verify._require_test_inventory(root)
             (tests_root / "test_unfrozen.py").write_text("", encoding="utf-8")
 
-            with self.assertRaises(verify.VerificationError):
+            with self.assertRaises(verify.sources.VerificationError):
                 verify._require_test_inventory(root)
 
     def test_artifact_binding_rejects_runtime_symlink(self) -> None:
@@ -379,7 +382,7 @@ class ProductionVerifierTests(unittest.TestCase):
             runtime_source.write_text("VALUE = 1\n", encoding="utf-8")
             (root / verify._RUNTIME_FILE).symlink_to(runtime_source)
 
-            with self.assertRaises(verify.VerificationError):
+            with self.assertRaises(verify.sources.VerificationError):
                 verify._artifact_binding(root)
 
 
