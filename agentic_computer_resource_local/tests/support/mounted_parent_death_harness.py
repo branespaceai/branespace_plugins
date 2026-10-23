@@ -96,35 +96,38 @@ def _run(
     if Path(branespace.__file__).resolve() != expected_core_package:
         raise RuntimeError("selected Core provenance was not exact")
 
-    from branespace.app.runtime.plugin_sources import discover_source_plugins
-    from branespace.app.services.computer_executions import (
+    from branespace.app.runtime.plugins.sources import discover_source_plugins
+    from branespace.app.runtime.storage.selection import (
+        initialize_selected_core,
+        select_core_storage,
+    )
+    from branespace.app.services.computer_executions.approvals import (
         presenter as computer_presenter,
     )
-    from branespace.app.services.computer_executions.commands import (
+    from branespace.app.services.computer_executions.custody.gates import (
+        ComputerExecutionProcessGates,
+    )
+    from branespace.app.services.computer_executions.direct.commands import (
         DirectSupervisedComputerExecutionService,
     )
-    from branespace.app.services.computer_executions.dtos import (
+    from branespace.app.services.computer_executions.direct.dtos import (
         ExecuteSupervisedComputerCommand,
         PrepareSupervisedComputerCommand,
         PrepareSupervisedComputerCommandState,
     )
-    from branespace.app.services.computer_executions.process_gates import (
-        ComputerExecutionProcessGates,
-    )
-    from branespace.app.services.computer_executions.queries import (
+    from branespace.app.services.computer_executions.direct.queries import (
         list_mounted_computer_resources,
     )
-    from branespace.app.services.plugin_management.lifecycle import (
+    from branespace.app.services.extensions.management.lifecycle import (
         activate_plugin,
         enable_plugin,
         install_plugin,
     )
-    from branespace.app.services.plugin_runtime import (
+    from branespace.app.services.extensions.runtime import (
         load_plugin_runtime_providers,
         mount_plugin_runtime,
     )
     from branespace.bootstrap.home.paths import ensure_home
-    from branespace.data_layer.sqlite.database.manager import initialize_database
     from branespace.kernel.domain.capabilities.contract_encoding import (
         canonical_json_bytes,
     )
@@ -148,9 +151,13 @@ def _run(
         raise RuntimeError("exact plugin discovery failed")
 
     app_home = ensure_home(state_dir / ".branespace")
-    initialize_database(app_home)
+    initialize_selected_core(app_home, engine="sqlite")
+    selected = select_core_storage(app_home)
+    storage = selected.conversation_storage()
+    configuration = selected.plugin_configuration_storage()
     installed = install_plugin(
         home=app_home,
+        storage_provider=configuration,
         plugin_id=PLUGIN_ID,
         plugin_source_roots=source_roots,
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -159,11 +166,13 @@ def _run(
         raise RuntimeError("exact provider installation failed")
     enable_plugin(
         home=app_home,
+        storage_provider=configuration,
         plugin_id=PLUGIN_ID,
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
     )
     activation = activate_plugin(
         home=app_home,
+        storage_provider=storage,
         plugin_id=PLUGIN_ID,
         plugin_source_roots=source_roots,
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -172,9 +181,13 @@ def _run(
         raise RuntimeError("exact provider activation failed")
     runtime = load_plugin_runtime_providers(
         home=app_home,
+        storage_provider=storage,
         plugin_source_roots=source_roots,
     )
-    if runtime.active_capabilities.provided_by_plugin(PLUGIN_ID) != ("computer.execute",):
+    if runtime.active_capabilities.provided_by_plugin(PLUGIN_ID) != (
+        "computer.artifact.acquire",
+        "computer.execute",
+    ):
         raise RuntimeError("exact provider runtime load failed")
     mounted = mount_plugin_runtime(
         home=app_home,
@@ -185,6 +198,7 @@ def _run(
     try:
         resources = list_mounted_computer_resources(
             home=app_home,
+            storage_provider=storage,
             catalog=mounted.computer_resources,
         )
         if len(resources) != 1 or not resources[0].execution_ready:
@@ -192,6 +206,7 @@ def _run(
         resource = resources[0]
         service = DirectSupervisedComputerExecutionService(
             app_home=app_home,
+            storage_provider=storage,
             catalog=mounted.computer_resources,
             process_gates=ComputerExecutionProcessGates(),
         )
@@ -239,6 +254,7 @@ def _run(
         ):
             presenter_state = computer_presenter.approve_supervised_computer_execution_from_local_controlling_terminal(
                 app_home=app_home,
+                storage_provider=storage,
             )
         if (
             presenter_state is not computer_presenter.LocalComputerExecutionPresenterState.APPROVED

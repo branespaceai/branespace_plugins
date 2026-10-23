@@ -346,42 +346,45 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
         "requires the qualified non-root macOS runtime with default SIGCHLD handling",
     )
     def test_real_core_mount_executes_through_exact_supervised_facet(self) -> None:
-        from branespace.app.runtime.plugin_sources import discover_source_plugins
-        from branespace.app.services.capabilities.invocation_preflights import (
-            inspect_capability_invocation_preflight,
+        from branespace.app.runtime.plugins.sources import discover_source_plugins
+        from branespace.app.runtime.storage.selection import (
+            initialize_selected_core,
+            select_core_storage,
         )
-        from branespace.app.services.computer_executions import (
+        from branespace.app.services.computer_executions.approvals import (
             presenter as computer_presenter,
         )
-        from branespace.app.services.computer_executions.commands import (
+        from branespace.app.services.computer_executions.custody.gates import (
+            ComputerExecutionProcessGates,
+            ComputerExecutionProcessGateShutdownState,
+        )
+        from branespace.app.services.computer_executions.direct.commands import (
             DirectSupervisedComputerExecutionService,
         )
-        from branespace.app.services.computer_executions.dtos import (
+        from branespace.app.services.computer_executions.direct.dtos import (
             ExecuteSupervisedComputerCommand,
             PrepareSupervisedComputerCommand,
             PrepareSupervisedComputerCommandState,
         )
-        from branespace.app.services.computer_executions.process_gates import (
-            ComputerExecutionProcessGates,
-            ComputerExecutionProcessGateShutdownState,
-        )
-        from branespace.app.services.computer_executions.queries import (
+        from branespace.app.services.computer_executions.direct.queries import (
             inspect_computer_execution_operation,
             list_mounted_computer_resources,
         )
-        from branespace.app.services.plugin_management.lifecycle import (
+        from branespace.app.services.extensions.management.lifecycle import (
             activate_plugin,
             enable_plugin,
             install_plugin,
         )
-        from branespace.app.services.plugin_runtime import (
+        from branespace.app.services.extensions.runtime import (
             PluginRuntimeLoadState,
             load_plugin_runtime_providers,
             mount_plugin_runtime,
             runtime_inspection_from_loading_result,
         )
+        from branespace.app.services.governance.capabilities.invocation_preflights import (
+            inspect_capability_invocation_preflight,
+        )
         from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import initialize_database
         from branespace.kernel.domain.capabilities.contract_encoding import (
             canonical_json_bytes,
         )
@@ -419,9 +422,13 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             app_home = ensure_home(Path(tmpdir) / ".branespace")
-            initialize_database(app_home)
+            initialize_selected_core(app_home, engine="sqlite")
+            selected = select_core_storage(app_home)
+            storage = selected.conversation_storage()
+            configuration = selected.plugin_configuration_storage()
             installed = install_plugin(
                 home=app_home,
+                storage_provider=configuration,
                 plugin_id=PLUGIN_ID,
                 plugin_source_roots=source_roots,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -429,11 +436,13 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             self.assertEqual(PLUGIN_ID, installed.plugin_id)
             enable_plugin(
                 home=app_home,
+                storage_provider=configuration,
                 plugin_id=PLUGIN_ID,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
             )
             activation = activate_plugin(
                 home=app_home,
+                storage_provider=storage,
                 plugin_id=PLUGIN_ID,
                 plugin_source_roots=source_roots,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -441,6 +450,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
 
             runtime = load_plugin_runtime_providers(
                 home=app_home,
+                storage_provider=storage,
                 plugin_source_roots=source_roots,
             )
             inspection = runtime_inspection_from_loading_result(
@@ -449,6 +459,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             )
             generic_preflight = inspect_capability_invocation_preflight(
                 home=app_home,
+                storage_provider=storage,
                 caller_plugin_id="ai.branespace.test.caller",
                 capability_name="computer.execute",
                 provider_id=PROVIDER_ID,
@@ -463,7 +474,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                 r"^sha256:[0-9a-f]{64}$",
             )
             self.assertEqual(
-                ("computer.execute",),
+                ("computer.artifact.acquire", "computer.execute"),
                 runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
             )
             descriptors = runtime.active_capabilities.descriptors_for("computer.execute")
@@ -474,7 +485,11 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             self.assertEqual(1, runtime.provider_handler_count)
             self.assertEqual((), runtime.provider_handlers)
             self.assertEqual(1, len(runtime.computer_provider_runtime_facets))
-            self.assertEqual(1, runtime.provider_contract_sidecar_count)
+            self.assertEqual(2, runtime.provider_contract_sidecar_count)
+            self.assertEqual(
+                {PROVIDER_ID, PROVIDER_ID + ".artifact_acquisition"},
+                {item.provider_id for item in runtime.provider_contract_sidecars},
+            )
 
             provider_load = next(
                 item for item in runtime.plugin_results if item.plugin_id == PLUGIN_ID
@@ -485,7 +500,11 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             self.assertTrue(facet.handler_registered)
             self.assertIsNotNone(facet.supervisor_launch_recipe)
 
-            sidecar = runtime.provider_contract_sidecars[0]
+            sidecar = next(
+                item
+                for item in runtime.provider_contract_sidecars
+                if item.provider_id == PROVIDER_ID
+            )
             self.assertEqual(PROVIDER_ID, sidecar.provider_id)
             self.assertEqual(PLUGIN_ID, sidecar.provider_plugin_id)
             self.assertEqual(STEWARD_PLUGIN_ID, sidecar.steward_plugin_id)
@@ -503,7 +522,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             self.assertEqual("critical", matching_inspections[0].risk_class)
             self.assertTrue(matching_inspections[0].handler_registered)
             self.assertTrue(matching_inspections[0].handler_accepts_context)
-            self.assertEqual(1, inspection.provider_contract_sidecar_count)
+            self.assertEqual(2, inspection.provider_contract_sidecar_count)
             self.assertFalse(generic_preflight.command_allowed)
             self.assertEqual(
                 "computer.execute is not available through generic capability invocation.",
@@ -520,6 +539,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
             try:
                 resources = list_mounted_computer_resources(
                     home=app_home,
+                    storage_provider=storage,
                     catalog=mounted.computer_resources,
                 )
                 self.assertEqual(1, len(resources))
@@ -531,6 +551,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
 
                 service = DirectSupervisedComputerExecutionService(
                     app_home=app_home,
+                    storage_provider=storage,
                     catalog=mounted.computer_resources,
                     process_gates=ComputerExecutionProcessGates(),
                 )
@@ -570,6 +591,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
                     approve = computer_presenter.approve_supervised_computer_execution_from_local_controlling_terminal
                     presenter_state = approve(
                         app_home=app_home,
+                        storage_provider=storage,
                     )
 
                 self.assertIs(
@@ -617,6 +639,7 @@ class MacOSProviderCoreIntegrationTests(unittest.TestCase):
 
                 operation = inspect_computer_execution_operation(
                     home=app_home,
+                    storage_provider=storage,
                     operation_id=result.operation_id,
                 )
                 self.assertIsNotNone(operation)
