@@ -1,0 +1,169 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cutroom Studio harness</title>
+<style>
+body{font:13px system-ui;margin:12px;background:#111;color:#ddd} pre{white-space:pre-wrap;border:1px solid #555;padding:8px;overflow:auto}
+#log{height:84px;font-size:11px} iframe{width:100%;height:760px;border:1px solid #666;background:#000} .bar{display:flex;gap:12px;align-items:center;margin:6px 0}
+button{font:inherit;padding:4px 8px}
+</style>
+<div class="bar"><strong>Cutroom Studio harness</strong> <span id="mode"></span>
+  <button id="seed">Seed sample records</button> <button id="clear">Clear records</button> <span id="count"></span></div>
+<pre id="log"></pre>
+<div id="frameSlot"></div>
+<script>
+const params = new URLSearchParams(location.search);
+const frameMode = params.get("frame") === "url" ? "url" : "srcdoc";
+document.getElementById("mode").textContent = `frame=${frameMode} (add ?frame=url for the exact Shell frame in Chrome)`;
+const logNode = document.getElementById("log");
+const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; logNode.scrollTop = logNode.scrollHeight; console.info("[harness]", line); };
+const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
+const HOST = "branespace.sandbox_view.host.v1";
+const PLUGIN_ID = "ai.branespace.cutroom";
+const VIEW_TYPE_ID = "cutroom.studio.view.v1";
+const DIGEST = "sha256:" + "0".repeat(64);
+
+// ------------------------------------------------------------ fake record host (session memory only)
+const store = { "cutroom.project.v1": [], "cutroom.media.v1": [] };
+let sequence = 0;
+let corpusRevision = 0;
+const now = () => new Date().toISOString();
+function labelOf(typeId, document) { return String(document.name ?? "Untitled"); }
+function summaryOf(typeId, document) {
+  const fields = typeId === "cutroom.project.v1" ? ["format", "frame_rate", "status"] : ["kind", "container", "video_codec"];
+  return fields.map((field) => document[field]).filter((value) => typeof value === "string" && value.length).join("\n");
+}
+function createRecord(typeId, document) {
+  const seq = ++sequence; corpusRevision += 1;
+  const record = { record_id: crypto.randomUUID(), revision: 1, lifecycle_state: "active", label: labelOf(typeId, document),
+    summary: summaryOf(typeId, document), created_event_sequence: seq, created_at: now(), changed_event_sequence: seq, changed_at: now(), document };
+  store[typeId].push(record); updateCount(); return record;
+}
+function replaceRecord(typeId, record, document) {
+  const seq = ++sequence; corpusRevision += 1;
+  Object.assign(record, { revision: record.revision + 1, label: labelOf(typeId, document), summary: summaryOf(typeId, document),
+    changed_event_sequence: seq, changed_at: now(), document });
+}
+function removeRecord(typeId, record) { store[typeId] = store[typeId].filter((item) => item !== record); corpusRevision += 1; updateCount(); }
+function updateCount() { document.getElementById("count").textContent = `projects ${store["cutroom.project.v1"].length}, media ${store["cutroom.media.v1"].length}`; }
+function summary(record) { const { document: _d, ...rest } = record; return rest; }
+document.getElementById("seed").addEventListener("click", () => {
+  createRecord("cutroom.project.v1", { name: "Product trailer", description: "Thirty seconds for the landing page.", format: "1080p", frame_rate: "30", status: "draft", tags: ["marketing"], notes: "" });
+  createRecord("cutroom.project.v1", { name: "Interview cut", description: "", format: "vertical_1080x1920", frame_rate: "25", status: "in_progress", tags: [], notes: "Use take 3." });
+  createRecord("cutroom.media.v1", { name: "interview_take3.mp4", kind: "video", description: "Second interview", container: "mp4", video_codec: "avc1.640028", audio_codec: "mp4a.40.2", duration_ms: 312450, width: 1920, height: 1080, size_bytes: 412338904, fingerprint: "", tags: ["interview"], notes: "", marks: [] });
+  log("seeded sample records");
+});
+document.getElementById("clear").addEventListener("click", () => { store["cutroom.project.v1"] = []; store["cutroom.media.v1"] = []; corpusRevision += 1; updateCount(); log("cleared records"); });
+updateCount();
+
+function promptDocument(typeId, existing) {
+  const base = existing ? { ...existing } : (typeId === "cutroom.project.v1"
+    ? { name: "", description: "", format: "1080p", frame_rate: "30", status: "draft", tags: [], notes: "" }
+    : { name: "", kind: "video", description: "", container: "", video_codec: "", audio_codec: "", duration_ms: 0, width: 0, height: 0, size_bytes: 0, fingerprint: "", tags: [], notes: "", marks: [] });
+  const name = window.prompt(`Host form (simulated): ${typeId} name`, base.name);
+  if (name === null || !name.trim()) return null;
+  base.name = name.trim();
+  if (typeId === "cutroom.project.v1") {
+    const format = window.prompt("Format (1080p, 720p, vertical_1080x1920, square_1080)", base.format);
+    if (format === null) return null; if (["1080p", "720p", "vertical_1080x1920", "square_1080"].includes(format)) base.format = format;
+  } else {
+    const kind = window.prompt("Kind (video, audio, image)", base.kind);
+    if (kind === null) return null; if (["video", "audio", "image"].includes(kind)) base.kind = kind;
+  }
+  return base;
+}
+function handleRequest(message, reply) {
+  const typeId = message.record_type_id;
+  const records = store[typeId];
+  const ok = (result) => reply({ kind: "response", method: message.method, outcome: "completed", ...(result === undefined ? {} : { result }) });
+  const outcome = (value) => reply({ kind: "response", method: message.method, outcome: value });
+  const fail = (code, text) => reply({ kind: "error", code, message: text });
+  switch (message.method) {
+    case "host.appearance.subscribe":
+      return ok({ schema_version: 1, skin: params.get("skin") ?? (window.matchMedia("(prefers-color-scheme: light)").matches ? "pearl" : "lunar"), density: "comfortable", motion: "system", glass: true, roundness: 60 });
+    case "domain_records.query": {
+      if (!records) return fail("invalid_request", "Unknown record type.");
+      const start = message.cursor ? Number(message.cursor.replace("offset-", "")) : 0;
+      const limit = Math.min(50, Number(message.limit) || 50);
+      const page = records.slice(start, start + limit).map(summary);
+      const result = { schema_version: 1, declaring_plugin_id: PLUGIN_ID, record_type_id: typeId, declaration_digest: DIGEST, corpus_revision: corpusRevision, records: page };
+      if (start + limit < records.length) result.next_cursor = `offset-${start + limit}`;
+      return ok(result);
+    }
+    case "domain_records.read": {
+      const record = records?.find((item) => item.record_id === message.record_id);
+      if (!record) return fail("not_found", "The record was not found.");
+      return ok({ schema_version: 1, record: { ...summary(record), declaring_plugin_id: PLUGIN_ID, record_type_id: typeId, declaration_digest: DIGEST }, document: record.document, corpus_revision: corpusRevision });
+    }
+    case "domain_records.present_create": {
+      if (!records) return fail("invalid_request", "Unknown record type.");
+      const document = promptDocument(typeId, null);
+      if (!document) return outcome("cancelled");
+      createRecord(typeId, document); return outcome("completed");
+    }
+    case "domain_records.present_update": {
+      const record = records?.find((item) => item.record_id === message.record_id);
+      if (!record) return fail("not_found", "The record was not found.");
+      const document = promptDocument(typeId, record.document);
+      if (!document) return outcome("cancelled");
+      replaceRecord(typeId, record, document); return outcome("completed");
+    }
+    case "domain_records.present_delete": {
+      const record = records?.find((item) => item.record_id === message.record_id);
+      if (!record) return fail("not_found", "The record was not found.");
+      if (!window.confirm(`Host confirmation (simulated): remove ${record.label}?`)) return outcome("cancelled");
+      removeRecord(typeId, record); return outcome("completed");
+    }
+    default: return fail("invalid_request", "Unsupported method in the harness.");
+  }
+}
+
+// ------------------------------------------------------------ frame protocol replay
+(async () => {
+  const script = new Uint8Array(await (await fetch("/web/cutroom.js", { cache: "no-store" })).arrayBuffer());
+  const style = new Uint8Array(await (await fetch("/web/cutroom.css", { cache: "no-store" })).arrayBuffer());
+  log("assets", script.length, style.length);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  const challenge = random(), nonce = random();
+  const started = performance.now();
+  const stamp = () => `+${(performance.now() - started).toFixed(0)}ms`;
+  let loads = 0;
+  frame.addEventListener("load", () => {
+    loads += 1;
+    if (loads > 1) { log(stamp(), "frame navigated again; the Shell would tear the view down"); return; }
+    log(stamp(), "frame loaded");
+    const control = new MessageChannel();
+    control.port1.onmessage = (event) => {
+      log(stamp(), "control <-", event.data.kind);
+      if (event.data && event.data.kind === "ready") {
+        const app = new MessageChannel();
+        app.port1.onmessage = (ev) => {
+          const d = ev.data;
+          if (!d || d.protocol !== "branespace.sandbox_view.bridge.v1" || d.mount_nonce !== nonce) { log(stamp(), "invalid app message", d); return; }
+          if (d.kind === "ready") { log(stamp(), "app ready"); return; }
+          if (d.kind !== "request" || typeof d.request_id !== "string") { log(stamp(), "unexpected app message", d.kind); return; }
+          log(stamp(), "request", d.method, d.record_type_id ?? "");
+          try {
+            handleRequest(d, (reply) => app.port1.postMessage({ protocol: d.protocol, mount_nonce: nonce, request_id: d.request_id, ...reply }));
+          } catch (error) { log("handler error", String(error)); }
+        };
+        app.port1.start();
+        control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: VIEW_TYPE_ID, script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
+      }
+    };
+    control.port1.start();
+    frame.contentWindow.postMessage({ protocol: HOST, kind: "challenge", challenge }, "*", [control.port2]);
+  });
+  if (frameMode === "url") {
+    frame.src = "/rd/harness/host.html";
+  } else {
+    const hostHtml = await (await fetch("/rd/harness/host.html", { cache: "no-store" })).text();
+    const patched = hostHtml.replace("var expectedParentOrigin = new URL(initialLocation).origin;", "var expectedParentOrigin = " + JSON.stringify(location.origin) + ";");
+    if (patched === hostHtml) log("WARNING: origin line not patched");
+    frame.srcdoc = patched;
+  }
+  document.getElementById("frameSlot").append(frame);
+})();
+</script>

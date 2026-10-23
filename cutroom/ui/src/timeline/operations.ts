@@ -1,0 +1,187 @@
+import { clampParams, defaultParams, type EffectType, type TitleSpec, type TransitionType } from "./effects";
+import { clipDuration, clipEnd, clipsOnTrack, defaultClipFields, toFrameGrid, type ClipTransform, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineTrack } from "./model";
+
+export type OperationResult = { ok: true; document: TimelineDocument; clipId?: string } | { ok: false; reason: string };
+const MIN_CLIP_US = 1;
+const DEFAULT_TITLE_US = 5_000_000;
+
+function newId(prefix: string): string { return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
+/** The refusal for edits on a locked track, or null when the track accepts edits. */
+function lockedReason(document: TimelineDocument, track: number): string | null {
+  const info = document.tracks[track];
+  return info?.locked ? `${info.name} is locked.` : null;
+}
+/** The clip to edit, or the reason it cannot be edited. */
+function editableClip(document: TimelineDocument, clipId: string): { clip: TimelineClip } | { reason: string } {
+  const clip = document.clips.find((item) => item.id === clipId);
+  if (!clip) return { reason: "Unknown clip." };
+  const locked = lockedReason(document, clip.track);
+  return locked ? { reason: locked } : { clip };
+}
+/** Sets a track's hidden, muted or locked flags; false flags are dropped so documents stay small. */
+export function setTrackFlags(document: TimelineDocument, track: number, patch: Partial<Pick<TimelineTrack, "hidden" | "muted" | "locked">>): OperationResult {
+  const info = document.tracks[track];
+  if (!info) return { ok: false, reason: "Unknown track." };
+  const next: TimelineTrack = { ...info, ...patch };
+  for (const flag of ["hidden", "muted", "locked"] as const) if (next[flag] !== true) delete next[flag];
+  return { ok: true, document: { ...document, tracks: document.tracks.map((item, index) => index === track ? next : item) } };
+}
+function replaceClip(document: TimelineDocument, clip: TimelineClip): TimelineDocument {
+  return { ...document, clips: document.clips.map((item) => item.id === clip.id ? clip : item) };
+}
+/** Whether a span is free on the track, ignoring one clip. */
+export function spanIsFree(document: TimelineDocument, track: number, start_us: number, end_us: number, ignoreId?: string): boolean {
+  return !document.clips.some((clip) => clip.track === track && clip.id !== ignoreId && clip.start_us < end_us && start_us < clipEnd(clip));
+}
+/** Nearest free start for a span of the given length around the wanted start, or null when nothing fits. */
+export function nearestFreeStart(document: TimelineDocument, track: number, wanted_us: number, length_us: number, ignoreId?: string): number | null {
+  if (spanIsFree(document, track, wanted_us, wanted_us + length_us, ignoreId)) return wanted_us;
+  const candidates: number[] = [0];
+  for (const clip of clipsOnTrack(document, track)) {
+    if (clip.id === ignoreId) continue;
+    candidates.push(clipEnd(clip), Math.max(0, clip.start_us - length_us));
+  }
+  const free = candidates.filter((start) => spanIsFree(document, track, start, start + length_us, ignoreId));
+  if (!free.length) return null;
+  return free.reduce((best, start) => Math.abs(start - wanted_us) < Math.abs(best - wanted_us) ? start : best);
+}
+export function registerMedia(document: TimelineDocument, media: TimelineMedia): TimelineDocument {
+  if (document.media.some((item) => item.id === media.id)) return document;
+  return { ...document, media: [...document.media, media] };
+}
+/** Adds a whole media file as a clip at the wanted time, moving to the nearest free spot on that track. */
+export function addClip(document: TimelineDocument, media: TimelineMedia, track: number, wanted_us: number): OperationResult {
+  const trackInfo = document.tracks[track];
+  if (!trackInfo) return { ok: false, reason: "Unknown track." };
+  if (trackInfo.kind === "video" && !media.has_video) return { ok: false, reason: "Audio-only media goes on an audio track." };
+  if (trackInfo.kind === "audio" && !media.has_audio) return { ok: false, reason: "This media has no audio track." };
+  const locked = lockedReason(document, track);
+  if (locked) return { ok: false, reason: locked };
+  const length = Math.max(MIN_CLIP_US, media.duration_us > 0 ? media.duration_us : DEFAULT_TITLE_US);
+  const start = nearestFreeStart(document, track, toFrameGrid(wanted_us, document.settings), length);
+  if (start === null) return { ok: false, reason: "No room for this clip on that track." };
+  const clip: TimelineClip = { id: newId("clip"), media_id: media.id, track, start_us: start, in_us: 0, out_us: length, ...defaultClipFields() };
+  return { ok: true, document: { ...registerMedia(document, media), clips: [...document.clips, clip] }, clipId: clip.id };
+}
+export function moveClip(document: TimelineDocument, clipId: string, wanted_us: number, track?: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const target = track ?? clip.track;
+  const trackInfo = document.tracks[target];
+  if (!trackInfo) return { ok: false, reason: "Unknown track." };
+  const locked = lockedReason(document, target);
+  if (locked) return { ok: false, reason: locked };
+  if (trackInfo.kind !== document.tracks[clip.track]!.kind) return { ok: false, reason: "Clips stay on their kind of track." };
+  const start = nearestFreeStart(document, target, toFrameGrid(wanted_us, document.settings), clipDuration(clip), clipId);
+  if (start === null) return { ok: false, reason: "No room for this clip there." };
+  return { ok: true, document: replaceClip(document, { ...clip, start_us: start, track: target }), clipId };
+}
+/** Trims the clip's head: the start moves and the source in-point follows, within the media and the neighbours. */
+export function trimClipStart(document: TimelineDocument, clipId: string, wanted_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const end = clipEnd(clip);
+  const earliest = Math.max(0, clip.start_us - clip.in_us, ...clipsOnTrack(document, clip.track).filter((item) => item.id !== clipId && clipEnd(item) <= clip.start_us).map(clipEnd));
+  const start = Math.min(end - MIN_CLIP_US, Math.max(earliest, toFrameGrid(wanted_us, document.settings)));
+  const delta = start - clip.start_us;
+  return { ok: true, document: replaceClip(document, { ...clip, start_us: start, in_us: clip.in_us + delta }), clipId };
+}
+/** Trims the clip's tail within the media length and before the next clip. */
+export function trimClipEnd(document: TimelineDocument, clipId: string, wanted_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const media = document.media.find((item) => item.id === clip.media_id);
+  const mediaLimit = media && media.duration_us > 0 ? clip.start_us + (media.duration_us - clip.in_us) : Number.MAX_SAFE_INTEGER;
+  const next = clipsOnTrack(document, clip.track).find((item) => item.id !== clipId && item.start_us >= clipEnd(clip));
+  const latest = Math.min(mediaLimit, next ? next.start_us : Number.MAX_SAFE_INTEGER);
+  const end = Math.max(clip.start_us + MIN_CLIP_US, Math.min(latest, toFrameGrid(wanted_us, document.settings)));
+  return { ok: true, document: replaceClip(document, { ...clip, out_us: clip.in_us + (end - clip.start_us) }), clipId };
+}
+export function splitClip(document: TimelineDocument, clipId: string, at_us: number): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const at = toFrameGrid(at_us, document.settings);
+  if (at <= clip.start_us || at >= clipEnd(clip)) return { ok: false, reason: "The playhead is not inside this clip." };
+  const offset = at - clip.start_us;
+  const head: TimelineClip = { ...clip, out_us: clip.in_us + offset };
+  const tail: TimelineClip = { ...clip, id: newId("clip"), start_us: at, in_us: clip.in_us + offset };
+  return { ok: true, document: { ...document, clips: document.clips.flatMap((item) => item.id === clipId ? [head, tail] : [item]) }, clipId: tail.id };
+}
+export function removeClip(document: TimelineDocument, clipId: string): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  return { ok: true, document: { ...document, clips: document.clips.filter((item) => item.id !== clipId) } };
+}
+
+/** Creates a title media entry and places it on a video track; title media has no fixed duration. */
+export function addTitle(document: TimelineDocument, spec: TitleSpec, track: number, wanted_us: number, duration_us = DEFAULT_TITLE_US): OperationResult {
+  const media: TimelineMedia = { id: newId("title"), name: spec.text.slice(0, 40) || "Title", size_bytes: 0, fingerprint: "", duration_us: 0,
+    width: null, height: null, has_video: true, has_audio: false, kind: "title", title: { ...spec } };
+  const trackInfo = document.tracks[track];
+  if (!trackInfo || trackInfo.kind !== "video") return { ok: false, reason: "Titles go on a video track." };
+  const locked = lockedReason(document, track);
+  if (locked) return { ok: false, reason: locked };
+  const length = Math.max(MIN_CLIP_US, duration_us);
+  const start = nearestFreeStart(document, track, toFrameGrid(wanted_us, document.settings), length);
+  if (start === null) return { ok: false, reason: "No room for a title on that track." };
+  const clip: TimelineClip = { id: newId("clip"), media_id: media.id, track, start_us: start, in_us: 0, out_us: length, ...defaultClipFields() };
+  return { ok: true, document: { ...document, media: [...document.media, media], clips: [...document.clips, clip] }, clipId: clip.id };
+}
+export function updateTitle(document: TimelineDocument, mediaId: string, patch: Partial<TitleSpec>): OperationResult {
+  const media = document.media.find((item) => item.id === mediaId);
+  if (!media || media.kind !== "title" || !media.title) return { ok: false, reason: "Unknown title." };
+  for (const clip of document.clips) {
+    if (clip.media_id !== mediaId) continue;
+    const locked = lockedReason(document, clip.track);
+    if (locked) return { ok: false, reason: locked };
+  }
+  const title = { ...media.title, ...patch };
+  return { ok: true, document: { ...document, media: document.media.map((item) => item.id === mediaId ? { ...item, title, name: title.text.slice(0, 40) || "Title" } : item) } };
+}
+/** Replaces editable clip properties; levels, fades and transforms are clamped to their documented ranges. */
+export function updateClip(document: TimelineDocument, clipId: string, patch: Partial<Pick<TimelineClip, "gain_milli" | "opacity_milli" | "fade_in_us" | "fade_out_us" | "transition_in">> & { transform?: Partial<ClipTransform> }): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const duration = clipDuration(clip);
+  const transform: ClipTransform = { ...clip.transform, ...patch.transform };
+  transform.x_milli = Math.max(-2000, Math.min(2000, Math.round(transform.x_milli)));
+  transform.y_milli = Math.max(-2000, Math.min(2000, Math.round(transform.y_milli)));
+  transform.scale_milli = Math.max(1, Math.min(10_000, Math.round(transform.scale_milli)));
+  transform.rotation_millideg = Math.round(transform.rotation_millideg) % 360_000;
+  const fadeIn = Math.max(0, Math.min(duration, Math.round(patch.fade_in_us ?? clip.fade_in_us)));
+  const fadeOut = Math.max(0, Math.min(duration - fadeIn, Math.round(patch.fade_out_us ?? clip.fade_out_us)));
+  const transition = patch.transition_in === undefined ? clip.transition_in : patch.transition_in === null ? null
+    : { type: patch.transition_in.type, duration_us: Math.max(1, Math.min(duration, Math.round(patch.transition_in.duration_us))) };
+  const next: TimelineClip = { ...clip, transform, fade_in_us: fadeIn, fade_out_us: fadeOut, transition_in: transition,
+    gain_milli: Math.max(0, Math.min(2000, Math.round(patch.gain_milli ?? clip.gain_milli))),
+    opacity_milli: Math.max(0, Math.min(1000, Math.round(patch.opacity_milli ?? clip.opacity_milli))) };
+  return { ok: true, document: replaceClip(document, next), clipId };
+}
+export function addEffect(document: TimelineDocument, clipId: string, type: EffectType): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  if (clip.effects.length >= 16) return { ok: false, reason: "A clip holds at most 16 effects." };
+  const effect = { id: newId("effect"), type, enabled: true, params: defaultParams(type) };
+  return { ok: true, document: replaceClip(document, { ...clip, effects: [...clip.effects, effect] }), clipId };
+}
+export function updateEffect(document: TimelineDocument, clipId: string, effectId: string, patch: { enabled?: boolean; params?: Record<string, number> }): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  const effect = clip.effects.find((item) => item.id === effectId);
+  if (!effect) return { ok: false, reason: "Unknown effect." };
+  const next = { ...effect, enabled: patch.enabled ?? effect.enabled, params: clampParams(effect.type, { ...effect.params, ...patch.params }) };
+  return { ok: true, document: replaceClip(document, { ...clip, effects: clip.effects.map((item) => item.id === effectId ? next : item) }), clipId };
+}
+export function removeEffect(document: TimelineDocument, clipId: string, effectId: string): OperationResult {
+  const found = editableClip(document, clipId);
+  if ("reason" in found) return { ok: false, reason: found.reason };
+  const clip = found.clip;
+  return { ok: true, document: replaceClip(document, { ...clip, effects: clip.effects.filter((item) => item.id !== effectId) }), clipId };
+}

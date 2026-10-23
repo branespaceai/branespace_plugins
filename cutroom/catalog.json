@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.cutroom",
+  "summary": "A basic video and effects editor that runs entirely in the browser.",
+  "description": "Cutroom Studio opens as a workspace view. Import video, audio and images from your files, arrange clips on a timeline, apply effects, transitions and titles, and render an MP4 in memory. Projects and media assets are Branespace records created through host forms. Two contextual mini-apps open from a record's particle: a read-only project card, and a media player that re-opens the asset's file from your disk, verifies it by fingerprint, plays it and saves in/out marks and the file's facts through Branespace's review. Media bytes never enter Branespace and the cut itself lives in the open tab. R&D preview: rendered files cannot yet be saved to disk from the sandbox."
+}

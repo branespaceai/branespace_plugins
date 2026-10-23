@@ -1,0 +1,12 @@
+Cutroom Studio for Branespace
+Copyright 2026 Ivan Sivak
+
+Original first-party code is licensed under AGPL-3.0-only (see LICENSE).
+
+Bundled third-party runtime code and its licences:
+- Branespace brane_uikit snapshot (AGPL-3.0-only), ui/vendor/brane_uikit
+- solid-js (MIT), @kobalte/core and its dependencies (MIT)
+- mp4box (BSD-3-Clause), mp4-muxer (MIT), webm-muxer (MIT)
+
+Exact licence texts for every bundled runtime dependency are kept in
+ui/metadata/licenses/. The compiled assets under web/ contain this code.

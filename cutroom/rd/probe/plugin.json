@@ -1,0 +1,32 @@
+{
+  "id": "ai.branespace.cutroom.probe",
+  "name": "Cutroom Sandbox Probe",
+  "version": "0.0.1",
+  "type": "feature",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "view_types": [
+    {
+      "view_type_id": "cutroom.probe.workspace.view.v1",
+      "title": "Cutroom sandbox probe",
+      "description": "R&D probe that reports which media, graphics, audio and file APIs the plugin-view sandbox allows. It stores nothing.",
+      "script_path": "web/probe.js",
+      "style_path": "web/probe.css",
+      "record_access": []
+    }
+  ],
+  "runtime_artifacts": [
+    "web/probe.js",
+    "web/probe.css"
+  ]
+}

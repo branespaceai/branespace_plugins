@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.cutroom.probe",
+  "summary": "Disposable R&D probe for Cutroom Studio: reports what the plugin-view sandbox allows.",
+  "description": "Opens one workspace view that checks WebCodecs, WebGL2, Web Audio, file intake, storage, downloads and other browser capabilities inside the fixed plugin sandbox, and runs a synthetic encode and decode round trip in memory. It declares no records, stores nothing and performs no network requests. Not a product plugin."
+}

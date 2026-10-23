@@ -1,0 +1,19 @@
+{
+  "name": "@branespace/video-probe-ui",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "build:check": "tsc --noEmit && node build.mjs --check",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "mediabunny": "1.61.5"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vite": "8.0.16"
+  }
+}

@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; --bg: #f6f6f4; --fg: #1a1a1a; --muted: #5b5b5b; --line: #cfcfcb; --ok: #1b7f3b; --bad: #b3261e; --accent: #2b5fd9; }
+@media (prefers-color-scheme: dark) { :root { --bg: #16171a; --fg: #ececec; --muted: #a0a0a0; --line: #3a3b40; --ok: #5fcf7f; --bad: #ff7b72; --accent: #7aa2ff; } }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.probe { padding: 12px 16px 24px; display: grid; gap: 12px; }
+.probe h1 { font-size: 16px; margin: 0; }
+.probe p { margin: 0; color: var(--muted); }
+.probe .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.probe button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); cursor: pointer; }
+.probe button:hover { border-color: var(--accent); }
+.probe .drop { border: 1px dashed var(--line); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); }
+.probe .drop.active { border-color: var(--accent); color: var(--fg); }
+.probe canvas { border: 1px solid var(--line); border-radius: 4px; background: #000; max-width: 100%; }
+.probe .status { font-variant-numeric: tabular-nums; }
+.probe pre { margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow: auto; font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
+.probe .ok { color: var(--ok); } .probe .bad { color: var(--bad); }

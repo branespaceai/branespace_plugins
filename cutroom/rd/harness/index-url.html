@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>probe harness</title>
+<style>body{font:13px system-ui;margin:12px} pre{white-space:pre-wrap;border:1px solid #aaa;padding:8px;max-height:30vh;overflow:auto} iframe{width:100%;height:720px;border:1px solid #888}</style>
+<h3>Plugin-view host harness (replays the Shell protocol)</h3>
+<pre id="log"></pre>
+<script>
+const logNode = document.getElementById("log");
+const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; console.info("[harness]", line); };
+const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
+const HOST = "branespace.sandbox_view.host.v1";
+(async () => {
+  const script = new Uint8Array(await (await fetch("/rd/probe/web/probe.js")).arrayBuffer());
+  const style = new Uint8Array(await (await fetch("/rd/probe/web/probe.css")).arrayBuffer());
+  log("assets", script.length, style.length);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  frame.src = "/rd/harness/host.html";
+  let loads = 0;
+  const challenge = random(), nonce = random();
+  const started = performance.now();
+  const stamp = () => `+${(performance.now() - started).toFixed(0)}ms`;
+  frame.addEventListener("load", () => {
+    loads += 1;
+    log(stamp(), "frame loaded", loads);
+    if (loads > 1) return;
+    const control = new MessageChannel();
+    control.port1.onmessage = (event) => {
+      log(stamp(), "control <-", event.data);
+      if (event.data && event.data.kind === "ready") {
+        const app = new MessageChannel();
+        app.port1.onmessage = (ev) => {
+          const d = ev.data;
+          log(stamp(), "app <-", typeof d === "object" ? { kind: d.kind, method: d.method, request_id: d.request_id } : d);
+          if (d && d.kind === "request") {
+            const reply = d.method === "host.appearance.subscribe"
+              ? { protocol: d.protocol, kind: "response", mount_nonce: nonce, request_id: d.request_id, method: d.method, outcome: "completed", result: { schema_version: 1, skin: "lunar", density: "comfortable", motion: "system", glass: true, roundness: 60 } }
+              : { protocol: d.protocol, kind: "error", mount_nonce: nonce, request_id: d.request_id, code: "invalid_request", message: "harness" };
+            app.port1.postMessage(reply);
+          }
+        };
+        app.port1.start();
+        control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: "cutroom.probe.workspace.view.v1", script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
+        log(stamp(), "install posted");
+      }
+    };
+    control.port1.start();
+    frame.contentWindow.postMessage({ protocol: HOST, kind: "challenge", challenge }, "*", [control.port2]);
+    log(stamp(), "challenge posted");
+  });
+  document.body.append(frame);
+})();
+</script>

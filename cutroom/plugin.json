@@ -1,0 +1,815 @@
+{
+  "id": "ai.branespace.cutroom",
+  "name": "Cutroom Studio",
+  "version": "0.3.0",
+  "type": "feature",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [
+    "cutroom.project",
+    "cutroom.project.version",
+    "cutroom.media",
+    "cutroom.media.version"
+  ],
+  "relation_types": [
+    "cutroom.project.has_version",
+    "cutroom.project.version.has_content_object",
+    "cutroom.media.has_version",
+    "cutroom.media.version.has_content_object"
+  ],
+  "event_types": [
+    "cutroom.project.created",
+    "cutroom.project.replaced",
+    "cutroom.project.tombstoned",
+    "cutroom.media.created",
+    "cutroom.media.replaced",
+    "cutroom.media.tombstoned"
+  ],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "runtime_artifacts": [
+    "web/cutroom.js",
+    "web/cutroom.css",
+    "web/project_card.js",
+    "web/project_card.css",
+    "web/media_player.js",
+    "web/media_player.css"
+  ],
+  "domain_record_types": [
+    {
+      "record_type_id": "cutroom.project.v1",
+      "stable_brane_type": "cutroom.project",
+      "version_brane_type": "cutroom.project.version",
+      "has_version_relation_type": "cutroom.project.has_version",
+      "version_content_relation_type": "cutroom.project.version.has_content_object",
+      "created_event_type": "cutroom.project.created",
+      "replaced_event_type": "cutroom.project.replaced",
+      "tombstoned_event_type": "cutroom.project.tombstoned",
+      "record_schema_id": "cutroom.project.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "1080p",
+              "720p",
+              "vertical_1080x1920",
+              "square_1080"
+            ]
+          },
+          "frame_rate": {
+            "type": "string",
+            "enum": [
+              "24",
+              "25",
+              "30",
+              "50",
+              "60"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in_progress",
+              "rendered",
+              "archived"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "yield_text": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "name",
+          "format",
+          "frame_rate",
+          "status"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/format",
+          "/frame_rate",
+          "/status"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/description",
+        "/notes",
+        "/yield_text"
+      ]
+    },
+    {
+      "record_type_id": "cutroom.media.v1",
+      "stable_brane_type": "cutroom.media",
+      "version_brane_type": "cutroom.media.version",
+      "has_version_relation_type": "cutroom.media.has_version",
+      "version_content_relation_type": "cutroom.media.version.has_content_object",
+      "created_event_type": "cutroom.media.created",
+      "replaced_event_type": "cutroom.media.replaced",
+      "tombstoned_event_type": "cutroom.media.tombstoned",
+      "record_schema_id": "cutroom.media.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "video",
+              "audio",
+              "image"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "container": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "video_codec": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "audio_codec": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16384
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16384
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fingerprint": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 16
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "marks": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "minLength": 1
+                },
+                "in_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 86400000
+                },
+                "out_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 86400000
+                }
+              },
+              "required": [
+                "label",
+                "in_ms",
+                "out_ms"
+              ]
+            }
+          },
+          "yield_text": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/kind",
+          "/container",
+          "/video_codec"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/description",
+        "/notes",
+        "/yield_text"
+      ]
+    }
+  ],
+  "domain_record_presentations": [
+    {
+      "id": "cutroom.project.presentation.create.v1",
+      "domain_record_type_id": "cutroom.project.v1",
+      "operation": "create",
+      "title": "Create project",
+      "description": "Add a project to Cutroom Studio.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "multiline_text"
+        },
+        {
+          "name": "format",
+          "label": "Format",
+          "control": "select"
+        },
+        {
+          "name": "frame_rate",
+          "label": "Frame rate",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create project"
+    },
+    {
+      "id": "cutroom.project.presentation.read.v1",
+      "domain_record_type_id": "cutroom.project.v1",
+      "operation": "read",
+      "title": "Project details",
+      "description": "Review the current project record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "multiline_text"
+        },
+        {
+          "name": "format",
+          "label": "Format",
+          "control": "select"
+        },
+        {
+          "name": "frame_rate",
+          "label": "Frame rate",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "cutroom.project.presentation.update.v1",
+      "domain_record_type_id": "cutroom.project.v1",
+      "operation": "update",
+      "title": "Update project",
+      "description": "Replace the current project fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "multiline_text"
+        },
+        {
+          "name": "format",
+          "label": "Format",
+          "control": "select"
+        },
+        {
+          "name": "frame_rate",
+          "label": "Frame rate",
+          "control": "select"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "control": "select"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save changes"
+    },
+    {
+      "id": "cutroom.project.presentation.delete.v1",
+      "domain_record_type_id": "cutroom.project.v1",
+      "operation": "delete",
+      "title": "Remove project",
+      "description": "Logically remove this project from Cutroom Studio.",
+      "action_label": "Remove project",
+      "confirmation": "Remove this project? Its history stays in Branespace; the record is tombstoned, not erased."
+    },
+    {
+      "id": "cutroom.media.presentation.create.v1",
+      "domain_record_type_id": "cutroom.media.v1",
+      "operation": "create",
+      "title": "Create media asset",
+      "description": "Add a media asset to Cutroom Studio.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "kind",
+          "label": "Kind",
+          "control": "select"
+        },
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "multiline_text"
+        },
+        {
+          "name": "container",
+          "label": "Container",
+          "control": "text"
+        },
+        {
+          "name": "video_codec",
+          "label": "Video codec",
+          "control": "text"
+        },
+        {
+          "name": "audio_codec",
+          "label": "Audio codec",
+          "control": "text"
+        },
+        {
+          "name": "duration_ms",
+          "label": "Duration (ms)",
+          "control": "integer"
+        },
+        {
+          "name": "width",
+          "label": "Width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "height",
+          "label": "Height (px)",
+          "control": "integer"
+        },
+        {
+          "name": "size_bytes",
+          "label": "Size (bytes)",
+          "control": "integer"
+        },
+        {
+          "name": "fingerprint",
+          "label": "Fingerprint",
+          "control": "text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Create media asset"
+    },
+    {
+      "id": "cutroom.media.presentation.read.v1",
+      "domain_record_type_id": "cutroom.media.v1",
+      "operation": "read",
+      "title": "Media asset details",
+      "description": "Review the current media asset record.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "kind",
+          "label": "Kind",
+          "control": "select"
+        },
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "multiline_text"
+        },
+        {
+          "name": "container",
+          "label": "Container",
+          "control": "text"
+        },
+        {
+          "name": "video_codec",
+          "label": "Video codec",
+          "control": "text"
+        },
+        {
+          "name": "audio_codec",
+          "label": "Audio codec",
+          "control": "text"
+        },
+        {
+          "name": "duration_ms",
+          "label": "Duration (ms)",
+          "control": "integer"
+        },
+        {
+          "name": "width",
+          "label": "Width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "height",
+          "label": "Height (px)",
+          "control": "integer"
+        },
+        {
+          "name": "size_bytes",
+          "label": "Size (bytes)",
+          "control": "integer"
+        },
+        {
+          "name": "fingerprint",
+          "label": "Fingerprint",
+          "control": "text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ]
+    },
+    {
+      "id": "cutroom.media.presentation.update.v1",
+      "domain_record_type_id": "cutroom.media.v1",
+      "operation": "update",
+      "title": "Update media asset",
+      "description": "Replace the current media asset fields.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "kind",
+          "label": "Kind",
+          "control": "select"
+        },
+        {
+          "name": "description",
+          "label": "Description",
+          "control": "multiline_text"
+        },
+        {
+          "name": "container",
+          "label": "Container",
+          "control": "text"
+        },
+        {
+          "name": "video_codec",
+          "label": "Video codec",
+          "control": "text"
+        },
+        {
+          "name": "audio_codec",
+          "label": "Audio codec",
+          "control": "text"
+        },
+        {
+          "name": "duration_ms",
+          "label": "Duration (ms)",
+          "control": "integer"
+        },
+        {
+          "name": "width",
+          "label": "Width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "height",
+          "label": "Height (px)",
+          "control": "integer"
+        },
+        {
+          "name": "size_bytes",
+          "label": "Size (bytes)",
+          "control": "integer"
+        },
+        {
+          "name": "fingerprint",
+          "label": "Fingerprint",
+          "control": "text"
+        },
+        {
+          "name": "tags",
+          "label": "Tags",
+          "control": "tags"
+        },
+        {
+          "name": "notes",
+          "label": "Notes",
+          "control": "multiline_text"
+        }
+      ],
+      "action_label": "Save changes"
+    },
+    {
+      "id": "cutroom.media.presentation.delete.v1",
+      "domain_record_type_id": "cutroom.media.v1",
+      "operation": "delete",
+      "title": "Remove media asset",
+      "description": "Logically remove this media asset from Cutroom Studio.",
+      "action_label": "Remove media asset",
+      "confirmation": "Remove this media asset? Its history stays in Branespace; the record is tombstoned, not erased."
+    }
+  ],
+  "semantic_facets": [
+    {
+      "facet_id": "cutroom.project.name.text.v1",
+      "stable_brane_type": "cutroom.project",
+      "version_brane_type": "cutroom.project.version",
+      "has_version_relation_type": "cutroom.project.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.project.has_version"
+    },
+    {
+      "facet_id": "cutroom.project.description.text.v1",
+      "stable_brane_type": "cutroom.project",
+      "version_brane_type": "cutroom.project.version",
+      "has_version_relation_type": "cutroom.project.has_version",
+      "material_kind": "text",
+      "material_selector": "/description",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.project.has_version"
+    },
+    {
+      "facet_id": "cutroom.project.notes.text.v1",
+      "stable_brane_type": "cutroom.project",
+      "version_brane_type": "cutroom.project.version",
+      "has_version_relation_type": "cutroom.project.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.project.has_version"
+    },
+    {
+      "facet_id": "cutroom.project.yield_text.text.v1",
+      "stable_brane_type": "cutroom.project",
+      "version_brane_type": "cutroom.project.version",
+      "has_version_relation_type": "cutroom.project.has_version",
+      "material_kind": "text",
+      "material_selector": "/yield_text",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.project.has_version"
+    },
+    {
+      "facet_id": "cutroom.media.name.text.v1",
+      "stable_brane_type": "cutroom.media",
+      "version_brane_type": "cutroom.media.version",
+      "has_version_relation_type": "cutroom.media.has_version",
+      "material_kind": "text",
+      "material_selector": "/name",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.media.has_version"
+    },
+    {
+      "facet_id": "cutroom.media.description.text.v1",
+      "stable_brane_type": "cutroom.media",
+      "version_brane_type": "cutroom.media.version",
+      "has_version_relation_type": "cutroom.media.has_version",
+      "material_kind": "text",
+      "material_selector": "/description",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.media.has_version"
+    },
+    {
+      "facet_id": "cutroom.media.notes.text.v1",
+      "stable_brane_type": "cutroom.media",
+      "version_brane_type": "cutroom.media.version",
+      "has_version_relation_type": "cutroom.media.has_version",
+      "material_kind": "text",
+      "material_selector": "/notes",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.media.has_version"
+    },
+    {
+      "facet_id": "cutroom.media.yield_text.text.v1",
+      "stable_brane_type": "cutroom.media",
+      "version_brane_type": "cutroom.media.version",
+      "has_version_relation_type": "cutroom.media.has_version",
+      "material_kind": "text",
+      "material_selector": "/yield_text",
+      "representation_recipe_id": "semantic.text.field_utf8_nfkc.v1",
+      "presentable_source_relation_type": "cutroom.media.has_version"
+    }
+  ],
+  "relevance_routes": [
+    {
+      "authority_mode_id": "local",
+      "kind": "host_local_projection"
+    }
+  ],
+  "view_types": [
+    {
+      "view_type_id": "cutroom.studio.view.v1",
+      "title": "Cutroom Studio",
+      "description": "Arrange media on a timeline, apply effects and titles, and render in the browser. Projects and media assets are Branespace records; the cut itself stays in this tab.",
+      "script_path": "web/cutroom.js",
+      "style_path": "web/cutroom.css",
+      "record_access": [
+        {
+          "record_type_id": "cutroom.project.v1",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        },
+        {
+          "record_type_id": "cutroom.media.v1",
+          "operations": [
+            "query",
+            "read",
+            "present_create",
+            "present_update",
+            "present_delete"
+          ]
+        }
+      ]
+    },
+    {
+      "view_type_id": "cutroom.project_card.contextual.v1",
+      "title": "Cutroom project card",
+      "description": "Shows a project's format, frame rate, status, tags, description and notes beside the conversation. Read-only: it changes nothing.",
+      "script_path": "web/project_card.js",
+      "style_path": "web/project_card.css",
+      "record_access": [
+        {
+          "record_type_id": "cutroom.project.v1",
+          "operations": [
+            "read"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "cutroom.project.v1"
+        }
+      ]
+    },
+    {
+      "view_type_id": "cutroom.media_player.contextual.v1",
+      "title": "Cutroom media player",
+      "description": "Plays a media asset after you re-open its file from your disk, verifies the file by fingerprint, and lets you set in and out marks. Saving the file's facts and your marks goes through Branespace's review. The bytes never leave your computer.",
+      "script_path": "web/media_player.js",
+      "style_path": "web/media_player.css",
+      "record_access": [
+        {
+          "record_type_id": "cutroom.media.v1",
+          "operations": [
+            "read",
+            "propose_update"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "cutroom.media.v1"
+        }
+      ]
+    }
+  ]
+}
