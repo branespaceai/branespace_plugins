@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts.engine_sources import provider_runtime_files
+from tests.core_runtime_mode import core_contract_catalog
 from tests.test_agentic_engine_plugin import (
     import_branespace_host,
     run_cli,
@@ -102,6 +104,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     openai_provider_repository=openai_provider_repository,
                     ollama_provider_repository=ollama_provider_repository,
                 )
+                storage = deployment["storage"]
                 self.assertEqual(patched_transports, EXPECTED_PATCHED_PROVIDER_TRANSPORTS)
                 for provider_name, provider_id, model_id in cases:
                     goal = f"transient production CLI goal for {provider_name}"
@@ -127,7 +130,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     )
 
                 with patch(
-                    "branespace.app.server.application.main.generate_local_http_command_authority_token",
+                    "branespace.app.server.application.main._generate_http_command_authority_secret",
                     return_value="production-composition-http-secret",
                 ):
                     app = create_server_app(
@@ -181,6 +184,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     goals.append(goal)
                     expected_outputs.append(expected_output)
                     traced = invoke_model_inference_with_trace(
+                        storage_provider=storage,
                         home=app_home,
                         caller_plugin_id=MODEL_CALLER_PLUGIN_ID,
                         command_origin="local.cli",
@@ -207,13 +211,14 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                     self.assertIsNotNone(request)
                     assert request is not None
                     terminal = read_model_invocation_terminal_event_after(
-                        database_path(app_home),
+                        storage_provider=storage,
                         invocation_id=request.invocation_id,
                         after_sequence=0,
                     )
                     self.assertIsNotNone(terminal)
                     assert terminal is not None
                     provenance = inspect_model_invocation_delegated_model_inference_links(
+                        storage_provider=storage,
                         home=app_home,
                         model_invocation_event_id=terminal.event_id,
                     )
@@ -253,7 +258,13 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
                 router.fail_provider_id = None
 
                 self.assertEqual(code, 1, stdout + stderr)
-                self.assertEqual(stderr, "")
+                self.assertRegex(
+                    stderr,
+                    r"\Aprovider_invocation_failure invocation=[0-9a-f-]{36} "
+                    r"phase=provider_result outcome=provider_failed code=transport_failed\n\Z",
+                )
+                self.assertNotIn(FAILURE_DETAIL, stderr)
+                self.assertNotIn(OPENAI_SECRET, stderr)
                 self.assertIn("Agent run: failed", stdout)
                 self.assertIn("reason: bound_model_failed", stdout)
                 self.assertNotIn(FAILURE_DETAIL, stdout)
@@ -322,46 +333,49 @@ def _prepare_production_deployment(
     openai_provider_repository: Path,
     ollama_provider_repository: Path,
 ) -> tuple[Path, Path, dict[str, object]]:
-    from branespace.app.runtime.plugin_sources import discover_source_plugins
-    from branespace.app.services.connections import (
+    from branespace.app.runtime.plugins.sources import discover_source_plugins
+    from branespace.app.runtime.storage.selection import (
+        initialize_selected_core,
+        select_core_storage,
+    )
+    from branespace.app.services.extensions.runtime.loading.runtime_loading import (
+        load_plugin_runtime_providers,
+    )
+    from branespace.app.services.governance.connections import (
         create_connection,
         set_global_default_connection,
     )
     from branespace.app.services.models.inference import (
         grant_model_inference_authority,
     )
-    from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.bootstrap.home.paths import ensure_home
-    from branespace.data_layer.sqlite.database.manager import initialize_database
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
     _stage_real_agentic_plugin(source_root)
+    tools_directory = source_root / "core.tools"
+    tools_directory.mkdir()
+    shutil.copy2(
+        core_contract_catalog() / "core.tools/plugin.json", tools_directory / "plugin.json"
+    )
     _stage_model_caller(source_root)
     _stage_external_provider(
         source_root,
         repository=openai_provider_repository,
         plugin_dirname="provider.openai",
-        source_files=(
-            "plugin.json",
-            "openai_provider.py",
-            "branespace_openai_http_transport.py",
-        ),
+        plugin_id=OPENAI_PLUGIN_ID,
     )
     _stage_external_provider(
         source_root,
         repository=ollama_provider_repository,
         plugin_dirname="provider.ollama",
-        source_files=(
-            "plugin.json",
-            "ollama_provider.py",
-            "branespace_ollama_http_transport.py",
-        ),
+        plugin_id=OLLAMA_PLUGIN_ID,
     )
     discovery = discover_source_plugins((source_root,))
 
     app_home = ensure_home(root / ".branespace")
-    initialize_database(app_home)
+    initialize_selected_core(app_home, engine="sqlite")
+    storage = select_core_storage(app_home).conversation_storage()
     lifecycle_outputs = {
         plugin_id: _run_cli_lifecycle(app_home, source_root, plugin_id)
         for plugin_id in (
@@ -372,6 +386,7 @@ def _prepare_production_deployment(
         )
     }
     openai_connection = create_connection(
+        storage_provider=storage,
         home=app_home,
         plugin_source_roots=(source_root,),
         connection_type_id=OPENAI_CONNECTION_TYPE_ID,
@@ -381,12 +396,14 @@ def _prepare_production_deployment(
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
     )
     set_global_default_connection(
+        storage_provider=storage,
         home=app_home,
         connection_type_id=OPENAI_CONNECTION_TYPE_ID,
         connection_id=openai_connection.connection_id,
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
     )
     ollama_connection = create_connection(
+        storage_provider=storage,
         home=app_home,
         plugin_source_roots=(source_root,),
         connection_type_id=OLLAMA_CONNECTION_TYPE_ID,
@@ -396,6 +413,7 @@ def _prepare_production_deployment(
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
     )
     set_global_default_connection(
+        storage_provider=storage,
         home=app_home,
         connection_type_id=OLLAMA_CONNECTION_TYPE_ID,
         connection_id=ollama_connection.connection_id,
@@ -403,6 +421,7 @@ def _prepare_production_deployment(
     )
 
     runtime = load_plugin_runtime_providers(
+        storage_provider=storage,
         home=app_home,
         plugin_source_roots=(source_root,),
     )
@@ -413,6 +432,7 @@ def _prepare_production_deployment(
     ):
         grants.append(
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=AGENTIC_PLUGIN_ID,
                 provider_id=provider_id,
@@ -423,6 +443,7 @@ def _prepare_production_deployment(
         )
         grants.append(
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=MODEL_CALLER_PLUGIN_ID,
                 provider_id=COMPOSITE_PROVIDER_ID,
@@ -433,6 +454,7 @@ def _prepare_production_deployment(
         )
         grants.append(
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=MODEL_CALLER_PLUGIN_ID,
                 provider_id=provider_id,
@@ -445,6 +467,7 @@ def _prepare_production_deployment(
         app_home,
         source_root,
         {
+            "storage": storage,
             "discovery": discovery,
             "lifecycle_outputs": lifecycle_outputs,
             "runtime": runtime,
@@ -475,8 +498,9 @@ def _stage_external_provider(
     *,
     repository: Path,
     plugin_dirname: str,
-    source_files: tuple[str, ...],
+    plugin_id: str,
 ) -> None:
+    source_files = provider_runtime_files(repository, plugin_id=plugin_id)
     destination = source_root / plugin_dirname
     destination.mkdir()
     for relative in source_files:
@@ -487,7 +511,9 @@ def _stage_external_provider(
             raise AssertionError("required external provider source is unavailable") from exc
         if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
             raise AssertionError("external provider source is not a regular single-link file")
-        shutil.copy2(source, destination / relative, follow_symlinks=False)
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
 
 
 def _stage_model_caller(source_root: Path) -> None:
@@ -605,6 +631,7 @@ def _assert_production_deployment(
     expected_discovered_plugins = {
         CORE_AGENT_RUNTIME_PLUGIN_ID,
         CORE_MODELS_PLUGIN_ID,
+        "ai.branespace.core.tools",
         *expected_lifecycle_plugins,
     }
 
@@ -623,6 +650,8 @@ def _assert_production_deployment(
             COMPOSITE_PROVIDER_ID,
             OPENAI_EMBEDDING_PROVIDER_ID,
             OPENAI_PROVIDER_ID,
+            "ai.branespace.provider.openai.image_generation",
+            "ai.branespace.provider.openai.web_search",
             OLLAMA_EMBEDDING_PROVIDER_ID,
             OLLAMA_PROVIDER_ID,
         },
@@ -741,7 +770,7 @@ class ProviderHTTPResponse:
 def _patched_snapshot_provider_transports(router: ProductionProviderHTTPRouter):
     """Replace only retained snapshot handlers' process transport boundary."""
 
-    from branespace.app.services.plugin_runtime import contribution_materialization
+    from branespace.app.services.extensions.runtime.loading import contribution_materialization
 
     original_retain = contribution_materialization.retained_handler_with_runtime_import_scope
     originals: list[tuple[dict[str, object], str, object, object]] = []

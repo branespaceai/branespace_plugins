@@ -250,12 +250,12 @@ checkout. They are feedback for development, not release evidence.
 
 ## Qualify a release
 
-`scripts/verify.py` has two frozen release tiers. Both require byte-clean
-Agentic Engine, OpenAI-provider, and Ollama-provider repositories, including no
+`scripts/verify.py` has two release tiers with explicit test inventories. Both require byte-clean
+Git repositories containing the Engine, OpenAI and Ollama projects, including no
 ignored files or bytecode; exact test cardinality; zero failures, errors,
 skips, expected failures, or unexpected successes; and Ruff check/format.
 
-The default source/freeze tier runs all 147 tests against the exact clean Core
+The default source/freeze tier declares all 241 current source tests against the exact clean Core
 commit recorded in `acceptance/adr123-core-baseline.json`:
 
 ```bash
@@ -265,9 +265,9 @@ BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
   python3 scripts/verify.py
 ```
 
-The installed-artifact tier runs 27 installed-compatible tests: 19 production
-runtime tests, seven production-harness tests, and the one fully qualified real
-OpenAI/Ollama composition proof. The ten verifier self-tests remain in the
+The installed-artifact tier selects 27 tests: 19 runtime tests, seven
+production-harness tests, and one real OpenAI/Ollama composition scenario.
+The ten verifier self-tests remain in the
 source/freeze tier and the focused R&D loop; they do not expand the installed
 artifact boundary. The installed tier derives the
 `branespace` package root from the selected Python's canonical `purelib`
@@ -282,13 +282,14 @@ same frozen Core input. Its recursive inventory is exactly:
 <catalog>/
   core.agent_runtime/plugin.json
   core.models/plugin.json
+  core.tools/plugin.json
 ```
 
-Those two files are admitted only as inert contract-steward data; no Python
+Those three files are admitted only as inert contract-steward data; no Python
 source from that catalog is imported or executed. Run the installed tier with:
 
 ```bash
-BRANESPACE_AGENTIC_ENGINE_CORE_CONTRACT_CATALOG=/path/to/exact-two-file-catalog \
+BRANESPACE_AGENTIC_ENGINE_CORE_CONTRACT_CATALOG=/path/to/exact-three-file-catalog \
 BRANESPACE_OPENAI_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.openai \
 BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
   /path/to/artifact-venv/bin/python -I -B scripts/verify.py --installed-core
@@ -296,9 +297,20 @@ BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
 
 The catalog and provider paths may equivalently be supplied with
 `--core-contract-catalog`, `--openai-provider-repository`, and
-`--ollama-provider-repository`. The verifier never discovers sibling
-repositories. Canonical release tooling separately locks and revalidates the
+`--ollama-provider-repository`. Each provider path selects its project directory.
+Projects may be standalone Git checkouts or the exact `agentic_engine`,
+`provider.openai` and `provider.ollama` directories in one shared checkout.
+The verifier checks each whole repository before and after execution, while
+tests and staging use the selected project paths. The closed Core catalog
+must remain outside every plugin repository. Provider staging copies the
+manifest and its declared runtime files, including package subdirectories.
+The verifier never discovers sibling providers. Canonical release tooling separately locks and revalidates the
 exact source commits and must preserve the reported catalog digest.
+
+The current source inventory and shared-checkout support are R&D changes.
+They do not refresh the historical Core baseline or qualify this source.
+Run `python -I -B scripts/test_verify_project.py` for the focused layout and
+staging regressions; those checks are separate from both runtime inventories.
 
 Passing the installed verifier is standalone conformance evidence, not by
 itself a production classification. Production classification additionally

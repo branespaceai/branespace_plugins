@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-from contextlib import closing
 from pathlib import Path
 
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
@@ -25,38 +24,30 @@ def main() -> int:
     job_id = sys.argv[3]
     prepare_core_import()
 
-    from branespace.app.services.agent_runs.core import inspect_agent_run
-    from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
-    from branespace.data_layer.sqlite.database.manager import (
-        connect_readonly_database,
-        database_path,
-    )
-    from branespace.data_layer.sqlite.events.store import SQLiteEventStore
-    from branespace.data_layer.sqlite.relations.store import SQLiteRelationStore
-    from branespace.data_layer.sqlite.runtime.store import (
-        read_jobs,
-        read_moves_for_run,
-        read_runs_for_job,
-    )
-    from branespace.kernel.domain.agents.agent_run_primitives import (
+    from branespace.app.runtime.storage.selection import select_core_storage
+    from branespace.app.services.agents.runs.core import inspect_agent_run
+    from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
+    from branespace.kernel.domain.agents.runs.agent_run_primitives import (
         AGENT_RUN_MODEL_INFERENCE_INTENT_EVENT_TYPE,
         AGENT_RUN_MODEL_INFERENCE_RELATION_TYPE,
     )
-    from branespace.kernel.domain.agents.capability_invocation_traces import (
+    from branespace.kernel.domain.agents.runs.capability_invocation_traces import (
         CAPABILITY_INVOCATION_TRACED_EVENT_TYPE,
     )
     from branespace.kernel.domain.models.model_invocations import (
         MODEL_INVOCATION_STARTED_EVENT_TYPE,
     )
 
+    storage = select_core_storage(app_home).conversation_storage()
     runtime = load_plugin_runtime_providers(
+        storage_provider=storage,
         home=app_home,
         plugin_source_roots=(source_root,),
     )
     plugin_result = next(
         result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
     )
-    inspection = inspect_agent_run(home=app_home, job_id=job_id)
+    inspection = inspect_agent_run(home=app_home, job_id=job_id, storage_provider=storage)
     if inspection.inspection_state != "completed":
         raise AssertionError(f"agent run inspection did not complete: {inspection!r}")
     if inspection.run_id is None or inspection.move_id is None:
@@ -66,19 +57,14 @@ def main() -> int:
     if inspection.outer_trace_event_id is None:
         raise AssertionError("completed inspection is missing outer trace identity")
 
-    jobs = tuple(job for job in read_jobs(database_path(app_home), limit=20) if job.id == job_id)
-    runs = read_runs_for_job(database_path(app_home), job_id=job_id, limit=20)
-    moves = read_moves_for_run(
-        database_path(app_home),
-        run_id=inspection.run_id,
-        limit=20,
-    )
-    if len(jobs) != 1 or len(runs) != 1 or len(moves) != 1:
-        raise AssertionError("agent run lifecycle cardinality is not exactly one")
-
-    with closing(connect_readonly_database(database_path(app_home))) as connection:
-        events = SQLiteEventStore(connection).list_events()
-        relations = SQLiteRelationStore(connection).list_relations_for_target_by_types(
+    with storage.session(readonly=True) as session, session.read_snapshot():
+        jobs = tuple(job for job in session.runtime.read_jobs(limit=20) if job.id == job_id)
+        runs = session.runtime.read_runs_for_job(job_id=job_id, limit=20)
+        moves = session.runtime.read_moves_for_run(run_id=inspection.run_id, limit=20)
+        if len(jobs) != 1 or len(runs) != 1 or len(moves) != 1:
+            raise AssertionError("agent run lifecycle cardinality is not exactly one")
+        events = session.events.list_events()
+        relations = session.relations.list_relations_for_target_by_types(
             target_type="move",
             target_id=inspection.move_id,
             relation_types=(AGENT_RUN_MODEL_INFERENCE_RELATION_TYPE,),

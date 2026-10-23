@@ -30,7 +30,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
         self.assertEqual(installed.countTestCases(), verify.EXPECTED_INSTALLED_TEST_COUNT)
         self.assertEqual(source.countTestCases(), verify.EXPECTED_SOURCE_TEST_COUNT)
         self.assertEqual(verify.EXPECTED_INSTALLED_TEST_COUNT, 27)
-        self.assertEqual(verify.EXPECTED_SOURCE_TEST_COUNT, 147)
+        self.assertEqual(verify.EXPECTED_SOURCE_TEST_COUNT, 241)
         self.assertNotIn("tests.test_verify_script", verify.INSTALLED_TEST_SELECTORS)
 
         user_home_prefix = "/" + "Users/"
@@ -123,7 +123,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
             )
             with (
                 patch.object(verify, "PROCESS_TERMINATION_GRACE_SECONDS", 0.2),
-                self.assertRaisesRegex(verify.VerificationError, "timed out"),
+                self.assertRaisesRegex(verify.sources.VerificationError, "timed out"),
             ):
                 verify.run_checked(
                     (
@@ -211,7 +211,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
         for forbidden in ("OPENAI_API_KEY", "HTTPS_PROXY", "BRANESPACE_REPO"):
             self.assertNotIn(forbidden, environment)
 
-    def test_closed_contract_catalog_accepts_only_two_exact_manifests(self) -> None:
+    def test_closed_contract_catalog_accepts_only_three_exact_manifests(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir).resolve() / "catalog"
             _write_contract_catalog(root)
@@ -225,7 +225,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
             self.assertRegex(first.digest, r"^[0-9a-f]{64}$")
 
             (root / "unexpected.json").write_text("{}\n", encoding="utf-8")
-            with self.assertRaisesRegex(verify.VerificationError, "inventory"):
+            with self.assertRaisesRegex(verify.sources.VerificationError, "inventory"):
                 verify.contract_catalog_state(root)
 
     def test_contract_catalog_rejects_hardlinked_manifest_data(self) -> None:
@@ -235,7 +235,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
             manifest = root / "core.models" / "plugin.json"
             os.link(manifest, root.parent / "manifest-hardlink")
 
-            with self.assertRaisesRegex(verify.VerificationError, "single-link"):
+            with self.assertRaisesRegex(verify.sources.VerificationError, "single-link"):
                 verify.contract_catalog_state(root)
 
     def test_origin_fence_accepts_only_modules_under_internal_package_root(self) -> None:
@@ -268,7 +268,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
     def test_installed_package_root_cannot_be_spoofed_to_broad_root(self) -> None:
         with (
             patch.object(verify.sysconfig, "get_path", return_value="/"),
-            self.assertRaisesRegex(verify.VerificationError, "outside its prefix"),
+            self.assertRaisesRegex(verify.sources.VerificationError, "outside its prefix"),
         ):
             verify.installed_core_package_root()
 
@@ -297,7 +297,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
                 "candidate",
             )
 
-            expected = verify.repository_state(root)
+            expected = verify.sources.repository_state(root)
             fake_bin = root / ".git" / "adversarial-fake-bin"
             fake_bin.mkdir()
             fake_git = fake_bin / "git"
@@ -326,15 +326,15 @@ class InstalledVerifierContractTests(unittest.TestCase):
 
             with (
                 patch.dict(os.environ, hostile, clear=True),
-                patch.object(verify.subprocess, "run", side_effect=observed_run),
+                patch.object(verify.sources.subprocess, "run", side_effect=observed_run),
             ):
-                actual = verify.repository_state(root)
+                actual = verify.sources.repository_state(root)
             self.assertEqual(actual, expected)
             self.assertTrue(observed_timeouts)
-            self.assertEqual(set(observed_timeouts), {verify.GIT_TIMEOUT_SECONDS})
+            self.assertEqual(set(observed_timeouts), {verify.sources.GIT_TIMEOUT_SECONDS})
 
-            git_environment = verify.trusted_git_environment()
-            self.assertEqual(verify.trusted_git_executable(), "/usr/bin/git")
+            git_environment = verify.sources.trusted_git_environment()
+            self.assertEqual(verify.sources.trusted_git_executable(), "/usr/bin/git")
             self.assertEqual(git_environment["PATH"], "/usr/bin:/bin")
             for name in hostile:
                 if name in ("GIT_CONFIG_GLOBAL", "PATH"):
@@ -345,14 +345,14 @@ class InstalledVerifierContractTests(unittest.TestCase):
             alternates = root / ".git" / "objects" / "info" / "alternates"
             alternates.parent.mkdir(parents=True, exist_ok=True)
             alternates.write_text(str(root.parent / "redirected-objects") + "\n")
-            with self.assertRaisesRegex(verify.VerificationError, "alternate object store"):
-                verify.repository_state(root)
+            with self.assertRaisesRegex(verify.sources.VerificationError, "alternate object store"):
+                verify.sources.repository_state(root)
             alternates.unlink()
 
             commondir = root / ".git" / "commondir"
             commondir.write_text(".\n", encoding="utf-8")
-            with self.assertRaisesRegex(verify.VerificationError, "common-directory"):
-                verify.repository_state(root)
+            with self.assertRaisesRegex(verify.sources.VerificationError, "common-directory"):
+                verify.sources.repository_state(root)
             commondir.unlink()
 
             commit = _run_git_output(root, "rev-parse", "HEAD").strip()
@@ -360,15 +360,15 @@ class InstalledVerifierContractTests(unittest.TestCase):
             replacement_directory.mkdir(parents=True, exist_ok=True)
             replacement = replacement_directory / commit
             replacement.write_text(commit + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(verify.VerificationError, "replacement refs"):
-                verify.repository_state(root)
+            with self.assertRaisesRegex(verify.sources.VerificationError, "replacement refs"):
+                verify.sources.repository_state(root)
             replacement.unlink()
             replacement_directory.rmdir()
 
             packed_refs = root / ".git" / "packed-refs"
             packed_refs.write_text(commit + " refs/replace/adversarial\n", encoding="utf-8")
-            with self.assertRaisesRegex(verify.VerificationError, "packed references"):
-                verify.repository_state(root)
+            with self.assertRaisesRegex(verify.sources.VerificationError, "packed references"):
+                verify.sources.repository_state(root)
             packed_refs.unlink()
 
             race_marker = root / ".git" / "commondir"
@@ -381,10 +381,10 @@ class InstalledVerifierContractTests(unittest.TestCase):
                     race_marker.unlink()
 
             with (
-                patch.object(verify.subprocess, "run", side_effect=transient_redirect),
-                self.assertRaisesRegex(verify.VerificationError, "trusted Git inspection"),
+                patch.object(verify.sources.subprocess, "run", side_effect=transient_redirect),
+                self.assertRaisesRegex(verify.sources.VerificationError, "trusted Git inspection"),
             ):
-                verify.repository_state(root)
+                verify.sources.repository_state(root)
 
             git_directory = root / ".git"
             held_git_directory = root / ".git-held"
@@ -400,26 +400,26 @@ class InstalledVerifierContractTests(unittest.TestCase):
 
             with (
                 patch.object(
-                    verify.subprocess,
+                    verify.sources.subprocess,
                     "run",
                     side_effect=transient_git_directory_replacement,
                 ),
-                self.assertRaisesRegex(verify.VerificationError, "trusted Git inspection"),
+                self.assertRaisesRegex(verify.sources.VerificationError, "trusted Git inspection"),
             ):
-                verify.repository_state(root)
+                verify.sources.repository_state(root)
 
             hardlink = root / ".git" / "tracked-hardlink"
             os.link(root / "tracked.txt", hardlink)
-            with self.assertRaisesRegex(verify.VerificationError, "differs from its index"):
-                verify.repository_state(root)
+            with self.assertRaisesRegex(verify.sources.VerificationError, "differs from its index"):
+                verify.sources.repository_state(root)
             hardlink.unlink()
 
             cache = root / "__pycache__"
             cache.mkdir()
             (cache / "stale.cpython-314.pyc").write_bytes(b"stale executable material")
 
-            with self.assertRaisesRegex(verify.VerificationError, "ignored material"):
-                verify.repository_state(root)
+            with self.assertRaisesRegex(verify.sources.VerificationError, "ignored material"):
+                verify.sources.repository_state(root)
 
         for index_flag in ("--skip-worktree", "--assume-unchanged"):
             with self.subTest(index_flag=index_flag), tempfile.TemporaryDirectory() as tmpdir:
@@ -442,14 +442,15 @@ class InstalledVerifierContractTests(unittest.TestCase):
                 (root / "tracked.txt").write_text("hidden mutation\n", encoding="utf-8")
                 self.assertEqual(_run_git_output(root, "status", "--porcelain=v1"), "")
 
-                with self.assertRaisesRegex(verify.VerificationError, "index flags"):
-                    verify.repository_state(root)
+                with self.assertRaisesRegex(verify.sources.VerificationError, "index flags"):
+                    verify.sources.repository_state(root)
 
 
 def _write_contract_catalog(root: Path) -> None:
     manifests = {
         "core.models": "ai.branespace.core.models",
         "core.agent_runtime": "ai.branespace.core.agent_runtime",
+        "core.tools": "ai.branespace.core.tools",
     }
     for dirname, plugin_id in manifests.items():
         directory = root / dirname
@@ -462,24 +463,24 @@ def _write_contract_catalog(root: Path) -> None:
 
 def _run_git(root: Path, *arguments: str) -> None:
     subprocess.run(
-        (verify.trusted_git_executable(), "-C", str(root), *arguments),
+        (verify.sources.trusted_git_executable(), "-C", str(root), *arguments),
         check=True,
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        env=verify.trusted_git_environment(),
-        timeout=verify.GIT_TIMEOUT_SECONDS,
+        env=verify.sources.trusted_git_environment(),
+        timeout=verify.sources.GIT_TIMEOUT_SECONDS,
     )
 
 
 def _run_git_output(root: Path, *arguments: str) -> str:
     return subprocess.run(
-        (verify.trusted_git_executable(), "-C", str(root), *arguments),
+        (verify.sources.trusted_git_executable(), "-C", str(root), *arguments),
         check=True,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        env=verify.trusted_git_environment(),
-        timeout=verify.GIT_TIMEOUT_SECONDS,
+        env=verify.sources.trusted_git_environment(),
+        timeout=verify.sources.GIT_TIMEOUT_SECONDS,
     ).stdout
 
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from scripts.verify import command_output
+from scripts.engine_sources import command_output
 from tests.dynamic_agent_callback_fixture import DynamicAgentCallbackFixture
 from tests.test_agentic_engine_plugin import (
     branespace_repo,

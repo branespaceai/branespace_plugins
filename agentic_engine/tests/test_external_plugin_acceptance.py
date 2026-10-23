@@ -10,7 +10,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from scripts.verify import command_output
+from scripts.engine_sources import command_output
 from tests.core_runtime_mode import source_core_repository
 from tests.test_agentic_engine_plugin import (
     AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,

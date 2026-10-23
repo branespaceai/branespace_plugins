@@ -58,9 +58,11 @@ the evidence and return to R&D mode.
 
 Use the smallest relevant unit or runtime-provider module during R&D.
 `scripts/verify.py` is release tooling, not the ordinary development loop. Its
-default source/freeze tier runs the exact 147-test suite against the pinned
+default source/freeze tier declares the exact 241-test suite against the pinned
 clean Core source. Its `--installed-core` tier runs the frozen 27-test
-installed-compatible inventory, requires the exact closed two-manifest Core
+installed-compatible inventory, requires the exact closed three-manifest Core
 contract catalog, and proves every loaded Core module comes from the selected
 Python's installed package root. Report precisely which tier was and was not
-run.
+run. Inventory updates for current source do not qualify it or refresh the
+historical Core baseline. Focused source-layout regressions live in
+`scripts/test_verify_project.py`, outside both runtime inventories.

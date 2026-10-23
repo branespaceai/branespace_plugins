@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.verify import command_bytes
+from scripts.engine_sources import command_bytes
 from tests.test_agentic_engine_plugin import (
     AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
     AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
