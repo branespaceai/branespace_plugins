@@ -351,7 +351,7 @@ export function StudioApp(props: { host: StudioHost }) {
         onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
         onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
         onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
-        onTrackFlag={timeline.setTrackFlag} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} />
+        onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} />
     </div>
     <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFormat={format}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}

@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 VIEW_TYPE_ID = "cutroom.studio.view.v1"

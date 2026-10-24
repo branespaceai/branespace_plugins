@@ -385,3 +385,41 @@ describe("keyframes", () => {
     });
   });
 });
+
+describe("split at the playhead", () => {
+  it("cuts the selected clip alone, otherwise every clip under the playhead on unlocked tracks, and reports when nothing is there", () => {
+    createRoot((dispose) => {
+      const report = vi.fn();
+      const file = new File(["x"], "s.mp4");
+      const iso = { duration_us: 4 * SECOND, video: { width: 1280, height: 720 }, audio: { sampleRate: 48000 } } as unknown as IsoMedia;
+      const state = createTimelineState({ sources: () => [{ id: "s1", file, source: { kind: "iso", file, iso }, fingerprint: null }], report });
+      expect(state.addSource("s1", 1, 0)).toBe(true);
+      expect(state.addSource("s1", 2, 0)).toBe(true);
+      state.setSelectedClipId(null);
+      state.setPlayhead(0);
+      expect(state.canSplit()).toBe(false);
+      state.split();
+      expect(report).toHaveBeenLastCalledWith(expect.stringContaining("Nothing to split"), true);
+      state.setPlayhead(SECOND);
+      expect(state.canSplit()).toBe(true);
+      state.split();
+      expect(state.document().clips).toHaveLength(4);
+      expect(report).toHaveBeenLastCalledWith("Split 2 clips at the playhead.");
+      state.setTrackFlag(2, "locked", true);
+      state.setPlayhead(3 * SECOND);
+      state.split();
+      expect(state.document().clips.filter((clip) => clip.track === 1)).toHaveLength(3);
+      expect(state.document().clips.filter((clip) => clip.track === 2)).toHaveLength(2);
+      const head = state.document().clips.find((clip) => clip.track === 1 && clip.start_us === 0)!;
+      state.setSelectedClipId(head.id);
+      state.setPlayhead(SECOND / 2);
+      state.split();
+      expect(state.document().clips.filter((clip) => clip.track === 1)).toHaveLength(4);
+      expect(state.document().clips.filter((clip) => clip.track === 2)).toHaveLength(2);
+      expect(state.selectedClipId()).not.toBe(head.id);
+      state.undo();
+      expect(state.document().clips.filter((clip) => clip.track === 1)).toHaveLength(3);
+      dispose();
+    });
+  });
+});

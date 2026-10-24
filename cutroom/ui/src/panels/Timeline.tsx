@@ -30,6 +30,9 @@ export interface TimelineProps {
   onApplyEffect: (clipId: string, type: EffectType) => void;
   onApplyTransition: (clipId: string, type: TransitionType) => void;
   onTrackFlag: (track: number, flag: TrackFlag, value: boolean) => void;
+  /** The Split control: cuts at the playhead; absent when the host offers no split. */
+  onSplit?: () => void;
+  canSplit?: Accessor<boolean>;
   /** The animated property whose keyframes the selected clip shows; the first animated one when unset or not animated. */
   shownProperty: Accessor<AnimatedProperty | null>;
   onShowProperty: (property: AnimatedProperty) => void;
@@ -178,6 +181,7 @@ export function Timeline(props: TimelineProps) {
       <span class="studio-timecode studio-timeline-timecode" aria-label="Playhead time">{timecode(props.playhead(), fpsMilli())}</span>
       <span class="studio-panel-sub studio-mono">{settings().fps_num / settings().fps_den} fps · {timecode(duration(), fpsMilli())} · {settings().width}×{settings().height}</span>
       <span class="studio-panel-tools">
+        <Show when={props.onSplit}><Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Split at playhead" title="Split the clips under the playhead (S)" disabled={!props.canSplit?.()} onClick={() => props.onSplit?.()}><StudioIcon name="scissors" /></Button></Show>
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Snapping" aria-pressed={snapping()} title={snapping() ? "Snapping on" : "Snapping off"} onClick={() => setSnapping(!snapping())}><StudioIcon name="magnet" /></Button>
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(1 / 1.5)}><Icon name="minus" /></Button>
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1.5)}><Icon name="plus" /></Button>

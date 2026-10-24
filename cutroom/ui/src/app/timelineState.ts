@@ -4,7 +4,7 @@ import { offlineMedia as offlineMediaList } from "./relink";
 import type { ProgramSources } from "../media/timelinePlayer";
 import { TimelineHistory } from "../timeline/history";
 import { sameCut } from "../timeline/storage";
-import { clipDuration, emptyTimeline, frameDuration, timelineDuration, videoClipAt, type TimelineDocument, type TimelineMedia, type TimelineSettings, type TrackFlag } from "../timeline/model";
+import { clipDuration, clipEnd, emptyTimeline, frameDuration, timelineDuration, toFrameGrid, trackFlag, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineSettings, type TrackFlag } from "../timeline/model";
 import { addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle, type OperationResult } from "../timeline/operations";
 import { PROPERTY_LABELS, keyframesOf, neighbourKeyframe, type AnimatedProperty, type Easing } from "../timeline/keyframes";
 import { DEFAULT_TITLE, type EffectType, type TitleSpec, type TransitionType } from "../timeline/effects";
@@ -69,7 +69,31 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     commit(current);
   }
   function selectedOrUnderPlayhead(): string | null { return selectedClipId() ?? videoClipAt(document(), playhead())?.id ?? null; }
-  function split() { const id = selectedOrUnderPlayhead(); if (id) apply(splitClip(document(), id, playhead())); }
+  /** What Split cuts: the selected clip when the playhead is inside it, otherwise every clip under the playhead on an unlocked track. */
+  function splitTargets(): TimelineClip[] {
+    const current = document();
+    const at = toFrameGrid(playhead(), current.settings);
+    const inside = (clip: TimelineClip) => clip.start_us < at && at < clipEnd(clip);
+    const selected = current.clips.find((clip) => clip.id === selectedClipId());
+    if (selected && inside(selected)) return trackFlag(current, selected.track, "locked") ? [] : [selected];
+    return current.clips.filter((clip) => inside(clip) && !trackFlag(current, clip.track, "locked"));
+  }
+  const canSplit = createMemo(() => splitTargets().length > 0);
+  /** Cuts at the playhead as Premiere's Add Edit does: one history entry whether one clip or every unlocked track is cut. */
+  function split() {
+    const targets = splitTargets();
+    if (!targets.length) { options.report("Nothing to split: put the playhead inside a clip on an unlocked track.", true); return; }
+    let next = document();
+    let tail: string | undefined;
+    for (const clip of targets) {
+      const result = splitClip(next, clip.id, playhead());
+      if (!result.ok) { options.report(result.reason, true); return; }
+      next = result.document; tail = result.clipId;
+    }
+    commit(next);
+    if (targets.length === 1 && tail) setSelectedClipId(tail);
+    options.report(targets.length === 1 ? "Split the clip at the playhead." : `Split ${targets.length} clips at the playhead.`);
+  }
   function remove() { const id = selectedClipId(); if (!id) return; if (apply(removeClip(document(), id))) setSelectedClipId(null); }
   function trimToPlayhead(edge: "start" | "end") {
     const id = selectedOrUnderPlayhead(); if (!id) return;
@@ -159,7 +183,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   const selectedOnVideoTrack = createMemo(() => { const clip = selectedClip(); return clip ? document().tracks[clip.track]?.kind === "video" : false; });
 
   return { document, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
-    addSource, load, previewEdit, commitEdit, split, remove, trimToPlayhead, undo, redo, applySettings, nudge,
+    addSource, load, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
     editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle,
     selectedClip, selectedMedia, selectedOnVideoTrack };
 }

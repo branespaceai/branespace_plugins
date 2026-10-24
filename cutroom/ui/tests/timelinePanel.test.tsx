@@ -248,3 +248,23 @@ describe("timeline panel", () => {
     expect(document.querySelector<HTMLInputElement>("[aria-label='Fade in value']")).not.toBeNull();
   });
 });
+
+describe("split control", () => {
+  it("shows a Split button that follows canSplit and calls onSplit", () => {
+    const onSplit = vi.fn();
+    const [can, setCan] = createSignal(false);
+    const doc = documentWithClips();
+    const root = window.document.createElement("div");
+    window.document.body.append(root);
+    cleanups.push(render(() => <Timeline document={() => doc} playhead={() => 0} selectedClipId={() => null} offlineMediaIds={() => new Set<string>()} artwork={() => ({})}
+      onSeek={() => undefined} onSelect={() => undefined} onPreview={() => undefined} onCommit={() => undefined} onDropMedia={() => undefined}
+      onApplyEffect={() => undefined} onApplyTransition={() => undefined} onTrackFlag={() => undefined} shownProperty={() => null} onShowProperty={() => undefined}
+      onSplit={onSplit} canSplit={can} />, root));
+    const button = window.document.querySelector<HTMLButtonElement>("[aria-label='Split at playhead']")!;
+    expect(button.disabled).toBe(true);
+    setCan(true);
+    expect(button.disabled).toBe(false);
+    button.click();
+    expect(onSplit).toHaveBeenCalledTimes(1);
+  });
+});

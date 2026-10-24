@@ -2,6 +2,10 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.5.1 adds a **Split** control to the timeline header (the S
+key does the same): it cuts the selected clip at the playhead or, with
+nothing selected, every clip under the playhead on the unlocked tracks,
+as Premiere's Add Edit does.
 Version 0.5.0 adds keyframe animation in the After Effects manner: the
 stopwatch beside Position X and Y, Scale, Rotation, Opacity and Audio
 gain in the inspector turns the value into keyframes at the playhead;
@@ -65,7 +69,9 @@ a short test video in the tab so the editor can be tried without any
 file. The design notes in `docs/design/` record each slice.
 
 Keyboard: Space play/pause, L play, K pause, J pause and jump back one
-second, S split, Delete remove, [ and ] trim the selected clip to the
+second, S split at the playhead (the selected clip, or every clip under
+the playhead on unlocked tracks; the timeline header has the same
+button), Delete remove, [ and ] trim the selected clip to the
 playhead, Home/End, arrows step one frame (Shift: one second),
 Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo, ` maximise or restore the
 frame under the last click. Splitters take focus and move with the
