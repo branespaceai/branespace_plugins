@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 VIEW_TYPE_ID = "cutroom.studio.view.v1"
@@ -306,7 +306,11 @@ def timeline_schema() -> dict[str, Any]:
 PROJECT_FIELDS: dict[str, dict[str, Any]] = {
     "name": text(minimum=1, maximum=160),
     "description": text(maximum=1024),
-    "format": choice("1080p", "720p", "vertical_1080x1920", "square_1080"),
+    "format": choice("1080p", "720p", "vertical_1080x1920", "square_1080", "custom"),
+    # A custom frame: both apply only when format is "custom"; H.264 needs even numbers, so the
+    # Studio rounds odd values down.
+    "custom_width": integer(minimum=16, maximum=8192),
+    "custom_height": integer(minimum=16, maximum=8192),
     "frame_rate": choice("24", "25", "30", "50", "60"),
     "status": choice("draft", "in_progress", "rendered", "archived"),
     "tags": tags(),
@@ -358,6 +362,8 @@ CONTROLS = {
     "width": "integer",
     "height": "integer",
     "size_bytes": "integer",
+    "custom_width": "integer",
+    "custom_height": "integer",
     "fingerprint": "text",
     "tags": "tags",
     "notes": "multiline_text",
@@ -376,6 +382,8 @@ LABELS = {
     "width": "Width (px)",
     "height": "Height (px)",
     "size_bytes": "Size (bytes)",
+    "custom_width": "Custom width (px)",
+    "custom_height": "Custom height (px)",
     "fingerprint": "Fingerprint",
     "tags": "Tags",
     "notes": "Notes",
@@ -388,7 +396,17 @@ RECORDS: tuple[dict[str, Any], ...] = (
         "description": "A Cutroom Studio project: its format, frame rate, status and notes.",
         "fields": PROJECT_FIELDS,
         "required": ("name", "format", "frame_rate", "status"),
-        "form_fields": ("name", "description", "format", "frame_rate", "status", "tags", "notes"),
+        "form_fields": (
+            "name",
+            "description",
+            "format",
+            "custom_width",
+            "custom_height",
+            "frame_rate",
+            "status",
+            "tags",
+            "notes",
+        ),
         "summary": ("format", "frame_rate", "status"),
         "semantic": ("name", "description", "notes", "yield_text"),
     },

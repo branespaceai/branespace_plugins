@@ -1,13 +1,14 @@
 import { Button, Icon } from "@brane-uikit";
-import { createMemo, createSignal, on, onCleanup, Show, untrack, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack, type Accessor } from "solid-js";
 import { StudioApp, type Selection } from "../app/App";
-import { formats } from "../app/config";
+import { formatLabel } from "../app/config";
 import type { HostProject, InspectorView, StudioHandle, StudioHost } from "../app/host";
 import { StudioIcon } from "../panels/icons";
 import { emptyTimeline } from "../timeline/model";
 import type { ContextBridge } from "./bridge";
 import { caption } from "./common";
-import { buildEditorProposal, cutChanged, editorProposalProblem, parseEditorRecord, RECORD_BUDGET_BYTES, type EditorRecord } from "./editorModel";
+import { applyDraft, buildEditorProposal, cutChanged, draftChanged, draftOf, editorProposalProblem, parseEditorRecord, RECORD_BUDGET_BYTES, type EditorRecord, type ProjectDraft } from "./editorModel";
+import { ProjectSettings } from "./ProjectSettings";
 import { documentBytes } from "./mediaModel";
 import { createSubjectStore, type SubjectStore } from "./subject";
 
@@ -23,12 +24,19 @@ export function Editor(props: { bridge: ContextBridge }) {
   const removeClosed = props.bridge.onClosed(() => setClosed(true));
   const [studio, setStudio] = createSignal<StudioHandle | null>(null);
   onCleanup(() => { removeClosed(); store.dispose(); });
-  const project = createMemo((): HostProject | null => { const context = store.context(); return context ? { label: context.record.label, document: context.document } : null; });
+  // Project settings the user edits here; every completed read resets them to the record, like the cut.
+  const [draft, setDraft] = createSignal<ProjectDraft | null>(null);
+  createEffect(on(store.loads, () => { const model = untrack(store.model); setDraft(model ? draftOf(model.project) : null); }));
+  const draftDocument = createMemo(() => { const context = store.context(); const current = draft(); return context ? (current ? applyDraft(context.document, current) : context.document) : null; });
+  const project = createMemo((): HostProject | null => { const context = store.context(); return context ? { label: context.record.label, document: draftDocument() } : null; });
   // Every completed read hands the Studio the saved cut, or an empty one when the record has none.
   const cut = createMemo(on(store.loads, (load) => { const model = untrack(store.model); return model ? { document: model.timeline ?? emptyTimeline(), load } : null; }));
   const current = () => studio()?.timeline.document() ?? null;
-  const proposal = createMemo(() => { const context = store.context(); const timeline = current(); return context && timeline ? buildEditorProposal(context.document, timeline) : null; });
-  const changed = createMemo(() => { const context = store.context(); const timeline = current(); return !!context && !!timeline && cutChanged(timeline, context.document.timeline); });
+  const proposal = createMemo(() => { const document = draftDocument(); const timeline = current(); return document && timeline ? buildEditorProposal(document, timeline) : null; });
+  const changed = createMemo(() => {
+    const context = store.context(); const timeline = current(); const settings = draft();
+    return !!context && !!timeline && (cutChanged(timeline, context.document.timeline) || (settings !== null && draftChanged(context.document, settings)));
+  });
   const problem = createMemo(() => { const draft = proposal(); const timeline = current(); return draft && timeline ? editorProposalProblem(draft, timeline) : null; });
   const canSave = () => store.canSave() && changed() && !problem();
   async function save() { const draft = proposal(); if (!draft || !canSave()) return; await store.save(draft); }
@@ -48,8 +56,9 @@ export function Editor(props: { bridge: ContextBridge }) {
     const context = store.context(); const model = store.model();
     if (!context || !model) return null;
     const facts = model.project;
-    return { title: facts.name, note: "Change these in the Branespace form. The cut saves from here through Branespace's review.",
-      rows: [["Format", formats[facts.format]?.label ?? facts.format], ["Frame rate", `${facts.frame_rate} fps`], ["Status", caption(facts.status)], ["Tags", facts.tags.join(", ") || "Not set"],
+    const settings = draftDocument() ?? context.document;
+    return { title: facts.name, note: "Format, size and frame rate save with the cut from here; the other fields change in the Branespace form.",
+      rows: [["Format", formatLabel(settings)], ["Frame rate", `${String(settings.frame_rate)} fps`], ["Status", caption(facts.status)], ["Tags", facts.tags.join(", ") || "Not set"],
         ["Description", facts.description || "Not set"], ["Notes", facts.notes || "Not set"], ["Revision", String(context.record.revision)], ["Changed", context.record.changed_at]] };
   }
   const host: StudioHost = {
@@ -57,6 +66,9 @@ export function Editor(props: { bridge: ContextBridge }) {
     attach: setStudio, inspect,
     library: () => <ProjectLibrary store={store} studio={studio} />,
     libraryCount: () => (store.context() ? 1 : 0),
+    inspectorPanel: () => <Show when={studio()?.selection().kind === "project" && draft()}>
+      <ProjectSettings draft={() => draft()!} disabled={() => !store.connected() || store.busy() || store.uncertain()} onChange={(patch) => setDraft((value) => value ? { ...value, ...patch } : value)} />
+    </Show>,
     toolbar: () => <>
       <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Reload the saved project" title="Reload the saved project (replaces an unsaved cut)" disabled={store.busy() || !store.connected()} onClick={() => void store.load(true)}><Icon name="reset" /></Button>
       <Button variant="primary" size="small" disabled={!canSave()} onClick={() => void save()}><Icon name="check" />Save to Branespace</Button>
@@ -70,7 +82,7 @@ function ProjectLibrary(props: { store: SubjectStore<EditorRecord>; studio: Acce
   const context = () => props.store.context();
   const model = () => props.store.model();
   const selected = () => props.studio()?.selection().kind === "project";
-  const formatName = () => (formats[model()!.project.format]?.label ?? model()!.project.format).replace(/\s*\(.*\)$/, "");
+  const formatName = () => formatLabel(model()!.project).replace(/\s*\(.*\)$/, "");
   return <>
     <h3 class="studio-group-title">Project</h3>
     <ul class="studio-list" aria-label="Project">

@@ -227,6 +227,31 @@ class ContextualViewTests(unittest.TestCase):
             sorted(timeline["properties"]), ["clips", "media", "schema", "settings", "tracks"]
         )
 
+    def test_project_schema_offers_presets_and_a_custom_frame(self) -> None:
+        value = manifest()
+        project = next(
+            item
+            for item in value["domain_record_types"]
+            if item["record_type_id"] == "cutroom.project.v1"
+        )
+        properties = project["record_schema"]["properties"]
+        self.assertIn("custom", properties["format"]["enum"])
+        for key in ("custom_width", "custom_height"):
+            self.assertEqual((properties[key]["minimum"], properties[key]["maximum"]), (16, 8192))
+            self.assertNotIn(key, project["record_schema"]["required"])
+        forms = {
+            (item["domain_record_type_id"], item["operation"]): [
+                field["name"] for field in item.get("fields", [])
+            ]
+            for item in value["domain_record_presentations"]
+        }
+        for operation in ("create", "update"):
+            self.assertIn("custom_width", forms[("cutroom.project.v1", operation)])
+            self.assertIn("custom_height", forms[("cutroom.project.v1", operation)])
+        config = ui_source("app", "config.ts")
+        self.assertIn('export const customFormat = "custom"', config)
+        self.assertIn("CUSTOM_SIZE = { minimum: 16, maximum: 8192 }", config)
+
     def test_media_schema_admits_what_the_player_writes_and_nothing_more(self) -> None:
         value = manifest()
         media = next(

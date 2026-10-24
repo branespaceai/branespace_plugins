@@ -1,11 +1,11 @@
 import { Button, Icon } from "@brane-uikit";
-import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { PresentationMethod, StudioBridge } from "../bridge/client";
 import type { Document, RecordSummary } from "../bridge/validation";
 import { bytesText, durationText, valueText } from "../panels/Inspector";
 import { RecordLibrary } from "../panels/Library";
 import { StudioApp, type Selection } from "./App";
-import { formats, mediaType, projectType } from "./config";
+import { formatLabel, mediaType, projectType } from "./config";
 import type { HostProject, InspectorView, StudioHandle, StudioHost } from "./host";
 
 const outcomeMessages: Record<string, string> = {
@@ -101,8 +101,8 @@ export function createWorkspaceHost(bridge: StudioBridge): StudioHost {
       const record = selectedProject();
       if (!record) return null;
       const document = documents()[record.record_id] ?? null;
-      const chosen = typeof document?.format === "string" && document.format in formats ? formats[document.format]!.label : valueText(document, "format");
-      return { title: record.label, note: document ? `Edit opens the Branespace form. ${CANNOT_SAVE}` : "Reading the project…", rows: [
+      const chosen = document ? formatLabel(document) : valueText(document, "format");
+      return { title: record.label, note: document ? `Edit project opens the Branespace form. ${CANNOT_SAVE}` : "Reading the project…", rows: [
         ["Format", chosen], ["Frame rate", `${valueText(document, "frame_rate")} fps`],
         ["Status", valueText(document, "status")], ["Tags", valueText(document, "tags")], ["Description", valueText(document, "description")],
         ["Notes", valueText(document, "notes")], ["Revision", String(record.revision)], ["Changed", record.changed_at]] };
@@ -129,6 +129,9 @@ export function createWorkspaceHost(bridge: StudioBridge): StudioHost {
       onDeleteRecord={(id) => void present("domain_records.present_delete", mediaType.id, id)} />,
     libraryTools: () => <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Add asset" title="Add a media asset record" disabled={disabled()} onClick={() => void present("domain_records.present_create", mediaType.id)}><Icon name="plus" /></Button>,
     libraryCount: () => projects().length + mediaRecords().length,
+    inspectorPanel: () => <Show when={selectedProject()}>{(record) => <div class="studio-field-actions">
+      <Button variant="secondary" size="small" disabled={disabled()} onClick={() => void present("domain_records.present_update", projectType.id, record().record_id)}><Icon name="edit" />Edit project</Button>
+    </div>}</Show>,
     toolbar: () => <>
       <Button variant="secondary" size="small" disabled={disabled()} onClick={() => void present("domain_records.present_create", projectType.id)}><Icon name="plus" />New project</Button>
       <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Refresh records" title="Refresh records" disabled={disabled()} onClick={() => void refresh()}><Icon name="reset" /></Button>

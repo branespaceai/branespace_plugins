@@ -41,6 +41,8 @@ export interface StudioHost {
   /** The browser's Library tab, its header tools and its tab count. Created once; keep them reactive through signals. */
   library(): JSX.Element;
   libraryTools?(): JSX.Element;
+  /** Host content under the inspector's facts (an edit action, or editable project settings). Created once. */
+  inspectorPanel?(): JSX.Element;
   libraryCount(): number;
   toolbar(): JSX.Element;
   footer(): JSX.Element;

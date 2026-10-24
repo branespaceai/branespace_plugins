@@ -2,7 +2,8 @@ import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { Editor } from "../../src/contextual/Editor";
-import { buildEditorProposal, cutYieldText, parseEditorRecord, printable } from "../../src/contextual/editorModel";
+import { applyDraft, buildEditorProposal, cutYieldText, draftChanged, draftOf, parseEditorRecord, printable } from "../../src/contextual/editorModel";
+import { projectFrame } from "../../src/app/config";
 import { fingerprint } from "../../src/media/inspect";
 import { emptyTimeline, type TimelineMedia } from "../../src/timeline/model";
 import { addClip, addEffect, addTitle, updateClip } from "../../src/timeline/operations";
@@ -89,7 +90,7 @@ describe("project editor", () => {
     expect(button("Undo").disabled).toBe(true);
     expect(bridge.proposeUpdate).not.toHaveBeenCalled();
     document.querySelector<HTMLButtonElement>(".studio-library .studio-row-main")!.click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("Change these in the Branespace form"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("the other fields change in the Branespace form"));
     expect(document.body.textContent).toContain("Use take 3.");
   });
   it("relinks the file by fingerprint when it is opened, then proposes the complete record with the cut and relevance text", async () => {
@@ -192,5 +193,44 @@ describe("project editor", () => {
     const parsed = parseEditorRecord({ ...project, timeline: toStored(document) });
     expect(parsed.timeline!.media[0]!.title!.text).toBe("Hello\nworld");
     expect(parseEditorRecord(project).timeline).toBeNull();
+  });
+});
+
+describe("project settings in the editor", () => {
+  it("edits a custom frame in the inspector, follows it in the readout, refuses to save without a size and proposes the fields with the cut", async () => {
+    const { bridge } = fakeBridge(contextRead({ ...project, format: "custom" }));
+    mount(bridge);
+    await vi.waitFor(() => expect(footer()).toContain("Set a custom width and height"));
+    expect(document.body.textContent).toContain("Custom · 30 fps");
+    expect(button("Save to Branespace").disabled).toBe(true);
+    document.querySelector<HTMLButtonElement>(".studio-library .studio-row-main")!.click();
+    await vi.waitFor(() => expect(document.querySelector("[aria-label='Width (px)']")).not.toBeNull());
+    expect(document.body.textContent).toContain("Custom (size not set)");
+    const width = document.querySelector<HTMLInputElement>("[aria-label='Width (px)']")!;
+    const height = document.querySelector<HTMLInputElement>("[aria-label='Height (px)']")!;
+    width.value = "1441"; width.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(footer()).toContain("Set a custom width and height"));
+    expect(button("Save to Branespace").disabled).toBe(true);
+    height.value = "1080"; height.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Custom (1440 x 1080) · 30 fps"));
+    expect(footer()).toContain("Unsaved changes");
+    expect(button("Save to Branespace").disabled).toBe(false);
+    button("Save to Branespace").click();
+    await vi.waitFor(() => expect(status()).toBe("Save cancelled. Your draft is preserved."));
+    const [, proposed] = vi.mocked(bridge.proposeUpdate).mock.calls[0]!;
+    expect(proposed).toMatchObject({ format: "custom", custom_width: 1440, custom_height: 1080, frame_rate: "30" });
+    expect((proposed.timeline as Stored).settings).toMatchObject({ width: 1440, height: 1080 });
+  });
+  it("drops the custom size when a preset is chosen, flags any changed setting and rounds custom sizes to even pixels", () => {
+    const record = { ...project, format: "custom", custom_width: 1440, custom_height: 1080 } as unknown as Document;
+    const draft = draftOf(parseEditorRecord(record).project);
+    expect(draftChanged(record, draft)).toBe(false);
+    const preset = applyDraft(record, { ...draft, format: "720p" });
+    expect(preset).not.toHaveProperty("custom_width");
+    expect(preset.format).toBe("720p");
+    expect(draftChanged(record, { ...draft, frame_rate: "25" })).toBe(true);
+    expect(projectFrame({ format: "custom", custom_width: 17, custom_height: 8192 })).toEqual({ width: 16, height: 8192, label: "Custom (16 x 8192)" });
+    expect(projectFrame({ format: "custom", custom_width: 15, custom_height: 100 })).toBeNull();
+    expect(projectFrame({ format: "720p" })).toMatchObject({ width: 1280, height: 720 });
   });
 });

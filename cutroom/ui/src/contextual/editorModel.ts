@@ -1,3 +1,4 @@
+import { customFormat, projectFrame } from "../app/config";
 import type { Document, Json } from "../bridge/validation";
 import type { TimelineDocument } from "../timeline/model";
 import { fromStored, storedEquals, storedProblem, toStored, type Stored } from "../timeline/storage";
@@ -6,6 +7,26 @@ import { parseProject, type ProjectModel } from "./ProjectCard";
 
 /** A project record as the editor reads it: the project's own fields and its saved cut, when it has one. */
 export interface EditorRecord { project: ProjectModel; timeline: TimelineDocument | null }
+/** The project settings the editor may change: format, the custom frame and the frame rate. */
+export interface ProjectDraft { format: string; custom_width: number | null; custom_height: number | null; frame_rate: string }
+export function draftOf(project: ProjectModel): ProjectDraft {
+  return { format: project.format, custom_width: project.custom_width, custom_height: project.custom_height, frame_rate: project.frame_rate };
+}
+/** The record with the draft settings written in; custom width and height exist only while the format is custom. */
+export function applyDraft(document: Document, draft: ProjectDraft): Document {
+  const next = clone(document);
+  next.format = draft.format;
+  next.frame_rate = draft.frame_rate;
+  for (const key of ["custom_width", "custom_height"] as const) {
+    const value = draft.format === customFormat ? draft[key] : null;
+    if (value === null) delete next[key]; else next[key] = value;
+  }
+  return next;
+}
+export function draftChanged(document: Document, draft: ProjectDraft): boolean {
+  const next = applyDraft(document, draft);
+  return (["format", "custom_width", "custom_height", "frame_rate"] as const).some((key) => next[key] !== document[key]);
+}
 /**
  * Core measures the record inside a canonical envelope (57 bytes for this type) and counts control characters wider
  * than JSON.stringify does; the margin below the 64 KiB document limit covers both.
@@ -75,6 +96,7 @@ const kib = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`;
 export function editorProposalProblem(draft: Document, timeline: TimelineDocument): string | null {
   const problem = storedProblem(timeline);
   if (problem) return problem;
+  if (draft.format === customFormat && !projectFrame(draft)) return "Set a custom width and height (16 to 8192 pixels) in Project settings before saving.";
   if (semanticBytes(draft, true) > SEMANTIC_BUDGET_BYTES) return "The project's name, description and notes exceed Branespace's 2 KiB relevance text budget. Shorten the notes in the project form before saving the cut.";
   const bytes = documentBytes(draft);
   if (bytes > RECORD_BUDGET_BYTES) return `The cut is too large for the project record (${kib(bytes)} of ${kib(RECORD_BUDGET_BYTES)}). Remove clips, effects or keyframes to save it.`;

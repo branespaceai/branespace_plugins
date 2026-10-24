@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -72,8 +72,19 @@
               "1080p",
               "720p",
               "vertical_1080x1920",
-              "square_1080"
+              "square_1080",
+              "custom"
             ]
+          },
+          "custom_width": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 8192
+          },
+          "custom_height": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 8192
           },
           "frame_rate": {
             "type": "string",
@@ -954,6 +965,16 @@
           "control": "select"
         },
         {
+          "name": "custom_width",
+          "label": "Custom width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "custom_height",
+          "label": "Custom height (px)",
+          "control": "integer"
+        },
+        {
           "name": "frame_rate",
           "label": "Frame rate",
           "control": "select"
@@ -999,6 +1020,16 @@
           "control": "select"
         },
         {
+          "name": "custom_width",
+          "label": "Custom width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "custom_height",
+          "label": "Custom height (px)",
+          "control": "integer"
+        },
+        {
           "name": "frame_rate",
           "label": "Frame rate",
           "control": "select"
@@ -1041,6 +1072,16 @@
           "name": "format",
           "label": "Format",
           "control": "select"
+        },
+        {
+          "name": "custom_width",
+          "label": "Custom width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "custom_height",
+          "label": "Custom height (px)",
+          "control": "integer"
         },
         {
           "name": "frame_rate",

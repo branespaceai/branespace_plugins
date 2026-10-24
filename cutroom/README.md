@@ -2,6 +2,14 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.5.2 adds a custom format: a project's Format may be `custom`
+with a width and height of its own (even numbers, 16 to 8192 pixels) in
+the host form; the Studio, the project card and the Render sheet follow
+it, and the Render sheet offers the project's frame first. The editor
+view edits the format, custom size and frame rate under **Project
+settings** in the inspector and saves them with the cut through the
+same review; the workspace inspector gains an **Edit project** button
+that opens the host form.
 Version 0.5.1 adds a **Split** control to the timeline header (the S
 key does the same): it cuts the selected clip at the playhead or, with
 nothing selected, every clip under the playhead on the unlocked tracks,
@@ -82,7 +90,8 @@ Effects tab onto clips.
 ## What is durable, what is not
 
 - `cutroom.project.v1` and `cutroom.media.v1` are Branespace records
-  with host-rendered forms. Projects hold format, frame rate, status,
+  with host-rendered forms. Projects hold a format (a preset, or a
+  custom frame with its own width and height), frame rate, status,
   tags and notes; media assets describe a file (name, kind, container,
   codecs, duration, dimensions, size, fingerprint, marks) but never its
   bytes.

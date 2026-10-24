@@ -16,7 +16,7 @@ import { Splitter } from "../panels/Splitter";
 import { StudioIcon } from "../panels/icons";
 import { Timeline } from "../panels/Timeline";
 import type { TimelineSettings } from "../timeline/model";
-import { formats, requestBudget, title } from "./config";
+import { formats, projectFrame, requestBudget, title } from "./config";
 import type { InspectorView, StudioHandle, StudioHost } from "./host";
 import { DEFAULT_PRESET, MIN_SIDE_PX, MIN_TIMELINE_PX, PRESET_IDS, PRESETS, RAIL_PX, clampLayout, gridTemplate, matchingPreset, panelShown, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized,
   type PanelId, type ResizablePanel, type Viewport, type WorkspaceLayout, type WorkspacePreset } from "./layout";
@@ -34,9 +34,9 @@ export type Selection = { kind: "none" } | { kind: "project"; id: string } | { k
 function newSessionId(): string { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
 /** Timeline settings a project record dictates: its format's size and its frame rate. */
 export function projectSettings(document: Document | null): Partial<TimelineSettings> {
-  const format = typeof document?.format === "string" && document.format in formats ? document.format : null;
+  const frame = projectFrame(document);
   const frameRate = typeof document?.frame_rate === "string" ? Number(document.frame_rate) : NaN;
-  return { ...(format ? { width: formats[format]!.width, height: formats[format]!.height } : {}),
+  return { ...(frame ? { width: frame.width, height: frame.height } : {}),
     ...(Number.isFinite(frameRate) && frameRate > 0 ? { fps_num: frameRate, fps_den: 1 } : {}) };
 }
 
@@ -83,9 +83,12 @@ export function StudioApp(props: { host: StudioHost }) {
   const libraryTools = host.libraryTools?.();
   const toolbar = host.toolbar();
   const footer = host.footer();
+  const inspectorPanel = host.inspectorPanel?.();
   const projectDocument = () => host.project()?.document ?? null;
   const projectName = () => host.project()?.label ?? null;
+  /** The preset key when the project uses one; a custom frame reaches the panels through the timeline settings instead. */
   const format = createMemo(() => { const value = projectDocument()?.format; return typeof value === "string" && value in formats ? value : null; });
+  const frame = createMemo(() => projectFrame(projectDocument()));
 
   async function addFiles(files: File[], relinkId?: string) {
     const entries: SessionMedia[] = files.slice(0, 24).map((file) => ({ id: newSessionId(), file, facts: null, source: null, error: null }));
@@ -238,7 +241,7 @@ export function StudioApp(props: { host: StudioHost }) {
     report(`${PRESETS[id].label} workspace.`);
   }
   /** The frame controls a panel header shows; collapse folds the panel into its rail. */
-  function frame(id: PanelId, collapse?: ResizablePanel, collapseIcon?: "left" | "right" | "chevron"): FrameState {
+  function panelFrame(id: PanelId, collapse?: ResizablePanel, collapseIcon?: "left" | "right" | "chevron"): FrameState {
     return { id, maximized: layout().maximized === id, onMaximize: () => setLayout(toggleMaximized(layout(), id)),
       onCollapse: collapse ? () => setLayout(setCollapsed(layout(), collapse, true)) : undefined, collapseIcon };
   }
@@ -281,9 +284,9 @@ export function StudioApp(props: { host: StudioHost }) {
   });
 
   const projectReadout = () => {
-    const chosen = format();
+    const chosen = frame();
     const settings = timeline.document().settings;
-    return `${chosen ? formats[chosen]!.label : `${settings.width} × ${settings.height}`} · ${settings.fps_num / settings.fps_den} fps`;
+    return `${chosen ? chosen.label : `${settings.width} × ${settings.height}`} · ${settings.fps_num / settings.fps_den} fps`;
   };
   return <main class="studio" ref={main} aria-label={`${title} workspace`} data-maximized={layout().maximized ?? undefined} classList={{ "studio-stacked": template().stacked }}
     style={template().stacked ? undefined : { "grid-template-rows": template().rows }} onPointerDown={(event) => rememberPanel(event.target)} onFocusIn={(event) => rememberPanel(event.target)}>
@@ -319,7 +322,7 @@ export function StudioApp(props: { host: StudioHost }) {
     </header>
     <div class="studio-body" hidden={layout().maximized === "timeline"} style={template().stacked ? undefined : { "grid-template-columns": template().columns }}>
       <div class="studio-cell" hidden={!shown("browser") || folded("browser")}>
-        <Browser tab={browserTab} onTab={setBrowserTab} frame={frame("browser", "browser", "left")} library={library} libraryTools={libraryTools} libraryCount={() => host.libraryCount()}
+        <Browser tab={browserTab} onTab={setBrowserTab} frame={panelFrame("browser", "browser", "left")} library={library} libraryTools={libraryTools} libraryCount={() => host.libraryCount()}
           session={sessionMedia} offline={timeline.offlineMedia} artwork={artwork} selection={selection} generating={generating} canApply={canApply}
           onAddFiles={(files) => void addFiles(files)} onSampleClip={() => void sampleClip()} onRelink={relink}
           onSelectSession={(id) => { setSelection({ kind: "session", id }); setMonitorMode("source"); }} onRemoveSession={removeSession}
@@ -328,13 +331,14 @@ export function StudioApp(props: { host: StudioHost }) {
       </div>
       <Show when={folded("browser")}><Rail label="Browser" orientation="vertical" icon="right" onExpand={() => setLayout(setCollapsed(layout(), "browser", false))} /></Show>
       <Splitter orientation="vertical" label="Browser width" value={layout().collapsed.browser ? RAIL_PX : layout().browser} min={MIN_SIDE_PX} max={sideLimit(layout(), "browser", viewport())} collapsed={layout().collapsed.browser} {...splitterHandlers("browser")} />
-      <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={frame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={projectName}
+      <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={panelFrame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={projectName}
         document={timeline.document} sources={timeline.programSources} offlineMediaIds={timeline.offlineMediaIds} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
         onController={(control) => { monitor = control; }} /></section>
       <Splitter orientation="vertical" label="Inspector width" value={layout().collapsed.inspector ? RAIL_PX : layout().inspector} min={MIN_SIDE_PX} max={sideLimit(layout(), "inspector", viewport())} collapsed={layout().collapsed.inspector} invert {...splitterHandlers("inspector")} />
       <Show when={folded("inspector")}><Rail label="Inspector" orientation="vertical" icon="left" onExpand={() => setLayout(setCollapsed(layout(), "inspector", false))} /></Show>
       <div class="studio-cell" hidden={!shown("inspector") || folded("inspector")}>
-        <Inspector frame={frame("inspector", "inspector", "right")} title={() => inspector().title} rows={() => inspector().rows} note={() => inspector().note}>
+        <Inspector frame={panelFrame("inspector", "inspector", "right")} title={() => inspector().title} rows={() => inspector().rows} note={() => inspector().note}>
+          {inspectorPanel}
           <Show when={selection().kind === "clip" && timeline.selectedClip()}>
             <ClipInspector clip={timeline.selectedClip} media={timeline.selectedMedia} isVideoTrack={timeline.selectedOnVideoTrack} playhead={timeline.playhead}
               onEdit={timeline.editClip} onAnimate={timeline.animateProperty} onKeyframe={timeline.keyframeAction} onEase={timeline.easeKeyframe}
@@ -347,13 +351,13 @@ export function StudioApp(props: { host: StudioHost }) {
     <Splitter orientation="horizontal" label="Timeline height" value={layout().collapsed.timeline ? RAIL_PX : layout().timeline} min={MIN_TIMELINE_PX} max={timelineLimit(viewport())} collapsed={layout().collapsed.timeline} invert {...splitterHandlers("timeline")} />
     <Show when={folded("timeline")}><Rail label="Timeline" orientation="horizontal" icon="up" onExpand={() => setLayout(setCollapsed(layout(), "timeline", false))} /></Show>
     <div class="studio-cell" hidden={!shown("timeline") || folded("timeline")}>
-      <Timeline frame={frame("timeline", "timeline", "chevron")} document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
+      <Timeline frame={panelFrame("timeline", "timeline", "chevron")} document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
         onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
         onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
         onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
         onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} />
     </div>
-    <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFormat={format}
+    <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFrame={frame}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}
       onStart={(request) => void startRender(request)} onCancel={cancelRender} onClose={() => { if (!renderBusy()) setRenderOpen(false); }}
       onPlayResult={() => void playRenderResult()} onCopyProject={copyProjectJson} />
