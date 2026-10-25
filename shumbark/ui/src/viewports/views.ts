@@ -1,0 +1,94 @@
+/** Viewport kinds, their camera states and the home views (Z-up world, as in 3ds Max). */
+import type { GridSettings } from "../document/scene";
+
+export type Vec3 = readonly [number, number, number];
+export type OrthoType = "top" | "bottom" | "front" | "back" | "left" | "right";
+export type ViewType = OrthoType | "perspective";
+
+export interface OrthoState { readonly kind: "ortho"; readonly type: OrthoType; readonly target: Vec3; readonly halfHeight: number }
+export interface PerspectiveState {
+  readonly kind: "perspective";
+  readonly target: Vec3;
+  readonly distance: number;
+  /** Azimuth of the camera around +Z, measured from +X towards +Y, in radians. */
+  readonly yaw: number;
+  /** Elevation of the camera above the XY plane, in radians. */
+  readonly pitch: number;
+  /** Vertical field of view, in degrees. */
+  readonly fov: number;
+}
+export type ViewState = OrthoState | PerspectiveState;
+
+export const VIEW_LABELS: Record<ViewType, string> = {
+  top: "Top", bottom: "Bottom", front: "Front", back: "Back", left: "Left", right: "Right", perspective: "Perspective",
+};
+
+/** Screen right and up for each orthographic view; the camera looks along -(right x up). */
+export const ORTHO_AXES: Record<OrthoType, { readonly right: Vec3; readonly up: Vec3 }> = {
+  top: { right: [1, 0, 0], up: [0, 1, 0] },
+  bottom: { right: [1, 0, 0], up: [0, -1, 0] },
+  front: { right: [1, 0, 0], up: [0, 0, 1] },
+  back: { right: [-1, 0, 0], up: [0, 0, 1] },
+  left: { right: [0, -1, 0], up: [0, 0, 1] },
+  right: { right: [0, 1, 0], up: [0, 0, 1] },
+};
+
+/** The default four-viewport arrangement: Top, Front, Left and Perspective. */
+export const DEFAULT_SLOTS: readonly ViewType[] = ["top", "front", "left", "perspective"];
+export const MAX_PITCH = (89 * Math.PI) / 180;
+const DEFAULT_FOV = 45;
+
+export function homeView(type: ViewType, grid: GridSettings): ViewState {
+  const extent = grid.spacing * 10;
+  if (type === "perspective") {
+    return { kind: "perspective", target: [0, 0, 0], distance: extent * 3, yaw: -Math.PI / 4, pitch: Math.PI / 6, fov: DEFAULT_FOV };
+  }
+  return { kind: "ortho", type, target: [0, 0, 0], halfHeight: extent };
+}
+
+/** Switch a viewport to another view type, keeping what it looks at and roughly how much it shows. */
+export function changeViewType(state: ViewState, type: ViewType): ViewState {
+  const visible = state.kind === "ortho" ? state.halfHeight : state.distance * Math.tan(((state.fov / 2) * Math.PI) / 180);
+  if (type === "perspective") {
+    if (state.kind === "perspective") return state;
+    const fov = DEFAULT_FOV;
+    return { kind: "perspective", target: state.target, distance: visible / Math.tan(((fov / 2) * Math.PI) / 180), yaw: -Math.PI / 4, pitch: Math.PI / 6, fov };
+  }
+  return { kind: "ortho", type, target: state.target, halfHeight: visible };
+}
+
+export function viewType(state: ViewState): ViewType {
+  return state.kind === "ortho" ? state.type : "perspective";
+}
+
+export function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/** Camera placement and screen axes for any view state. */
+export function cameraFrame(state: ViewState): { position: Vec3; right: Vec3; up: Vec3; forward: Vec3 } {
+  if (state.kind === "ortho") {
+    const { right, up } = ORTHO_AXES[state.type];
+    const back = cross(right, up);
+    const distance = Math.max(1e4, state.halfHeight * 100);
+    const position: Vec3 = [state.target[0] + back[0] * distance, state.target[1] + back[1] * distance, state.target[2] + back[2] * distance];
+    return { position, right, up, forward: [-back[0], -back[1], -back[2]] };
+  }
+  const c = Math.cos(state.pitch);
+  const offset: Vec3 = [c * Math.cos(state.yaw), c * Math.sin(state.yaw), Math.sin(state.pitch)];
+  const position: Vec3 = [state.target[0] + offset[0] * state.distance, state.target[1] + offset[1] * state.distance, state.target[2] + offset[2] * state.distance];
+  const forward: Vec3 = [-offset[0], -offset[1], -offset[2]];
+  const right = normalize(cross(forward, [0, 0, 1]));
+  return { position, right, up: cross(right, forward), forward };
+}
+
+/** Screen pixels per world unit at the view's target. */
+export function pixelsPerUnit(state: ViewState, viewportHeight: number): number {
+  const halfHeight = state.kind === "ortho" ? state.halfHeight : state.distance * Math.tan(((state.fov / 2) * Math.PI) / 180);
+  return viewportHeight / (2 * halfHeight);
+}
+
+function normalize(v: Vec3): Vec3 {
+  const length = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / length, v[1] / length, v[2] / length];
+}

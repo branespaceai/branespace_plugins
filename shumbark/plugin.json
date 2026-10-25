@@ -1,0 +1,49 @@
+{
+  "id": "ai.branespace.shumbark",
+  "name": "Shumbark Studio 3D",
+  "version": "0.0.1",
+  "type": "feature",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "runtime_artifacts": [
+    "web/shumbark.js",
+    "web/shumbark.css",
+    "web/compute-worker.js"
+  ],
+  "view_types": [
+    {
+      "view_type_id": "shumbark.studio.workspace.v1",
+      "title": "Shumbark Studio 3D",
+      "description": "A 3D modelling studio. Open, save and export .shumbark scene files on your computer; each file action is confirmed in Branespace and nothing is stored in Branespace.",
+      "script_path": "web/shumbark.js",
+      "style_path": "web/shumbark.css",
+      "bridge_version": 5,
+      "placement": "workspace",
+      "record_access": [],
+      "operation_access": [],
+      "file_access": [
+        "export",
+        "open",
+        "save"
+      ],
+      "worker_access": true,
+      "resources": [
+        {
+          "resource_id": "compute.worker",
+          "path": "web/compute-worker.js",
+          "kind": "worker"
+        }
+      ]
+    }
+  ]
+}

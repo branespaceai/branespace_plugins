@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.shumbark",
+  "summary": "A 3D modelling studio in the spirit of the classic desktop modellers of the late 1990s.",
+  "description": "Shumbark Studio 3D opens as a workspace view with a menu bar and four viewports (Top, Front, Left and Perspective) on a home grid. You open, save and export .shumbark scene files on your own computer: each file action is confirmed in Branespace, and nothing is stored in Branespace. Browsers that can write back to a chosen file save in place; others download a copy. R&D preview 0.0.1: the editor foundations only. Modelling, mesh editing, materials, animation and rendering come in later releases. Chromium-based browsers are the primary target; Safari and Firefox are not yet verified."
+}

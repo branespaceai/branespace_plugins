@@ -1,0 +1,75 @@
+/* Shumbark Studio 3D. The chrome follows the UIKit tokens, so the host's skin steers it; the viewports keep the
+   classic modeller look (grey ground, labelled views, a highlighted active viewport) in every skin. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-canvas); }
+.sb-root { height: 100%; }
+/* UIKit's [hidden] rule sits in a cascade layer; unlayered display rules here would beat it. */
+.sb-studio [hidden] { display: none !important; }
+.sb-studio {
+  --sb-viewport-frame: #2b2b2b;
+  --sb-viewport-label: #ffffff;
+  --sb-viewport-active: #f5c400;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  height: 100vh; overflow: hidden; color: var(--br-text); font-family: var(--br-font-ui); font-size: 13px;
+  background: var(--br-canvas);
+}
+
+.sb-menubar {
+  display: flex; flex-wrap: wrap; gap: 2px; align-items: center; min-width: 0; padding: 3px 6px;
+  border-bottom: 1px solid var(--br-border); background: var(--br-surface);
+}
+.sb-menubar-trigger { min-width: 0; padding-inline: 10px; }
+.sb-menu { min-width: 240px; }
+.sb-menu-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+/* UIKit pushes a menu item's last child to the end; here the shortcut has its own grid column instead. */
+.sb-menu-item > * { margin-inline-start: 0; }
+.sb-menu-shortcut { justify-self: end; }
+.sb-menu-check { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; }
+.sb-menu-check .br-icon { width: 16px; height: 16px; }
+.sb-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-menu-shortcut { padding-left: 18px; color: var(--br-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.sb-main { position: relative; min-width: 0; min-height: 0; padding: 4px; background: color-mix(in srgb, var(--br-canvas) 80%, black); }
+.sb-viewports {
+  position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--sb-viewport-frame);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.sb-viewports[data-tool="pan"] { cursor: move; }
+.sb-viewports[data-tool="orbit"] { cursor: crosshair; }
+.sb-viewport-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.sb-viewport { position: absolute; box-sizing: border-box; border: 1px solid transparent; pointer-events: none; }
+.sb-viewport--active { border-color: var(--sb-viewport-active); }
+.sb-viewport-label.br-button {
+  position: absolute; top: 3px; left: 3px; min-height: 22px; padding: 1px 8px; pointer-events: auto;
+  color: var(--sb-viewport-label); background: transparent; border-color: transparent; font-size: 12px;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.55);
+}
+.sb-viewport-label.br-button:hover, .sb-viewport-label.br-button[data-expanded] { background: rgb(0 0 0 / 0.25); }
+.sb-viewport-problem {
+  position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px;
+  color: #e8e8e8; text-align: center; background: var(--sb-viewport-frame);
+}
+
+.sb-statusbar {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto auto; gap: 14px; align-items: center;
+  min-width: 0; padding: 3px 8px; border-top: 1px solid var(--br-border); background: var(--br-surface); font-size: 12px;
+}
+.sb-statusbar p { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-document { display: flex; gap: 8px; align-items: baseline; color: var(--br-text-secondary); }
+.sb-document-name { overflow: hidden; text-overflow: ellipsis; }
+.sb-unsaved { color: var(--br-text); font-weight: 600; }
+.sb-grid-label { color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }
+.sb-navigation { display: flex; gap: 2px; }
+.sb-nav-button.br-button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; flex: 0 0 28px; }
+.sb-nav-button.br-button[data-active] { color: var(--br-text); background: var(--br-highlight); }
+.sb-nav-button .br-icon { width: 18px; height: 18px; }
+
+.sb-form { display: grid; gap: 12px; }
+.sb-field { display: grid; gap: 4px; }
+.sb-field .br-input { width: 100%; box-sizing: border-box; }
+.sb-choice, .sb-choice-trigger { width: 100%; }
+.sb-form-error { margin: 0; color: var(--br-danger); }
+.sb-info-table { width: 100%; border-collapse: collapse; }
+.sb-info-table th { padding: 5px 16px 5px 0; color: var(--br-text-secondary); font-weight: 500; text-align: left; vertical-align: top; white-space: nowrap; }
+.sb-info-table td { padding: 5px 0; overflow-wrap: anywhere; }
+.sb-dialog-note { color: var(--br-text-muted); font-size: 12px; }
+.sb-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

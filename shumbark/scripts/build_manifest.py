@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Generate plugin.json for Shumbark Studio 3D from one explicit declaration."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST_PATH = ROOT / "plugin.json"
+VERSION = "0.0.1"
+PLUGIN_ID = "ai.branespace.shumbark"
+PLUGIN_NAME = "Shumbark Studio 3D"
+VIEW_TYPE_ID = "shumbark.studio.workspace.v1"
+SCRIPT_PATH = "web/shumbark.js"
+STYLE_PATH = "web/shumbark.css"
+# Packaged ADR-153 v5 resources: one classic worker for the compute seam.
+RESOURCES: tuple[dict[str, str], ...] = (
+    {"resource_id": "compute.worker", "path": "web/compute-worker.js", "kind": "worker"},
+)
+
+
+def manifest() -> dict[str, Any]:
+    return {
+        "id": PLUGIN_ID,
+        "name": PLUGIN_NAME,
+        "version": VERSION,
+        "type": "feature",
+        "entrypoints": {},
+        "capabilities": {"provides": [], "requires": []},
+        "brane_types": [],
+        "relation_types": [],
+        "event_types": [],
+        "projections": [],
+        "streams": [],
+        "migrations": [],
+        "settings_schema": {},
+        "runtime_artifacts": [
+            SCRIPT_PATH,
+            STYLE_PATH,
+            *(resource["path"] for resource in RESOURCES),
+        ],
+        "view_types": [
+            {
+                "view_type_id": VIEW_TYPE_ID,
+                "title": PLUGIN_NAME,
+                "description": (
+                    "A 3D modelling studio. Open, save and export .shumbark scene files "
+                    "on your computer; each file action is confirmed in Branespace and "
+                    "nothing is stored in Branespace."
+                ),
+                "script_path": SCRIPT_PATH,
+                "style_path": STYLE_PATH,
+                "bridge_version": 5,
+                "placement": "workspace",
+                "record_access": [],
+                "operation_access": [],
+                # Core stores file_access sorted; keep the manifest in the same order.
+                "file_access": ["export", "open", "save"],
+                "worker_access": True,
+                "resources": [dict(resource) for resource in RESOURCES],
+            }
+        ],
+    }
+
+
+def render() -> str:
+    return json.dumps(manifest(), indent=2, ensure_ascii=True) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Verify plugin.json is current.")
+    args = parser.parse_args()
+    expected = render()
+    if args.check:
+        current = MANIFEST_PATH.read_text(encoding="utf-8") if MANIFEST_PATH.is_file() else ""
+        if current != expected:
+            print("plugin.json is stale; run scripts/build_manifest.py", file=sys.stderr)
+            return 1
+        return 0
+    MANIFEST_PATH.write_text(expected, encoding="utf-8")
+    print(f"wrote {MANIFEST_PATH}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

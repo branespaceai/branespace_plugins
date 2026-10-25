@@ -1,0 +1,9 @@
+{
+  "source": "branespace/shell/web/public/plugin-app-api.d.ts",
+  "source_commit": "a7f9e3c59948c92ddced2638f239ef2fb2f91a8c",
+  "license": "AGPL-3.0-only",
+  "description": "Author types for Core's ADR-153 v5 host API (window.braneView). Type declarations only: nothing from Core is imported at runtime. Refresh deliberately when Core changes the v5 API.",
+  "files_sha256": {
+    "plugin-app-api.d.ts": "5473a0cbd1f17b3c81d24dc13d4cf5c24e72e71b731b64dfa88aea950197def7"
+  }
+}

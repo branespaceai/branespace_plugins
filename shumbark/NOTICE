@@ -1,0 +1,16 @@
+Shumbark Studio 3D for Branespace
+Copyright 2026 Ivan Sivak
+
+Original first-party code is licensed under AGPL-3.0-only (see LICENSE).
+
+Bundled third-party runtime code and its licences:
+- three (MIT), the WebGL rendering library
+- solid-js (MIT), @kobalte/core and its dependencies (MIT, Apache-2.0, 0BSD)
+- Branespace brane_uikit snapshot (AGPL-3.0-only), ui/vendor/brane_uikit
+
+Build-time only, not bundled:
+- Branespace plugin-app-api.d.ts type declarations (AGPL-3.0-only),
+  ui/vendor/branespace_app_api
+
+Exact licence texts for every bundled runtime dependency are kept in
+ui/metadata/licenses/. The compiled assets under web/ contain this code.

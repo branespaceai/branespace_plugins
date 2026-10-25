@@ -1,0 +1,102 @@
+# Shumbark Studio 3D
+
+A 3D modelling studio for Branespace, in the spirit of the classic desktop
+modellers of the late 1990s: a main menu, four viewports on a home grid,
+and scenes kept in ordinary files on your computer.
+
+Release 0.0.1 is an R&D preview of the editor's foundations. It has no
+modelling tools yet; modelling, mesh editing, materials, animation and
+rendering come in later releases.
+
+## What works in 0.0.1
+
+- **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
+  and Help. Areas that are not built yet are shown as not available.
+- **Viewports**: Top, Front, Left and Perspective on a home grid, any of
+  them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
+  with a maximize toggle.
+- **Navigation**: wheel zoom about the cursor, middle-button pan,
+  Alt + middle-button arc rotate in Perspective, and Pan View and Arc
+  Rotate buttons for a mouse or trackpad without a middle button.
+- **Scene files**: New, Open, Save, Save As and Export Scene Description
+  (JSON). Scene Settings edits the scene name, units and grid spacing.
+- **System Check** (Help menu): measured facts about the browser, the
+  graphics and the background worker.
+
+## Requirements
+
+- Branespace Core with the bridge v5 workspace profile for installed apps
+  (physical files, packaged workers).
+- A browser with WebGL2. Chromium-based browsers are the primary target;
+  Safari and Firefox are not yet verified.
+
+## Using it
+
+Install, enable and activate the plugin, then open **+ View** >
+**Installed modules** > **Shumbark Studio 3D** and confirm the exact
+release Branespace shows you.
+
+Scenes are `.shumbark` files on your computer, or on any file system your
+browser can reach. Every Open, Save, Save As and Export is confirmed in a
+Branespace dialog; the Studio cannot read or write a file by itself.
+
+- Browsers that can write back to a chosen file save in place.
+- Other browsers download a copy instead. The Studio then says
+  "Downloaded a copy", never "Saved", and the file you opened stays as it
+  was.
+
+Nothing is stored in Branespace: no records, no uploads and no artifacts.
+Closing or refreshing the view discards unsaved changes, and the status
+bar shows when there are some.
+
+## Keys and mouse
+
+| Action | Key or mouse |
+| --- | --- |
+| Open, Save, Save As | Ctrl+O, Ctrl+S, Ctrl+Shift+S (⌘ on a Mac) |
+| Maximize Viewport Toggle | Alt+W |
+| Top, Front, Left, Perspective, Bottom | T, F, L, P, B |
+| Show or hide the home grid | G |
+| Zoom Extents All | Z |
+| Zoom | Mouse wheel |
+| Pan | Middle-button drag, or Pan View and drag |
+| Arc Rotate (Perspective) | Alt + middle-button drag, or Arc Rotate and drag |
+| Leave Pan View or Arc Rotate | Esc or right-click |
+
+Click a viewport first so the Studio receives the keys.
+
+## Privacy and security
+
+The Studio runs inside Branespace's sandboxed frame for installed views.
+It has no network access and no storage of its own, and it receives files
+only through Branespace's trusted dialogs. Its background worker runs
+inside the same sandbox and ends when the view closes. Installing a plugin
+is still a trust decision: the sandbox reduces what installed code can
+reach, but it is not a guarantee against malicious code.
+
+## Development
+
+Use Node 24 for the UI and Python 3.14 with `unittest` and Ruff:
+
+```sh
+cd ui && npm ci && npm run build && npm test
+python3.14 -I -B scripts/verify.py --ruff /path/to/ruff
+```
+
+`scripts/build_manifest.py` generates `plugin.json`. `rd/harness/` runs
+the Studio in a plain page with a stand-in for the Branespace host, for
+fast loops without Core. Bump the version in `scripts/build_manifest.py`,
+`pyproject.toml`, `ui/src/app/version.ts` and this README whenever the
+built assets change, then rebuild and activate the new release.
+
+Design notes live in `docs/design/`.
+
+## Licence
+
+First-party code is AGPL-3.0-only; see `LICENSE` and `NOTICE` for the
+bundled third-party libraries.
+
+## The name
+
+Šumbark is a district of Havířov in the Czech Republic, where the author
+grew up and, as a twelve-year-old, learned programming and OpenGL.
