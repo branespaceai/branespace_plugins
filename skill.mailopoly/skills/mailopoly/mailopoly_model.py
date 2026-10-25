@@ -203,12 +203,17 @@ def bad_character(character, allowed=""):
 
 def draft_text(value):
     """A draft string: NFC, LF as the only control, U+0020 as the only space, no space or LF at
-    either end, no line ending in a space, no word mixing look-alike alphabets."""
+    either end, no line ending in a space, no three spaces or three LF in a row, no word mixing
+    look-alike alphabets."""
     if any(bad_character(character, "\n") for character in value):
         raise Broken("characters")
     if unicodedata.normalize("NFC", value) != value or value != value.strip(" \n"):
         raise Broken("characters")
     if any(line.endswith(" ") for line in value.split("\n")):
+        raise Broken("characters")
+    # The review's fenced blocks do not wrap, so a run of spaces or of blank lines could push the
+    # rest of the text out of view.
+    if "   " in value or "\n\n\n" in value:
         raise Broken("characters")
     if mixed(value):
         raise Broken("mixed_scripts")

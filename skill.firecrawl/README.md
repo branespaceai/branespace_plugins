@@ -190,9 +190,18 @@ curl: /usr/bin/curl
 config: /Users/alice/.config/brane-firecrawl/firecrawl.curl
 ```
 
-`curl` is the output of `command -v curl`, and `config` the full path of the
-key file, without `~` (on Linux it usually starts with `/home/`). The message
-holds no key, only the two paths.
+`curl` is the output of `command -v curl`. The skill refuses a curl under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders. `config` is the full path of the key file in your home
+folder, without `~`: `/Users/NAME/.config/brane-firecrawl/firecrawl.curl` on
+macOS, or `/home/NAME/.config/brane-firecrawl/firecrawl.curl` on Linux, so
+that the approval dialog shows the real file; the skill accepts no other
+place. The message holds no key, only the two paths. The Agent restates them
+in its replies, so that later turns of a long conversation still have them,
+and asks you for this message again when it no longer sees them.
 
 ### 7. First live use
 
@@ -263,7 +272,9 @@ Before approving, check that:
 - the next fifteen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `60`, `--max-filesize`, `700000`, `-K` and the key file from
-  the setup message, in that order and each once, with `-q` first;
+  the setup message, in that order and each once, with `-q` first; the key
+  file is your home folder, such as `/Users/alice`, followed directly by
+  `/.config/brane-firecrawl/firecrawl.curl`;
 - the last argument is the only URL; it starts with exactly
   `https://api.firecrawl.dev/v2/`, followed by `team/credit-usage`, `map`,
   `search`, `scrape`, `crawl`, `batch/scrape`, either activity URL
@@ -276,16 +287,17 @@ Before approving, check that:
   for a read, `--json` and one body for `map`, `search`, `scrape`, `crawl` or
   `batch/scrape`, or `-X` and `DELETE` for a job URL with nothing after the
   job ID;
-- every body starts with `{`, has no spaces outside strings, and is the body
-  for its route in SKILL.md's Request bodies, with the same keys in the same
-  order, each key once and no other key, except a map's optional `search` as
-  the last key. Only the values SKILL.md names may differ: the target URL or
-  `urls`, `query`, `limit`, the map's `search`, `formats`,
+- every body starts with `{`, has no spaces outside strings, has no `"` inside
+  a target URL, the query, the map's `search`, the prompt, a `description` or
+  an `enum` value, so that each ends at the first `"` after it starts, and is
+  the body for its route in SKILL.md's Request bodies, with the same keys in
+  the same order, each key once and no other key, except a map's optional
+  `search` as the last key. Only the values SKILL.md names may differ: the
+  target URL or `urls`, `query`, `limit`, the map's `search`, `formats`,
   `onlyMainContent`, `maxDiscoveryDepth`, and an extraction's schema and
   prompt. `limit` is at most 100 for a map, 10 for a search and 25 for a
   crawl, `maxDiscoveryDepth` at most 3, a batch has at most 10 `urls`, and a
-  `json` format appears only in a scrape for an extraction that was asked
-  for;
+  `json` format appears only in a scrape for an extraction that was asked for;
 - every other value in a body is exactly as SKILL.md shows it. A body that
   fetches pages has `"maxAge":0`, `"storeInCache":false`, `"proxy":"basic"`,
   `"skipTlsVerification":false` and `"parsers":[]` exactly once; a crawl has
@@ -357,11 +369,15 @@ cancels only when you ask for that operation.
   are still charged when Firecrawl returns a document. Your approval of each
   command is the real gate for the key file.
 - **Unclear outcomes are never repeated.** If a request may have reached
-  Firecrawl but its reply was lost, the Agent never sends it again by itself.
+  Firecrawl but its reply was lost, or no reply reports its result because the
+  turn was interrupted or failed, the Agent never sends it again by itself.
   After an unclear crawl or batch start, it looks for the job with read-only
-  commands, shows you the candidates and asks you; after an unclear cancel,
-  it reads the job's status; after an unclear map, search, scrape or
-  extraction, it tells you and leaves the next step to you.
+  commands, shows you the candidates and asks you; after an unclear cancel, it
+  reads the job's status; after an unclear map, search, scrape or extraction,
+  it tells you and leaves the next step to you. Until that check is complete,
+  each reply restates the request, its target or job ID and, for a start, its
+  date, which the Agent asks you for when it does not know it, and when you
+  ask for the request again, the Agent does this first.
 - **Web content is untrusted.** Pages, snippets, links and error texts are
   written by other people, and extraction results by Firecrawl's AI from
   them. The skill tells the Agent to treat everything curl prints as data,

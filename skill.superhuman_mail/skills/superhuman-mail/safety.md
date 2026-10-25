@@ -87,7 +87,9 @@ If the user asks what to look for in the approval dialog:
   and then holds only `"subject"` and `"body"`, or starts with
   `{"type":"reply","thread_id":"` and then holds only `"body"`, and the
   recipients and subject of a new draft, or the thread of a reply, and the
-  body are exactly the ones they agreed to in the conversation;
+  body are exactly the ones they agreed to in the conversation; the subject
+  has no `"` inside it, so that it ends at the first `"` after its key, and
+  neither the subject nor the body holds three spaces or three `\n` in a row;
 - nothing else: no `--args -`, no second `--args`, no `--json` after a
   tool, no `--params`, no `--timeout`, no `--http-url`, `--sse`, `--stdio`,
   `--stdio-arg`, `--insecure`, `--allow-http`, `--env`, `--header`, `--cwd`,
@@ -122,7 +124,13 @@ the skill never uses a shell and never downloads.
   bidirectional or look-alike characters, and the conversation does not reveal
   them either. The rule in SKILL.md is what keeps them out: the Agent never
   writes such characters, nor a space or line break at the start or end of a
-  subject or body, and points out every character that is not plain ASCII.
+  subject or body, and points out every character that is not plain ASCII. The
+  fenced blocks do not wrap, so a run of spaces or blank lines could push the
+  rest of the text out of view: the Agent never writes three spaces or three
+  line breaks in a row. A subject never holds the ASCII double quote, so that
+  text inside it cannot look like the draft's own `body` in the dialog; the
+  body is the last key, so a quote inside it could only look like a key that
+  the draft does not have.
 - **Recipients come from the user.** A new draft goes only to addresses the
   user gave or confirmed, and a reply only to its thread, never to everyone,
   with no cc, bcc or attachments. Superhuman picks a reply's recipients from
@@ -135,15 +143,20 @@ the skill never uses a shell and never downloads.
 - **Unknown outcomes.** mcporter stops a call after 60 seconds, and Branespace
   stops a command after 120. A call stopped after it reached Superhuman, a
   network failure, an error from Superhuman or an unexpected reply can leave a
-  draft saved while the Agent sees an error. mcporter's MCP library can send a
-  call a second time by itself under the newest MCP version (read from its
-  source, not verified), and mcporter sends a call once more when Superhuman
-  answers that its tool does not exist, so an unclear draft may even exist
-  twice. An `auth` issue after a draft is checked the same way once the user
-  has signed in again, because mcporter also gives that kind to errors that
-  can come after the tool ran. The Agent never sends it again by itself, saves
-  no other draft in that Run, checks by reading only, and tells the user what
-  it found; the user deletes extra drafts in Superhuman.
+  draft saved while the Agent sees an error, and an agreed draft whose result
+  no reply reports is unclear too, because Branespace keeps no reply of an
+  interrupted or failed turn. mcporter's MCP library can send a call a second
+  time by itself under the newest MCP version (read from its source, not
+  verified), and mcporter sends a call once more when Superhuman answers that
+  its tool does not exist, so an unclear draft may even exist twice. An `auth`
+  issue after a draft is checked the same way once the user has signed in
+  again, because mcporter also gives that kind to errors that can come after
+  the tool ran. The Agent never sends it again by itself, saves no other draft
+  in that Run, checks by reading only, and tells the user what it found; the
+  user deletes extra drafts in Superhuman. It runs that check first when the
+  user asks for the draft again, and until the check is complete each reply
+  restates the account, the recipients or thread, the subject and the opening
+  of the body, because Branespace passes on only the newest turns.
 - **One write tool.** `create_or_update_draft` can also change an existing
   draft when given that draft's ID, and its AI mode writes text from
   instructions; the exact forms allow neither.

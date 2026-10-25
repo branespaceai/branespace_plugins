@@ -12,6 +12,7 @@ from tests.support import (
     CHECK_LINE,
     CONFIG_FILE,
     CONFIG_HOME,
+    CURL_FOLDERS,
     DOCUMENTS,
     ENV_LINE,
     INSTALL_LINES,
@@ -19,6 +20,7 @@ from tests.support import (
     PREFIX,
     README_MD,
     SETUP_MD,
+    SHARED_REASON,
     TOKEN_ALPHABET,
     TOKEN_CHECK_LINE,
     USER_TERMINAL_LINES,
@@ -216,12 +218,20 @@ class SetupStepsTests(unittest.TestCase):
                 "is the address of the mailbox the Agent should use, one that the step 6 check "
                 "listed",
                 "only the paths and the address",
+                "`curl` is the output of `command -v curl`. The skill refuses a curl under "
+                + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON + ".",
+                "The Agent restates them in its replies, so that later turns of a long "
+                "conversation still have them",
                 "Hostinger offers no way to regenerate a Mail API token.",
                 "Revoking takes effect at once and cannot be undone (from Hostinger's hosting "
                 "API reference).",
                 "Deleting the key file alone does not end the token.",
             ):
                 self.assertIn(phrase, normal, phrase)
+        # The Agent asks for the setup message again when it no longer sees the restated line.
+        for text, asks in ((setup, "asks for"), (readme, "asks you for")):
+            self.assertIn(f"still have them, and {asks} this message again when it no longer "
+                          "sees them.", normalized(text))
 
     def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
         prose = _prose(read_text(SETUP_MD))

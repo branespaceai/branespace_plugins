@@ -202,6 +202,12 @@ programs in `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. No account is marked
 accounts get no other backend, such as IMAP or SMTP. Himalaya runs
 the token command of the named account on every command, with the user's
 full authority, so the file stays private to the user.
+Himalaya runs Ortie with the user's Microsoft tokens, so the user never keeps
+Ortie under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`,
+`/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+`/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts
+with a dot, such as `/.vol`, which other accounts or removable disks can fill
+or which lead into such folders.
 
 ## 7. Check it
 
@@ -214,7 +220,15 @@ Each line prints a few folders. The second checks the drafts sign-in
 without creating anything; it applies only when drafts are set up. Whether a
 command started by Branespace can then read the Keychain items without a
 dialog has not been verified. Then the user tells the Agent the mailbox
-address and the output of `command -v himalaya`.
+address and the output of `command -v himalaya`. The Agent restates them in
+its replies, so that later turns of a long conversation still have them, and
+asks for them again when it no longer sees them.
+
+The skill refuses a Himalaya under `/tmp`, `/private`, `/var`, `/dev`,
+`/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+top-level folder whose name starts with a dot, such as `/.vol`, which other
+accounts or removable disks can fill or which lead into such folders.
 
 ## Signing in again
 

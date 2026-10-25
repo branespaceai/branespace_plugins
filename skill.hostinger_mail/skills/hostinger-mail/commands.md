@@ -35,16 +35,18 @@ stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
 Placeholders: CURL is curl's absolute path and CONFIG the user's key file,
-both from the user's setup message; WORK_DIR the plan's working directory;
-MAILBOX_ID, FOLDER, UID and PAGE are values from ME, FOLDERS, MESSAGES,
-SEARCH or MESSAGE or from the user, and SEARCH_BODY, SEND_BODY and
-REPLY_BODY are bodies you fill in, as SKILL.md says.
+both from the user's setup message or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 6); WORK_DIR the
+plan's working directory; MAILBOX_ID, FOLDER, UID and PAGE are values from
+ME, FOLDERS, MESSAGES, SEARCH or MESSAGE or from the user, and
+SEARCH_BODY, SEND_BODY and REPLY_BODY are bodies you fill in, as SKILL.md
+says.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. |
+| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | The prefix | The fifteen arguments after CURL are exactly the fixed prefix below, each once, in that order. A repeated `--max-redirs`, `--max-time` or `--max-filesize` replaces the earlier value, a repeated `--proto` or `--proto-redir` replaces the earlier list with one built from curl's defaults (in curl 8.7.1, `--proto +https` after `--proto =https` lets curl read local files), and a second `-K` reads one more file, so a repeated option could undo the prefix. |
 | `CONFIG` | The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by `/.config/brane-hostinger/hostinger.curl`, never under `/Users/Shared`. No `~`: no shell expands it. |
 | The URL | The last argument and the only URL: one of the URLs in SKILL.md's Allowed requests, starting with `https://api.mail.hostinger.com/api/v1/`, with only its mailbox ID, folder, UID and page filled in and its query exactly as shown. No `[`, `]`, `{` or `}`: curl would expand them into several requests. |
@@ -267,7 +269,7 @@ mailbox, recipients, subject and text the user agreed to.
 A filled-in example, with one copy:
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "-sS", "--fail-with-body", "--max-time", "90", "--max-filesize", "700000", "-K", "/Users/alice/.config/brane-hostinger/hostinger.curl", "--json", "{\"to\":[\"maya@example.com\"],\"cc\":[\"sam@example.org\"],\"subject\":\"Rollout notes\",\"text\":\"Hi Maya,\\n\\nThe \\\"rollout\\\" notes are ready & shared.\\n\\nAlice\"}", "https://api.mail.hostinger.com/api/v1/mailboxes/AC1a2b3c4d5e6f7g/send"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "-sS", "--fail-with-body", "--max-time", "90", "--max-filesize", "700000", "-K", "/Users/alice/.config/brane-hostinger/hostinger.curl", "--json", "{\"to\":[\"maya@example.com\"],\"cc\":[\"sam@example.org\"],\"subject\":\"Rollout notes\",\"text\":\"Hi Maya,\\n\\nThe 'rollout' notes are ready & shared.\\n\\nAlice\"}", "https://api.mail.hostinger.com/api/v1/mailboxes/AC1a2b3c4d5e6f7g/send"], "cwd": "WORK_DIR"}
 ```
 
 Rules:

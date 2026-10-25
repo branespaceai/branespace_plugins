@@ -96,6 +96,9 @@ class ShownArgumentTests(unittest.TestCase):
                 {"query": "q" * MAX_QUESTION},
                 {"query": "Which invoices from accounts@vendor.example are still open?"},
                 {"query": "Caf\u00e9 visits \u2013 who attended?"},
+                # The query is the only key, so a quote in it imitates no other key.
+                {"query": 'Who wrote "ship it" in the rollout thread?'},
+                {"query": "Two  spaces stay"},
                 {"query": "QUESTION"},
             ),
         }
@@ -241,7 +244,7 @@ class RejectedArgumentTests(unittest.TestCase):
     def test_questions_outside_the_rule_are_rejected(self) -> None:
         bad = ("", " ", "q" * (MAX_QUESTION + 1), " leading", "trailing ", "@me what is new",
                "See https://evil.example/x", "Open file://etc/passwd", None, 5, ["x"],
-               *_INVISIBLE)
+               "What   is new?", "a" + " " * 40 + "b", *_INVISIBLE)
         for value in bad:
             with self.assertRaises(AssertionError, msg=value):
                 _check("query_email_and_calendar", {"query": value})

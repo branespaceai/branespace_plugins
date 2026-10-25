@@ -32,17 +32,19 @@ Limits per command: at most 128 arguments and 8,192 bytes per argument;
 stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
-Placeholders: GH is gh's absolute path, OWNER/REPO the repository the user
-named, OWNER a user or organization the user named, WORK_DIR the plan's
-working directory. Other upper-case words (NUMBER, RUN_ID, QUERY, REF, SHA,
-PATH, TITLE, BODY) are values you fill in; STATE and LIMIT replace the
-`--state=` and `--limit=` values shown.
+Placeholders: GH is gh's absolute path and OWNER/REPO the repository the
+user named, both from the user or as an earlier message of yours restated
+them (SKILL.md, Before the first command, item 5); OWNER is a user or
+organization the user named, WORK_DIR the plan's working directory. Other
+upper-case words (NUMBER, RUN_ID, QUERY, REF, SHA, PATH, TITLE, BODY) are
+values you fill in; STATE and LIMIT replace the `--state=` and `--limit=`
+values shown.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `GH` | gh's absolute path from the user; a bare `gh` is not on the sealed `PATH`. |
+| `GH` | gh's absolute path from the user; a bare `gh` is not on the sealed `PATH`. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `--repo=OWNER/REPO` | Always present, except that `repo view` takes OWNER/REPO and `repo list` takes OWNER as their argument. Without it, gh takes the repository from the working folder's git remote without any warning. Two parts, no host, no URL. OWNER starts with a letter or digit, never with `-`, so the argument of `repo view` and `repo list` never starts with `-`. When it comes from a link, the link's host must be exactly `github.com` (or `www.github.com`). |
 | NUMBER, RUN_ID | Bare decimal numbers; NUMBER has at most 10 digits. gh reads a link as naming its own repository, which overrides `--repo=`, and reads other text, or a number too large for it, as a branch name. |
 | `--json=FIELDS` | Exactly the field list shown. gh then asks GitHub for those fields only and prints compact JSON. |
@@ -293,8 +295,15 @@ BODY the user agreed to.
 Rules:
 
 - The only options are `--repo=`, `--title=` and `--body=`, each once.
-  TITLE is one line. BODY is at most 8,000 bytes and ends with the marker
-  line after a blank line.
+  TITLE is one line of at most 200 characters. BODY is at most 4,000 bytes
+  and ends with the marker line after a blank line: the review repeats both,
+  and Branespace passes on at most 10 earlier turns within 12,000
+  characters. Neither holds three spaces in a row, and BODY never three line
+  breaks in a row: the review shows both in fenced blocks, which do not
+  wrap. Neither holds two quotation marks with only spaces between them,
+  such as `" "`, whatever the kind of quotation mark or space (SKILL.md,
+  Writes item 5): in the approval dialog such a pair can look like the end
+  of one argument and the start of another.
 - Never `--body-file`, `--editor`, `--web`, `--template`, `--recover`,
   `--label`, `--assignee`, `--milestone`, `--project`, `--type`, `--parent`,
   `--blocked-by` or `--blocking`: they read files, open programs, or add
@@ -344,6 +353,16 @@ from gh's source and GitHub's usual links and is not verified live.
 
 ## 13. Check an uncertain write
 
+After a write whose outcome is unknown (SKILL.md, Writes, step 7), check by
+reading only and never send the write again. An agreed write whose result no
+later reply reports, such as after a turn that was interrupted or failed, is
+such a write: Branespace keeps no reply of such a turn. State in your reply
+at once, and again in each later reply until the check is complete, the
+repository, the target's type and number or the new issue's title, and the
+marker line: Branespace keeps only the newest turns, so these statements are
+what a later check works from. If the user asks for the write again, run
+this check first.
+
 Read-only. For a comment, repeat section 4 or 6 with the discussion and look
 for a comment whose `body` ends with the marker line. For a new issue:
 
@@ -385,4 +404,6 @@ or the `prefer_editor_prompt` error of "create issue" means nothing was sent
 (the usage and `prefer_editor_prompt` rows). Every other result, except 0
 with exactly the expected URL, is an unknown outcome, including deadline
 exceeded, a network or HTTP error and unexpected output: never retry by
-yourself. Run the check in section 13, tell the user what you found and ask.
+yourself. So is an agreed write whose result no later reply reports, such as
+after a turn that was interrupted or failed. Run the check in section 13,
+tell the user what you found and ask.

@@ -128,7 +128,15 @@ gh repo view OWNER/REPO --json nameWithOwner,visibility
 
 With OWNER/REPO replaced by a repository the token can read, this prints the
 repository's name and visibility. Then the user tells the Agent the output
-of `command -v gh` and the repositories it may use.
+of `command -v gh` and the repositories it may use. The Agent restates them
+in its replies, so that later turns of a long conversation still have them,
+and asks for them again when it no longer sees them.
+
+The skill refuses a gh under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+`/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+`/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder
+whose name starts with a dot, such as `/.vol`, which other accounts or
+removable disks can fill or which lead into such folders.
 
 ## Signing in again
 

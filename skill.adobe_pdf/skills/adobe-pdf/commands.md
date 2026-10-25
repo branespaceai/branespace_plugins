@@ -28,7 +28,9 @@ Placeholders: SCRIPT is this turn's materialized `adobe_pdf.py`, which is
 `workspace_path` from the skill read result followed by `/adobe_pdf.py`, and
 WORK_DIR is the plan's working directory. Upper-case words in a tail
 (CREDENTIALS, REGION, PDF, SHA256, BYTES, PAGE_LEVEL, ELEMENTS, LEVEL, JOB_ID,
-INDEX, COUNT) are values you fill in by the rules in SKILL.md.
+INDEX, COUNT) are values you fill in by the rules in SKILL.md. CREDENTIALS
+and REGION come from the user or as an earlier message of yours restated
+them (SKILL.md, Before the first command, item 7).
 
 ## Fixed prefix
 

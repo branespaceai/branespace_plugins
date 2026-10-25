@@ -215,7 +215,15 @@ gh repo view OWNER/REPO --json nameWithOwner,visibility
 With OWNER/REPO replaced by a repository the token can read, this prints the
 repository's name and visibility. Note gh's path with `command -v gh` and
 give it to the Agent together with the repositories it may use. The skill
-never looks the path up itself.
+never looks the path up itself. The Agent restates them in its replies, so
+that later turns of a long conversation still have them, and asks you for
+them again when it no longer sees them.
+
+The skill refuses a gh under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+`/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+`/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder
+whose name starts with a dot, such as `/.vol`, which other accounts or
+removable disks can fill or which lead into such folders.
 
 ### Signing in again
 
@@ -288,8 +296,10 @@ check that:
   `commits/...` or `contents...?ref=` followed by a 40-character SHA, then
   exactly `--method=GET` and either one of the two documented
   `--header=Accept:` values or the documented `--jq=` folder expression;
-- for a write, the title and body are exactly the text you agreed to,
-  ending with the marker line;
+- for a write, the title and body are exactly the text you agreed to, with
+  no three spaces or three `\n` in a row, ending with the marker line, and
+  no two quotation marks in them have only spaces between them, such as
+  `\" \"` or the same with typographic quotes;
 - nothing else: no short options such as `-R`, `-L` or `-w`, no `--web`,
   `--editor`, `--body-file`, `--log`, `--hostname`, `--show-token`,
   `--edit-last`, `--delete-last` or `--yes`, no `NAME=value`, no `auth`,
@@ -304,8 +314,9 @@ there if needed. A Run can approve only a limited number of commands (the
 node policy defaults to 16), so the Agent reads only what you need.
 
 For a write, the Agent first shows you the repository's URL and visibility,
-the target, the title and the full body in the conversation, points out
-every character that is not plain ASCII, and posts only after you agree. The body ends with a line such as
+the target, and the title and the full body in fenced blocks in the
+conversation, points out every character that is not plain ASCII, and posts
+only after you agree. The body ends with a line such as
 `<!-- branespace-github:20261001-1430-kqzv -->`: hidden when GitHub renders
 it, visible in the raw text, and used only to find the post again if the
 outcome is unclear.
@@ -357,7 +368,11 @@ outcome is unclear.
   notifications even if you delete it. The Agent writes only text you
   agreed to, adds no mentions, references or slash commands you did not ask
   for and no invisible characters, and never retries an unclear write by
-  itself: it checks read-only and asks you.
+  itself: it checks read-only and asks you. A write whose result no reply
+  reports, because the turn was interrupted or failed, is unclear too.
+  Until that check is complete, each reply restates the repository, the
+  target or the new issue's title and the marker, and when you ask for the
+  write again, the Agent runs the check first.
 - **Anyone can write on public repositories.** Issue and pull request text,
   comments, code, branch names, commit messages and workflow step names can
   come from strangers. The skill tells the Agent to treat everything gh
@@ -407,6 +422,14 @@ outcome is unclear.
 - "read pull request" shows at most 100 changed files, diffs can exceed
   GitHub's or Branespace's size limits, folders list at most 1,000 entries,
   and the skill reads files of up to 256 KiB.
+- A write's title holds at most 200 characters and its body at most 4,000
+  bytes, marker included, with no three spaces or line breaks in a row. The
+  Agent repeats both in its review, and Branespace passes on at most 10
+  earlier turns within 12,000 characters: the next turn fails when one turn
+  is longer. Neither holds two quotation marks of any kind with only spaces
+  between them, such as `" "`, because in the approval dialog such a pair
+  can look like the end of one argument and the start of another; quotes
+  around words and in code are fine.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
 - Channel routes are not supported, and Core cannot yet install packages from

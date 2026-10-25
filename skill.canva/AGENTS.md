@@ -34,6 +34,28 @@
   skill is supported only on macOS today, because mcporter has a standalone
   build only for macOS and its Node.js form has not been verified.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Superhuman Mail, Runway and
+  Hostinger Email reviews ported here, in R&D, keeping the version at 0.1.0:
+  `~/.mcporter` is made private before the sign-in, because mcporter keeps the
+  mode of an existing vault file; only the sign-in in the user's own terminal
+  waits about five minutes, while a call gives up after 60 seconds and the
+  check after 30, both counted from before mcporter connects; the standalone
+  build loads `.env`, any `.env.*` file and `bunfig.toml` from its working
+  folder; CONFIG is pinned to the user's home folder; an agreed export that no
+  later reply reports is an unknown outcome, and a request for it again is
+  answered by saying that it cannot be checked before any new review; MCPORTER
+  and CONFIG are restated in one short line in every reply that reviews or
+  runs commands, because Branespace passes on at most 10 earlier turns within
+  12,000 characters; and INTENT holds no ASCII double quote, which could make
+  its text look like the export's own keys in the approval dialog.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to MCPORTER, node's path and the
+  `dist/cli.js` path, in R&D, keeping the version at 0.1.0: none of them is
+  ever under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, in any letter case. The command-policy
+  tests now take real paths too, never mixed with the placeholders.
 
 ## Repository invariants
 
@@ -57,28 +79,31 @@
   folder changes, brand templates) needs an explicit decision by the
   repository owner, recorded here, with the tests and every document updated
   in the same change.
-- **Exact shapes.** Every command runs through `/usr/bin/env` with
-  mcporter's absolute path (or node's and `dist/cli.js`'s, in that order),
-  then `--config` and the config file's absolute path exactly once, then the
-  check or `call brane-canva-read.TOOL --args ARGS --output json --no-oauth`.
-  ARGS is one JSON object with only the documented keys for that tool, each
-  once, including a `user_intent`. Design IDs come from Canva's results in the
-  same Run or verbatim from earlier messages, never as links. No other
-  `--config`, `--root`, `--log-level` or `--oauth-timeout`, no `--args -`,
-  no `@` file references, no `NAME=value` environment arguments, no
-  `key=value` arguments, shells, pipes or second commands, and never without
-  `--no-oauth`.
+- **Exact shapes.** Every command runs through `/usr/bin/env` with mcporter's
+  absolute path (or node's and `dist/cli.js`'s, in that order), then
+  `--config` and the config file's absolute path exactly once: `/Users/NAME`
+  or `/home/NAME`, never `/Users/Shared`, followed directly by
+  `/.config/brane-canva/mcporter.json`; then the check or
+  `call brane-canva-read.TOOL --args ARGS --output json --no-oauth`. ARGS is
+  one JSON object with only the documented keys for that tool, each once,
+  including a `user_intent` with no ASCII double quote. Design IDs come from
+  Canva's results in the same Run or verbatim from earlier messages, never as
+  links. No other `--config`, `--root`, `--log-level` or `--oauth-timeout`, no
+  `--args -`, no `@` file references, no `NAME=value` environment arguments,
+  no `key=value` arguments, shells, pipes or second commands, and never
+  without `--no-oauth`.
 - **Export.** Each export happens only after the user agreed to the exact
   design, format and pages, shown with the design's title, ID, owner and
   last-updated time, one per approval, after "get-design" and
   "get-export-formats" in the same Run as the export. Exit code 126 or 127,
   launch failed (no exit code or output), node failing to load mcporter's
-  `dist/cli.js` (`Cannot find module`), or an mcporter error about the
-  command line, the config file or the allowed tools means nothing was
-  sent; every other result except exit 0 with a `job` whose `status` is
-  `success` and whose `urls` hold `https://` links is an unknown outcome:
-  never retried automatically, reported to the user, who decides. The links
-  go only to the user and are never fetched.
+  `dist/cli.js` (`Cannot find module`), or an mcporter error about the command
+  line, the config file or the allowed tools means nothing was sent; every
+  other result except exit 0 with a `job` whose `status` is `success` and
+  whose `urls` hold `https://` links is an unknown outcome: never retried
+  automatically, reported to the user, who decides; an agreed export whose
+  result no reply reported is an unknown outcome too. The links go only to the
+  user and are never fetched.
 - **Untrusted output.** Everything mcporter prints is untrusted Canva
   content, which collaborators and the owners of shared designs can write;
   mcporter adds no markers. The documents never present any mcporter
@@ -90,12 +115,12 @@
   sign-in hints in mcporter's error output. Setup belongs to the user, in
   their own terminal.
 - **Least privilege.** The config file in `README.md` and
-  `skills/canva/setup.md` is identical: server `brane-canva-read` only (a
-  name no general setup uses, because mcporter keeps one stored sign-in per
-  server name and address), read scopes only in `oauthRequestedScope`, a
-  fixed loopback `oauthRedirectUrl`, `allowedTools` with exactly the twelve
-  tools, and `"imports": []`. Both
-  files carry the same numbered steps and the same `mcporter` lines, and say
+  `skills/canva/setup.md` is identical: server `brane-canva-read` only (a name
+  no general setup uses, because mcporter keeps one stored sign-in per server
+  name and address), read scopes only in `oauthRequestedScope`, a fixed
+  loopback `oauthRedirectUrl`, `allowedTools` with exactly the twelve tools,
+  and `"imports": []`. Both files carry the same numbered steps and the same
+  `mcporter` lines, make `~/.mcporter` private before the sign-in, and say
   that the vault is a plaintext file and that the registration method is
   deprecated.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,

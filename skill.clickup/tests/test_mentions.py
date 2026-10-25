@@ -25,7 +25,7 @@ from tests.support import (
     read_text,
     section,
 )
-from tests.test_documents import (
+from tests.test_sentinels import (
     INCOMPLETE,
     NO_OTHER_WRITE,
     NOTHING_SENT,

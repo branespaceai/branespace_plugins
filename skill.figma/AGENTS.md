@@ -13,6 +13,24 @@
    structural pattern; the reviewed R&D design (revision 2) and the Figma
    kick-start 0.1.0 it ported are background, not authority.
 
+## Owner decisions
+
+- 2026-10-16: the owner had the sibling reviews' history-window rule ported
+  here, in R&D, keeping the version at 0.1.0: PYTHON is restated verbatim in
+  one short line in every reply that reports a command's result, because
+  Branespace passes on at most 10 earlier turns within 12,000 characters,
+  and the Agent asks for it again when it no longer sees it; SCRIPT still
+  comes only from this Run's skill read, never from an earlier message. The
+  skill never changes anything in Figma, so the sibling reviews' rules for
+  reviewed writes do not apply.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to PYTHON, in R&D, keeping the
+  version at 0.1.0: PYTHON is never under `/tmp`, `/private`, `/var`, `/dev`,
+  `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+  top-level folder whose name starts with a dot, in any letter case, and the
+  tests also refuse a path with a `.` or `..` part.
+
 ## Repository invariants
 
 - **Skill-only plugin with one bundled script.** No entrypoint, capability,

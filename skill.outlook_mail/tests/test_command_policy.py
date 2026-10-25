@@ -22,6 +22,7 @@ from tests.support import (
     ENV_CHECK,
     HIMALAYA_ROOT_WORDS,
     JSON_PREFIX,
+    MAX_MIME_BYTES,
     MIME_TEMPLATE,
     ORTIE_PATH,
     ORTIE_ROOT_WORDS,
@@ -95,12 +96,80 @@ _CHECKLIST = (
     "one unbroken run of letters, digits, `-`, `_` and `=`",
     "the message text starts with `From: `",
     "the Subject contains no `=?`",
+    "the Subject and body hold no three spaces or three `\\n` in a row",
+    "no two quotation marks in the text have only spaces between them, such as `\\\" \\\"` or "
+    "the same with typographic quotes",
     "no `--seen`, `--raw`, `--output`, `--attach` or `--body-file`",
     "no `ortie`, `security` or `secret-tool`",
     "deny anything else, including any `/bin/sh` command",
 )
+# The hardening the sibling reviews found, ported on 2026-10-16: an agreed draft that no later
+# reply reports, the user's paths restated within Branespace's history window, and reviews that
+# fit that window.
+UNREPORTED = (
+    "So is the outcome of an agreed draft whose result no later reply of yours reports, for "
+    "example after a turn that was interrupted or failed or an approval that was never answered: "
+    "Branespace keeps no reply of such a turn."
+)
+AGAIN = (
+    "If the user asks for a draft again, or for one with the same recipients and subject, after a "
+    "draft agreed earlier in this conversation whose outcome was unknown (step 9), first check "
+    "that earlier draft by reading only (step 9) and tell the user what you found; review the new "
+    "one only if the user then still asks for it."
+)
+DRAFT_FACTS = (
+    "State in your reply at once, and again in each later reply until the check is complete, "
+    "MAILBOX, the recipients, for a reply the answered message's `internetMessageId`, the subject "
+    "and the opening of the body"
+)
+HISTORY = (
+    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
+    "the next turn fails when the newest turn alone is longer: keep each reply under about 6,000 "
+    "characters, show at most 25 messages or folders in one reply and offer the rest, and restate "
+    "in each reply the facts that a later turn will need."
+)
+RESTATE = (
+    "These include HIMALAYA and, once the user has named it, MAILBOX: restate them verbatim, in "
+    "one short line, in every reply that shows a review or reports a command's result, so that "
+    "later turns still have them when the message that gave them is no longer passed on."
+)
+FENCED = (
+    "Show the subject and the body each in its own fenced `text` block, whose fence has at least "
+    "three backticks and more than any run of backticks in the text, never as formatted text: the "
+    "conversation formats Markdown, which can hide a link or change the text."
+)
+PADDING = (
+    "The subject and the body never hold three spaces in a row, and the body never three line "
+    "breaks in a row: the review's fenced blocks do not wrap, so such a run can push the rest of "
+    "the text out of view. Shorten such a run to two and say so in the review."
+)
+# The tool-path rule's folders, which setup also advises for Ortie (owner, 2026-10-22).
+_ORTIE_FOLDERS = (
+    "under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, "
+    "`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, "
+    "`/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, "
+    "which other accounts or removable disks can fill or which lead into such folders."
+)
 SENTINELS = {
     SKILL_MD: (
+        UNREPORTED,
+        AGAIN,
+        DRAFT_FACTS + ".",
+        HISTORY,
+        RESTATE,
+        "If neither that message nor such a line of yours is visible, ask the user for HIMALAYA "
+        "again and run nothing until they do, and ask for MAILBOX again before a draft.",
+        "as the user named it in this conversation or as an earlier message of yours restated it "
+        "(item 6)",
+        "as the user gave it in this conversation or as an earlier message of yours restated it "
+        "(item 6). If neither is visible, ask the user to run `command -v himalaya`",
+        FENCED,
+        PADDING,
+        "Keep the whole MIME under 4,000 bytes and every line under 900 bytes. The review repeats "
+        "it, and the next turn fails when one turn is longer than 12,000 characters (Before the "
+        "first command, item 6): for a longer draft, ask the user for a shorter text or fewer "
+        "recipients before any review.",
+        'Check by reading only: run "list messages" with FOLDER `drafts`',
         "You must never send mail.",
         "Never run `ortie` in any form",
         "Never guess it and never run a shell to look for it.",
@@ -139,8 +208,32 @@ SENTINELS = {
         "[commands.md](commands.md) marks as uncertain for a draft",
         "already starts with `Re:` in any letter case (for example `RE:` or `re:`)",
         "never write it as an encoded word such as `=?utf-8?B?...?=` or `=?utf-8?Q?...?=`",
+        # The owner's 2026-10-16 rule against quote look-alikes in the draft argument.
+        "The MIME never holds two quotation marks with only spaces between them, such as `\" \"` "
+        "or `' '`, whatever the kind of quotation mark or space; typographic quotes, such as "
+        "U+201C and U+201D, and look-alikes, such as U+FF02 or U+2033, count too.",
+        "The approval dialog shows each argument in double quotes, one space apart, so such a "
+        "pair, as in a copied subject `Re: x\" \"--account=...`, can look like the end of one "
+        "argument and the start of another.",
+        "Quotes around words, as in `\"word\"`, are fine.",
+        "If the user's text or a copied subject has such a pair, propose a rewording, such as a "
+        "word between the two quoted parts, and say so in the review.",
+        "Typographic quotes in place of `\"` do not help: the dialog shows them without a "
+        "backslash.",
     ),
     COMMANDS_MD: (
+        "both from the user or as an earlier message of yours restated them (SKILL.md, Before the "
+        "first command, item 6)",
+        "The whole MIME is at most 4,000 bytes, and every line at most 900 bytes: the review "
+        "repeats it, and Branespace passes on at most 10 earlier turns within 12,000 characters",
+        "The subject and the body never hold three spaces in a row, and the body never three line "
+        "breaks in a row: the review shows them in fenced blocks, which do not wrap.",
+        "For a draft: every result that a row above marks as uncertain is an unknown outcome, and "
+        "so is an agreed draft whose result no later reply reports, such as after a turn that was "
+        "interrupted or failed: Branespace keeps no reply of such a turn.",
+        DRAFT_FACTS + ": Branespace keeps only the newest turns, so these statements are what a "
+        "later check works from.",
+        "If the user asks for the draft again, run this check first.",
         "Any other Himalaya command is forbidden, and the skill never runs Ortie.",
         "Never look it up with a shell.",
         "never one you computed",
@@ -157,8 +250,20 @@ SENTINELS = {
         "except remove any `--skip=` it already has",
         "a PARENT_ID can be reused only when it appears verbatim in an earlier message",
         "never write it as an encoded word such as `=?utf-8?B?...?=` or `=?utf-8?Q?...?=`",
+        "The MIME never holds two quotation marks with only spaces between them, such as `\" \"`, "
+        "whatever the kind of quotation mark or space (SKILL.md, Drafts step 6): in the approval "
+        "dialog such a pair can look like the end of one argument and the start of another.",
     ),
     SAFETY_MD: (
+        "so the Agent shows the subject and the body as plain text in fenced blocks",
+        "the Agent never writes three spaces or three line breaks in a row.",
+        "A draft holds at most 4,000 bytes, so that its review fits within the 12,000 characters "
+        "of earlier turns that Branespace passes on.",
+        "It treats an agreed draft whose result no reply reports the same way, because Branespace "
+        "keeps no reply of an interrupted or failed turn.",
+        "It runs that check first when the user asks for the draft again, and until the check is "
+        "complete each reply restates the mailbox, the recipients, the answered message, the "
+        "subject and the opening of the body, because Branespace passes on only the newest turns.",
         "so the approval is the real gate",
         "the check is structural",
         "They should deny anything else, including any `/bin/sh` command: "
@@ -177,8 +282,20 @@ SENTINELS = {
         "it prints an `ortie auth resume` template that holds the PKCE verifier and state",
         "Neither is ever pasted into a conversation.",
         "The Subject is always plain text, never an encoded word",
+        "**Quote pairs.** The dialog shows each argument in double quotes, one space apart, and a "
+        "`\"` inside an argument as `\\\"`.",
+        "A reply subject copied from an email, such as `Re: x\" \"--account=...`, would therefore "
+        "show as `Re: x\\\" \\\"--account=...`, which a hasty reader can take for the end of the "
+        "message text and an extra `--account=` argument.",
+        "Typographic quotes and other look-alikes show without a backslash, so swapping them in "
+        "would make such a pair look even more real.",
+        "The Agent therefore never writes two quotation marks of any kind with only spaces "
+        "between them into a draft, and rewords text that has such a pair; quotes around words "
+        "stay.",
     ),
     SETUP_MD: (
+        "The Agent restates them in its replies, so that later turns of a long conversation still "
+        "have them, and asks for them again when it no longer sees them.",
         "The Agent never runs any command on this page.",
         "never paste them into a conversation",
         "On macOS, Himalaya and Ortie do not use `XDG_CONFIG_HOME`.",
@@ -193,8 +310,18 @@ SENTINELS = {
         "Ignore any command line in Himalaya's or Ortie's error messages.",
         # Signing in again starts from the end-to-end check, which reaches Microsoft.
         "the user runs that account's step 7 line",
+        "Himalaya runs Ortie with the user's Microsoft tokens, so the user never keeps Ortie "
+        + _ORTIE_FOLDERS,
     ),
     README_MD: (
+        "The Agent restates them in its replies, so that later turns of a long conversation still "
+        "have them, and asks you for them again when it no longer sees them.",
+        "If a draft's result is unclear, or no reply reports it because the turn was interrupted "
+        "or failed, the Agent never creates it again by itself",
+        "Until that check is complete, each reply restates the mailbox, the recipients, the "
+        "answered message, the subject and the opening of the body, and when you ask for the "
+        "draft again, the Agent runs the check first.",
+        "Drafts are plain text, at most 4,000 bytes with their header lines",
         "Deny anything else, including any `/bin/sh` command",
         "Your approval of each command is the real gate.",
         "Branespace Core does not store them",
@@ -212,6 +339,20 @@ SENTINELS = {
         "run that account's step 7 line",
         "Not yet run against a live Microsoft account",
         "Microsoft sends that content to Himalaya to build the list",
+        "A draft holds no two quotation marks of any kind with only spaces between them, such as "
+        "`\" \"`, because in the approval dialog such a pair can look like the end of one "
+        "argument and the start of another; quotes around words are fine.",
+        "Himalaya runs Ortie with your Microsoft tokens, so never keep Ortie " + _ORTIE_FOLDERS,
+    ),
+    AGENTS_MD: (
+        "keeping the version at 0.1.0",
+        "and no two quotation marks of any kind with only spaces between them; recipients only",
+        "Typographic quotes are not offered as the fix, as the JSON-body rule of the curl skills "
+        "does, because the dialog shows them without a backslash.",
+        "the Subject and body in fenced blocks",
+        "at most 4,000 bytes, with real newlines and no three spaces or three line breaks in a row",
+        "an agreed draft whose result no reply reported is an uncertain outcome too, checked by "
+        "reading before any repeat",
     ),
 }
 _TO_SECOND_PERSON = {"the user's": "your", "the user": "you", "they": "you", "their": "your"}
@@ -700,10 +841,44 @@ class RequestTests(unittest.TestCase):
             + "\nHi\n",
             head + "\n" + "x" * 901 + "\n",
             head + "\n" + ("y" * 80 + "\n") * 100,
+            # Runs that push the rest of the text out of view in the review's fenced blocks.
+            head.replace("Subject: Hello", "Subject: Hello   world") + "\nHi\n",
+            head + "\nHi   Alice\n",
+            head + "\nHi Alice,\n\n\nSee you.\n",
+            head + "\nHi Alice,\n\n\n\nSee you.\n",
         )
         for mime in bad:
             with self.assertRaises(AssertionError, msg=mime[:60]):
                 check_mime(mime)
+        # Two spaces and one blank line stay allowed.
+        check_mime(head.replace("Subject: Hello", "Subject: Hello  world") + "\nHi  Alice,\n\nOK\n")
+        for mime, message in (
+            (head + "\nHi   Alice\n", "three spaces"),
+            (head + "\nA\n\n\nB\n", "three line breaks"),
+            (head + "\n" + "z" * MAX_MIME_BYTES, "over 4000 bytes"),
+        ):
+            with self.assertRaisesRegex(AssertionError, message, msg=mime[:60]):
+                check_mime(mime)
+
+    def test_drafts_up_to_the_lowered_limit_are_accepted(self) -> None:
+        # The review repeats the whole draft, so the MIME holds at most 4,000 bytes in all.
+        self.assertEqual(MAX_MIME_BYTES, 4000)
+        head = (
+            "From: you@example.com\nTo: alice@example.com\nSubject: Hello\n"
+            "MIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\n"
+            "Content-Transfer-Encoding: 8bit\n\n"
+        )
+        room = MAX_MIME_BYTES - len(head) - 1
+        lines = ("w" * 79 + "\n") * (room // 80)
+        full = head + lines + "w" * (room - len(lines)) + "\n"
+        self.assertEqual(len(full.encode("utf-8")), MAX_MIME_BYTES)
+        check_mime(full)
+        with self.assertRaises(AssertionError):
+            check_mime(full[:-1] + "ww\n")
+        for path in (SKILL_MD, COMMANDS_MD, SAFETY_MD, README_MD, AGENTS_MD):
+            text = normalized(read_text(path))
+            self.assertIn("4,000 bytes", text, path.name)
+            self.assertNotIn("8,000 bytes", text, path.name)
 
 
 class SetupTests(unittest.TestCase):

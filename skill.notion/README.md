@@ -40,7 +40,7 @@ Notion workspace; see [Limits](#limits-and-unverified-items).
   at a time, newest edit first, optionally only rows whose title contains a
   text; and read every value of a long property, 50 at a time.
 - Only after you agree to the exact text: append one note paragraph of up
-  to 6,000 characters at the end of a page, or create one child page with a
+  to 3,000 characters at the end of a page, or create one child page with a
   title of up to 200 characters and one such paragraph under a page. Each
   insert ends with a visible marker, such as
   `[branespace-notion:3f9c2a7e5b1d4c8fa6e0b2d4c6e8f0a1]`, so that the Agent
@@ -209,9 +209,18 @@ curl: /usr/bin/curl
 config: /Users/alice/.config/brane-notion/notion.curl
 ```
 
-`curl` is the output of `command -v curl`, and `config` the full path of the
-key file, without `~` (on Linux it usually starts with `/home/`). The
-message holds no token, only the two paths.
+`curl` is the output of `command -v curl`. The skill refuses a curl under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders. `config` is the full path of the key file in your home
+folder, without `~`: `/Users/NAME/.config/brane-notion/notion.curl` on
+macOS, or `/home/NAME/.config/brane-notion/notion.curl` on Linux, so that
+the approval dialog shows the real file; the skill accepts no other place.
+The message holds no token, only the two paths. The Agent restates them in
+its replies, so that later turns of a long conversation still have them, and
+asks you for this message again when it no longer sees them.
 
 ### 8. First live use
 
@@ -293,7 +302,8 @@ Before approving, check that:
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `90`, `--max-filesize`, `700000`, `-K`, the key file from
   the setup message, `-H` and `Notion-Version: 2026-03-11`, in that order
-  and each once, with `-q` first;
+  and each once, with `-q` first; the key file is your home folder, such as
+  `/Users/alice`, followed directly by `/.config/brane-notion/notion.curl`;
 - the last argument is the only URL; it starts with exactly
   `https://api.notion.com/v1/`, followed by `users/me`, `search`, `pages`,
   `pages/` and an ID alone, with `/markdown` or with `/properties/` and a
@@ -312,14 +322,17 @@ Before approving, check that:
   cursor from an earlier reply, for `/children` or `/properties/`; `--json`
   and one body for `search`, `/query` or `pages`; or `-X`, `PATCH`,
   `--json` and one body for `/children`, to append a note;
-- every body starts with `{`, has no spaces outside strings, and is the
-  body for its route in SKILL.md's Request bodies, with the same keys in the
-  same order, each key once and no other key, except a search's optional
-  `query` and a query's optional `filter` as the first key and an optional
-  `start_cursor` as the last key of either. Only the values SKILL.md names
-  may differ: the search text, `"page"` or `"data_source"`, the text of a
-  query's title filter, the cursor, the target page's ID, the child page's
-  title and the paragraph's text;
+- every body starts with `{`, has no spaces outside strings and no three
+  spaces or three `\n` in a row in a title or a paragraph, has no `"` inside
+  the search text, the filter text, the title or the paragraph, so that each
+  ends at the first `"` after its key, and is the body for its route in
+  SKILL.md's Request bodies, with the same keys in the same order, each key
+  once and no other key, except a search's optional `query` and a query's
+  optional `filter` as the first key and an optional `start_cursor` as the
+  last key of either. Only the values SKILL.md names may differ: the search
+  text, `"page"` or `"data_source"`, the text of a query's title filter, the
+  cursor, the target page's ID, the child page's title and the paragraph's
+  text;
 - every other value in a body is exactly as SKILL.md shows it: a search has
   `"sort":{"timestamp":"last_edited_time","direction":"descending"}` and
   `"page_size":20`, a query has the same sort in `sorts` and
@@ -350,9 +363,10 @@ need.
 
 Before an insert, the Agent reads the target page and shows you the bot and
 workspace with their IDs, the page's title and ID, the child page's title
-and the exact paragraph with its marker in the conversation, points out
-every character that is not plain ASCII, and sends the insert only after you
-agree and after a new whoami check shows the same bot and workspace.
+and the exact paragraph with its marker in the conversation, the texts in
+fenced blocks, points out every character that is not plain ASCII, and sends
+the insert only after you agree and after a new whoami check shows the same
+bot and workspace.
 
 ## Platforms
 
@@ -390,9 +404,13 @@ agree and after a new whoami check shows the same bot and workspace.
   Your approval of each command is the real gate for the key file.
 - **Unclear inserts are never repeated.** Notion has no idempotency key, and
   a write can be saved even when its reply is an error. If an insert's reply
-  is lost or unclear, the Agent never sends it again by itself: it looks for
-  the insert's marker with read-only commands and tells you what it found.
-  It prepares a new insert, with a new marker, only when you explicitly ask.
+  is lost or unclear, or no reply reports its result because the turn was
+  interrupted or failed, the Agent never sends it again by itself: it looks
+  for the insert's marker with read-only commands and tells you what it
+  found. Until that check is complete, each reply restates the insert's
+  target and its marker, and when you ask for the insert again, the Agent
+  runs the check first. It prepares a new insert, with a new marker, only
+  when you explicitly ask.
 - **Inserts are visible.** Everyone with access to the page sees an insert,
   marker included, and it may notify people and start other integrations'
   automations. The checks before an insert are not a lock or a transaction.
@@ -434,12 +452,17 @@ agree and after a new whoami check shows the same bot and workspace.
   cut is an estimate (not verified).
 - Queries list rows newest edit first, optionally only rows whose title
   contains a text; no other filters or sorts.
-- Inserts: a note of at most 6,000 characters (the kick-start allowed 8,000,
-  which does not fit one 8,192-byte argument), split into text items of at
-  most 1,900 characters, and a child page title of one line of at most 200
-  characters; plain text only. The Agent refuses a target with 200 or more
-  immediate children, so that the check after an unclear insert can read
-  every child in 4 reads; if it cannot, the outcome stays unknown.
+- Inserts: a note of at most 3,000 characters, so that a review fits one reply
+  that Branespace still passes on to later turns (the kick-start allowed
+  8,000, which does not fit one 8,192-byte argument), split into text items of
+  at most 1,900 characters, and a child page title of one line of at most 200
+  characters; plain text only. Titles and notes never hold three spaces or
+  three line breaks in a row, because the review's fenced blocks do not wrap,
+  and never the ASCII double quote `"`, so that text cannot look like the
+  body's own keys in the approval dialog: use typographic or single quotes
+  instead. The Agent refuses a target with 200 or more immediate children, so
+  that the check after an unclear insert can read every child in 4 reads; if
+  it cannot, the outcome stays unknown.
 - The title shape of a new child page follows Notion's guide and has not
   been sent to a live workspace (not verified). Whether Notion counts an
   emoji as two characters in its 2,000-character limit is not verified.

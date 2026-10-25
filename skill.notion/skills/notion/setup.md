@@ -144,11 +144,20 @@ curl: /usr/bin/curl
 config: /Users/alice/.config/brane-notion/notion.curl
 ```
 
-- `curl` is the output of `command -v curl`.
-- `config` is the full path of the key file, without `~` (on Linux it
-  usually starts with `/home/`).
+- `curl` is the output of `command -v curl`. The skill refuses a curl under
+  `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`,
+  `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+  `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name
+  starts with a dot, such as `/.vol`, which other accounts or removable
+  disks can fill or which lead into such folders.
+- `config` is the full path of the key file in the user's home folder,
+  without `~`: `/Users/NAME/.config/brane-notion/notion.curl` on macOS, or
+  `/home/NAME/.config/brane-notion/notion.curl` on Linux, so that the
+  approval dialog shows the real file. The skill accepts no other place.
 
-The message holds no token, only the two paths.
+The message holds no token, only the two paths. The Agent restates them in
+its replies, so that later turns of a long conversation still have them, and
+asks for this message again when it no longer sees them.
 
 ## 8. First live use
 

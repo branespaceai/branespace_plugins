@@ -59,7 +59,9 @@ If the user asks what to look for in the approval dialog:
 - the next fifteen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `60`, `--max-filesize`, `700000`, `-K` and the `.curl` file
-  from the allowlist, in that order and each once, with `-q` first;
+  from the allowlist, in that order and each once, with `-q` first; the
+  `.curl` file is the home folder, such as `/Users/alice`, followed directly
+  by `/.config/brane-supabase/REF.curl`;
 - the last argument is the only URL; it starts with exactly
   `https://REF.supabase.co/` for the same project as the `.curl` file, then
   `rest/v1/` and an allowlisted table, `storage/v1/object/list/` and an
@@ -83,9 +85,12 @@ If the user asks what to look for in the approval dialog:
   only allowlisted columns, `order=` names only the key columns, each with
   `.asc`, `limit=` is `51` for a page or `2` for one row, and `offset=` is a
   multiple of 50 up to 5000;
-- every `--json` value starts with `{`; a folder list names an allowlisted
-  folder; an update changes only columns allowed for it, exactly as agreed,
-  and filters on every key column and on the agreed revision;
+- every `--json` value starts with `{`, and no text inside it holds `"`, so
+  that each text ends at the first `"` after it starts; a folder list names an
+  allowlisted folder, and its prefix holds no `\` either; an update changes
+  only columns allowed for it, exactly as agreed, has no three spaces or three
+  `\n` in a row inside its texts, and filters on every key column and on the
+  agreed revision;
 - nothing else: no second `-K`, no `-o`, `-O`, `-v`, `--trace`, `-D`, `-w`,
   `-L`, `-k`, `-x`, `--url`, `-d`, `--data-binary`, `-T` or `-F`, no `@`
   before a file name, no `-X DELETE` or `-X PUT`, no `NAME=value` before the
@@ -117,16 +122,29 @@ never uses a shell.
   step 4).
 - **Exact review.** The approval dialog shows BODY as one quoted argument,
   which is hard to read when it is long, so the readable version goes in the
-  conversation first and the dialog must match it. The dialog shows each
-  argument in JSON quoting, which does not reveal invisible, bidirectional
-  or look-alike characters, and the conversation does not reveal them
-  either. The rule in SKILL.md is what keeps them out: the Agent never
+  conversation first and the dialog must match it. The conversation formats
+  the Agent's Markdown, which can hide a link or change how text looks, so the
+  Agent shows each current and proposed value as plain text in fenced blocks,
+  and BODY holds at most 3,000 bytes so that the review fits in one reply. The
+  dialog shows each argument in JSON quoting, which does not reveal invisible,
+  bidirectional or look-alike characters, and the conversation does not reveal
+  them either. The rule in SKILL.md is what keeps them out: the Agent never
   writes such characters and points out every character that is not plain
-  ASCII.
-- **Unknown outcomes.** A timeout or a broken connection after the request
-  was sent can leave the row changed while curl reports an error. So the
-  Agent never retries by itself: it reads the row again, tells the user what
-  it found and asks. If the revision is N + 1 with the agreed values, the
+  ASCII. The fenced blocks do not wrap, so a run of spaces or blank lines
+  could push the rest of a value out of view: the Agent never writes three
+  spaces or three line breaks in a row. No string in BODY holds the ASCII
+  double quote, at any depth, so that text inside a value cannot look like
+  other columns and values in the dialog; for the same reason, a folder list's
+  prefix holds no `"` or `\`.
+- **Unknown outcomes.** A timeout or a broken connection after the request was
+  sent can leave the row changed while curl reports an error, and an agreed
+  update whose result no reply reports is an unknown outcome too, because
+  Branespace keeps no reply of an interrupted or failed turn. So the Agent
+  never retries by itself: it reads the row again, tells the user what it
+  found and asks. It reads the row first when the user asks for the update
+  again, and until it has, each reply restates the table, the full key, the
+  reviewed revision and the agreed values, because Branespace passes on only
+  the newest turns. If the revision is N + 1 with the agreed values, the
   update happened.
 - **Side effects.** Database triggers, webhooks and Realtime subscribers of
   the project can react to an update. The one-row limit does not bound what

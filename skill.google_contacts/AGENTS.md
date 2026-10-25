@@ -13,6 +13,26 @@
    one follows; it and earlier Google Contacts prototypes are background, not
    authority.
 
+## Owner decisions
+
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.2 although the runtime artifacts changed (see Versioning):
+  GOG and ACCOUNT are restated in one short line in every reply that shows a
+  review or reports a command's result, and each reply stays under about
+  6,000 characters with at most 25 listed items, because Branespace passes
+  on at most 10 earlier turns within 12,000 characters. The Earlier turns
+  sentences are worded the same in every gog skill.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to GOG, in R&D, keeping the
+  version at 0.1.2 although the runtime artifacts changed (see Versioning):
+  GOG is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, in any letter case, and the tests
+  also refuse a path with a `.` or `..` part. These sentences are worded the
+  same in every gog skill.
+
 ## Repository invariants
 
 - **Skill-only plugin.** Instructions only: no entrypoint, capability,

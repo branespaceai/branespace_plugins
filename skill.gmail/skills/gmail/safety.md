@@ -68,7 +68,9 @@ If the user asks what to look for in the approval dialog:
   other command the Agent may ask for is the optional `gog --version` check,
   with nothing added);
 - for a draft, To, Cc, Bcc, Subject and Body are exactly what they agreed in
-  the conversation;
+  the conversation, and no two quotation marks inside them have only spaces
+  between them, such as `\" \"` or the same with typographic quotes: such a
+  pair can look like the end of one argument and the start of another;
 - after the command come only a query, a thread or message ID, `--max=` and
   `--sanitize-content`, or for a draft `--to=`, `--cc=`, `--bcc=`,
   `--subject=`, `--body=` and `--reply-to-message-id=`: no other option,
@@ -84,7 +86,15 @@ never uses a shell.
 - **Exact review in the conversation.** The approval dialog shows the body as
   one quoted argument, which is hard to read when it is long, and gog's dry
   run shows only the body's length. So the readable version goes in the
-  conversation first, and the dialog must match it.
+  conversation first, and the dialog must match it. The conversation formats
+  the Agent's Markdown, which can hide a link or change how text looks, so
+  the Agent shows the subject and the body as plain text in fenced blocks.
+  The fenced blocks do not wrap, so a run of spaces or blank lines could push
+  the rest of the text out of view: the Agent never writes three spaces in a
+  row in the subject or the body, or three line breaks in a row in the body.
+  The body holds at most 3,000 characters, so that the review fits in one
+  reply: Branespace passes on only the newest turns, within 12,000
+  characters.
 - **Plain text only.** An HTML body can load remote images, including
   tracking pixels, when it is opened, and can hide where a link really goes.
   A plain-text body cannot load images, and any link in it is visible.
@@ -100,11 +110,25 @@ never uses a shell.
   characters. The Agent never copies such characters from mail and points out
   addresses that are not plain ASCII; the user should still check the
   recipients in Gmail before sending.
+- **Quote pairs.** The dialog shows each argument in double quotes, one
+  space apart, and a `"` inside an argument as `\"`. A reply subject copied
+  from an email, such as `Re: x" "--bcc=...`, would therefore show as
+  `Re: x\" \"--bcc=...`, which a hasty reader can take for the end of the
+  subject and an extra `--bcc=` argument. Typographic quotes and other
+  look-alikes show without a backslash, so swapping them in would make such
+  a pair look even more real. The Agent therefore never writes two
+  quotation marks of any kind with only spaces between them into a draft,
+  and rewords text that has such a pair; quotes around words stay.
 - **No attachments.** `--attach` reads local files and uploads them to Gmail.
 - **No automatic retry.** A timeout or a transient error can happen after
   Gmail already stored the draft, and a retry could leave a duplicate. Treat
   such an outcome as unknown: search threads with QUERY `in:drafts`, show the
-  user the date and subject of what you find, and ask.
+  user the date and subject of what you find, and ask. An agreed draft whose
+  result no reply reports is unknown too, because Branespace keeps no reply
+  of an interrupted or failed turn. The Agent runs that check first when the
+  user asks for the draft again, and until the check is complete each reply
+  restates the draft's recipients, its subject and the opening of its body,
+  because Branespace passes on only the newest turns.
 - **The user sends.** The skill never sends. Gmail web has been reported to
   re-wrap long lines of a plain-text draft when it is sent without edits
   (gogcli issue 1058), so the user should glance at the draft in Gmail.

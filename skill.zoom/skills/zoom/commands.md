@@ -86,15 +86,16 @@ split `--name value`, a positional argument or anything else (exit code 2,
   command; at most 7,700 bytes as a whole `--next=` argument.
 - N: one digit from 2 to 5.
 - TEXT for `--topic=`: 1 to 200 characters in NFC, on one line, without a
-  space at either end, with no control, format, private-use, unassigned,
-  line or paragraph separator character, no invisible character and no
-  space other than the plain space; at most 8,000 UTF-8 bytes. No word may
-  mix letters of two look-alike alphabets among Latin, Cyrillic, Greek,
-  Armenian, Cherokee, Coptic and the fullwidth, halfwidth and mathematical
-  forms (`mixed_scripts`); a word is a run of letters, digits and `_`.
-- TEXT for `--agenda=`: 0 to 2,000 characters, the same rules but line
-  breaks (LF) allowed, never stripped; empty only in `review-update` and
-  `update`, where it clears the agenda.
+  space at either end, with no control, format, private-use, unassigned, line
+  or paragraph separator character, no invisible character, no space other
+  than the plain space and no three spaces in a row, because the agreement's
+  fenced blocks do not wrap; at most 8,000 UTF-8 bytes. No word may mix
+  letters of two look-alike alphabets among Latin, Cyrillic, Greek, Armenian,
+  Cherokee, Coptic and the fullwidth, halfwidth and mathematical forms
+  (`mixed_scripts`); a word is a run of letters, digits and `_`.
+- TEXT for `--agenda=`: 0 to 2,000 characters, the same rules but line breaks
+  (LF) allowed, never three in a row, and never stripped; empty only in
+  `review-update` and `update`, where it clears the agenda.
 - TIME: `YYYY-MM-DDTHH:MM:SS` then `Z` or `+HH:MM` or `-HH:MM`, offset at most
   14:00, at least 300 seconds after the script's clock and at most 730 days
   ahead. The script sends it as UTC.

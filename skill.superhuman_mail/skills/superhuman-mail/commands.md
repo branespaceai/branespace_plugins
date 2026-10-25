@@ -52,16 +52,18 @@ mcporter hangs. Each command also uses one unit of the Run's computer
 allowance (often 16). Superhuman states no usage limit for its MCP server
 today; Gmail's and Outlook's own limits apply.
 
-Placeholders: MCPORTER is mcporter's absolute path, CONFIG the absolute path
-of the user's config file for this skill, WORK_DIR the plan's working
-directory. THREAD_ID, MESSAGE_ID, DRAFT_ID, CURSOR, ADDRESS, START, END,
-QUESTION, SUBJECT and BODY are values you fill in by the rules in SKILL.md.
+Placeholders: MCPORTER is mcporter's absolute path and CONFIG the absolute
+path of the user's config file for this skill, both from the user's setup
+message or as an earlier message of yours restated them (SKILL.md, Before the
+first command, item 5); WORK_DIR the plan's working directory. THREAD_ID,
+MESSAGE_ID, DRAFT_ID, CURSOR, ADDRESS, START, END, QUESTION, SUBJECT and BODY
+are values you fill in by the rules in SKILL.md.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `MCPORTER` | mcporter's absolute path from the user; a bare `mcporter` is not on the sealed `PATH`. For an npm or Homebrew install, two arguments take its place (see mcporter's path). |
+| `MCPORTER` | mcporter's absolute path from the user; a bare `mcporter` is not on the sealed `PATH`. For an npm or Homebrew install, two arguments take its place (see mcporter's path). None of these paths is ever under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `--config CONFIG` | Always the second and third arguments, exactly once. mcporter takes `--config`, `--root`, `--log-level` and `--oauth-timeout` from anywhere in the command before a `--` word and uses the last value, so none of them may appear anywhere else. With `--config`, mcporter loads only that file, and its `"imports": []` keeps out other programs' MCP servers. |
 | `brane-superhuman-mail.TOOL` | `brane-superhuman-mail`, the server's name in the user's config file, and one of the ten tools in SKILL.md, spelled in full. The config file's allowed-tools list makes mcporter refuse every other Superhuman tool before it connects. |
 | `--args ARGS` | Exactly once: one JSON object with only the documented keys for that tool, each key once. mcporter adds any other `--key value`, `key=value` or `key:value` argument to the tool's arguments, reads a file for a value written `@path` and standard input for `--args -`, and takes the options that connect to another server from anywhere in the command, even after a `--` word, so no other argument may follow the tool except these. |
@@ -271,7 +273,17 @@ Read it back with section 6; if that read fails, the draft was still saved
 
 ## 12. Check an unclear draft
 
-After an unknown outcome (SKILL.md, Drafts, step 11), with reads only:
+After an unknown outcome (SKILL.md, Drafts, step 11), check with reads only,
+as below. An agreed draft whose result no later reply reports, such as after a
+turn that was interrupted or failed, is such an outcome: Branespace keeps no
+reply of such a turn. State in your reply at once, and again in each later
+reply until the check is complete, the account, whether it is a new draft or a
+reply, the recipients and subject of a new draft or the thread's ID and
+subject of a reply, and the opening of the body, its first 200 characters or
+all of it when shorter, in a fenced `text` block as in the review: Branespace
+keeps only the newest turns, so these statements are what a later check works
+from. Once no earlier message shows the agreed body, step 3 compares that
+opening instead of the whole body: say so when you report what you found.
 
 1. Run section 5.
 2. A candidate is a draft in the agreed thread (a reply), or with the
@@ -323,5 +335,6 @@ means that the draft was probably not saved: after the user signs in again,
 check with section 12 before any new draft. Every other result, except 0 with
 a JSON object that names the new draft, is an unknown outcome, including
 deadline exceeded, any other `issue`, an error from Superhuman and unexpected
-output: the draft may have been saved, in rare cases even twice. Never retry
-by yourself; check with section 12.
+output: the draft may have been saved, in rare cases even twice. So is an
+agreed draft whose result no later reply reports, such as after a turn that
+was interrupted or failed. Never retry by yourself; check with section 12.

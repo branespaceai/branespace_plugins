@@ -179,7 +179,8 @@ class UserTerminalCommandTests(unittest.TestCase):
         )
         lines = [
             {line for line in sh_lines(path) if line.startswith(("mcporter ", "shasum ", "grep ",
-                                                                 "tar ", "mkdir ", "cd "))}
+                                                                 "tar ", "mkdir ", "cd ",
+                                                                 "chmod ", "ls "))}
             for path in (README_MD, SETUP_MD)
         ]
         self.assertEqual(lines[0], lines[1])
@@ -212,6 +213,18 @@ class UserTerminalCommandTests(unittest.TestCase):
                 "Node.js 24 or later",
                 "Windows has no Branespace computer resource",
                 "AI Connector",
+                # The vault folder, the files the Bun build loads and the config path, ported from
+                # the Superhuman Mail skill on 2026-10-16.
+                "`drwx------`",
+                "`-rw-------`",
+                "keeps the mode of a file that already exists",
+                "which is why step 3 makes the folder private",
+                "`.env` or `.env.*` file, such as `.env.local` or `.env.development.local`",
+                "must hold none of these files either",
+                "`/Users/NAME/.config/brane-canva/mcporter.json` on macOS, or "
+                "`/home/NAME/.config/brane-canva/mcporter.json` on Linux",
+                "The Agent restates these paths in its replies, so that later turns of a long "
+                "conversation still have them",
             ):
                 self.assertIn(phrase, normal, phrase)
 

@@ -139,16 +139,25 @@ config: /Users/alice/.config/brane-clickup/clickup.curl
 workspace: 9012345678
 ```
 
-- `curl` is the output of `command -v curl`.
-- `config` is the full path of the key file, without `~` (on Linux it
-  usually starts with `/home/`).
+- `curl` is the output of `command -v curl`. The skill refuses a curl under
+  `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`,
+  `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+  `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name
+  starts with a dot, such as `/.vol`, which other accounts or removable
+  disks can fill or which lead into such folders.
+- `config` is the full path of the key file in the user's home folder,
+  without `~`: `/Users/NAME/.config/brane-clickup/clickup.curl` on macOS, or
+  `/home/NAME/.config/brane-clickup/clickup.curl` on Linux, so that the
+  approval dialog shows the real file. The skill accepts no other place.
 - `workspace` is optional: the digits right after `https://app.clickup.com/`
   in the browser while the Workspace is open, which ClickUp's help center
   calls the Workspace ID. With it, the Agent can list the Workspace's Spaces
   without first listing the user's Workspaces, a read that sends the names
   and e-mail addresses of every member to the model provider.
 
-The message holds no token, only the paths and that ID.
+The message holds no token, only the paths and that ID. The Agent restates
+them in its replies, so that later turns of a long conversation still have
+them, and asks for this message again when it no longer sees them.
 
 ## 7. First live use
 

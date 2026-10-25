@@ -21,7 +21,7 @@ from tests.support import (
 )
 
 _CONFIG = "/Users/alice/.config/brane-notion/notion.curl"
-_HEAD = ("CURL", *PREFIX[1:15], _CONFIG, *PREFIX[16:])
+_HEAD = ("/usr/bin/curl", *PREFIX[1:15], _CONFIG, *PREFIX[16:])
 _PAGE = "59833787-2cf9-4fdf-8782-e53db20768a5"
 _SOURCE = "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b"
 _CURSOR = "c02fc1d3-db8b-45c5-a222-27595b15aea7"
@@ -33,12 +33,18 @@ _ROUTES = {
     "NOTE_BODY": (("-X", "PATCH"), API + f"blocks/{_PAGE}/children"),
     "CHILD_PAGE_BODY": ((), API + "pages"),
 }
+# The ASCII double quote, which could make text look like the body's own keys and values in the
+# approval dialog, and runs of three spaces or line breaks, which can push the rest of the text
+# out of view in the review's fenced blocks that do not wrap.
+_QUOTES = ('Say "hi"', '"', 'x","filter":{"property":"object","value":"page"},"y":"',
+           'Plan "beta"')
+_PADDING = ("a   b", "a    b", "a\n\n\nb", "a\n\n\n\nb", "a  \n\n\nb")
 
 
-def _post(name: str, body: dict | str) -> tuple[str, ...]:
+def _post(name: str, body: dict | str, head: tuple[str, ...] = _HEAD) -> tuple[str, ...]:
     options, url = _ROUTES[name]
     text = body if isinstance(body, str) else compact(body)
-    return (*_HEAD, *options, "--json", text, url)
+    return (*head, *options, "--json", text, url)
 
 
 def _note(*segments: str) -> dict:
@@ -67,52 +73,66 @@ class AcceptedBodyTests(unittest.TestCase):
     def test_documented_and_filled_bodies_are_accepted(self) -> None:
         search = _body("SEARCH_BODY", query="Project plan")
         good = (
-            ("SEARCH_BODY", BODIES["SEARCH_BODY"]),
             ("SEARCH_BODY", search),
             ("SEARCH_BODY", {**search, "filter": {"property": "object", "value": "data_source"}}),
             ("SEARCH_BODY", _without("SEARCH_BODY", "query")),
             ("SEARCH_BODY", {**search, "start_cursor": _CURSOR}),
-            ("SEARCH_BODY", {**_without("SEARCH_BODY", "query"), "start_cursor": "CURSOR"}),
             ("SEARCH_BODY", _body("SEARCH_BODY", query="q" * 200)),
-            ("SEARCH_BODY", _body("SEARCH_BODY", query="Caf\u00e9 \"plan\" \\ 2026")),
+            ("SEARCH_BODY", _body("SEARCH_BODY", query="Caf\u00e9 \u201cplan\u201d \\ 2026")),
+            ("SEARCH_BODY", _body("SEARCH_BODY", query="Bob's 'plan'")),
             ("QUERY_BODY", BODIES["QUERY_BODY"]),
             ("QUERY_BODY", {"filter": {"property": "title", "title": {"contains": "launch"}},
                             **BODIES["QUERY_BODY"]}),
-            ("QUERY_BODY", {"filter": {"property": "title", "title": {"contains": "TEXT"}},
+            ("QUERY_BODY", {"filter": {"property": "title", "title": {"contains": "Bob's"}},
                             **BODIES["QUERY_BODY"], "start_cursor": _CURSOR}),
             ("QUERY_BODY", {**BODIES["QUERY_BODY"], "start_cursor": _CURSOR}),
-            ("NOTE_BODY", BODIES["NOTE_BODY"]),
             ("NOTE_BODY", _note(_NOTE)),
             ("NOTE_BODY", _note("x\n\n" + _MARKER)),
             ("NOTE_BODY", _note(*split_note("a" * MAX_NOTE + "\n\n" + _MARKER))),
             ("NOTE_BODY", _note("First part. ", "Second part.\n\n" + _MARKER[:10], _MARKER[10:])),
             ("NOTE_BODY", _note("Line one\n\nLine two\n\n" + _MARKER)),
             ("NOTE_BODY", _note("Gr\u00fc\u00dfe aus K\u00f6ln \u2013 \u00e9t\u00e9\n\n" + _MARKER)),
-            ("CHILD_PAGE_BODY", BODIES["CHILD_PAGE_BODY"]),
+            ("NOTE_BODY", _note("Tom & Jerry \u201cquotes\u201d it's, two  spaces\n\n" + _MARKER)),
             ("CHILD_PAGE_BODY", _child()),
             ("CHILD_PAGE_BODY", _child("t" * 200)),
-            ("CHILD_PAGE_BODY", _child("Weekly review", *split_note("b" * 4000 + "\n\n" + _MARKER))),
+            ("CHILD_PAGE_BODY", _child("It's the \u201cbeta\u201d  review")),
+            ("CHILD_PAGE_BODY",
+             _child("Weekly review", *split_note("b" * MAX_NOTE + "\n\n" + _MARKER))),
         )
+        forms = {"SEARCH_BODY": "search", "QUERY_BODY": "query rows", "NOTE_BODY": "append note",
+                 "CHILD_PAGE_BODY": "create child page"}
         for name, body in good:
-            self.assertEqual(classify(_post(name, body)), {
-                "SEARCH_BODY": "search", "QUERY_BODY": "query rows", "NOTE_BODY": "append note",
-                "CHILD_PAGE_BODY": "create child page"}[name], body)
+            self.assertEqual(classify(_post(name, body)), forms[name], body)
+        # The documents' placeholders, which go only with the placeholder curl and key file.
+        placeholders = (
+            ("SEARCH_BODY", BODIES["SEARCH_BODY"]),
+            ("SEARCH_BODY", {**_without("SEARCH_BODY", "query"), "start_cursor": "CURSOR"}),
+            ("QUERY_BODY", {"filter": {"property": "title", "title": {"contains": "TEXT"}},
+                            **BODIES["QUERY_BODY"], "start_cursor": _CURSOR}),
+            ("NOTE_BODY", BODIES["NOTE_BODY"]),
+            ("CHILD_PAGE_BODY", BODIES["CHILD_PAGE_BODY"]),
+        )
+        for name, body in placeholders:
+            self.assertEqual(classify(_post(name, body, head=PREFIX)), forms[name], body)
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=body):
+                classify(_post(name, body))
         # ASCII-escaped JSON is the same compact body.
         escaped = json.dumps(_note("Caf\u00e9\n\n" + _MARKER), separators=(",", ":"))
         self.assertEqual(classify(_post("NOTE_BODY", escaped)), "append note")
 
     def test_body_size_limit_is_exact(self) -> None:
         def note_body(ascii_count: int) -> str:
-            # 3,000 two-byte characters plus ASCII filler: under 6,000 characters, near 8 KiB.
-            text = "\u00e9" * 3000 + "a" * ascii_count + "\n\n" + _MARKER
+            # 2,600 three-byte characters plus ASCII filler: under 3,000 characters, near 8 KiB.
+            text = "\u4e2d" * 2600 + "a" * ascii_count + "\n\n" + _MARKER
             return compact(_note(*split_note(text)))
 
-        count = next(n for n in range(4000) if len(note_body(n).encode("utf-8")) == MAX_BODY_BYTES)
+        count = next(n for n in range(400) if len(note_body(n).encode("utf-8")) == MAX_BODY_BYTES)
         self.assertEqual(len(note_body(count + 1).encode("utf-8")), MAX_BODY_BYTES + 1)
         self.assertEqual(classify(_post("NOTE_BODY", note_body(count))), "append note")
         with self.assertRaises(AssertionError):
             classify(_post("NOTE_BODY", note_body(count + 1)))
-        # A full 6,000-character ASCII note fits; the byte cap binds first for wider text.
+        # A full 3,000-character ASCII note fits; the byte cap binds first for wider text, and only
+        # three- or four-byte characters, such as Chinese characters, reach it within 3,000.
         self.assertLess(len(compact(_note(*split_note("a" * MAX_NOTE + "\n\n" + _MARKER)))),
                         MAX_BODY_BYTES)
         for text in ("\u4e2d" * 2800, '"' * 5000, "\n" * 5000):
@@ -130,6 +150,7 @@ class RejectedBodyTests(unittest.TestCase):
             _body("SEARCH_BODY", query="line\nbreak"),
             _body("SEARCH_BODY", query="plan\u202e"),
             _body("SEARCH_BODY", query=5),
+            *(_body("SEARCH_BODY", query=text) for text in _QUOTES),
             _body("SEARCH_BODY", filter={"property": "object", "value": "database"}),
             _body("SEARCH_BODY", filter={"value": "page", "property": "object"}),
             _body("SEARCH_BODY", filter={"property": "object", "value": "page", "in_trash": True}),
@@ -170,6 +191,8 @@ class RejectedBodyTests(unittest.TestCase):
             {"filter": {"property": "title", "title": {"contains": ""}}, **query},
             {"filter": {"property": "title", "title": {"contains": "x" * 201}}, **query},
             {"filter": {"property": "title", "title": {"contains": "x\u200b"}}, **query},
+            *({"filter": {"property": "title", "title": {"contains": text}}, **query}
+              for text in _QUOTES),
             {**query, "filter": title},
             {"sorts": [{"property": "Name", "direction": "ascending"}], "page_size": 20},
             {"sorts": [SORT, SORT], "page_size": 20},
@@ -247,6 +270,10 @@ class RejectedBodyTests(unittest.TestCase):
             _note("Bidi\u202eoverride\n\n" + _MARKER),
             _note("Private\ue000use\n\n" + _MARKER),
             _note("Tag\U000e0041char\n\n" + _MARKER),
+            # Quotes and runs of spaces or line breaks, also right before the blank line.
+            *(_note(text + "\n\n" + _MARKER) for text in (*_QUOTES, *_PADDING)),
+            _note("Ends with a line break\n\n\n" + _MARKER),
+            _note("First part ", '"quoted" second part\n\n' + _MARKER),
         )
         for body in bad:
             with self.assertRaises(AssertionError, msg=body):
@@ -287,6 +314,10 @@ class RejectedBodyTests(unittest.TestCase):
             _child("Two\nlines"),
             _child("Hidden\u2066title"),
             _child("Title " + _MARKER),
+            *(_child(text) for text in _QUOTES),
+            _child("a   b"),
+            _child("Weekly review", 'Say "hi"\n\n' + _MARKER),
+            _child("Weekly review", "a   b\n\n" + _MARKER),
         )
         for body in bad:
             with self.assertRaises(AssertionError, msg=body):
@@ -312,16 +343,21 @@ class RejectedBodyTests(unittest.TestCase):
             with self.assertRaises(AssertionError, msg=text):
                 classify(_post("SEARCH_BODY", text))
         self.assertEqual(classify(_post("SEARCH_BODY", good)), "search")
-        self.assertEqual(classify(_post("SEARCH_BODY", "SEARCH_BODY")), "search")
+        self.assertEqual(classify(_post("SEARCH_BODY", "SEARCH_BODY", head=PREFIX)), "search")
 
     def test_note_and_title_rules_directly(self) -> None:
         check_note(_NOTE)
         check_note("x" * MAX_NOTE + "\n\n" + _MARKER)
         with self.assertRaises(AssertionError):
             check_note("x" * (MAX_NOTE + 1) + "\n\n" + _MARKER)
+        check_note("Two  spaces, 'single' and \u201ctypographic\u201d quotes\n\n" + _MARKER)
+        for text in (*_QUOTES, *_PADDING, "a\n"):
+            with self.assertRaises(AssertionError, msg=text):
+                check_note(text + "\n\n" + _MARKER)
         check_title("Weekly review 2026-10-01")
         check_title("TITLE")
-        for title in ("", "t" * 201, "a\nb", "a\tb", None):
+        check_title("It's the \u201cbeta\u201d  review")
+        for title in ("", "t" * 201, "a\nb", "a\tb", None, 'a "b"', "a   b"):
             with self.assertRaises(AssertionError, msg=title):
                 check_title(title)
 

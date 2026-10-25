@@ -144,24 +144,28 @@ without it: those variables change how mcporter behaves in that terminal
 only, so your setup could differ from what the Agent's commands do. Values
 of these variables can be secrets: never paste them into a conversation.
 
-mcporter's standalone build for macOS is a Bun executable. Bun also reads
-`.env`, `.env.local`, `.env.<NODE_ENV>` and `bunfig.toml` from the folder
-mcporter runs in, and such files could move the vault, change how mcporter
-behaves or turn off certificate checks during sign-in. So run steps 4 and
-5, the reset under Signing in again and the line under Revoking access from
-the config folder of step 3, `~/.config/brane-canva`, which holds only
-`mcporter.json`: `ls -A ~/.config/brane-canva` lists nothing else. Those
-blocks start with `cd ~/.config/brane-canva`. That the released build reads
-these files was read from mcporter's build script and Bun's documentation,
-not verified live.
+mcporter's standalone build for macOS is a Bun executable. Bun also reads any
+`.env` or `.env.*` file, such as `.env.local` or `.env.development.local`, and
+`bunfig.toml` from the folder mcporter runs in, and such files could move the
+vault, change how mcporter behaves or turn off certificate checks during
+sign-in. So run steps 4 and 5, the reset under Signing in again and the line
+under Revoking access from the config folder of step 3,
+`~/.config/brane-canva`, which holds only `mcporter.json`:
+`ls -A ~/.config/brane-canva` lists nothing else. Those blocks start with
+`cd ~/.config/brane-canva`. The folder that the approval dialog shows for the
+Agent's commands must hold none of these files either; look once with `ls -A`
+and that folder's path. That the released build reads these files was read
+from mcporter's build script and Bun's documentation, not verified live.
 
 ### 3. Write the config file
 
 The skill uses a config file of its own, so that mcporter reaches only Canva
-and only the tools the skill uses:
+and only the tools the skill uses. The same lines make mcporter's own folder
+`~/.mcporter`, where step 4 stores the sign-in, readable only by your account:
 
 ```sh
-mkdir -p ~/.config/brane-canva
+mkdir -p -m 700 ~/.config/brane-canva ~/.mcporter
+chmod 700 ~/.config/brane-canva ~/.mcporter
 ```
 
 Save this as `~/.config/brane-canva/mcporter.json`:
@@ -193,6 +197,17 @@ Save this as `~/.config/brane-canva/mcporter.json`:
   "imports": []
 }
 ```
+
+Then make the file readable only by you and check the folders:
+
+```sh
+chmod 600 ~/.config/brane-canva/mcporter.json
+ls -A ~/.config/brane-canva
+ls -ld ~/.config/brane-canva ~/.config/brane-canva/mcporter.json ~/.mcporter
+```
+
+`ls -A` must list only `mcporter.json`, and `ls -ld` must show `drwx------`
+for both folders and `-rw-------` for the file.
 
 | Setting | Why |
 | --- | --- |
@@ -235,9 +250,12 @@ file; if that happened, sign in again with the reset line under Signing in
 again.
 
 mcporter stores the tokens and its registration in
-`~/.mcporter/credentials.json`: a plaintext JSON file that only your account
-can read (mode 0600), not your operating system's keyring. Any program
-running as you can read it; never paste it into a conversation.
+`~/.mcporter/credentials.json`: a plaintext JSON file, not your operating
+system's keyring. mcporter creates that file readable only by your account
+(mode 0600), but it keeps the mode of a file that already exists, such as one
+written by mcporter before 0.11 or copied from elsewhere (read from mcporter's
+source), which is why step 3 makes the folder private. Any program running as
+you can still read the file; never paste it into a conversation.
 
 A Canva team admin can turn off Canva's AI Connector for the whole team;
 whether that also blocks mcporter is not verified.
@@ -252,13 +270,24 @@ mcporter --config ~/.config/brane-canva/mcporter.json list brane-canva-read
 This lists the twelve tools from step 3 and nothing else. If it lists more,
 the `allowedTools` list is missing or misspelled: fix the file. Note
 mcporter's path with `command -v mcporter` and give it to the Agent together
-with the config file's absolute path, such as
-`/Users/you/.config/brane-canva/mcporter.json` (the Agent accepts only a
-full path, not `~`, so the approval dialog shows the real file). The skill
-never looks either of them up itself. If you installed mcporter with
-Homebrew or npm, give the Agent instead the outputs of `command -v node` and
-`realpath "$(command -v mcporter)"` (the second ends in `dist/cli.js`),
-together with the config file's path. This form is not verified.
+with the full path of the config file in your home folder:
+`/Users/NAME/.config/brane-canva/mcporter.json` on macOS, or
+`/home/NAME/.config/brane-canva/mcporter.json` on Linux (the Agent accepts
+only a full path, not `~`, so the approval dialog shows the real file); the
+skill accepts no other place. The skill never looks either of them up itself.
+If you installed mcporter with Homebrew or npm, give the Agent instead the
+outputs of `command -v node` and `realpath "$(command -v mcporter)"` (the
+second ends in `dist/cli.js`), together with the config file's path. This form
+is not verified. The Agent restates these paths in its replies, so that later
+turns of a long conversation still have them, and asks you for them again when
+it no longer sees them.
+
+The skill refuses an mcporter, node or `dist/cli.js` path under `/tmp`,
+`/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders.
 
 Canva's access tokens expire. mcporter renews them with the stored refresh
 token, without a browser (read from its source). Whether Canva gives
@@ -327,9 +356,11 @@ Before approving, check that:
 - the executable is `/usr/bin/env` and the first argument is your mcporter
   path, or, for an npm or Homebrew install, your node path followed by
   mcporter's `dist/cli.js` path, with nothing between them;
-- the next two arguments are `--config` and your config file's absolute
-  path, and there is no other `--config`, and no `--root`, `--log-level` or
-  `--oauth-timeout`, anywhere in the command;
+- the next two arguments are `--config` and your config file's absolute path,
+  character for character: your home folder, such as `/Users/you`, followed
+  directly by `/.config/brane-canva/mcporter.json`, and there is no other
+  `--config`, and no `--root`, `--log-level` or `--oauth-timeout`, anywhere in
+  the command;
 - the command is either the check `list brane-canva-read --json --no-oauth`,
   or `call` followed by `brane-canva-read.` and one of the twelve allowed
   tools, spelled in full: `search-designs`, `get-design`, `get-design-pages`,
@@ -339,9 +370,10 @@ Before approving, check that:
 - after the tool come exactly `--args`, one JSON object, `--output`, `json`
   and `--no-oauth`, in that order, with `--no-oauth` last;
 - the JSON object has only the documented keys for that tool, each once, a
-  `user_intent` that describes what you asked for, a `user_intent` and
-  `query` that are plain one-line text with no link, and IDs that came from
-  Canva's results or from your own messages, never a link;
+  `user_intent` that describes what you asked for, a `user_intent` and `query`
+  that are plain one-line text with no link, and IDs that came from Canva's
+  results or from your own messages, never a link; the `user_intent` has no
+  `"` inside it, so that it ends at the first `"` after its key;
 - for `export-design`, the design, the format and the pages are exactly what
   you agreed to, after the Agent showed you the design's title, ID, owner
   and last-updated time; when several designs had the same or similar
@@ -353,26 +385,27 @@ Before approving, check that:
   word, no `auth`, `config`, `vault` or `daemon`, and no server other than
   `brane-canva-read`.
 
-Deny anything else, including any `/bin/sh` or `curl` command: the skill
-never uses a shell and never downloads. mcporter reads `--config` and a few
-other options from anywhere in the command and adds any unknown
-`--name value` to the tool's arguments, which is why the check is
-structural. Without `--no-oauth`, mcporter would try to open a browser and
-wait for up to five minutes. A Run can approve only a limited number of
-commands (the node policy defaults to 16), so the Agent reads only what you
+Deny anything else, including any `/bin/sh` or `curl` command: the skill never
+uses a shell and never downloads. mcporter reads `--config` and a few other
+options from anywhere in the command and adds any unknown `--name value` to
+the tool's arguments, which is why the check is structural. Without
+`--no-oauth`, a call with a missing or expired sign-in would make mcporter try
+to open a browser for a new sign-in. A Run can approve only a limited number
+of commands (the node policy defaults to 16), so the Agent reads only what you
 need.
 
-For an export, the Agent first reads the design and its export formats in
-the same Run as the export, shows you the design's title and ID, its owner
-and last-updated time, the format and the pages in the conversation, and
-exports only after you agree. If you agree in a later message, it reads
-them again first. When a search finds several designs with the same or
-similar titles, it lists them and asks which one, because anyone who
-shares a design with you can give it the title of one of yours. It then
-gives you the download links. Anyone who has a link can download the file
-until it expires, so open the links soon and do not share them. If the
-outcome is unclear, the Agent never exports again by itself: no allowed
-tool can check an export job, so it tells you what it saw and asks.
+For an export, the Agent first reads the design and its export formats in the
+same Run as the export, shows you the design's title and ID, its owner and
+last-updated time, the format and the pages in the conversation, and exports
+only after you agree. If you agree in a later message, it reads them again
+first. When a search finds several designs with the same or similar titles, it
+lists them and asks which one, because anyone who shares a design with you can
+give it the title of one of yours. It then gives you the download links.
+Anyone who has a link can download the file until it expires, so open the
+links soon and do not share them. If the outcome is unclear, or no reply
+reports its result because the turn was interrupted or failed, the Agent never
+exports again by itself: no allowed tool can check an export job, so it tells
+you what it saw and asks, also when you ask for the export again.
 
 ## Platforms
 
@@ -393,18 +426,18 @@ tool can check an export job, so it tells you what it saw and asks.
 ## Security
 
 - **The tokens stay with mcporter.** mcporter keeps your Canva tokens in
-  `~/.mcporter/credentials.json`, a plaintext file readable only by your user
-  account, outside Branespace, and Branespace Core does not store them. That
-  is weaker than an operating system keyring: any program running as you,
-  including any command you approve, could read the file. The skill tells
-  the Agent never to run `mcporter auth` or `mcporter vault`, read
-  mcporter's files or print a token. Any command output, including a secret
-  if an approved command printed one, is sent to the Agent's model provider.
-  Branespace's Run record keeps only the exit code and output sizes, not the
-  output itself, but the Agent's reply, which is saved in the conversation,
-  can repeat it, so deny anything that could print one. Commands run as your
-  user account with your full authority; Core's computer resource is not a
-  sandbox.
+  `~/.mcporter/credentials.json`, a plaintext file in a folder that setup step
+  3 makes readable only by your user account, outside Branespace, and
+  Branespace Core does not store them. That is weaker than an operating system
+  keyring: any program running as you, including any command you approve,
+  could read the file. The skill tells the Agent never to run `mcporter auth`
+  or `mcporter vault`, read mcporter's files or print a token. Any command
+  output, including a secret if an approved command printed one, is sent to
+  the Agent's model provider. Branespace's Run record keeps only the exit code
+  and output sizes, not the output itself, but the Agent's reply, which is
+  saved in the conversation, can repeat it, so deny anything that could print
+  one. Commands run as your user account with your full authority; Core's
+  computer resource is not a sandbox.
 - **Read scopes, one export.** The config file asks Canva for read scopes
   only and lists only the skill's tools. Your approval of each command is
   the real gate.
@@ -471,19 +504,20 @@ tool can check an export job, so it tells you what it saw and asks.
   running are not verified.
 - Whether Canva's MCP usage policy, written for partners, covers a personal
   mcporter sign-in is not verified.
-- Whether the released standalone build actually reads `.env`, `.env.local`,
-  `.env.<NODE_ENV>` and `bunfig.toml` from the folder it runs in was read
-  from mcporter's build script and Bun's documentation, and is not verified
-  live.
+- Whether the released standalone build actually reads any `.env` or `.env.*`
+  file and `bunfig.toml` from the folder it runs in was read from mcporter's
+  build script and Bun's documentation, and is not verified live.
 - The skill is instructions to the model, not enforcement: Canva's scopes,
   mcporter's allowed-tools list and the approval dialog are the enforcement.
 - No editing, generation, copying, resizing, comments or replies, uploads,
   folder changes, brand templates or brand kits, thumbnails, and no
   downloading of exports. Export settings beyond the format and pages are
   not used.
-- Each command's output is cut off at 768 KiB and 120 seconds, mcporter
-  gives up on a call after 60 seconds, and a Run allows a limited number of
-  commands.
+- Each command's output is cut off at 768 KiB and 120 seconds, mcporter gives
+  up on a call after 60 seconds and on the check after 30, counted from before
+  it connects, so connecting and any renewal of the sign-in count too, and a
+  Run allows a limited number of commands. Only the sign-in in your own
+  terminal waits about five minutes.
 - Channel routes are not supported, and Core cannot yet install packages from
   the Registry.
 - Newer mcporter versions or changes to Canva's server may rename options,

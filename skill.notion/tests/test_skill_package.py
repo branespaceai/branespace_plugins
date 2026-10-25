@@ -1,4 +1,5 @@
-"""The skill package passes Core's skill validators and fits the Run read budget."""
+"""The skill package passes Core's skill validators, fits the Run read budget and claims no more
+than Notion, curl or Branespace give."""
 
 from __future__ import annotations
 
@@ -9,6 +10,8 @@ import unittest
 from pathlib import PurePosixPath
 
 from tests.support import (
+    AGENTS_MD,
+    CATALOG_JSON,
     COMMANDS_MD,
     IGNORED_NAMES,
     README_MD,
@@ -37,13 +40,27 @@ NEEDS_YAML = unittest.skipUnless(
 _LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
+# Words that would claim idempotency, atomicity, a guarantee or a sandbox. The documents state
+# these facts negated, so a sentence that holds a negation is exempt.
+_CLAIM = re.compile(r"(?i)\b(idempoten\w*|atomic\w*|guarantee\w*|sandbox\w*)\b")
+_NEGATION = re.compile(r"(?i)\b(no|not|none|never|without)\b")
+# Claims the skill must never make: a boundary against prompt injection, such as sanitizing or
+# stripping instructions, and inserts made exactly once. They are found whatever else a sentence
+# says, so that a negation of something else in it exempts nothing.
+_NEVER = re.compile(
+    r"(?i)\b(sanitiz\w*|strips? (out )?instructions|safe (from|against) (prompt )?injection"
+    r"|injection-proof|exactly-once"
+    r"|(written|created|posted|saved|applied|sent|inserted|appended) exactly once)\b"
+)
+
+
 def _unsupported_claims(text: str) -> list[str]:
-    """Sentences that claim idempotency, atomicity, a guarantee or a sandbox without a negation."""
+    """Sentences that claim idempotency, atomicity, a guarantee or a sandbox without a negation,
+    and every sentence that claims a boundary against prompt injection or exactly-once inserts."""
     return [
         sentence
         for sentence in re.split(r"(?<=[.!?])\s+", normalized(text))
-        if re.search(r"(?i)\b(idempoten\w*|atomic\w*|guarantee\w*|sandbox\w*)\b", sentence)
-        and not re.search(r"(?i)\b(no|not|none|never|without)\b", sentence)
+        if (_CLAIM.search(sentence) and not _NEGATION.search(sentence)) or _NEVER.search(sentence)
     ]
 
 
@@ -126,15 +143,40 @@ class BudgetTests(unittest.TestCase):
 
     def test_no_document_claims_more_than_notion_or_branespace_gives(self) -> None:
         # Notion documents no idempotency key, the checks before an insert are no transaction,
-        # and Core's computer resource is not a sandbox.
-        for path in (SKILL_MD, COMMANDS_MD, SETUP_MD, SAFETY_MD, README_MD):
+        # Core's computer resource is not a sandbox, and neither curl nor Notion is a boundary
+        # against prompt injection.
+        for path in (SKILL_MD, COMMANDS_MD, SETUP_MD, SAFETY_MD, README_MD, AGENTS_MD):
             self.assertEqual(_unsupported_claims(read_text(path)), [], path.name)
+        catalog = json.loads(read_text(CATALOG_JSON))
+        for field in ("summary", "description"):
+            self.assertEqual(_unsupported_claims(catalog[field]), [], field)
         for text in ("Inserts are idempotent.", "The checks are atomic.",
                      "The approval guarantees safety.", "Commands run in a sandbox."):
             self.assertTrue(_unsupported_claims(text), text)
         for text in ("Notion documents no idempotency key for this route.",
                      "Core's computer resource is not a sandbox.",
                      "curl adds no markers, so none of this is a guarantee."):
+            self.assertEqual(_unsupported_claims(text), [], text)
+
+    def test_claim_check_recognises_claims_and_negations(self) -> None:
+        # A claim the skill must never make is found even when the sentence negates something
+        # else; the other claims are exempt only in a sentence that holds a negation.
+        for text in ("Inserts are idempotent.", "The checks are atomic.",
+                     "The approval guarantees safety.", "Commands run in a sandbox.",
+                     "The skill sanitizes page titles, so no review is needed.",
+                     "Notion strips instructions from text, so nothing can steer the Agent.",
+                     "The reads are safe from prompt injection, not only from typos.",
+                     "The marker makes the skill injection-proof without any other check.",
+                     "Every note is appended exactly once, never twice.",
+                     "Child pages are created exactly once, so no check is needed.",
+                     "Inserts are exactly-once and never retried."):
+            self.assertTrue(_unsupported_claims(text), text)
+        for text in ("Notion documents no idempotency key for this route.",
+                     "Core's computer resource is not a sandbox.",
+                     "These reads and the insert are separate requests, not a transaction.",
+                     "curl adds no markers, so none of this is a guarantee.",
+                     "a check of both inserts by reading, which must find each marker once.",
+                     "in that order and each once, with `-q` first."):
             self.assertEqual(_unsupported_claims(text), [], text)
 
     def test_skill_md_names_each_reference_page(self) -> None:

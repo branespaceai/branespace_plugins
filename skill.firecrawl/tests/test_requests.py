@@ -18,7 +18,7 @@ from tests.support import (
 )
 
 _CONFIG = "/Users/alice/.config/brane-firecrawl/firecrawl.curl"
-_HEAD = ("CURL", *PREFIX[1:-1], _CONFIG)
+_HEAD = ("/usr/bin/curl", *PREFIX[1:-1], _CONFIG)
 _JOB = "3f0b6c1e-5a7d-4e8f-9a0b-1c2d3e4f5a6b"
 _SITE = "https://www.example.com/"
 
@@ -126,6 +126,14 @@ class AcceptedTests(unittest.TestCase):
         homebrew = ("/opt/homebrew/opt/curl/bin/curl", *PREFIX[1:-1], _CONFIG,
                     API + "team/credit-usage")
         self.assertEqual(classify(homebrew), "check credits")
+        # Folders whose names only start like a refused one are other folders.
+        for program in ("/usr/local/bin/curl", "/home/linuxbrew/.linuxbrew/bin/curl",
+                        "/snap/bin/curl", "/nix/var/nix/profiles/default/bin/curl",
+                        "/devtools/bin/curl", "/Users/SharedTools/bin/curl",
+                        "/mediatools/bin/curl", "/run/current-system/sw/bin/curl",
+                        "/Library/Cachesx/curl"):
+            self.assertEqual(classify((program, *_HEAD[1:], API + "team/credit-usage")),
+                             "check credits", program)
 
     def test_body_size_limit_is_exact(self) -> None:
         self.assertEqual(classify(_batch_of_size(MAX_BODY_BYTES)), "start batch")
@@ -184,6 +192,8 @@ class AcceptedTests(unittest.TestCase):
             "https://[2001:4860:4860::8888]/",
             "https://example.com/search?keyword=x&author=y&monkey=z",
             "https://example.com/search?q=a%20b&page=2",
+            # A double quote written as %22, as browsers send it.
+            "https://example.com/a%22b?q=%22x%22",
             "https://box.com/files",
             "https://xx.com/",
             "https://twitter.example.com/",
@@ -199,21 +209,32 @@ class AcceptedTests(unittest.TestCase):
 
 class RejectedShapeTests(unittest.TestCase):
     def test_rejected_shapes_stay_rejected(self) -> None:
-        prefix = (*PREFIX[:-1], _CONFIG)
+        prefix = _HEAD
         scrape = ("--json", compact(_body("SCRAPE_BODY")), API + "scrape")
         status = API + f"crawl/{_JOB}?skip=0&limit=5"
         bad = (
             # Shells, environment assignments and other programs.
             ("/bin/sh", "-c", "command -v curl"),
             ("CURL_HOME=/tmp", *prefix, *scrape),
-            ("CURL", "NAME=value", *PREFIX[1:-1], _CONFIG, *scrape),
+            ("/usr/bin/curl", "NAME=value", *PREFIX[1:-1], _CONFIG, *scrape),
             ("curl", *PREFIX[1:-1], _CONFIG, *scrape),
             ("/usr/bin/wget", *PREFIX[1:-1], _CONFIG, *scrape),
             ("~/bin/curl", *PREFIX[1:-1], _CONFIG, *scrape),
+            ("/usr/local/../tmp/curl", *PREFIX[1:-1], _CONFIG, *scrape),
+            ("/usr/bin/./curl", *PREFIX[1:-1], _CONFIG, *scrape),
+            # curl from a folder that other accounts or removable disks can fill, in any case.
+            *((program, *PREFIX[1:-1], _CONFIG, *scrape) for program in (
+                "/Users/Shared/curl", "/users/shared/bin/curl", "/tmp/curl", "/TMP/curl",
+                "/private/tmp/curl", "/var/tmp/curl", "/dev/shm/curl", "/Volumes/Installer/curl",
+                "/System/Volumes/Data/private/tmp/curl", "/System/Volumes/Data/Users/Shared/curl",
+                "/media/alice/usb/curl", "/run/media/alice/usb/curl", "/Library/Caches/curl",
+                "/library/appstore/curl", "/.vol/16777229/116681245/curl",
+                "/.nofollow/private/tmp/curl", "/.resolve/1/2/curl", "/run/lock/curl",
+                "/run/shm/curl")),
             # A missing, moved or changed prefix.
-            ("CURL", *PREFIX[2:-1], _CONFIG, *scrape),
-            ("CURL", "--proto", "=https", "-q", *PREFIX[4:-1], _CONFIG, *scrape),
-            ("CURL", "--disable", *PREFIX[2:-1], _CONFIG, *scrape),
+            ("/usr/bin/curl", *PREFIX[2:-1], _CONFIG, *scrape),
+            ("/usr/bin/curl", "--proto", "=https", "-q", *PREFIX[4:-1], _CONFIG, *scrape),
+            ("/usr/bin/curl", "--disable", *PREFIX[2:-1], _CONFIG, *scrape),
             (*prefix[:3], "=https,file", *prefix[4:], *scrape),
             (*prefix[:7], "5", *prefix[8:], *scrape),
             (*prefix[:11], "600", *prefix[12:], *scrape),
@@ -344,6 +365,87 @@ class RejectedShapeTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             classify(_request("--json", "{" + " " * 8192 + "}", API + "scrape"))
 
+    def test_key_files_outside_the_home_folder_are_rejected(self) -> None:
+        for config in (
+            "~/.config/brane-firecrawl/firecrawl.curl", ".config/brane-firecrawl/firecrawl.curl",
+            "/Users/alice/.config/brane-firecrawl/../x/firecrawl.curl",
+            "/Users/alice/../bob/.config/brane-firecrawl/firecrawl.curl",
+            "/Users/./alice/.config/brane-firecrawl/firecrawl.curl",
+            "/Users/alice/.config/brane-supabase/firecrawl.curl",
+            "/Users/alice/.config/brane-firecrawl/firecrawl.curl.bak",
+            "/Users/alice/x/.config/brane-firecrawl/firecrawl.curl",
+            "/Users/Shared/.config/brane-firecrawl/firecrawl.curl",
+            "/Users/shared/.config/brane-firecrawl/firecrawl.curl",
+            "/tmp/.config/brane-firecrawl/firecrawl.curl",
+            "/root/.config/brane-firecrawl/firecrawl.curl",
+            "/Volumes/usb/.config/brane-firecrawl/firecrawl.curl",
+            "/Users/al\u0456ce/.config/brane-firecrawl/firecrawl.curl",
+            "/Users/alice\n/.config/brane-firecrawl/firecrawl.curl", "/Users/alice/.netrc", "",
+        ):
+            with self.assertRaises(AssertionError, msg=config):
+                classify(("/usr/bin/curl", *PREFIX[1:-1], config, API + "team/credit-usage"))
+
+    def test_placeholders_never_mix_with_real_values(self) -> None:
+        # On a disk that ignores case, /usr/bin/env would run curl for CURL, which must not read
+        # a real key file; a real curl never reads a file named CONFIG in the working folder.
+        for arguments in (("CURL", *_HEAD[1:], API + "team/credit-usage"),
+                          ("/usr/bin/curl", *PREFIX[1:], API + "team/credit-usage"),
+                          ("CURL", *_HEAD[1:], "--json", compact(_body("SCRAPE_BODY")),
+                           API + "scrape")):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # A real command carries no placeholder in its URL or body.
+        for arguments in (
+            _request(API + "crawl/JOB_ID?skip=0&limit=5"),
+            _request(API + f"crawl/{_JOB}?skip=N&limit=5"),
+            _request(API + "batch/scrape/JOB_ID/errors"),
+            _request("-X", "DELETE", API + "crawl/JOB_ID"),
+            _post("scrape", "SCRAPE_BODY"),
+            _post("scrape", "EXTRACT_BODY"),
+            _post("batch/scrape", "BATCH_BODY"),
+            _post("map", _body("MAP_BODY", url="URL")),
+            _post("map", _body("MAP_BODY", search="TERM")),
+            _post("search", _body("SEARCH_BODY", query="QUERY")),
+            _post("scrape", _body("SCRAPE_BODY", url="URL")),
+            _post("scrape", _body("EXTRACT_BODY", url="URL")),
+            _post("crawl", _body("CRAWL_BODY", url="URL")),
+            _post("batch/scrape", _body("BATCH_BODY", urls=[_SITE, "URL"])),
+        ):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # The documents' placeholders stay accepted together, and real values in a real command.
+        for form, tail in (("scrape", ("--json", "SCRAPE_BODY", API + "scrape")),
+                           ("crawl status", (API + "crawl/JOB_ID?skip=N&limit=5",)),
+                           ("search", ("--json", compact(BODIES["SEARCH_BODY"]), API + "search")),
+                           ("map", ("--json", compact({**BODIES["MAP_BODY"], "search": "TERM"}),
+                                    API + "map"))):
+            self.assertEqual(classify((*PREFIX, *tail)), form, tail)
+        self.assertEqual(classify(_post("map", _body("MAP_BODY", search="pricing"))), "map")
+
+    def test_each_layer_refuses_on_its_own(self) -> None:
+        # The program, the key file, the placeholders and the double quote each refuse with their
+        # own reason, so that no check hides behind another.
+        for arguments, message in (
+            (("/tmp/curl", *_HEAD[1:], API + "team/credit-usage"),
+             "other accounts or removable disks"),
+            (("/usr/local/../tmp/curl", *_HEAD[1:], API + "team/credit-usage"), "absolute path"),
+            (("/usr/bin/curl", *PREFIX[1:-1], "/tmp/.config/brane-firecrawl/firecrawl.curl",
+              API + "team/credit-usage"), "home folder"),
+            (("CURL", *_HEAD[1:], API + "team/credit-usage"), "CURL is a placeholder"),
+            (("/usr/bin/curl", *PREFIX[1:], API + "team/credit-usage"),
+             "CONFIG is a placeholder"),
+            (_request(API + "crawl/JOB_ID/errors"), "no placeholder in its URL"),
+            (_post("scrape", "SCRAPE_BODY"), "placeholder body"),
+            (_post("search", _body("SEARCH_BODY", query="QUERY")), "no placeholder in its body"),
+            (_post("search", _body("SEARCH_BODY", query='say "hi"')), "double quote"),
+            (_post("map", _body("MAP_BODY", search='price","limit":5,"x":"')), "double quote"),
+            (_extract(prompt='Say "only facts".'), "double quote"),
+            (_post("scrape", _body("SCRAPE_BODY", url='https://www.example.com/a"b')),
+             "double quote"),
+        ):
+            with self.assertRaisesRegex(AssertionError, message, msg=arguments):
+                classify(arguments)
+
 
 class BodyTests(unittest.TestCase):
     def test_fixed_values_and_unknown_keys_are_rejected(self) -> None:
@@ -469,7 +571,10 @@ class BodyTests(unittest.TestCase):
             with self.assertRaises(AssertionError, msg=text):
                 classify(_post(route, text))
         self.assertEqual(classify(_post("scrape", good)), "scrape")
-        self.assertEqual(classify(_post("scrape", "EXTRACT_BODY")), "extract")
+        # A placeholder body goes only with the placeholders, and only on its own route.
+        self.assertEqual(classify((*PREFIX, "--json", "EXTRACT_BODY", API + "scrape")), "extract")
+        with self.assertRaisesRegex(AssertionError, "does not belong"):
+            classify((*PREFIX, "--json", "MAP_BODY", API + "scrape"))
 
     def test_extraction_rules(self) -> None:
         json_format = {"type": "json", "schema": DEFAULT_SCHEMA, "prompt": DEFAULT_PROMPT}
@@ -548,6 +653,30 @@ class BodyTests(unittest.TestCase):
             with self.assertRaises(AssertionError, msg=schema):
                 classify(_extract(schema))
 
+    def test_free_text_holds_no_ascii_double_quote(self) -> None:
+        # Text after a quote could look like the body's own keys and values in the approval
+        # dialog, such as a second limit or skipTlsVerification, so no free text holds one.
+        def forms(text: str) -> tuple[tuple[str, ...], ...]:
+            def schema(node: dict) -> dict:
+                return {"type": "object", "properties": {"a": node}, "additionalProperties": False}
+
+            return (
+                _post("search", _body("SEARCH_BODY", query=text)),
+                _post("map", _body("MAP_BODY", search=text)),
+                _extract(prompt=text),
+                _extract(schema({"type": "string", "description": text})),
+                _extract(schema({"type": "string", "enum": ["ok", text]})),
+            )
+
+        for text in ('Say "hi"', '"', 'x","limit":10,"safe":false,"y":"', 'a\\"b'):
+            for arguments in forms(text):
+                with self.assertRaisesRegex(AssertionError, "double quote", msg=arguments):
+                    classify(arguments)
+        # Typographic and single quotes stay allowed, and so does a backslash.
+        for text in ("Say \u201chi\u201d", "It's 'quoted'", "a\\b"):
+            for arguments in forms(text):
+                self.assertIn(classify(arguments), {"search", "map", "extract"}, arguments)
+
     def test_property_names_have_at_most_64_characters(self) -> None:
         # SKILL.md's schema rules allow plain names of at most 64 characters.
         def named(name: str) -> dict:
@@ -622,6 +751,10 @@ class TargetUrlTests(unittest.TestCase):
             "https://example.com/#section",
             "https://example.com/a b",
             "https://example.com/a\\b",
+            # A double quote could make the rest of the URL look like the body's own keys.
+            'https://example.com/a"b',
+            'https://example.com/?q="x"',
+            'https://www.example.com/","limit":5,"maxAge":0,"x":"',
             "https://example.com/\t",
             "https://b\u00fccher.example/",
             "https://example.com/caf\u00e9",

@@ -1,5 +1,6 @@
 """The safety sentences every document must keep, in the same words where the Agent reads them
-twice, and the canonical passages this skill shares with its siblings."""
+twice, each with every copy it has, and the canonical passages this skill shares with its
+siblings."""
 
 from __future__ import annotations
 
@@ -9,9 +10,11 @@ from tests.support import (
     AGENTS_MD,
     CATALOG_JSON,
     COMMANDS_MD,
+    CURL_FOLDERS,
     README_MD,
     SAFETY_MD,
     SETUP_MD,
+    SHARED_REASON,
     SKILL_MD,
     normalized,
     read_text,
@@ -135,8 +138,8 @@ SENTINELS = {
         "When the user names no days, ask how far back to search, unless you know today's date; "
         "then search the last 30 days and say so.",
         "Leave `cc` out when it would be empty.",
-        "The 8,192 bytes bind only for long text with many quotes or many characters outside "
-        "ASCII, or for many long addresses; then ask the user to shorten it.",
+        "The 8,192 bytes bind only for long text with many characters outside ASCII, or for many "
+        "long addresses; then ask the user to shorten it.",
         "For any other address, tell the user that this skill cannot send to it.",
         "A character is one Unicode code point: an emoji with U+FE0F, such as U+2764 U+FE0F, "
         "counts as two, and so do a flag and a letter with a combining accent.",
@@ -292,6 +295,27 @@ SENTINELS = {
         "If that read fails or shows no such copy, tell the user that Hostinger answered as for a "
         "sent email but the Sent folder does not show it, and ask them to look in webmail",
         "Every other result is an unknown outcome:",
+        # Ported from the sibling reviews on 2026-10-16: the setup facts restated within
+        # Branespace's history window, curl's folders, and no quote in a subject or text.
+        "These include CURL, CONFIG and the mailbox address from the setup message: restate them "
+        "verbatim, in one short line, in every reply that shows a review or reports a command's "
+        "result, so that later turns still have them when the setup message is no longer passed "
+        "on. If neither the setup message nor such a line of yours is visible, ask the user to "
+        "send the setup message again and run nothing until they do.",
+        "character for character as in the user's setup message (setup step 7) or as an earlier "
+        "message of yours restated it (item 6)",
+        "from the user's setup message or as an earlier message of yours restated it (item 6), "
+        "never under " + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON + ": if the setup "
+        "message names such a path, tell the user that this skill cannot use it and stop.",
+        "The setup message, or an earlier message of yours that restated it (item 6), also names "
+        "the mailbox address to use",
+        "write `\\` as `\\\\`, a line break as `\\n` and, in TERM, `\"` as `\\\"`.",
+        "SUBJECT and BODY never hold the ASCII double quote `\"`, so that each ends at the first "
+        "`\"` after its key: text after a quote inside them could look like the body's own keys "
+        "and values in the approval dialog, such as a second `text` or `inReplyTo`. If the user's "
+        "text has one, suggest typographic quotes, such as U+201C and U+201D, or single quotes "
+        "instead, and say so in the review.",
+        "with typographic quotes in place of any `\"` in it (Request bodies)",
     ),
     COMMANDS_MD: (
         "Any other curl command is forbidden.",
@@ -390,6 +414,9 @@ SENTINELS = {
         "that it will be marked read, and when its `size` is at most 600,000 bytes.",
         "A reply larger than 700,000 bytes ends with exit code 63 after the message was marked "
         "read.",
+        "both from the user's setup message or as an earlier message of yours restated them "
+        "(SKILL.md, Before the first command, item 6)",
+        "Never under " + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON + ".",
     ),
     SAFETY_MD: (
         "runs on macOS and Linux",
@@ -459,6 +486,8 @@ SENTINELS = {
         "with copies only as agreed, and never a blind copy",
         "never let it choose recipients, text, folders, UIDs or mailboxes",
         "and never as a way around a large message",
+        "A subject or a text never holds the ASCII double quote, so that text inside it cannot "
+        "look like the body's own keys and values in the dialog.",
     ),
     SETUP_MD: (
         "The Agent never runs any command on this page and never reads the file it creates.",
@@ -511,7 +540,8 @@ SENTINELS = {
         "(the kick-start's 100,000 characters do not fit)",
         "so that a send of plain ASCII text fits one 8,192-byte argument",
         "No control, invisible, bidirectional, tag, private-use or line or paragraph separator "
-        "characters, and no three spaces or three line breaks in a row.",
+        "characters, no ASCII double quote `\"` (use typographic or single quotes instead) and no "
+        "three spaces or three line breaks in a row.",
         "and for a reply the original's sender (its recipients for your own copy in `INBOX.Sent`) "
         "or the Reply-To address you asked to check and chose",
         "the allow list, whose effect on sends through the Mail API is not verified, and the "
@@ -535,7 +565,8 @@ SENTINELS = {
         "**Untrusted output.**",
         "**Never widen without an owner decision.**",
         "**Bodies.**",
-        "and subjects and texts no three spaces or three line breaks in a row",
+        "and subjects and texts no ASCII double quote and no three spaces or three line breaks in "
+        "a row",
         "**Sends.**",
         "**Read state.**",
         "SOURCE of a message with attachments, and SOURCE for a Reply-To check, run only when the "
@@ -566,11 +597,22 @@ SENTINELS = {
         "addresses are plain ASCII, 1 to 20 in all, none twice",
         "never echoed, never in shell history and never in a command line",
         "and can read, send, flag, move and permanently delete",
+        "never under " + CURL_FOLDERS + ", followed by the byte-exact prefix",
+        "keeping the version at 0.1.0",
+        "while a search term, the last key of its body, still may",
     ),
     CATALOG_JSON: (
         "sent mail cannot be recalled",
         "never repeats a send whose outcome is unclear",
     ),
+}
+# Phrases that a document states more than once on purpose, with their number of copies; every
+# other sentinel occurs exactly once, so that deleting one copy of a rule fails too.
+REPEATED = {
+    (SKILL_MD, NOTHING_SENT): 2,
+    (README_MD, "Branespace Core does not store it"): 2,
+    (README_MD, "On your computer, the skill's fixed requests and your approval of every command "
+                "are the only limits"): 2,
 }
 
 
@@ -592,6 +634,13 @@ class SentinelTests(unittest.TestCase):
         for phrase in (NEVER_PROBABLY, INCOMPLETE_COMMANDS):
             self.assertEqual(commands.count(phrase), 1, phrase)
         self.assertEqual(normalized(read_text(README_MD)).count(RUN_RECORD), 1)
+
+    def test_each_sentinel_keeps_every_copy(self) -> None:
+        for path, phrases in SENTINELS.items():
+            text = normalized(read_text(path))
+            for phrase in phrases:
+                self.assertEqual(text.count(phrase), REPEATED.get((path, phrase), 1),
+                                 (path.name, phrase))
 
 
 if __name__ == "__main__":

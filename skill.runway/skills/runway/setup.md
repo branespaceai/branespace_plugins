@@ -1,0 +1,220 @@
+# Setup, done by the user in their own terminal
+
+The Agent never runs any command on this page and never reads the file it
+creates. When the user asks how to set up the skill, or a command fails
+with HTTP 401 or exit code 26, walk them through the relevant steps and let
+them do everything themselves. The plugin's README has the same steps.
+
+The skill uses Runway's developer API at `https://api.dev.runwayml.com/v1/`
+with a developer API key only: Runway's MCP servers, its SDKs, its agent
+skills and the credits of a Runway app plan are not supported. Menu names
+in the developer portal come from Runway's guides and may differ.
+
+## 1. Check curl
+
+```sh
+curl --version
+command -v curl
+```
+
+The skill's commands need curl 7.83.0 or newer: 7.82.0 added `--json`, and
+from 7.83.0 on curl stops with exit code 26 when the `-K` file cannot be
+opened, where curl 7.82.0 carries on and sends the request without the key,
+with no warning under the skill's `-sS`. curl 8.4.0 or newer stops oversized
+responses more reliably; the skill was written against curl 8.7.1. macOS
+includes curl at `/usr/bin/curl`. Linux distributions ship different
+versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill has
+no other form for it. Windows has no Branespace computer resource, so the
+skill cannot run there.
+
+## 2. Create a dedicated developer project
+
+In Runway's developer portal at `dev.runway.com`, as Runway's setup guide
+links it, the user signs up or signs in and creates a project used only by
+Branespace; Runway's setup guide offers one after sign-up, and whether an
+account can hold several projects is not verified. API credits belong to
+the project, are separate from the credits of a Runway app plan, and are
+spent by every key of the project. In the project's billing tab, the user:
+
+- buys a small prepaid balance: the minimum payment is $10, which buys
+  1,000 credits at $0.01 each (sales tax may apply), enough, for example,
+  for 125 `gen4_image` images or three 8-second `veo3.1` videos with audio;
+- keeps auto-billing off: with auto-billing, Runway checks the balance every
+  hour and charges the saved card when it is below a threshold, so the
+  balance would no longer stop spending (Runway's guide describes
+  auto-billing as something the user sets up; that it starts off is not
+  verified);
+- never links the project to an AWS Marketplace subscription, which spends
+  the credits first and then bills further usage to AWS.
+
+Buying credits needs the Admin or Billing admin role. With auto-billing
+off and no Marketplace link, the prepaid balance is the hard stop: a key
+has no spend limit of its own, and the review's cost and the user's
+approval of each command are the only other limits.
+
+## 3. Create an API key
+
+In the project's API Keys tab, the user creates a key with a name that says
+what it is for, such as `branespace-agent`; creating and disabling keys
+needs the Admin or Developer role. Runway shows the key once: the user
+copies it for step 5 and never pastes it into a conversation. A lost key
+cannot be shown again; the user disables it and creates a new one. A key is
+`key_` followed by 128 hexadecimal characters (Runway's troubleshooting
+guide). Runway documents no expiry date for keys, so a key works until it
+is disabled (inferred).
+
+The key is not limited: Runway offers no read-only, scoped or spend-capped
+key. It can spend the project's whole balance on any of Runway's models and
+delete tasks with their outputs, also through routes this skill never
+uses. On this computer, the skill's fixed requests, the cost shown in each
+review and the user's approval of every command are the limits; at Runway,
+the project's prepaid balance with auto-billing off is the hard stop. Keys
+belong to the project, not to a person: removing a member does not disable
+the keys they created.
+
+## 4. Check the environment
+
+```sh
+env | grep -oiE '^(https?_proxy|all_proxy|no_proxy|ssl_cert_file|ssl_cert_dir|curl_ca_bundle)='
+```
+
+This prints only the names of proxy and certificate variables that curl
+would use in this terminal. Branespace runs curl without them, so the
+Agent's commands connect to `api.dev.runwayml.com` directly and check its
+certificate with curl's default certificate store. If a proxy name prints
+and the network allows web traffic only through that proxy, or a
+certificate name prints because the network inspects encrypted traffic,
+the step 6 check can pass in this terminal while the Agent's commands fail
+(with exit code 6, 7, 28 or 60; not verified), and the skill cannot be used
+on that network. If nothing prints, nothing changes. `CURL_HOME` does not
+matter: with `-q` first, curl reads no `.curlrc` file. Values of these
+variables can contain passwords: the user never pastes them into a
+conversation.
+
+## 5. Save the key in a curl configuration file
+
+```sh
+mkdir -p -m 700 ~/.config/brane-runway
+chmod 700 ~/.config/brane-runway
+umask 077
+read -rs RW_KEY
+case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) printf 'Unexpected characters: nothing was saved.\n' ;; "132 key_"*) printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" > ~/.config/brane-runway/runway.curl ;; *) printf 'Not a Runway key: nothing was saved.\n' ;; esac
+unset RW_KEY
+chmod 600 ~/.config/brane-runway/runway.curl
+```
+
+After `read -rs RW_KEY`, the user pastes the key and presses Return;
+nothing is shown. In these lines:
+
+- `umask 077` makes new files readable only by the user, until that
+  terminal window is closed;
+- `read -rs` reads the key without showing it, so it appears neither on the
+  screen nor in the shell history;
+- the `case` line writes the file only when the key is 132 characters long,
+  `key_` followed by nothing but the hexadecimal digits `0` to `9` and `a`
+  to `f`, listed one by one so that no language setting widens them, the
+  shape Runway's troubleshooting guide gives for every key; otherwise it
+  prints a message and saves nothing (on a first setup the next `chmod` then
+  fails; when replacing a key, the old file stays as it was), and the user
+  copies the key again (that every Runway key has this shape is not
+  verified on a live key);
+- `printf` is built into the shell (zsh and bash), so the key is in no
+  program's command line;
+- the file holds exactly one line, `header = "Authorization: Bearer ..."`
+  with the key, which curl reads with `-K`; the version header is not
+  secret and is part of every command instead;
+- `unset RW_KEY` removes the key from the shell.
+
+The key goes nowhere else: not into an environment variable for Branespace
+(such as `RUNWAYML_API_SECRET`), a URL, a command line, a prompt or a
+conversation. To replace the key later, the user runs the same lines again.
+
+## 6. Check it
+
+```sh
+ls -ld ~/.config/brane-runway ~/.config/brane-runway/runway.curl
+curl -q --proto '=https' --proto-redir '=https' --max-redirs 0 -sS --fail-with-body --max-time 90 --max-filesize 700000 -K ~/.config/brane-runway/runway.curl -H 'X-Runway-Version: 2024-11-06' https://api.dev.runwayml.com/v1/organization
+```
+
+The folder must show `drwx------` and the file `-rw-------`. The curl line
+is the skill's ORG read and prints only the project's credits and limits,
+never the key: a JSON object with `creditBalance`, which must show the
+balance bought in step 2, `tier` and `usage`. An error ending in `401`
+means that Runway did not accept the key: it is wrong or disabled, or the
+account is suspended; the user creates a new key if needed (step 3) and
+writes it again (step 5). The quotes around `=https` are needed because
+zsh, the default shell on macOS, reads a word that starts with `=` as a
+command lookup, and the quotes around the header because it holds a space.
+The file holds a live key, so it is never pasted into a conversation.
+
+## 7. Tell the Agent the paths
+
+The Agent uses only the paths that the user names in a message in this
+form, which they keep in their own notes and send at the start of each
+conversation:
+
+```text
+Runway setup
+curl: /usr/bin/curl
+config: /Users/alice/.config/brane-runway/runway.curl
+```
+
+- `curl` is the output of `command -v curl`. The skill refuses a curl under
+  `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`,
+  `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+  `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name
+  starts with a dot, such as `/.vol`, which other accounts or removable
+  disks can fill or which lead into such folders.
+- `config` is the full path of the key file in the user's home folder,
+  without `~`: `/Users/NAME/.config/brane-runway/runway.curl` on macOS, or
+  `/home/NAME/.config/brane-runway/runway.curl` on Linux, so that the
+  approval dialog shows the real file. The skill accepts no other place.
+
+The message holds no key, only the two paths. The Agent restates both
+paths in its replies, so that later turns of a long conversation still have
+them, and asks for this message again when it no longer sees them.
+
+## 8. First live use
+
+The skill has not been run against the live Runway API. The first time, the
+user asks the Agent for small steps and compares each with the developer
+portal:
+
+1. an ORG read, which must show the balance bought in step 2 and the six
+   models of this skill in `tier.models`;
+2. a USAGE read, which must show the credits used per day before today;
+3. one image with `gen4_image_turbo` (2 credits) and one reference image at
+   a link the user hosts, after checking the review and the approval
+   dialog, then task reads until it shows `SUCCEEDED` or `FAILED`, and the
+   output link opened in the user's own browser;
+4. one 2-second `gen4_turbo` video (10 credits) with that output link as its
+   first frame, if the link has at most 2,048 characters, which shows
+   whether Runway accepts its own output links as inputs (not verified),
+   or otherwise with another link the user hosts;
+5. a second 2-second `gen4_turbo` video, cancelled while a task read shows
+   it `PENDING`, `THROTTLED` or `RUNNING`, after checking the cancel's
+   review, and a task read afterwards, for which Runway documents HTTP 404
+   (if it still shows the task, its `cost.credits` is noted);
+6. a look at the developer portal's usage page and at Manage, then Request
+   History, which must list these requests and the credits charged, to
+   compare with what the Agent reported and to see whether the cancelled
+   task was charged.
+
+The user never uses a real person's likeness or private images for a test,
+and keeps the key out of any report.
+
+## Replacing the key
+
+To rotate the key, or if it may have leaked, the user creates a new key as
+in step 3, runs the step 5 lines again with it, checks it with step 6, and
+then disables the old key in the project's API Keys tab.
+
+## Removing access
+
+- To end the Agent's access, the user disables the key in the project's API
+  Keys tab, as in step 3. Deleting the key file alone does not end the key.
+- Then the user deletes the key file:
+
+  ```sh
+  rm ~/.config/brane-runway/runway.curl
+  ```

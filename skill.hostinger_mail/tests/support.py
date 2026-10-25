@@ -202,6 +202,13 @@ VERIFICATION_LINES = (
     " -s tests -t .",
     '"$BRANESPACE_CORE/.venv/bin/ruff" check --no-cache .',
 )
+# The folders where the skill refuses a curl, as every document names them, and why.
+CURL_FOLDERS = (
+    "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, "
+    "`/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a "
+    "top-level folder whose name starts with a dot"
+)
+SHARED_REASON = "which other accounts or removable disks can fill or which lead into such folders"
 
 _FENCE = re.compile(r"^ *```([a-z]*)\n(.*?)^ *```$", re.DOTALL | re.MULTILINE)
 # Letters that Unicode classes as Lo but that show nothing: the Hangul fillers.

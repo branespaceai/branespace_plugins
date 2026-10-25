@@ -25,6 +25,9 @@ AGENTS_MD = ROOT / "AGENTS.md"
 CATALOG_JSON = ROOT / "catalog.json"
 PLUGIN_JSON = ROOT / "plugin.json"
 
+# Every document the tests read for command forms, fences and wording.
+DOCUMENTS = (SKILL_MD, COMMANDS_MD, SAFETY_MD, SETUP_MD, README_MD, AGENTS_MD, CATALOG_JSON)
+
 PLUGIN_ID = "ai.branespace.skill.canva"
 SKILL_NAME = "canva"
 IGNORED_NAMES = frozenset({"__pycache__", ".ruff_cache", ".venv", ".git", ".DS_Store"})
@@ -171,7 +174,11 @@ SHARED_SIGN_IN = (
 )
 # mcporter's standalone build reads .env and bunfig.toml from its folder, so the user's mcporter
 # lines run from the config folder, which holds only mcporter.json.
-CONFIG_DIR_CD = "cd ~/.config/brane-canva"
+CONFIG_HOME = "~/.config/brane-canva"
+# mcporter's own folder: its vault file keeps the mode of an existing file, so setup step 3 makes
+# the folder private before the sign-in writes the token.
+VAULT_HOME = "~/.mcporter"
+CONFIG_DIR_CD = f"cd {CONFIG_HOME}"
 # The other lines the user runs in README.md and setup.md: install checks and the config folder.
 OTHER_TERMINAL_LINES = frozenset(
     {
@@ -180,7 +187,11 @@ OTHER_TERMINAL_LINES = frozenset(
         "shasum -a 256 mcporter_0.14.1_darwin_arm64.tar.gz",
         "grep darwin_arm64 checksums.txt",
         "tar -xzf mcporter_0.14.1_darwin_arm64.tar.gz",
-        "mkdir -p ~/.config/brane-canva",
+        f"mkdir -p -m 700 {CONFIG_HOME} {VAULT_HOME}",
+        f"chmod 700 {CONFIG_HOME} {VAULT_HOME}",
+        f"chmod 600 {USER_CONFIG}",
+        f"ls -A {CONFIG_HOME}",
+        f"ls -ld {CONFIG_HOME} {USER_CONFIG} {VAULT_HOME}",
     }
 )
 # Core's plugin lifecycle, shown in README.md only.
@@ -250,6 +261,27 @@ FORBIDDEN_TOOLS = CANVA_WRITE_TOOLS + CANVA_OTHER_TOOLS
 
 _FENCE = re.compile(r"^ *```([a-z]*)\n(.*?)^ *```$", re.DOTALL | re.MULTILINE)
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_MCPORTER_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*mcporter")
+_NODE_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*node")
+# npm, pnpm and Homebrew installs resolve to .../mcporter/dist/cli.js; another package's CLI or
+# a dist/cli.js anywhere else is not mcporter.
+_CLI_JS = re.compile(r"/(?:[A-Za-z0-9._@+-]+/)*mcporter/dist/cli\.js")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
+# The user's home folder, /Users/NAME on macOS or /home/NAME on Linux, followed directly by the
+# skill's config file; never /Users/Shared, which every account can write to (in any case,
+# since macOS file systems usually ignore it).
+_CONFIG = re.compile(
+    r"/(?:Users/(?!(?i:shared)/)|home/)[A-Za-z0-9._-]+/\.config/brane-canva/mcporter\.json"
+)
 _DESIGN_ID = re.compile(r"D[A-Za-z0-9_-]{1,63}")
 _OBJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,2048}")
@@ -287,6 +319,7 @@ _ALLOWED_OPTIONS = frozenset(
 )
 # How the documents describe mcporter's argument forms, not options.
 _FORM_WORDS = frozenset({"--name", "--key"})
+_FILE_MODE = re.compile(r"[d-][r-][w-][x-][r-][w-][x-][r-][w-][x-]")
 _SPAN = re.compile(r"`([^`]+)`")
 _PROSE_MENTION = re.compile(r"\bmcporter(?:\s+[a-z][a-z-]*)+")
 _OPTION_MENTION = re.compile(r"(?<![\w-])(--?[A-Za-z][A-Za-z-]*)")
@@ -395,6 +428,8 @@ def names_forbidden_command(mention: str) -> bool:
 
 
 def _forbidden_options(text: str) -> list[str]:
+    if _FILE_MODE.fullmatch(text.strip()):
+        return []
     found = [match.group(0) for match in _STDIN_ARGS.finditer(text)]
     for name in _OPTION_MENTION.findall(text):
         if name not in _ALLOWED_OPTIONS and name not in _FORM_WORDS:
@@ -449,12 +484,7 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
     The label is "check", "call" for SKILL.md's generic tail, or the Canva tool's name.
     """
     arguments = tuple(arguments)
-    if arguments[:1] == ("MCPORTER",):
-        rest = arguments[1:]
-    elif arguments[:2] == ("NODE", "CLI_JS"):
-        rest = arguments[2:]
-    else:
-        raise AssertionError(f"request does not start with mcporter's path: {arguments!r}")
+    rest, placeholder = _program(arguments)
     for argument in rest:
         if _ENV_ASSIGNMENT.match(argument):
             raise AssertionError(f"environment assignment {argument!r} in {arguments!r}")
@@ -462,16 +492,59 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
             raise AssertionError(f"argument over {MAX_ARGUMENT_BYTES} bytes in {arguments!r}")
     match rest:
         case ("--config", config, *tail):
-            _check_config(config)
+            _check_config(config, placeholder)
             return _classify_tail(tuple(tail))
     raise AssertionError(f"--config CONFIG must follow mcporter's path: {arguments!r}")
 
 
-def _check_config(value: str) -> None:
-    # Only the placeholder and the one documented example: with an explicit --config, mcporter
-    # loads exactly that file, which could define a stdio server or import other programs'.
-    if value not in {"CONFIG", EXAMPLE_CONFIG}:
-        raise AssertionError(f"CONFIG is the placeholder or the documented example: {value!r}")
+def _absolute(value: str, pattern: re.Pattern[str]) -> bool:
+    return bool(pattern.fullmatch(value)) and not {".", ".."} & set(value.split("/"))
+
+
+def _program(arguments: tuple[str, ...]) -> tuple[tuple[str, ...], bool]:
+    """mcporter's path, or node's path followed by mcporter's dist/cli.js, with nothing between.
+
+    Also return whether the program is the documents' placeholder. Placeholders come together:
+    NODE only with CLI_JS, and a real node never with CLI_JS, which node would resolve against
+    the working folder.
+    """
+    if arguments[:1] == ("MCPORTER",):
+        return arguments[1:], True
+    if arguments and _absolute(arguments[0], _MCPORTER_PATH):
+        _check_folders(arguments[:1])
+        return arguments[1:], False
+    if arguments[:2] == ("NODE", "CLI_JS"):
+        return arguments[2:], True
+    if (
+        len(arguments) >= 2
+        and _absolute(arguments[0], _NODE_PATH)
+        and _absolute(arguments[1], _CLI_JS)
+    ):
+        _check_folders(arguments[:2])
+        return arguments[2:], False
+    raise AssertionError(f"request does not start with mcporter's path: {arguments!r}")
+
+
+def _check_folders(paths: tuple[str, ...]) -> None:
+    for path in paths:
+        if _SHARED_FOLDER.match(path):
+            raise AssertionError("mcporter, node and mcporter's dist/cli.js never come from a "
+                                 f"folder that other accounts or removable disks can fill: {path!r}")
+
+
+def _check_config(value: str, placeholder: bool) -> None:
+    # With an explicit --config, mcporter loads exactly that file, which could define a stdio
+    # server or import other programs', so only the placeholder and the user's file for this
+    # skill pass. A real program with the placeholder would load a file named CONFIG from the
+    # working folder.
+    if value == "CONFIG":
+        if not placeholder:
+            raise AssertionError("CONFIG is a placeholder; a real program path needs the real "
+                                 f"file: {value!r}")
+        return
+    if not _CONFIG.fullmatch(value) or {".", ".."} & set(value.split("/")):
+        raise AssertionError("--config takes the user's file in their home folder, /Users/NAME "
+                             f"or /home/NAME, then /.config/brane-canva/mcporter.json: {value!r}")
 
 
 def _classify_tail(tail: tuple[str, ...]) -> str:
@@ -527,6 +600,14 @@ def _check_text(value: object, placeholder: str) -> None:
         raise AssertionError(f"{placeholder} contains control or hidden characters: {value!r}")
     if value.startswith("@") or "://" in value:
         raise AssertionError(f"{placeholder} holds no file reference or link: {value!r}")
+
+
+def _check_intent(value: object) -> None:
+    """INTENT ends at the first quote after its key: text after a quote inside it could look like
+    the call's own design_id or format in the approval dialog."""
+    _check_text(value, "INTENT")
+    if '"' in value:
+        raise AssertionError(f"INTENT holds no ASCII double quote: {value!r}")
 
 
 def _check_whole_number(value: object, low: int, high: int | None, name: str) -> None:
@@ -588,7 +669,7 @@ def _check_content_types(value: object) -> None:
 
 
 _CHECKS = {
-    "user_intent": lambda value: _check_text(value, "INTENT"),
+    "user_intent": _check_intent,
     "query": lambda value: _check_text(value, "QUERY"),
     "sort_by": lambda value: _check_enum(value, SORT_BY, "sort_by"),
     "ownership": lambda value: _check_enum(value, OWNERSHIP, "ownership"),

@@ -43,9 +43,16 @@ this skill cannot do it and that they can do it in Figma.
    folder, and never ask for the token. If the user pastes a token into the
    conversation, tell them to revoke it in Figma at once and create a new one.
 3. **PYTHON.** PYTHON is the absolute path of a Python 3.9 or later
-   interpreter that the user gives you, such as `/usr/bin/python3`. If the
-   user has not given it in this conversation, ask. Never guess it and never
-   run a shell to look for it.
+   interpreter, such as `/usr/bin/python3`, as the user gave it in this
+   conversation or as an earlier message of yours restated it (item 6). If
+   neither is visible, ask. Never guess it and never run a shell to look for
+   it.
+   PYTHON is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+   `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+   `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+   folder whose name starts with a dot, such as `/.vol`, which other accounts
+   or removable disks can fill or which lead into such folders: if the user
+   gives such a path, tell them that this skill cannot use it and stop.
 4. **SCRIPT.** SCRIPT is `<workspace_path>/figma_rest.py`, where
    `workspace_path` comes from this skill's own skill read result in this Run,
    copied verbatim. SCRIPT never contains `..`, `/./` or `//`. Never take a
@@ -56,10 +63,19 @@ this skill cannot do it and that they can do it in Figma.
    SKILL.md already gives `workspace_path`. Reading `figma_rest.py` with the
    skill reader would send its source to the model provider and spend the
    Run's skill-read budget, and it tells you nothing you need.
-6. **Earlier turns.** Each turn sees only the earlier user and assistant text,
-   not earlier command output. Reuse a KEY, VERSION or node id from an earlier
-   turn only if it appears verbatim in an earlier message; otherwise read it
-   again, which costs another approval.
+6. **Earlier turns.** Each turn sees only the earlier user and assistant
+   text, not earlier command output. Reuse a KEY, VERSION or node id from an
+   earlier turn only if it appears verbatim in an earlier message; otherwise
+   read it again, which costs another approval. Branespace passes on at most
+   10 earlier turns within 12,000 characters, newest first, and the next turn
+   fails when the newest turn alone is longer: keep each reply under about
+   3,000 characters (Answers), and restate in each reply the facts that a
+   later turn will need. These include PYTHON: restate it verbatim, in one
+   short line, in every reply that reports a command's result, so that later
+   turns still have it when the message that gave it is no longer passed on.
+   If neither that message nor such a line of yours is visible, ask the user
+   for PYTHON again and run nothing until they do. SCRIPT is never restated
+   for reuse: take it only from this Run's skill read result (item 4).
 
 ## Command shape
 

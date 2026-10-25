@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.runway",
+  "name": "Runway (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "runway",
+      "description": "Generate images and short videos with Runway's developer API through curl run as approved computer commands, and read the project's credits, usage and task status. Use when the user asks to create an image or a video with Runway (Gen-4 Image, Gen-4.5, Gen-4 Turbo or Veo 3.1), to check their Runway API credits or usage, or to check or cancel a Runway task. Every generation shows its exact credit cost and the current balance first and runs only after the user approves it, after agreeing to its exact prompt and inputs, one at a time and never repeated when its outcome is unclear. Sends only fixed requests to api.dev.runwayml.com with the user's developer API key, which can spend the project's whole credit balance and delete tasks; reports output links verbatim and never downloads outputs. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/runway/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/runway/SKILL.md",
+    "skills/runway/commands.md",
+    "skills/runway/safety.md",
+    "skills/runway/setup.md"
+  ]
+}

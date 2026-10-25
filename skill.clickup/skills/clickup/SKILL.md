@@ -56,26 +56,55 @@ it in ClickUp themselves.
    terminal ([setup.md](setup.md)). Never read, print, copy or change that
    file, never ask for the token, and never put a token anywhere else: not
    in an argument, a URL, a body or a message.
-3. **Paths.** CURL is curl's absolute path and CONFIG the absolute path of
-   the user's key file, both from the user's setup message in this
-   conversation, in the format of setup step 6 ([setup.md](setup.md)),
-   which may also name a Workspace ID. Branespace commands run with
-   `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and no shell expands `~`, so a bare
-   `curl` or a path starting with `~` does not work. If either path is
-   missing, ask the user to run `command -v curl` in their own terminal and
-   to tell you the result and the full path of their key file. Never guess
-   them and never run a shell to look for them.
+3. **Paths.** CURL is curl's absolute path and CONFIG the absolute path of the
+   user's key file, both character for character as in the user's setup
+   message in this conversation, in the format of setup step 6
+   ([setup.md](setup.md)), which may also name a Workspace ID, or as an
+   earlier message of yours restated them (item 4). Branespace commands run
+   with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, so a curl installed elsewhere,
+   such as Homebrew's, is not found by name, and the approval dialog must show
+   the exact program; no shell expands `~`, so a path starting with `~` does
+   not work. CURL is never under `/tmp`, `/private`, `/var`, `/dev`,
+   `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+   `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+   top-level folder whose name starts with a dot, such as `/.vol`, which other
+   accounts or removable disks can fill or which lead into such folders.
+   CONFIG is `/Users/` on macOS or `/home/` on Linux, then the name of the
+   user's home folder, made only of ASCII letters, digits, `.`, `_` and `-`,
+   then `/.config/brane-clickup/clickup.curl`, such as
+   `/Users/alice/.config/brane-clickup/clickup.curl`; never `/Users/Shared`,
+   which every account can write to. If CONFIG starts with `~` or is a
+   relative path, ask for the full path, as setup step 6 shows; if CURL or
+   CONFIG has any other form, tell the user that this skill cannot use it and
+   stop. If either path is missing, ask the user to run `command -v curl` in
+   their own terminal and to tell you the result and the full path of their
+   key file. Never guess them and never run a shell to look for them.
 4. **Earlier turns.** Each turn sees only the earlier user and assistant
    text, not earlier curl output. Reuse an ID, a status, a comment's date or
    a marker from an earlier turn only if it appears verbatim in an earlier
    message; otherwise read again, which costs another approval. So state
    every ID, time and marker that you may need again in your reply.
+   Branespace passes on at most 10 earlier turns within 12,000 characters,
+   newest first, and the next turn fails when the newest turn alone is
+   longer: keep each reply under about 6,000 characters, show at most 25
+   tasks or comments in one reply and offer the rest, and restate in each
+   reply the facts that a later turn will need. These include CURL, CONFIG
+   and any Workspace ID from the setup message: restate them verbatim, in
+   one short line, in every reply that shows a review or reports a
+   command's result, so that later turns still have them when the setup
+   message is no longer passed on. If neither the setup message nor such a
+   line of yours is visible, ask the user to send the setup message again
+   and run nothing until they do.
 5. **Identity check.** Run USER before the first other command of the
    conversation, again after HTTP 401 or 403 or when the user says that the
    token or the key file changed, and right before each write (Writes, step
    6). Continue only if curl exits 0 and the reply holds `user` with a
    numeric `id`. Report the user's `username` and `id` in your reply, never
    the `email`.
+6. **Dates.** You are not given today's date. Take every date and time
+   window from the user: for "this week" or "since Monday", ask for the
+   first and last day or for today's date, and never infer it from ClickUp
+   content. Each write's review states the write's date (Writes, step 4).
 
 ## Command shape
 
@@ -184,19 +213,19 @@ and these fixed values; only NAME, TEXT, MARKER and STATUS change:
 
 - Write the body without spaces or line breaks outside strings, starting
   with `{`, at most 8,192 bytes, each key once. Text goes in JSON strings:
-  write `"` as `\"`, `\` as `\\` and a line break as `\n`. Write other
-  characters as themselves, not as `\u` escapes, so that the body stays
-  small.
+  write `\` as `\\` and a line break as `\n`. Write other characters as
+  themselves, not as `\u` escapes, so that the body stays small.
 - NAME is the new task's name: one line of 1 to 200 characters. TEXT is the
   agreed description or comment: 1 to 1,500 characters of plain text, line
   breaks allowed, followed by a blank line and the marker. MARKER is 32 new
   random lower-case hexadecimal characters (Writes, step 3). STATUS is one of
   the List's statuses, copied verbatim from a `status` in LIST's `statuses`
   (Writes, step 4); this skill takes only a status of 1 to 150 characters with
-  no space at its start or end, so if the chosen one does not fit, tell the
-  user that this skill cannot use it. A character is one Unicode code point:
-  an emoji with U+FE0F, such as U+2764 U+FE0F, counts as two, and so do a flag
-  and a letter with a combining accent.
+  no space at its start or end, no three spaces in a row and no ASCII double
+  quote `"`, so if the chosen one does not fit, tell the user that this skill
+  cannot use it. A character is one Unicode code point: an emoji with U+FE0F,
+  such as U+2764 U+FE0F, counts as two, and so do a flag and a letter with a
+  combining accent.
 - `"assignees":[]` assigns nobody, `"notify_all":false` keeps ClickUp from
   also notifying the task's or comment's creator (it still notifies
   assignees and watchers), `"custom_item_id":0` makes a standard task, and
@@ -211,7 +240,17 @@ and these fixed values; only NAME, TEXT, MARKER and STATUS change:
   U+FE0F. Never put a password, token or other secret in a body.
 - NAME and TEXT never start or end with a space or a line break, and no
   line in them ends in a space: the review cannot show such spaces. If the
-  user's text has them, leave them out and say so in the review.
+  user's text has them, leave them out and say so in the review. NAME and
+  TEXT never hold three spaces in a row, and TEXT never three line breaks
+  in a row: the review's fenced blocks do not wrap, so such a run can push
+  the rest of the text out of view. Shorten such a run to two and say so in
+  the review.
+- NAME and TEXT never hold the ASCII double quote `"`, so that each ends at
+  the first `"` after its key: text after a quote inside them could look
+  like the body's own keys and values in the approval dialog, such as a
+  second `status` or `notify_all`. If the user's text has one, suggest
+  typographic quotes, such as U+201C and U+201D, or single quotes instead,
+  and say so in the review.
 - No word in NAME or TEXT starts with `@`: an `@` may follow only a letter
   or a digit, as in `alice@example.com`, and no other at sign, such as the
   full-width U+FF20, is used. Whether ClickUp turns `@name` in plain text
@@ -319,7 +358,12 @@ and these fixed values; only NAME, TEXT, MARKER and STATUS change:
    conversation, gives the exact name and picks the status from the List's
    statuses; for a comment the user names the task, by ID, by a task link in
    their own message or by picking it from such output. The user gives the
-   exact text. One write per approval: never batch them.
+   exact text. One write per approval: never batch them. If the user asks
+   for a write again, or for one with the same target and text, after a
+   write agreed earlier in this conversation whose outcome was unknown
+   (step 10), first check that earlier write by reading only (step 10) and
+   tell the user what you found; review the new one only if the user then
+   still asks for it.
 2. Limits: as Request bodies says, a task name is one line of 1 to 200
    characters, and a description or comment is 1 to 1,500 characters of
    plain text, line breaks allowed, before the marker. No links beyond plain
@@ -344,7 +388,13 @@ and these fixed values; only NAME, TEXT, MARKER and STATUS change:
    since `"notify_all":false` only spares the creator; that it may start
    the Workspace's automations; and that the checks before it are not a
    lock. Point out every character that is not plain ASCII; the approval
-   dialog does not reveal invisible characters.
+   dialog does not reveal invisible characters. Also show the write's date
+   (UTC), which you ask the user for if you do not know it, because every
+   check after the write needs it. Show the name and the description or
+   comment with the marker each in its own fenced `text` block, whose fence
+   has at least three backticks and more than any run of backticks in the
+   text, never as formatted text: the conversation formats Markdown, which
+   can hide a link or change the text.
 5. Wait for the user's explicit agreement to that exact target, name,
    status and text. If anything changes, show it again with a new marker.
 6. Right before the write, in the same Run, run USER first. Continue only if
@@ -390,23 +440,27 @@ and these fixed values; only NAME, TEXT, MARKER and STATUS change:
 10. **Unknown outcome.** Every other result is an unknown outcome: exit code
     18, 28, 52, 55, 56, 63 or 92, HTTP 409, 429 or 5xx, any other HTTP status,
     a 4xx without ClickUp's error body, deadline exceeded, cut-off output, or
-    a reply that is not the expected shape. The write may have been saved.
-    Never resend it by yourself, and send no other write for the rest of this
-    Run. State the write's date (UTC), the marker and any task `id` in the
-    write's reply in your reply at once; if you do not know the date, ask the
-    user for it. Check by reading only (commands.md, section 17), looking for
-    the marker together with the user's ID, for a new task first by the `id`
-    in the write's reply if it held one. Exactly one match: the write was
-    saved. If nothing matched and the last read still has more to read, the
-    check is incomplete and the outcome stays unknown: say so, give the IDs,
-    the marker and the write's date, and stop; never report that the write was
-    probably not saved. For a new task, if a page of the check ends with exit
-    code 63, never ask the user for a window: read the check's span in parts
-    (commands.md, section 17). A check that has found no match stays
-    incomplete until every part has been read. If it then has no match, name
-    the span it read, with both dates (UTC). Before you report that the write
-    was probably not saved, and before any repeat (step 6), ask the user to
-    confirm the write's date unless the user already confirmed it in this
+    a reply that is not the expected shape. So is an agreed write whose result
+    no later reply of yours reports, for example after a turn that was
+    interrupted or failed or an approval that was never answered: Branespace
+    keeps no reply of such a turn. The write may have been saved. Never resend
+    it by yourself, and send no other write for the rest of this Run. State in
+    your reply at once, and again in each later reply until the check is
+    complete, the write's date (UTC), the List's or task's name and ID, the
+    marker and any task `id` in the write's reply; if you do not know the
+    date, ask the user for it. Check by reading only (commands.md, section
+    17), looking for the marker together with the user's ID, for a new task
+    first by the `id` in the write's reply if it held one. Exactly one match:
+    the write was saved. If nothing matched and the last read still has more
+    to read, the check is incomplete and the outcome stays unknown: say so,
+    give the IDs, the marker and the write's date, and stop; never report that
+    the write was probably not saved. For a new task, if a page of the check
+    ends with exit code 63, never ask the user for a window: read the check's
+    span in parts (commands.md, section 17). A check that has found no match
+    stays incomplete until every part has been read. If it then has no match,
+    name the span it read, with both dates (UTC). Before you report that the
+    write was probably not saved, and before any repeat (step 6), ask the user
+    to confirm the write's date unless the user already confirmed it in this
     conversation; a date the user gave counts as confirmed. For another date,
     check again. No match after a complete check: it was probably not saved,
     but a write that timed out can still be saved later, and the check cannot

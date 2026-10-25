@@ -27,10 +27,11 @@ Limits per command: at most 128 arguments and 8,192 bytes per argument;
 stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
-Placeholders: GOG is gog's absolute path, ACCOUNT the user's Google address or
-gog alias, WORK_DIR the plan's working directory. Upper-case words in a tail
-(QUERY, THREAD_ID, MESSAGE_ID, TO, CC, BCC, SUBJECT, BODY) are values you
-fill in.
+Placeholders: GOG is gog's absolute path and ACCOUNT the user's Google address
+or gog alias, both as the user gave them or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 5); WORK_DIR is the
+plan's working directory. Upper-case words in a tail (QUERY, THREAD_ID,
+MESSAGE_ID, TO, CC, BCC, SUBJECT, BODY) are values you fill in.
 
 ## Fixed prefix
 
@@ -38,7 +39,7 @@ Every Gmail command starts with these arguments, in this order:
 
 | Argument | Why |
 | --- | --- |
-| `GOG` | gog's absolute path; a bare `gog` is not on the sealed `PATH`. |
+| `GOG` | gog's absolute path; a bare `gog` is not on the sealed `PATH`. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `--account=ACCOUNT` | Selects the signed-in account explicitly. |
 | `--json` | Machine-readable output on stdout. |
 | `--no-input` | gog never waits for a prompt. |
@@ -156,8 +157,13 @@ Rules:
   `--reply-to-message-id=`, gog sets the reply headers and thread, but the
   recipients are still exactly what `--to=`, `--cc=` and `--bcc=` say. Always
   give SUBJECT explicitly, usually `Re: ` plus the original subject.
-- BODY is plain text, at most 8,000 bytes, used exactly as given. Line breaks
-  must be real newlines. Without `--quote`, gog adds no quoted original.
+- BODY is plain text, at most 3,000 characters and 8,000 bytes, used exactly
+  as given. Line breaks must be real newlines. Without `--quote`, gog adds no
+  quoted original.
+- TO, CC, BCC, SUBJECT and BODY never hold two quotation marks with only
+  spaces between them, such as `" "`, whatever the kind of quotation mark
+  or space (SKILL.md, Drafts step 6): in the approval dialog such a pair
+  can look like the end of one argument and the start of another.
 - Never use `--reply-all` (it fills recipients you did not show), `--quote`,
   `--attach`, `--body-file`, `--body-html`, `--body-html-file`, `--raw-file`,
   `--from`, `--reply-to`, `--thread-id` or `--dry-run`.
@@ -165,6 +171,14 @@ Rules:
 Output: `{"draftId", "message": {"id", "threadId", ...}, "threadId",
 "inReplyTo", "references", ...}`. Report the subject and `draftId`, and tell
 the user to review and send the draft from Gmail's Drafts folder.
+
+An agreed draft whose result no later reply reports, such as after a turn
+that was interrupted or failed, is an uncertain outcome too: Branespace keeps
+no reply of such a turn. Never create it again by yourself; check it as row 8
+below says. State in your reply at once, and again in each later reply until
+the check is complete, the draft's recipients, its subject and the opening of
+its body: Branespace keeps only the newest turns, so these statements are what
+a later check works from.
 
 ## Exit codes and failures
 

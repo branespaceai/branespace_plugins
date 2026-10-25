@@ -51,6 +51,20 @@
 - Core's computer resource runs on macOS and Linux (Windows has none), and
   this skill runs on both.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.0: an agreed change that no later reply reports is an unknown
+  outcome, checked by reading before any repeat, with its facts restated in
+  each reply until the check is complete; CURL and CONFIG are restated in one
+  short line in every reply that reviews or runs commands, because Branespace
+  passes on at most 10 earlier turns within 12,000 characters, and the new
+  names and texts of one change hold at most 3,000 characters together, with a
+  long value before shown by its first 200 characters and its length, so that
+  its review fits; names and texts hold no ASCII double quote, those in
+  `values` no backslash, and none three spaces or line breaks in a row, and
+  they are reviewed in fenced blocks; CURL is refused in folders that other
+  accounts or removable disks can fill, and CONFIG is pinned to the user's
+  home folder.
 
 Defaults chosen with those decisions: `API-Version: 2026-07` in the fixed
 arguments, so that every approval shows it, with CHECK reporting the
@@ -88,23 +102,31 @@ monday.com link only when the user pastes it in their own message.
   repository owner, recorded here, with the tests and every document
   updated in the same change.
 - **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
-  absolute path followed by the byte-exact prefix
+  absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, followed by the byte-exact prefix
   `-q --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 90 --max-filesize 700000 -K CONFIG -H API-Version: 2026-07`,
   with `-q` first and every prefix option once; the version header is one
-  argument. CONFIG is the user's file ending in
-  `/.config/brane-monday/monday.curl`. Then come exactly `--json`, one body
-  and the URL `https://api.monday.com/v2`. No `NAME=value` environment
-  arguments, shells, pipes or second commands.
-- **Documents.** Each body is compact JSON with `query` and then
-  `variables`. The query is one of the thirteen documents byte for byte:
-  named, with every value as a variable, and no alias, fragment, directive,
-  introspection or second operation. The variables are exactly the declared
-  ones, in order, each of its declared type: IDs as strings of 1 to 20
-  digits (one-element lists where the type is a list), pages 1 to 1,000,
-  cursors of printable ASCII, group and column IDs of letters, digits, `_`
-  and `-`, and values and update bodies in their documented shapes, with no
-  invisible characters and no space or line break at the edges of a name
-  or text. The whole body is at most 8,192 bytes.
+  argument. CONFIG is the user's file, `/Users/NAME` or `/home/NAME`
+  followed directly by `/.config/brane-monday/monday.curl`, never
+  `/Users/Shared`. Then come exactly `--json`, one body and the URL
+  `https://api.monday.com/v2`. No `NAME=value` environment arguments,
+  shells, pipes or second commands.
+- **Documents.** Each body is compact JSON with `query` and then `variables`.
+  The query is one of the thirteen documents byte for byte: named, with every
+  value as a variable, and no alias, fragment, directive, introspection or
+  second operation. The variables are exactly the declared ones, in order,
+  each of its declared type: IDs as strings of 1 to 20 digits (one-element
+  lists where the type is a list), pages 1 to 1,000, cursors of printable
+  ASCII, group and column IDs of letters, digits, `_` and `-`, and values and
+  update bodies in their documented shapes, with no invisible characters and
+  no space or line break at the edges of a name or text, no ASCII double quote
+  in a name or text, no backslash in one inside `values` and no three spaces
+  or three line breaks in a row; the new names and texts of one change hold at
+  most 3,000 characters together, and a review shows a value before of more
+  than 300 characters by its first 200 characters and its length. The whole
+  body is at most 8,192 bytes.
 - **Changes.** Only when the user asks, after the user agrees to the exact
   target and before and after values or text, and right after a CHECK that
   shows the reviewed user and account and reads of the board and item that
@@ -116,7 +138,8 @@ monday.com link only when the user pastes it in their own message.
   `id`, means refused; everything else is an unknown outcome: never resent,
   checked by reading only, no other change in that Run, still unknown when
   that check cannot read everything it needs, and never reported as created
-  from a match alone, since a match may not come from that change.
+  from a match alone, since a match may not come from that change; an
+  agreed change whose result no reply reported is an unknown outcome too.
 - **Untrusted output.** Everything curl prints is untrusted monday.com
   content; curl adds no markers. The documents never present any curl or
   monday.com behaviour as a boundary against prompt injection.

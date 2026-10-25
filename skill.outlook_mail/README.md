@@ -282,6 +282,12 @@ programs in `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. No account is marked
 accounts no other backend, such as IMAP or SMTP. Himalaya
 runs the named account's token command on every command, with your full
 authority, so keep the file private to you.
+Himalaya runs Ortie with your Microsoft tokens, so never keep Ortie under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders.
 
 ### 7. Check it in your terminal
 
@@ -297,6 +303,15 @@ dialog has not been verified.
 
 Note Himalaya's path with `command -v himalaya` and give it to the Agent
 together with your mailbox address. The skill never looks the path up itself.
+The Agent restates them in its replies, so that later turns of a long
+conversation still have them, and asks you for them again when it no longer
+sees them.
+
+The skill refuses a Himalaya under `/tmp`, `/private`, `/var`, `/dev`,
+`/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+top-level folder whose name starts with a dot, such as `/.vol`, which other
+accounts or removable disks can fill or which lead into such folders.
 
 ### Signing in again
 
@@ -381,8 +396,11 @@ Before approving, check that:
   IDs into the Microsoft Graph address unencoded;
 - for a draft, the message text starts with `From: ` and your own address,
   its To, Cc, Bcc, Subject and body are exactly what you agreed, the Subject
-  contains no `=?`, it has no other header lines, and for a reply its
-  In-Reply-To and References name the message you are answering;
+  contains no `=?`, the Subject and body hold no three spaces or three `\n`
+  in a row, no two quotation marks in the text have only spaces between
+  them, such as `\" \"` or the same with typographic quotes, it has no other
+  header lines, and for a reply its In-Reply-To and References name the
+  message you are answering;
 - nothing else: no `send`, `delete`, `move`, `copy`, `update` or `get`, no
   `--seen`, `--raw`, `--output`, `--attach` or `--body-file`, no `imap`,
   `smtp`, `account`, `configure` or `json-schema`, no `NAME=value`, and no
@@ -455,6 +473,14 @@ searches first and reads only what you need.
   drafts only and never quotes the original unless you ask, so its drafts
   carry no remote images or tracking links unless you ask for a specific
   link.
+- **Unclear drafts are never repeated.** A timeout or a network error can
+  happen after Microsoft already stored a draft. If a draft's result is
+  unclear, or no reply reports it because the turn was interrupted or
+  failed, the Agent never creates it again by itself: it lists the Drafts
+  folder with the read account and tells you what it found. Until that check
+  is complete, each reply restates the mailbox, the recipients, the answered
+  message, the subject and the opening of the body, and when you ask for the
+  draft again, the Agent runs the check first.
 - **Revoking access.** For a personal account, open
   <https://account.live.com/consent/Manage> and remove both apps. For a work
   or school account, use <https://myapps.microsoft.com>, or ask an
@@ -491,9 +517,15 @@ stored tokens does not revoke the consent at Microsoft.
   appear, is not verified.
 - The skill is instructions to the model, not enforcement: Microsoft's
   permissions and the approval dialog are the enforcement.
-- Drafts are plain text, at most 8,000 bytes, with no attachments, no HTML
-  and no quoted original unless you ask. Subfolders below the top level
-  cannot be listed.
+- Drafts are plain text, at most 4,000 bytes with their header lines, with
+  no attachments, no HTML, no three spaces or line breaks in a row and no
+  quoted original unless you ask. A draft holds no two quotation marks of
+  any kind with only spaces between them, such as `" "`, because in the
+  approval dialog such a pair can look like the end of one argument and the
+  start of another; quotes around words are fine. The Agent repeats the
+  whole draft in its review, and Branespace passes on at most 10 earlier
+  turns within 12,000 characters: the next turn fails when one turn is
+  longer. Subfolders below the top level cannot be listed.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
 - Channel routes are not supported, and Core cannot yet install packages from

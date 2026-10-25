@@ -142,7 +142,10 @@ EXCLUDED_FIELDS = frozenset(
 ISSUE_STATES = frozenset({"open", "closed", "all"})
 PR_STATES = frozenset({"open", "closed", "merged", "all"})
 MAX_LIMIT = 30
-MAX_BODY_BYTES = 8000
+# The review repeats the title and the body, and Branespace passes on at most 10 earlier turns
+# within 12,000 characters, so a body holds at most 4,000 bytes (8,000 before 2026-10-16).
+MAX_BODY_BYTES = 4000
+MAX_TITLE = 200
 MAX_ARGUMENT_BYTES = 8192
 
 # The only gh lines the user runs, in README.md and setup.md, during setup.
@@ -160,6 +163,17 @@ ENV_CHECK = "env | grep -oE '^(GH_[A-Z_]*|GITHUB_TOKEN|XDG_CONFIG_HOME)='"
 
 _FENCE = re.compile(r"^ *```([a-z]*)\n(.*?)^ *```$", re.DOTALL | re.MULTILINE)
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_GH_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*gh")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
 # OWNER never starts with "-", so a positional OWNER/REPO cannot be read as short options.
 _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 _OWNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
@@ -178,6 +192,21 @@ _MENTION = re.compile(r"@[A-Za-z0-9]")
 _HTML_TAG = re.compile(r"<\s*[A-Za-z/]")
 # Control (apart from the newline), format, private-use and surrogate characters.
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs"})
+# Quotation marks of any kind: Unicode's Quotation_Mark characters and look-alikes such as primes,
+# the ditto mark and the ornamental quotes. The approval dialog shows each argument in double
+# quotes, one space apart, and shows these marks without a backslash, apart from the ASCII `"`,
+# so two of them with only spaces between them can look like the end of one argument and the
+# start of another, such as a `--repo=` in pasted text.
+QUOTE_MARKS = frozenset(
+    "\"'\u00ab\u00bb\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2039\u203a\u2e42"
+    "\u300c\u300d\u300e\u300f\u301d\u301e\u301f\ufe41\ufe42\ufe43\ufe44\uff02\uff07\uff62\uff63"
+    "\u02ba\u02bc\u02dd\u02ee\u05f3\u05f4\u2032\u2033\u2035\u2036\u3003\u275b\u275c\u275d\u275e"
+    "\U0001f676\U0001f677\U0001f678"
+)
+# Characters that show as a gap between two quotation marks: any space, including a line or
+# paragraph separator, which the dialog does not escape. A line break shows as `\n` and ends the
+# gap; an invisible format character neither shows nor ends it.
+_GAP_SPACES = frozenset({"Zs", "Zl", "Zp"})
 
 # gh 2.96.0's top-level commands and the subcommands and aliases a mention may name. A word
 # after a group that is not listed here ends the mention, so prose such as "gh run by
@@ -361,7 +390,7 @@ def skill_files() -> list[str]:
 
 def classify(arguments: list[str] | tuple[str, ...]) -> str:
     """Return the label of one documented request, or raise AssertionError."""
-    arguments = tuple(arguments)
+    arguments = gh_placeholder(tuple(arguments))
     if not arguments or arguments[0] != "GH":
         raise AssertionError(f"request does not start with gh's path: {arguments!r}")
     for argument in arguments[1:]:
@@ -370,6 +399,24 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
         if len(argument.encode("utf-8")) > MAX_ARGUMENT_BYTES:
             raise AssertionError(f"argument over {MAX_ARGUMENT_BYTES} bytes in {arguments!r}")
     return _classify_tail(arguments[1:])
+
+
+def gh_placeholder(arguments: tuple[str, ...]) -> tuple[str, ...]:
+    """Put the documents' placeholder GH in place of gh's absolute path.
+
+    The path never lies in a folder that other accounts or removable disks can fill. A first
+    argument that is not gh's absolute path, or that has a "." or ".." part, stays as it is,
+    and classify() refuses it.
+    """
+    program = arguments[0] if arguments else ""
+    if not _GH_PATH.fullmatch(program) or {".", ".."} & set(program.split("/")):
+        return arguments
+    if _SHARED_FOLDER.match(program):
+        raise AssertionError(
+            "gh never runs from a folder that other accounts or removable disks can fill: "
+            + repr(program)
+        )
+    return ("GH", *arguments[1:])
 
 
 def _classify_tail(tail: tuple[str, ...]) -> str:
@@ -540,7 +587,17 @@ def _check_title(argument: str) -> None:
     if value == argument or not value.strip() or "\n" in value:
         raise AssertionError(f"--title= takes one non-empty line: {argument!r}")
     if value != "TITLE":
+        if len(value) > MAX_TITLE:
+            raise AssertionError(f"title over {MAX_TITLE} characters: {value!r}")
+        _check_padding(value)
         _check_text(value)
+
+
+def _check_padding(value: str) -> None:
+    """The review's fenced blocks do not wrap, so a run of spaces or of blank lines can push the
+    rest of the text out of view."""
+    if "   " in value or "\n\n\n" in value:
+        raise AssertionError(f"three spaces or three line breaks in a row: {value!r}")
 
 
 def _check_body(argument: str) -> None:
@@ -551,6 +608,7 @@ def _check_body(argument: str) -> None:
         return
     if len(value.encode("utf-8")) > MAX_BODY_BYTES:
         raise AssertionError(f"body over {MAX_BODY_BYTES} bytes")
+    _check_padding(value)
     if not _MARKER_END.search(value):
         raise AssertionError(f"body must end with the marker after a blank line: {value!r}")
     text = value[: _MARKER_END.search(value).start()]
@@ -559,8 +617,33 @@ def _check_body(argument: str) -> None:
         raise AssertionError(f"no line may start with '/': {value!r}")
 
 
+def quote_pair(text: str) -> str | None:
+    """Return the first two quotation marks with only spaces between them, or None.
+
+    `" "`, `' '` or a typographic pair such as U+201D, a space and U+201C all count; quotes
+    around words, an empty `""` and quotes on either side of a line break do not.
+    """
+    for start, mark in enumerate(text):
+        if mark not in QUOTE_MARKS:
+            continue
+        end, spaced = start + 1, False
+        while end < len(text):
+            category = unicodedata.category(text[end])
+            if category in _GAP_SPACES:
+                spaced = True
+            elif category != "Cf":
+                break
+            end += 1
+        if spaced and end < len(text) and text[end] in QUOTE_MARKS:
+            return text[start : end + 1]
+    return None
+
+
 def _check_text(text: str) -> None:
     """Check a title or the body before its marker; the title has no newline by then."""
+    pair = quote_pair(text)
+    if pair is not None:
+        raise AssertionError(f"documented write text holds the quote pair {pair!r}")
     hidden = [
         character
         for character in text

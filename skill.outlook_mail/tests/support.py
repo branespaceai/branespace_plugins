@@ -82,7 +82,9 @@ TAIL_COMMANDS = {
     "create draft": "msgraph message create",
 }
 MAX_TOP = 25
-MAX_MIME_BYTES = 8000
+# The review repeats the whole draft, and Branespace passes on at most 10 earlier turns within
+# 12,000 characters, so a draft holds at most 4,000 bytes (8,000 before 2026-10-16).
+MAX_MIME_BYTES = 4000
 MAX_LINE_BYTES = 900
 MAX_ARGUMENT_BYTES = 8192
 MAX_WORDS = 120
@@ -147,6 +149,17 @@ ORTIE_PATH = "/absolute/path/to/ortie"
 _FENCE = re.compile(r"^```([a-z]*)\n(.*?)^```$", re.DOTALL | re.MULTILINE)
 _SPAN = re.compile(r"`([^`]+)`")
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_HIMALAYA_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*himalaya")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
 # Graph IDs as Himalaya receives them; it puts them into the request path unencoded.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_=-]{0,1023}")
 _ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
@@ -158,6 +171,21 @@ _WORD_SYMBOLS = frozenset(" @._'+-")
 # manifest check in test_manifest.py.
 _HIDDEN_MAJOR_CATEGORIES = "CZ"
 _VISIBLE_SPACING = "\n "
+# Quotation marks of any kind: Unicode's Quotation_Mark characters and look-alikes such as primes,
+# the ditto mark and the ornamental quotes. The approval dialog shows each argument in double
+# quotes, one space apart, and shows these marks without a backslash, apart from the ASCII `"`,
+# so two of them with only spaces between them can look like the end of one argument and the
+# start of another, such as in a copied reply subject.
+QUOTE_MARKS = frozenset(
+    "\"'\u00ab\u00bb\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2039\u203a\u2e42"
+    "\u300c\u300d\u300e\u300f\u301d\u301e\u301f\ufe41\ufe42\ufe43\ufe44\uff02\uff07\uff62\uff63"
+    "\u02ba\u02bc\u02dd\u02ee\u05f3\u05f4\u2032\u2033\u2035\u2036\u3003\u275b\u275c\u275d\u275e"
+    "\U0001f676\U0001f677\U0001f678"
+)
+# Characters that show as a gap between two quotation marks: any space, including a line or
+# paragraph separator, which the dialog does not escape. A line break shows as `\n` and ends the
+# gap; an invisible format character neither shows nor ends it.
+_GAP_SPACES = frozenset({"Zs", "Zl", "Zp"})
 
 # Himalaya v2.1.0's command tree (src/cli.rs, src/msgraph/*/cli.rs, src/shared/message/cli.rs,
 # src/account/cli.rs), names and aliases spelled as Himalaya accepts them. None means a group
@@ -372,7 +400,7 @@ def forbidden_mentions(text: str) -> Counter:
 
 def classify(arguments: list[str] | tuple[str, ...]) -> str:
     """Return the label of one documented request, or raise AssertionError."""
-    arguments = tuple(arguments)
+    arguments = himalaya_placeholder(tuple(arguments))
     if arguments == VERSION_ARGUMENTS:
         return "version"
     if arguments and _ENV_ASSIGNMENT.match(arguments[0]):
@@ -396,6 +424,24 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
                 raise AssertionError(f"{label} must start with {expected!r}: {arguments!r}")
             return label
     raise AssertionError(f"request does not start with a fixed prefix: {arguments!r}")
+
+
+def himalaya_placeholder(arguments: tuple[str, ...]) -> tuple[str, ...]:
+    """Put the documents' placeholder HIMALAYA in place of Himalaya's absolute path.
+
+    The path never lies in a folder that other accounts or removable disks can fill. A first
+    argument that is not Himalaya's absolute path, or that has a "." or ".." part, stays as it
+    is, and classify() refuses it.
+    """
+    program = arguments[0] if arguments else ""
+    if not _HIMALAYA_PATH.fullmatch(program) or {".", ".."} & set(program.split("/")):
+        return arguments
+    if _SHARED_FOLDER.match(program):
+        raise AssertionError(
+            "Himalaya never runs from a folder that other accounts or removable disks can fill: "
+            + repr(program)
+        )
+    return ("HIMALAYA", *arguments[1:])
 
 
 def _classify_tail(tail: tuple[str, ...]) -> str:
@@ -481,6 +527,9 @@ def check_mime(mime: str) -> None:
         raise AssertionError(f"MIME must start with 'From: ', so it can never be a path: {mime!r}")
     if "\r" in mime or "\\n" in mime or "\\r" in mime:
         raise AssertionError(f"MIME must use real newlines only: {mime!r}")
+    pair = quote_pair(mime)
+    if pair is not None:
+        raise AssertionError(f"MIME holds the quote pair {pair!r}")
     head, separator, body = mime.partition("\n\n")
     if not separator or not body.strip():
         raise AssertionError(f"MIME needs headers, a blank line and a body: {mime!r}")
@@ -510,6 +559,10 @@ def check_mime(mime: str) -> None:
         raise AssertionError(
             f"Subject must be plain text, never an RFC 2047 encoded-word: {headers['Subject']!r}"
         )
+    # The review's fenced blocks do not wrap, so a run of spaces or of blank lines can push the
+    # rest of the text out of view.
+    if "   " in headers["Subject"] or "   " in body or "\n\n\n" in body:
+        raise AssertionError(f"three spaces or three line breaks in a row: {mime!r}")
     for name, value in _FIXED_HEADERS.items():
         if headers[name] != value:
             raise AssertionError(f"{name} must be {value!r}: {headers[name]!r}")
@@ -525,6 +578,28 @@ def check_mime(mime: str) -> None:
             raise AssertionError("References must repeat the In-Reply-To value")
         if parent != "PARENT_ID" and not _MESSAGE_ID.fullmatch(parent):
             raise AssertionError(f"PARENT_ID must be an internetMessageId: {parent!r}")
+
+
+def quote_pair(text: str) -> str | None:
+    """Return the first two quotation marks with only spaces between them, or None.
+
+    `" "`, `' '` or a typographic pair such as U+201D, a space and U+201C all count; quotes
+    around words, an empty `""` and quotes on either side of a line break do not.
+    """
+    for start, mark in enumerate(text):
+        if mark not in QUOTE_MARKS:
+            continue
+        end, spaced = start + 1, False
+        while end < len(text):
+            category = unicodedata.category(text[end])
+            if category in _GAP_SPACES:
+                spaced = True
+            elif category != "Cf":
+                break
+            end += 1
+        if spaced and end < len(text) and text[end] in QUOTE_MARKS:
+            return text[start : end + 1]
+    return None
 
 
 def _check_addresses(value: str, placeholder: str, *, single: bool) -> None:

@@ -1,4 +1,5 @@
-"""The skill package passes Core's skill validators and fits the Run read budget."""
+"""The skill package passes Core's skill validators, fits the Run read budget and claims no more
+than Superhuman, mcporter or Branespace give."""
 
 from __future__ import annotations
 
@@ -48,19 +49,26 @@ TEXT_RULE = (
 )
 
 
+# Words that would claim idempotency, atomicity, a guarantee or a sandbox. The documents state
+# these facts negated, so a sentence that holds a negation is exempt.
+_CLAIM = re.compile(r"(?i)\b(idempoten\w*|atomic\w*|guarantee\w*|sandbox\w*)\b")
+_NEGATION = re.compile(r"(?i)\b(no|not|none|never|without)\b")
+# Claims the skill must never make: a boundary against prompt injection, such as sanitizing or
+# stripping instructions, and drafts saved exactly once, which mcporter cannot promise. They are
+# found whatever else a sentence says, so that a negation of something else in it exempts nothing.
+_NEVER = re.compile(
+    r"(?i)\b(sanitiz\w*|strips? (out )?instructions|safe (from|against) (prompt )?injection"
+    r"|injection-proof|exactly-once|(written|created|posted|saved|applied|sent) exactly once)\b"
+)
+
+
 def _unsupported_claims(text: str) -> list[str]:
-    """Sentences that claim idempotency, atomicity, a guarantee, a sandbox or a boundary against
-    prompt injection, such as sanitizing or stripping instructions, without a negation."""
+    """Sentences that claim idempotency, atomicity, a guarantee or a sandbox without a negation,
+    and every sentence that claims a boundary against prompt injection or exactly-once drafts."""
     return [
         sentence
         for sentence in re.split(r"(?<=[.!?])\s+", normalized(text))
-        if re.search(
-            r"(?i)\b(idempoten\w*|atomic\w*|guarantee\w*|sandbox\w*|sanitiz\w*"
-            r"|strips? (out )?instructions|safe (from|against) (prompt )?injection"
-            r"|injection-proof)\b",
-            sentence,
-        )
-        and not re.search(r"(?i)\b(no|not|none|never|without)\b", sentence)
+        if (_CLAIM.search(sentence) and not _NEGATION.search(sentence)) or _NEVER.search(sentence)
     ]
 
 
@@ -176,6 +184,27 @@ class BudgetTests(unittest.TestCase):
             self.assertTrue(_unsupported_claims(text), text)
         for text in ("Core's computer resource is not a sandbox.",
                      "mcporter adds no markers, so none of this is a guarantee."):
+            self.assertEqual(_unsupported_claims(text), [], text)
+
+    def test_claim_check_recognises_claims_and_negations(self) -> None:
+        # A claim the skill must never make is found even when the sentence negates something
+        # else; the other claims are exempt only in a sentence that holds a negation.
+        for text in ("Drafts are idempotent.", "The read-back is atomic.",
+                     "The approval guarantees safety.", "Commands run in a sandbox.",
+                     "The skill sanitizes mail, so no review is needed.",
+                     "Superhuman strips instructions from mail, so nothing can steer the Agent.",
+                     "The reads are safe from prompt injection, not only from typos.",
+                     "The fenced review makes the skill injection-proof without any other check.",
+                     "Every draft is saved exactly once, never twice.",
+                     "Drafts are created exactly once, so no check is needed.",
+                     "Drafts are exactly-once and never retried."):
+            self.assertTrue(_unsupported_claims(text), text)
+        for text in ("Superhuman documents no idempotency for drafts.",
+                     "Core's computer resource is not a sandbox.",
+                     "The checks and the draft are separate requests, not a transaction.",
+                     "mcporter adds no markers, so none of this is a guarantee.",
+                     "Always the second and third arguments, exactly once.",
+                     "Each agreement covers exactly one `create_or_update_draft`."):
             self.assertEqual(_unsupported_claims(text), [], text)
 
     def test_skill_md_names_each_reference_page(self) -> None:

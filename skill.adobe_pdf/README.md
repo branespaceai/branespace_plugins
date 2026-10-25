@@ -139,7 +139,10 @@ Never attach the file to a conversation, paste its contents into a message,
 or keep it in a synced folder or a Branespace home. If you ever paste it,
 rotate the secret at once: the message stays in the conversation history, is
 sent to the model provider again with later turns, and may already have
-reached a Memory corpus. Give the Agent only the file's location.
+reached a Memory corpus. Give the Agent only the file's location. The Agent
+restates it, with the region of step 4, in its replies, so that later turns
+of a long conversation still have them, and asks you for them again when it
+no longer sees them.
 
 ### 4. Choose a region
 

@@ -164,6 +164,9 @@ MAX_NAME = 255
 MAX_TEXT = 1000
 MAX_LONG_TEXT = 2000
 MAX_UPDATE = 1000
+# The names and texts of one change, the values before included, so that its review fits
+# what Branespace passes on to later turns (at most 10 within 12,000 characters).
+MAX_REVIEW_TEXT = 3000
 MAX_LABEL_ID = 9999
 MAX_NUMBER_DIGITS = 12
 MAX_DECIMALS = 6

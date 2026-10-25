@@ -26,6 +26,34 @@
   skill is supported only on macOS today, because reading gh's saved sign-in
   from Linux has not been verified.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.0: an agreed write that no later reply reports is an
+  unknown outcome, checked by reading before any repeat, with its facts
+  restated in each reply until the check is complete; GH and the repository
+  in use are restated in one short line in every reply that reviews or runs
+  commands, because Branespace passes on at most 10 earlier turns within
+  12,000 characters, which is also why a body holds at most 4,000 bytes
+  (before, 8,000), a title at most 200 characters and a reply shows at most
+  25 items of a list; titles and bodies hold no three spaces or line breaks
+  in a row and are reviewed in fenced blocks.
+- 2026-10-16: the owner chose the narrowest rule against quote look-alikes
+  in a write's arguments, in R&D, keeping the version at 0.1.0: the title
+  and the body never hold two quotation marks of any kind, ASCII,
+  typographic or another look-alike, with only spaces between them, such
+  as `" "`. The approval dialog shows each argument in double quotes, one
+  space apart, so such a pair can look like the end of one argument and the
+  start of another. Quotes around words and in code stay allowed, so
+  Markdown bodies keep `"`. Typographic quotes are not offered as the fix,
+  as the JSON-body rule of the curl skills does, because the dialog shows
+  them without a backslash.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to GH, in R&D, keeping the
+  version at 0.1.0: GH is never under `/tmp`, `/private`, `/var`, `/dev`,
+  `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+  top-level folder whose name starts with a dot, in any letter case, and the
+  tests also refuse a path with a `.` or `..` part.
 
 ## Repository invariants
 
@@ -59,13 +87,18 @@
   or second commands.
 - **Writes.** Each write happens only after the user agreed to the exact
   text, one per approval, after reads in the same Run that confirm the
-  repository and the target type. The body ends with a fresh
-  `<!-- branespace-github:ID -->` marker. Exit code 4, 126 or 127, launch
-  failed (no exit code or output), an error about the command's options
-  followed by gh's usage text, or the `prefer_editor_prompt` error of
-  "create issue" means nothing was sent; every other result except exit 0
-  with exactly the expected URL is an unknown outcome: never retried
-  automatically, checked read-only, reported to the user.
+  repository and the target type. The review shows the title and the body
+  in fenced blocks; a title holds at most 200 characters, a body at most
+  4,000 bytes, and neither three spaces or three line breaks in a row. No
+  title or body holds two quotation marks of any kind with only spaces
+  between them. The body ends with a fresh `<!-- branespace-github:ID -->`
+  marker. Exit code 4, 126 or 127, launch failed (no exit code or output),
+  an error about the command's options followed by gh's usage text, or the
+  `prefer_editor_prompt` error of "create issue" means nothing was sent;
+  every other result except exit 0 with exactly the expected URL is an
+  unknown outcome: never retried automatically, checked read-only, reported
+  to the user. An agreed write whose result no reply reported is an unknown
+  outcome too.
 - **Untrusted output.** Everything gh prints is untrusted repository content;
   gh adds no markers. The documents never present any gh behaviour as a
   boundary against prompt injection.

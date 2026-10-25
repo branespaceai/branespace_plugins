@@ -1,4 +1,5 @@
-"""The rules every document must keep, in the same words where the Agent reads them twice."""
+"""The rules every document must keep, in the same words where the Agent reads them twice, each
+with every copy it has, and the figures and wording that must stay out."""
 
 from __future__ import annotations
 
@@ -45,8 +46,82 @@ _PARTIAL = (
 # joins it to the model-provider half.
 _DATA_TO_NOTION_CLAUSE = "Search texts, filter texts, notes and titles go to Notion"
 _DATA_TO_NOTION = _DATA_TO_NOTION_CLAUSE + "."
+# The hardening the sibling reviews found, ported on 2026-10-16: an agreed insert that no later
+# reply reports, the paths restated within Branespace's history window, and the folders that
+# other accounts or removable disks can fill.
+_UNREPORTED = (
+    "So is an agreed insert whose result no later reply of yours reports, for example after a "
+    "turn that was interrupted or failed or an approval that was never answered: Branespace "
+    "keeps no reply of such a turn."
+)
+_AGAIN = (
+    "If the user asks for an insert again, or for one with the same target and text, after an "
+    "insert agreed earlier in this conversation whose outcome was unknown (step 10), first check "
+    "that earlier insert by reading only (step 10) and tell the user what you found; review the "
+    "new one only if the user then still asks for it."
+)
+_HISTORY = (
+    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
+    "the next turn fails when the newest turn alone is longer"
+)
+_RESTATE = (
+    "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply that "
+    "shows a review or reports a command's result, so that later turns still have them when the "
+    "setup message is no longer passed on."
+)
+_CURL_FOLDERS = (
+    "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, "
+    "`/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a "
+    "top-level folder whose name starts with a dot"
+)
+_SHARED_REASON = "which other accounts or removable disks can fill or which lead into such folders"
+_RESTATED = (
+    "The Agent restates them in its replies, so that later turns of a long conversation still "
+    "have them"
+)
 SENTINELS = {
     SKILL_MD: (
+        _UNREPORTED,
+        _AGAIN,
+        _HISTORY + ": keep each reply under about 6,000 characters, show at most 25 search "
+        "results, rows, blocks or property items in one reply and offer the rest, and restate in "
+        "each reply the facts that a later turn will need.",
+        _RESTATE,
+        "If neither the setup message nor such a line of yours is visible, ask the user to send "
+        "the setup message again and run nothing until they do.",
+        "or as an earlier message of yours restated them (item 4)",
+        "so a curl installed elsewhere, such as Homebrew's, is not found by name, and the "
+        "approval dialog must show the exact program",
+        "CURL is never under " + _CURL_FOLDERS + ", such as `/.vol`, " + _SHARED_REASON + ".",
+        "CONFIG is `/Users/` on macOS or `/home/` on Linux, then the name of the user's home "
+        "folder, made only of ASCII letters, digits, `.`, `_` and `-`, then "
+        "`/.config/brane-notion/notion.curl`",
+        "never `/Users/Shared`, which every account can write to.",
+        "If CONFIG starts with `~` or is a relative path, ask for the full path, as setup step 7 "
+        "shows; if CURL or CONFIG has any other form, tell the user that this skill cannot use "
+        "it and stop.",
+        "TEXT, TITLE and NOTE never hold the ASCII double quote `\"`, so that each ends at the "
+        "first `\"` after its key: text after a quote inside them could look like the body's own "
+        "keys and values in the approval dialog, such as a second `filter` or `position`.",
+        "If the user's text has one, suggest typographic quotes, such as U+201C and U+201D, or "
+        "single quotes instead, and say so in the review.",
+        "For a search or filter text, search for the words without the quote instead, and say "
+        "so.",
+        "TITLE and NOTE never hold three spaces in a row, and NOTE never three line breaks in a "
+        "row: the review's fenced blocks do not wrap, so such a run can push the rest of the "
+        "text out of view.",
+        "Shorten such a run to two and say so in the review.",
+        "because the review repeats it and each reply stays under about 6,000 characters (Before "
+        "the first command, item 4)",
+        "which binds first only for long text with many characters of three or four bytes, such "
+        "as Chinese characters or emoji",
+        "Show the paragraph with the marker, and a child page's title, each in its own fenced "
+        "`text` block, whose fence has at least three backticks and more than any run of "
+        "backticks in the text, never as formatted text: the conversation formats Markdown, "
+        "which can hide a link or change the text.",
+        "State in your reply at once, and again in each later reply until the check is "
+        "complete, the target page's title and ID, for a child page the agreed title, the bot's "
+        "`id`, the marker and any committed ID of a 503 reply.",
         "You must never update, move, trash or delete anything in Notion, comment, upload files "
         "or list users, and you must never try.",
         "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
@@ -129,7 +204,8 @@ SENTINELS = {
         "whose `parent.page_id` is the target and whose `created_by.id` is the bot's ID",
         "\"create child page\" succeeded only if curl exits 0",
         "a `parent.page_id` equal to the target, a `created_by.id` equal to the bot's ID",
-        "The insert may have been saved. Never resend it by yourself. Check by reading only",
+        "The insert may have been saved. Never resend it by yourself.",
+        "Check by reading only (commands.md, section 13)",
         "at most 4 reads",
         "Exactly one match: the insert was saved.",
         _INCOMPLETE,
@@ -154,6 +230,21 @@ SENTINELS = {
         _NOTHING_SENT,
     ),
     COMMANDS_MD: (
+        "or as an earlier message of yours restated them (SKILL.md, Before the first command, "
+        "item 4)",
+        "curl's absolute path from the user, so that the approval shows the exact program; a "
+        "curl outside the sealed `PATH`, such as Homebrew's, is not found by name.",
+        "Never under " + _CURL_FOLDERS + ", such as `/.vol`, " + _SHARED_REASON + ".",
+        "`/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by "
+        "`/.config/brane-notion/notion.curl`; never under `/Users/Shared`.",
+        "An agreed insert whose result no later reply reports, such as after a turn that was "
+        "interrupted or failed, is such an insert: Branespace keeps no reply of such a turn.",
+        "State in your reply at once, and again in each later reply until the check is "
+        "complete, the target page's title and ID, for a child page the agreed title, the bot's "
+        "ID, the marker and any committed ID of a 503 reply: Branespace keeps only the newest "
+        "turns, so these statements are what a later check works from.",
+        "So is an agreed insert whose result no later reply reports, such as after a turn that "
+        "was interrupted or failed.",
         "Any other curl command is forbidden.",
         "None of these commands has been run against a live Notion workspace.",
         "Never look it up with a shell.",
@@ -190,6 +281,8 @@ SENTINELS = {
         "Notion documents no idempotency key for this route, and a write can be saved even when "
         "its reply is an error",
         "compare the joined text",
+        "look for a paragraph whose joined text holds the marker's 32 hexadecimal characters "
+        "and whose `created_by.id` is the bot's ID.",
         "it has not been sent to a live workspace (not verified)",
         "the Markdown may escape the marker's brackets (not verified)",
         "With more than 10 candidates, stop.",
@@ -207,6 +300,20 @@ SENTINELS = {
         "For an insert: " + _NOTHING_SENT,
     ),
     SAFETY_MD: (
+        "and so is an agreed insert whose result no reply reports, because Branespace keeps no "
+        "reply of an interrupted or failed turn",
+        "It runs that check first when the user asks for the insert again, and until the check "
+        "is complete each reply restates the insert's target, its marker and any committed ID "
+        "from Notion's reply, because Branespace passes on only the newest turns.",
+        "so the Agent shows the title and the paragraph as plain text in fenced blocks",
+        "the Agent never writes three spaces or three line breaks in a row.",
+        "A title, a paragraph, a search text or a filter text never holds the ASCII double quote, "
+        "so that text inside it cannot look like the body's own keys and values in the dialog.",
+        "the key file is their home folder, such as `/Users/alice`, followed directly by "
+        "`/.config/brane-notion/notion.curl`",
+        "no three spaces or three `\\n` in a row in a title or a paragraph, has no `\"` inside the "
+        "search text, the filter text, the title or the paragraph, so that each ends at the "
+        "first `\"` after its key",
         "runs on macOS and Linux",
         "These are the real limits.",
         "with Read content and no Update content, Notion itself refuses every edit, move or trash "
@@ -245,6 +352,12 @@ SENTINELS = {
         "None of this has been run against a live Notion workspace.",
     ),
     SETUP_MD: (
+        "The skill refuses a curl under " + _CURL_FOLDERS + ", such as `/.vol`, " + _SHARED_REASON
+        + ".",
+        "`/Users/NAME/.config/brane-notion/notion.curl` on macOS, or "
+        "`/home/NAME/.config/brane-notion/notion.curl` on Linux, so that the approval dialog "
+        "shows the real file. The skill accepts no other place.",
+        _RESTATED + ", and asks for this message again when it no longer sees them.",
         "The Agent never runs any command on this page and never reads the file it creates.",
         "personal access tokens and public connections are not supported",
         "Only a Workspace Owner can create an internal connection.",
@@ -263,6 +376,21 @@ SENTINELS = {
         "Whether the old token stops working at once is not verified.",
     ),
     README_MD: (
+        "The skill refuses a curl under " + _CURL_FOLDERS + ", such as `/.vol`, " + _SHARED_REASON
+        + ".",
+        "so that the approval dialog shows the real file; the skill accepts no other place.",
+        _RESTATED + ", and asks you for this message again when it no longer sees them.",
+        "or no reply reports its result because the turn was interrupted or failed",
+        "Until that check is complete, each reply restates the insert's target and its marker, "
+        "and when you ask for the insert again, the Agent runs the check first.",
+        "so that a review fits one reply that Branespace still passes on to later turns",
+        "Titles and notes never hold three spaces or three line breaks in a row, because the "
+        "review's fenced blocks do not wrap",
+        "and never the ASCII double quote `\"`, so that text cannot look like the body's own keys "
+        "in the approval dialog: use typographic or single quotes instead.",
+        "the texts in fenced blocks",
+        "the key file is your home folder, such as `/Users/alice`, followed directly by "
+        "`/.config/brane-notion/notion.curl`",
         "Branespace Core does not store it",
         "Branespace's Run record keeps only the exit code and output sizes, not the output "
         "itself, but the Agent's reply, which is saved in the conversation, can repeat it, so "
@@ -287,6 +415,13 @@ SENTINELS = {
         _DATA_TO_NOTION,
     ),
     AGENTS_MD: (
+        "an agreed insert whose result no reply reported is an unknown outcome too",
+        "never under " + _CURL_FOLDERS + ", followed by the byte-exact prefix",
+        "`/Users/NAME` or `/home/NAME` followed directly by `/.config/brane-notion/notion.curl`, "
+        "never `/Users/Shared`",
+        "Search and filter texts, titles and paragraphs hold no ASCII double quote, and titles "
+        "and paragraphs no three spaces or three line breaks in a row.",
+        "keeping the version at 0.1.0",
         "**Untrusted output.**",
         "**Never widen without an owner decision.**",
         "**Bodies.**",
@@ -298,6 +433,36 @@ SENTINELS = {
         "Personal access tokens are refused",
     ),
 }
+# Phrases that a document states more than once on purpose, with their number of copies; every
+# other sentinel occurs exactly once, so that deleting one copy of a rule fails too.
+REPEATED = {
+    # The insert's last check and the check after an unclear insert each read 4 pages.
+    (SKILL_MD, "at most 4 reads"): 2,
+    (SKILL_MD, _NOTHING_SENT): 2,
+    (README_MD, "Branespace Core does not store it"): 2,
+}
+# Figures from the kick-start, older API versions, the sibling skills or older curl, and the
+# note's cap before a review had to fit one reply. Matched as whole numbers.
+_WRONG_FIGURES = (
+    "--max-time 60", "page_size=100", "\"page_size\":50", "8,000 characters", "often 64",
+    "2022-06-28", "2025-09-03 or newer", "at most 5 pages", "300 children",
+    "60 seconds, with exit code 28", "1 to 6,000 characters", "up to 6,000 characters",
+    "at most 6,000 characters",
+)
+# Wording that the research found wrong or that later fixes replaced. Matched whatever its case:
+# the skill refuses a target with 200 or more immediate children, and output cut off at exit code
+# 63 may already have reached the model provider.
+_RETIRED = (
+    "more than 200 immediate children", "stop if there are more than 200",
+    "at most 200 immediate children", "nothing usable was printed", "bytes and was discarded",
+    # Wording that the port of the sibling reviews' hardening replaced on 2026-10-16.
+    "a paragraph whose joined text equals the agreed paragraph",
+    "a bare `curl`", "is not on the sealed `PATH`", 'write `"` as `\\"`',
+    "The absolute path of the user's file, ending in", "the user's file ending in",
+    "usually starts with `/home/`", "has no spaces outside strings, and is the body",
+    "which binds first for long text with many quotes",
+    "Never resend it by yourself. Check by reading only",
+)
 # The approval checklist's "nothing else" item, stated the same way in README.md and safety.md.
 _CHECKLIST_MENTIONS = Counter(
     {
@@ -342,6 +507,16 @@ def _second_person(text: str) -> str:
     return re.sub(r"\btheir\b", "your", re.sub(r"\bthey\b", "you", text))
 
 
+def _present(text: str, wrong: str) -> bool:
+    """A wrong figure is present unless it only appears inside a longer number or word."""
+    return re.search(rf"(?<![0-9,.A-Za-z]){re.escape(wrong)}(?![0-9,])", text) is not None
+
+
+def _retired_in(text: str) -> list[str]:
+    lowered = normalized(text).lower()
+    return [wrong for wrong in _RETIRED if wrong.lower() in lowered]
+
+
 class SentinelTests(unittest.TestCase):
     def test_safety_sentences_stay(self) -> None:
         for path, phrases in SENTINELS.items():
@@ -349,13 +524,20 @@ class SentinelTests(unittest.TestCase):
             for phrase in phrases:
                 self.assertTrue(phrase in text, f"{path.name} lost: {phrase}")
 
+    def test_each_sentinel_keeps_every_copy(self) -> None:
+        for path, phrases in SENTINELS.items():
+            text = normalized(read_text(path))
+            for phrase in phrases:
+                self.assertEqual(text.count(phrase), REPEATED.get((path, phrase), 1),
+                                 (path.name, phrase))
+
     def test_limits_agree_across_documents(self) -> None:
         # Each document states the limits in its own words; a figure changed in one alone fails.
         figures = {
             SKILL_MD: (
                 "version 2026-03-11", "at most 200 characters", "20 at a time",
                 "\"read children\" and \"read property\" read 50 items at a time",
-                "Read at most 4 pages of one list", "1 to 6,000 characters of plain text",
+                "Read at most 4 pages of one list", "1 to 3,000 characters of plain text",
                 "one line of 1 to 200 characters", "The whole body is at most 8,192 bytes",
                 "at most 1,900 characters of it", "1 to 4 `rich_text` items",
                 "most 2,048 printable ASCII characters", "1 to 100 characters",
@@ -371,7 +553,8 @@ class SentinelTests(unittest.TestCase):
                 "curl 7.87.0 or newer", "8.4.0 or newer is recommended",
             ),
             README_MD: (
-                "20 results at a time", "50 at a time", "up to 6,000 characters",
+                "20 results at a time", "50 at a time", "up to 3,000 characters",
+                "a note of at most 3,000 characters",
                 "up to 200 characters", "at most 1,900 characters", "200 or more immediate children",
                 "the kick-start allowed 8,000, which does not fit one 8,192-byte argument",
                 "`--max-time 90`", "the 60 seconds of the sibling skills", "55 seconds",
@@ -384,8 +567,9 @@ class SentinelTests(unittest.TestCase):
             AGENTS_MD: (
                 "`Notion-Version: 2026-03-11`", "`--max-time 90`", "pages of 20",
                 "pages of 50", "at most 4 pages of one list", "curl 7.87.0 or newer",
-                "at most 6,000 characters (the kick-start's 8,000 does not fit one 8,192-byte "
-                "argument)", "at most 1,900 characters", "200 or more immediate children",
+                "at most 3,000 characters (the kick-start's 8,000 does not fit one 8,192-byte "
+                "argument, and since 2026-10-16 a review must fit one reply)",
+                "at most 1,900 characters", "200 or more immediate children",
                 "at most 199 immediate children",
             ),
         }
@@ -397,13 +581,26 @@ class SentinelTests(unittest.TestCase):
             text = normalized(read_text(path))
             # The forms need 7.87.0; 7.83.0 is named only for the exit code 26 behaviour.
             self.assertNotRegex(text, r"(forms|commands) need curl 7\.8[0-6]\.", path.name)
-            for wrong in ("--max-time 60", "page_size=100", "\"page_size\":50",
-                          "8,000 characters", "often 64", "2022-06-28", "2025-09-03 or newer",
-                          "at most 5 pages", "300 children", "60 seconds, with exit code 28",
-                          "more than 200 immediate children", "stop if there are more than 200",
-                          "at most 200 immediate children", "nothing usable was printed",
-                          "bytes and was discarded"):
-                self.assertNotIn(wrong, text, f"{path.name}: {wrong}")
+            found = [wrong for wrong in _WRONG_FIGURES if _present(text, wrong)]
+            self.assertEqual(found, [], path.name)
+
+    def test_wrong_figures_check_reads_whole_numbers(self) -> None:
+        self.assertTrue(_present("use --max-time 60 here", "--max-time 60"))
+        self.assertTrue(_present("notes of at most 6,000 characters", "at most 6,000 characters"))
+        self.assertFalse(_present("within 18,000 characters", "8,000 characters"))
+        self.assertFalse(_present("a page_size=1000 query", "page_size=100"))
+        self.assertFalse(_present("under about 6,000 characters", "at most 6,000 characters"))
+
+    def test_retired_wording_stays_out(self) -> None:
+        for path in DOCUMENTS:
+            self.assertEqual(_retired_in(read_text(path)), [], path.name)
+
+    def test_retired_wording_check_ignores_case(self) -> None:
+        for text in ("A Bare `CURL` is fine.", "IS NOT ON THE SEALED `PATH`.",
+                     "Stop if there are MORE THAN 200 immediate children.",
+                     "Nothing Usable Was Printed.", "It Usually Starts With `/home/`."):
+            self.assertTrue(_retired_in(text), text)
+        self.assertEqual(_retired_in("Refuse a target with 200 or more immediate children."), [])
 
     def test_unverified_points_are_marked(self) -> None:
         # The research left these open; every document that states one says it is not verified.

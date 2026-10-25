@@ -134,7 +134,10 @@
   uncertain reads never block and leave a body-free note; only an uncertain
   draft blocks every call until `resolve`. D6: the narrower filters, the
   action grammar and reply drafts. Every ND (ND1 to ND34) at the design's
-  recommended default.
+  recommended default. On 2026-10-16 the owner had the sibling reviews'
+  padding rule ported here, keeping the version at 0.1.0: draft strings
+  refuse three spaces or three line breaks in a row (`characters`), because
+  the review's fenced blocks do not wrap.
 - **Never widen without an owner decision.** Another host, route, scope,
   category or tool kind, a refusal-list or grammar change, a schema keyword,
   retries, token caching beyond the use rule, API keys or bearer files,

@@ -273,7 +273,7 @@ class RequestTests(unittest.TestCase):
         executable, curl, *arguments = shlex.split(block)
         self.assertEqual(executable, "/usr/bin/env")
         self.assertEqual(curl, "/usr/bin/curl")
-        self.assertEqual(classify(("CURL", *arguments)), "read markdown")
+        self.assertEqual(classify((curl, *arguments)), "read markdown")
 
 
 if __name__ == "__main__":

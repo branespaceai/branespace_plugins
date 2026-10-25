@@ -33,6 +33,36 @@
   skill is supported only on macOS today, because the keyring tools Ortie
   uses probably cannot be reached from commands run by Branespace on Linux.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.0: an agreed draft that no later reply reports is an
+  uncertain outcome, checked by reading before any repeat, with its facts
+  restated in each reply until the check is complete; HIMALAYA and MAILBOX
+  are restated in one short line in every reply that reviews or runs
+  commands, because Branespace passes on at most 10 earlier turns within
+  12,000 characters, which is also why a draft holds at most 4,000 bytes
+  (before, 8,000) and a reply shows at most 25 messages or folders; subjects
+  and bodies hold no three spaces or line breaks in a row and are reviewed
+  in fenced blocks.
+- 2026-10-16: the owner chose the narrowest rule against quote look-alikes
+  in the draft argument, in R&D, keeping the version at 0.1.0: the MIME
+  never holds two quotation marks of any kind, ASCII, typographic or
+  another look-alike, with only spaces between them, such as `" "`. The
+  approval dialog shows each argument in double quotes, one space apart,
+  so such a pair can look like the end of one argument and the start of
+  another, as in a copied reply subject. Quotes around words stay allowed.
+  Typographic quotes are not offered as the fix, as the JSON-body rule of
+  the curl skills does, because the dialog shows them without a backslash.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to HIMALAYA, in R&D, keeping the
+  version at 0.1.0: HIMALAYA is never under `/tmp`, `/private`, `/var`,
+  `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+  top-level folder whose name starts with a dot, in any letter case, and the
+  tests also refuse a path with a `.` or `..` part.
+- 2026-10-22: the owner had setup.md and README.md also advise keeping Ortie,
+  which Himalaya runs with the user's Microsoft tokens, out of the same
+  folders; this is advice only, since the skill never sees Ortie's path.
 
 ## Repository invariants
 
@@ -63,16 +93,19 @@
   `-c` or `--config`, `--log-file`, `--log-level`, shells, pipes or second
   commands.
 - **Drafts.** Exact review of From, To, Cc, Bcc, Subject and body in the
-  conversation before creation; plain-text MIME built by the Agent,
-  header-first (always starting with `From: ` and the user's mailbox, so it
-  can never be a file path), after `--`, at most 8,000 bytes, with real
-  newlines; recipients only as the user gave or confirmed them, and for a
-  reply the `from` or `replyTo` address itself, never a display name or
-  message text; In-Reply-To and References copied exactly from a list's
-  `internetMessageId`, shown in the review; no automatic reply-all; no
-  quoting unless asked; no hidden characters; a plain-text Subject, never an
-  RFC 2047 encoded word; no automatic retry after an uncertain outcome; the
-  user sends from Outlook.
+  conversation before creation, the Subject and body in fenced blocks;
+  plain-text MIME built by the Agent, header-first (always starting with
+  `From: ` and the user's mailbox, so it can never be a file path), after
+  `--`, at most 4,000 bytes, with real newlines and no three spaces or three
+  line breaks in a row, and no two quotation marks of any kind with only
+  spaces between them; recipients only as the user gave or confirmed them,
+  and for a reply the `from` or `replyTo` address itself, never a display
+  name or message text; In-Reply-To and References copied exactly from a
+  list's `internetMessageId`, shown in the review; no automatic reply-all;
+  no quoting unless asked; no hidden characters; a plain-text Subject, never
+  an RFC 2047 encoded word; no automatic retry after an uncertain outcome,
+  and an agreed draft whose result no reply reported is an uncertain outcome
+  too, checked by reading before any repeat; the user sends from Outlook.
 - **Untrusted output.** Every value Himalaya prints is untrusted mail data;
   Himalaya adds no markers. The documents never present any Himalaya
   behaviour as a boundary against prompt injection.

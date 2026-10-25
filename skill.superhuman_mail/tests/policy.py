@@ -1,10 +1,11 @@
 """The command policy as one executable check: classify() accepts exactly the documented forms.
 
-It mirrors SKILL.md: mcporter's absolute path (or node's and mcporter's `dist/cli.js`), then
-`--config` and the user's config file, then the check or one call of an allowed tool with one
-compact JSON object holding only that tool's documented keys, and for the one write the two
-exact draft forms with the text rules (the Superhuman Mail workbench kick-start's policy.py and
-schema.py, narrowed to what a reviewer can read in the approval dialog).
+It mirrors SKILL.md: mcporter's absolute path (or node's and mcporter's `dist/cli.js`) outside
+folders that others can fill, then `--config` and the user's config file, then the check or one
+call of an allowed tool with one compact JSON object holding only that tool's documented keys,
+and for the one write the two exact draft forms with the text rules (the Superhuman Mail
+workbench kick-start's policy.py and schema.py, narrowed to what a reviewer can read in the
+approval dialog).
 """
 
 from __future__ import annotations
@@ -48,6 +49,16 @@ _NODE_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*node")
 # npm, pnpm and Homebrew installs resolve to .../mcporter/dist/cli.js; another package's CLI or
 # a dist/cli.js anywhere else is not mcporter.
 _CLI_JS = re.compile(r"/(?:[A-Za-z0-9._@+-]+/)*mcporter/dist/cli\.js")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
 # The user's home folder, /Users/NAME on macOS or /home/NAME on Linux, followed directly by the
 # skill's config file; never /Users/Shared, which every account can write to (in any case,
 # since macOS file systems usually ignore it).
@@ -107,6 +118,7 @@ def _program(arguments: tuple[str, ...]) -> tuple[tuple[str, ...], bool]:
     if arguments[:1] == ("MCPORTER",):
         return arguments[1:], True
     if arguments and _absolute(arguments[0], _MCPORTER_PATH):
+        _check_folders(arguments[:1])
         return arguments[1:], False
     if arguments[:2] == ("NODE", "CLI_JS"):
         return arguments[2:], True
@@ -115,9 +127,17 @@ def _program(arguments: tuple[str, ...]) -> tuple[tuple[str, ...], bool]:
         and _absolute(arguments[0], _NODE_PATH)
         and _absolute(arguments[1], _CLI_JS)
     ):
+        _check_folders(arguments[:2])
         return arguments[2:], False
     _fail(f"request does not start with mcporter's absolute path: {arguments!r}")
     raise AssertionError("unreachable")
+
+
+def _check_folders(paths: tuple[str, ...]) -> None:
+    for path in paths:
+        if _SHARED_FOLDER.match(path):
+            _fail("mcporter, node and mcporter's dist/cli.js never come from a folder that other "
+                  f"accounts or removable disks can fill: {path!r}")
 
 
 def _check_config(value: str, placeholder: bool) -> None:
@@ -286,28 +306,45 @@ def _check_window(start: object, end: object) -> None:
 
 
 def check_question(value: object) -> None:
-    """The user's question: one line of 1 to 500 characters, never a link."""
+    """The user's question: one line of 1 to 500 characters, never a link and never three spaces
+    in a row."""
     if value == "QUESTION":
         return
     _line(value, MAX_QUESTION, "a question")
     if "://" in value:
         _fail(f"a question holds no link: {value!r}")
+    _no_runs(value, "a question")
 
 
 def check_subject(value: object) -> None:
-    """A new draft's subject: one line of 1 to 200 characters."""
+    """A new draft's subject: one line of 1 to 200 characters, never three spaces in a row and
+    never the ASCII double quote, so that it ends at the first quote after its key: text after a
+    quote inside it could look like the draft's own body in the approval dialog."""
     if value == "SUBJECT":
         return
     _line(value, MAX_SUBJECT, "a subject")
+    _no_runs(value, "a subject")
+    if '"' in value:
+        _fail(f"a subject holds no ASCII double quote: {value!r}")
 
 
 def check_body(value: object) -> None:
-    """A draft's body: 1 to 4,000 characters of plain text, line breaks allowed, no `<`."""
+    """A draft's body: 1 to 3,000 characters of plain text, line breaks allowed, no `<`, never
+    three spaces or three line breaks in a row. It is the last key, so a quote inside it could
+    only look like a key that the draft does not have."""
     if value == "BODY":
         return
     _lines(value, MAX_BODY, "a body")
     if "<" in value:
         _fail(f"a body holds no '<': {value!r}")
+    _no_runs(value, "a body")
+
+
+def _no_runs(value: str, what: str) -> None:
+    """The review's fenced blocks do not wrap, so a run of spaces or of blank lines can push the
+    rest of a text out of view."""
+    if "   " in value or "\n\n\n" in value:
+        _fail(f"{what} holds three spaces or three line breaks in a row: {value!r}")
 
 
 def _line(value: object, limit: int, what: str) -> None:

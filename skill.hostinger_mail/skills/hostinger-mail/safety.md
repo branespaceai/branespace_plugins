@@ -80,10 +80,11 @@ If the user asks what to look for in the approval dialog:
   they agreed to that for;
 - a search body is one of the six forms of SKILL.md, starting with
   `{"since":"`; a send's body starts with `{"to":[`, has no spaces outside
-  strings and no three spaces or three `\n` in a row inside them, and has
-  exactly the keys `to`, `cc` (only for copies they agreed to), `subject`
-  and `text`, in that order, and for a reply then `inReplyTo` with exactly
-  `uid` and `folder`;
+  strings and no three spaces or three `\n` in a row inside them, has no
+  `"` inside the subject or the text, so that each ends at the first `"`
+  after its key, and has exactly the keys `to`, `cc` (only for copies they
+  agreed to), `subject` and `text`, in that order, and for a reply then
+  `inReplyTo` with exactly `uid` and `folder`;
 - the mailbox ID in the URL is the one that the review showed with the
   sending address, and the recipients, the subject and the text, and for a
   reply the original's UID and folder, are exactly the ones they agreed to
@@ -125,7 +126,9 @@ never uses a shell.
   line break at the start or end of a subject or text, and points out every
   character that is not plain ASCII. The fenced blocks do not wrap, so a run
   of spaces or blank lines could push the rest of the text out of view: the
-  Agent never writes three spaces or three line breaks in a row.
+  Agent never writes three spaces or three line breaks in a row. A subject
+  or a text never holds the ASCII double quote, so that text inside it
+  cannot look like the body's own keys and values in the dialog.
 - **Recipients come from the user.** A new email goes only to addresses the
   user gave or confirmed, with copies only as agreed, and never a blind
   copy. Hostinger is not documented to choose a reply's recipients, so the

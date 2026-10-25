@@ -72,8 +72,42 @@ _APPROVAL_CHECKS = (
     " shell",
     "deny anything else, including any command that reads a file: it could print the token",
 )
+# The history-window rule the sibling reviews found, ported on 2026-10-16: PYTHON is restated so
+# that later turns still have it, and SCRIPT still comes only from this Run's skill read.
+HISTORY = (
+    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and"
+    " the next turn fails when the newest turn alone is longer: keep each reply under about 3,000"
+    " characters (Answers), and restate in each reply the facts that a later turn will need."
+)
+RESTATE = (
+    "These include PYTHON: restate it verbatim, in one short line, in every reply that reports a"
+    " command's result, so that later turns still have it when the message that gave it is no"
+    " longer passed on."
+)
+# The curl skills' refusal of folders that other accounts or removable disks can fill, ported to
+# PYTHON on 2026-10-16.
+FOLDERS = (
+    "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`,"
+    " `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a"
+    " top-level folder whose name starts with a dot"
+)
+SHARED_REASON = (
+    ", such as `/.vol`, which other accounts or removable disks can fill or which lead into such"
+    " folders"
+)
+SETUP_REFUSAL = f"The skill refuses an interpreter under {FOLDERS}{SHARED_REASON}."
 SENTINELS = {
     SKILL_MD: (
+        HISTORY,
+        RESTATE,
+        f"PYTHON is never under {FOLDERS}{SHARED_REASON}: if the user gives such a path, tell them"
+        " that this skill cannot use it and stop.",
+        "If neither that message nor such a line of yours is visible, ask the user for PYTHON"
+        " again and run nothing until they do.",
+        "SCRIPT is never restated for reuse: take it only from this Run's skill read result"
+        " (item 4).",
+        "as the user gave it in this conversation or as an earlier message of yours restated it"
+        " (item 6). If neither is visible, ask.",
         "This version only reads: you can never change anything in Figma, and you must never try.",
         "Core's computer resource runs on macOS and Linux, and Windows has none; on Linux this"
         " skill has so far run only its `check` command, in a test container.",
@@ -120,6 +154,10 @@ SENTINELS = {
         " View or Collab seat when demand is high.",
     ),
     COMMANDS_MD: (
+        "PYTHON is the interpreter's absolute path, from the user or as an earlier message of"
+        " yours restated it (SKILL.md, Before the first command, item 6)",
+        f"Python 3.9 or later. Never under {FOLDERS}{SHARED_REASON}.",
+        "from this skill's own read in this Run, never from an earlier message",
         "Any other command word, option or script is forbidden.",
         "The script reads only `HOME`, to find the token file.",
         "before it loads OpenSSL, touches any file or uses the network",
@@ -162,6 +200,9 @@ SENTINELS = {
         "attaches it to the conversation after the turn, only if the turn completes successfully",
     ),
     SETUP_MD: (
+        SETUP_REFUSAL,
+        "The Agent restates it in its replies, so that later turns of a long conversation still"
+        " have it, and asks for it again when it no longer sees it.",
         "The Agent never runs any command on this page.",
         "The file is plain text",
         "Never choose `files:read`",
@@ -177,6 +218,9 @@ SENTINELS = {
         "have only `/usr/local/bin/python3`",
     ),
     README_MD: (
+        SETUP_REFUSAL,
+        "The Agent restates it in its replies, so that later turns of a long conversation still"
+        " have it, and asks you for it again when it no longer sees it.",
         "Branespace Core does not store the token",
         "The file is plain text",
         "Any program running as you, and any backup or sync of your home folder, can read",
@@ -219,6 +263,13 @@ SENTINELS = {
         "A legal reading of how they apply to this skill is still pending.",
     ),
     AGENTS_MD: (
+        "keeping the version at 0.1.0",
+        "ported to PYTHON, in R&D, keeping the version at 0.1.0: PYTHON is never under"
+        f" {FOLDERS}, in any letter case, and the tests also refuse a path with a `.` or `..`"
+        " part.",
+        "PYTHON is restated verbatim in one short line in every reply that reports a command's"
+        " result",
+        "SCRIPT still comes only from this Run's skill read, never from an earlier message.",
         "Never widen without an owner decision.",
         "Comment or reply publishing",
         "Core's computer resource runs on macOS and Linux",
@@ -278,6 +329,30 @@ def _exit_rows():
         for line in table.splitlines()
         if line.startswith("| ") and not line.startswith("| Exit")
     }
+
+
+_PYTHON_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*python[0-9.]*")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
+
+
+def check_python(path):
+    """PYTHON as SKILL.md admits it: a Python interpreter's absolute path without a "." or ".."
+    part, never in a folder that other accounts or removable disks can fill."""
+    if not _PYTHON_PATH.fullmatch(path) or {".", ".."} & set(path.split("/")):
+        raise AssertionError(f"PYTHON is a Python interpreter's absolute path: {path!r}")
+    if _SHARED_FOLDER.match(path):
+        raise AssertionError(
+            f"PYTHON never runs from a folder that other accounts or removable disks can fill: {path!r}"
+        )
 
 
 class CommandTableTests(unittest.TestCase):
@@ -492,6 +567,91 @@ class DocumentTests(unittest.TestCase):
             self.assertLessEqual(set(found), set(scopes) | {"files:read"}, path.name)
             for scope in scopes:
                 self.assertIn(f"`{scope}`", read_text(path), (path.name, scope))
+
+
+class PythonPathTests(unittest.TestCase):
+    def test_interpreters_elsewhere_are_accepted(self):
+        for path in (
+            "/usr/bin/python3",
+            "/usr/local/bin/python3",
+            "/opt/homebrew/bin/python3.13",
+            "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3",
+            "/Users/alice/.pyenv/versions/3.12.4/bin/python3",
+            "/home/alice/.local/bin/python3",
+            "/nix/var/nix/profiles/default/bin/python3",
+            "/run/current-system/sw/bin/python3",
+            # Folders whose names only start like a refused one are other folders.
+            "/devtools/bin/python3",
+            "/Users/SharedTools/bin/python3",
+            "/mediatools/bin/python3",
+            "/Library/Cachesx/python3",
+            "/tmpfiles/python3",
+            "/variable/python3",
+        ):
+            check_python(path)
+
+    def test_interpreters_in_folders_that_others_can_fill_are_refused(self):
+        for path in (
+            "/Users/Shared/python3",
+            "/users/shared/bin/python3",
+            "/tmp/python3",
+            "/TMP/python3",
+            "/private/tmp/python3",
+            "/var/tmp/python3",
+            "/dev/shm/python3",
+            "/Volumes/Installer/python3",
+            "/System/Volumes/Data/private/tmp/python3",
+            "/System/Volumes/Data/Users/Shared/python3",
+            "/media/alice/usb/python3",
+            "/run/media/alice/usb/python3",
+            "/Library/Caches/python3",
+            "/library/appstore/python3",
+            "/.vol/16777229/116681245/python3",
+            "/.nofollow/private/tmp/python3",
+            "/.resolve/1/2/python3",
+            "/run/lock/python3",
+            "/run/shm/python3",
+        ):
+            with self.assertRaisesRegex(
+                AssertionError, "other accounts or removable disks", msg=path
+            ):
+                check_python(path)
+
+    def test_other_paths_are_refused(self):
+        # A "." or ".." part can lead anywhere, and the rest are not an interpreter's path.
+        for path in (
+            "/usr/local/../tmp/python3",
+            "/tmp/../usr/bin/python3",
+            "/usr/bin/./python3",
+            "/usr//bin/python3",
+            "python3",
+            "~/bin/python3",
+            "bin/python3",
+            "/bin/sh",
+            "/usr/bin/env",
+            "/usr/bin/perl",
+            "",
+        ):
+            with self.assertRaises(AssertionError, msg=path):
+                check_python(path)
+
+    def test_every_documented_folder_is_refused_in_any_letter_case(self):
+        folders = re.findall(r"`(/[^`]*)`", FOLDERS + SHARED_REASON)
+        self.assertEqual(len(folders), 14)
+        for folder in folders:
+            for spelling in (folder, folder.lower(), folder.upper()):
+                with self.assertRaisesRegex(AssertionError, "other accounts or removable disks"):
+                    check_python(spelling + "/bin/python3")
+
+    def test_documented_interpreters_pass_the_check(self):
+        (block,) = fenced_blocks(read_text(README_MD), "text")
+        check_python(shlex.split(block)[1])
+        examples = set()
+        for path in (SKILL_MD, SETUP_MD, README_MD):
+            examples.update(re.findall(r"`(/[^`\s]*python3)`", read_text(path)))
+        self.assertEqual(examples, {"/usr/bin/python3", "/usr/local/bin/python3"})
+        for example in examples:
+            check_python(example)
 
 
 if __name__ == "__main__":

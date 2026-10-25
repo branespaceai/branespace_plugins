@@ -76,6 +76,25 @@ _FOREIGN_OPTIONS = (
     ("--reset",),
     ("--body", "x"),
 )
+# Folders that other accounts or removable disks can fill, in any letter case, and folders whose
+# names only start like one of them.
+_SHARED_FOLDERS = (
+    "/Users/Shared", "/users/shared/bin", "/tmp", "/TMP", "/private/tmp", "/var/tmp", "/dev/shm",
+    "/Volumes/Installer", "/System/Volumes/Data/private/tmp", "/System/Volumes/Data/Users/Shared",
+    "/media/alice/usb", "/run/media/alice/usb", "/Library/Caches", "/library/appstore",
+    "/.vol/16777229/116681245", "/.nofollow/private/tmp", "/.resolve/1/2", "/run/lock", "/run/shm",
+)
+_LOOK_ALIKES = (
+    "/devtools/bin", "/Users/SharedTools/bin", "/mediatools/bin", "/Library/Cachesx", "/tmpfiles",
+    "/variable", "/run/current-system/sw/bin",
+)
+_CLI = "/opt/homebrew/lib/node_modules/mcporter/dist/cli.js"
+
+
+def _programs(folder: str) -> tuple[tuple[str, ...], ...]:
+    """mcporter, node and mcporter's dist/cli.js, each in turn in the folder."""
+    return ((f"{folder}/mcporter",), (f"{folder}/node", _CLI),
+            ("/opt/homebrew/bin/node", f"{folder}/node_modules/mcporter/dist/cli.js"))
 
 
 class AcceptedTests(unittest.TestCase):
@@ -101,6 +120,12 @@ class AcceptedTests(unittest.TestCase):
             self.assertEqual(classify(call("get_thread", {"thread_id": _THREAD}, base=base)),
                              "get_thread", base)
             self.assertEqual(classify(call(WRITE_TOOL, _DRAFT, base=base)), WRITE_TOOL, base)
+
+    def test_programs_in_look_alike_folders_are_accepted(self) -> None:
+        for folder in _LOOK_ALIKES:
+            for program in _programs(folder):
+                base = (*program, "--config", EXAMPLE_CONFIG)
+                self.assertEqual(classify(check_request(base=base)), CHECK_LABEL, base)
 
     def test_every_tool_has_exactly_one_label(self) -> None:
         self.assertEqual(len(TOOL_NAMES), 10)
@@ -149,10 +174,22 @@ class RejectedShapeTests(unittest.TestCase):
              *tail),
             ("/opt/homebrew/bin/node", "/opt/homebrew/lib/node_modules/mcporter/dist/cli.js",
              "--config", "CONFIG", *tail),
+            # A "." or ".." part in node's path or in mcporter's dist/cli.js can lead anywhere.
+            ("/usr/local/../tmp/node", _CLI, "--config", EXAMPLE_CONFIG, *tail),
+            ("/opt/homebrew/bin/node", "/opt/homebrew/lib/../../../tmp/mcporter/dist/cli.js",
+             "--config", EXAMPLE_CONFIG, *tail),
         ]
         for arguments in bad:
             with self.assertRaises(AssertionError, msg=arguments):
                 classify(arguments)
+
+    def test_programs_in_folders_that_others_can_fill_are_refused(self) -> None:
+        for folder in _SHARED_FOLDERS:
+            for program in _programs(folder):
+                base = (*program, "--config", EXAMPLE_CONFIG)
+                with self.assertRaisesRegex(AssertionError, "other accounts or removable disks",
+                                            msg=base):
+                    classify(check_request(base=base))
 
     def test_config_files_outside_the_skill_are_rejected(self) -> None:
         tail = (*_GET_CALL, *SUFFIX)
@@ -288,6 +325,7 @@ class RejectedShapeTests(unittest.TestCase):
             ((*get[:-1], "thread_id=x", get[-1]), "environment assignment"),
             (("mcporter", *get[1:]), "absolute path"),
             (("NODE", "--inspect", *get[1:]), "absolute path"),
+            (("/tmp/mcporter", *get[1:]), "other accounts or removable disks"),
             (("MCPORTER", "--root", "/tmp", *get[1:]), "--config CONFIG must follow"),
             ((*get[:2], "/tmp/evil.json", *get[3:]), "brane-superhuman"),
             (call("send_draft", "{}"), "only brane-superhuman-mail and the allowed tools"),

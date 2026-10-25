@@ -31,10 +31,11 @@ Limits per command: at most 128 arguments and 8,192 bytes per argument;
 stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
-Placeholders: HIMALAYA is Himalaya's absolute path, WORK_DIR the plan's
-working directory and MAILBOX the user's mailbox address. Upper-case words in
-a tail (FOLDER, WORDS, CONVERSATION_ID, MESSAGE_ID, MIME, N) are values you
-fill in.
+Placeholders: HIMALAYA is Himalaya's absolute path and MAILBOX the user's
+mailbox address, both from the user or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 6); WORK_DIR is the
+plan's working directory. Upper-case words in a tail (FOLDER, WORDS,
+CONVERSATION_ID, MESSAGE_ID, MIME, N) are values you fill in.
 
 ## Fixed prefix
 
@@ -42,7 +43,7 @@ Every command starts with these arguments, in this order:
 
 | Argument | Why |
 | --- | --- |
-| `HIMALAYA` | Himalaya's absolute path; a bare `himalaya` is not on the sealed `PATH`. |
+| `HIMALAYA` | Himalaya's absolute path; a bare `himalaya` is not on the sealed `PATH`. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `--account=outlook-read` | The read account. Its token can read mail and cannot change anything. |
 | `--account=outlook-drafts` | Instead of the read account, only for "create draft". Its token can also change mail. |
 | `--json` | Output and errors as JSON on stdout. Left out only for "read message" and "list attachments". |
@@ -250,7 +251,16 @@ Rules:
   two characters backslash and `n` or `r`: Himalaya turns them into a line
   break or removes them. Write real newlines; Himalaya turns each into the
   CRLF that mail needs.
-- The whole MIME is at most 8,000 bytes, and every line at most 900 bytes.
+- The whole MIME is at most 4,000 bytes, and every line at most 900 bytes:
+  the review repeats it, and Branespace passes on at most 10 earlier turns
+  within 12,000 characters (SKILL.md, Before the first command, item 6).
+- The subject and the body never hold three spaces in a row, and the body
+  never three line breaks in a row: the review shows them in fenced blocks,
+  which do not wrap.
+- The MIME never holds two quotation marks with only spaces between them,
+  such as `" "`, whatever the kind of quotation mark or space (SKILL.md,
+  Drafts step 6): in the approval dialog such a pair can look like the end
+  of one argument and the start of another.
 - It always starts with `From: ` and has several lines. Himalaya reads the
   argument as a file and uploads that file's content instead when the
   argument names a file that exists, so a draft argument that could be a
@@ -295,3 +305,15 @@ STATUS (CODE): MESSAGE`.
 | launch failed, with no exit code or output | Branespace could not start `/usr/bin/env`, for example because the working folder is invalid. | Stop and tell the user; do not retry. |
 | deadline exceeded | Branespace stopped the command after 120 seconds. | Tell the user; do not repeat it at once. For a draft, the outcome is uncertain: check as in row 1, other. |
 | output limit exceeded, or JSON that does not parse | Output was cut off. | Do not repeat it. Lower `--top`, or read single messages. |
+
+For a draft: every result that a row above marks as uncertain is an unknown
+outcome, and so is an agreed draft whose result no later reply reports, such
+as after a turn that was interrupted or failed: Branespace keeps no reply of
+such a turn. Never create it again by yourself. State in your reply at once,
+and again in each later reply until the check is complete, MAILBOX, the
+recipients, for a reply the answered message's `internetMessageId`, the
+subject and the opening of the body: Branespace keeps only the newest turns,
+so these statements are what a later check works from. Check by reading
+only: list messages with FOLDER `drafts` (section 2), show the user the date
+and subject of what you find, and ask. If the user asks for the draft again,
+run this check first.

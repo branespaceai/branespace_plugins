@@ -33,18 +33,19 @@ stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
 Placeholders: CURL is curl's absolute path and CONFIG the user's key file,
-both from the user's setup message; WORK_DIR the plan's working directory;
-BOARD_ID, ITEM_ID, GROUP_ID and CURSOR are values from the user or from
-earlier replies, and NAME, VALUES and TEXT are values you fill in, as
-SKILL.md says.
+both from the user's setup message or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 4); WORK_DIR the
+plan's working directory; BOARD_ID, ITEM_ID, GROUP_ID and CURSOR are values
+from the user or from earlier replies, and NAME, VALUES and TEXT are values
+you fill in, as SKILL.md says.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `CURL` | curl's absolute path from the user; a bare `curl` is not on the sealed `PATH`. |
+| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | The prefix | The seventeen arguments after CURL are exactly the fixed prefix below, each once, in that order. A repeated `--max-redirs`, `--max-time` or `--max-filesize` replaces the earlier value, a repeated `--proto` or `--proto-redir` adds to the earlier list (for example `--proto +file` lets curl read local files), and every further `-H` adds a header, so a repeated option could undo the prefix. |
-| `CONFIG` | The absolute path of the user's file, ending in `/.config/brane-monday/monday.curl`. No `~`: no shell expands it. |
+| `CONFIG` | The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by `/.config/brane-monday/monday.curl`; never under `/Users/Shared`. No `~`: no shell expands it. |
 | `--json` | Exactly once, right after the prefix. Its value is one body from SKILL.md: compact JSON that starts with `{"query":`, at most 8,192 bytes. A value that starts with `@` makes curl read a file, and a second `--json` would be appended to the first. |
 | The URL | The last argument and the only URL: exactly `https://api.monday.com/v2`, with nothing after it. Other paths on the host upload files or serve the schema. |
 | Other options | None. |
@@ -362,15 +363,25 @@ Output: `{"data":{"create_update":{"id":UPDATE_ID}},...}`.
 
 ## 14. Check an unclear change
 
-After a change whose outcome is unknown, check by reading only, with the
-forms above, and never send the change again:
+After a change whose outcome is unknown (SKILL.md, Changes, step 10), check by
+reading only, with the forms above, and never send the change again. An agreed
+change whose result no later reply reports, such as after a turn that was
+interrupted or failed, is such a change: Branespace keeps no reply of such a
+turn. State in your reply at once, and again in each later reply until the
+check is complete, the board, item and group IDs, the agreed name, values or
+update text with each value before (a value of more than 200 characters by its
+first 100 characters and its length), the user's `id` from CHECK and, for an
+update, the baseline update's `id`: Branespace keeps only the newest turns, so
+these statements are what a later check works from.
 
 - CHANGE: read the item with section 6 and compare each changed column's
-  `text` and `value` with the before and after values of the review. Every
-  column shows the after value: the change was applied. Every column shows
-  the before value: it was probably not applied. Anything else, or an empty
-  reply: part of it may have been applied, or someone or an automation
-  changed the item since; say so and stop.
+  `text` and `value` with the before and after values of the review; a value
+  stated by its first 100 characters and its length matches a `text` that
+  starts with those characters and has that length. Every column shows the
+  after value: the change was applied. Every column shows the before value: it
+  was probably not applied. Anything else, or an empty reply: part of it may
+  have been applied, or someone or an automation changed the item since; say
+  so and stop.
 - CREATE and CREATE_NAME: list the board's items with sections 4 and 5, at
   most 4 reads, and take as matches the items in any group whose name
   equals the agreed name exactly: an automation may have moved a new item
@@ -439,16 +450,17 @@ forms above, and never send the change again:
 | deadline exceeded | Branespace stopped the command after 120 seconds. | For a read, tell the user. After a change, follow the closing paragraph below. |
 | output limit exceeded, or JSON that does not parse | Output was cut off or is not monday.com's JSON. | Never use the partial output as complete. For a read, tell the user. After a change, follow the closing paragraph below. |
 
-For a change: Exit code 2, 6, 7, 26, 35, 60, 126 or 127, or launch failed
-(no exit code or output) means nothing was sent (for 6, 7, 35 and 60 this is
-inferred from what curl does). HTTP 400, 401, 403 or 404, or exit code 0
-with `errors` and no `id` for the mutation in `data`, means that monday.com
-refused it before any change (inferred); after a refused CHANGE, read the
-item once and show the user its values. Every other result except 0 with the
-expected reply is an unknown outcome, including `errors` together with an
-`id` for the mutation in `data`, exit code 18, 28, 52, 55, 56, 63 or 92,
-HTTP 409, 422, 423, 429 or 5xx, deadline exceeded, cut-off output and a
-reply that is not the expected shape: the change may have been applied.
-Never resend it by yourself, and send no other change in this Run. Check it
-by reading only (section 14) and tell the user what you found. Until then the
-outcome stays unknown and the change must not be sent again.
+For a change: Exit code 2, 6, 7, 26, 35, 60, 126 or 127, or launch failed (no
+exit code or output) means nothing was sent (for 6, 7, 35 and 60 this is
+inferred from what curl does). HTTP 400, 401, 403 or 404, or exit code 0 with
+`errors` and no `id` for the mutation in `data`, means that monday.com refused
+it before any change (inferred); after a refused CHANGE, read the item once
+and show the user its values. Every other result except 0 with the expected
+reply is an unknown outcome, including `errors` together with an `id` for the
+mutation in `data`, exit code 18, 28, 52, 55, 56, 63 or 92, HTTP 409, 422,
+423, 429 or 5xx, deadline exceeded, cut-off output and a reply that is not the
+expected shape: the change may have been applied. So is an agreed change whose
+result no later reply reports, such as after a turn that was interrupted or
+failed. Never resend it by yourself, and send no other change in this Run.
+Check it by reading only (section 14) and tell the user what you found. Until
+then the outcome stays unknown and the change must not be sent again.

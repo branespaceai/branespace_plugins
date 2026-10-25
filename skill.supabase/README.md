@@ -1,13 +1,13 @@
 # Supabase skill (curl)
 
-This plugin is a Branespace Agent skill that lets an Agent work with data in
-a Supabase project you allowlist. The skill teaches the Agent to run curl,
-the command-line HTTP tool that macOS includes and Linux distributions
-offer, as ordinary computer commands that you approve one at a time. Each command
-talks to the project's Data API (`/rest/v1`, served by PostgREST) or its
-Storage (`/storage/v1`) as a dedicated project user that you create and sign
-in, so your project's grants and row-level security decide what the Agent
-can see and change.
+This plugin is a Branespace Agent skill that lets an Agent work with data in a
+Supabase project you allowlist. The skill teaches the Agent to run curl, the
+command-line HTTP tool that macOS includes and Linux distributions offer, as
+ordinary computer commands that you approve one at a time. Each command talks
+to the project's Data API (`/rest/v1`, served by PostgREST) or its Storage
+(`/storage/v1`) as a dedicated project user that you create and sign in, so
+your project's grants and row-level security decide what the Agent can see and
+change.
 
 It reads pages of rows and single rows of the tables you allowlist, lists
 folders and reads small text or JSON files in the Storage buckets you
@@ -237,13 +237,24 @@ bucket: project-files
 folders: 2b9a6a3e-8b0a-4c39-9b1e-0f2f3c4d5e6f
 ```
 
-`config` is the full path, without `~` (on Linux it usually starts with
-`/home/`). A `schema` other than `public` must also be listed in the
-project's Data API exposed schemas; otherwise PostgREST answers HTTP 406
-with `PGRST106`. Add `editable`, `revision` and, with the optional check,
-`expected: expected_revision` only for tables set up in step 4. `folders`
-lists the folders the Agent may read, with their subfolders, or `(root)` for
-the whole bucket. Setup step 8 describes every line.
+`curl` is the output of `command -v curl`. The skill refuses a curl under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders. `config` is the full path of the `.curl` file in your home
+folder, without `~`: `/Users/NAME/.config/brane-supabase/REF.curl` on macOS,
+or `/home/NAME/.config/brane-supabase/REF.curl` on Linux, so that the approval
+dialog shows the real file; the skill accepts no other place. A `schema` other
+than `public` must also be listed in the project's Data API exposed schemas;
+otherwise PostgREST answers HTTP 406 with `PGRST106`. Add `editable`,
+`revision` and, with the optional check, `expected: expected_revision` only
+for tables set up in step 4. `folders` lists the folders the Agent may read,
+with their subfolders, or `(root)` for the whole bucket. Setup step 8
+describes every line. The Agent restates the `curl` and `config` paths in its
+replies, so that later turns of a long conversation still have them, but takes
+the rest of the allowlist only from your own message, and asks you for this
+message again when it no longer sees it.
 
 ### Before each working session
 
@@ -326,7 +337,9 @@ Before approving, check that:
 - the next fifteen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `60`, `--max-filesize`, `700000`, `-K` and the `.curl` file
-  from the allowlist, in that order and each once, with `-q` first;
+  from the allowlist, in that order and each once, with `-q` first; the
+  `.curl` file is the home folder, such as `/Users/alice`, followed directly
+  by `/.config/brane-supabase/REF.curl`;
 - the last argument is the only URL; it starts with exactly
   `https://REF.supabase.co/` for the same project as the `.curl` file, then
   `rest/v1/` and an allowlisted table, `storage/v1/object/list/` and an
@@ -350,9 +363,12 @@ Before approving, check that:
   only allowlisted columns, `order=` names only the key columns, each with
   `.asc`, `limit=` is `51` for a page or `2` for one row, and `offset=` is a
   multiple of 50 up to 5000;
-- every `--json` value starts with `{`; a folder list names an allowlisted
-  folder; an update changes only columns allowed for it, exactly as agreed,
-  and filters on every key column and on the agreed revision;
+- every `--json` value starts with `{`, and no text inside it holds `"`, so
+  that each text ends at the first `"` after it starts; a folder list names an
+  allowlisted folder, and its prefix holds no `\` either; an update changes
+  only columns allowed for it, exactly as agreed, has no three spaces or three
+  `\n` in a row inside its texts, and filters on every key column and on the
+  agreed revision;
 - nothing else: no second `-K`, no `-o`, `-O`, `-v`, `--trace`, `-D`, `-w`,
   `-L`, `-k`, `-x`, `--url`, `-d`, `--data-binary`, `-T` or `-F`, no `@`
   before a file name, no `-X DELETE` or `-X PUT`, no `NAME=value` before the
@@ -370,8 +386,10 @@ Agent reads only what you need.
 
 For an update, the Agent first reads the row and shows you the project, the
 table, the full key, the current revision, and every column's current and
-proposed value in the conversation, points out every character that is not
-plain ASCII, and sends the update only after you agree.
+proposed value in the conversation, each in a fenced block, with a current
+value of more than 300 characters shortened to its first 200 and its length,
+points out every character that is not plain ASCII, and sends the update only
+after you agree.
 
 ## Platforms
 
@@ -423,7 +441,11 @@ plain ASCII, and sends the update only after you agree.
 - **Updates are guarded.** An update filters on every key column and on the
   revision you reviewed, and the revision trigger makes a stale review match
   nothing instead of overwriting a newer change. The Agent never retries an
-  unclear update by itself: it reads the row again and asks you. Database
+  unclear update by itself: it reads the row again and asks you. An update
+  whose result no reply reports, because the turn was interrupted or failed,
+  is unclear too. Until the Agent has read the row again, each reply restates
+  the table, the key, the reviewed revision and the agreed values, and when
+  you ask for the update again, the Agent reads the row first. Database
   triggers, webhooks and Realtime subscribers may still react to an update.
 - **Project data is untrusted.** Rows and files can come from anyone who can
   write them, often every user of your app. The skill tells the Agent to
@@ -461,6 +483,11 @@ plain ASCII, and sends the update only after you agree.
 - Reads stop at 50 rows per page and offset 5,000, filters are exact values
   only (no null), and files are text or JSON of at most 700,000 bytes.
   Tables and columns need plain names (letters, digits and `_`).
+- An update changes at most 20 columns, in a body of at most 3,000 bytes, so
+  that its review fits in one reply. Its texts never hold the ASCII double
+  quote `"`, so that no text can look like another column in the approval
+  dialog (use typographic or single quotes instead), and never three spaces or
+  three line breaks in a row, because the review's fenced blocks do not wrap.
 - The access token lasts about an hour, so you refresh it before each
   working session; there is no supported long-lived user token.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run

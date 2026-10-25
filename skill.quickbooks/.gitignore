@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+.DS_Store
+
+# Local development files and credentials
+.pytest_cache/
+.mypy_cache/
+venv/
+node_modules/
+.idea/
+.env
+.env.*
+!.env.example
+/.config/
+/.local/
+/.branespace/
+/credentials.json
+/token.json
+/tokens.json
+/client-secret*.json
+*.curl

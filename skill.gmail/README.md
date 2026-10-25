@@ -303,7 +303,16 @@ not been verified. Ignore gog's suggestion to set `GOG_KEYRING_BACKEND` and
 
 Note gog's path with `command -v gog` (macOS and Linux) or
 `(Get-Command gog).Source` (PowerShell), and give it to the Agent together
-with your account address. The skill never looks the path up itself.
+with your account address. The skill never looks the path up itself. The
+Agent restates both in its replies, so that later turns of a long
+conversation still have them, and asks you for them again when it no longer
+sees them.
+
+The skill refuses a gog under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+`/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+`/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder
+whose name starts with a dot, such as `/.vol`, which other accounts or
+removable disks can fill or which lead into such folders.
 
 ### Signing in again
 
@@ -376,7 +385,9 @@ check that:
   other command the Agent may ask for is the optional `gog --version` check,
   with nothing added);
 - for a draft, To, Cc, Bcc, Subject and Body are exactly what you agreed in
-  the conversation;
+  the conversation, and no two quotation marks inside them have only spaces
+  between them, such as `\" \"` or the same with typographic quotes: such a
+  pair can look like the end of one argument and the start of another;
 - after the command come only a query, a thread or message ID, `--max=` and
   `--sanitize-content`, or for a draft `--to=`, `--cc=`, `--bcc=`,
   `--subject=`, `--body=` and `--reply-to-message-id=`: no other option,
@@ -445,6 +456,14 @@ first and reads only what you need.
   remote images from the sender's servers. The skill creates plain-text drafts
   only and never quotes the original message, so its drafts carry no remote
   images or tracking links unless you ask for a specific link.
+- **Unclear drafts are never repeated.** Gmail can store a draft even when
+  gog's reply is lost or unclear, and a second create would leave a
+  duplicate. If a create's outcome is unclear, or no reply reports its result
+  because the turn was interrupted or failed, the Agent never creates it
+  again by itself: it searches your drafts with read-only commands and tells
+  you what it found. Until that check is complete, each reply restates the
+  draft's recipients, its subject and the opening of its body, and when you
+  ask for the draft again, the Agent runs the check first.
 - **Revoking access.** In your Google Account, open Security, then Your
   connections to third-party apps and services (sometimes shown as
   Third-party access, <https://myaccount.google.com/connections>), and remove
@@ -468,9 +487,17 @@ first and reads only what you need.
   installed.
 - The skill is instructions to the model, not enforcement: the approval
   dialog is the enforcement.
-- Drafts are plain text, at most 8,000 bytes, with no attachments, no HTML and
-  no quoted original. Gmail web has been reported to re-wrap long lines of a
-  plain-text draft sent without edits (gogcli issue 1058).
+- Drafts are plain text, with no attachments, no HTML and no quoted
+  original, and the body holds at most 3,000 characters and 8,000 bytes, so
+  that the Agent's review fits in one reply. The subject and the body never
+  hold three spaces in a row, and the body never three line breaks in a row,
+  because the review shows them in fenced blocks, which do not wrap. No
+  recipient, subject or body holds two quotation marks of any kind with
+  only spaces between them, such as `" "`, because in the approval dialog
+  such a pair can look like the end of one argument and the start of
+  another; quotes around words are fine. Gmail web has been reported to
+  re-wrap long lines of a plain-text draft sent without edits (gogcli issue
+  1058).
 - Read output replaces http(s) links with `[url removed]` and puts each
   body on one line; open the message in Gmail to follow a link.
 - The Web Shell approval dialog does not reveal invisible or look-alike

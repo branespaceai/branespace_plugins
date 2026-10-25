@@ -55,8 +55,30 @@ PERMITTED_MENTIONS = {
     AGENTS_MD: Counter({"--repeat-of=": 2}),
     CATALOG_JSON: Counter(),
 }
+# The history-window rule the sibling reviews found, ported on 2026-10-16: the credential path and
+# the region are restated so that later turns still have them.
+HISTORY = (
+    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and"
+    " the next turn fails when the newest turn alone is longer: keep each reply under about 6,000"
+    " characters (Workflow, step 11), and restate in each reply the facts that a later turn will"
+    " need."
+)
+RESTATE = (
+    "These include CREDENTIALS and REGION: restate both verbatim, in one short line, in every"
+    " reply that reports a command's result or asks before a submit, CREDENTIALS as its path only"
+    " and never the file's contents, so that later turns still have them when the message that"
+    " gave them is no longer passed on."
+)
 SENTINELS = {
     SKILL_MD: (
+        HISTORY,
+        RESTATE,
+        "If neither that message nor such a line of yours is visible, ask the user for them again"
+        " and run no command that takes them until they do.",
+        "as the user gave it in this conversation or as an earlier message of yours restated it"
+        " (item 7). If neither is visible, ask them to send only the file's location",
+        "as the user chose it in this conversation or as an earlier message of yours restated it"
+        " (item 7). Otherwise ask the user; never choose it.",
         "never retry by yourself",
         "never add `--repeat-of=` on your own",
         "send only the file's location, never its contents",
@@ -99,6 +121,9 @@ SENTINELS = {
         "by the user or anyone they let use it to create, train, test or improve",
     ),
     README_MD: (
+        "The Agent restates it, with the region of step 4, in its replies, so that later turns of"
+        " a long conversation still have them, and asks you for them again when it no longer sees"
+        " them.",
         "Powered by Adobe Document Cloud",
         "Developer Terms of Use PDF last updated June 18, 2024 (2024-06-18), which may not be"
         " the current version",
@@ -119,6 +144,8 @@ SENTINELS = {
         "you may not, and may not let others, use Adobe output",
     ),
     COMMANDS_MD: (
+        "CREDENTIALS and REGION come from the user or as an earlier message of yours restated them"
+        " (SKILL.md, Before the first command, item 7).",
         "65,536 bytes",
         "results/",
         "never overwritten",
@@ -126,12 +153,21 @@ SENTINELS = {
         "After cleanup it is refused with `already_cleaned`",
     ),
     SETUP_MD: (
+        "The Agent restates that location, and the region of step 4, in its replies, so that later"
+        " turns of a long conversation still have them, and asks for them again when it no longer"
+        " sees them.",
         "The Agent never runs any command on this page.",
         "never paste its contents into a message",
         "Proxy settings are ignored, not refused.",
         "does not make a repeat safe",
     ),
-    AGENTS_MD: ("owner decision", "Release status in one place"),
+    AGENTS_MD: (
+        "owner decision",
+        "Release status in one place",
+        "keeping the version at 0.1.0",
+        "CREDENTIALS, as its path only, and REGION are restated verbatim in one short line",
+        "so a turn whose reply was lost cannot hide a job from that check.",
+    ),
 }
 _APPROVAL_CHECKS = (
     "first: after `/usr/bin/env` come exactly `/usr/bin/python3`, `-I`, `-B`",

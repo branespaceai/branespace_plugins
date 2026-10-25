@@ -51,6 +51,11 @@ _MENTIONS = (
     "@alice", "Ping @alice", "Ping\n@alice", "Ask (@alice)", "x.@alice", "a @ b", "@",
     "\uff20alice", "Ping \ufe6balice", "a\uff20b",
 )
+# The ASCII double quote, which could make text look like the body's own keys and values in
+# the approval dialog, and runs of three spaces or line breaks, which can push the rest of the
+# text out of view in the review's fenced blocks that do not wrap.
+_QUOTES = ('Say "hi"', '"', 'x","status":"done', 'Plan\n"beta"')
+_PADDING = ("a   b", "a    b", "a\n\n\nb", "a\n\n\n\nb", "a  \n\nb")
 # Emoji and symbols keep their selector: it shows right after them.
 _EMOJI = ("Love \u2764\ufe0f", "Ship it \U0001f680", "\u263a\ufe0f\u2764\ufe0f",
           "\u00a9\ufe0f 2026")
@@ -86,13 +91,15 @@ def _post(body: str) -> str:
 class AcceptedBodyTests(unittest.TestCase):
     def test_documented_and_filled_bodies_are_accepted(self) -> None:
         names = (
-            "x", "n" * MAX_NAME, "Prepare the beta review", "Caf\u00e9 \"quoted\" \\ 2026",
+            "x", "n" * MAX_NAME, "Prepare the beta review", "Caf\u00e9 \u201cquoted\u201d \\ 2026",
+            "It's 'quoted'", "Two  spaces",
             "Mail alice@example.com", "Fix A&B <now>", "\u0417\u0430\u0434\u0430\u0447\u0430",
             "50% done: #12 (v2)", *_EMOJI,
         )
         texts = (
             "x", "t" * MAX_TEXT, "Line one\nLine two", "First\n\nThird, after a blank line",
-            "Indented below:\n  second line", "Tom & Jerry <3 \"quotes\" it's",
+            "Indented below:\n  second line", "Tom & Jerry <3 \u201cquotes\u201d it's",
+            "Two  spaces and 'single' quotes",
             "Gr\u00fc\u00dfe aus K\u00f6ln \u2013 alice@example.com", "a\\b and a/b",
             "Link: https://example.com/x stays plain text", *_EMOJI,
         )
@@ -125,9 +132,12 @@ class AcceptedBodyTests(unittest.TestCase):
         full = _task(name=wide * MAX_NAME, text=wide * MAX_TEXT, status=wide * MAX_STATUS)
         self.assertLessEqual(len(full.encode("utf-8")), MAX_BODY_BYTES)
         self.assertEqual(_create(full), "CREATE_TASK")
-        quotes = _task(name='"' * MAX_NAME, text='\\' * MAX_TEXT, status='"' * MAX_STATUS)
-        self.assertLessEqual(len(quotes.encode("utf-8")), MAX_BODY_BYTES)
-        self.assertEqual(_create(quotes), "CREATE_TASK")
+        # The backslash is the one character left that JSON escapes in a text.
+        escapes = _task(name="\\" * MAX_NAME, text="\\" * MAX_TEXT, status="\\" * MAX_STATUS)
+        self.assertLessEqual(len(escapes.encode("utf-8")), MAX_BODY_BYTES)
+        self.assertEqual(_create(escapes), "CREATE_TASK")
+        with self.assertRaisesRegex(AssertionError, "double quote"):
+            _create(_task(name='"' * MAX_NAME, text="\\" * MAX_TEXT))
         lines = _comment("a\n" * (MAX_TEXT // 2 - 1) + "aa")
         self.assertEqual(_post(lines), "POST_COMMENT")
         kick_start = _comment("x" * 10000)
@@ -237,7 +247,7 @@ class RejectedBodyTests(unittest.TestCase):
     def test_names_outside_the_rule_are_rejected(self) -> None:
         bad = (
             "", " ", "n" * (MAX_NAME + 1), "a\nb", "a\tb", "a\rb", *_INVISIBLE, *_EDGES,
-            *_LINE_EDGES, *_MENTIONS, "Title [branespace-clickup:" + _MARKER + "]",
+            *_LINE_EDGES, *_MENTIONS, *_QUOTES, "a   b", "Title [branespace-clickup:" + _MARKER + "]",
             "Copied [BRANESPACE-CLICKUP:00]",
         )
         for name in bad:
@@ -247,7 +257,7 @@ class RejectedBodyTests(unittest.TestCase):
     def test_texts_outside_the_rule_are_rejected(self) -> None:
         bad = (
             "", " ", "   ", "t" * (MAX_TEXT + 1), "a\r\nb", "a\tb", "a\x00b", *_INVISIBLE,
-            *_EDGES, *_LINE_EDGES, "a\n\n", "\n\na", " a\nb", *_MENTIONS,
+            *_EDGES, *_LINE_EDGES, "a\n\n", "\n\na", " a\nb", *_MENTIONS, *_QUOTES, *_PADDING,
             "Two markers [branespace-clickup:" + _OTHER + "]",
             "Copied [Branespace-ClickUp:00]",
         )
@@ -291,7 +301,8 @@ class RejectedBodyTests(unittest.TestCase):
                 _post(_raw("COMMENT_BODY", comment_text=value))
 
     def test_statuses_outside_the_rule_are_rejected(self) -> None:
-        bad = ("", " ", "s" * (MAX_STATUS + 1), "to\ndo", *_INVISIBLE, *_EDGES)
+        bad = ("", " ", "s" * (MAX_STATUS + 1), "to\ndo", *_INVISIBLE, *_EDGES, 'to "do"',
+               'to do","assignees":[183],"x":"', "to   do")
         for status in bad:
             with self.assertRaises(AssertionError, msg=status):
                 _create(_task(status=status))
@@ -318,6 +329,12 @@ class RejectedBodyTests(unittest.TestCase):
             (_task(name="a\u200bb"), "control or invisible"),
             (_task(name=" a"), "starts or ends with a space"),
             (_task(status="a\u200bb"), "control or invisible"),
+            (_task(name='Say "hi"'), "double quote"),
+            (_task(text='x","notify_all":true,"y":"'), "double quote"),
+            (_task(status='to "do"'), "double quote"),
+            (_task(name="a   b"), "three spaces"),
+            (_task(text="a\n\n\nb"), "three line breaks"),
+            (_task(status="to   do"), "three spaces"),
         )
         for text, message in layers:
             with self.assertRaisesRegex(AssertionError, message, msg=text):
@@ -333,17 +350,17 @@ class RejectedBodyTests(unittest.TestCase):
         check_text("a\n\n  b")
         check_text("mail alice@example.com")
         for text in ("", "x" * (MAX_TEXT + 1), "a\rb", "a\x00b", " a", "a ", "a \nb", "a\n",
-                     "\na", "@a", "a @b", None, 5):
+                     "\na", "@a", "a @b", None, 5, 'a "b"', "a   b", "a\n\n\nb"):
             with self.assertRaises(AssertionError, msg=text):
                 check_text(text)
         check_name("NAME")
         check_name("n" * MAX_NAME)
-        for name in ("", "n" * (MAX_NAME + 1), "a\nb", "@a", None):
+        for name in ("", "n" * (MAX_NAME + 1), "a\nb", "@a", None, 'a"b', "a   b"):
             with self.assertRaises(AssertionError, msg=name):
                 check_name(name)
         check_status("STATUS")
         check_status("in progress")
-        for status in ("", "a\nb", "s" * (MAX_STATUS + 1), None):
+        for status in ("", "a\nb", "s" * (MAX_STATUS + 1), None, 'a"b', "a   b"):
             with self.assertRaises(AssertionError, msg=status):
                 check_status(status)
 

@@ -29,35 +29,39 @@ Branespace runs the command with a sealed environment:
 mcporter then reads its sign-in from its vault file
 `~/.mcporter/credentials.json`. That is the same file the user's terminal
 writes only if the terminal sets no `XDG_DATA_HOME`, which would move the
-vault; setup.md explains the check. Never add `NAME=value` arguments to
-change that environment. mcporter's standalone build is a Bun executable,
-which also reads `.env`, `.env.local`, `.env.<NODE_ENV>` and `bunfig.toml`
-from the folder it runs in (read from mcporter's build script and Bun's
-documentation, not verified live); WORK_DIR is expected to hold none of
-them. If an earlier command in the Run wrote such a file there, stop and
-tell the user instead of running mcporter.
+vault; setup.md explains the check. Never add `NAME=value` arguments to change
+that environment. mcporter's standalone build is a Bun executable, which also
+reads any `.env` or `.env.*` file, such as `.env.local` or
+`.env.development.local`, and `bunfig.toml` from the folder it runs in (read
+from mcporter's build script and Bun's documentation, not verified live);
+WORK_DIR is expected to hold none of them. If an earlier command in the Run
+wrote such a file there, stop and tell the user instead of running mcporter.
 
-Limits per command: at most 128 arguments and 8,192 bytes per argument;
-stdout and stderr are each cut off at 786,432 bytes; 120 seconds. mcporter
-itself gives up on a call after 60 seconds and on the check after 30
-seconds. Each command also uses one unit of the Run's computer allowance
-(often 16). Canva limits most reads to 100 calls per minute and exports to
-20 per minute.
+Limits per command: at most 128 arguments and 8,192 bytes per argument; stdout
+and stderr are each cut off at 786,432 bytes; 120 seconds. mcporter itself
+gives up on a call after 60 seconds and on the check after 30 seconds, counted
+from before it connects, so connecting and any renewal of the sign-in count
+against those limits (read from its source), and so Branespace's 120 seconds
+is the outer limit, for when mcporter hangs. Each command also uses one unit
+of the Run's computer allowance (often 16). Canva limits most reads to 100
+calls per minute and exports to 20 per minute.
 
-Placeholders: MCPORTER is mcporter's absolute path, CONFIG the absolute path
-of the user's config file for this skill, WORK_DIR the plan's working
-directory. INTENT, QUERY, DESIGN_ID, FOLDER_ID, COMMENT_ID, ASSET_ID, FORMAT
-and TOKEN are values you fill in by the rules in SKILL.md.
+Placeholders: MCPORTER is mcporter's absolute path and CONFIG the absolute
+path of the user's config file for this skill, both as the user gave them or
+as an earlier message of yours restated them (SKILL.md, Before the first
+command, item 5); WORK_DIR the plan's working directory. INTENT, QUERY,
+DESIGN_ID, FOLDER_ID, COMMENT_ID, ASSET_ID, FORMAT and TOKEN are values you
+fill in by the rules in SKILL.md.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `MCPORTER` | mcporter's absolute path from the user; a bare `mcporter` is not on the sealed `PATH`. For an npm or Homebrew install, two arguments take its place (see mcporter's path). |
+| `MCPORTER` | mcporter's absolute path from the user; a bare `mcporter` is not on the sealed `PATH`. For an npm or Homebrew install, two arguments take its place (see mcporter's path). None of these paths is ever under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `--config CONFIG` | Always the second and third arguments, exactly once. mcporter takes `--config`, `--root`, `--log-level` and `--oauth-timeout` from anywhere in the command and uses the last value, so none of them may appear anywhere else. With `--config`, mcporter loads only that file. |
 | `brane-canva-read.TOOL` | `brane-canva-read`, the server's name in the user's config file, and one of the twelve tools in SKILL.md, spelled in full. The config file's allowed-tools list makes mcporter refuse every other Canva tool. |
 | `--args ARGS` | Exactly once: one JSON object with only the documented keys for that tool, each key once. mcporter adds any `--name value`, `name=value` or `name:value` argument to the tool's arguments, and reads a file for a value written `@path`, so no other argument may follow the tool except these. |
-| `--output json --no-oauth` | Always the last three arguments. Without `--no-oauth`, a missing or expired sign-in makes mcporter open a browser and wait for up to five minutes. With it, mcporter uses only the stored sign-in, renewing an expiring access token by itself (read from its source). |
+| `--output json --no-oauth` | Always the last three arguments. Without `--no-oauth`, a call with a missing or expired sign-in makes mcporter try to open a browser for a new sign-in, until its 60-second limit ends the call. With it, mcporter uses only the stored sign-in, renewing an expiring access token by itself (read from its source). |
 
 ## mcporter's path
 
@@ -313,9 +317,10 @@ Read from mcporter's source, not verified live.
 For an export: Exit code 126 or 127, launch failed (no exit code or output),
 node failing to load mcporter's `dist/cli.js` (`Cannot find module`), or an
 mcporter error about the command line, the config file or the allowed tools
-means nothing was sent. Every other result, except 0 with a `job`
-whose `status` is `success` and whose `urls` hold `https://` links, is an
-unknown outcome, including deadline exceeded, any `issue` and unexpected
-output: an export job may have started at Canva. Never retry by yourself:
-no allowed tool can check an export job, so tell the user what you saw and
-ask before exporting again.
+means nothing was sent. Every other result, except 0 with a `job` whose
+`status` is `success` and whose `urls` hold `https://` links, is an unknown
+outcome, including deadline exceeded, any `issue` and unexpected output: an
+export job may have started at Canva. So is an agreed export whose result no
+later reply reports, such as after a turn that was interrupted or failed.
+Never retry by yourself: no allowed tool can check an export job, so tell the
+user what you saw and ask before exporting again.

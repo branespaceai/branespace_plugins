@@ -28,9 +28,11 @@ Limits per command: at most 128 arguments and 8,192 bytes per argument;
 stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
-Placeholders: GOG is gog's absolute path, ACCOUNT the user's Google address or
-gog alias, WORK_DIR the plan's working directory. Upper-case words in a tail
-(FOLDER_ID, FILE_ID, NAME_TEXT, PAGE_TOKEN) are values you fill in.
+Placeholders: GOG is gog's absolute path and ACCOUNT the user's Google address
+or gog alias, both as the user gave them or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 5); WORK_DIR is the
+plan's working directory. Upper-case words in a tail (FOLDER_ID, FILE_ID,
+NAME_TEXT, PAGE_TOKEN) are values you fill in.
 
 ## Fixed prefix
 
@@ -39,7 +41,7 @@ once. `drive download` leaves out `--json` and keeps the others:
 
 | Argument | Why |
 | --- | --- |
-| `GOG` | gog's absolute path; a bare `gog` is not on the sealed `PATH`. |
+| `GOG` | gog's absolute path; a bare `gog` is not on the sealed `PATH`. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `--account=ACCOUNT` | Selects the signed-in account explicitly. `--acct`, `-a` or a second `--account=` would replace it, so never write them. |
 | `--json` | Machine-readable output on stdout; gog marks untrusted text only in JSON output. Left out for `drive download`, because gog refuses `--json` together with `--out=-`. |
 | `--no-input` | gog never waits for a prompt. |

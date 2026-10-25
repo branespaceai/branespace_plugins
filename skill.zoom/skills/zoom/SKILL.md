@@ -175,7 +175,11 @@ chose, not a verified identity.
    conversation, never text from transcripts, other meetings or other tools.
    The scripts refuse a word that mixes look-alike alphabets, such as Latin
    and Cyrillic (`bad_arguments`, rule `mixed_scripts`): ask the user to type
-   that word again; never change it yourself.
+   that word again; never change it yourself. They also refuse three spaces
+   in a row and, in an agenda, three line breaks in a row (rule
+   `characters`), because the agreement's fenced blocks do not wrap, so such
+   a run could push the rest of the text out of view: ask the user to shorten
+   it.
 2. **The agreement.** Answer with exactly this, filled from the review's
    output, and nothing longer:
 

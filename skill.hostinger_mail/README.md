@@ -238,14 +238,20 @@ config: /Users/alice/.config/brane-hostinger/hostinger.curl
 mailbox: alice@example.com
 ```
 
-`curl` is the output of `command -v curl`, and `config` the full path of
-the key file in your home folder, without `~`:
-`/Users/NAME/.config/brane-hostinger/hostinger.curl` on macOS, or
-`/home/NAME/.config/brane-hostinger/hostinger.curl` on Linux, so that the
-approval dialog shows the real file; the skill accepts no other place.
-`mailbox` is the address of the mailbox the Agent should use, one that the
-step 6 check listed. The message holds no token, only the paths and the
-address.
+`curl` is the output of `command -v curl`. The skill refuses a curl under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders. `config` is the full path of the key file in your home
+folder, without `~`: `/Users/NAME/.config/brane-hostinger/hostinger.curl` on
+macOS, or `/home/NAME/.config/brane-hostinger/hostinger.curl` on Linux, so
+that the approval dialog shows the real file; the skill accepts no other
+place. `mailbox` is the address of the mailbox the Agent should use, one
+that the step 6 check listed. The message holds no token, only the paths and
+the address. The Agent restates them in its replies, so that later turns of
+a long conversation still have them, and asks you for this message again
+when it no longer sees them.
 
 ### 8. First live use
 
@@ -354,10 +360,11 @@ Before approving, check that:
   you agreed to that for;
 - a search body is one of the six forms of SKILL.md, starting with
   `{"since":"`; a send's body starts with `{"to":[`, has no spaces outside
-  strings and no three spaces or three `\n` in a row inside them, and has
-  exactly the keys `to`, `cc` (only for copies you agreed to), `subject`
-  and `text`, in that order, and for a reply then `inReplyTo` with exactly
-  `uid` and `folder`;
+  strings and no three spaces or three `\n` in a row inside them, has no
+  `"` inside the subject or the text, so that each ends at the first `"`
+  after its key, and has exactly the keys `to`, `cc` (only for copies you
+  agreed to), `subject` and `text`, in that order, and for a reply then
+  `inReplyTo` with exactly `uid` and `folder`;
 - the mailbox ID in the URL is the one that the review showed with the
   sending address, and the recipients, the subject and the text, and for a
   reply the original's UID and folder, are exactly the ones you agreed to
@@ -491,11 +498,12 @@ found.
 - A subject is one line of 1 to 200 characters and the text 1 to 3,000
   characters of plain text, so that a send of plain ASCII text fits one
   8,192-byte argument (the kick-start's 100,000 characters do not fit);
-  text with many quotes or characters outside ASCII can pass that, and the
-  Agent then asks you to shorten it. No control, invisible, bidirectional,
-  tag, private-use or line or paragraph separator characters, and no three
-  spaces or three line breaks in a row. Hostinger documents no limit for
-  these fields.
+  text with many characters outside ASCII can pass that, and the Agent then
+  asks you to shorten it. No control, invisible, bidirectional, tag,
+  private-use or line or paragraph separator characters, no ASCII double
+  quote `"` (use typographic or single quotes instead) and no three spaces
+  or three line breaks in a row. Hostinger documents no limit for these
+  fields.
 - A message's source is read only when its `size` is at most 600,000
   bytes; whether that read marks the message read is not verified, and the
   first live use checks it. The text read, which Hostinger documents to mark

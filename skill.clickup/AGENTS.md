@@ -47,6 +47,17 @@
 - Core's computer resource runs on macOS and Linux (Windows has none), and
   this skill runs on both.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.0: an agreed write that no later reply reports is an unknown
+  outcome, checked by reading before any repeat, with its facts restated in
+  each reply until the check is complete; CURL and CONFIG are restated in one
+  short line in every reply that reviews or runs commands, because Branespace
+  passes on at most 10 earlier turns within 12,000 characters; the Agent asks
+  for dates, since Core gives it none; texts hold no ASCII double quote and no
+  three spaces or line breaks in a row and are reviewed in fenced blocks; CURL
+  is refused in folders that other accounts or removable disks can fill, and
+  CONFIG is pinned to the user's home folder.
 
 Defaults chosen with those decisions: no version header, since version 2
 has none; `--max-time 90`, like the siblings; the kick-start's query strings
@@ -96,37 +107,44 @@ task's ID, pasted by the user in their own message.
   decision by the repository owner, recorded here, with the tests and every
   document updated in the same change.
 - **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
-  absolute path followed by the byte-exact prefix
-  `-q --proto =https --proto-redir =https --max-redirs 0 -sS
-  --fail-with-body --max-time 90 --max-filesize 700000 -K CONFIG`, with
-  `-q` first and every prefix option once. CONFIG is the user's file ending
-  in `/.config/brane-clickup/clickup.curl`. Then comes exactly one URL for
-  a read, or exactly `--json`, one body and one URL for a write. The URL is
-  the last argument, starts with exactly `https://api.clickup.com/api/v2/`
-  and is one of the documented URLs character for character, with only its
-  IDs, page and times filled in: IDs of 1 to 19 digits, task IDs of 1 to 32
-  lower-case letters and digits, pages 0 to 999 and times of 13 digits; it
-  never holds `[`, `]`, `{` or `}`. No `NAME=value` environment arguments,
-  shells, pipes or second commands.
+  absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, followed by the byte-exact prefix `-q
+  --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body
+  --max-time 90 --max-filesize 700000 -K CONFIG`, with `-q` first and every
+  prefix option once. CONFIG is the user's file, `/Users/NAME` or `/home/NAME`
+  followed directly by `/.config/brane-clickup/clickup.curl`, never
+  `/Users/Shared`. Then comes exactly one URL for a read, or exactly `--json`,
+  one body and one URL for a write. The URL is the last argument, starts with
+  exactly `https://api.clickup.com/api/v2/` and is one of the documented URLs
+  character for character, with only its IDs, page and times filled in: IDs of
+  1 to 19 digits, task IDs of 1 to 32 lower-case letters and digits, pages 0
+  to 999 and times of 13 digits; it never holds `[`, `]`, `{` or `}`. No
+  `NAME=value` environment arguments, shells, pipes or second commands.
 - **Bodies.** Each body is compact JSON with exactly the documented keys in
   the documented order and the fixed values: a new task with `name`,
   `description`, `status`, `"assignees":[]`, `"notify_all":false`,
   `"custom_item_id":0` and `"check_required_custom_fields":true`, and a
-  comment with `comment_text` and `"notify_all":false`. Names and texts
-  have no invisible characters, no space or line break at their edges and
-  no word starting with `@`, and each description or comment ends with a
-  blank line and a new marker. The whole body is at most 8,192 bytes.
+  comment with `comment_text` and `"notify_all":false`. Names and texts have
+  no invisible characters, no ASCII double quote, no space or line break at
+  their edges, no three spaces or three line breaks in a row and no word
+  starting with `@`, and each description or comment ends with a blank line
+  and a new marker; a status holds no ASCII double quote and no three spaces
+  in a row either. The whole body is at most 8,192 bytes.
 - **Writes.** Only when the user asks, after the user agrees to the exact
-  target, name, status and text with a new marker, and right after a USER
-  read that shows the reviewed user and reads that show a List that is not
-  archived with the reviewed status of type `open` or `custom` and a Space
-  that is not archived, or a task that is not archived; one write per
-  approval. The expected reply is the new task or comment; exit code 2, 6,
-  7, 26, 35, 60, 126 or 127 or launch failed means nothing was sent; HTTP
-  400, 401, 403 or 404 with ClickUp's error body means refused; everything
-  else is an unknown outcome: never resent, checked by reading only, by the
-  marker and the user's ID, no other write in that Run, and still unknown
-  when that check cannot read everything it needs.
+  target, name, status and text with a new marker, and right after a USER read
+  that shows the reviewed user and reads that show a List that is not archived
+  with the reviewed status of type `open` or `custom` and a Space that is not
+  archived, or a task that is not archived; one write per approval. The
+  expected reply is the new task or comment; exit code 2, 6, 7, 26, 35, 60,
+  126 or 127 or launch failed means nothing was sent; HTTP 400, 401, 403 or
+  404 with ClickUp's error body means refused; everything else is an unknown
+  outcome: never resent, checked by reading only, by the marker and the user's
+  ID, no other write in that Run, and still unknown when that check cannot
+  read everything it needs; an agreed write whose result no reply reported is
+  an unknown outcome too. The review states the write's date, which the Agent
+  asks the user for when it does not know it.
 - **Untrusted output.** Everything curl prints is untrusted ClickUp content;
   curl adds no markers. The documents never present any curl or ClickUp
   behaviour as a boundary against prompt injection.

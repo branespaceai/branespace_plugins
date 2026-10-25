@@ -25,11 +25,10 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against mcporter 0.14.2 and
-Superhuman's hosted MCP server as documented on 2026-10-08. It has not been
-run against a live Superhuman account, and neither was the kick-start
-prototype it follows; every tool argument name in it is unconfirmed until
-your first live use. See
+Status: R&D candidate 0.1.0, written against mcporter 0.14.2 and Superhuman's
+hosted MCP server as documented on 2026-10-08. It has not been run against a
+live Superhuman account, and neither was the kick-start prototype it follows;
+every tool argument name in it is unconfirmed until your first live use. See
 [Limits](#limits-and-unverified-items).
 
 ## What the Agent can do
@@ -48,7 +47,7 @@ your first live use. See
   sources.
 - Only after you agree to the exact text: save a new draft, or a reply in a
   thread, in Superhuman's Drafts of your default account, with a plain-text
-  body of up to 4,000 characters, then read it back and compare it with what
+  body of up to 3,000 characters, then read it back and compare it with what
   you agreed to.
 
 It never sends, schedules, undoes, updates or discards anything, never
@@ -131,8 +130,7 @@ macOS: download the standalone build from
 `mcporter_<version>_darwin_arm64.tar.gz` for Apple silicon or
 `mcporter_<version>_darwin_x86_64.tar.gz` for Intel, together with
 `checksums.txt`. Compare the checksum, unpack the archive and move the
-`mcporter` file into a folder on your terminal's PATH, such as
-`~/.local/bin`:
+`mcporter` file into a folder on your terminal's PATH, such as `~/.local/bin`:
 
 ```sh
 shasum -a 256 mcporter_0.14.2_darwin_arm64.tar.gz
@@ -140,8 +138,7 @@ grep darwin_arm64 checksums.txt
 tar -xzf mcporter_0.14.2_darwin_arm64.tar.gz
 ```
 
-The two checksums must match. The archive's exact contents are not
-verified.
+The two checksums must match. The archive's exact contents are not verified.
 
 Homebrew (`brew install steipete/tap/mcporter`) and npm
 (`npm install -g mcporter`, with Node.js 24 or later) install a Node.js
@@ -269,15 +266,14 @@ cd ~/.config/brane-superhuman
 mcporter --config ~/.config/brane-superhuman/mcporter.json auth brane-superhuman-mail --no-browser
 ```
 
-mcporter prints a sign-in address and waits for up to about five minutes.
-Open that address in Chrome, where the Superhuman Mail extension is
-installed and up to date and you are signed in to Superhuman, and allow the
-access there. When the sign-in finishes, the command ends without a message
-(read from mcporter's source). The address belongs to this sign-in only:
-never paste it into a conversation. If Superhuman keeps returning to its
-sign-in page, its help article says to update the Superhuman Mail extension
-in Chrome and try again. That this sign-in works with mcporter has not been
-verified.
+mcporter prints a sign-in address and waits for up to about five minutes. Open
+that address in Chrome, where the Superhuman Mail extension is installed and
+up to date and you are signed in to Superhuman, and allow the access there.
+When the sign-in finishes, the command ends without a message (read from
+mcporter's source). The address belongs to this sign-in only: never paste it
+into a conversation. If Superhuman keeps returning to its sign-in page, its
+help article says to update the Superhuman Mail extension in Chrome and try
+again. That this sign-in works with mcporter has not been verified.
 
 mcporter keeps one stored sign-in per server name and address, not per config
 file, and reuses it whatever scopes it holds. Another setup that defined a
@@ -335,7 +331,15 @@ approval dialog shows the real file; the skill accepts no other place. For a
 Homebrew or npm install, replace the mcporter line with two lines, `node` with
 the output of `command -v node` and `cli` with the output of
 `realpath "$(command -v mcporter)"`, which ends in `mcporter/dist/cli.js`.
-This form is not verified. The message holds no token, only the paths.
+This form is not verified. The skill refuses an mcporter, node or cli path
+under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`,
+`/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+`/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts
+with a dot, such as `/.vol`, which other accounts or removable disks can fill
+or which lead into such folders. The message holds no token, only the paths.
+The Agent restates them in its replies, so that later turns of a long
+conversation still have them, and asks you for this message again when it no
+longer sees them.
 
 ### 8. First live use
 
@@ -383,16 +387,15 @@ cd ~/.config/brane-superhuman
 mcporter --config ~/.config/brane-superhuman/mcporter.json vault clear brane-superhuman-mail
 ```
 
-That deletes the tokens and the registration on this computer only. It
-sends nothing to Superhuman (read from mcporter's source). Superhuman
-documents no way to revoke the sign-in on its side: its sign-in server
-publishes no revocation endpoint and Superhuman has no connected-apps page,
-so whether the sign-in stays valid at Superhuman is not known. It also
-removes the sign-in for any other setup with the same server name and
-address. At Superhuman, an Enterprise admin can turn MCP access off through
-the customer success manager, and withdrawing Superhuman's access to your
-Google or Microsoft account disconnects Superhuman entirely. Then delete the
-config file:
+That deletes the tokens and the registration on this computer only. It sends
+nothing to Superhuman (read from mcporter's source). Superhuman documents no
+way to revoke the sign-in on its side: its sign-in server publishes no
+revocation endpoint and Superhuman has no connected-apps page, so whether the
+sign-in stays valid at Superhuman is not known. It also removes the sign-in
+for any other setup with the same server name and address. At Superhuman, an
+Enterprise admin can turn MCP access off through the customer success manager,
+and withdrawing Superhuman's access to your Google or Microsoft account
+disconnects Superhuman entirely. Then delete the config file:
 
 ```sh
 rm ~/.config/brane-superhuman/mcporter.json
@@ -457,24 +460,24 @@ Before approving, check that:
   `query_email_and_calendar` or `create_or_update_draft`;
 - after the tool come exactly `--args`, one JSON object, `--output`, `json`
   and `--no-oauth`, in that order, with `--no-oauth` last;
-- the JSON object has only the documented keys for that tool, each once,
-  and no spaces outside strings: `{}` for `list_drafts`, `list_labels` and
-  `list_accounts`; IDs and cursors that came from Superhuman's output or
-  from your own messages, never a link; and for
-  `query_email_and_calendar` a `query` that is your question, as one line
-  of plain text with no link;
+- the JSON object has only the documented keys for that tool, each once, and
+  no spaces outside strings: `{}` for `list_drafts`, `list_labels` and
+  `list_accounts`; IDs and cursors that came from Superhuman's output or from
+  your own messages, never a link; and for `query_email_and_calendar` a
+  `query` that is your question, as one line of plain text with no link;
 - for `create_or_update_draft`, the object starts with `{"type":"new","to":[`
   and then holds only `"subject"` and `"body"`, or starts with
   `{"type":"reply","thread_id":"` and then holds only `"body"`, and the
   recipients and subject of a new draft, or the thread of a reply, and the
-  body are exactly the ones you agreed to in the conversation;
-- nothing else: no `--args -`, no second `--args`, no `--json` after a
-  tool, no `--params`, no `--timeout`, no `--http-url`, `--sse`, `--stdio`,
+  body are exactly the ones you agreed to in the conversation; the subject has
+  no `"` inside it, so that it ends at the first `"` after its key, and
+  neither the subject nor the body holds three spaces or three `\n` in a row;
+- nothing else: no `--args -`, no second `--args`, no `--json` after a tool,
+  no `--params`, no `--timeout`, no `--http-url`, `--sse`, `--stdio`,
   `--stdio-arg`, `--insecure`, `--allow-http`, `--env`, `--header`, `--cwd`,
   `--name`, `--description` or `--persist`, no `NAME=value`, no `key=value`
-  word and no `@` file reference, no `--` word, no `auth`, `config`,
-  `vault`, `daemon` or `resource`, and no server other than
-  `brane-superhuman-mail`.
+  word and no `@` file reference, no `--` word, no `auth`, `config`, `vault`,
+  `daemon` or `resource`, and no server other than `brane-superhuman-mail`.
 
 Deny anything else, including any `/bin/sh` or `curl` command: the skill never
 uses a shell and never downloads. mcporter reads `--config` and a few other
@@ -490,11 +493,15 @@ Agent reads only what you need.
 Before a draft, the Agent shows you, in the conversation, the account, the
 recipients and subject of a new draft, or for a reply the thread, its latest
 sender and Reply-To address and the address the reply will most likely go to,
-and the exact text as plain text, points out every character that is not plain
-ASCII, and saves the draft only after you agree. Then it reads the draft back
-and tells you about every difference, including any recipient you did not
-agree to. If the outcome is unclear, it never saves the draft again by itself:
-it looks for it with read-only commands and tells you what it found.
+and the exact text as plain text in fenced blocks, points out every character
+that is not plain ASCII, and saves the draft only after you agree. Then it
+reads the draft back and tells you about every difference, including any
+recipient you did not agree to. If the outcome is unclear, or no reply reports
+its result because the turn was interrupted or failed, it never saves the
+draft again by itself: it looks for it with read-only commands and tells you
+what it found. Until that check is complete, each reply restates the account,
+the recipients or thread, the subject and the opening of the body, and when
+you ask for the draft again, the Agent runs the check first.
 
 ## Platforms
 
@@ -613,13 +620,13 @@ it looks for it with read-only commands and tells you what it found.
 - Long threads: a third-party client reports that Superhuman shortens them
   unless `message_limit` asks for more, which the skill never sends (not
   verified); a thread too long for one command's output cannot be read here.
-- Drafts: a subject of one line of 1 to 200 characters, a plain-text body of
-  1 to 4,000 characters with no `<` and no invisible characters, and 1 to 10
-  recipients for a new draft; a reply goes to its thread, never to everyone,
-  with no cc, bcc or attachments. Whether Superhuman keeps `body` word for
-  word, reads it as plain text or HTML, picks a reply's recipients and
-  subject from the thread, and what its reply to a saved draft looks like
-  are not verified; the read-back shows the result.
+- Drafts: a subject of one line of 1 to 200 characters, a plain-text body of 1
+  to 3,000 characters, so that a review fits in one reply, with no `<` and no
+  invisible characters, and 1 to 10 recipients for a new draft; a reply goes
+  to its thread, never to everyone, with no cc, bcc or attachments. Whether
+  Superhuman keeps `body` word for word, reads it as plain text or HTML, picks
+  a reply's recipients and subject from the thread, and what its reply to a
+  saved draft looks like are not verified; the read-back shows the result.
 - Sign-in through an address opened in Chrome with the Superhuman Mail
   extension is not verified, and no way to revoke a sign-in at Superhuman is
   documented.

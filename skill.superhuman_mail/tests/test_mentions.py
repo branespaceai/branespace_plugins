@@ -132,6 +132,8 @@ class ChecklistTests(unittest.TestCase):
             '`"body"`',
             "the recipients and subject of a new draft, or the thread of a reply, and the body are "
             "exactly the ones you agreed to in the conversation",
+            "the subject has no `\"` inside it, so that it ends at the first `\"` after its key, "
+            "and neither the subject nor the body holds three spaces or three `\\n` in a row",
             "no `--args -`, no second `--args`, no `--json` after a tool, no `--params`, no "
             "`--timeout`",
             "no `NAME=value`, no `key=value` word and no `@` file reference, no `--` word",

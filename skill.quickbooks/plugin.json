@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.quickbooks",
+  "name": "QuickBooks Online (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "quickbooks",
+      "description": "Read a QuickBooks Online company's records (customers, vendors, items, accounts, invoices, estimates, bills and payments) and summary reports through Intuit's Accounting API with curl run as approved computer commands, and create or edit estimates only in sandbox companies after the user agrees to the exact change. Use when the user asks to look up or list QuickBooks Online records, to run a profit and loss, balance sheet, trial balance or cash flow report for dates they give, or to create an estimate or change its message to the customer, private note or expiration date in a sandbox company. Never sends, invoices, voids, deletes or moves money, and never writes to a production company. Sends only fixed requests to Intuit's two QuickBooks API hosts with an access token that can do everything in the company; the user renews the one-hour sign-in with the bundled helper in their own terminal.",
+      "path": "skills/quickbooks/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/quickbooks/SKILL.md",
+    "skills/quickbooks/commands.md",
+    "skills/quickbooks/safety.md",
+    "skills/quickbooks/setup.md"
+  ]
+}
