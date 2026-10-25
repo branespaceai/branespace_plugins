@@ -31,6 +31,8 @@ export interface MenuState {
   readonly hasObjects: boolean;
   readonly hasSelection: boolean;
   readonly hasHidden: boolean;
+  /** Whether Hold has kept a scene that Fetch can bring back. */
+  readonly canFetch: boolean;
   readonly hasFrozen: boolean;
   /** The kind the creation tool makes while it is on. */
   readonly creating?: PrimitiveKind;
@@ -46,6 +48,8 @@ export interface MenuActions {
   sceneSettings(): void;
   undo(): void;
   redo(): void;
+  hold(): void;
+  fetchHeld(): void;
   deleteSelection(): void;
   cloneSelection(): void;
   hideSelection(): void;
@@ -92,6 +96,9 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
     { id: "edit", label: "Edit", entries: [
       item("edit.undo", state.undoLabel ? `Undo ${state.undoLabel}` : "Undo", state.undoLabel !== undefined, actions.undo, key("undo")),
       item("edit.redo", state.redoLabel ? `Redo ${state.redoLabel}` : "Redo", state.redoLabel !== undefined, actions.redo, key("redo")),
+      separator,
+      item("edit.hold", "Hold", true, actions.hold),
+      item("edit.fetch", "Fetch", state.canFetch, actions.fetchHeld),
       separator,
       item("edit.delete", "Delete", state.hasSelection, actions.deleteSelection, key("delete")),
       item("edit.clone", "Clone", state.hasSelection, actions.cloneSelection, key("clone")),

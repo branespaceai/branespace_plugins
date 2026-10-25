@@ -112,4 +112,18 @@ describe("document session edits", () => {
     session.redo();
     expect(session.selection()).toEqual([]);
   });
+
+  it("holds a scene in memory and fetches it back as an undo step, per document", () => {
+    const session = new DocumentSession(compute);
+    session.apply("Create Box n1", (scene) => addNode(scene, box("n1")), ["n1"]);
+    session.hold();
+    const held = session.scene();
+    session.apply("Change Width", (scene) => setParam(scene, "n1", "width", 80));
+    expect([session.fetchHeld(), session.scene(), session.undoLabel(), session.selection()]).toEqual([true, held, "Fetch", []]);
+    expect([session.fetchHeld(), session.status()]).toEqual([false, "The scene is already as it was held."]);
+    session.undo();
+    expect(width(session)).toBe(80);
+    session.newDocument();
+    expect([session.holding(), session.fetchHeld()]).toEqual([false, false]);
+  });
 });

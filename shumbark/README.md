@@ -4,11 +4,12 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.3 is an R&D preview: you can build scenes from the standard
-primitives and move, rotate, scale and copy them. Mesh editing, modifiers,
-materials, animation and rendering come in later releases.
+Release 0.0.4 is an R&D preview: you can build scenes from the standard
+primitives, move, rotate, scale and copy them, and shape them with a
+modifier stack. Mesh editing, materials, animation and rendering come in
+later releases.
 
-## What works in 0.0.3
+## What works in 0.0.4
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -29,8 +30,17 @@ materials, animation and rendering come in later releases.
   or Z axis or its XY plane, and turn in 5° steps with Angle Snap. A single
   object turns and scales about its pivot, several about their shared
   centre. Shift-drag transforms a copy; Edit > Clone copies in place.
+- **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
+  Stretch, Spherify and MeshSmooth, with their classic parameters. A new
+  modifier goes just above the current stack entry; switch modifiers off,
+  move them up or down, or remove them, and pick any entry, the object at
+  the bottom included, to edit its parameters. Deformers work along an
+  axis through the object's pivot, optionally within limits; MeshSmooth
+  subdivides up to four times and stops before a million faces.
 - **Transform rollout** (Modify tab): position, rotation and scale of the
   selected object as spinners.
+- **Hold and Fetch** (Edit menu): keep the scene in memory and bring it
+  back later, as one undo step.
 - **Hide and Freeze** (View menu): hide the selection or everything else,
   freeze the selection so it stays visible in grey but cannot be picked,
   and bring all back.

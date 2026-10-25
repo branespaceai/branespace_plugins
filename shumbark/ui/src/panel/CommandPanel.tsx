@@ -1,11 +1,13 @@
 import { Button, Tabs } from "@brane-uikit";
-import { createEffect, createSignal, For, Match, on, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { primitive, setColor, setName, setParam } from "../document/edits";
 import { validName, type PrimitiveNode } from "../document/nodes";
-import type { DocumentSession, Gesture } from "../document/session";
-import type { ParamSpec, ParamValue, ParamValues } from "../geometry/objects/params";
+import type { DocumentSession } from "../document/session";
+import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
-import { Spinner, type SpinnerDrag } from "./Spinner";
+import { ModifierRollouts } from "./ModifierStack";
+import { Parameters } from "./Parameters";
+import { Rollout } from "./Rollout";
 import { TransformRollout } from "./TransformRollout";
 
 export type PanelTab = "create" | "modify";
@@ -23,12 +25,6 @@ export interface CommandPanelProps {
   onCreationParams(kind: PrimitiveKind, params: ParamValues): void;
   /** Change per pixel for length spinners. */
   lengthRate: number;
-}
-
-/** Where parameter edits go: an object (as undo steps), the next object's values, or both. */
-interface ParamTarget {
-  node(): PrimitiveNode | undefined;
-  remember?(key: string, value: ParamValue): void;
 }
 
 /** The Command Panel's Create and Modify tabs, with the classic rollouts. */
@@ -64,9 +60,10 @@ export function CommandPanel(props: CommandPanelProps) {
             <NameAndColor session={session} node={created()} />
           </Rollout>
           <Rollout title="Parameters">
-            <Parameters session={session} kind={kind()} lengthRate={props.lengthRate}
+            <Parameters session={session} specs={PRIMITIVES[kind()].params} lengthRate={props.lengthRate}
               values={created()?.params ?? props.creationParams(kind())}
-              target={{ node: created, remember: (key, value) => props.onCreationParams(kind(), { ...props.creationParams(kind()), [key]: value }) }} />
+              change={created() ? (scene, key, value) => setParam(scene, created()!.id, key, value) : undefined}
+              remember={(key, value) => props.onCreationParams(kind(), { ...props.creationParams(kind()), [key]: value })} />
           </Rollout>
         </>}</Show>
       </Tabs.Content>
@@ -74,9 +71,7 @@ export function CommandPanel(props: CommandPanelProps) {
         <Switch fallback={<p class="sb-panel-note">Select an object to change it.</p>}>
           <Match when={single()}>{(node) => <>
             <Rollout title="Name and Color"><NameAndColor session={session} node={node()} /></Rollout>
-            <Rollout title={`${PRIMITIVES[node().kind].label} Parameters`}>
-              <Parameters session={session} kind={node().kind} values={node().params} lengthRate={props.lengthRate} target={{ node: single }} />
-            </Rollout>
+            <ModifierRollouts session={session} node={node()} lengthRate={props.lengthRate} />
             <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>
           </>}</Match>
           <Match when={session.selection().length > 1}>
@@ -86,16 +81,6 @@ export function CommandPanel(props: CommandPanelProps) {
       </Tabs.Content>
     </Tabs>
   </aside>;
-}
-
-function Rollout(props: { title: string; children: JSX.Element }) {
-  const [open, setOpen] = createSignal(true);
-  return <section class="sb-rollout">
-    <button type="button" class="sb-rollout-header" aria-expanded={open()} onClick={() => setOpen(!open())}>
-      <span class="sb-rollout-sign" aria-hidden="true">{open() ? "−" : "+"}</span>{props.title}
-    </button>
-    <Show when={open()}><div class="sb-rollout-body">{props.children}</div></Show>
-  </section>;
 }
 
 /** The object's name and colour; without an object (the next one to create) both wait for one. */
@@ -129,51 +114,5 @@ function NameAndColor(props: { session: DocumentSession; node: PrimitiveNode | u
         const color = Number.parseInt(event.currentTarget.value.slice(1), 16);
         if (node && Number.isInteger(color)) props.session.apply(`Change ${node.name} Color`, (scene) => setColor(scene, node.id, color));
       }} />
-  </div>;
-}
-
-/** One spinner or checkbox per creation parameter, editing `target` (see ParamTarget). */
-function Parameters(props: { session: DocumentSession; kind: PrimitiveKind; values: ParamValues; target: ParamTarget; lengthRate: number }) {
-  const commit = (spec: ParamSpec, value: ParamValue) => {
-    const node = props.target.node();
-    if (node) props.session.apply(`Change ${spec.label}`, (scene) => setParam(scene, node.id, spec.key, value));
-    props.target.remember?.(spec.key, value);
-  };
-  const dragFor = (spec: ParamSpec) => {
-    let gesture: Gesture | undefined;
-    let last: number | undefined;
-    return (drag: SpinnerDrag) => {
-      const node = props.target.node();
-      if (drag.phase === "start") {
-        last = undefined;
-        gesture = node ? props.session.gesture(`Change ${spec.label}`) : undefined;
-      } else if (drag.phase === "move") {
-        last = drag.value;
-        if (gesture && node) gesture.update((base) => setParam(base, node.id, spec.key, drag.value));
-        else props.target.remember?.(spec.key, drag.value);
-      } else {
-        if (drag.keep) {
-          gesture?.commit();
-          if (last !== undefined) props.target.remember?.(spec.key, last);
-        } else {
-          gesture?.cancel();
-        }
-        gesture = undefined;
-      }
-    };
-  };
-  return <div class="sb-parameters">
-    <For each={PRIMITIVES[props.kind].params}>{(spec) => {
-      if (spec.type === "boolean") {
-        return <label class="sb-check">
-          <input type="checkbox" checked={props.values[spec.key] === true} onChange={(event) => commit(spec, event.currentTarget.checked)} />
-          <span>{spec.label}</span>
-        </label>;
-      }
-      // One handler per row: a call written inside the JSX would run again on every read, losing the drag's gesture.
-      const onDrag = dragFor(spec);
-      return <Spinner label={`${spec.label}:`} value={Number(props.values[spec.key] ?? spec.default)} min={spec.min ?? -Infinity}
-        max={spec.max ?? Infinity} integer={spec.type === "integer"} rate={props.lengthRate} onCommit={(value) => commit(spec, value)} onDrag={onDrag} />;
-    }}</For>
   </div>;
 }

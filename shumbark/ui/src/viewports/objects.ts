@@ -6,11 +6,11 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, Vector3,
 } from "three";
+import { nodeMesh } from "../document/evaluate";
 import type { PrimitiveNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
 import { cornerNormals, meshBounds, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
-import { primitiveMesh } from "../geometry/objects/primitives";
 import type { ViewDisplay } from "./views";
 
 export const OBJECT_LAYERS = { smooth: 4, facets: 5, wire: 6, edges: 7, brackets: 8 } as const;
@@ -71,7 +71,7 @@ export class SceneObjects {
       const previous = entry.node;
       entry.node = node;
       entry.selected = isSelected;
-      if (previous.kind !== node.kind || previous.params !== node.params) this.#setGeometry(entry);
+      if (previous.kind !== node.kind || previous.params !== node.params || previous.modifiers !== node.modifiers) this.#setGeometry(entry);
       if (previous.transform !== node.transform) this.#setMatrix(entry);
       this.#setColors(entry);
       changed = true;
@@ -126,7 +126,7 @@ export class SceneObjects {
 
   /** New geometries rather than resized attributes, as three.js keeps buffers per attribute object. */
   #setGeometry(entry: Entry): void {
-    const mesh = primitiveMesh(entry.node.kind, entry.node.params);
+    const mesh = nodeMesh(entry.node);
     const shaded = shadedGeometry(mesh);
     entry.smooth.geometry.dispose();
     entry.smooth.geometry = shaded;

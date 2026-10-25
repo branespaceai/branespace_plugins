@@ -99,4 +99,37 @@ describe("Command Panel", () => {
     arrows[12]!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 2, button: 2, buttons: 2 }));
     expect([box(session).transform.scale, session.undoLabel()]).toEqual([[1, 1, 1], "Scale Box001"]);
   });
+
+  it("adds modifiers above the current entry and edits, reorders, switches off and removes them", () => {
+    const { root, session } = mount("modify");
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;
+    const stack = () => [...root.querySelectorAll(".sb-stack-row")].map((row) => `${row.textContent}${row.hasAttribute("data-current") ? "*" : ""}`);
+    button("Bend").click();
+    button("MeshSmooth").click();
+    expect([stack(), session.undoLabel()]).toEqual([["MeshSmooth*", "Bend", "Box"], "Add MeshSmooth"]);
+    button("Bend").click();
+    // A new modifier goes just above the current one, and becomes current.
+    expect(stack()).toEqual(["Bend*", "MeshSmooth", "Bend", "Box"]);
+    expect(button("Up").disabled).toBe(true);
+    button("Down").click();
+    expect(stack()).toEqual(["MeshSmooth", "Bend*", "Bend", "Box"]);
+    const angle = root.querySelector<HTMLInputElement>(".sb-spinner-input")!;
+    angle.focus();
+    angle.value = "90";
+    angle.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    angle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const modifiers = () => (session.scene().nodes[0] as PrimitiveNode).modifiers;
+    expect(modifiers().map((entry) => entry.type === "modifier" ? [entry.kind, entry.params.angle ?? "-"] : [])).toEqual([["bend", 0], ["bend", 90], ["meshsmooth", "-"]]);
+    button("X").click();
+    expect(session.undoLabel()).toBe("Change Bend Axis");
+    const checks = root.querySelectorAll<HTMLInputElement>(".sb-stack-row input[type=checkbox]");
+    checks[0]!.click();
+    const top = modifiers().at(-1);
+    expect([session.undoLabel(), top?.type === "modifier" && top.enabled]).toEqual(["Turn MeshSmooth Off", false]);
+    button("Remove").click();
+    expect([stack(), session.undoLabel()]).toEqual([["MeshSmooth", "Bend*", "Box"], "Remove Bend"]);
+    // Undo brings the removed modifier back; the current entry stays where it moved.
+    session.undo();
+    expect(stack()).toEqual(["MeshSmooth", "Bend", "Bend*", "Box"]);
+  });
 });

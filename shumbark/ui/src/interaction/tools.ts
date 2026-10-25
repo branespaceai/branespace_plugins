@@ -334,7 +334,7 @@ export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTo
       active = {
         creation: beginCreation(kind, plane, start),
         gesture: context.session.gesture(`Create ${name}`, [id]),
-        node: { type: "primitive", id, name, kind, color, hidden: false, frozen: false, extraParams: {}, extra: {} },
+        node: { type: "primitive", id, name, kind, color, hidden: false, frozen: false, modifiers: [], extraParams: {}, extra: {} },
         from: start, fromY: pointer.point.y, last: start,
       };
       context.prompt(STEP_PROMPTS[currentStep(active.creation)]);

@@ -1,7 +1,8 @@
-/** Creation parameters of parametric objects: typed, bounded, with Max-like labels and defaults. */
+/** Parameters of objects and modifiers: typed, bounded, with Max-like labels and defaults. */
 
-export type ParamType = "length" | "integer" | "boolean";
-export type ParamValue = number | boolean;
+/** Lengths are in scene units, angles in degrees, numbers unitless; a choice stores one of its option values. */
+export type ParamType = "length" | "integer" | "boolean" | "angle" | "number" | "choice";
+export type ParamValue = number | boolean | string;
 export type ParamValues = Readonly<Record<string, ParamValue>>;
 
 export interface ParamSpec {
@@ -11,11 +12,14 @@ export interface ParamSpec {
   readonly default: ParamValue;
   readonly min?: number;
   readonly max?: number;
+  /** For choices: each option's stored value and its label. */
+  readonly options?: readonly (readonly [value: string, label: string])[];
 }
 
 export class ParamError extends Error {}
 
 const LENGTH_LIMIT = 1e7;
+const ANGLE_LIMIT = 36000;
 
 export const length = (key: string, label: string, value: number, signed = false): ParamSpec =>
   ({ key, label, type: "length", default: value, min: signed ? -LENGTH_LIMIT : 0, max: LENGTH_LIMIT });
@@ -23,10 +27,17 @@ export const count = (key: string, label: string, value: number, min: number, ma
   ({ key, label, type: "integer", default: value, min, max });
 export const flag = (key: string, label: string, value: boolean): ParamSpec =>
   ({ key, label, type: "boolean", default: value });
+export const angle = (key: string, label: string, value: number): ParamSpec =>
+  ({ key, label, type: "angle", default: value, min: -ANGLE_LIMIT, max: ANGLE_LIMIT });
+export const amount = (key: string, label: string, value: number, min: number, max: number): ParamSpec =>
+  ({ key, label, type: "number", default: value, min, max });
+export const choice = (key: string, label: string, options: readonly (readonly [string, string])[], value: string): ParamSpec =>
+  ({ key, label, type: "choice", default: value, options });
 
 /** Clamp and round a value to what the spec admits; non-finite numbers become the default. */
 export function fitParam(spec: ParamSpec, value: unknown): ParamValue {
   if (spec.type === "boolean") return typeof value === "boolean" ? value : Boolean(spec.default);
+  if (spec.type === "choice") return spec.options?.some(([option]) => option === value) ? (value as string) : spec.default;
   if (typeof value !== "number" || !Number.isFinite(value)) return spec.default;
   const rounded = spec.type === "integer" ? Math.round(value) : value;
   return Math.min(spec.max ?? Infinity, Math.max(spec.min ?? -Infinity, rounded));
@@ -55,3 +66,7 @@ export const num = (params: ParamValues, key: string): number => {
   return typeof value === "number" ? value : 0;
 };
 export const bool = (params: ParamValues, key: string): boolean => params[key] === true;
+export const text = (params: ParamValues, key: string): string => {
+  const value = params[key];
+  return typeof value === "string" ? value : "";
+};

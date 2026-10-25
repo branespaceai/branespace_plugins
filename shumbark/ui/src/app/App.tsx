@@ -88,6 +88,8 @@ export function App(props: { view?: BraneView }) {
     // Undo during a creation or a drag only drops it.
     undo: () => { if (!editing.interrupt()) session.undo(); },
     redo: () => { if (!editing.pointerTool().engaged()) session.redo(); },
+    hold: () => { editing.interrupt(); session.hold(); },
+    fetchHeld: () => { editing.interrupt(); session.fetchHeld(); },
     deleteSelection: editing.deleteSelection,
     selectAll: editing.selectAll,
     selectNone: editing.selectNone,
@@ -198,6 +200,7 @@ export function App(props: { view?: BraneView }) {
     hasObjects: session.scene().nodes.some((node) => node.type === "primitive" && !node.hidden && !node.frozen),
     hasSelection: session.selection().length > 0,
     hasHidden: session.scene().nodes.some((node) => node.type === "primitive" && node.hidden),
+    canFetch: session.holding(),
     hasFrozen: session.scene().nodes.some((node) => node.type === "primitive" && node.frozen),
     creating: editing.creating(),
     mac,

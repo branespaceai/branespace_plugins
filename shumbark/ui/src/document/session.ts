@@ -35,12 +35,15 @@ export class DocumentSession {
   readonly busy: Accessor<FileAction | undefined>;
   readonly status: Accessor<string>;
   readonly lastWrite: Accessor<LastWrite | undefined>;
+  /** Whether Hold has kept a scene for Fetch. */
+  readonly holding: Accessor<boolean>;
   readonly #setScene: (scene: Scene) => void;
   readonly #setSelection: (ids: readonly string[]) => void;
   readonly #setFileName: (name: string | undefined) => void;
   readonly #setBusy: (action: FileAction | undefined) => void;
   readonly #setStatus: (text: string) => void;
   readonly #setLastWrite: (write: LastWrite | undefined) => void;
+  readonly #setHolding: (holding: boolean) => void;
   /** Bumped whenever the history or the open gesture changes, which neither can signal by itself. */
   readonly #version: Accessor<number>;
   readonly #setVersion: (update: (version: number) => number) => void;
@@ -51,6 +54,7 @@ export class DocumentSession {
   #target: string | undefined;
   #preserved: readonly ContainerChunk[] = [];
   #view: BraneView | undefined;
+  #held: Scene | undefined;
 
   /** Unsaved: the scene differs from what the last save or download wrote, or a gesture is changing it. */
   readonly dirty: Accessor<boolean> = () => {
@@ -78,6 +82,7 @@ export class DocumentSession {
     // Every report counts, even a repeat ("Save cancelled." twice), so it replaces any newer viewport hint.
     [this.status, this.#setStatus] = createSignal("Ready.", { equals: false });
     [this.lastWrite, this.#setLastWrite] = createSignal<LastWrite | undefined>();
+    [this.holding, this.#setHolding] = createSignal(false);
     [this.#version, this.#setVersion] = createSignal(0);
   }
 
@@ -121,6 +126,23 @@ export class DocumentSession {
     const selection = selectable(this.scene(), ids);
     this.#setSelection(selection);
     if (!this.#gesture) this.#history.replace({ scene: this.#history.value.scene, selection });
+  }
+
+  /** Keeps the scene as it is now, in memory only, so Fetch can bring it back. */
+  hold(): void {
+    this.#closeGesture(true);
+    this.#held = this.#history.value.scene;
+    this.#setHolding(true);
+    this.#setStatus("Held the scene. Fetch brings this state back.");
+  }
+
+  /** Brings back the held scene as one undo step, so even a Fetch can be taken back. */
+  fetchHeld(): boolean {
+    const held = this.#held;
+    if (!held) return false;
+    const changed = this.apply("Fetch", () => held, []);
+    this.#setStatus(changed ? "Fetched the held scene." : "The scene is already as it was held.");
+    return changed;
   }
 
   /** Takes back the last step; an open gesture is cancelled instead. */
@@ -281,6 +303,9 @@ export class DocumentSession {
 
   #reset(scene: Scene): void {
     this.#gesture = undefined;
+    // A held scene belongs to the document it was held from.
+    this.#held = undefined;
+    this.#setHolding(false);
     this.#history.reset({ scene, selection: [] });
     this.#markSaved(this.#history.id);
     this.#show(this.#history.value);

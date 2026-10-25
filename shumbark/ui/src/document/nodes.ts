@@ -1,5 +1,6 @@
-/** Scene nodes: a parametric object recipe with a transform, as stored in the SCNE chunk. */
-import { readParams, ParamError, type ParamValues } from "../geometry/objects/params";
+/** Scene nodes: a parametric object recipe, its modifier stack and a transform, as stored in the SCNE chunk. */
+import { isModifierKind, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
+import { readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 
 export type Vec3 = readonly [number, number, number];
@@ -19,10 +20,28 @@ export interface PrimitiveNode {
   readonly color: number;
   readonly hidden: boolean;
   readonly frozen: boolean;
+  /** Modifiers applied to the primitive, the first one first (the bottom of the stack). */
+  readonly modifiers: readonly StackEntry[];
   /** Parameters and fields from a newer release, written back unchanged. */
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
 }
+
+export interface Modifier {
+  readonly type: "modifier";
+  /** Unique within its node: m1, m2, ... */
+  readonly id: string;
+  readonly kind: ModifierKind;
+  readonly enabled: boolean;
+  readonly params: ParamValues;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/** A modifier of a kind this release does not know: kept verbatim and skipped when the stack is evaluated. */
+export interface ForeignModifier { readonly type: "foreign"; readonly id: string; readonly kind: string; readonly raw: Readonly<Record<string, unknown>> }
+export type StackEntry = Modifier | ForeignModifier;
+export const MAX_MODIFIERS = 64;
 
 /** A node of a kind this release does not know; it is shown in lists and saved back verbatim. */
 export interface ForeignNode { readonly type: "foreign"; readonly id: string; readonly name: string; readonly kind: string; readonly raw: Readonly<Record<string, unknown>> }
@@ -34,7 +53,8 @@ export class NodeError extends Error {}
 export const MAX_NODES = 100000;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
-const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen"]);
+const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers"]);
+const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params"]);
 /** The largest coordinate a scene file accepts, in scene units. */
 export const COORDINATE_LIMIT = 1e9;
 export const SCALE_RANGE = { min: 1e-6, max: 1e6 } as const;
@@ -69,14 +89,7 @@ export function nodeFromJson(value: unknown): SceneNode {
   if (!id) throw new NodeError("A scene node has no valid id.");
   if (!isPrimitiveKind(item.kind)) return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
   if (!validName(name)) throw new NodeError(`Node ${id} has an invalid name.`);
-  const params = item.params === undefined ? {} : item.params;
-  if (params === null || typeof params !== "object" || Array.isArray(params)) throw new NodeError(`Node ${name} has malformed parameters.`);
-  let read;
-  try {
-    read = readParams(PRIMITIVES[item.kind].params, params as Record<string, unknown>);
-  } catch (error) {
-    throw new NodeError(`${name}: ${error instanceof ParamError ? error.message : "invalid parameters."}`);
-  }
+  const read = readStoredParams(PRIMITIVES[item.kind].params, item.params, name);
   if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
   for (const flag of ["hidden", "frozen"]) {
     if (item[flag] !== undefined && typeof item[flag] !== "boolean") throw new NodeError(`Node ${name} has an invalid ${flag} flag.`);
@@ -84,8 +97,53 @@ export function nodeFromJson(value: unknown): SceneNode {
   return {
     type: "primitive", id, name, kind: item.kind, params: read.params, transform: transformFromJson(item.transform, name),
     color: Number.parseInt(item.color.slice(1), 16), hidden: item.hidden === true, frozen: item.frozen === true,
+    modifiers: modifiersFromJson(item.modifiers, name),
     extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN.has(key))),
   };
+}
+
+function readStoredParams(specs: readonly ParamSpec[], value: unknown, owner: string) {
+  const params = value === undefined ? {} : value;
+  if (params === null || typeof params !== "object" || Array.isArray(params)) throw new NodeError(`${owner} has malformed parameters.`);
+  try {
+    return readParams(specs, params as Record<string, unknown>);
+  } catch (error) {
+    throw new NodeError(`${owner}: ${error instanceof ParamError ? error.message : "invalid parameters."}`);
+  }
+}
+
+function modifiersFromJson(value: unknown, name: string): StackEntry[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_MODIFIERS) throw new NodeError(`Node ${name} has a malformed modifier stack.`);
+  const entries = value.map((raw): StackEntry => {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new NodeError(`Node ${name} has a malformed modifier.`);
+    const item = raw as Record<string, unknown>;
+    if (typeof item.id !== "string" || !ID.test(item.id)) throw new NodeError(`A modifier on ${name} has no valid id.`);
+    if (!isModifierKind(item.kind)) return { type: "foreign", id: item.id, kind: String(item.kind ?? "unknown"), raw: item };
+    if (item.enabled !== undefined && typeof item.enabled !== "boolean") throw new NodeError(`A modifier on ${name} has an invalid enabled flag.`);
+    const read = readStoredParams(MODIFIERS[item.kind].params, item.params, `${MODIFIERS[item.kind].label} on ${name}`);
+    return {
+      type: "modifier", id: item.id, kind: item.kind, enabled: item.enabled !== false, params: read.params, extraParams: read.extra,
+      extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key))),
+    };
+  });
+  if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new NodeError(`Two modifiers on ${name} share an id.`);
+  return entries;
+}
+
+function modifierToJson(entry: StackEntry): Record<string, unknown> {
+  if (entry.type === "foreign") return { ...entry.raw };
+  return { ...entry.extra, id: entry.id, kind: entry.kind, enabled: entry.enabled, params: { ...entry.extraParams, ...entry.params } };
+}
+
+/** The next free modifier id on a node, such as m3. */
+export function nextModifierId(entries: readonly StackEntry[]): string {
+  let highest = 0;
+  for (const entry of entries) {
+    const match = /^m(\d+)$/.exec(entry.id);
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return `m${highest + 1}`;
 }
 
 export function nodeToJson(node: SceneNode): Record<string, unknown> {
@@ -94,6 +152,8 @@ export function nodeToJson(node: SceneNode): Record<string, unknown> {
     ...node.extra, id: node.id, name: node.name, kind: node.kind, params: { ...node.extraParams, ...node.params },
     transform: { position: [...node.transform.position], rotation: [...node.transform.rotation], scale: [...node.transform.scale] },
     color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
+    // Files without modifiers stay as they were before modifiers existed.
+    ...(node.modifiers.length ? { modifiers: node.modifiers.map(modifierToJson) } : {}),
   };
 }
 

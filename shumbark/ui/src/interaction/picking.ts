@@ -5,7 +5,7 @@
 import { Matrix3, Matrix4, Vector2, Vector3, type Ray } from "three";
 import type { Scene } from "../document/scene";
 import { meshBounds, triangulateCorners, uniqueEdges, type PolyMesh } from "../geometry/mesh/polymesh";
-import { primitiveMesh } from "../geometry/objects/primitives";
+import { nodeMesh } from "../document/evaluate";
 import { transformMatrix } from "../document/transforms";
 import { toScreen, type ViewCamera } from "../viewports/camera";
 
@@ -27,7 +27,7 @@ const cached = <T>(map: WeakMap<PolyMesh, T>, mesh: PolyMesh, make: (mesh: PolyM
 /** Objects that can be picked: shown, not frozen, of a kind this release knows. */
 export function pickables(scene: Scene): Pickable[] {
   return scene.nodes.flatMap((node) => node.type === "primitive" && !node.hidden && !node.frozen
-    ? [{ id: node.id, mesh: primitiveMesh(node.kind, node.params), matrix: transformMatrix(node.transform) }]
+    ? [{ id: node.id, mesh: nodeMesh(node), matrix: transformMatrix(node.transform) }]
     : []);
 }
 

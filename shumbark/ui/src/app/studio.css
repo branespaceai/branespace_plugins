@@ -122,6 +122,27 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-spinner-up::after { border-top-width: 0; border-bottom-color: currentColor; }
 .sb-spinner-down::after { border-bottom-width: 0; border-top-color: currentColor; }
 .sb-check { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.sb-choice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; }
+.sb-choice-label { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.sb-choice-buttons { display: inline-flex; overflow: hidden; border: 1px solid var(--br-border); border-radius: 3px; }
+.sb-choice-button {
+  min-width: 26px; height: 22px; padding: 0 6px; border: 0; color: var(--br-text-secondary); background: none;
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.sb-choice-button + .sb-choice-button { border-left: 1px solid var(--br-border); }
+.sb-choice-button[aria-pressed="true"] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, transparent); }
+.sb-stack {
+  max-height: 160px; margin: 0; padding: 2px; overflow-y: auto; list-style: none;
+  border: 1px solid var(--br-border); border-radius: 3px; background: var(--br-canvas);
+}
+.sb-stack-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px; align-items: center; border-radius: 2px; }
+.sb-stack-row[data-current] { background: color-mix(in srgb, var(--br-accent) 28%, transparent); }
+.sb-stack-check { width: 14px; height: 14px; margin: 0 2px; }
+.sb-stack-entry {
+  min-width: 0; padding: 3px 4px; overflow: hidden; border: 0; color: inherit; background: none;
+  font: inherit; font-size: 12px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.sb-stack-actions { display: flex; gap: 2px; }
 .sb-name-list { max-height: 280px; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--br-border); border-radius: 4px; }
 .sb-name-list li { padding: 2px 6px; }
 .sb-name-entry { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
