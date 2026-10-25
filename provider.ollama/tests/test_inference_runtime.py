@@ -170,7 +170,9 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         )
 
         with (
-            patch.object(module, "_require_current_ollama_local_model") as require_model,
+            patch.object(
+                module, "_require_current_ollama_local_model", return_value=("a" * 64, {})
+            ) as require_model,
             patch.object(
                 module,
                 "_post_ollama_json",
@@ -274,7 +276,9 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
 
         fake_context = FakeOllamaContext(settings={})
         with (
-            patch.object(module, "_require_current_ollama_local_model") as require_model,
+            patch.object(
+                module, "_require_current_ollama_local_model", return_value=("a" * 64, {})
+            ) as require_model,
             patch.object(
                 module,
                 "_post_ollama_json",

@@ -155,6 +155,15 @@ def handle_agent_run(request: Any, context: Any) -> Any:
         if execution_profile in _CONVERSATION_HISTORY_AGENT_RUN_EXECUTION_PROFILES
         else {}
     )
+    if execution_profile in _CONVERSATION_HISTORY_AGENT_RUN_EXECUTION_PROFILES and getattr(
+        history, "context_preparation_available", False
+    ):
+        cursor, groups = 0, []
+        for message in history.messages:
+            end = cursor + 1 + len(message.content)
+            groups.append((cursor, end))
+            cursor = end
+        invocation_kwargs["conversation_history_groups"] = tuple(groups)
     delegated = context.invoke_bound_model_inference(narrowed, **invocation_kwargs)
     _emit_status(context, "Processing the model response.")
     response_envelope = getattr(delegated, "response_envelope", None)

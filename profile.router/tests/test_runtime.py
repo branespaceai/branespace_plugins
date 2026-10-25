@@ -63,7 +63,7 @@ class ProfileRouterRegistrationTests(unittest.TestCase):
         self.assertEqual(sorted(manifest["runtime_artifacts"]), actual)
         self.assertEqual(manifest["migrations"], [])
         self.assertEqual(manifest["event_types"], [])
-        self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
+        self.assertEqual(manifest["capabilities"]["requires"], ["model.infer", "context.compact"])
 
     def test_settings_require_one_explicit_dynamic_model_and_the_same_default_guidance(self):
         settings = json.loads((ROOT / "plugin.json").read_text())["settings_schema"]

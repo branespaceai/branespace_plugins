@@ -40,7 +40,7 @@ _ALLOWED_URLS = frozenset(
     ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",)
 )
 _GENERATION_URL = re.compile(
-    r"https://generativelanguage\.googleapis\.com/v1beta/models/[A-Za-z0-9][A-Za-z0-9._-]{0,254}:generateContent"
+    r"https://generativelanguage\.googleapis\.com/v1beta/models/[A-Za-z0-9][A-Za-z0-9._-]{0,254}(?::generateContent|:countTokens)?"
 )
 
 
@@ -568,7 +568,7 @@ BODY_INVALID = b"B"
 BODY_OVERSIZED = b"L"
 ALLOWED_URLS = frozenset(("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",))
 GENERATION_URL = re.compile(
-    r"https://generativelanguage\.googleapis\.com/v1beta/models/[A-Za-z0-9][A-Za-z0-9._-]{0,254}:generateContent"
+    r"https://generativelanguage\.googleapis\.com/v1beta/models/[A-Za-z0-9][A-Za-z0-9._-]{0,254}(?::generateContent|:countTokens)?"
 )
 
 class RedirectRejected(Exception):

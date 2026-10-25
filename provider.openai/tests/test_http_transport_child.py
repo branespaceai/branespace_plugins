@@ -54,7 +54,7 @@ def tearDownModule():
 @contextmanager
 def loopback_child_program(url: str) -> Iterator[None]:
     child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
-    if child_program.count(OPENAI_RESPONSES_URL) != 1:
+    if child_program.count(f'"{OPENAI_RESPONSES_URL}"') != 1:
         raise AssertionError("OpenAI child URL pin changed unexpectedly")
     with (
         patch.object(transport, "_ALLOWED_URLS", frozenset((url,))),

@@ -19,12 +19,14 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     MODEL_INFER_CONTRACT_ID,
     MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
 )
+from branespace.plugin_api.model_context import model_native_payload
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
 )
 
 import anthropic_structured
+from anthropic_context import prepare_model_request
 from anthropic_discovery import catalog_maximum, catalog_payload, resolve_options
 from anthropic_messages import (
     API_VERSION,
@@ -51,6 +53,7 @@ def register(context) -> None:
         capability_name="model.infer",
         risk_class="high",
         handler=handle_model_infer,
+        model_request_preparer=prepare_model_request,
     )
     for contract_id, digest in (
         (MODEL_INFER_CONTRACT_ID, MODEL_INFER_CONTRACT_DIGEST),
@@ -109,6 +112,7 @@ def handle_model_infer(request, context):
         return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     try:
         connection = context.require_default_connection(CONNECTION_TYPE_ID)
+        native = model_native_payload(context, request.payload, native)
         request = _request(connection, url=MESSAGES_URL, payload=native)
     except Exception:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)

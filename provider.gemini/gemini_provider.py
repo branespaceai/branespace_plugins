@@ -14,10 +14,10 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     MODEL_INFER_REQUEST_SCHEMA_ID,
     MODEL_INFER_RESPONSE_SCHEMA_ID,
     ModelInferenceContractValidationError,
-    ModelInferenceRequest,
     ModelInferenceResponse,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import model_native_payload
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
@@ -31,14 +31,12 @@ from gemini_api import (
     GeminiProviderError,
     credential,
     request_json,
-    valid_model_id,
 )
+from gemini_context import native_request, prepare_model_request
 from gemini_discovery import resolve_account_catalog, resolve_model_options
 from gemini_structured import (
     MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
     MODEL_INFER_STRUCTURED_CONTRACT_ID,
-    ModelInferenceStructuredRequest,
-    schema_instruction,
     structured_result,
 )
 from gemini_transport import GeminiHttpTransportError
@@ -64,6 +62,7 @@ def register(context):
         capability_name=MODEL_INFER_CAPABILITY_NAME,
         risk_class="high",
         handler=handle_model_infer,
+        model_request_preparer=prepare_model_request,
     )
     context.declare_provider_contract(
         provider_id=PROVIDER_ID,
@@ -92,24 +91,9 @@ def register(context):
 def handle_model_infer(request, context):
     try:
         structured = isinstance(request.payload, Mapping) and "result_schema" in request.payload
-        parsed = (
-            ModelInferenceStructuredRequest if structured else ModelInferenceRequest
-        ).from_payload(request.payload)
+        parsed, payload = native_request(request.payload)
         model = selected_model_id(parsed.payload)
-        if not valid_model_id(model):
-            raise ModelInferenceContractValidationError("invalid model target")
-        payload = {
-            "contents": [
-                {"role": "user", "parts": [{"text": value} for value in parsed.text_inputs]}
-            ],
-            "generationConfig": {"candidateCount": 1, "responseModalities": ["TEXT"]},
-            "store": False,
-        }
-        if structured:
-            payload["systemInstruction"] = schema_instruction(parsed)
-        generation = parsed.payload.get("generation", {})
-        if "max_output_tokens" in generation:
-            payload["generationConfig"]["maxOutputTokens"] = generation["max_output_tokens"]
+        payload = model_native_payload(context, request.payload, payload)
         connection = context.require_default_connection(CONNECTION_TYPE)
         key = credential(connection)
         raw = request_json(

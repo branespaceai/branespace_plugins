@@ -1,0 +1,144 @@
+{
+  "id": "ai.branespace.context.compaction",
+  "name": "Context Compaction",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "compaction_runtime.provider:register"
+  },
+  "runtime_artifacts": [
+    "compaction_runtime/__init__.py",
+    "compaction_runtime/provider.py",
+    "compaction_runtime/settings.py",
+    "compaction_runtime/strategy.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "context.compact",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.context_assembly",
+            "contract_id": "context.compact.v1",
+            "contract_digest": "sha256:6e9cdd1b8c46704f796891591bde1aeedc5ba589857529098e2af5927b71b2f1"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "model.infer"
+    ],
+    "contract_requirements": [
+      {
+        "name": "model.infer",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          }
+        ]
+      }
+    ]
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "fallback_context_tokens": {
+        "type": "integer",
+        "title": "Unknown model context (tokens)",
+        "default": 32000,
+        "minimum": 1,
+        "description": "Used only when the selected provider cannot report an effective input capacity and no exact model override exists. This is an assumption, not a detected model limit."
+      },
+      "output_reserve_tokens": {
+        "type": "integer",
+        "title": "Maximum response reserve (tokens)",
+        "default": 4096,
+        "minimum": 1,
+        "description": "Default generation allowance, also bounded by the response share and reported model limits. An explicit per-request output allowance remains explicit."
+      },
+      "output_reserve_percent": {
+        "type": "integer",
+        "title": "Maximum response share of context (%)",
+        "default": 50,
+        "minimum": 1,
+        "maximum": 99,
+        "description": "Scales the default response reserve for small context windows so input retains room. This does not change a known model limit."
+      },
+      "estimation_margin_percent": {
+        "type": "integer",
+        "title": "Estimated token safety margin (%)",
+        "default": 15,
+        "minimum": 0,
+        "maximum": 99
+      },
+      "compact_to_percent": {
+        "type": "integer",
+        "title": "Context target after compaction (%)",
+        "default": 70,
+        "minimum": 1,
+        "maximum": 99
+      },
+      "preparation_source_bytes": {
+        "type": "integer",
+        "title": "Preparation text budget (bytes)",
+        "default": 33554432,
+        "minimum": 1,
+        "description": "Maximum source text loaded together while preparing a request (32 MiB initially). Larger histories are summarized incrementally with complete coverage. This is a local memory policy, not a model token limit; serialization, metadata and one individual source require additional memory."
+      },
+      "model_overrides": {
+        "type": "array",
+        "title": "Unknown model overrides",
+        "default": [],
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider_id": {
+              "type": "string",
+              "title": "Provider ID",
+              "description": "The exact provider for this model; another provider with the same model name is unaffected.",
+              "minLength": 1,
+              "unpadded": true
+            },
+            "connection_id": {
+              "type": "string",
+              "title": "Connection ID (optional)",
+              "description": "Leave empty for all connections of this provider and model. A matching connection-specific entry takes precedence.",
+              "minLength": 1,
+              "unpadded": true
+            },
+            "model_id": {
+              "type": "string",
+              "title": "Model name",
+              "description": "Use the exact model name or router alias reported by the selected provider.",
+              "minLength": 1,
+              "unpadded": true
+            },
+            "context_window_tokens": {
+              "type": "integer",
+              "title": "Context window (tokens)",
+              "description": "Used only when capacity is unknown. Provider-reported constraints still apply.",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "provider_id",
+            "model_id",
+            "context_window_tokens"
+          ]
+        }
+      }
+    },
+    "required": []
+  }
+}

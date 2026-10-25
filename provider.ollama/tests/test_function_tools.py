@@ -20,7 +20,6 @@ from branespace.plugin_api.contracts.agent_tools_v1 import (
     tool_definition_set_digest,
 )
 from branespace.plugin_api.contracts.model_infer_tools_v1 import (
-    MAX_MODEL_INSTRUCTIONS_BYTES,
     ModelInferenceToolsResponse,
 )
 from branespace.plugin_api.contracts.models.infer_contextual_tools_v4 import (
@@ -618,8 +617,7 @@ class OllamaFunctionToolTests(unittest.TestCase):
         del missing["instructions"]
         invalid = [missing]
         invalid.extend(
-            valid | {"instructions": value}
-            for value in (None, True, [], "", " \t\n", "\ud800", "x" * 262_145)
+            valid | {"instructions": value} for value in (None, True, [], "", " \t\n", "\ud800")
         )
         invalid.extend(valid | {"schema_version": version} for version in (1, 2, 3.0, True, 5))
         invalid.extend(
@@ -637,16 +635,12 @@ class OllamaFunctionToolTests(unittest.TestCase):
                 self.assertEqual(calls, [])
                 self.assertEqual(context.requested_connection_type_ids, [])
 
-    def test_instruction_utf8_limit_is_preserved_without_truncation(self):
-        instructions = "é" * (MAX_MODEL_INSTRUCTIONS_BYTES // 2)
-        self.assertEqual(len(instructions.encode("utf-8")), 262_144)
+    def test_large_instructions_are_preserved_for_native_budget_measurement(self):
+        instructions = "é" * 150_000
+        self.assertEqual(len(instructions.encode("utf-8")), 300_000)
         payload = instruction_request() | {"instructions": instructions}
         _, calls, _ = self.invoke(payload, native_response(content="Finished"))
         self.assertEqual(calls[-1]["body"]["messages"][0]["content"], instructions)
-        result, calls, context = self.invoke(payload | {"instructions": instructions + "é"}, {})
-        self.assertEqual(result.code, CapabilityProviderFailureCode.REQUEST_REJECTED)
-        self.assertEqual(calls, [])
-        self.assertEqual(context.requested_connection_type_ids, [])
 
     def test_v4_uses_large_untrusted_proposals_without_upgrading_legacy_limits(self):
         for extra in (0, 2):

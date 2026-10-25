@@ -191,7 +191,6 @@ class AnthropicInferenceTests(unittest.TestCase):
         for reason, expected in (
             ("end_turn", "complete"),
             ("max_tokens", "max_output_tokens"),
-            ("model_context_window_exceeded", "max_output_tokens"),
             ("refusal", "provider_stopped"),
         ):
             data = response()
@@ -317,3 +316,115 @@ class AnthropicDiscoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnthropicContextPreparationTests(unittest.TestCase):
+    def test_oversized_counter_body_preserves_facts_without_disclosing_context(self):
+        from anthropic_context import prepare_model_request
+
+        payload = request()
+        payload["input"] = [{"type": "text", "text": "long context " * 1000}]
+        with (
+            patch("branespace_anthropic_http_transport._HTTP_TRANSPORT_MAX_INPUT_BYTES", 90000),
+            patch.object(
+                provider,
+                "run_anthropic_http_transport_process",
+                return_value=b'{"id":"resolved-model","max_input_tokens":200000}',
+            ) as transport,
+        ):
+            prepared = prepare_model_request(SimpleNamespace(payload=payload), context())
+        self.assertEqual(transport.call_count, 1)
+        self.assertIn("/v1/models/", transport.call_args.args[0].full_url)
+        self.assertIsNone(prepared.measurement.input_tokens)
+        self.assertEqual(prepared.measurement.kind, "unsupported")
+        self.assertEqual(prepared.facts.context_window_tokens, 200000)
+
+    def test_counted_native_input_and_dispatched_input_are_identical(self):
+        from branespace.app.services.governance.connection_context.native_model import (
+            NativeModelRequestCustody,
+        )
+
+        from anthropic_context import prepare_model_request
+
+        payload = request()
+        ctx = context()
+        with patch.object(
+            provider,
+            "run_anthropic_http_transport_process",
+            side_effect=[
+                json.dumps({"max_input_tokens": 200000, "max_tokens": 64000}).encode(),
+                json.dumps({"input_tokens": 37}).encode(),
+            ],
+        ) as transport:
+            prepared = prepare_model_request(SimpleNamespace(payload=payload), ctx)
+        counted = json.loads(transport.call_args.args[0].data)
+        self.assertEqual(counted["messages"], prepared.native_request["messages"])
+        self.assertNotIn("max_tokens", counted)
+        self.assertEqual(prepared.measurement.input_tokens, 37)
+        self.assertEqual(prepared.measurement.kind, "estimated")
+        self.assertEqual(prepared.facts.context_window_tokens, 200000)
+        custody = NativeModelRequestCustody(prepared)
+        ctx.model_request_prepared = True
+        ctx.consume_prepared_model_request = custody.consume
+        with patch.object(
+            provider,
+            "run_anthropic_http_transport_process",
+            return_value=json.dumps(response()).encode(),
+        ) as send:
+            provider.handle_model_infer(SimpleNamespace(payload=payload), ctx)
+        self.assertEqual(json.loads(send.call_args.args[0].data), dict(prepared.native_request))
+        custody.require_consumed()
+
+    def test_false_token_count_is_not_zero(self):
+        from branespace.plugin_api.model_context import ContextBudgetError
+
+        from anthropic_context import prepare_model_request
+
+        with (
+            patch.object(
+                provider,
+                "run_anthropic_http_transport_process",
+                side_effect=[
+                    b"{}",
+                    b'{"input_tokens":false}',
+                ],
+            ),
+            self.assertRaises(ContextBudgetError),
+        ):
+            prepare_model_request(SimpleNamespace(payload=request()), context())
+
+    def test_reported_window_reserves_output_before_input_admission(self):
+        from branespace.plugin_api.model_context import (
+            ContextBudgetPolicy,
+            ModelContextTarget,
+            resolve_context_budget,
+        )
+
+        from anthropic_context import prepare_model_request
+
+        with patch.object(
+            provider,
+            "run_anthropic_http_transport_process",
+            side_effect=[
+                b'{"max_input_tokens":200000,"max_tokens":64000}',
+                b'{"input_tokens":150000}',
+            ],
+        ):
+            prepared = prepare_model_request(SimpleNamespace(payload=request()), context())
+        policy = ContextBudgetPolicy(
+            "fixture",
+            32000,
+            64000,
+            15,
+            70,
+            preparation_source_bytes=1048576,
+            output_reserve_percent=50,
+        )
+        budget = resolve_context_budget(
+            ModelContextTarget("provider", "connection", "model", "release"),
+            prepared.facts,
+            policy,
+            output_tokens=64000,
+        )
+        self.assertEqual(budget.input_token_limit, 136000)
+        self.assertFalse(prepared.measurement.fits(budget))

@@ -44,6 +44,7 @@ _ALLOWED_URLS = frozenset(
         "https://api.openai.com/v1/embeddings",
         "https://api.openai.com/v1/models",
         "https://api.openai.com/v1/responses",
+        "https://api.openai.com/v1/responses/input_tokens",
     )
 )
 
@@ -580,6 +581,7 @@ ALLOWED_URLS = frozenset((
     "https://api.openai.com/v1/embeddings",
     "https://api.openai.com/v1/models",
     "https://api.openai.com/v1/responses",
+    "https://api.openai.com/v1/responses/input_tokens",
 ))
 
 class RedirectRejected(Exception):

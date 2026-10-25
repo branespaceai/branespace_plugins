@@ -100,7 +100,15 @@ class OllamaProviderOptionsTests(unittest.TestCase):
                 {
                     "model_id": OLLAMA_INFERENCE_MODEL_ID,
                     "availability": "available",
-                    "resolved_target": None,
+                    "resolved_target": {
+                        "schema_id": "model.context_facts.v1",
+                        "context_window_tokens": 8192,
+                        "runtime_context_tokens": None,
+                        "input_token_limit": None,
+                        "output_token_limit": None,
+                        "requires_runtime_allocation": True,
+                        "model_revision": "b" * 64,
+                    },
                 },
             ),
         )
@@ -661,7 +669,8 @@ class OllamaDiscoveryCacheTests(unittest.TestCase):
                     [option["model_id"] for option in result["options"]], sorted(models)
                 )
         self.assertEqual(
-            [call["method"] for call in http.calls], ["GET", "POST", "POST", "GET", "GET", "GET"]
+            [call["method"] for call in http.calls],
+            ["GET", "GET", "POST", "POST", "GET", "GET", "GET", "GET"],
         )
 
     def test_endpoint_settings_and_model_digest_partition_cached_facts(self):

@@ -7,6 +7,7 @@ import json
 import math
 import os
 import queue
+import re
 import struct
 import subprocess
 import sys
@@ -39,6 +40,7 @@ _ALLOWED_URLS = frozenset(
     (
         "https://api.anthropic.com/v1/models?limit=256",
         "https://api.anthropic.com/v1/messages",
+        "https://api.anthropic.com/v1/messages/count_tokens",
     )
 )
 
@@ -488,7 +490,12 @@ def _read_exact(stream: object, amount: int) -> bytes:
 
 
 def _require_anthropic_url(value: object) -> None:
-    if type(value) is not str or value not in _ALLOWED_URLS:
+    if type(value) is not str or (
+        value not in _ALLOWED_URLS
+        and not re.fullmatch(
+            r"https://api\.anthropic\.com/v1/models/[A-Za-z0-9][A-Za-z0-9._-]{0,254}", value
+        )
+    ):
         raise AnthropicHttpTransportError("provider network failure")
 
 
@@ -536,6 +543,7 @@ _HTTP_TRANSPORT_CHILD_PROGRAM = r"""
 import base64
 import http.client
 import json
+import re
 import math
 import os
 import struct
@@ -565,6 +573,7 @@ BODY_OVERSIZED = b"L"
 ALLOWED_URLS = frozenset((
     "https://api.anthropic.com/v1/models?limit=256",
     "https://api.anthropic.com/v1/messages",
+    "https://api.anthropic.com/v1/messages/count_tokens",
 ))
 
 class RedirectRejected(Exception):
@@ -582,7 +591,10 @@ class BodyOversized(Exception):
     pass
 
 def require_url(value):
-    if type(value) is not str or value not in ALLOWED_URLS:
+    if type(value) is not str or (
+        value not in ALLOWED_URLS
+        and not re.fullmatch(r"https://api\.anthropic\.com/v1/models/[A-Za-z0-9][A-Za-z0-9._-]{0,254}", value)
+    ):
         raise ValueError
 
 def http_failure_status(value):

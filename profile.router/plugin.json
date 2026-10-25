@@ -20,13 +20,14 @@
           {
             "steward_plugin_id": "ai.branespace.core.tools",
             "contract_id": "profile.route.v1",
-            "contract_digest": "sha256:33ce81d25fc79fdbedbdff09615ee4e325f3fd2024b9e0c85f7b99a0a9561fa2"
+            "contract_digest": "sha256:64186cd53a90858f76fa3c2f4c8708ee9d90b88f3070af8b327f589ece2ca7a3"
           }
         ]
       }
     ],
     "requires": [
-      "model.infer"
+      "model.infer",
+      "context.compact"
     ],
     "contract_requirements": [
       {
@@ -36,6 +37,16 @@
             "steward_plugin_id": "ai.branespace.core.models",
             "contract_id": "model.infer.structured.v1",
             "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          }
+        ]
+      },
+      {
+        "name": "context.compact",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.context_assembly",
+            "contract_id": "context.compact.v1",
+            "contract_digest": "sha256:6e9cdd1b8c46704f796891591bde1aeedc5ba589857529098e2af5927b71b2f1"
           }
         ]
       }
@@ -96,6 +107,8 @@
         "x-branespace-ui": "multiline"
       }
     },
-    "required": ["classifier_model"]
+    "required": [
+      "classifier_model"
+    ]
   }
 }

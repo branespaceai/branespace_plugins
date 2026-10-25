@@ -713,3 +713,40 @@ class OpenAIInputAndEndpointValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenAIContextPreparationTests(unittest.TestCase):
+    def test_oversized_counter_body_is_not_disclosed_or_claimed_as_counted(self):
+        from openai_provider.context import prepare_model_request
+
+        payload = model_request()
+        payload["input"] = [{"type": "text", "text": "long context " * 1000}]
+        ctx = ProviderOperationContext()
+        with (
+            patch("branespace_openai_http_transport._HTTP_TRANSPORT_MAX_INPUT_BYTES", 90000),
+            patch.object(openai_provider, "_post_openai_json") as count,
+        ):
+            prepared = prepare_model_request(SimpleNamespace(payload=payload), ctx)
+        count.assert_not_called()
+        self.assertIsNone(prepared.measurement.input_tokens)
+        self.assertEqual(prepared.measurement.kind, "unsupported")
+        self.assertGreater(prepared.measurement.request_bytes, 10000)
+        self.assertIsNone(prepared.facts.context_window_tokens)
+
+    def test_count_commits_complete_native_request_and_disables_truncation(self):
+        from openai_provider.context import COUNT_URL, prepare_model_request
+
+        request = SimpleNamespace(payload=model_request())
+        ctx = ProviderOperationContext()
+        with patch.object(
+            openai_provider, "_post_openai_json", return_value={"input_tokens": 123}
+        ) as count:
+            prepared = prepare_model_request(request, ctx)
+        self.assertEqual(count.call_args.kwargs["url"], COUNT_URL)
+        self.assertEqual(
+            count.call_args.kwargs["payload"]["input"], prepared.native_request["input"]
+        )
+        self.assertEqual(prepared.native_request["truncation"], "disabled")
+        self.assertNotIn("store", count.call_args.kwargs["payload"])
+        self.assertIsNone(prepared.facts.context_window_tokens)
+        self.assertEqual(prepared.measurement.input_tokens, 123)

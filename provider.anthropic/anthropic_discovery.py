@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from branespace.plugin_api.model_context import model_context_facts_payload
+
 from anthropic_messages import PROVIDER_ID, AnthropicProviderError, require_model_id
 
 OPTIONS_SCHEMA = "model.provider_options.v1"
@@ -81,6 +83,10 @@ def catalog_payload(response, *, maximum):
                 "classification": "account_available",
                 "owned_by": None,
                 "created_at": timestamp,
+                "context_facts": model_context_facts_payload(
+                    input_token_limit=item.get("max_input_tokens"),
+                    output_token_limit=item.get("max_tokens"),
+                ),
             }
         )
     return {

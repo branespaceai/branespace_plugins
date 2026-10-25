@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import tempfile
 import unittest
 from pathlib import Path
@@ -253,6 +254,63 @@ class AgenticProviderContextBindingTests(unittest.TestCase):
 
 
 class AgenticRunInputMappingTests(unittest.TestCase):
+    def test_agent_run_handler_uses_public_context_once_without_retention_or_overrides(
+        self,
+    ) -> None:
+        source = (
+            Path(__file__).resolve().parents[1] / "agentic_engine_runtime/runtime.py"
+        ).read_text(encoding="utf-8")
+        module = ast.parse(source)
+        handler = next(
+            node
+            for node in module.body
+            if isinstance(node, ast.FunctionDef) and node.name == "handle_agent_run"
+        )
+        bound_calls = [
+            node
+            for node in ast.walk(handler)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "context"
+            and node.func.attr == "invoke_bound_model_inference"
+        ]
+        history_calls = [
+            node
+            for node in ast.walk(handler)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "context"
+            and node.func.attr == "read_bounded_conversation_history"
+        ]
+
+        self.assertEqual(len(bound_calls), 1)
+        self.assertEqual(len(bound_calls[0].args), 1)
+        self.assertEqual(len(bound_calls[0].keywords), 1)
+        self.assertIsNone(bound_calls[0].keywords[0].arg)
+        self.assertEqual(len(history_calls), 1)
+        self.assertFalse(
+            any(
+                bound_calls[0] in tuple(ast.walk(node))
+                for node in ast.walk(handler)
+                if isinstance(node, (ast.For, ast.While))
+            )
+        )
+        handler_source = ast.get_source_segment(source, handler)
+        assert handler_source is not None
+        for forbidden in (
+            "provider_id",
+            "plugin_id",
+            "requested_model_id",
+            "capability_name",
+            "route_override",
+            "downstream_provider_id",
+            "global ",
+            "nonlocal ",
+        ):
+            self.assertNotIn(forbidden, handler_source)
+
     @classmethod
     def setUpClass(cls) -> None:
         import_branespace_host()
