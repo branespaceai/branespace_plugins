@@ -34,7 +34,9 @@ _HTTP_TRANSPORT_NETWORK_FAILURE = b"N"
 _HTTP_TRANSPORT_BODY_INVALID = b"B"
 _HTTP_TRANSPORT_BODY_OVERSIZED = b"L"
 _LOOPBACK_HOSTS = frozenset(("localhost", "127.0.0.1", "::1"))
-_ALLOWED_PATHS = frozenset(("/api/tags", "/api/show", "/api/generate", "/api/embed", "/api/chat"))
+_ALLOWED_PATHS = frozenset(
+    ("/api/tags", "/api/show", "/api/ps", "/api/generate", "/api/embed", "/api/chat")
+)
 
 
 class OllamaHttpTransportError(RuntimeError):
@@ -509,7 +511,7 @@ NETWORK_FAILURE = b"N"
 BODY_INVALID = b"B"
 BODY_OVERSIZED = b"L"
 LOOPBACK_HOSTS = frozenset(("localhost", "127.0.0.1", "::1"))
-ALLOWED_PATHS = frozenset(("/api/tags", "/api/show", "/api/generate", "/api/embed", "/api/chat"))
+ALLOWED_PATHS = frozenset(("/api/tags", "/api/show", "/api/ps", "/api/generate", "/api/embed", "/api/chat"))
 
 class RedirectRejected(Exception):
     pass

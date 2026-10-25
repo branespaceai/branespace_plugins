@@ -69,7 +69,6 @@ def response_payload(response, *, request):
     outcome = {
         "end_turn": "complete",
         "max_tokens": "max_output_tokens",
-        "model_context_window_exceeded": "max_output_tokens",
         "refusal": "refused",
         "stop_sequence": "provider_stopped",
     }[stop]

@@ -93,10 +93,16 @@ class AnthropicStructuredTests(unittest.TestCase):
                 self.assertIsInstance(result, CapabilityProviderFailure)
                 self.assertEqual(result.code.value, "provider_failed")
 
+    def test_context_overflow_is_failure_not_output_truncation_or_retry(self):
+        result, _ = self.invoke(
+            structured_response() | {"stop_reason": "model_context_window_exceeded"}
+        )
+        self.assertIsInstance(result, CapabilityProviderFailure)
+        self.assertEqual(result.code.value, "provider_failed")
+
     def test_partial_refused_stopped_results_withhold_any_json(self):
         for stop, outcome in (
             ("max_tokens", "max_output_tokens"),
-            ("model_context_window_exceeded", "max_output_tokens"),
             ("refusal", "refused"),
             ("stop_sequence", "provider_stopped"),
         ):

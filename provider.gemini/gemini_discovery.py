@@ -1,5 +1,7 @@
 """Separate secretless target options and bounded authenticated account discovery."""
 
+from branespace.plugin_api.model_context import model_context_facts_payload
+
 from gemini_api import (
     BASE_URL,
     PROVIDER_ID,
@@ -81,6 +83,10 @@ def resolve_account_catalog(query, context):
                     "classification": "account_available",
                     "owned_by": None,
                     "created_at": None,
+                    "context_facts": model_context_facts_payload(
+                        input_token_limit=model.get("inputTokenLimit"),
+                        output_token_limit=model.get("outputTokenLimit"),
+                    ),
                 }
             )
     records.sort(key=lambda value: value["model_id"])

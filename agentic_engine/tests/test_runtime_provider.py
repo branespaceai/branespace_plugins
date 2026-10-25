@@ -427,55 +427,6 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
         self.assertEqual(len(model_calls), 1)
         self.assertEqual(activity_attempts, ["reasoning_summary", "status"])
 
-    def test_agent_run_handler_uses_public_context_once_without_retention_or_overrides(
-        self,
-    ) -> None:
-        source = RUNTIME_PATH.read_text(encoding="utf-8")
-        module = ast.parse(source)
-        handler = next(
-            node
-            for node in module.body
-            if isinstance(node, ast.FunctionDef) and node.name == "handle_agent_run"
-        )
-        bound_calls = [
-            node
-            for node in ast.walk(handler)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "context"
-            and node.func.attr == "invoke_bound_model_inference"
-        ]
-        history_calls = [
-            node
-            for node in ast.walk(handler)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "context"
-            and node.func.attr == "read_bounded_conversation_history"
-        ]
-
-        self.assertEqual(len(bound_calls), 1)
-        self.assertEqual(len(bound_calls[0].args), 1)
-        self.assertEqual(len(bound_calls[0].keywords), 1)
-        self.assertIsNone(bound_calls[0].keywords[0].arg)
-        self.assertEqual(len(history_calls), 1)
-        self.assertFalse(any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(handler)))
-        handler_source = ast.get_source_segment(source, handler)
-        assert handler_source is not None
-        for forbidden in (
-            "provider_id",
-            "plugin_id",
-            "requested_model_id",
-            "capability_name",
-            "route_override",
-            "downstream_provider_id",
-            "global ",
-            "nonlocal ",
-        ):
-            self.assertNotIn(forbidden, handler_source)
-
     def test_contextual_agent_run_adds_only_current_attachments(self) -> None:
         from agentic_engine_runtime.runtime import handle_agent_run
 

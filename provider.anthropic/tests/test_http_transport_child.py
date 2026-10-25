@@ -36,14 +36,15 @@ STALL_SCENARIOS = (
 @contextmanager
 def loopback_child_program(url: str) -> Iterator[None]:
     child_program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
-    if child_program.count(ANTHROPIC_RESPONSES_URL) != 1:
+    pinned_url = f'"{ANTHROPIC_RESPONSES_URL}"'
+    if child_program.count(pinned_url) != 1:
         raise AssertionError("Anthropic child URL pin changed unexpectedly")
     with (
         patch.object(transport, "_ALLOWED_URLS", frozenset((url,))),
         patch.object(
             transport,
             "_HTTP_TRANSPORT_CHILD_PROGRAM",
-            child_program.replace(ANTHROPIC_RESPONSES_URL, url),
+            child_program.replace(pinned_url, f'"{url}"'),
         ),
     ):
         yield

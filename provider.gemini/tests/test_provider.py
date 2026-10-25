@@ -159,3 +159,53 @@ class GeminiProviderTests(unittest.TestCase):
         )
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["version"], "0.1.1")
+
+
+class GeminiContextPreparationTests(unittest.TestCase):
+    def test_oversized_counter_body_preserves_facts_without_disclosing_context(self):
+        import gemini_context
+
+        value = request()
+        value.payload["input"] = [{"type": "text", "text": "long context " * 1000}]
+        with (
+            patch("gemini_transport._HTTP_TRANSPORT_MAX_INPUT_BYTES", 90000),
+            patch.object(
+                gemini_context, "request_json", return_value={"inputTokenLimit": 1048576}
+            ) as count,
+        ):
+            prepared = gemini_context.prepare_model_request(value, context())
+        self.assertEqual(count.call_count, 1)
+        self.assertNotIn(":countTokens", count.call_args.kwargs["url"])
+        self.assertIsNone(prepared.measurement.input_tokens)
+        self.assertEqual(prepared.measurement.kind, "unsupported")
+        self.assertEqual(prepared.facts.input_token_limit, 1048576)
+
+    def test_count_uses_complete_generate_content_request(self):
+        from branespace.app.services.governance.connection_context.native_model import (
+            NativeModelRequestCustody,
+        )
+
+        import gemini_context
+
+        ctx = context()
+        with patch.object(
+            gemini_context,
+            "request_json",
+            side_effect=[
+                {"inputTokenLimit": 1048576, "outputTokenLimit": 65536},
+                {"totalTokens": 31},
+            ],
+        ) as count:
+            prepared = gemini_context.prepare_model_request(request(), ctx)
+        counted = count.call_args.kwargs["payload"]["generateContentRequest"]
+        self.assertEqual(counted["contents"], prepared.native_request["contents"])
+        self.assertEqual(counted["model"], "models/future-text-2099")
+        self.assertEqual(prepared.measurement.input_tokens, 31)
+        self.assertEqual(prepared.facts.input_token_limit, 1048576)
+        custody = NativeModelRequestCustody(prepared)
+        ctx.model_request_prepared = True
+        ctx.consume_prepared_model_request = custody.consume
+        with patch.object(provider, "request_json", return_value=response()) as send:
+            provider.handle_model_infer(request(), ctx)
+        self.assertEqual(send.call_args.kwargs["payload"], dict(prepared.native_request))
+        custody.require_consumed()

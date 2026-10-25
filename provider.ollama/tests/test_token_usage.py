@@ -50,7 +50,11 @@ class NativeTokenUsageTests(unittest.TestCase):
                     return raw
 
                 with (
-                    patch.object(self.provider, "_require_current_ollama_local_model"),
+                    patch.object(
+                        self.provider,
+                        "_require_current_ollama_local_model",
+                        return_value=("a" * 64, {}),
+                    ),
                     patch.object(self.provider, "_run_ollama_http_transport_process", transport),
                 ):
                     result = self.provider.handle_model_infer(

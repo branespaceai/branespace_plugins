@@ -50,7 +50,7 @@ class AnthropicWireTests(unittest.TestCase):
             messages_url = origin + "/v1/messages"
             catalog_url = origin + "/v1/models?limit=256"
             child = transport._HTTP_TRANSPORT_CHILD_PROGRAM
-            self.assertEqual(child.count(MESSAGES_URL), 1)
+            self.assertEqual(child.count(f'"{MESSAGES_URL}"'), 1)
             self.assertEqual(child.count(CATALOG_URL), 1)
             child = child.replace(MESSAGES_URL, messages_url).replace(CATALOG_URL, catalog_url)
             with ExitStack() as stack:

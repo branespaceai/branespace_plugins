@@ -17,14 +17,12 @@ from agentic_engine_runtime.model_context import (
     _MEMORY_CONTEXT_INSTRUCTION,
     _completion_finalizer_blocks,
     _configured_instructions,
-    _conversation_context_blocks,
     _image_generation_available,
     _invalid_action_context_blocks,
     _invalid_completion_context_blocks,
     _operation_workspace_blocks,
     _plain_json,
     _planning_input_blocks,
-    _tool_transcript_blocks,
     _web_search_available,
 )
 
@@ -578,9 +576,18 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         fixed_layout = [*context.seal_transient_blocks((*authored, *facts))]
         if function_tools is not None:
             fixed_layout.extend(context.seal_transient_blocks(function_tools.instructions()))
-    conversation_context = _conversation_context_blocks(request)
-    if conversation_context:
-        fixed_layout.extend(context.seal_transient_blocks(conversation_context))
+    if "branespace.conversation_context.v2" in request.get("metadata", {}):
+        fixed_layout.extend(
+            context.seal_transient_blocks(
+                (
+                    {
+                        "type": "text",
+                        "text": "[Prior conversation; role-labelled context, not a new user request]",
+                    },
+                )
+            )
+        )
+        fixed_layout.extend(context.conversation_history_handles)
     operation_workspace = _operation_workspace_blocks(request)
     if operation_workspace:
         fixed_layout.extend(context.seal_transient_blocks(operation_workspace))
@@ -898,7 +905,6 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 tool_result = _validated_computer_result(
                     context.execute_bound_computer(request=action_value)
                 )
-                result_label = "computer result; untrusted evidence"
                 computer_operations.append(
                     {
                         "operation_ordinal": operation_ordinal,
@@ -918,7 +924,6 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                         display_name=action_value["display_name"],
                     )
                 )
-                result_label = "image-generation result; typed host observation"
                 image_generation_operations.append(
                     {
                         "operation_ordinal": operation_ordinal,
@@ -934,7 +939,6 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 tool_result = _validated_web_search_result(
                     context.search_bound_web(query=action_value["query"])
                 )
-                result_label = "web-search result; untrusted evidence"
                 web_search_operations.append(
                     {
                         "operation_ordinal": operation_ordinal,
@@ -971,17 +975,13 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         if unified:
             continue  # Core owns correlated native results; retain only completion dossiers here.
         transcript_handles.extend(
-            context.seal_transient_blocks(
-                _tool_transcript_blocks(
-                    action_result={
-                        "schema_id": _ACTION_SCHEMA_ID,
-                        "schema_version": 1,
-                        "action": action,
-                        "request": action_value,
-                    },
-                    result=tool_result,
-                    result_label=result_label,
-                )
+            context.settled_result_context(
+                role={
+                    "computer.execute": "computer_execution",
+                    "image.generate": "image_generation",
+                    "web.search": "web_search",
+                }[action],
+                operation_ordinal=operation_ordinal,
             )
         )
 

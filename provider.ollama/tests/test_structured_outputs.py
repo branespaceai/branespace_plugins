@@ -400,7 +400,9 @@ class StructuredOutputsTests(unittest.TestCase):
     def test_transport_failure_is_sanitized_and_never_retried(self):
         module = load_ollama_provider_module()
         with (
-            patch.object(module, "_require_current_ollama_local_model"),
+            patch.object(
+                module, "_require_current_ollama_local_model", return_value=("a" * 64, {})
+            ),
             patch.object(
                 module,
                 "_run_ollama_http_transport_process",

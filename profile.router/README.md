@@ -27,7 +27,7 @@ Each saved routing Profile keeps its own user-chosen name.
    default do not change this router. Choosing or saving a model does not
    authorize its use. An unconfigured router remains unavailable for routing.
 3. Leave **Routing response budget (tokens)** empty to use the selected
-   provider's default, or enter a positive integer for a custom generation maximum.
+   compactor's configured output reserve, or enter a positive integer for a custom maximum.
    Some models count reasoning within this allowance. This is a ceiling, not a
    requested response length; the provider must accept the chosen limit. Core
    does not guess a model limit or retry an exhausted classification.
@@ -37,9 +37,14 @@ Each saved routing Profile keeps its own user-chosen name.
 5. Create a routing Profile that selects this router and explicitly lists saved
    Basic Inference or current function-tool Agent Profiles, their aliases and
    descriptions. An optional fallback must be one of those same candidates.
-6. Review routing disclosure and the exact classifier model's permission, then
-   select the routing Profile in the conversation's Profile control. Target
-   Profile permissions and operation approvals remain separately required.
+6. Select a context compaction provider on the routing Profile. **Compact** is
+   the default strategy. **Recent context** keeps a locally selected suffix
+   within an editable token allowance and never makes a summary call.
+7. Choose **Save and review access**. The review includes router disclosure, the
+   classifier, and each explicitly reviewed Profile's compaction permissions.
+   Identical grants are applied once. Target tool/computer permissions and
+   per-operation approvals remain separately required. Then select the routing
+   Profile in the conversation's Profile control.
 
 Changing module settings or a target Profile invalidates previously captured
 coordinates. Save/review the routing Profile again to select the new revisions;
@@ -55,7 +60,7 @@ saves one ordinary settings revision; discovery and message dispatch stay read-o
 
 ## Policy and data boundary
 
-The classifier receives the current task, authorized recent conversation text,
+The classifier receives the current task, prepared authorized conversation context,
 ordered candidate aliases/labels/descriptions, attachment media type and byte
 size, and an optional previous alias. Attachment names, paths, content, target
 configuration, credentials and arbitrary tool transcripts are not inputs.
@@ -70,9 +75,11 @@ dependent steps. It does not infer capability from profile names or keywords.
 Classification quality depends on the selected model and accurate candidate
 descriptions; Core validates identity and bounds, not semantic suitability.
 
-The plugin preserves all admitted task/context text and candidate order. If
-framing exceeds the classifier prompt bound, it fails explicitly rather than
-silently dropping context. It calls the host-bound classifier at most once.
+The plugin authors instructions and passes host-issued history/task handles.
+Core protects current intent and candidate order while measuring the complete
+native request against the selected model's capacity. Compaction or explicit
+recent-prefix omission follows the routing Profile's strategy. It calls the
+host-bound classifier at most once.
 A valid response selects one exact alias or reports uncertainty. Only valid
 uncertainty permits Core to apply an explicitly configured fallback; denied,
 unavailable, failed, malformed or uncertain-effect classifier invocations never
@@ -99,3 +106,8 @@ Synthetic classifier tests and disposable Core lifecycle checks establish scoped
 R&D conformance only. They do not establish live model quality, production
 activation, release qualification, or a latency guarantee. No release artifacts
 or dependent repository pins are built by this development workflow.
+
+The Shell displays context preparation on the routing attempt before a destination
+turn exists. Summary inference uses the same exact classifier model with separate
+reviewed authority; an uncertain summary cannot become a fallback or an automatic
+retry. The preparation deadline is editable on the routing Profile.

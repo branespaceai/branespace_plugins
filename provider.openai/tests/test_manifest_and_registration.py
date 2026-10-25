@@ -206,6 +206,8 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
     def test_register_declares_exact_handlers_contracts_authorities_and_resolvers(self) -> None:
         context = RecordingRegistrationContext()
 
+        from openai_provider.context import prepare_model_request
+
         openai_provider.register(context)
 
         self.assertEqual(
@@ -218,6 +220,7 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
                     "provider_id": OPENAI_INFERENCE_PROVIDER_ID,
                     "capability_name": MODEL_INFER_CAPABILITY_NAME,
                     "risk_class": "high",
+                    "model_request_preparer": prepare_model_request,
                 },
                 {
                     "provider_id": OPENAI_EMBEDDING_PROVIDER_ID,

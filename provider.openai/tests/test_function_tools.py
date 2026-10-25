@@ -17,7 +17,6 @@ from branespace.plugin_api.contracts.agent_tools_v1 import (
     tool_definition_set_digest,
 )
 from branespace.plugin_api.contracts.model_infer_tools_v1 import (
-    MAX_MODEL_INSTRUCTIONS_BYTES,
     ContextualModelInferenceToolsRequest,
     ModelInferenceToolsResponse,
 )
@@ -438,7 +437,6 @@ class OpenAIFunctionToolTests(unittest.TestCase):
             [original["input"][0], artifact | {"data": "invalid base64"}],
             [original["input"][0], artifact | {"size_bytes": 1}],
             [original["input"][0], *([artifact] * 9)],
-            [original["input"][0]] * 17,
             [{"type": "text", "text": ""}],
         ]
         invalid = [base | {"input": blocks} for blocks in bad_inputs]
@@ -724,8 +722,7 @@ class OpenAIFunctionToolTests(unittest.TestCase):
         del missing["instructions"]
         invalid = [missing]
         invalid.extend(
-            valid | {"instructions": value}
-            for value in (None, True, [], "", " \t\n", "\ud800", "x" * 262_145)
+            valid | {"instructions": value} for value in (None, True, [], "", " \t\n", "\ud800")
         )
         invalid.extend(valid | {"schema_version": version} for version in (1, 2, 3.0, True, 5))
         invalid.extend(
@@ -742,16 +739,12 @@ class OpenAIFunctionToolTests(unittest.TestCase):
                 self.assertEqual(calls, [])
                 self.assertEqual(context.default_connection_requests, [])
 
-    def test_instruction_utf8_limit_is_preserved_without_truncation(self):
-        instructions = "é" * (MAX_MODEL_INSTRUCTIONS_BYTES // 2)
-        self.assertEqual(len(instructions.encode("utf-8")), 262_144)
+    def test_large_instructions_are_preserved_for_native_budget_measurement(self):
+        instructions = "é" * 150_000
+        self.assertEqual(len(instructions.encode("utf-8")), 300_000)
         payload = instruction_request() | {"instructions": instructions}
         _, calls, _ = self.invoke(payload, native_response([native_message()]))
         self.assertEqual(calls[0]["body"]["instructions"], instructions)
-        result, calls, context = self.invoke(payload | {"instructions": instructions + "é"}, {})
-        self.assertEqual(result.code, CapabilityProviderFailureCode.REQUEST_REJECTED)
-        self.assertEqual(calls, [])
-        self.assertEqual(context.default_connection_requests, [])
 
     def test_v4_uses_large_untrusted_proposals_without_upgrading_legacy_limits(self):
         for extra in (0, 2):

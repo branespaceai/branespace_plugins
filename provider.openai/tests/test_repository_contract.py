@@ -17,6 +17,7 @@ RUNTIME_ARTIFACTS = (
     REPOSITORY_ROOT / "openai_function_tools.py",
     REPOSITORY_ROOT / "openai_structured_outputs.py",
     REPOSITORY_ROOT / "openai_token_usage.py",
+    REPOSITORY_ROOT / "openai_provider/context.py",
 )
 
 
@@ -37,6 +38,7 @@ class RepositoryContractTests(unittest.TestCase):
                 "openai_function_tools.py",
                 "openai_structured_outputs.py",
                 "openai_token_usage.py",
+                "openai_provider/context.py",
             ],
         )
         self.assertEqual(
@@ -51,6 +53,7 @@ class RepositoryContractTests(unittest.TestCase):
                         "openai_provider/registration.py",
                         "branespace_openai_http_transport.py",
                         "openai_token_usage.py",
+                        "openai_provider/context.py",
                     ],
                 }
             ],

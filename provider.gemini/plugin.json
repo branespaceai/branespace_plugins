@@ -69,6 +69,7 @@
     "gemini_api.py",
     "gemini_discovery.py",
     "gemini_transport.py",
-    "gemini_structured.py"
+    "gemini_structured.py",
+    "gemini_context.py"
   ]
 }

@@ -52,11 +52,14 @@ def register(context) -> None:
     from openai_function_tools import register_tool_contracts
     from openai_structured_outputs import register_structured_contract
 
+    from .context import prepare_model_request
+
     context.provide_capability(
         provider_id=OPENAI_PROVIDER_ID,
         capability_name=MODEL_INFER_CAPABILITY_NAME,
         risk_class="high",
         handler=handle_model_infer,
+        model_request_preparer=prepare_model_request,
     )
     context.declare_provider_contract(
         provider_id=OPENAI_PROVIDER_ID,

@@ -65,29 +65,28 @@ class OllamaRegistrationTests(unittest.TestCase):
                                 "steward_plugin_id": "ai.branespace.core.models",
                                 "contract_id": "model.infer.contextual.v1",
                                 "contract_digest": (
-                                    "sha256:6cadc1b2f7db6451593a402008fe328fcd31ca18"
-                                    "c38fe78d6fbdb3d21d07e397"
+                                    "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
                                 ),
                             },
                             {
                                 "steward_plugin_id": "ai.branespace.core.models",
                                 "contract_id": "model.infer.tools.v1",
                                 "contract_digest": (
-                                    "sha256:cf4eb3448dec1a4c23c96311733add8a2a9dc3a6394f871d246eb3f6e7c52556"
+                                    "sha256:51f863ff7ef23c0546abf6cd3f93819a2f17127be81246a84ad484fe7f1ddda9"
                                 ),
                             },
                             {
                                 "steward_plugin_id": "ai.branespace.core.models",
                                 "contract_id": "model.infer.contextual_tools.v1",
                                 "contract_digest": (
-                                    "sha256:9c55a29be9de091c987d096ae9e27c4912dfbe85f786b15ba4bb1e25131f7abd"
+                                    "sha256:8499261f12bc32761f27a67db60dc0542bc8bc7c5c2065eb37e10c69016ed6af"
                                 ),
                             },
                             {
                                 "steward_plugin_id": "ai.branespace.core.models",
                                 "contract_id": "model.infer.contextual_tools.v3",
                                 "contract_digest": (
-                                    "sha256:bc67f8a7cd97b373c82e499cbefd9c70ee39f04e65a74a031f0b2a16bad8687b"
+                                    "sha256:a01c4d6cb891ce07fa2bf996c912d76832b580a9ffb710b216a865e5a06edc28"
                                 ),
                             },
                             {
@@ -139,6 +138,15 @@ class OllamaRegistrationTests(unittest.TestCase):
                     "base_url": {"type": "string"},
                     "temperature": {"type": "number"},
                     "top_p": {"type": "number"},
+                    "num_ctx": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "title": "Runtime context tokens",
+                        "description": (
+                            "Explicit Ollama context allocation for inference. "
+                            "Leave unset to use the runtime allocation reported by Ollama."
+                        ),
+                    },
                 },
                 "required": [],
             },

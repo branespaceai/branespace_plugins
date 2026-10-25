@@ -180,7 +180,7 @@ class ComposedInputContext(FunctionContext):
             ),
             **kwargs,
         )
-        self.values = {}
+        self.values = {"history:0": '{"deferred_conversation_history":{"schema_version":2}}'}
         self.requests = []
         self.explicit = skills
         self.reads = []
@@ -657,12 +657,10 @@ class FunctionToolStrategyTests(unittest.TestCase):
                 )
                 metadata = {
                     "branespace.conversation_turn.v1": _conversation_turn_metadata(),
-                    "branespace.conversation_context.v1": {
-                        "schema_version": 1,
-                        "truncated": False,
-                        "messages": (
-                            {"role": "user", "content": ({"type": "text", "text": "HISTORY"},)},
-                        ),
+                    "branespace.conversation_context.v2": {
+                        "schema_version": 2,
+                        "message_count": 2,
+                        "coverage_digest": "sha256:" + "a" * 64,
                     },
                     "branespace.operation_workspace.v1": {
                         "schema_version": 1,
@@ -683,7 +681,8 @@ class FunctionToolStrategyTests(unittest.TestCase):
                 self.assertEqual(len(context.requests), 3)
                 first_layout = context.model_calls[0]["layout"]
                 if memory_count == 8:
-                    self.assertEqual(len(first_layout), 17)
+                    self.assertEqual(len(first_layout), 18)
+                    self.assertIn("history:0", first_layout)
                 memories = tuple(f"memory:{i}" for i in range(memory_count))
                 bases = tuple(f"base:{i}" for i in range(goal_count))
                 self.assertEqual(

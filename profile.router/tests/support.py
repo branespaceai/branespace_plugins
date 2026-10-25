@@ -7,7 +7,8 @@ def request(**changes):
     payload = {
         "schema_version": 1,
         "task_text": "Complete the current task.",
-        "context_text": "Earlier context for the current follow-up.",
+        "history_handle": "context:history",
+        "task_handle": "context:task",
         "candidates": [
             {"alias": "answer", "label": "Answer", "description": "Explain supplied facts."},
             {"alias": "act", "label": "Agent", "description": "Perform authorized tool actions."},

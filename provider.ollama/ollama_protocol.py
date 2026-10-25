@@ -131,6 +131,11 @@ def _ollama_request_payload(
         payload["images"] = list(exact_model_input.images)
 
     options: dict[str, object] = {}
+    if "num_ctx" in settings:
+        size = settings["num_ctx"]
+        if type(size) is not int or size <= 0:
+            raise _OllamaRequestRejected("invalid runtime context allocation")
+        options["num_ctx"] = size
     max_output_tokens = _ollama_max_output_tokens(model_request)
     if max_output_tokens is not None:
         options["num_predict"] = max_output_tokens
@@ -630,3 +635,127 @@ def _require_ollama_model_digest(value: Any) -> str:
     if not _is_ollama_model_digest(value):
         raise OllamaProviderRuntimeError("provider model options response was invalid")
     return value
+
+
+def retained_model_details(response, capabilities):
+    details = {"capabilities": sorted(capabilities)}
+    info = response.get("model_info")
+    if type(info) is not dict:
+        return details
+    architecture = info.get("general.architecture")
+    if type(architecture) is not str or len(architecture) > 255:
+        return details
+    details["model_info"] = {
+        key: value if type(value := info.get(key)) is int and 0 < value < 2**31 else None
+        for key in (f"{architecture}.embedding_length", f"{architecture}.context_length")
+    }
+    details["model_info"]["general.architecture"] = architecture
+    return details
+
+
+def inference_context_facts(settings, details, running, model_id, digest):
+    from branespace.plugin_api.model_context import model_context_facts_payload
+
+    allocated = settings.get("num_ctx")
+    if allocated is not None and (type(allocated) is not int or allocated <= 0):
+        raise OllamaProviderRuntimeError("invalid runtime context allocation")
+    if allocated is None and type(running) is dict and type(running.get("models")) is list:
+        matches = [
+            row
+            for row in running["models"]
+            if type(row) is dict and row.get("name") == model_id and row.get("digest") == digest
+        ]
+        if len(matches) == 1:
+            value = matches[0].get("context_length")
+            if type(value) is int and value > 0:
+                allocated = value
+    # Architecture bounds the fallback, but does not establish allocation.
+    info = details.get("model_info", {})
+    architectural = info.get(str(info.get("general.architecture")) + ".context_length")
+    return model_context_facts_payload(
+        model_revision=digest,
+        context_window_tokens=architectural,
+        runtime_context_tokens=allocated,
+        requires_runtime_allocation=True,
+    )
+
+
+def prepare_model_request(request, context):
+    """Ollama has no tokenize endpoint: report a conservative byte estimate.
+
+    The complete native JSON and model template participate. This remains an
+    estimate, never an exact tokenizer result or a capacity guarantee.
+    """
+    from branespace.plugin_api.model_context import (
+        TokenCountKind,
+        native_request_bytes,
+        parse_model_context_facts,
+        prepared_native_model_request,
+    )
+    from ollama_function_tools import chat_payload, is_tool_request, parse_request
+    from ollama_provider import (
+        OLLAMA_CONNECTION_TYPE_ID,
+        _get_ollama_json,
+        _require_current_ollama_local_model,
+    )
+    from ollama_structured_outputs import generate_payload
+    from ollama_structured_outputs import parse_request as parse_structured
+
+    connection = context.require_default_connection(OLLAMA_CONNECTION_TYPE_ID)
+    settings = dict(connection.settings)
+    requested = getattr(context, "requested_model_context_tokens", None)
+    if settings.get("num_ctx") is None and type(requested) is int and requested > 0:
+        settings["num_ctx"] = requested
+    base_url = _ollama_base_url(settings)
+    if isinstance(request.payload, Mapping) and "result_schema" in request.payload:
+        native = generate_payload(parse_structured(request.payload), settings=settings)
+        capability = "completion"
+    else:
+        tool_request, base = (
+            parse_request(request.payload)
+            if is_tool_request(request.payload)
+            else (None, request.payload)
+        )
+        parsed = _model_inference_request(base)
+        native = _ollama_request_payload(
+            parsed, settings=settings, model_input=_ollama_model_input(parsed)
+        )
+        if tool_request is not None:
+            native = chat_payload(tool_request, native)
+        capability = "tools" if tool_request is not None else "completion"
+    digest, details = _require_current_ollama_local_model(
+        base_url=base_url,
+        model_id=native["model"],
+        required_capability=capability,
+    )
+    running = _get_ollama_json(url=base_url + "/ps", timeout=10)
+    facts = parse_model_context_facts(
+        inference_context_facts(
+            settings,
+            details,
+            running,
+            native["model"],
+            digest,
+        )
+    )
+    if facts.runtime_context_tokens is not None:
+        # Pin an observed allocation in the exact request, so unloading or a
+        # different process's later allocation cannot silently shrink this call.
+        native.setdefault("options", {})["num_ctx"] = facts.runtime_context_tokens
+    template = details.get("template", "")
+    if type(template) is not str:
+        raise OllamaProviderRuntimeError("invalid model template")
+    if (
+        getattr(context, "model_response_streaming", False) is True
+        and "tool_definitions" not in request.payload
+        and "result_schema" not in request.payload
+    ):
+        native["stream"] = True
+    return prepared_native_model_request(
+        core_request=request.payload,
+        native_request=native,
+        facts=facts,
+        input_tokens=len(native_request_bytes(native)) + len(template.encode("utf-8")),
+        kind=TokenCountKind.ESTIMATED,
+        method="ollama.native-json-template.utf8-bytes",
+    )

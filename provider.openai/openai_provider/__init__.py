@@ -28,6 +28,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import model_native_payload
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
@@ -129,7 +130,9 @@ def _handle_model_infer(request, context):
     connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
     organization_id = _openai_organization_id(connection.settings)
     api_key = connection.require_secret("api_key").reveal()
-    provider_payload = _openai_request_payload(model_request)
+    provider_payload = model_native_payload(
+        context, request.payload, _openai_request_payload(model_request)
+    )
     if getattr(context, "activity_available", False) is True:
         provider_payload["stream"] = True
         provider_response = _post_openai_streaming_response(
@@ -169,7 +172,9 @@ def _handle_model_infer_structured(request, context):
 
     try:
         model_request = parse_request(request.payload)
-        provider_payload = responses_payload(model_request)
+        provider_payload = model_native_payload(
+            context, request.payload, responses_payload(model_request)
+        )
     except StructuredTranslationError:
         return _provider_failure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
@@ -203,7 +208,11 @@ def _handle_model_infer_tools(request, context):
     try:
         tools_request, base_payload = parse_request(request.payload)
         model_request = _model_inference_request(base_payload)
-        provider_payload = responses_payload(tools_request, _openai_request_payload(model_request))
+        provider_payload = model_native_payload(
+            context,
+            request.payload,
+            responses_payload(tools_request, _openai_request_payload(model_request)),
+        )
     except AgentToolContractValidationError:
         return _provider_failure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
@@ -718,7 +727,13 @@ def _get_openai_json(
 
 def _require_openai_endpoint_url(value: object) -> None:
     if (
-        value not in (OPENAI_RESPONSES_URL, OPENAI_EMBEDDINGS_URL, OPENAI_MODELS_URL)
+        value
+        not in (
+            OPENAI_RESPONSES_URL,
+            OPENAI_EMBEDDINGS_URL,
+            OPENAI_MODELS_URL,
+            "https://api.openai.com/v1/responses/input_tokens",
+        )
         or type(value) is not str
     ):
         raise OpenAIHttpTransportError("transport_failed")

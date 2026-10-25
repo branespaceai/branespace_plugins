@@ -144,7 +144,6 @@ def message_content(response: dict[str, object]) -> tuple[list[str], str]:
     if stop not in (
         "end_turn",
         "max_tokens",
-        "model_context_window_exceeded",
         "stop_sequence",
         "refusal",
     ):
@@ -157,7 +156,6 @@ def response_payload(response: dict[str, object], *, request_schema: str) -> dic
     stop_reason = {
         "end_turn": "complete",
         "max_tokens": "max_output_tokens",
-        "model_context_window_exceeded": "max_output_tokens",
         "stop_sequence": "provider_stopped",
         "refusal": "provider_stopped",
     }[stop]

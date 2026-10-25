@@ -581,7 +581,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         )
         self.assertEqual(result["output"], [{"type": "text", "text": "model result 1"}])
 
-    def test_role_labelled_conversation_context_precedes_memory_and_current_goal(
+    def test_deferred_conversation_context_precedes_memory_and_current_goal(
         self,
     ) -> None:
         from branespace.kernel.domain.agents.sequential.admission.sequential_run_challenge_primitives import (
@@ -591,19 +591,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         context = RecordingSequentialContext(memory_mode="bound", settings={})
         metadata = {
             "branespace.conversation_turn.v1": _conversation_turn_metadata(),
-            "branespace.conversation_context.v1": {
-                "schema_version": 1,
-                "truncated": False,
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": [{"type": "text", "text": "prior request"}],
-                    },
-                    {
-                        "role": "assistant",
-                        "content": [{"type": "text", "text": "prior answer"}],
-                    },
-                ],
+            "branespace.conversation_context.v2": {
+                "schema_version": 2,
+                "message_count": 2,
+                "coverage_digest": "sha256:" + "a" * 64,
             },
             "branespace.operation_workspace.v1": {
                 "schema_version": 1,
@@ -634,7 +625,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             set(request["metadata"]),
             {
                 "branespace.conversation_turn.v1",
-                "branespace.conversation_context.v1",
+                "branespace.conversation_context.v2",
                 "branespace.operation_workspace.v1",
             },
         )
@@ -642,8 +633,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         self.assertIn("sole operative goal", context.transient_seals[0][0]["text"])
         history_block = context.transient_seals[1][0]["text"]
         self.assertIn("role-labelled context", history_block)
-        self.assertIn('"role":"user"', history_block)
-        self.assertIn('"text":"prior answer"', history_block)
+        self.assertIn("history:0", context.model_calls[0]["layout"])
         workspace_block = context.transient_seals[2][0]["text"]
         self.assertIn("custody constraints, not user intent", workspace_block)
         self.assertIn('"input_files":["01-prior.txt"]', workspace_block)
@@ -662,6 +652,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 "transient:0:0",
                 "transient:0:1",
                 "transient:1:0",
+                "history:0",
                 "transient:2:0",
                 "transient:3:0",
                 "memory:0",
@@ -701,19 +692,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
             "Thanks.",
             metadata={
                 "branespace.conversation_turn.v1": _conversation_turn_metadata(),
-                "branespace.conversation_context.v1": {
-                    "schema_version": 1,
-                    "truncated": False,
-                    "messages": (
-                        {
-                            "role": "user",
-                            "content": ({"type": "text", "text": "Create two files."},),
-                        },
-                        {
-                            "role": "assistant",
-                            "content": ({"type": "text", "text": "Created both files."},),
-                        },
-                    ),
+                "branespace.conversation_context.v2": {
+                    "schema_version": 2,
+                    "message_count": 2,
+                    "coverage_digest": "sha256:" + "a" * 64,
                 },
                 "branespace.operation_workspace.v1": {
                     "schema_version": 1,
@@ -748,6 +730,7 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 "transient:0:1",
                 "transient:0:2",
                 "transient:1:0",
+                "history:0",
                 "transient:2:0",
                 "transient:3:0",
                 "memory:prior-artifact-request",
@@ -839,11 +822,9 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         availability_text = context.transient_seals[0][2]["text"]
         self.assertIn('"image_generation":true', availability_text)
         self.assertIn('"web_search":false', availability_text)
-        transcript_result = context.transient_seals[2][1]["text"]
-        self.assertIn("image-generation result; typed host observation", transcript_result)
-        self.assertIn(
-            '"schema_id":"agent.run.sequential.image_generation_result.v1"',
-            transcript_result,
+        self.assertEqual(
+            json.loads(context.transient_seals[2][0]["text"]),
+            {"settled_context": {"role": "image_generation", "operation_ordinal": 1}},
         )
         dossier = context.transient_seals[3][0]["text"]
         self.assertIn('"image_generation_operations":[{', dossier)
@@ -968,10 +949,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         instruction_text = context.transient_seals[0][0]["text"]
         self.assertIn('"action":"web.search"', instruction_text)
         self.assertNotIn('"action":"image.generate"', instruction_text)
-        transcript_result = context.transient_seals[2][1]["text"]
-        self.assertIn("web-search result; untrusted evidence", transcript_result)
-        self.assertIn('"source_ordinal":1', transcript_result)
-        self.assertIn("https://example.test/source", transcript_result)
+        self.assertEqual(
+            json.loads(context.transient_seals[2][0]["text"]),
+            {"settled_context": {"role": "web_search", "operation_ordinal": 1}},
+        )
         dossier = context.transient_seals[3][0]["text"]
         self.assertIn('"web_search_operations":[{', dossier)
         self.assertIn('"answer":"Bound public-web evidence. "', dossier)
@@ -1256,19 +1237,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 "Update HELLO.CPP to print a second greeting.",
                 metadata={
                     "branespace.conversation_turn.v1": _conversation_turn_metadata(),
-                    "branespace.conversation_context.v1": {
-                        "schema_version": 1,
-                        "truncated": False,
-                        "messages": (
-                            {
-                                "role": "user",
-                                "content": ({"type": "text", "text": "Create HELLO.CPP."},),
-                            },
-                            {
-                                "role": "assistant",
-                                "content": ({"type": "text", "text": "Created HELLO.CPP."},),
-                            },
-                        ),
+                    "branespace.conversation_context.v2": {
+                        "schema_version": 2,
+                        "message_count": 2,
+                        "coverage_digest": "sha256:" + "a" * 64,
                     },
                     "branespace.operation_workspace.v1": {
                         "schema_version": 1,
@@ -1341,8 +1313,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         self.assertEqual(context.move_roles, ["model", "computer", "model", "model"])
         self.assertEqual(context.computer_calls, [request])
         self.assertEqual(len(context.transient_seals), 5)
-        self.assertIn("assistant action", context.transient_seals[2][0]["text"])
-        self.assertIn("untrusted evidence", context.transient_seals[2][1]["text"])
+        self.assertEqual(
+            json.loads(context.transient_seals[2][0]["text"]),
+            {"settled_context": {"role": "computer_execution", "operation_ordinal": 1}},
+        )
         self.assertEqual(
             context.model_calls[1]["layout"],
             (
@@ -1351,7 +1325,6 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 "transient:1:0",
                 "base:0",
                 "transient:2:0",
-                "transient:2:1",
             ),
         )
         finalizer_block = context.transient_seals[3][0]["text"]
@@ -1369,7 +1342,6 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
                 "transient:1:0",
                 "base:0",
                 "transient:2:0",
-                "transient:2:1",
                 "transient:3:0",
                 "transient:4:0",
             ),
@@ -2026,6 +1998,7 @@ class RecordingSequentialContext:
         self._activity_fails = activity_fails
         self.activity_attempts: list[tuple[str, dict[str, str]]] = []
         self.activity: list[tuple[str, dict[str, str]]] = []
+        self.conversation_history_handles = ("history:0",)
         self.sealed_blocks: list[tuple[Any, ...]] = []
         self.transient_seals: list[tuple[dict[str, str], ...]] = []
         self.recall_count = 0
@@ -2058,6 +2031,14 @@ class RecordingSequentialContext:
         seal_ordinal = len(self.transient_seals)
         self.transient_seals.append(copied)
         return tuple(f"transient:{seal_ordinal}:{index}" for index, _ in enumerate(copied))
+
+    def settled_result_context(self, *, role, operation_ordinal):
+        # The real host validates completed Move custody; this strategy fixture
+        # records only the opaque selection sent to that host.
+        marker = json.dumps(
+            {"settled_context": {"role": role, "operation_ordinal": operation_ordinal}}
+        )
+        return self.seal_transient_blocks(({"type": "text", "text": marker},))
 
     def recall_bound_memory(self) -> MappingProxyType[str, Any]:
         self.events.append("memory")

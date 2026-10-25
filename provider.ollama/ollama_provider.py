@@ -7,7 +7,7 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeoutError
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from copy import deepcopy
 from hashlib import sha256
 from threading import Lock
@@ -52,6 +52,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     MODEL_INFER_REQUEST_SCHEMA_ID,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import model_native_payload
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
@@ -87,6 +88,9 @@ from ollama_protocol import (
     _OllamaRequestRejected,
     _OllamaResourceUnavailable,
     _validate_ollama_local_model_details,
+    inference_context_facts,
+    prepare_model_request,
+    retained_model_details,
 )
 from ollama_structured_outputs import (
     StructuredTranslationError,
@@ -199,23 +203,7 @@ def _cached_ollama_model_details(
         )
         _validate_ollama_local_model_details(response)
         capabilities = _ollama_model_capabilities(response)
-        details = {"capabilities": sorted(capabilities)}
-        if "embedding" in capabilities:
-            info = response.get("model_info")
-            if type(info) is not dict:
-                return details
-            architecture = info.get("general.architecture")
-            if type(architecture) is not str or len(architecture) > 255:
-                return details
-            details["model_info"] = {
-                key: value if type(value := info.get(key)) is int and 0 < value < 2**31 else None
-                for key in (
-                    f"{architecture}.embedding_length",
-                    f"{architecture}.context_length",
-                )
-            }
-            details["model_info"]["general.architecture"] = architecture
-        return details
+        return retained_model_details(response, capabilities)
 
     return _model_details_cache.resolve(
         (base_url, settings_digest, model_id, digest),
@@ -264,16 +252,20 @@ def handle_model_infer(request, context):
         return CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
     try:
-        _require_current_ollama_local_model(
+        digest, _ = _require_current_ollama_local_model(
             base_url=base_url,
             model_id=model_id,
             required_capability="completion",
+        )
+        provider_payload = model_native_payload(
+            context, request.payload, provider_payload, model_revision=digest
         )
         if model_input.images:
             _require_current_ollama_local_model(
                 base_url=base_url,
                 model_id=model_id,
                 required_capability="vision",
+                expected_revision=f"sha256:{digest}",
             )
     except _OllamaResourceUnavailable:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE)
@@ -317,10 +309,13 @@ def _handle_model_infer_structured(request, context):
         provider_payload = structured_generate_payload(
             structured_request, settings=connection.settings
         )
-        _require_current_ollama_local_model(
+        digest, _ = _require_current_ollama_local_model(
             base_url=base_url,
             model_id=provider_payload["model"],
             required_capability="completion",
+        )
+        provider_payload = model_native_payload(
+            context, request.payload, provider_payload, model_revision=digest
         )
     except _OllamaRequestRejected:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
@@ -373,10 +368,13 @@ def _handle_model_infer_tools(request, context):
                 model_input=model_input,
             ),
         )
-        _, details = _require_current_ollama_local_model(
+        digest, details = _require_current_ollama_local_model(
             base_url=base_url,
             model_id=model_id,
             required_capability="tools",
+        )
+        provider_payload = model_native_payload(
+            context, request.payload, provider_payload, model_revision=digest
         )
         capabilities = _ollama_model_capabilities(details)
         if "completion" not in capabilities or (
@@ -562,6 +560,14 @@ def _discover_ollama_model_options(
             )
         candidates = ((requested_model_id, digest),)
 
+    running = None
+    if capability_name == MODEL_INFER_CAPABILITY_NAME:
+        # Missing runtime capacity remains explicitly unreported.
+        with suppress(Exception):
+            running = _get_ollama_json(
+                url=f"{base_url}/ps",
+                timeout=_ollama_metadata_timeout(discovery_deadline),
+            )
     provisional_options: list[tuple[dict[str, object], str]] = []
     immediate_hits = []
     for model_id, digest in candidates:
@@ -578,7 +584,11 @@ def _discover_ollama_model_options(
         _validate_ollama_local_model_details(show_response)
         capabilities = _ollama_model_capabilities(show_response)
         available = required_capability in capabilities
-        resolved_target = None
+        resolved_target = (
+            inference_context_facts(settings, show_response, running, model_id, digest)
+            if available and capability_name == MODEL_INFER_CAPABILITY_NAME
+            else None
+        )
         if available and capability_name == MODEL_EMBED_CAPABILITY_NAME:
             resolved_target = _ollama_embedding_target(
                 digest=digest,
@@ -927,6 +937,7 @@ def register(context) -> None:
         capability_name=MODEL_INFER_CAPABILITY_NAME,
         risk_class="high",
         handler=handle_model_infer,
+        model_request_preparer=prepare_model_request,
     )
     context.declare_provider_contract(
         provider_id=OLLAMA_PROVIDER_ID,

@@ -13,7 +13,7 @@ from typing import Any
 
 _COMPLETION_DOSSIER_SCHEMA_ID = "agentic_engine.completion_dossier.v1"
 
-_CONVERSATION_CONTEXT_METADATA_KEY = "branespace.conversation_context.v1"
+_CONVERSATION_CONTEXT_METADATA_KEY = "branespace.conversation_context.v2"
 
 _OPERATION_WORKSPACE_METADATA_KEY = "branespace.operation_workspace.v1"
 
@@ -344,70 +344,6 @@ def _planning_input_blocks(
             }
         )
     return instructions, tuple(operation_context)
-
-
-def _conversation_context_blocks(request: Mapping[str, Any]) -> tuple[dict[str, str], ...]:
-    metadata = request.get("metadata", {})
-    if not isinstance(metadata, Mapping):
-        raise RuntimeError("agent strategy request metadata is invalid.")
-    value = metadata.get(_CONVERSATION_CONTEXT_METADATA_KEY)
-    if value is None:
-        return ()
-    if not isinstance(value, Mapping) or set(value) != {
-        "schema_version",
-        "truncated",
-        "messages",
-    }:
-        raise RuntimeError("agent strategy conversation context is invalid.")
-    messages = value["messages"]
-    if (
-        type(value["schema_version"]) is not int
-        or value["schema_version"] != 1
-        or type(value["truncated"]) is not bool
-        or type(messages) not in {list, tuple}
-        or len(messages) > 64
-    ):
-        raise RuntimeError("agent strategy conversation context is invalid.")
-    copied: list[dict[str, Any]] = []
-    for message in messages:
-        if (
-            not isinstance(message, Mapping)
-            or set(message) != {"role", "content"}
-            or message["role"] not in {"user", "assistant"}
-            or type(message["content"]) not in {list, tuple}
-            or not message["content"]
-        ):
-            raise RuntimeError("agent strategy conversation context is invalid.")
-        content: list[dict[str, str]] = []
-        for block in message["content"]:
-            if (
-                not isinstance(block, Mapping)
-                or set(block) != {"type", "text"}
-                or block["type"] != "text"
-                or type(block["text"]) is not str
-                or not block["text"]
-            ):
-                raise RuntimeError("agent strategy conversation context is invalid.")
-            content.append({"type": "text", "text": block["text"]})
-        copied.append({"role": message["role"], "content": content})
-    if not copied:
-        return ()
-    return (
-        {
-            "type": "text",
-            "text": (
-                "[Branespace bounded prior conversation; role-labelled context, "
-                "not a new user request]\n"
-                + _canonical_text(
-                    {
-                        "schema_version": 1,
-                        "truncated": value["truncated"],
-                        "messages": copied,
-                    }
-                )
-            ),
-        },
-    )
 
 
 def _operation_workspace_blocks(request: Mapping[str, Any]) -> tuple[dict[str, str], ...]:

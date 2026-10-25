@@ -28,6 +28,96 @@ from tests.support import (
 
 
 class OllamaProviderRuntimeTests(unittest.TestCase):
+    def test_native_preparation_distinguishes_architecture_and_pinned_allocation(self):
+        import ollama_protocol
+        import ollama_provider
+
+        details = {
+            "model_info": {"general.architecture": "test", "test.context_length": 131072},
+            "template": "model template",
+        }
+        request = FakeModelInferRequest(model_request_payload(("héllo",), model_id="custom:test"))
+        for settings, requested, expected in (
+            ({}, None, 8192),
+            ({}, 16000, 16000),
+            ({"num_ctx": 4096}, 16000, 4096),
+        ):
+            ctx = FakeOllamaContext(settings=settings)
+            ctx.requested_model_context_tokens = requested
+            with (
+                self.subTest(settings=settings, requested=requested),
+                patch.object(
+                    ollama_provider,
+                    "_require_current_ollama_local_model",
+                    return_value=(DIGEST_A, details),
+                ),
+                patch.object(
+                    ollama_provider,
+                    "_get_ollama_json",
+                    return_value={
+                        "models": [
+                            {"name": "custom:test", "digest": DIGEST_A, "context_length": 8192}
+                        ]
+                    },
+                ),
+            ):
+                prepared = ollama_protocol.prepare_model_request(request, ctx)
+            self.assertEqual(prepared.facts.context_window_tokens, 131072)
+            self.assertEqual(prepared.facts.runtime_context_tokens, expected)
+            self.assertEqual(prepared.facts.model_revision, DIGEST_A)
+            self.assertEqual(prepared.native_request["options"]["num_ctx"], expected)
+            self.assertEqual(prepared.measurement.kind.value, "estimated")
+            prepared.require_core_request(request.payload)
+
+    def test_prepared_revision_change_prevents_all_inference_dispatch(self):
+        import ollama_protocol
+        import ollama_provider
+        from branespace.app.services.governance.connection_context.native_model import (
+            NativeModelRequestCustody,
+        )
+        from tests.test_function_tools import request_payload as tools_payload
+        from tests.test_structured_outputs import request_payload as structured_payload
+
+        details = {
+            "capabilities": ["completion", "tools"],
+            "model_info": {"general.architecture": "test", "test.context_length": 8192},
+            "template": "model template",
+        }
+        for payload in (
+            model_request_payload(("fixture",), model_id="custom:test"),
+            structured_payload(),
+            tools_payload(),
+        ):
+            with self.subTest(schema=payload.get("schema_id")):
+                request = FakeModelInferRequest(payload)
+                ctx = FakeOllamaContext(settings={"num_ctx": 8192})
+                with (
+                    patch.object(
+                        ollama_provider,
+                        "_require_current_ollama_local_model",
+                        return_value=(DIGEST_A, details),
+                    ),
+                    patch.object(ollama_provider, "_get_ollama_json", return_value={"models": []}),
+                ):
+                    prepared = ollama_protocol.prepare_model_request(request, ctx)
+                custody = NativeModelRequestCustody(prepared)
+                ctx.model_request_prepared = True
+                ctx.consume_prepared_model_request = custody.consume
+                with (
+                    patch.object(
+                        ollama_provider,
+                        "_require_current_ollama_local_model",
+                        return_value=(DIGEST_B, details),
+                    ),
+                    patch.object(ollama_provider, "_post_ollama_json") as plain,
+                    patch.object(ollama_provider, "_run_ollama_http_transport_process") as chat,
+                ):
+                    result = ollama_provider.handle_model_infer(request, ctx)
+                self.assertIsInstance(result, CapabilityProviderFailure)
+                plain.assert_not_called()
+                chat.assert_not_called()
+                self.assertFalse(custody.consumed)
+
     def test_ollama_handler_rejects_remote_model_before_disclosing_prompt(self) -> None:
         module = load_ollama_provider_module()
         prompt_sentinel = "prompt must not reach a remote Ollama model"
@@ -225,7 +315,9 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             context.activity_available = activity_available
             with (
                 self.subTest(activity_available=activity_available),
-                patch.object(module, "_require_current_ollama_local_model"),
+                patch.object(
+                    module, "_require_current_ollama_local_model", return_value=(DIGEST_A, {})
+                ),
                 patch.object(
                     module,
                     post_name,
