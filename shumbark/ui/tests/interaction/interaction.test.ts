@@ -12,7 +12,7 @@ import {
   beginCreation, constructionPlane, creationResult, isDegenerate, measure, nextStep, planePoint, planeRotation, rayHeight, snap,
 } from "../../src/interaction/creation";
 import { pickables, pickRegion, pickSurface, pickWire } from "../../src/interaction/picking";
-import { combine, createTool, moveTool, selectTool, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
+import { combine, createTool, selectTool, transformTool, type Constraint, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
 import { viewCamera, viewRay } from "../../src/viewports/camera";
 import { homeDisplay, homeView, viewType, type ViewState } from "../../src/viewports/views";
 
@@ -22,7 +22,7 @@ const size = new Vector2(200, 200);
 /** In the home Top view a 200-pixel viewport shows one scene unit per pixel, with the origin at its centre. */
 const pointer = (state: ViewState, x: number, y: number, extra: Partial<ViewportPointer> = {}): ViewportPointer => ({
   slot: 0, state, display: homeDisplay(viewType(state)), camera: viewCamera(state, 1, 1000).camera,
-  size, point: new Vector2(x, y), add: false, subtract: false, ...extra,
+  size, point: new Vector2(x, y), add: false, subtract: false, clone: false, ...extra,
 });
 const box = (id: string, x = 0) => ({ ...(nodeFromJson({ id, kind: "box", name: `Box ${id}`, color: "#1a9a70" }) as PrimitiveNode), transform: { position: [x, 0, 0] as const, rotation: [0, 0, 0] as const, scale: [1, 1, 1] as const } });
 const sessionWith = (...nodes: PrimitiveNode[]) => {
@@ -30,9 +30,9 @@ const sessionWith = (...nodes: PrimitiveNode[]) => {
   if (nodes.length) session.apply("Setup", (scene) => nodes.reduce(addNode, scene));
   return session;
 };
-const context = (session: DocumentSession, snapping = false): ToolContext => ({
-  session, snapping: () => snapping, grid: () => grid, creationParams: (kind: PrimitiveKind) => defaults(PRIMITIVES[kind].params),
-  prompt: () => undefined, region: () => undefined,
+const context = (session: DocumentSession, snapping = false, constraint: Constraint = "xy", angleSnapping = false): ToolContext => ({
+  session, snapping: () => snapping, angleSnapping: () => angleSnapping, constraint: () => constraint, grid: () => grid,
+  creationParams: (kind: PrimitiveKind) => defaults(PRIMITIVES[kind].params), prompt: () => undefined, region: () => undefined,
 });
 
 describe("construction planes and creation steps", () => {
@@ -173,7 +173,7 @@ describe("pointer tools", () => {
     select.up(pointer(top, 190, 190));
     expect(session.selection()).toEqual(["n1", "n2"]);
 
-    const move = moveTool(context(session));
+    const move = transformTool(context(session), "move");
     const shaded = { display: homeDisplay("perspective") };
     expect(move.down(pointer(top, 160, 100, shaded))).toBe(true);
     move.move(pointer(top, 170, 80, shaded));
@@ -181,5 +181,57 @@ describe("pointer tools", () => {
     const positions = session.scene().nodes.map((node) => (node as PrimitiveNode).transform.position);
     expect(positions).toEqual([[10, 20, 0], [70, 20, 0]]);
     expect(session.undoLabel()).toBe("Move 2 Objects");
+  });
+});
+
+describe("transform tools", () => {
+  const shaded = { display: homeDisplay("perspective") };
+  const drag = (tool: ReturnType<typeof transformTool>, from: [number, number], to: [number, number], extra: Partial<ViewportPointer> = {}) => {
+    expect(tool.down(pointer(top, from[0], from[1], { ...shaded, ...extra }))).toBe(true);
+    tool.move(pointer(top, to[0], to[1], { ...shaded, ...extra }));
+    tool.up(pointer(top, to[0], to[1], { ...shaded, ...extra }));
+  };
+  const at = (session: DocumentSession, id: string) => (session.scene().nodes.find((node) => node.id === id) as PrimitiveNode).transform;
+
+  it("rotate about the view's axis, or a constrained one, in snapped steps when asked", () => {
+    const session = sessionWith(box("n1"));
+    drag(transformTool(context(session), "rotate"), [100, 100], [100, -80]);
+    expect([at(session, "n1").rotation, session.undoLabel()]).toEqual([[0, 0, 90], "Rotate Box n1"]);
+    session.undo();
+    drag(transformTool(context(session, false, "xy", true), "rotate"), [100, 100], [100, 87]);
+    expect(at(session, "n1").rotation).toEqual([0, 0, 5]);
+    session.undo();
+    drag(transformTool(context(session, false, "x"), "rotate"), [100, 100], [100, 40]);
+    expect(at(session, "n1").rotation).toEqual([30, 0, 0]);
+  });
+
+  it("scale up as the pointer goes up, several objects about their shared centre", () => {
+    const session = sessionWith(box("n1", -50), box("n2", 50));
+    session.select(["n1", "n2"]);
+    drag(transformTool(context(session), "scale"), [50, 100], [50, 100 - Math.log(2) / 0.01]);
+    expect([at(session, "n1").scale[0], at(session, "n1").position[0], at(session, "n2").position[0]].map((value) => Math.round(value * 1000) / 1000))
+      .toEqual([2, -100, 100]);
+    expect(session.undoLabel()).toBe("Scale 2 Objects");
+  });
+
+  it("move along one axis, or along the view's normal looking straight at it", () => {
+    const session = sessionWith(box("n1"));
+    drag(transformTool(context(session, false, "x"), "move"), [100, 100], [130, 60]);
+    expect(at(session, "n1").position).toEqual([30, 0, 0]);
+    drag(transformTool(context(session, false, "z"), "move"), [130, 100], [130, 80]);
+    expect(at(session, "n1").position).toEqual([30, 0, 20]);
+  });
+
+  it("move a copy with Shift and leave no copy after a Shift-click", () => {
+    const session = sessionWith(box("n1"));
+    const tool = transformTool(context(session), "move");
+    tool.down(pointer(top, 100, 100, { ...shaded, clone: true }));
+    tool.move(pointer(top, 101, 100, { ...shaded, clone: true }));
+    tool.up(pointer(top, 101, 100, { ...shaded, clone: true }));
+    expect([session.scene().nodes.length, session.undoLabel()]).toEqual([1, "Setup"]);
+    drag(tool, [100, 100], [140, 100], { clone: true });
+    expect(session.scene().nodes.map((node) => [node.id, node.name, (node as PrimitiveNode).transform.position[0]]))
+      .toEqual([["n1", "Box n1", 0], ["n2", "Box n002", 40]]);
+    expect([session.selection(), session.undoLabel()]).toEqual([["n2"], "Clone Box n1"]);
   });
 });

@@ -2,8 +2,9 @@
  * Click-and-drag creation on the active construction plane, step by step as in the classic modeller: the
  * first step is a drag (press, drag, release), every later step follows the pointer until the next click.
  */
-import { Euler, Matrix4, Vector3, type Ray } from "three";
-import { COORDINATE_LIMIT, tidy, type Transform } from "../document/nodes";
+import { Matrix4, Quaternion, Vector3, type Ray } from "three";
+import { fileCoordinate, tidy, type Transform } from "../document/nodes";
+import { rotationDegrees } from "../document/transforms";
 import { fitParam, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { cross, ORTHO_AXES, type Vec3, type ViewState } from "../viewports/views";
@@ -121,22 +122,14 @@ export function creationResult(creation: Creation, base: ParamValues): { params:
   }
   const params: Record<string, ParamValue> = {};
   for (const spec of PRIMITIVES[kind].params) params[spec.key] = fitParam(spec, measured[spec.key] ?? base[spec.key]);
-  const at = (axis: 0 | 1 | 2) => {
-    const value = tidy(plane.right[axis] * center[0] + plane.up[axis] * center[1]);
-    return Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, value));
-  };
+  const at = (axis: 0 | 1 | 2) => fileCoordinate(plane.right[axis] * center[0] + plane.up[axis] * center[1]);
   return { params, transform: { position: [at(0), at(1), at(2)], rotation: planeRotation(plane), scale: [1, 1, 1] } };
 }
 
-const basis = new Matrix4();
-const euler = new Euler();
-
 /** The rotation that turns object axes onto the plane: X to its right, Y to its up, Z to its normal. */
 export function planeRotation(plane: ConstructionPlane): Vec3 {
-  basis.makeBasis(new Vector3(...plane.right), new Vector3(...plane.up), new Vector3(...plane.normal));
-  euler.setFromRotationMatrix(basis, "ZYX");
-  const degrees = (radians: number) => tidy((radians * 180) / Math.PI);
-  return [degrees(euler.x), degrees(euler.y), degrees(euler.z)];
+  const basis = new Matrix4().makeBasis(new Vector3(...plane.right), new Vector3(...plane.up), new Vector3(...plane.normal));
+  return rotationDegrees(new Quaternion().setFromRotationMatrix(basis));
 }
 
 /** Where a ray meets the plane, in plane coordinates; undefined when it runs along the plane or meets it behind. */

@@ -1,6 +1,6 @@
 /** Pure scene edits; each returns a new scene and shares every node it does not change. */
 import type { ParamValue } from "../geometry/objects/params";
-import { COORDINATE_LIMIT, tidy, type PrimitiveNode, type SceneNode, type Transform } from "./nodes";
+import { fileCoordinate, nextNodeId, nextNodeName, type PrimitiveNode, type SceneNode, type Transform } from "./nodes";
 import type { GridSettings, Scene, Units } from "./scene";
 
 export function setSettings(scene: Scene, settings: { name: string; units: Units; grid: GridSettings }): Scene {
@@ -46,20 +46,47 @@ export function setTransform(scene: Scene, id: string, transform: Transform): Sc
   return updatePrimitive(scene, id, (node) => ({ ...node, transform }));
 }
 
-/** Move objects by a world-space offset, within the coordinate range a scene file accepts. */
-export function translateNodes(scene: Scene, ids: readonly string[], offset: readonly [number, number, number]): Scene {
-  if (ids.length === 0 || offset.every((value) => value === 0)) return scene;
-  const moving = new Set(ids);
-  const clamp = (value: number) => tidy(Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, value)));
+/** Replace several primitives in one pass; the scene is unchanged when no node changes. */
+export function updatePrimitives(scene: Scene, ids: readonly string[], update: (node: PrimitiveNode) => PrimitiveNode): Scene {
+  if (ids.length === 0) return scene;
+  const chosen = new Set(ids);
   let changed = false;
   const nodes = scene.nodes.map((node) => {
-    if (node.type !== "primitive" || !moving.has(node.id)) return node;
-    changed = true;
-    const [x, y, z] = node.transform.position;
-    const position = [clamp(x + offset[0]), clamp(y + offset[1]), clamp(z + offset[2])] as const;
-    return { ...node, transform: { ...node.transform, position } };
+    if (node.type !== "primitive" || !chosen.has(node.id)) return node;
+    const next = update(node);
+    if (next !== node) changed = true;
+    return next;
   });
   return changed ? { ...scene, nodes } : scene;
+}
+
+/** Move objects by a world-space offset, within the coordinate range a scene file accepts. */
+export function translateNodes(scene: Scene, ids: readonly string[], offset: readonly [number, number, number]): Scene {
+  if (offset.every((value) => value === 0)) return scene;
+  return updatePrimitives(scene, ids, (node) => {
+    const [x, y, z] = node.transform.position;
+    const position = [fileCoordinate(x + offset[0]), fileCoordinate(y + offset[1]), fileCoordinate(z + offset[2])] as const;
+    return { ...node, transform: { ...node.transform, position } };
+  });
+}
+
+/** Hide or show, freeze or unfreeze objects. */
+export function setFlag(scene: Scene, ids: readonly string[], flag: "hidden" | "frozen", value: boolean): Scene {
+  return updatePrimitives(scene, ids, (node) => (node[flag] === value ? node : { ...node, [flag]: value }));
+}
+
+/** Copies with fresh ids and the next free names (Box001 gives Box002), added after the existing nodes. */
+export function cloneNodes(scene: Scene, ids: readonly string[]): { scene: Scene; ids: string[] } {
+  const chosen = new Set(ids);
+  const nodes = [...scene.nodes];
+  const copies: string[] = [];
+  for (const node of scene.nodes) {
+    if (node.type !== "primitive" || !chosen.has(node.id)) continue;
+    const id = nextNodeId(nodes);
+    nodes.push({ ...node, id, name: nextNodeName(nodes, node.name.replace(/\d+$/, "")) });
+    copies.push(id);
+  }
+  return copies.length ? { scene: { ...scene, nodes }, ids: copies } : { scene, ids: [] };
 }
 
 export function primitive(scene: Scene, id: string | undefined): PrimitiveNode | undefined {

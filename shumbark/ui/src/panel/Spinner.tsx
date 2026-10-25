@@ -10,6 +10,8 @@ export interface SpinnerProps {
   integer?: boolean;
   /** Change per pixel dragged, and per arrow click for lengths; Ctrl makes it ten times faster, Alt ten times slower. */
   rate: number;
+  /** What a right-click on the arrows sets: zero unless given. */
+  reset?: number;
   disabled?: boolean;
   /** A typed value, an arrow click or a reset: one change. */
   onCommit(value: number): void;
@@ -25,7 +27,7 @@ const speed = (event: { ctrlKey: boolean; altKey: boolean }) => (event.ctrlKey ?
 
 /**
  * A numeric field with spinner arrows in the classic style: click an arrow to step, drag up or down on the
- * arrows to change the value continuously, right-click them to reset to zero (or the nearest allowed value).
+ * arrows to change the value continuously, right-click them to reset (to zero, or the nearest allowed value).
  */
 export function Spinner(props: SpinnerProps) {
   const [text, setText] = createSignal(formatSpinner(props.value, props.integer));
@@ -60,7 +62,7 @@ export function Spinner(props: SpinnerProps) {
     if (props.disabled) return;
     if (event.button === 2) {
       event.preventDefault();
-      return commit(fit(0));
+      return commit(fit(props.reset ?? 0));
     }
     if (event.button !== 0) return;
     event.preventDefault();

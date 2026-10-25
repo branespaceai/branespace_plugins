@@ -4,11 +4,11 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.2 is an R&D preview: you can build scenes from the standard
-primitives. Mesh editing, modifiers, materials, animation and rendering
-come in later releases.
+Release 0.0.3 is an R&D preview: you can build scenes from the standard
+primitives and move, rotate, scale and copy them. Mesh editing, modifiers,
+materials, animation and rendering come in later releases.
 
-## What works in 0.0.2
+## What works in 0.0.3
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -22,9 +22,21 @@ come in later releases.
   value. The Create tab keeps your values for the next object.
 - **Selection**: click an object, drag a region, add with Ctrl (⌘ on a
   Mac) and take away with Alt; Select All, None and Invert, Select by Name,
-  and Delete. Select and Move drags the selection on the view's plane.
+  and Delete.
+- **Transforms**: Select and Move, Select and Rotate, and Select and
+  Uniform Scale. Press on an object and drag; rotating and scaling follow
+  the pointer up or down. Restrict moves and rotations to the view's X, Y
+  or Z axis or its XY plane, and turn in 5° steps with Angle Snap. A single
+  object turns and scales about its pivot, several about their shared
+  centre. Shift-drag transforms a copy; Edit > Clone copies in place.
+- **Transform rollout** (Modify tab): position, rotation and scale of the
+  selected object as spinners.
+- **Hide and Freeze** (View menu): hide the selection or everything else,
+  freeze the selection so it stays visible in grey but cannot be picked,
+  and bring all back.
 - **Undo and Redo** of every change, each step named in the Edit menu. A
-  spinner drag or a move is one step, and undo brings the selection back.
+  spinner drag or a transform is one step, and undo brings the selection
+  back.
 - **Grid snap**: snap creation and moves to the home grid's points.
 - **Shading per viewport**: Smooth + Highlights, Facets + Highlights or
   Wireframe, and Edged Faces. Orthographic views start as wireframes and
@@ -74,11 +86,14 @@ bar shows when there are some.
 | --- | --- |
 | Open, Save, Save As | Ctrl+O, Ctrl+S, Ctrl+Shift+S (⌘ on a Mac) |
 | Undo, Redo | Ctrl+Z, Ctrl+Y (⌘Z, ⇧⌘Z on a Mac) |
-| Select Object, Select and Move | Q, W |
+| Select Object, Move, Rotate, Scale | Q, W, E, R |
+| Restrict to X, Y, Z or the XY plane | F5, F6, F7, F8 |
+| Move, rotate or scale a copy | Shift + drag |
+| Clone the selection | Ctrl+V (⌘V on a Mac) |
 | Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
 | Select by Name | H |
 | Delete the selection | Delete |
-| Snap to grid points | S |
+| Snap to grid points, Angle Snap | S, A |
 | Wireframe or shaded, Edged Faces (active viewport) | F3, F4 |
 | Add to or take from the selection | Ctrl or Alt + click or drag |
 | Square base while creating | Ctrl + drag |
@@ -92,7 +107,9 @@ bar shows when there are some.
 | Arc Rotate (Perspective) | Alt + middle-button drag, or Arc Rotate and drag |
 | Leave Pan View or Arc Rotate | Esc or right-click |
 
-Click a viewport first so the Studio receives the keys.
+Click a viewport first so the Studio receives the keys. Inside the Studio,
+F5 restricts to X and never reloads the page; a browser may still keep F6
+or F7 for itself.
 
 ## Privacy and security
 

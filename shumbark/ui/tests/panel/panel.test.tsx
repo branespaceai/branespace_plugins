@@ -76,4 +76,27 @@ describe("Command Panel", () => {
     name.dispatchEvent(new FocusEvent("blur"));
     expect([box(session).name, session.undoLabel()]).toEqual(["Desk", "Rename Box001"]);
   });
+
+  it("edits position, rotation and scale in the Transform rollout, one step each", () => {
+    const { root, session } = mount("modify");
+    // After the box's six parameter spinners: position, rotation and scale, X, Y and Z each.
+    const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
+    const arrows = root.querySelectorAll(".sb-spinner-arrows");
+    expect(inputs.length).toBe(15);
+    inputs[6]!.focus();
+    inputs[6]!.value = "25";
+    inputs[6]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    inputs[6]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect([box(session).transform.position, session.undoLabel()]).toEqual([[25, 0, 0], "Move Box001"]);
+    arrows[11]!.dispatchEvent(pointer("pointerdown", 100, 1));
+    arrows[11]!.dispatchEvent(pointer("pointermove", 70, 1));
+    arrows[11]!.dispatchEvent(pointer("pointerup", 70, 0));
+    expect([box(session).transform.rotation, session.undoLabel()]).toEqual([[0, 0, 30], "Rotate Box001"]);
+    arrows[12]!.dispatchEvent(pointer("pointerdown", 100, 1));
+    arrows[12]!.dispatchEvent(pointer("pointermove", 0, 1));
+    arrows[12]!.dispatchEvent(pointer("pointerup", 0, 0));
+    expect(box(session).transform.scale).toEqual([2, 1, 1]);
+    arrows[12]!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 2, button: 2, buttons: 2 }));
+    expect([box(session).transform.scale, session.undoLabel()]).toEqual([[1, 1, 1], "Scale Box001"]);
+  });
 });

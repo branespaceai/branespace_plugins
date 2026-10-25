@@ -18,8 +18,8 @@ import { ViewportArea } from "../viewports/ViewportArea";
 import {
   changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, viewType, type ViewDisplay, type ViewState, type ViewType,
 } from "../viewports/views";
-import { createEditing, type MainTool } from "./editing";
-import { commandFor, isMacPlatform, shortcutLabel, type Command } from "./keys";
+import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
+import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "./MenuBar";
 import { studioMenus, type MenuActions } from "./menus";
 import { StatusBar, type NavigationTool } from "./StatusBar";
@@ -93,6 +93,12 @@ export function App(props: { view?: BraneView }) {
     selectNone: editing.selectNone,
     selectInvert: editing.selectInvert,
     selectByName: () => { editing.interrupt(); setDialog({ kind: "names" }); },
+    cloneSelection: editing.cloneSelection,
+    hideSelection: editing.hideSelection,
+    hideUnselected: editing.hideUnselected,
+    unhideAll: editing.unhideAll,
+    freezeSelection: editing.freezeSelection,
+    unfreezeAll: editing.unfreezeAll,
     create: (kind) => choose(editing.creating() === kind ? { kind: "select" } : { kind: "create", primitive: kind }),
     toggleMaximize: () => setMaximized((current) => (current === undefined ? active() : undefined)),
     toggleGrid: () => setGridVisible((visible) => !visible),
@@ -124,7 +130,15 @@ export function App(props: { view?: BraneView }) {
       case "zoom_extents_all": return actions.zoomExtentsAll();
       case "tool_select": return choose({ kind: "select" });
       case "tool_move": return choose({ kind: "move" });
+      case "tool_rotate": return choose({ kind: "rotate" });
+      case "tool_scale": return choose({ kind: "scale" });
       case "toggle_snap": return editing.toggleSnap();
+      case "toggle_angle_snap": return editing.toggleAngleSnap();
+      case "constrain_x": return editing.constrain("x");
+      case "constrain_y": return editing.constrain("y");
+      case "constrain_z": return editing.constrain("z");
+      case "constrain_xy": return editing.constrain("xy");
+      case "clone": return actions.cloneSelection();
       case "delete": return actions.deleteSelection();
       case "select_all": return actions.selectAll();
       case "select_none": return actions.selectNone();
@@ -140,7 +154,10 @@ export function App(props: { view?: BraneView }) {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || dialog() || isTypingTarget(event.target)) return;
+    const prevented = event.defaultPrevented;
+    // F5 restricts moves to X here; it must never reload the Shell and drop unsaved work, even while typing.
+    if (keyCode(event) === "F5" && !event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
+    if (prevented || event.isComposing || dialog() || isTypingTarget(event.target)) return;
     const command = commandFor(event, mac);
     if (!command) return;
     event.preventDefault();
@@ -180,6 +197,8 @@ export function App(props: { view?: BraneView }) {
     redoLabel: session.redoLabel(),
     hasObjects: session.scene().nodes.some((node) => node.type === "primitive" && !node.hidden && !node.frozen),
     hasSelection: session.selection().length > 0,
+    hasHidden: session.scene().nodes.some((node) => node.type === "primitive" && node.hidden),
+    hasFrozen: session.scene().nodes.some((node) => node.type === "primitive" && node.frozen),
     creating: editing.creating(),
     mac,
   }, actions));
@@ -191,7 +210,9 @@ export function App(props: { view?: BraneView }) {
   const shortcutRows = (): InfoRow[] => [
     ["Open a scene", shortcutLabel("open", mac)], ["Save", shortcutLabel("save", mac)], ["Save As", shortcutLabel("save_as", mac)],
     ["Undo", shortcutLabel("undo", mac)], ["Redo", shortcutLabel("redo", mac)],
-    ["Select Object, Select and Move", "Q, W"], ["Snap to grid points", "S"], ["Delete the selection", "Delete"],
+    ["Select Object, Select and Move, Rotate, Scale", "Q, W, E, R"], ["Snap to grid points, Angle Snap", "S, A"],
+    ["Restrict to X, Y, Z or the XY plane", "F5, F6, F7, F8"], ["Move, rotate or scale a copy", "Shift + drag"],
+    ["Clone the selection", shortcutLabel("clone", mac)], ["Delete the selection", "Delete"],
     ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
     ["Select by Name", "H"], ["Add to or take from the selection", `${mac ? "⌘" : "Ctrl"} or Alt + click`],
     ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
@@ -215,7 +236,15 @@ export function App(props: { view?: BraneView }) {
   const tools = <div class="sb-tools" role="toolbar" aria-label="Main toolbar">
     {toolButton("Select", "Select Object (Q)", () => editing.mainTool().kind === "select", () => choose({ kind: "select" }))}
     {toolButton("Move", "Select and Move (W)", () => editing.mainTool().kind === "move", () => choose({ kind: "move" }))}
+    {toolButton("Rotate", "Select and Rotate (E)", () => editing.mainTool().kind === "rotate", () => choose({ kind: "rotate" }))}
+    {toolButton("Scale", "Select and Uniform Scale (R)", () => editing.mainTool().kind === "scale", () => choose({ kind: "scale" }))}
+    <span class="sb-tools-gap" aria-hidden="true" />
+    {(["x", "y", "z", "xy"] as const).map((axis, index) => toolButton(CONSTRAINT_LABELS[axis],
+      axis === "xy" ? "Restrict to the view's XY plane (F8)" : `Restrict to ${CONSTRAINT_LABELS[axis]} (F${5 + index})`,
+      () => editing.constraint() === axis, () => editing.constrain(axis)))}
+    <span class="sb-tools-gap" aria-hidden="true" />
     {toolButton("Snap", "Snap to grid points (S)", editing.snapping, () => editing.toggleSnap())}
+    {toolButton("Angle", "Angle Snap, 5° steps (A)", editing.angleSnapping, () => editing.toggleAngleSnap())}
   </div>;
 
   return <div class="sb-studio">

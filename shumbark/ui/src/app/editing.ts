@@ -1,60 +1,103 @@
-/** Editing state around the viewports: the main tool, grid snap, the selection rectangle and the Create panel's values. */
+/**
+ * Editing state around the viewports: the main tool, axis constraint, grid and angle snap, the selection
+ * rectangle and the Create panel's values, with the commands that act on the selection.
+ */
 import { createSignal } from "solid-js";
-import { removeNodes } from "../document/edits";
+import { cloneNodes, removeNodes, setFlag } from "../document/edits";
 import type { DocumentSession } from "../document/session";
 import { defaults, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import type { Region } from "../interaction/picking";
-import { createTool, MOVE_PROMPT, moveTool, SELECT_PROMPT, selectTool, type PointerTool, type ToolContext } from "../interaction/tools";
+import {
+  ANGLE_SNAP, createTool, SELECT_PROMPT, selectTool, TRANSFORM_PROMPTS, transformTool,
+  type Constraint, type PointerTool, type ToolContext, type TransformMode,
+} from "../interaction/tools";
 
-export type MainTool = { readonly kind: "select" | "move" } | { readonly kind: "create"; readonly primitive: PrimitiveKind };
+export type MainTool = { readonly kind: "select" | TransformMode } | { readonly kind: "create"; readonly primitive: PrimitiveKind };
 
 export function toolPrompt(tool: MainTool): string {
   if (tool.kind === "create") return `Drag in a viewport to create a ${PRIMITIVES[tool.primitive].label}.`;
-  return tool.kind === "move" ? MOVE_PROMPT : SELECT_PROMPT;
+  return tool.kind === "select" ? SELECT_PROMPT : TRANSFORM_PROMPTS[tool.kind];
 }
+
+export const CONSTRAINT_LABELS: Readonly<Record<Constraint, string>> = { x: "X", y: "Y", z: "Z", xy: "XY" };
 
 export function createEditing(session: DocumentSession, prompt: (text: string) => void) {
   const [mainTool, setMainTool] = createSignal<MainTool>({ kind: "select" });
   const [snapping, setSnapping] = createSignal(false);
+  const [angleSnapping, setAngleSnapping] = createSignal(false);
+  const [constraint, setConstraint] = createSignal<Constraint>("xy");
   const [region, setRegion] = createSignal<{ slot: number; region: Region }>();
   const [params, setAllParams] = createSignal<Partial<Record<PrimitiveKind, ParamValues>>>({});
   const [lastCreated, setLastCreated] = createSignal<string>();
   const paramsFor = (kind: PrimitiveKind) => params()[kind] ?? defaults(PRIMITIVES[kind].params);
   const context: ToolContext = {
-    session, snapping, grid: () => session.scene().grid, creationParams: paramsFor, prompt, region: setRegion, created: setLastCreated,
+    session, snapping, angleSnapping, constraint, grid: () => session.scene().grid, creationParams: paramsFor, prompt,
+    region: setRegion, created: setLastCreated,
   };
   const [pointerTool, setPointerTool] = createSignal<PointerTool>(selectTool(context));
 
-  /** Drops what the tool has in progress (a creation, a move, a region); true when there was something. */
+  /** Drops what the tool has in progress (a creation, a transform, a region); true when there was something. */
   const interrupt = () => pointerTool().cancel();
   const choose = (next: MainTool) => {
     interrupt();
     setMainTool(next);
-    setPointerTool(next.kind === "create" ? createTool(context, next.primitive) : next.kind === "move" ? moveTool(context) : selectTool(context));
+    setPointerTool(next.kind === "create" ? createTool(context, next.primitive) : next.kind === "select" ? selectTool(context) : transformTool(context, next.kind));
     prompt(toolPrompt(next));
   };
   const creating = () => {
     const tool = mainTool();
     return tool.kind === "create" ? tool.primitive : undefined;
   };
-  const names = (ids: readonly string[]) => session.scene().nodes.filter((node) => ids.includes(node.id)).map((node) => node.name);
+  const describe = (ids: readonly string[]) =>
+    ids.length === 1 ? session.scene().nodes.find((node) => node.id === ids[0])?.name ?? "Object" : `${ids.length} Objects`;
+  /** A command on the selection; while something is in progress it only drops that. */
+  const onSelection = (run: (ids: readonly string[]) => void) => () => {
+    if (interrupt()) return;
+    const ids = session.selection();
+    if (ids.length > 0) run(ids);
+  };
+  const flagged = (flag: "hidden" | "frozen") => session.scene().nodes.filter((node) => node.type === "primitive" && node[flag]).map((node) => node.id);
 
   return {
     mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor,
-    snapping,
+    snapping, angleSnapping, constraint,
     toggleSnap: () => {
       setSnapping(!snapping());
       prompt(snapping() ? "Snap to grid points is on." : "Snap to grid points is off.");
     },
+    toggleAngleSnap: () => {
+      setAngleSnapping(!angleSnapping());
+      prompt(angleSnapping() ? `Angle snap is on: rotations go in ${ANGLE_SNAP}° steps.` : "Angle snap is off.");
+    },
+    constrain: (next: Constraint) => {
+      setConstraint(next);
+      prompt(next === "xy" ? "Moves follow the view's plane; rotations turn about its Z axis." : `Moves and rotations follow the ${CONSTRAINT_LABELS[next]} axis.`);
+    },
     setParams: (kind: PrimitiveKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
-    /** Delete deletes the selection; while something is in progress it only drops that. */
-    deleteSelection: () => {
-      if (interrupt()) return;
-      const ids = session.selection();
-      if (ids.length === 0) return;
-      const label = ids.length === 1 ? `Delete ${names(ids)[0] ?? "Object"}` : `Delete ${ids.length} Objects`;
-      session.apply(label, (scene) => removeNodes(scene, new Set(ids)), []);
+    deleteSelection: onSelection((ids) => { session.apply(`Delete ${describe(ids)}`, (scene) => removeNodes(scene, new Set(ids)), []); }),
+    /** Copies in place, selected instead of the originals, as Edit > Clone does in the classic modeller. */
+    cloneSelection: onSelection((ids) => {
+      const copies = cloneNodes(session.scene(), ids).ids;
+      session.apply(`Clone ${describe(ids)}`, (scene) => cloneNodes(scene, ids).scene, copies);
+    }),
+    hideSelection: onSelection((ids) => { session.apply(`Hide ${describe(ids)}`, (scene) => setFlag(scene, ids, "hidden", true)); }),
+    hideUnselected: () => {
+      interrupt();
+      const selected = new Set(session.selection());
+      const others = session.scene().nodes.filter((node) => node.type === "primitive" && !node.hidden && !selected.has(node.id)).map((node) => node.id);
+      if (others.length > 0) session.apply("Hide Unselected", (scene) => setFlag(scene, others, "hidden", true));
+    },
+    unhideAll: () => {
+      interrupt();
+      const hidden = flagged("hidden");
+      if (hidden.length > 0) session.apply("Unhide All", (scene) => setFlag(scene, hidden, "hidden", false));
+    },
+    freezeSelection: onSelection((ids) => { session.apply(`Freeze ${describe(ids)}`, (scene) => setFlag(scene, ids, "frozen", true)); }),
+    unfreezeAll: () => {
+      interrupt();
+      const frozen = flagged("frozen");
+      if (frozen.length > 0) session.apply("Unfreeze All", (scene) => setFlag(scene, frozen, "frozen", false));
     },
     selectAll: () => { interrupt(); session.select(session.scene().nodes.map((node) => node.id)); },
     selectNone: () => { interrupt(); session.select([]); },

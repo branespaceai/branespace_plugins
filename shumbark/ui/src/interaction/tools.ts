@@ -1,15 +1,17 @@
 /**
- * Pointer tools for the viewports: Select (click or region), Select and Move, and creating objects. A tool
- * works in world terms on a viewport pointer and changes the document only through the session.
+ * Pointer tools for the viewports: Select (click or region), Select and Move, Rotate or Scale, and creating
+ * objects. A tool works in world terms on a viewport pointer and changes the document only through the session.
  */
 import type { Vector2 } from "three";
-import { addNode, translateNodes } from "../document/edits";
-import { nextNodeId, nextNodeName, WIRE_COLORS, type PrimitiveNode } from "../document/nodes";
-import type { GridSettings } from "../document/scene";
+import { addNode, cloneNodes, translateNodes } from "../document/edits";
+import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type PrimitiveNode, type Vec3 } from "../document/nodes";
+import type { GridSettings, Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
+import { rotateNodes, scaleNodes } from "../document/transforms";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { viewRay, type ViewCamera } from "../viewports/camera";
+import { sceneBounds } from "../viewports/extents";
 import { pixelsPerUnit, type ViewDisplay, type ViewState } from "../viewports/views";
 import {
   beginCreation, constructionPlane, creationResult, currentStep, isDegenerate, measure, nextStep, planePoint, rayHeight,
@@ -20,7 +22,20 @@ import { pickables, pickRegion, pickSurface, pickWire, type Region } from "./pic
 /** Pixels the pointer may wander before a press counts as a drag. */
 export const DRAG_PIXELS = 3;
 export const SELECT_PROMPT = "Click or drag to select objects.";
-export const MOVE_PROMPT = "Click and drag to select and move objects.";
+
+export type TransformMode = "move" | "rotate" | "scale";
+/** Which view axes a move or a rotation follows: X, Y or Z alone, or the view's XY plane. */
+export type Constraint = "x" | "y" | "z" | "xy";
+export const TRANSFORM_PROMPTS: Readonly<Record<TransformMode, string>> = {
+  move: "Drag an object to move the selection; Shift-drag moves a copy.",
+  rotate: "Drag an object up or down to rotate the selection; Shift-drag rotates a copy.",
+  scale: "Drag an object up or down to scale the selection; Shift-drag scales a copy.",
+};
+/** Degrees per pixel dragged when rotating, the angle snap step, and the scale rate per pixel. */
+const ROTATE_RATE = 0.5;
+export const ANGLE_SNAP = 5;
+const SCALE_RATE = 0.01;
+const VERBS: Readonly<Record<TransformMode, string>> = { move: "Move", rotate: "Rotate", scale: "Scale" };
 
 export interface ViewportPointer {
   readonly slot: number;
@@ -34,6 +49,8 @@ export interface ViewportPointer {
   readonly add: boolean;
   /** Take away from the selection (Alt). */
   readonly subtract: boolean;
+  /** Transform a copy instead of the selection (Shift). */
+  readonly clone: boolean;
 }
 
 export interface PointerTool {
@@ -50,6 +67,8 @@ export interface PointerTool {
 export interface ToolContext {
   readonly session: DocumentSession;
   readonly snapping: () => boolean;
+  readonly angleSnapping: () => boolean;
+  readonly constraint: () => Constraint;
   readonly grid: () => GridSettings;
   /** The Create panel's parameters for new objects of a kind. */
   readonly creationParams: (kind: PrimitiveKind) => ParamValues;
@@ -116,17 +135,53 @@ export function selectTool(context: ToolContext): PointerTool {
   };
 }
 
-/** Select and Move: drag a picked object (and the rest of the selection) on the view's construction plane. */
-export function moveTool(context: ToolContext): PointerTool {
+/**
+ * Select and Move, Rotate or Scale: press on an object (the selection follows it) and drag. A move follows
+ * the view's plane or one of its axes; a rotation turns about a view axis and scaling is uniform, both about
+ * the object's pivot, or the selection's centre when several objects take part. Shift copies them first.
+ */
+export function transformTool(context: ToolContext, mode: TransformMode): PointerTool {
   const select = selectTool(context);
   let selecting = false;
-  let drag: { plane: ConstructionPlane; from: Vec2; ids: readonly string[]; gesture: Gesture } | undefined;
+  let drag: {
+    readonly start: ViewportPointer;
+    readonly plane: ConstructionPlane;
+    readonly from: Vec2 | undefined;
+    readonly fromHeight: number;
+    /** The objects pressed on, and the ones that change: the same, or their copies. */
+    readonly sources: readonly string[];
+    readonly ids: readonly string[];
+    readonly clone: boolean;
+    readonly center: Vec3 | undefined;
+    readonly gesture: Gesture;
+    moving: boolean;
+  } | undefined;
+
   const planeAt = (pointer: ViewportPointer, plane: ConstructionPlane) => {
     const point = planePoint(viewRay(pointer.camera, ndc(pointer)), plane, isOrtho(pointer));
     if (!point || !context.snapping()) return point;
     const spacing = context.grid().spacing;
     return [snap(point[0], spacing), snap(point[1], spacing)] as const;
   };
+  // Looking straight along the normal, a height follows the pointer up the screen instead.
+  const heightAt = (pointer: ViewportPointer, plane: ConstructionPlane, origin: Vec2, start: ViewportPointer) =>
+    rayHeight(viewRay(pointer.camera, ndc(pointer)), plane, origin) ?? (start.point.y - pointer.point.y) / pixelsPerUnit(pointer.state, pointer.size.y);
+  const moveOffset = (pointer: ViewportPointer): Vec3 | undefined => {
+    const { plane, from, start, fromHeight } = drag!;
+    if (!from) return undefined;
+    const constraint = context.constraint();
+    if (constraint === "z") {
+      let height = heightAt(pointer, plane, from, start) - fromHeight;
+      if (context.snapping()) height = snap(height, context.grid().spacing);
+      return [plane.normal[0] * height, plane.normal[1] * height, plane.normal[2] * height];
+    }
+    const to = planeAt(pointer, plane);
+    if (!to) return undefined;
+    const du = constraint === "y" ? 0 : to[0] - from[0];
+    const dv = constraint === "x" ? 0 : to[1] - from[1];
+    return [plane.right[0] * du + plane.up[0] * dv, plane.right[1] * du + plane.up[1] * dv, plane.right[2] * du + plane.up[2] * dv];
+  };
+
   return {
     down(pointer) {
       const { session } = context;
@@ -136,28 +191,51 @@ export function moveTool(context: ToolContext): PointerTool {
         return select.down(pointer);
       }
       if (session.selection().includes(hit)) {
-        // Ctrl-clicking a selected object takes it out of the selection instead of moving it.
+        // Ctrl-clicking a selected object takes it out of the selection instead of transforming it.
         if (pointer.add) { session.select(session.selection().filter((id) => id !== hit)); return false; }
       } else {
         session.select(pointer.add ? [...session.selection(), hit] : [hit]);
       }
       const plane = constructionPlane(pointer.state);
       const from = planeAt(pointer, plane);
-      if (!from) return false;
-      const ids = session.selection();
-      drag = { plane, from, ids, gesture: session.gesture(ids.length === 1 ? `Move ${nameOf(session, ids[0]!)}` : `Move ${ids.length} Objects`) };
-      context.prompt("Drag to move the selection; right-click to cancel.");
+      if (mode === "move" && !from) return false;
+      const scene = session.scene();
+      const sources = session.selection();
+      const ids = pointer.clone ? cloneNodes(scene, sources).ids : sources;
+      const bounds = sources.length > 1 ? sceneBounds(scene, new Set(sources)) : undefined;
+      const center: Vec3 | undefined = bounds && [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2];
+      const what = sources.length === 1 ? nameOf(session, sources[0]!) : `${sources.length} Objects`;
+      drag = {
+        start: pointer, plane, from, fromHeight: from ? heightAt(pointer, plane, from, pointer) : 0, sources, ids, clone: pointer.clone, center,
+        gesture: session.gesture(`${pointer.clone ? "Clone" : VERBS[mode]} ${what}`, pointer.clone ? ids : undefined), moving: false,
+      };
       return true;
     },
     move(pointer) {
       if (selecting) return select.move(pointer);
       if (!drag) return;
-      const to = planeAt(pointer, drag.plane);
-      if (!to) return;
-      const { plane, from, ids } = drag;
-      const du = to[0] - from[0], dv = to[1] - from[1];
-      const offset = [0, 1, 2].map((axis) => plane.right[axis]! * du + plane.up[axis]! * dv) as [number, number, number];
-      drag.gesture.update((base) => translateNodes(base, ids, offset));
+      // A press that hardly moves changes nothing, so Shift-clicking never leaves a stray copy.
+      if (!drag.moving && drag.start.point.distanceTo(pointer.point) < DRAG_PIXELS) return;
+      drag.moving = true;
+      const { plane, sources, ids, clone, center, start, gesture } = drag;
+      const prepare = (base: Scene) => (clone ? cloneNodes(base, sources).scene : base);
+      if (mode === "move") {
+        const offset = moveOffset(pointer);
+        if (!offset) return;
+        gesture.update((base) => translateNodes(prepare(base), ids, offset));
+        context.prompt(`Move X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
+      } else if (mode === "rotate") {
+        let degrees = (start.point.y - pointer.point.y) * ROTATE_RATE;
+        if (context.angleSnapping()) degrees = Math.round(degrees / ANGLE_SNAP) * ANGLE_SNAP;
+        const constraint = context.constraint();
+        const axis = constraint === "x" ? plane.right : constraint === "y" ? plane.up : plane.normal;
+        gesture.update((base) => rotateNodes(prepare(base), ids, axis, degrees, center));
+        context.prompt(`Rotate ${readout(degrees)}° about ${constraint === "x" ? "X" : constraint === "y" ? "Y" : "Z"}`);
+      } else {
+        const factor = Math.exp((start.point.y - pointer.point.y) * SCALE_RATE);
+        gesture.update((base) => scaleNodes(prepare(base), ids, factor, center));
+        context.prompt(`Scale ${readout(factor * 100)}%`);
+      }
     },
     up(pointer) {
       if (selecting) {
@@ -167,7 +245,7 @@ export function moveTool(context: ToolContext): PointerTool {
       if (!drag) return;
       drag.gesture.commit();
       drag = undefined;
-      context.prompt(MOVE_PROMPT);
+      context.prompt(TRANSFORM_PROMPTS[mode]);
     },
     cancel() {
       if (selecting) {
@@ -177,12 +255,14 @@ export function moveTool(context: ToolContext): PointerTool {
       if (!drag) return false;
       drag.gesture.cancel();
       drag = undefined;
-      context.prompt(MOVE_PROMPT);
+      context.prompt(TRANSFORM_PROMPTS[mode]);
       return true;
     },
     engaged: () => selecting || drag !== undefined,
   };
 }
+
+const readout = (value: number) => String(Number(tidy(value).toPrecision(6)));
 
 /** Creating objects of one kind: drag the first measurement, then click once per further step. */
 export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTool {

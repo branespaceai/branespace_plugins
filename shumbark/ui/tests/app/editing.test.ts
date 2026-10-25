@@ -21,7 +21,7 @@ const setup = () => {
 const top = homeView("top", { spacing: 10, majorEvery: 10 });
 const at = (x: number, y: number): ViewportPointer => ({
   slot: 0, state: top, display: homeDisplay("top"), camera: viewCamera(top, 1, 1000).camera,
-  size: new Vector2(200, 200), point: new Vector2(x, y), add: false, subtract: false,
+  size: new Vector2(200, 200), point: new Vector2(x, y), add: false, subtract: false, clone: false,
 });
 
 describe("editing commands", () => {
@@ -62,5 +62,25 @@ describe("editing commands", () => {
     expect(session.selection()).toEqual(["n2"]);
     editing.toggleSnap();
     expect([editing.snapping(), prompts.at(-1)]).toEqual([true, "Snap to grid points is on."]);
+  });
+
+  it("hide, freeze and clone the selection as named steps", () => {
+    const { session, editing } = setup();
+    const flags = () => session.scene().nodes.map((node) => node.type === "primitive" ? [node.hidden, node.frozen] : []);
+    session.select(["n1"]);
+    editing.hideSelection();
+    expect([flags(), session.selection(), session.undoLabel()]).toEqual([[[true, false], [false, false], [true, false]], [], "Hide Box n1"]);
+    editing.unhideAll();
+    expect([flags().every(([hidden]) => !hidden), session.undoLabel()]).toEqual([true, "Unhide All"]);
+    session.select(["n2"]);
+    editing.hideUnselected();
+    expect(flags().map(([hidden]) => hidden)).toEqual([true, false, true]);
+    editing.freezeSelection();
+    expect([flags()[1], session.selection(), session.undoLabel()]).toEqual([[false, true], [], "Freeze Box n2"]);
+    editing.unfreezeAll();
+    editing.unhideAll();
+    session.select(["n1", "n2"]);
+    editing.cloneSelection();
+    expect([session.scene().nodes.length, session.selection(), session.undoLabel()]).toEqual([5, ["n4", "n5"], "Clone 2 Objects"]);
   });
 });

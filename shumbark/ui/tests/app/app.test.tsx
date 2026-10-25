@@ -49,4 +49,18 @@ describe("Studio", () => {
     dispose = render(() => <App />, root);
     await vi.waitFor(() => expect(root.querySelector(".sb-prompt")?.textContent).toMatch(/only when Branespace opens the Studio/));
   });
+
+  it("never lets F5 reload the Studio, even while typing in a field", () => {
+    const { root } = mount();
+    const field = document.createElement("input");
+    root.append(field);
+    for (const target of [window, field] as const) {
+      const event = new KeyboardEvent("keydown", { code: "F5", key: "F5", bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    const reload = new KeyboardEvent("keydown", { code: "F5", key: "F5", ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(reload);
+    expect(reload.defaultPrevented).toBe(false);
+  });
 });

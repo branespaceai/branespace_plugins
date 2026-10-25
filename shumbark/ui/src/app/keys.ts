@@ -1,11 +1,13 @@
 /** Keyboard shortcuts, modelled on long-standing 3ds Max keys where the browser allows them. */
+import type { Constraint } from "../interaction/tools";
 import type { ViewType } from "../viewports/views";
 
 export type Command =
   | "open" | "save" | "save_as" | "undo" | "redo"
   | "toggle_maximize" | "toggle_grid" | "zoom_extents_all" | "cancel_tool"
   | "toggle_wireframe" | "toggle_edged_faces"
-  | "tool_select" | "tool_move" | "toggle_snap"
+  | "tool_select" | "tool_move" | "tool_rotate" | "tool_scale" | "toggle_snap" | "toggle_angle_snap" | `constrain_${Constraint}`
+  | "clone"
   | "delete" | "select_all" | "select_none" | "select_invert" | "select_by_name"
   | `view_${ViewType}`;
 
@@ -19,39 +21,57 @@ export interface KeyLike {
 }
 
 const VIEW_KEYS: Record<string, ViewType> = { KeyT: "top", KeyF: "front", KeyL: "left", KeyP: "perspective", KeyB: "bottom" };
+/** Axis constraints on F5 to F8, as in the classic modeller; F5 never reloads the Studio (see App). */
+const CONSTRAINT_KEYS: Record<string, Constraint> = { F5: "x", F6: "y", F7: "z", F8: "xy" };
 
 export function isMacPlatform(platform: string): boolean {
   return /Mac|iPhone|iPad/i.test(platform);
 }
 
-/** The command for a key press, or undefined. Uses `code` so layouts and Option-key characters do not matter. */
+/**
+ * The physical key: `code`, so layouts and Option-key characters do not matter. Some synthetic and assistive
+ * inputs leave `code` empty; letters and named keys (Escape, Delete, F5) then fall back to `key`.
+ */
+export function keyCode(event: Pick<KeyLike, "key" | "code">): string {
+  if (event.code) return event.code;
+  return /^[a-z]$/i.test(event.key) ? `Key${event.key.toUpperCase()}` : event.key;
+}
+
+/** The command for a key press, or undefined. */
 export function commandFor(event: KeyLike, mac: boolean): Command | undefined {
+  const code = keyCode(event);
   const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (mod && !event.altKey) {
-    if (event.code === "KeyO" && !event.shiftKey) return "open";
-    if (event.code === "KeyS") return event.shiftKey ? "save_as" : "save";
-    if (event.code === "KeyZ") return event.shiftKey ? "redo" : "undo";
-    if (event.code === "KeyY" && !event.shiftKey && !mac) return "redo";
+    if (code === "KeyO" && !event.shiftKey) return "open";
+    if (code === "KeyS") return event.shiftKey ? "save_as" : "save";
+    if (code === "KeyZ") return event.shiftKey ? "redo" : "undo";
+    if (code === "KeyY" && !event.shiftKey && !mac) return "redo";
     if (event.shiftKey) return undefined;
-    if (event.code === "KeyA") return "select_all";
-    if (event.code === "KeyD") return "select_none";
-    if (event.code === "KeyI") return "select_invert";
+    if (code === "KeyA") return "select_all";
+    if (code === "KeyD") return "select_none";
+    if (code === "KeyI") return "select_invert";
+    if (code === "KeyV") return "clone";
     return undefined;
   }
   if (event.ctrlKey || event.metaKey) return undefined;
-  if (event.altKey) return event.code === "KeyW" && !event.shiftKey ? "toggle_maximize" : undefined;
+  if (event.altKey) return code === "KeyW" && !event.shiftKey ? "toggle_maximize" : undefined;
   if (event.shiftKey) return undefined;
-  if (event.code === "Escape") return "cancel_tool";
-  if (event.code === "F3") return "toggle_wireframe";
-  if (event.code === "F4") return "toggle_edged_faces";
-  if (event.code === "Delete" || event.code === "Backspace") return "delete";
-  if (event.code === "KeyQ") return "tool_select";
-  if (event.code === "KeyW") return "tool_move";
-  if (event.code === "KeyS") return "toggle_snap";
-  if (event.code === "KeyH") return "select_by_name";
-  if (event.code === "KeyG") return "toggle_grid";
-  if (event.code === "KeyZ") return "zoom_extents_all";
-  const view = VIEW_KEYS[event.code];
+  if (code === "Escape") return "cancel_tool";
+  if (code === "F3") return "toggle_wireframe";
+  if (code === "F4") return "toggle_edged_faces";
+  if (code === "Delete" || code === "Backspace") return "delete";
+  if (code === "KeyQ") return "tool_select";
+  if (code === "KeyW") return "tool_move";
+  if (code === "KeyE") return "tool_rotate";
+  if (code === "KeyR") return "tool_scale";
+  if (code === "KeyS") return "toggle_snap";
+  if (code === "KeyA") return "toggle_angle_snap";
+  const constraint = CONSTRAINT_KEYS[code];
+  if (constraint) return `constrain_${constraint}`;
+  if (code === "KeyH") return "select_by_name";
+  if (code === "KeyG") return "toggle_grid";
+  if (code === "KeyZ") return "zoom_extents_all";
+  const view = VIEW_KEYS[code];
   return view ? `view_${view}` : undefined;
 }
 
@@ -68,7 +88,15 @@ export function shortcutLabel(command: Command, mac: boolean): string | undefine
     case "toggle_edged_faces": return "F4";
     case "tool_select": return "Q";
     case "tool_move": return "W";
+    case "tool_rotate": return "E";
+    case "tool_scale": return "R";
     case "toggle_snap": return "S";
+    case "toggle_angle_snap": return "A";
+    case "constrain_x": return "F5";
+    case "constrain_y": return "F6";
+    case "constrain_z": return "F7";
+    case "constrain_xy": return "F8";
+    case "clone": return `${mod}V`;
     case "delete": return "Delete";
     case "select_all": return `${mod}A`;
     case "select_none": return `${mod}D`;

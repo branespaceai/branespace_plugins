@@ -28,7 +28,7 @@ export interface ViewportAreaProps {
   /** The selection or creation tool that a primary-button press reaches when no navigation tool is on. */
   editTool?: PointerTool;
   /** "create" shows a crosshair. */
-  editMode?: "select" | "move" | "create";
+  editMode?: "select" | "move" | "rotate" | "scale" | "create";
   region?: { slot: number; region: Region } | undefined;
   /** A right-click with nothing in progress, which ends a creation tool. */
   onEditIdleCancel?(): void;
@@ -74,10 +74,11 @@ export function ViewportArea(props: ViewportAreaProps) {
       slot, state, display: props.displays[slot] ?? homeDisplay(viewType(state)),
       camera: viewCamera(state, rect.width / rect.height, renderer?.reach ?? 0).camera,
       size: new Vector2(rect.width, rect.height), point: new Vector2(at.x - rect.x, at.y - rect.y),
-      add: event.ctrlKey || event.metaKey, subtract: event.altKey,
+      add: event.ctrlKey || event.metaKey, subtract: event.altKey, clone: event.shiftKey,
     };
   };
-  const capture = (event: PointerEvent) => container.setPointerCapture?.(event.pointerId);
+  // Capture is best effort: a pointer that is already gone cannot be captured, and the drag still follows moves.
+  const capture = (event: PointerEvent) => { try { container.setPointerCapture?.(event.pointerId); } catch { /* not capturable */ } };
   const release = (event: PointerEvent) => { if (container.hasPointerCapture?.(event.pointerId)) container.releasePointerCapture(event.pointerId); };
   // A new tool starts fresh; the App cancels whatever the previous one had in progress.
   createEffect(on(() => props.editTool, () => { edit = undefined; }, { defer: true }));

@@ -6,6 +6,7 @@ import type { DocumentSession, Gesture } from "../document/session";
 import type { ParamSpec, ParamValue, ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { Spinner, type SpinnerDrag } from "./Spinner";
+import { TransformRollout } from "./TransformRollout";
 
 export type PanelTab = "create" | "modify";
 
@@ -76,6 +77,7 @@ export function CommandPanel(props: CommandPanelProps) {
             <Rollout title={`${PRIMITIVES[node().kind].label} Parameters`}>
               <Parameters session={session} kind={node().kind} values={node().params} lengthRate={props.lengthRate} target={{ node: single }} />
             </Rollout>
+            <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>
           </>}</Match>
           <Match when={session.selection().length > 1}>
             <p class="sb-panel-note">{session.selection().length} Objects Selected</p>

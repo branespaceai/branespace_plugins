@@ -2,8 +2,8 @@
 import { Box3, Matrix4, Vector3 } from "three";
 import type { Scene } from "../document/scene";
 import { meshBounds, type Bounds } from "../geometry/mesh/polymesh";
+import { transformMatrix } from "../document/transforms";
 import { primitiveMesh } from "../geometry/objects/primitives";
-import { nodeMatrix } from "./objects";
 import { cameraFrame, type Vec3, type ViewState } from "./views";
 
 /** Room left around the objects, as a factor of their extent. */
@@ -17,7 +17,7 @@ export function sceneBounds(scene: Scene, ids?: ReadonlySet<string>): Bounds | u
   for (const node of scene.nodes) {
     if (node.type !== "primitive" || node.hidden || (ids && !ids.has(node.id))) continue;
     const { min, max } = meshBounds(primitiveMesh(node.kind, node.params));
-    nodeMatrix(node.transform, matrix);
+    transformMatrix(node.transform, matrix);
     for (let index = 0; index < 8; index += 1) {
       box.expandByPoint(corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(matrix));
     }

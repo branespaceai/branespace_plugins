@@ -8,7 +8,7 @@ const key = (code: string, modifiers: Partial<KeyLike> = {}): KeyLike =>
 const actions = new Proxy({}, { get: () => () => undefined }) as MenuActions;
 const state: MenuState = {
   busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
-  activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, mac: false,
+  activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, mac: false,
 };
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));
@@ -25,11 +25,17 @@ describe("keyboard", () => {
     expect(commandFor(key("KeyG"), false)).toBe("toggle_grid");
     expect(commandFor(key("KeyT", { shiftKey: true }), false)).toBeUndefined();
     expect(commandFor(key("KeyN", { ctrlKey: true }), false)).toBeUndefined();
-    expect(commandFor(key("F5"), false)).toBeUndefined();
+    expect(commandFor(key("F9"), false)).toBeUndefined();
     expect([commandFor(key("KeyQ"), false), commandFor(key("KeyW"), false), commandFor(key("KeyS"), false), commandFor(key("KeyH"), false)])
       .toEqual(["tool_select", "tool_move", "toggle_snap", "select_by_name"]);
     expect([commandFor(key("KeyA", { ctrlKey: true }), false), commandFor(key("KeyD", { metaKey: true }), true), commandFor(key("Backspace"), true)])
       .toEqual(["select_all", "select_none", "delete"]);
+    expect(["KeyE", "KeyR", "KeyA", "F5", "F6", "F7", "F8"].map((code) => commandFor(key(code), false)))
+      .toEqual(["tool_rotate", "tool_scale", "toggle_angle_snap", "constrain_x", "constrain_y", "constrain_z", "constrain_xy"]);
+    expect([commandFor(key("KeyV", { metaKey: true }), true), commandFor(key("KeyV"), false), shortcutLabel("clone", false)]).toEqual(["clone", undefined, "Ctrl+V"]);
+    // Some synthetic and assistive inputs send no `code`; letters and named keys still work.
+    expect([commandFor(key("", { key: "v", metaKey: true }), true), commandFor(key("", { key: "F5" }), false), commandFor(key("", { key: "é" }), false)])
+      .toEqual(["clone", "constrain_x", undefined]);
   });
 
   it("maps undo, redo and the viewport shading keys", () => {
@@ -59,6 +65,13 @@ describe("main menu", () => {
     expect(all.get("view.top")?.checked).toBe(false);
     expect(all.get("file.save")?.shortcut).toBe("Ctrl+S");
     expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked]).toEqual([false, false]);
+  });
+
+  it("offers Clone, Hide and Freeze only when they have something to act on", () => {
+    const none = items(studioMenus(state, actions));
+    expect(["edit.clone", "view.hide", "view.unhide", "view.freeze", "view.unfreeze"].map((id) => none.get(id)?.enabled)).toEqual([false, false, false, false, false]);
+    const some = items(studioMenus({ ...state, hasObjects: true, hasSelection: true, hasHidden: true, hasFrozen: true }, actions));
+    expect(["edit.clone", "view.hide", "view.hide_unselected", "view.unhide", "view.unfreeze"].map((id) => some.get(id)?.enabled)).toEqual([true, true, true, true, true]);
   });
 
   it("names the step that Undo and Redo would change", () => {

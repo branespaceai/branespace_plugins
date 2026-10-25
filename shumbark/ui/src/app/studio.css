@@ -19,7 +19,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 }
 .sb-menubar-trigger { min-width: 0; padding-inline: 10px; }
 .sb-tools { display: flex; gap: 2px; margin-inline-start: auto; }
-.sb-tool-button.br-button { min-width: 0; padding-inline: 10px; }
+.sb-tool-button.br-button { min-width: 0; padding-inline: 8px; }
+.sb-tools-gap { width: 8px; }
 .sb-tool-button.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, transparent); }
 .sb-menu { min-width: 240px; }
 .sb-menu-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
@@ -104,7 +105,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-name-input.br-input { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
 .sb-color { width: 28px; height: 24px; padding: 0; border: 1px solid var(--br-border); border-radius: 3px; background: none; cursor: pointer; }
 .sb-color:disabled { cursor: default; opacity: 0.45; }
-.sb-parameters { display: grid; gap: 3px; }
+.sb-parameters, .sb-transform { display: grid; gap: 3px; }
+.sb-transform-title { margin: 4px 0 0; color: var(--br-text-muted); font-size: 11px; font-weight: 600; }
+.sb-transform-title:first-child { margin-top: 0; }
 .sb-spinner { display: grid; grid-template-columns: minmax(0, 1fr) 12px; gap: 2px; align-items: center; }
 .sb-spinner-label { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; align-items: center; font-size: 12px; }
 .sb-spinner-label > span { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }

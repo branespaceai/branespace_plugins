@@ -37,11 +37,23 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen"]);
 /** The largest coordinate a scene file accepts, in scene units. */
 export const COORDINATE_LIMIT = 1e9;
+export const SCALE_RANGE = { min: 1e-6, max: 1e6 } as const;
 
 /** Clears float noise (9.999999999999993) and negative zero from computed values before they are stored. */
 export function tidy(value: number): number {
   const rounded = Math.round(value * 1e9) / 1e9;
   return rounded === 0 ? 0 : rounded;
+}
+
+/** A computed coordinate as a scene file accepts it: in range and without float noise. */
+export function fileCoordinate(value: number): number {
+  return tidy(Math.min(COORDINATE_LIMIT, Math.max(-COORDINATE_LIMIT, value)));
+}
+
+/** A computed scale factor as a scene file accepts it: its size between 1e-6 and 1e6, its sign kept. */
+export function fileScale(value: number): number {
+  const size = Math.min(SCALE_RANGE.max, Math.max(SCALE_RANGE.min, Math.abs(value)));
+  return value < 0 ? -size : size;
 }
 
 /** Random-looking but repeatable wire colours, in the spirit of Max's default object colours. */
@@ -104,7 +116,7 @@ function transformFromJson(value: unknown, name: string): Transform {
   return {
     position: vector("position", IDENTITY.position, (v) => Math.abs(v) <= COORDINATE_LIMIT),
     rotation: vector("rotation", IDENTITY.rotation, (v) => Math.abs(v) <= 1e6),
-    scale: vector("scale", IDENTITY.scale, (v) => Math.abs(v) >= 1e-6 && Math.abs(v) <= 1e6),
+    scale: vector("scale", IDENTITY.scale, (v) => Math.abs(v) >= SCALE_RANGE.min && Math.abs(v) <= SCALE_RANGE.max),
   };
 }
 

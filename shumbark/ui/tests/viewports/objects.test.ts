@@ -6,7 +6,8 @@ import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
 import { newScene, type Scene } from "../../src/document/scene";
 import { primitiveMesh } from "../../src/geometry/objects/primitives";
 import { sceneBounds, zoomExtents } from "../../src/viewports/extents";
-import { bracketPositions, FROZEN_COLOR, nodeMatrix, OBJECT_LAYERS, objectLayers, SceneObjects, SELECTION_COLOR } from "../../src/viewports/objects";
+import { transformMatrix } from "../../src/document/transforms";
+import { bracketPositions, FROZEN_COLOR, OBJECT_LAYERS, objectLayers, SceneObjects, SELECTION_COLOR } from "../../src/viewports/objects";
 import { homeDisplay, homeView } from "../../src/viewports/views";
 
 const box = (id: string, extra: Record<string, unknown> = {}) =>
@@ -65,7 +66,7 @@ describe("viewport objects", () => {
   });
 
   it("turn about X first, then Y, then Z, in world axes", () => {
-    const matrix = nodeMatrix({ position: [0, 0, 0], rotation: [90, 0, 90], scale: [1, 1, 1] });
+    const matrix = transformMatrix({ position: [0, 0, 0], rotation: [90, 0, 90], scale: [1, 1, 1] });
     const point = new Vector3(1, 0, 0).applyMatrix4(matrix);
     expect([point.x, point.y, point.z].map((value) => Math.round(value))).toEqual([0, 1, 0]);
   });

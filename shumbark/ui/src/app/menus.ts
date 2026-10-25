@@ -30,6 +30,8 @@ export interface MenuState {
   readonly redoLabel?: string;
   readonly hasObjects: boolean;
   readonly hasSelection: boolean;
+  readonly hasHidden: boolean;
+  readonly hasFrozen: boolean;
   /** The kind the creation tool makes while it is on. */
   readonly creating?: PrimitiveKind;
   readonly mac: boolean;
@@ -45,6 +47,12 @@ export interface MenuActions {
   undo(): void;
   redo(): void;
   deleteSelection(): void;
+  cloneSelection(): void;
+  hideSelection(): void;
+  hideUnselected(): void;
+  unhideAll(): void;
+  freezeSelection(): void;
+  unfreezeAll(): void;
   selectAll(): void;
   selectNone(): void;
   selectInvert(): void;
@@ -86,6 +94,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("edit.redo", state.redoLabel ? `Redo ${state.redoLabel}` : "Redo", state.redoLabel !== undefined, actions.redo, key("redo")),
       separator,
       item("edit.delete", "Delete", state.hasSelection, actions.deleteSelection, key("delete")),
+      item("edit.clone", "Clone", state.hasSelection, actions.cloneSelection, key("clone")),
       separator,
       item("edit.select_all", "Select All", state.hasObjects, actions.selectAll, key("select_all")),
       item("edit.select_none", "Select None", state.hasSelection, actions.selectNone, key("select_none")),
@@ -102,6 +111,12 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("view.maximize", "Maximize Active Viewport", true, actions.toggleMaximize, key("toggle_maximize"), state.maximized),
       item("view.grid", "Show Home Grid", true, actions.toggleGrid, key("toggle_grid"), state.gridVisible),
       item("view.extents", "Zoom Extents All", true, actions.zoomExtentsAll, key("zoom_extents_all")),
+      separator,
+      item("view.hide", "Hide Selection", state.hasSelection, actions.hideSelection),
+      item("view.hide_unselected", "Hide Unselected", state.hasObjects, actions.hideUnselected),
+      item("view.unhide", "Unhide All", state.hasHidden, actions.unhideAll),
+      item("view.freeze", "Freeze Selection", state.hasSelection, actions.freezeSelection),
+      item("view.unfreeze", "Unfreeze All", state.hasFrozen, actions.unfreezeAll),
     ] },
     { id: "model", label: "Model", entries: PRIMITIVE_KINDS.map((kind) =>
       item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)) },

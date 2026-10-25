@@ -4,11 +4,11 @@
  * on its own layer, so every viewport draws what its shading mode asks for from one shared scene.
  */
 import {
-  BufferAttribute, BufferGeometry, DoubleSide, Euler, Group, LineBasicMaterial, LineSegments, Matrix4, Mesh,
-  MeshPhongMaterial, Quaternion, Vector3,
+  BufferAttribute, BufferGeometry, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, Vector3,
 } from "three";
-import type { PrimitiveNode, Transform } from "../document/nodes";
+import type { PrimitiveNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
+import { transformMatrix } from "../document/transforms";
 import { cornerNormals, meshBounds, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
 import { primitiveMesh } from "../geometry/objects/primitives";
 import type { ViewDisplay } from "./views";
@@ -18,7 +18,6 @@ export const OBJECT_LAYERS = { smooth: 4, facets: 5, wire: 6, edges: 7, brackets
 export const SELECTION_COLOR = 0xffffff;
 export const FROZEN_COLOR = 0x585858;
 const EDGE_SHADE = 0.45;
-const DEGREES = Math.PI / 180;
 
 interface Entry {
   node: PrimitiveNode;
@@ -41,18 +40,7 @@ export function objectLayers(display: ViewDisplay): number[] {
   return display.edgedFaces ? [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges] : [shaded, OBJECT_LAYERS.brackets];
 }
 
-const euler = new Euler();
-const quaternion = new Quaternion();
-const position = new Vector3();
-const scale = new Vector3();
 const center = new Vector3();
-
-/** A node's object-to-world matrix; the XYZ Euler degrees turn about X first, then Y, then Z, all in world axes. */
-export function nodeMatrix(transform: Transform, target = new Matrix4()): Matrix4 {
-  const [x, y, z] = transform.rotation;
-  euler.set(x * DEGREES, y * DEGREES, z * DEGREES, "ZYX");
-  return target.compose(position.set(...transform.position), quaternion.setFromEuler(euler), scale.set(...transform.scale));
-}
 
 export class SceneObjects {
   readonly root = new Group();
@@ -154,7 +142,7 @@ export class SceneObjects {
   }
 
   #setMatrix(entry: Entry): void {
-    nodeMatrix(entry.node.transform, entry.group.matrix);
+    transformMatrix(entry.node.transform, entry.group.matrix);
     entry.group.matrixWorldNeedsUpdate = true;
     this.#measure(entry);
   }
