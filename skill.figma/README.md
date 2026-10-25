@@ -140,6 +140,15 @@ environment does not pass it on.
   `--version` that it is 3.9 or later.
 
 Give the Agent the interpreter's absolute path. The skill never looks it up.
+The Agent restates it in its replies, so that later turns of a long
+conversation still have it, and asks you for it again when it no longer sees
+it.
+
+The skill refuses an interpreter under `/tmp`, `/private`, `/var`, `/dev`,
+`/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+top-level folder whose name starts with a dot, such as `/.vol`, which other
+accounts or removable disks can fill or which lead into such folders.
 
 ### 4. Check it in your terminal
 

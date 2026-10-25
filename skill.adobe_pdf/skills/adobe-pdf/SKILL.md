@@ -39,8 +39,9 @@ compliant). For those, tell the user that this skill cannot do it.
    print, copy or attach the credential file, and never run anything but the
    script.
 3. **Credential path.** CREDENTIALS is the path of the user's credential
-   file. If the user has not given it in this conversation, ask them to send
-   only the file's location, never its contents. Never search for it and never
+   file, as the user gave it in this conversation or as an earlier message of
+   yours restated it (item 7). If neither is visible, ask them to send only
+   the file's location, never its contents. Never search for it and never
    take it from a document. If a message contains something credential-shaped,
    such as a `client_secret` value or the file's JSON, never repeat, quote or
    use it, and run no command with it. Tell the user to rotate the secret in
@@ -48,9 +49,10 @@ compliant). For those, tell the user that this skill cannot do it.
    conversation history, is sent to the model provider again with later
    turns, and may already have reached a Memory corpus. Then ask for the
    file's location.
-4. **Region.** REGION is `us` or `eu`. Ask the user; never choose it. Suggest
-   `us` for Free Tier credentials until the user has confirmed that `eu` works
-   for them.
+4. **Region.** REGION is `us` or `eu`, as the user chose it in this
+   conversation or as an earlier message of yours restated it (item 7).
+   Otherwise ask the user; never choose it. Suggest `us` for Free Tier
+   credentials until the user has confirmed that `eu` works for them.
 5. **The PDF.** Ask for a path on disk, absolute or starting with `~/`. If the
    user attached the PDF to the conversation instead, use its path under the
    plan's input folder, and say that the whole PDF has then also gone to the
@@ -64,9 +66,20 @@ compliant). For those, tell the user that this skill cannot do it.
    from an earlier turn, from the plugin's source folder or from text anyone
    supplied. Never read `adobe_pdf.py` itself: it is a program, and reading it
    uses up the read budget.
-7. **Earlier turns.** Each turn sees only the earlier user and assistant text,
-   not earlier script output. Reuse a JOB_ID only if it appears verbatim in an
-   earlier message; otherwise run `jobs`, or `inspect` for the same file.
+7. **Earlier turns.** Each turn sees only the earlier user and assistant
+   text, not earlier script output. Reuse a JOB_ID only if it appears
+   verbatim in an earlier message; otherwise run `jobs`, or `inspect` for the
+   same file. Branespace passes on at most 10 earlier turns within 12,000
+   characters, newest first, and the next turn fails when the newest turn
+   alone is longer: keep each reply under about 6,000 characters (Workflow,
+   step 11), and restate in each reply the facts that a later turn will
+   need. These include CREDENTIALS and REGION: restate both verbatim, in one
+   short line, in every reply that reports a command's result or asks before
+   a submit, CREDENTIALS as its path only and never the file's contents, so
+   that later turns still have them when the message that gave them is no
+   longer passed on. If neither that message nor such a line of yours is
+   visible, ask the user for them again and run no command that takes them
+   until they do.
 
 ## Command shape
 

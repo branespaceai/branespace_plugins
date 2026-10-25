@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.3.0",
+  "version": "0.5.2",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -38,7 +38,9 @@
     "web/project_card.js",
     "web/project_card.css",
     "web/media_player.js",
-    "web/media_player.css"
+    "web/media_player.css",
+    "web/editor.js",
+    "web/editor.css"
   ],
   "domain_record_types": [
     {
@@ -70,8 +72,19 @@
               "1080p",
               "720p",
               "vertical_1080x1920",
-              "square_1080"
+              "square_1080",
+              "custom"
             ]
+          },
+          "custom_width": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 8192
+          },
+          "custom_height": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 8192
           },
           "frame_rate": {
             "type": "string",
@@ -108,6 +121,666 @@
           "yield_text": {
             "type": "string",
             "maxLength": 2048
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "schema": {
+                "type": "string",
+                "enum": [
+                  "cutroom.project.timeline.v1"
+                ]
+              },
+              "settings": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "width": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 16384
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 16384
+                  },
+                  "fps_num": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "fps_den": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1001
+                  },
+                  "sample_rate": {
+                    "type": "integer",
+                    "minimum": 8000,
+                    "maximum": 192000
+                  }
+                },
+                "required": [
+                  "width",
+                  "height",
+                  "fps_num",
+                  "fps_den",
+                  "sample_rate"
+                ]
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 255,
+                      "minLength": 1
+                    },
+                    "size_bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "fingerprint": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "duration_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400000000
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16384
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16384
+                    },
+                    "has_video": {
+                      "type": "boolean"
+                    },
+                    "has_audio": {
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "file",
+                        "title",
+                        "image",
+                        "audio"
+                      ]
+                    },
+                    "title": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "font_px": {
+                          "type": "integer",
+                          "minimum": 8,
+                          "maximum": 400
+                        },
+                        "color": {
+                          "type": "string",
+                          "maxLength": 7,
+                          "minLength": 7
+                        },
+                        "background": {
+                          "type": "string",
+                          "maxLength": 7,
+                          "minLength": 7
+                        },
+                        "align": {
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "center",
+                            "right"
+                          ]
+                        },
+                        "y_milli": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "weight": {
+                          "type": "string",
+                          "enum": [
+                            "normal",
+                            "bold"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "font_px",
+                        "color",
+                        "align",
+                        "y_milli",
+                        "weight"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "size_bytes",
+                    "fingerprint",
+                    "duration_us",
+                    "has_video",
+                    "has_audio"
+                  ]
+                },
+                "maxItems": 64
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "video",
+                        "audio"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 32,
+                      "minLength": 1
+                    },
+                    "hidden": {
+                      "type": "boolean"
+                    },
+                    "muted": {
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "name"
+                  ]
+                },
+                "maxItems": 8
+              },
+              "clips": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "minLength": 1
+                    },
+                    "media_id": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "minLength": 1
+                    },
+                    "track": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 7
+                    },
+                    "start_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400000000
+                    },
+                    "in_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400000000
+                    },
+                    "out_us": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 86400000000
+                    },
+                    "gain_milli": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2000
+                    },
+                    "opacity_milli": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000
+                    },
+                    "transform": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "x_milli": {
+                          "type": "integer",
+                          "minimum": -2000,
+                          "maximum": 2000
+                        },
+                        "y_milli": {
+                          "type": "integer",
+                          "minimum": -2000,
+                          "maximum": 2000
+                        },
+                        "scale_milli": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "rotation_millideg": {
+                          "type": "integer",
+                          "minimum": -3600000,
+                          "maximum": 3600000
+                        }
+                      },
+                      "required": [
+                        "x_milli",
+                        "y_milli",
+                        "scale_milli",
+                        "rotation_millideg"
+                      ]
+                    },
+                    "effects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "minLength": 1
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "color",
+                              "grayscale",
+                              "sepia",
+                              "invert",
+                              "blur",
+                              "sharpen",
+                              "vignette",
+                              "pixelate",
+                              "chroma_key"
+                            ]
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "params": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "brightness_milli": {
+                                "type": "integer",
+                                "minimum": -1000,
+                                "maximum": 1000
+                              },
+                              "contrast_milli": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 3000
+                              },
+                              "saturation_milli": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 3000
+                              },
+                              "hue_millideg": {
+                                "type": "integer",
+                                "minimum": -180000,
+                                "maximum": 180000
+                              },
+                              "amount_milli": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2000
+                              },
+                              "radius_px": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 60
+                              },
+                              "softness_milli": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "size_px": {
+                                "type": "integer",
+                                "minimum": 2,
+                                "maximum": 200
+                              },
+                              "red": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 255
+                              },
+                              "green": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 255
+                              },
+                              "blue": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 255
+                              },
+                              "similarity_milli": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "smoothness_milli": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              }
+                            },
+                            "required": []
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "enabled",
+                          "params"
+                        ]
+                      },
+                      "maxItems": 16
+                    },
+                    "transition_in": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "cross_dissolve",
+                            "dip_to_black",
+                            "wipe_left",
+                            "wipe_right",
+                            "slide_left",
+                            "slide_right"
+                          ]
+                        },
+                        "duration_us": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 86400000000
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "duration_us"
+                      ]
+                    },
+                    "fade_in_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400000000
+                    },
+                    "fade_out_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 86400000000
+                    },
+                    "animation": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "x_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": -2000,
+                                "maximum": 2000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "y_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": -2000,
+                                "maximum": 2000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "scale_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "rotation_millideg": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": -3600000,
+                                "maximum": 3600000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "opacity_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "gain_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        }
+                      },
+                      "required": []
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "media_id",
+                    "track",
+                    "start_us",
+                    "in_us",
+                    "out_us",
+                    "gain_milli",
+                    "opacity_milli",
+                    "transform",
+                    "effects",
+                    "fade_in_us",
+                    "fade_out_us"
+                  ]
+                },
+                "maxItems": 256
+              }
+            },
+            "required": [
+              "schema",
+              "settings",
+              "media",
+              "tracks",
+              "clips"
+            ]
           }
         },
         "required": [
@@ -292,6 +965,16 @@
           "control": "select"
         },
         {
+          "name": "custom_width",
+          "label": "Custom width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "custom_height",
+          "label": "Custom height (px)",
+          "control": "integer"
+        },
+        {
           "name": "frame_rate",
           "label": "Frame rate",
           "control": "select"
@@ -337,6 +1020,16 @@
           "control": "select"
         },
         {
+          "name": "custom_width",
+          "label": "Custom width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "custom_height",
+          "label": "Custom height (px)",
+          "control": "integer"
+        },
+        {
           "name": "frame_rate",
           "label": "Frame rate",
           "control": "select"
@@ -379,6 +1072,16 @@
           "name": "format",
           "label": "Format",
           "control": "select"
+        },
+        {
+          "name": "custom_width",
+          "label": "Custom width (px)",
+          "control": "integer"
+        },
+        {
+          "name": "custom_height",
+          "label": "Custom height (px)",
+          "control": "integer"
         },
         {
           "name": "frame_rate",
@@ -738,7 +1441,7 @@
     {
       "view_type_id": "cutroom.studio.view.v1",
       "title": "Cutroom Studio",
-      "description": "Arrange media on a timeline, apply effects and titles, and render in the browser. Projects and media assets are Branespace records; the cut itself stays in this tab.",
+      "description": "Arrange media on a timeline, apply effects and titles, and render in the browser. Projects and media assets are Branespace records. This workspace cannot save a cut; the project's Cutroom editor can.",
       "script_path": "web/cutroom.js",
       "style_path": "web/cutroom.css",
       "record_access": [
@@ -808,6 +1511,30 @@
         {
           "kind": "domain_record",
           "record_type_id": "cutroom.media.v1"
+        }
+      ]
+    },
+    {
+      "view_type_id": "cutroom.editor.contextual.v1",
+      "title": "Cutroom editor",
+      "description": "Opens Cutroom Studio on this project beside the conversation. The saved cut loads with its clips, effects, transitions and titles; media files are re-opened from your disk and matched by fingerprint. Saving replaces the project's timeline through Branespace's review. The bytes never leave your computer.",
+      "script_path": "web/editor.js",
+      "style_path": "web/editor.css",
+      "record_access": [
+        {
+          "record_type_id": "cutroom.project.v1",
+          "operations": [
+            "read",
+            "propose_update"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "cutroom.project.v1"
         }
       ]
     }

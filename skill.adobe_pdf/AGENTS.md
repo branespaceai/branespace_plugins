@@ -15,6 +15,20 @@
    `skill.google_drive` plugin is the structural pattern, and the earlier
    Adobe PDF Services kick-start is background, not authority.
 
+## Owner decisions
+
+- 2026-10-16: the owner had the sibling reviews' history-window rule ported
+  here, in R&D, keeping the version at 0.1.0: CREDENTIALS, as its path only,
+  and REGION are restated verbatim in one short line in every reply that
+  reports a command's result or asks before a submit, because Branespace
+  passes on at most 10 earlier turns within 12,000 characters, and the Agent
+  asks for them again when it no longer sees them. The siblings' rule for an
+  agreed write that no later reply reports needs no counterpart here: every
+  submit writes its receipt before any request, the workflow runs `inspect`,
+  which lists the file's earlier jobs, before every submit, and the script
+  refuses a job that may already exist, so a turn whose reply was lost
+  cannot hide a job from that check.
+
 ## Repository invariants
 
 - **Skill plus one script.** No entrypoint, capability, setting, migration

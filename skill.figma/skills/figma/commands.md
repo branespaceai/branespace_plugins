@@ -29,9 +29,11 @@ a command after 120 seconds. The script aims to stop after about 80, but a
 slow connection or name lookup can keep it running until Branespace stops it.
 Each command also uses one unit of the Run's computer allowance (often 16).
 
-Placeholders: PYTHON is the interpreter's absolute path, SCRIPT is
-`<workspace_path>/figma_rest.py` from this skill's own read, WORK_DIR is the
-plan's working directory. In a tail, FIGMA_LINK, KEY, VERSION, NODE_ID and
+Placeholders: PYTHON is the interpreter's absolute path, from the user or as
+an earlier message of yours restated it (SKILL.md, Before the first command,
+item 6), SCRIPT is `<workspace_path>/figma_rest.py` from this skill's own
+read in this Run, never from an earlier message, WORK_DIR is the plan's
+working directory. In a tail, FIGMA_LINK, KEY, VERSION, NODE_ID and
 VERSION_ID are values you fill in, as SKILL.md says.
 
 ## Fixed prefix
@@ -41,7 +43,7 @@ once:
 
 | Argument | Why |
 | --- | --- |
-| `PYTHON` | The absolute path of the interpreter the user chose, Python 3.9 or later. |
+| `PYTHON` | The absolute path of the interpreter the user chose, Python 3.9 or later. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | `-I` | Isolated mode: ignores `PYTHON*` variables and the user's site-packages and keeps the script's folder off the import path. |
 | `-S` | Does not import `site`, so no `.pth` file or `sitecustomize` in the interpreter's own site-packages runs in the process that holds the token. |
 | `-B` | Writes no bytecode into the skill copy. |

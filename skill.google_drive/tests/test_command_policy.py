@@ -209,7 +209,7 @@ SENTINELS = {
         "Never read a file that is not text",
         "at most 65,536 bytes",
         "first sheet only",
-        "keep the whole answer under about 8,000 characters",
+        "keep the whole answer under about 6,000 characters",
         "someone else's file",
         "Never choose between matches by their order",
         "Never read a file in the trash",
@@ -269,7 +269,7 @@ SENTINELS = {
         "`gog auth list` alone does not read the saved OAuth client secret",
         _FILE_ID_RULE,
         "They reduce this risk but do not remove it.",
-        "the Agent keeps its answer under about 8,000 characters",
+        "the Agent keeps its answer under about 6,000 characters",
         "a `size` of at most 65,536 bytes",
         "that is a local write, not a change to Google data.",
         "(answering N if gog asks to re-authorize)",
@@ -320,7 +320,9 @@ _TEXT_FILE_ROW = (
 _BYTE_FIGURES = {"8,192", "65,536", "786,432"}
 _RUNS_GOG = re.compile(r"(?:\A|[\s/\\])gog(?:\.exe)?(?=\s|\Z)")
 _ASSIGNS = re.compile(r"\s*(?:export\s+|env\s+)?[A-Za-z_][A-Za-z0-9_]*=")
-_CHAR_FIGURES = {"200", "8,000", "12,000", "87,000"}
+# The answer limit is the history window's 6,000 characters (SKILL.md, Before the first
+# command, item 5), no longer 8,000.
+_CHAR_FIGURES = {"200", "6,000", "12,000", "87,000"}
 
 
 _TO_SECOND_PERSON = {

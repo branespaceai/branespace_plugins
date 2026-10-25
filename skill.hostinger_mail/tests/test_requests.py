@@ -293,7 +293,10 @@ class RequestTests(unittest.TestCase):
         (reply,) = by_form["REPLY"]
         sent, answer = json.loads(send[-2]), json.loads(reply[-2])
         self.assertEqual(sent["cc"], ["sam@example.org"])
-        self.assertIn('"rollout"', sent["text"])
+        # The examples quote with single quotes: no subject or text holds the ASCII double quote.
+        self.assertIn("'rollout'", sent["text"])
+        for value in (sent["subject"], sent["text"], answer["subject"], answer["text"]):
+            self.assertNotIn('"', value)
         self.assertIn("&", sent["text"])
         self.assertIn("\n\n", sent["text"])
         # The reply answers the message the details and source examples read.
@@ -331,7 +334,7 @@ class RequestTests(unittest.TestCase):
         executable, curl, *arguments = shlex.split(block)
         self.assertEqual(executable, "/usr/bin/env")
         self.assertEqual(curl, "/usr/bin/curl")
-        self.assertEqual(classify(("CURL", *arguments)), "MESSAGES")
+        self.assertEqual(classify((curl, *arguments)), "MESSAGES")
         self.assertEqual(arguments[14], _ALICE)
 
 

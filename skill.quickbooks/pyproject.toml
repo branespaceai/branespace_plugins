@@ -1,0 +1,26 @@
+[project]
+name = "branespace-skill-quickbooks"
+version = "0.1.0"
+description = "Branespace QuickBooks Online skill that drives curl against Intuit's Accounting API, with a helper the user runs (R&D candidate)"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.per-file-target-version]
+# The user's helper and the tests that also run on the macOS system Python 3.9.
+"tools/*.py" = "py39"
+"tests/helper_fakes.py" = "py39"
+"tests/test_helper_*.py" = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E111", "E114", "E117"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
+[tool.ruff.lint.isort]
+section-order = ["future", "standard-library", "first-party", "third-party", "local-folder"]

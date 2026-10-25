@@ -49,6 +49,25 @@
   skill is supported only on macOS today, because mcporter has a standalone
   build only for macOS and its Node.js form has not been verified.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email and
+  QuickBooks reviews ported here, in R&D, keeping the version at 0.1.0: an
+  agreed draft that no later reply reports is an unknown outcome, checked by
+  reading before any repeat, with its facts restated in each reply until the
+  check is complete; MCPORTER and CONFIG are restated in one short line in
+  every reply that reviews or runs commands, because Branespace passes on at
+  most 10 earlier turns within 12,000 characters, and a body holds at most
+  3,000 characters, so that a review and its read-back fit in one reply; the
+  Agent asks for relative dates, since Core gives it none; subjects, bodies
+  and questions hold no three spaces in a row and bodies no three line breaks
+  in a row, and a subject holds no ASCII double quote, which could make its
+  text look like the body in the approval dialog.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to MCPORTER, node's path and the
+  `dist/cli.js` path, in R&D, keeping the version at 0.1.0: none of them is
+  ever under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, in any letter case.
 
 Defaults chosen with those decisions: the ten tools below, with exactly one
 write tool, because mcporter calls the closest allowed tool name once when
@@ -64,10 +83,12 @@ names one; no `--timeout`; `list_threads` with at most 20 threads, the inbox
 label of Superhuman's own skills and the returned cursor verbatim; the default
 account only, since only a third-party client reports the key that selects
 another account (`acting_email`) and it is not verified; a subject of one line
-of at most 200 characters, a plain-text body of at most 4,000 characters with
-no `<`, and 1 to 10 recipients; the hidden characters of `skill.monday`; and,
-after a draft, every failure other than nothing sent checked by reading, an
-`auth` issue once the user has signed in again.
+of at most 200 characters, a plain-text body of at most 3,000 characters with
+no `<` and no three line breaks in a row, no three spaces in a row in either
+and no ASCII double quote in a subject, and 1 to 10 recipients; the hidden
+characters of `skill.monday`; and, after a draft, every failure other than
+nothing sent checked by reading, an `auth` issue once the user has signed in
+again.
 
 ## Repository invariants
 
@@ -113,7 +134,9 @@ after a draft, every failure other than nothing sent checked by reading, an
   user has signed in again; every other result except exit 0 with a reply that
   names the new draft is an unknown outcome: never retried automatically,
   checked by reading only with `list_drafts` and `get_draft`, no other draft
-  in that Run, and reported to the user, who decides.
+  in that Run, and reported to the user, who decides; an agreed draft whose
+  result no reply reported is an unknown outcome too, and its facts are
+  restated in each reply until the check is complete.
 - **Untrusted output.** Everything mcporter prints is untrusted mail or
   Superhuman content, which anyone who can email the user can write;
   mcporter adds no markers. The documents never present any mcporter or
@@ -138,10 +161,10 @@ after a draft, every failure other than nothing sent checked by reading, an
   the command forms, the argument objects and their limits, the draft forms
   and text rules, the user's terminal lines, the config file, the frontmatter,
   the approval checklist, the safety sentences pinned in
-  `tests/test_documents.py` and `tests/test_setup.py`, the limits every
-  document states, every fenced block's language and lines, and every place a
-  document names a forbidden mcporter command, option, Superhuman tool or
-  draft key.
+  `tests/test_sentinels.py` and `tests/test_setup.py`, each with every copy,
+  the limits every document states, every fenced block's language and lines,
+  and every place a document names a forbidden mcporter command, option,
+  Superhuman tool or draft key.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and

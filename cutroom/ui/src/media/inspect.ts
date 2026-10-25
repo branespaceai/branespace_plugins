@@ -1,4 +1,6 @@
+import { probeAudioFile } from "./audioProbe";
 import { openIsoMedia, type IsoMedia } from "./iso";
+import { audioProblem, isoSource, openAudioSource, openImageSource, type MediaSource } from "./source";
 
 /** Facts about a file the user opened in this session. Bytes never leave the browser. */
 export interface MediaFacts {
@@ -16,7 +18,8 @@ export interface MediaFacts {
   fingerprint: string;
   warning: string | null;
 }
-export interface Inspection { facts: MediaFacts; iso: IsoMedia | null }
+/** `iso` repeats the demuxed file for callers that only play ISO media; `source` is what the Studio places on the timeline. */
+export interface Inspection { facts: MediaFacts; iso: IsoMedia | null; source: MediaSource | null }
 const HEAD_BYTES = 1_048_576;
 
 function hex(bytes: ArrayBuffer): string {
@@ -39,8 +42,8 @@ export function kindOf(file: File): MediaFacts["kind"] {
   if (file.type.startsWith("image/")) return "image";
   const name = file.name.toLowerCase();
   if (/\.(mp4|m4v|mov|webm|mkv)$/.test(name)) return "video";
-  if (/\.(mp3|m4a|aac|wav|ogg|flac)$/.test(name)) return "audio";
-  if (/\.(png|jpe?g|webp|gif|avif)$/.test(name)) return "image";
+  if (/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/.test(name)) return "audio";
+  if (/\.(png|jpe?g|webp|gif|avif|bmp)$/.test(name)) return "image";
   return "unknown";
 }
 export function isIsoFile(file: File): boolean {
@@ -51,18 +54,18 @@ function baseFacts(file: File, print: string): MediaFacts {
     duration_ms: null, width: null, height: null, video_codec: null, audio_codec: null, frame_rate_milli: null,
     fingerprint: print, warning: null };
 }
+/** Reads a file's facts and, when the browser can play it, opens it as a media source. A refusal leaves the facts and a warning. */
 export async function inspectFile(file: File): Promise<Inspection> {
   const facts = baseFacts(file, await fingerprint(file));
-  let iso: IsoMedia | null = null;
   try {
     if (facts.kind === "image") {
-      const bitmap = await createImageBitmap(file);
-      facts.width = bitmap.width; facts.height = bitmap.height; facts.container = file.type.replace("image/", "") || "image";
-      bitmap.close();
-      return { facts, iso };
+      const image = await openImageSource(file);
+      facts.width = image.width; facts.height = image.height; facts.container = file.type.replace("image/", "") || "image";
+      if (image.bitmap.width !== image.width || image.bitmap.height !== image.height) facts.warning = `Large still: played at ${image.bitmap.width} x ${image.bitmap.height}.`;
+      return { facts, iso: null, source: image };
     }
     if (isIsoFile(file)) {
-      iso = await openIsoMedia(file);
+      const iso = await openIsoMedia(file);
       facts.container = iso.container;
       facts.duration_ms = Math.round(iso.duration_us / 1000);
       if (iso.video) {
@@ -72,19 +75,22 @@ export async function inspectFile(file: File): Promise<Inspection> {
       if (iso.audio) facts.audio_codec = iso.audio.codec;
       if (!iso.video && !iso.audio) facts.warning = "No video or audio track was found.";
       if (iso.fragmented) facts.warning = "Fragmented file: the whole file was scanned to index it.";
-      return { facts, iso };
+      return { facts, iso, source: iso.video || iso.audio ? isoSource(iso) : null };
     }
     if (facts.kind === "audio") {
-      const context = new OfflineAudioContext(1, 1, 48000);
-      const decoded = await context.decodeAudioData(await file.arrayBuffer());
-      facts.duration_ms = Math.round(decoded.duration * 1000); facts.container = file.type.replace("audio/", "") || "audio";
-      facts.audio_codec = facts.container;
-      facts.warning = "Playback of this format arrives with the audio timeline; MP4 and M4A play today.";
-      return { facts, iso };
+      const probe = await probeAudioFile(file);
+      facts.container = probe.container ?? (file.type.replace("audio/", "") || "audio");
+      facts.audio_codec = probe.codec ?? facts.container;
+      if (probe.duration_us !== null) facts.duration_ms = Math.round(probe.duration_us / 1000);
+      const problem = audioProblem(file.size, probe);
+      if (problem) { facts.warning = problem; return { facts, iso: null, source: null }; }
+      const audio = await openAudioSource(file, probe);
+      facts.duration_ms = Math.round(audio.duration_us / 1000);
+      return { facts, iso: null, source: audio };
     }
     facts.warning = "This container is not supported yet (MP4, MOV and M4A play; WebM and MKV come later).";
   } catch (error) {
     facts.warning = error instanceof Error ? error.message : "The file could not be inspected.";
   }
-  return { facts, iso };
+  return { facts, iso: null, source: null };
 }

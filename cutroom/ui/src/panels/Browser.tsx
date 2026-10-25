@@ -1,11 +1,10 @@
 import { Button, Icon } from "@brane-uikit";
-import { createSignal, For, Show, type Accessor } from "solid-js";
+import { createSignal, For, Show, type Accessor, type JSX } from "solid-js";
 import type { Selection, SessionMedia } from "../app/App";
-import { mediaType, projectType } from "../app/config";
-import type { RecordSummary } from "../bridge/validation";
 import type { Artwork } from "../media/artwork";
 import { timecode } from "../media/time";
 import { EFFECT_CATALOG, EFFECT_TYPES, TRANSITION_LABELS, TRANSITION_TYPES, type EffectType, type TransitionType } from "../timeline/effects";
+import type { TimelineMedia } from "../timeline/model";
 import { FrameControls, type FrameState } from "./Frame";
 import { StudioIcon } from "./icons";
 
@@ -18,28 +17,24 @@ export interface BrowserProps {
   tab: Accessor<BrowserTab>;
   onTab: (tab: BrowserTab) => void;
   frame?: FrameState;
-  projects: Accessor<RecordSummary[]>;
-  records: Accessor<RecordSummary[]>;
+  /** The Library tab: records in the workspace, the bound project in the editor. */
+  library: JSX.Element;
+  libraryTools?: JSX.Element;
+  libraryCount: Accessor<number>;
   session: Accessor<SessionMedia[]>;
+  /** Timeline media whose file is no longer open; each row offers to relink it. */
+  offline: Accessor<TimelineMedia[]>;
   artwork: Accessor<Record<string, Artwork>>;
   selection: Accessor<Selection>;
-  disabled: Accessor<boolean>;
-  loaded: Accessor<boolean>;
   generating: Accessor<boolean>;
   /** Whether an effect or transition can be applied to the current selection. */
   canApply: Accessor<boolean>;
   onAddFiles: (files: File[]) => void;
   onSampleClip: () => void;
-  onSelectProject: (id: string) => void;
-  onEditProject: (id: string) => void;
-  onDeleteProject: (id: string) => void;
-  onCreateRecord: () => void;
-  onSelectRecord: (id: string) => void;
-  onEditRecord: (id: string) => void;
-  onDeleteRecord: (id: string) => void;
   onSelectSession: (id: string) => void;
   onRemoveSession: (id: string) => void;
   onAddToTimeline: (id: string) => void;
+  onRelink: (mediaId: string) => void;
   onApplyEffect: (type: EffectType) => void;
   onApplyTransition: (type: TransitionType) => void;
 }
@@ -71,7 +66,7 @@ export function Browser(props: BrowserProps) {
     if (files.length) props.onAddFiles(files);
     if (input) input.value = "";
   }
-  const tabs: [BrowserTab, string, (() => number) | null][] = [["media", "Media", () => props.session().length], ["library", "Library", () => props.projects().length + props.records().length], ["effects", "Effects", null]];
+  const tabs: [BrowserTab, string, (() => number) | null][] = [["media", "Media", () => props.session().length], ["library", "Library", () => props.libraryCount()], ["effects", "Effects", null]];
   return <section class="studio-panel studio-browser" aria-label="Browser" data-panel="browser"
     onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
@@ -89,9 +84,7 @@ export function Browser(props: BrowserProps) {
           <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Sample clip" title={props.generating() ? "Rendering the sample clip…" : "Render a sample clip"} disabled={props.generating()} onClick={() => props.onSampleClip()}><Icon name="spark" /></Button>
           <input ref={input} type="file" multiple accept="video/*,audio/*,image/*,.mp4,.m4v,.mov,.m4a,.mkv,.webm" class="br-sr-only" aria-label="Open media files" onChange={(event) => pickFiles(event.currentTarget.files)} />
         </Show>
-        <Show when={tab() === "library"}>
-          <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Add asset" title="Add a media asset record" disabled={props.disabled()} onClick={() => props.onCreateRecord()}><Icon name="plus" /></Button>
-        </Show>
+        <Show when={tab() === "library"}>{props.libraryTools}</Show>
         <FrameControls frame={props.frame} />
       </div>
     </header>
@@ -99,8 +92,8 @@ export function Browser(props: BrowserProps) {
       <div role="tabpanel" hidden={tab() !== "media"} class="studio-bin">
         <ul class="studio-list" aria-label="Session files">
           <For each={props.session()} fallback={<li class="studio-empty br-caption">Open files or drop them here. They are read in this tab only and never uploaded. The sample clip renders a six-second test pattern.</li>}>
-            {(entry) => <li class="studio-row studio-bin-row" classList={{ "studio-row-selected": isSelected("session", entry.id) }} draggable={entry.iso !== null}
-              onDragStart={(event) => { if (!entry.iso || !event.dataTransfer) return; event.dataTransfer.setData(SESSION_DRAG_TYPE, entry.id); event.dataTransfer.effectAllowed = "copy"; }}>
+            {(entry) => <li class="studio-row studio-bin-row" classList={{ "studio-row-selected": isSelected("session", entry.id) }} draggable={entry.source !== null}
+              onDragStart={(event) => { if (!entry.source || !event.dataTransfer) return; event.dataTransfer.setData(SESSION_DRAG_TYPE, entry.id); event.dataTransfer.effectAllowed = "copy"; }}>
               <button type="button" class="studio-row-main" aria-pressed={isSelected("session", entry.id)} onClick={() => props.onSelectSession(entry.id)}>
                 <span class="studio-thumb" style={thumbStyle(props.artwork()[entry.id], entry.facts?.kind)} classList={{ "studio-thumb-audio": entry.facts?.kind === "audio" }}>
                   <Show when={!props.artwork()[entry.id]?.strip && !(entry.facts?.kind === "audio" && props.artwork()[entry.id]?.waveform)}>
@@ -113,45 +106,31 @@ export function Browser(props: BrowserProps) {
                 </span>
               </button>
               <div class="studio-row-actions">
-                <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label={`Add ${entry.file.name} to the timeline`} title="Add to the timeline" disabled={!entry.iso} onClick={() => props.onAddToTimeline(entry.id)}><Icon name="plus" /></Button>
+                <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label={`Add ${entry.file.name} to the timeline`} title="Add to the timeline" disabled={!entry.source} onClick={() => props.onAddToTimeline(entry.id)}><Icon name="plus" /></Button>
                 <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label={`Close ${entry.file.name}`} title="Close" onClick={() => props.onRemoveSession(entry.id)}><Icon name="close" /></Button>
               </div>
             </li>}
           </For>
         </ul>
-      </div>
-      <div role="tabpanel" hidden={tab() !== "library"} class="studio-library">
-        <h3 class="studio-group-title">Projects</h3>
-        <ul class="studio-list" aria-label="Project list">
-          <For each={props.projects()} fallback={<li class="studio-empty br-caption">{props.loaded() ? projectType.empty : "Loading projects…"}</li>}>
-            {(record) => <li class="studio-row" classList={{ "studio-row-selected": isSelected("project", record.record_id) }}>
-              <button type="button" class="studio-row-main" disabled={props.disabled()} aria-pressed={isSelected("project", record.record_id)} onClick={() => props.onSelectProject(record.record_id)}>
-                <span class="studio-row-glyph"><StudioIcon name="clapper" /></span>
-                <span class="studio-row-text"><span class="studio-row-label">{record.label}</span><span class="studio-row-caption">{record.summary ? record.summary.replaceAll("\n", " · ") : "No details"}</span></span>
-              </button>
+        <Show when={props.offline().length > 0}>
+          <h3 class="studio-group-title">Offline</h3>
+          <ul class="studio-list" aria-label="Offline media">
+            <For each={props.offline()}>{(media) => <li class="studio-row studio-bin-row studio-row-offline">
+              <span class="studio-row-main studio-row-static">
+                <span class="studio-thumb studio-thumb-offline"><StudioIcon name={!media.has_video ? "music" : media.kind === "image" ? "image" : "film"} /></span>
+                <span class="studio-row-text">
+                  <span class="studio-row-label">{media.name}</span>
+                  <span class="studio-row-caption">Not open in this session · {bytes(media.size_bytes)}</span>
+                </span>
+              </span>
               <div class="studio-row-actions">
-                <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label={`Edit ${record.label}`} title="Edit" disabled={props.disabled()} onClick={() => props.onEditProject(record.record_id)}><Icon name="edit" /></Button>
-                <Button variant="danger-quiet" size="small" class="br-icon-button studio-tool" aria-label={`Remove ${record.label}`} title="Remove" disabled={props.disabled()} onClick={() => props.onDeleteProject(record.record_id)}><Icon name="trash" /></Button>
+                <Button variant="secondary" size="small" class="studio-tool-text" aria-label={`Relink ${media.name}`} title="Choose the original file to relink it" onClick={() => props.onRelink(media.id)}><Icon name="link" />Relink…</Button>
               </div>
-            </li>}
-          </For>
-        </ul>
-        <h3 class="studio-group-title">Media assets</h3>
-        <ul class="studio-list" aria-label="Media asset records">
-          <For each={props.records()} fallback={<li class="studio-empty br-caption">{props.loaded() ? mediaType.empty : "Loading media assets…"}</li>}>
-            {(record) => <li class="studio-row" classList={{ "studio-row-selected": isSelected("media", record.record_id) }}>
-              <button type="button" class="studio-row-main" disabled={props.disabled()} aria-pressed={isSelected("media", record.record_id)} onClick={() => props.onSelectRecord(record.record_id)}>
-                <span class="studio-row-glyph"><StudioIcon name="film" /></span>
-                <span class="studio-row-text"><span class="studio-row-label">{record.label}</span><span class="studio-row-caption">{record.summary ? record.summary.replaceAll("\n", " · ") : "No details"}</span></span>
-              </button>
-              <div class="studio-row-actions">
-                <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label={`Edit ${record.label}`} title="Edit" disabled={props.disabled()} onClick={() => props.onEditRecord(record.record_id)}><Icon name="edit" /></Button>
-                <Button variant="danger-quiet" size="small" class="br-icon-button studio-tool" aria-label={`Remove ${record.label}`} title="Remove" disabled={props.disabled()} onClick={() => props.onDeleteRecord(record.record_id)}><Icon name="trash" /></Button>
-              </div>
-            </li>}
-          </For>
-        </ul>
+            </li>}</For>
+          </ul>
+        </Show>
       </div>
+      <div role="tabpanel" hidden={tab() !== "library"} class="studio-library">{props.library}</div>
       <Show when={tab() === "effects"}><div role="tabpanel" class="studio-effects">
         <p class="br-caption studio-effects-hint">Drag onto a clip, or select a clip and press add.</p>
         <h3 class="studio-group-title">Video effects</h3>

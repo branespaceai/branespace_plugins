@@ -12,6 +12,7 @@ from tests.support import (
     MAX_ARGUMENTS,
     MAX_PAGE,
     MAX_UID,
+    PLACEHOLDER_BODIES,
     PREFIX,
     READS,
     ROUTES,
@@ -24,7 +25,7 @@ from tests.support import (
 )
 
 _CONFIG = "/Users/alice/.config/brane-hostinger/hostinger.curl"
-_HEAD = ("CURL", *PREFIX[1:CONFIG_INDEX], _CONFIG)
+_HEAD = ("/usr/bin/curl", *PREFIX[1:CONFIG_INDEX], _CONFIG)
 _MAILBOX = "AC1a2b3c4d5e6f7g"
 _UID = "4211"
 _SEARCH = search_body(since="2026-10-08", subject="Rollout notes")
@@ -67,9 +68,17 @@ class AcceptedTests(unittest.TestCase):
         self.assertEqual(classify(linux), "ME")
         homebrew = ("/opt/homebrew/opt/curl/bin/curl", *_HEAD[1:], API + "me")
         self.assertEqual(classify(homebrew), "ME")
-        # The placeholder program may name the real key file; the documents never mix them the
-        # other way round.
-        self.assertEqual(classify(("CURL", *_HEAD[1:], API + "me")), "ME")
+        # Folders whose names only start like a refused one are other folders.
+        for program in ("/usr/local/bin/curl", "/home/linuxbrew/.linuxbrew/bin/curl",
+                        "/snap/bin/curl", "/nix/var/nix/profiles/default/bin/curl",
+                        "/devtools/bin/curl", "/Users/SharedTools/bin/curl",
+                        "/mediatools/bin/curl", "/run/current-system/sw/bin/curl",
+                        "/Library/Cachesx/curl"):
+            self.assertEqual(classify((program, *_HEAD[1:], API + "me")), "ME", program)
+        # The placeholders never mix with real values: on a disk that ignores case, /usr/bin/env
+        # would run curl for CURL, which must not read the real key file either.
+        with self.assertRaisesRegex(AssertionError, "placeholder"):
+            classify(("CURL", *_HEAD[1:], API + "me"))
 
     def test_values_at_their_limits_are_accepted(self) -> None:
         good = (
@@ -97,17 +106,26 @@ class RejectedShapeTests(unittest.TestCase):
             ("/bin/sh", "-c", "command -v curl"),
             ("CURL_HOME=/tmp", *prefix, read),
             ("HTTPS_PROXY=http://127.0.0.1:8080", *prefix, read),
-            ("CURL", "NAME=value", *prefix[1:], read),
+            ("/usr/bin/curl", "NAME=value", *prefix[1:], read),
             ("curl", *prefix[1:], read),
             ("/usr/bin/wget", *prefix[1:], read),
             ("~/bin/curl", *prefix[1:], read),
             ("/usr/local/../tmp/curl", *prefix[1:], read),
             ("/usr/bin/./curl", *prefix[1:], read),
             ("/usr/bin/curl2", *prefix[1:], read),
+            # curl from a folder that other accounts or removable disks can fill, in any case.
+            *((program, *prefix[1:], read) for program in (
+                "/Users/Shared/curl", "/users/shared/bin/curl", "/tmp/curl", "/TMP/curl",
+                "/private/tmp/curl", "/var/tmp/curl", "/dev/shm/curl", "/Volumes/Installer/curl",
+                "/System/Volumes/Data/private/tmp/curl", "/System/Volumes/Data/Users/Shared/curl",
+                "/media/alice/usb/curl", "/run/media/alice/usb/curl", "/Library/Caches/curl",
+                "/library/appstore/curl", "/.vol/16777229/116681245/curl",
+                "/.nofollow/private/tmp/curl", "/.resolve/1/2/curl", "/run/lock/curl",
+                "/run/shm/curl")),
             # A missing, moved or changed prefix.
-            ("CURL", *prefix[2:], read),
-            ("CURL", "--proto", "=https", "-q", *prefix[4:], read),
-            ("CURL", "--disable", *prefix[2:], read),
+            ("/usr/bin/curl", *prefix[2:], read),
+            ("/usr/bin/curl", "--proto", "=https", "-q", *prefix[4:], read),
+            ("/usr/bin/curl", "--disable", *prefix[2:], read),
             (*prefix[:3], "=https,file", *prefix[4:], read),
             (*prefix[:5], "=all", *prefix[6:], read),
             (*prefix[:7], "5", *prefix[8:], read),
@@ -155,8 +173,40 @@ class RejectedShapeTests(unittest.TestCase):
             "/Users/alice\n/.config/brane-hostinger/hostinger.curl",
             "",
         ):
-            with self.assertRaises(AssertionError, msg=config):
-                classify((*PREFIX[:CONFIG_INDEX], config, _MESSAGE_URL))
+            # The placeholder program and a real curl both refuse the file.
+            for program in ("CURL", "/usr/bin/curl"):
+                with self.assertRaises(AssertionError, msg=(program, config)):
+                    classify((program, *PREFIX[1:CONFIG_INDEX], config, _MESSAGE_URL))
+
+    def test_placeholders_never_mix_with_real_values(self) -> None:
+        # On a disk that ignores case, /usr/bin/env would run curl for CURL, which must not read
+        # a real key file; a real curl never reads a file named CONFIG in the working folder.
+        for arguments in (request("ME", config=_CONFIG), request("ME", curl="/usr/bin/curl"),
+                          ("CURL", *_HEAD[1:], _MESSAGE_URL),
+                          request("SEND", config=_CONFIG, body=_SEND, MAILBOX_ID=_MAILBOX)):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # A real command carries no placeholder in its URL or body.
+        real = {"curl": "/usr/bin/curl", "config": _CONFIG}
+        filled = {"SEARCH": {"MAILBOX_ID": _MAILBOX, "FOLDER": "INBOX", "PAGE": "1"},
+                  "SEND": {"MAILBOX_ID": _MAILBOX}, "REPLY": {"MAILBOX_ID": _MAILBOX}}
+        for arguments in (
+            request("QUOTA", **real), request("FOLDERS", MAILBOX_ID=_MAILBOX, **real),
+            request("MESSAGE", MAILBOX_ID=_MAILBOX, FOLDER="FOLDER", UID=_UID, **real),
+            request("MESSAGE", MAILBOX_ID=_MAILBOX, FOLDER="INBOX", **real),
+            *(request(form, **filled[form], **real) for form in filled),
+            *(request(form, body=line, **filled[form], **real)
+              for form, lines in PLACEHOLDER_BODIES.items() for line in lines),
+        ):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # The documents' placeholders stay accepted together, and real values in a real command.
+        for form in FORMS:
+            self.assertEqual(classify(request(form)), form)
+        self.assertEqual(classify(request("SEND", body=_SEND, MAILBOX_ID=_MAILBOX, **real)),
+                         "SEND")
+        self.assertEqual(classify(request("REPLY", body=_REPLY, MAILBOX_ID=_MAILBOX, **real)),
+                         "REPLY")
 
     def test_options_headers_files_and_methods_are_rejected(self) -> None:
         prefix = _HEAD
@@ -376,7 +426,7 @@ class RejectedShapeTests(unittest.TestCase):
         for size, accepted in ((8192, True), (8193, False)):
             config = prefix + "a" * (size - len(prefix) - len(suffix)) + suffix
             self.assertEqual(len(config), size)
-            arguments = request("ME", config=config)
+            arguments = request("ME", curl="/usr/bin/curl", config=config)
             if accepted:
                 self.assertEqual(classify(arguments), "ME")
             else:
@@ -392,9 +442,15 @@ class RejectedShapeTests(unittest.TestCase):
             (("CURL_HOME=/tmp", *_HEAD, API + "me"), "environment assignment"),
             (_request("NAME=value", API + "me"), "environment assignment"),
             (("curl", *_HEAD[1:], API + "me"), "absolute path"),
+            (("/tmp/curl", *_HEAD[1:], API + "me"), "other accounts or removable disks"),
+            (("/usr/local/../tmp/curl", *_HEAD[1:], API + "me"), "absolute path"),
             ((*_HEAD[:3], "=all", *_HEAD[4:], API + "me"), "exact fixed prefix"),
             ((*PREFIX[:CONFIG_INDEX], "/tmp/x.curl", API + "me"), "home folder"),
             (("/usr/bin/curl", *PREFIX[1:], API + "me"), "placeholder"),
+            (request("ME", config=_CONFIG), "CURL is a placeholder"),
+            (request("ME", curl="/usr/bin/curl"), "CONFIG is a placeholder"),
+            (_request(url("QUOTA")), "no placeholder in its URL"),
+            (_request("--json", "SEND_BODY", _SEND_URL), "placeholder body"),
             (_request(_MESSAGE_URL, _LIST_URL), "the tail is one URL"),
             (_request("https://evil.example/api/v1/me"), "must start with"),
             (_request(_BOX + "/folders/INBOX/messages/[1-9]"), "never holds"),

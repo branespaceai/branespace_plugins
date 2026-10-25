@@ -16,6 +16,14 @@ V1_ONLY_METHODS = (
 )
 
 
+def ui_source(*parts: str) -> str:
+    return (ROOT / "ui" / "src").joinpath(*parts).read_text(encoding="utf-8")
+
+
+def ts_integer(text: str) -> int:
+    return int(text.replace("_", ""))
+
+
 def contextual_sources() -> tuple[tuple[str, str], ...]:
     folder = ROOT / "ui" / "src" / "contextual"
     return tuple(
@@ -110,6 +118,139 @@ class ContextualViewTests(unittest.TestCase):
         self.assertNotIn("fingerprint", yield_source.split("export const clone")[0])
         for name, text in sources:
             self.assertLessEqual(len(text.splitlines()), 1000, name)
+
+    def test_editor_binds_the_project_and_the_timeline_schema_mirrors_the_studio_vocabulary(
+        self,
+    ) -> None:
+        value = manifest()
+        self.assertEqual(
+            CONTEXTUAL_VIEWS["cutroom.editor.contextual.v1"]["operations"],
+            ["read", "propose_update"],
+        )
+        project = next(
+            item
+            for item in value["domain_record_types"]
+            if item["record_type_id"] == "cutroom.project.v1"
+        )
+        schema = project["record_schema"]
+        self.assertNotIn("timeline", schema["required"])
+        # The host forms hide the cut; only the editor's reviewed proposal writes it.
+        for item in value["domain_record_presentations"]:
+            self.assertNotIn("timeline", [field["name"] for field in item.get("fields", [])])
+        timeline = schema["properties"]["timeline"]
+        model = ui_source("timeline", "model.ts")
+        self.assertEqual(
+            timeline["properties"]["schema"]["enum"],
+            [re.search(r'export const TIMELINE_SCHEMA = "([^"]+)"', model).group(1)],
+        )
+        media = timeline["properties"]["media"]["items"]["properties"]
+        kinds = re.search(r"export const MEDIA_KINDS: readonly MediaKind\[\] = \[([^\]]+)\]", model)
+        self.assertEqual(media["kind"]["enum"], re.findall(r'"(\w+)"', kinds.group(1)))
+        effects = ui_source("timeline", "effects.ts")
+        clip = timeline["properties"]["clips"]["items"]["properties"]
+        effect = clip["effects"]["items"]["properties"]
+        catalogue = effects[effects.index("EFFECT_CATALOG") : effects.index("EFFECT_TYPES")]
+        self.assertEqual(
+            effect["type"]["enum"], re.findall(r"^  (\w+): \{ label:", catalogue, re.M)
+        )
+        ranges: dict[str, list[int]] = {}
+        for key, low, high in re.findall(
+            r'key: "(\w+)", label: "[^"]*", min: (-?[\d_]+), max: (-?[\d_]+)', catalogue
+        ):
+            known = ranges.setdefault(key, [ts_integer(low), ts_integer(high)])
+            known[0] = min(known[0], ts_integer(low))
+            known[1] = max(known[1], ts_integer(high))
+        self.assertEqual(
+            {
+                name: (item["minimum"], item["maximum"])
+                for name, item in effect["params"]["properties"].items()
+            },
+            {name: tuple(bounds) for name, bounds in ranges.items()},
+        )
+        labels = effects[effects.index("TRANSITION_LABELS") : effects.index("TRANSITION_TYPES")]
+        self.assertEqual(
+            clip["transition_in"]["properties"]["type"]["enum"], re.findall(r'(\w+): "', labels)
+        )
+        keyframes = ui_source("timeline", "keyframes.ts")
+        property_ranges = {
+            name: (ts_integer(low), ts_integer(high))
+            for name, low, high in re.findall(r"(\w+): \[(-?[\d_]+), (-?[\d_]+)\]", keyframes)
+        }
+        animation = clip["animation"]["properties"]
+        self.assertEqual(set(animation), set(property_ranges))
+        max_keyframes = int(re.search(r"export const MAX_KEYFRAMES = (\d+)", keyframes).group(1))
+        easings = re.search(r"export type Easing = ([^;]+);", keyframes).group(1)
+        for name, (low, high) in property_ranges.items():
+            self.assertEqual(animation[name]["maxItems"], max_keyframes)
+            keyframe = animation[name]["items"]["properties"]
+            self.assertEqual(
+                (keyframe["value"]["minimum"], keyframe["value"]["maximum"]), (low, high)
+            )
+            self.assertEqual(keyframe["ease"]["enum"], re.findall(r'"(\w+)"', easings))
+            static = clip["transform"]["properties"].get(name, clip.get(name))
+            self.assertEqual((static["minimum"], static["maximum"]), (low, high), name)
+
+    def test_timeline_schema_limits_match_the_stored_form(self) -> None:
+        value = manifest()
+        timeline = next(
+            item
+            for item in value["domain_record_types"]
+            if item["record_type_id"] == "cutroom.project.v1"
+        )["record_schema"]["properties"]["timeline"]
+        storage = ui_source("timeline", "storage.ts")
+        line = re.search(r"export const STORAGE_LIMITS = \{([^}]+)\}", storage).group(1)
+        limits = {name: ts_integer(text) for name, text in re.findall(r"(\w+): ([\d_]+)", line)}
+        media = timeline["properties"]["media"]
+        track = timeline["properties"]["tracks"]
+        clip = timeline["properties"]["clips"]
+        self.assertEqual(media["maxItems"], limits["media"])
+        self.assertEqual(track["maxItems"], limits["tracks"])
+        self.assertEqual(clip["maxItems"], limits["clips"])
+        self.assertEqual(clip["items"]["properties"]["effects"]["maxItems"], limits["effects"])
+        self.assertEqual(clip["items"]["properties"]["track"]["maximum"], limits["tracks"] - 1)
+        self.assertEqual(media["items"]["properties"]["id"]["maxLength"], limits["id"])
+        self.assertEqual(media["items"]["properties"]["name"]["maxLength"], limits["name"])
+        self.assertEqual(
+            media["items"]["properties"]["fingerprint"]["maxLength"], limits["fingerprint"]
+        )
+        self.assertEqual(
+            media["items"]["properties"]["title"]["properties"]["text"]["maxLength"],
+            limits["title_text"],
+        )
+        self.assertEqual(track["items"]["properties"]["id"]["maxLength"], limits["track_id"])
+        self.assertEqual(track["items"]["properties"]["name"]["maxLength"], limits["track_name"])
+        for key in ("start_us", "in_us", "out_us", "fade_in_us", "fade_out_us"):
+            self.assertEqual(clip["items"]["properties"][key]["maximum"], limits["day_us"])
+        for name in ("timeline", "width", "height", "fps_num", "fps_den", "sample_rate"):
+            self.assertNotIn("path", name)
+        self.assertEqual(
+            sorted(timeline["properties"]), ["clips", "media", "schema", "settings", "tracks"]
+        )
+
+    def test_project_schema_offers_presets_and_a_custom_frame(self) -> None:
+        value = manifest()
+        project = next(
+            item
+            for item in value["domain_record_types"]
+            if item["record_type_id"] == "cutroom.project.v1"
+        )
+        properties = project["record_schema"]["properties"]
+        self.assertIn("custom", properties["format"]["enum"])
+        for key in ("custom_width", "custom_height"):
+            self.assertEqual((properties[key]["minimum"], properties[key]["maximum"]), (16, 8192))
+            self.assertNotIn(key, project["record_schema"]["required"])
+        forms = {
+            (item["domain_record_type_id"], item["operation"]): [
+                field["name"] for field in item.get("fields", [])
+            ]
+            for item in value["domain_record_presentations"]
+        }
+        for operation in ("create", "update"):
+            self.assertIn("custom_width", forms[("cutroom.project.v1", operation)])
+            self.assertIn("custom_height", forms[("cutroom.project.v1", operation)])
+        config = ui_source("app", "config.ts")
+        self.assertIn('export const customFormat = "custom"', config)
+        self.assertIn("CUSTOM_SIZE = { minimum: 16, maximum: 8192 }", config)
 
     def test_media_schema_admits_what_the_player_writes_and_nothing_more(self) -> None:
         value = manifest()

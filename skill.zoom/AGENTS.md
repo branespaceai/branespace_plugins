@@ -54,7 +54,10 @@
   review recorded in an earlier turn: another turn, whose folder was made in
   a later second than the review (birth time, else status-change time).
 - **Texts and time zones.** New topics and agendas refuse a word that mixes
-  look-alike alphabets (`mixed_scripts`). A new meeting carries the host's
+  look-alike alphabets (`mixed_scripts`), and three spaces or, in an agenda,
+  three line breaks in a row (`characters`), because the agreement's fenced
+  blocks do not wrap (ported from the sibling reviews on 2026-10-16, keeping
+  the version at 0.1.0). A new meeting carries the host's
   profile time zone, or `UTC`, as reviewed; an update never sends one.
 - **Network.** Only `https://zoom.us/oauth/token` and
   `https://api.zoom.us/v2`, on the fixed routes and query keys of the route

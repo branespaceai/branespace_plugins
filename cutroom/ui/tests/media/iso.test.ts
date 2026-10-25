@@ -1,8 +1,8 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { describe, expect, it } from "vitest";
-import { groupContiguous, readRanges } from "../src/media/bytes";
-import { openIsoMedia, sampleIndexAt, syncIndexBefore, webCodecsName, type SampleRef } from "../src/media/iso";
-import { timecode } from "../src/media/time";
+import { groupContiguous, readRanges } from "../../src/media/bytes";
+import { openIsoMedia, sampleIndexAt, syncIndexBefore, webCodecsName, type SampleRef } from "../../src/media/iso";
+import { timecode } from "../../src/media/time";
 
 const AVCC = new Uint8Array([1, 0x64, 0x00, 0x28, 0xff, 0xe0, 0x00]);
 const AAC = new Uint8Array([0x11, 0x90]);

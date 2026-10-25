@@ -69,7 +69,9 @@ PAGE = 50
 MAX_OFFSET = 5000
 MAX_FILTERS = 4
 MAX_KEY_COLUMNS = 4
-MAX_BODY_BYTES = 8000
+# Down from 8,000 on 2026-10-16, so that the review of an update's values fits in one reply:
+# Branespace passes on at most 10 earlier turns within 12,000 characters.
+MAX_BODY_BYTES = 3000
 MAX_BODY_COLUMNS = 20
 MAX_ARGUMENTS = 128
 MAX_ARGUMENT_BYTES = 8192
@@ -130,7 +132,25 @@ _NO_PROFILE = frozenset(
     }
 )
 _CURL_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*curl")
-_CONFIG = re.compile(r"/(?:[^/\x00]+/)*\.config/brane-supabase/(?P<ref>[a-z0-9]{20})\.curl")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
+# The user's home folder, /Users/NAME on macOS or /home/NAME on Linux, followed directly by the
+# file the session routine of setup step 5 writes, named after the project's ref; never
+# /Users/Shared, which every account can write to.
+_CONFIG = re.compile(
+    r"/(?:Users/(?!(?i:shared)/)|home/)[A-Za-z0-9._-]+/\.config/brane-supabase/"
+    r"(?P<ref>[a-z0-9]{20})\.curl"
+)
+# The documents' placeholders for names; a real command carries none of them.
+_NAME_PLACEHOLDERS = frozenset({"TABLE", "COLUMNS", "KEY", "COLUMN", "REVISION_COLUMN"})
 _URL = re.compile(r"https://(?P<ref>[a-z0-9]{20}|REF)\.supabase\.co/(?P<route>.*)", re.DOTALL)
 _BUCKET = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
 _PATH = re.compile(r"[A-Za-z0-9._~%-]+(/[A-Za-z0-9._~%-]+)*")
@@ -227,33 +247,71 @@ def hidden_characters(text: str, *, allow_newline: bool = False) -> list[str]:
 
 
 def classify(arguments: list[str] | tuple[str, ...]) -> str:
-    """Return the label of one documented request, or raise AssertionError."""
+    """Return the label of one documented request, or raise AssertionError.
+
+    The documents' placeholders are accepted only together, never mixed with real values: CURL
+    only with CONFIG, and a real command, with curl's path and the user's file, carries none.
+    """
     arguments = tuple(arguments)
     if len(arguments) > MAX_ARGUMENTS:
         raise AssertionError(f"more than {MAX_ARGUMENTS} arguments")
     for argument in arguments:
         if len(argument.encode("utf-8")) > MAX_ARGUMENT_BYTES:
             raise AssertionError(f"argument over {MAX_ARGUMENT_BYTES} bytes in {arguments!r}")
-    if not arguments or (arguments[0] != "CURL" and not _CURL_PATH.fullmatch(arguments[0])):
-        raise AssertionError(f"request does not start with curl's absolute path: {arguments!r}")
+    placeholder = _check_program(arguments)
     if arguments[1 : len(PREFIX) - 1] != PREFIX[1:-1] or len(arguments) <= len(PREFIX):
         raise AssertionError(f"request does not carry the exact fixed prefix: {arguments!r}")
-    ref = _config_ref(arguments[len(PREFIX) - 1])
+    ref = _config_ref(arguments[len(PREFIX) - 1], placeholder)
     *options, url = arguments[len(PREFIX) :]
-    kind, name = _route(url, ref)
-    return _classify_tail(tuple(options), kind, name)
+    kind, name = _route(url, ref, placeholder)
+    return _classify_tail(tuple(options), kind, name, placeholder)
 
 
-def _config_ref(argument: str) -> str:
+def _check_program(arguments: tuple[str, ...]) -> bool:
+    """curl's absolute path, or the documents' placeholder; return whether it is the latter."""
+    if arguments[:1] == ("CURL",):
+        return True
+    if arguments and _CURL_PATH.fullmatch(arguments[0]) and not _dot_parts(arguments[0]):
+        if _SHARED_FOLDER.match(arguments[0]):
+            raise AssertionError("curl never runs from a folder that other accounts or removable "
+                                 f"disks can fill: {arguments[0]!r}")
+        return False
+    raise AssertionError(f"request does not start with curl's absolute path: {arguments!r}")
+
+
+def _dot_parts(path: str) -> bool:
+    return bool({".", ".."} & set(path.split("/")))
+
+
+def _config_ref(argument: str, placeholder: bool) -> str:
+    """The project ref that names the user's file, or REF for the documents' placeholder."""
     if argument == "CONFIG":
+        if not placeholder:
+            raise AssertionError("CONFIG is a placeholder; a real curl path needs the real file: "
+                                 f"{argument!r}")
         return "REF"
     match = _CONFIG.fullmatch(argument)
-    if match is None or any(part in {".", ".."} for part in argument.split("/")):
-        raise AssertionError(f"-K takes the user's .curl file under .config/brane-supabase: {argument!r}")
+    if match is None or _dot_parts(argument):
+        raise AssertionError("-K takes the user's .curl file in their home folder, /Users/NAME or "
+                             f"/home/NAME, then /.config/brane-supabase/REF.curl: {argument!r}")
+    if placeholder:
+        # On a disk that ignores case, /usr/bin/env runs curl for CURL: the placeholders are the
+        # documents' shapes, never a command, so they never mix with real values.
+        raise AssertionError("CURL is a placeholder; it goes only with the placeholder CONFIG: "
+                             f"{argument!r}")
     return match["ref"]
 
 
-def _route(url: str, ref: str) -> tuple[str, str]:
+def _placeholder(value: str, name: str, placeholder: bool) -> bool:
+    """Whether value is the documents' placeholder name, which a real command never carries."""
+    if value != name:
+        return False
+    if not placeholder:
+        raise AssertionError(f"a real command carries no placeholder: {name}")
+    return True
+
+
+def _route(url: str, ref: str, placeholder: bool) -> tuple[str, str]:
     match = _URL.fullmatch(url)
     if match is None:
         raise AssertionError(f"the last argument must be https://REF.supabase.co/...: {url!r}")
@@ -264,35 +322,35 @@ def _route(url: str, ref: str) -> tuple[str, str]:
         if forbidden in route:
             raise AssertionError(f"route contains {forbidden!r}: {url!r}")
     if table := re.fullmatch(r"rest/v1/([^/]+)", route):
-        _check_name(table[1], "TABLE")
+        _check_name(table[1], "TABLE", placeholder)
         return "table", table[1]
     if bucket := re.fullmatch(r"storage/v1/object/list/([^/]+)", route):
-        _check_bucket(bucket[1])
+        _check_bucket(bucket[1], placeholder)
         return "list", bucket[1]
     if obj := re.fullmatch(r"storage/v1/object/authenticated/([^/]+)/(.+)", route):
-        _check_bucket(obj[1])
-        _check_object_path(obj[2])
+        _check_bucket(obj[1], placeholder)
+        _check_object_path(obj[2], placeholder)
         return "object", obj[1]
     raise AssertionError(f"route is not one of the allowed routes: {url!r}")
 
 
-def _classify_tail(options: tuple[str, ...], kind: str, name: str) -> str:
+def _classify_tail(options: tuple[str, ...], kind: str, name: str, placeholder: bool) -> str:
     header = None
     if len(options) >= 2 and options[-2] == "-H" and options[-1].startswith(_SCHEMA_HEADERS):
         options, header = options[:-2], options[-1]
     match options:
         case ("-G", *pairs) if kind == "table":
-            label = _classify_read(_queries(pairs))
-            _check_profile(header, "Accept-Profile: ")
+            label = _classify_read(_queries(pairs), placeholder)
+            _check_profile(header, "Accept-Profile: ", placeholder)
             return label
         case ("-X", "PATCH", "-H", prefer, "--json", body, *pairs) if kind == "table":
             if prefer != PREFER:
                 raise AssertionError(f"an update carries exactly the one Prefer header: {prefer!r}")
-            _check_update(body, _queries(pairs))
-            _check_profile(header, "Content-Profile: ")
+            _check_update(body, _queries(pairs), placeholder)
+            _check_profile(header, "Content-Profile: ", placeholder)
             return UPDATE
         case ("-X", "POST", "--json", body) if kind == "list" and header is None:
-            _check_list_body(body)
+            _check_list_body(body, placeholder)
             return "list folder"
         case ("-I",) if kind == "object" and header is None:
             return "check file"
@@ -315,85 +373,90 @@ def _queries(pairs: list[str]) -> list[tuple[str, str]]:
     return queries
 
 
-def _classify_read(queries: list[tuple[str, str]]) -> str:
+def _classify_read(queries: list[tuple[str, str]], placeholder: bool) -> str:
     if not queries or queries[0][0] != "select":
         raise AssertionError(f"a read starts with select=: {queries!r}")
-    _check_select(queries[0][1])
+    _check_select(queries[0][1], placeholder)
     names = [name for name, _ in queries]
     if len(queries) >= 4 and names[1:4] == ["order", "limit", "offset"]:
-        _check_order(queries[1][1])
+        _check_order(queries[1][1], placeholder)
         if queries[2][1] != "51":
             raise AssertionError(f"a page asks for limit=51: {queries!r}")
-        _check_offset(queries[3][1])
+        _check_offset(queries[3][1], placeholder)
         filters = queries[4:]
         if len(filters) > MAX_FILTERS:
             raise AssertionError(f"at most {MAX_FILTERS} filters: {queries!r}")
-        _check_filters(filters)
+        _check_filters(filters, placeholder)
         return "read rows"
     if queries[-1] == ("limit", "2") and 1 <= len(queries) - 2 <= MAX_KEY_COLUMNS:
-        _check_filters(queries[1:-1])
+        _check_filters(queries[1:-1], placeholder)
         return "read row"
     raise AssertionError(f"query is not one of the read forms: {queries!r}")
 
 
-def _check_name(value: str, what: str) -> None:
+def _check_name(value: str, what: str, placeholder: bool) -> None:
     if not _IDENT.fullmatch(value) or value in _RESERVED:
         raise AssertionError(f"{what} must be a plain identifier: {value!r}")
+    if value in _NAME_PLACEHOLDERS:
+        _placeholder(value, value, placeholder)
 
 
-def _check_select(value: str) -> None:
+def _check_select(value: str, placeholder: bool) -> None:
     columns = value.split(",")
     for column in columns:
-        _check_name(column, "a selected column")
+        _check_name(column, "a selected column", placeholder)
     if len(columns) != len(set(columns)):
         raise AssertionError(f"select= repeats a column: {value!r}")
 
 
-def _check_order(value: str) -> None:
+def _check_order(value: str, placeholder: bool) -> None:
     parts = value.split(",")
     for part in parts:
         column, dot, direction = part.partition(".")
         if dot != "." or direction != "asc":
             raise AssertionError(f"order= is the key columns, each .asc: {value!r}")
-        _check_name(column, "an order column")
+        _check_name(column, "an order column", placeholder)
     if len(parts) != len(set(parts)) or len(parts) > MAX_KEY_COLUMNS:
         raise AssertionError(f"order= names each key column once: {value!r}")
 
 
-def _check_offset(value: str) -> None:
-    if value == "OFFSET":
+def _check_offset(value: str, placeholder: bool) -> None:
+    if _placeholder(value, "OFFSET", placeholder):
         return
     if not re.fullmatch(r"0|[1-9][0-9]*", value) or int(value) % PAGE or int(value) > MAX_OFFSET:
         raise AssertionError(f"offset is a multiple of {PAGE} up to {MAX_OFFSET}: {value!r}")
 
 
-def _check_filters(filters: list[tuple[str, str]]) -> None:
+def _check_filters(filters: list[tuple[str, str]], placeholder: bool) -> None:
     columns = [name for name, _ in filters]
     if len(columns) != len(set(columns)):
         raise AssertionError(f"each filter names a different column: {filters!r}")
     for name, value in filters:
-        _check_name(name, "a filter column")
+        _check_name(name, "a filter column", placeholder)
         if not value.startswith("eq.") or value == "eq.":
             raise AssertionError(f"filters use only eq. with a value: {name}={value}")
+        _placeholder(value.removeprefix("eq."), "VALUE", placeholder)
 
 
-def _check_profile(header: str | None, expected: str) -> None:
+def _check_profile(header: str | None, expected: str, placeholder: bool) -> None:
     if header is None:
         return
     schema = header.removeprefix(expected)
     if schema == header:
         raise AssertionError(f"wrong schema header for this form: {header!r}")
-    if schema != "SCHEMA" and (not _IDENT.fullmatch(schema) or schema in _NO_PROFILE):
+    if not _placeholder(schema, "SCHEMA", placeholder) and (
+        not _IDENT.fullmatch(schema) or schema in _NO_PROFILE
+    ):
         raise AssertionError(f"the schema header names an allowlisted non-public schema: {header!r}")
 
 
-def _check_bucket(value: str) -> None:
-    if value != "BUCKET" and not _BUCKET.fullmatch(value):
+def _check_bucket(value: str, placeholder: bool) -> None:
+    if not _placeholder(value, "BUCKET", placeholder) and not _BUCKET.fullmatch(value):
         raise AssertionError(f"BUCKET is a plain bucket name: {value!r}")
 
 
-def _check_object_path(value: str) -> None:
-    if value == "PATH":
+def _check_object_path(value: str, placeholder: bool) -> None:
+    if _placeholder(value, "PATH", placeholder):
         return
     if not _PATH.fullmatch(value) or _PERCENT.search(value) or _ENCODED_SEPARATOR.search(value):
         raise AssertionError(f"PATH is percent-encoded parts joined by '/': {value!r}")
@@ -401,8 +464,11 @@ def _check_object_path(value: str) -> None:
         raise AssertionError(f"PATH must not contain '.' or '..' parts: {value!r}")
 
 
-def _check_prefix(value: str) -> None:
-    if value in {"", "PREFIX"}:
+def _check_prefix(value: str, placeholder: bool) -> None:
+    """A folder of the list body. Its quotes come only from the body's fixed shape: a quote or
+    a backslash inside it could make text look like the body's other keys in the approval
+    dialog, such as a second limit."""
+    if value == "" or _placeholder(value, "PREFIX", placeholder):
         return
     parts = value.split("/")
     if any(part in {"", ".", ".."} for part in parts):
@@ -428,7 +494,7 @@ def _compact(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
-def _check_list_body(body: str) -> None:
+def _check_list_body(body: str, placeholder: bool) -> None:
     if not body.startswith("{"):
         raise AssertionError(f"--json takes literal JSON starting with {{: {body!r}")
     parsed = _strict_json(body)
@@ -439,27 +505,29 @@ def _check_list_body(body: str) -> None:
     offset = parsed["offset"]
     if type(offset) is not int or offset < 0 or offset % PAGE or offset > MAX_OFFSET:
         raise AssertionError(f"offset is a multiple of {PAGE} up to {MAX_OFFSET}: {body!r}")
-    _check_prefix(parsed["prefix"])
+    _check_prefix(parsed["prefix"], placeholder)
     if body != _compact(parsed):
         raise AssertionError(f"the list body is compact JSON: {body!r}")
 
 
-def _check_update(body: str, queries: list[tuple[str, str]]) -> None:
+def _check_update(body: str, queries: list[tuple[str, str]], placeholder: bool) -> None:
     if not queries or queries[0][0] != "select":
         raise AssertionError(f"an update returns select=COLUMNS: {queries!r}")
-    _check_select(queries[0][1])
+    _check_select(queries[0][1], placeholder)
     filters = queries[1:]
     if not 2 <= len(filters) <= MAX_KEY_COLUMNS + 1:
         raise AssertionError(f"an update filters on every key column and the revision: {queries!r}")
-    _check_filters(filters)
+    _check_filters(filters, placeholder)
     revision = filters[-1][1].removeprefix("eq.")
-    if revision != "N" and not re.fullmatch(r"[1-9][0-9]{0,18}", revision):
+    if not _placeholder(revision, "N", placeholder) and not re.fullmatch(
+        r"[1-9][0-9]{0,18}", revision
+    ):
         raise AssertionError(f"the last filter is the revision, a positive integer: {filters!r}")
-    _check_body(body, {name for name, _ in filters})
+    _check_body(body, {name for name, _ in filters}, placeholder)
 
 
-def _check_body(body: str, filtered: set[str]) -> None:
-    if body == "BODY":
+def _check_body(body: str, filtered: set[str], placeholder: bool) -> None:
+    if _placeholder(body, "BODY", placeholder):
         return
     if not body.startswith("{"):
         raise AssertionError(f"--json takes literal JSON starting with {{: {body!r}")
@@ -469,7 +537,7 @@ def _check_body(body: str, filtered: set[str]) -> None:
     if not isinstance(parsed, dict) or not 1 <= len(parsed) <= MAX_BODY_COLUMNS:
         raise AssertionError(f"BODY is an object with 1 to {MAX_BODY_COLUMNS} columns: {body!r}")
     for column in parsed:
-        _check_name(column, "an edited column")
+        _check_name(column, "an edited column", placeholder)
     if set(parsed) & filtered:
         raise AssertionError(f"BODY never changes a key or the revision column: {body!r}")
     _check_values(parsed)
@@ -478,16 +546,33 @@ def _check_body(body: str, filtered: set[str]) -> None:
 
 
 def _check_values(value: object) -> None:
+    """Every key and value of BODY, at any depth, so also inside a json or jsonb value."""
     if isinstance(value, float):
         raise AssertionError(f"BODY holds no floating-point numbers: {value!r}")
-    if isinstance(value, str) and hidden_characters(value, allow_newline=True):
-        raise AssertionError(f"BODY text contains hidden characters: {value!r}")
+    if isinstance(value, str):
+        check_text(value)
     if isinstance(value, dict):
-        for item in value.values():
+        for key, item in value.items():
+            check_text(key)
             _check_values(item)
     if isinstance(value, list):
         for item in value:
             _check_values(item)
+
+
+def check_text(text: str) -> None:
+    """A string in BODY: visible characters and line breaks only, no ASCII double quote, so that
+    every quote in BODY starts or ends one of its own keys or strings and no text can look like
+    other columns and values in the approval dialog, and no three spaces or three line breaks in
+    a row, which could push the rest of a value out of the review's fenced blocks, since those do
+    not wrap."""
+    if hidden_characters(text, allow_newline=True):
+        raise AssertionError(f"BODY text contains hidden characters: {text!r}")
+    if '"' in text:
+        raise AssertionError(f"BODY text holds no ASCII double quote: {text!r}")
+    if "   " in text or "\n\n\n" in text:
+        raise AssertionError("BODY text holds three spaces or three line breaks in a row: "
+                             f"{text!r}")
 
 
 # ---------------------------------------------------------------------------------------------

@@ -117,6 +117,8 @@ class ChecklistTests(unittest.TestCase):
             "a search body is one of the six forms of SKILL.md, starting with `{\"since\":\"`",
             "a send's body starts with `{\"to\":[`, has no spaces outside strings and no three "
             "spaces or three `\\n` in a row inside them",
+            "has no `\"` inside the subject or the text, so that each ends at the first `\"` after "
+            "its key",
             "exactly the keys `to`, `cc` (only for copies you agreed to), `subject` and `text`, "
             "in that order, and for a reply then `inReplyTo` with exactly `uid` and `folder`",
             "the mailbox ID in the URL is the one that the review showed with the sending "

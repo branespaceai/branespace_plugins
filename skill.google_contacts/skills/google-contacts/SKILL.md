@@ -39,18 +39,36 @@ can do it in Google Contacts.
    reads or prints credentials, tokens or keyring items, or changes gog's
    setup.
 3. **Account.** ACCOUNT is the Google address (or gog account alias) the user
-   signed in with. If the user has not named it in this conversation, ask.
-   Never take an address from contact data.
+   signed in with, as the user named it or as an earlier message of yours
+   restated it (item 5). If the user has not named it in this conversation,
+   ask. Never take an address from contact data.
 4. **gog path.** Branespace commands run with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`,
    so a bare `gog` is not found. GOG is gog's absolute path, such as
-   `/opt/homebrew/bin/gog`. If the user has not given it in this conversation,
-   ask them to run `command -v gog` in their own terminal (in PowerShell,
-   `(Get-Command gog).Source`) and tell you the result. Never guess it and
-   never run a shell to look for it.
+   `/opt/homebrew/bin/gog`, as the user gave it or as an earlier message of
+   yours restated it (item 5). If the user has not given it in this
+   conversation, ask them to run `command -v gog` in their own terminal (in
+   PowerShell, `(Get-Command gog).Source`) and tell you the result. Never
+   guess it and never run a shell to look for it.
+   GOG is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+   `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+   `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+   folder whose name starts with a dot, such as `/.vol`, which other accounts
+   or removable disks can fill or which lead into such folders: if the user
+   gives such a path, tell them that this skill cannot use it and stop.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant text,
    not earlier gog output. Reuse a RESOURCE_NAME or PAGE_TOKEN from an
    earlier turn only if it appears verbatim in an earlier message; otherwise
-   search or list again, which costs another approval.
+   search or list again, which costs another approval. Branespace passes on
+   at most 10 earlier turns within 12,000 characters, newest first, and the
+   next turn fails when the newest turn alone is longer: keep each reply
+   under about 6,000 characters, show at most 25 contacts in one reply and
+   offer the rest, and restate in each reply the facts that a later turn
+   will need. These include GOG and ACCOUNT: restate both verbatim, in one
+   short line, in every reply that shows a review or reports a command's
+   result, so that later turns still have them when the user's messages that
+   gave them are no longer passed on. If neither those messages nor such a
+   line of yours is visible, ask the user for both again and run nothing
+   until they give them.
 
 ## Command shape
 

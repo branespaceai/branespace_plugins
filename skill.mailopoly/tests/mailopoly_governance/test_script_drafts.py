@@ -464,6 +464,10 @@ class RefusalTests(Base):
             ({"body": " Leading"}, "characters"),
             ({"body": "Trailing\n"}, "characters"),
             ({"body": "Line \nend"}, "characters"),
+            # The review's fenced blocks do not wrap: no run of three spaces or line breaks.
+            ({"body": "Three   spaces"}, "characters"),
+            ({"body": "Two blank\n\n\nlines"}, "characters"),
+            ({"body": "x", "subject": "Wide" + " " * 120 + "gap"}, "characters"),
             ({"body": "P" + chr(0x430) + "yment due"}, "mixed_scripts"),
             ({"b" + chr(0x43E) + "dy": "Key"}, "mixed_scripts"),
             ({"body": "a" * 2000, "subject": "b" * 1001}, "length"),
@@ -486,6 +490,7 @@ class RefusalTests(Base):
                 self.assertEqual(self.extras(result), {"option": "args", "rule": rule}, args)
                 self.assertEqual(result[2].requests, [])
         for args in (
+            {"body": "One blank line\n\nthen two  spaces", "subject": "Two  spaces"},
             {"body": "a" * 2000, "subject": "b" * 1000},
             {"body": chr(0x4E2D) * 2044 + "a"},
             {"body": chr(0xE9) * 2650},

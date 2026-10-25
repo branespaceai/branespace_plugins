@@ -81,14 +81,15 @@ Options follow the command word, each once, in the order shown, written
   unassigned, line or paragraph separator character, no invisible character
   and no space other than the plain space. Letters of any alphabet are allowed.
 - Strings of a draft, keys included: NFC, LF as the only control character,
-  the same other rules, no space or LF at either end and no line ending in a
-  space; no word may mix letters of two look-alike alphabets among Latin,
-  Cyrillic, Greek, Armenian, Cherokee, Coptic and the fullwidth, halfwidth
-  and mathematical forms (`mixed_scripts`); a word is a run of letters, digits
-  and `_`. All strings of a draft together hold at most 3,000 characters.
-  Written as canonical JSON with `\uXXXX` escapes, as the request carries
-  them, the arguments hold at most 16,000 bytes (`length`), so each character
-  outside ASCII counts six bytes, or twelve above U+FFFF.
+  the same other rules, no space or LF at either end, no line ending in a
+  space and no three spaces or three LF in a row, because the review's fenced
+  blocks do not wrap; no word may mix letters of two look-alike alphabets
+  among Latin, Cyrillic, Greek, Armenian, Cherokee, Coptic and the fullwidth,
+  halfwidth and mathematical forms (`mixed_scripts`); a word is a run of
+  letters, digits and `_`. All strings of a draft together hold at most 3,000
+  characters. Written as canonical JSON with `\uXXXX` escapes, as the request
+  carries them, the arguments hold at most 16,000 bytes (`length`), so each
+  character outside ASCII counts six bytes, or twelve above U+FFFF.
 - After the catalog is read: every key must be one the user allowed for the
   tool (`key_not_allowed`), and the value must fit the tool's schema
   (`schema`, with `keyword` and `at`, the JSON pointer of the value).

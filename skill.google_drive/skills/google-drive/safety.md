@@ -124,7 +124,8 @@ never uses a shell.
   untrusted-content markers.
 - **Answer size.** A turn whose request and answer together exceed about
   12,000 characters makes the next turn fail, so the Agent keeps its answer
-  under about 8,000 characters and summarizes or quotes briefly.
+  under about 6,000 characters, which leaves room for earlier turns, and
+  summarizes or quotes briefly.
 - **Local models.** With a local Ollama model, long file text or even these
   instructions may be cut off without notice unless Ollama's context length
   is raised. Core's output-limit flag covers only Core's own cut, not a

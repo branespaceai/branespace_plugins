@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { inspectFile, type Inspection, type MediaFacts } from "../media/inspect";
 import type { IsoMedia } from "../media/iso";
 import { Player, type PlayerCallbacks, type PlayerState } from "../media/player";
+import { isoSource } from "../media/source";
 import { timecode } from "../media/time";
 import { StudioIcon } from "../panels/icons";
 import { Compositor } from "../render/compositor";
@@ -27,7 +28,7 @@ export const defaultPlayback: PlaybackFactory = (canvas, callbacks) => {
   const compositor = new Compositor(canvas);
   const player = new Player(compositor, callbacks);
   return {
-    load: (media) => player.load(media), play: () => player.play(), pause: () => player.pause(), seek: (time_us) => player.seek(time_us),
+    load: (media) => player.load(isoSource(media)), play: () => player.play(), pause: () => player.pause(), seek: (time_us) => player.seek(time_us),
     get muted() { return player.muted; }, set muted(value: boolean) { player.muted = value; }, get duration_us() { return player.duration_us; },
     dispose() { player.dispose(); compositor.dispose(); },
   };

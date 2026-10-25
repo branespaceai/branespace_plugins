@@ -1,11 +1,12 @@
 """The command policy as one executable check: classify() accepts exactly the documented forms.
 
-It mirrors SKILL.md: curl's absolute path, the fixed prefix with the user's key file, one URL
-that is one of the documented URLs character for character with only its mailbox ID, folder,
-UID and page filled in, and for the search and the two sends one `--json` body with the
-documented keys in order and the date, term, address, text and size rules (the Hostinger Mail
-kick-start's transport.py, api.py and model.py, narrowed to what a reviewer can read in the
-approval dialog).
+It mirrors SKILL.md: curl's absolute path outside folders that others can fill, the fixed prefix
+with the user's key file in their home folder, one URL that is one of the documented URLs
+character for character with only its mailbox ID, folder, UID and page filled in, and for the
+search and the two sends one `--json` body with the documented keys in order and the date,
+term, address, text and size rules (the Hostinger Mail kick-start's transport.py, api.py and
+model.py, narrowed to what a reviewer can read in the approval dialog). The documents'
+placeholders are accepted only together, never mixed with real values.
 """
 
 from __future__ import annotations
@@ -45,6 +46,16 @@ from tests.support import (
 )
 
 _CURL_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*curl")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
 # The user's home folder, /Users/NAME on macOS or /home/NAME on Linux, followed directly by the
 # skill's key file; never /Users/Shared, which every account can write to (in any case, since
 # macOS file systems usually ignore it).
@@ -103,9 +114,10 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
     _check_config(arguments[CONFIG_INDEX], placeholder)
     tail = arguments[len(PREFIX) :]
     if len(tail) == 1:
-        return check_url(tail[0], body=False)
+        return check_url(tail[0], body=False, placeholder=placeholder)
     if len(tail) == 3 and tail[0] == "--json":
-        return check_body(check_url(tail[2], body=True), tail[1])
+        route = check_url(tail[2], body=True, placeholder=placeholder)
+        return check_body(route, tail[1], placeholder=placeholder)
     _fail(f"the tail is one URL, or --json, one body and one URL: {tail!r}")
     raise AssertionError("unreachable")
 
@@ -115,6 +127,9 @@ def _check_program(arguments: tuple[str, ...]) -> bool:
     if arguments[:1] == ("CURL",):
         return True
     if arguments and _CURL_PATH.fullmatch(arguments[0]) and not _dot_parts(arguments[0]):
+        if _SHARED_FOLDER.match(arguments[0]):
+            _fail("curl never runs from a folder that other accounts or removable disks can "
+                  f"fill: {arguments[0]!r}")
         return False
     _fail(f"request does not start with curl's absolute path: {arguments!r}")
     raise AssertionError("unreachable")
@@ -133,15 +148,20 @@ def _check_config(value: str, placeholder: bool) -> None:
     if not _CONFIG.fullmatch(value) or _dot_parts(value):
         _fail("-K takes the user's file in their home folder, /Users/NAME or /home/NAME, then "
               f"/.config/brane-hostinger/hostinger.curl: {value!r}")
+    if placeholder:
+        # On a disk that ignores case, /usr/bin/env runs curl for CURL: the placeholders are the
+        # documents' shapes, never a command, so they never mix with real values.
+        _fail(f"CURL is a placeholder; it goes only with the placeholder CONFIG: {value!r}")
 
 
 # ---------------------------------------------------------------------------------------------
 # The URL: one documented route, character for character, with only its values filled in
 
 
-def check_url(url: str, *, body: bool) -> str:
+def check_url(url: str, *, body: bool, placeholder: bool = True) -> str:
     """Return the form whose URL this is: a read without a body, or the search or send route
-    with one. The send route returns "SEND"; its body decides between SEND and REPLY."""
+    with one. The send route returns "SEND"; its body decides between SEND and REPLY. A real
+    command (placeholder False) carries no placeholder."""
     if not url.startswith(API):
         _fail(f"the last argument must start with {API}: {url!r}")
     if _GLOB & set(url):
@@ -150,6 +170,8 @@ def check_url(url: str, *, body: bool) -> str:
     for form in _BODY_ROUTES if body else URL_READS:
         match = _PATTERNS[form].fullmatch(route)
         if match:
+            if not placeholder and any(value == name for name, value in match.groupdict().items()):
+                _fail(f"a real command carries no placeholder in its URL: {url!r}")
             _check_values(match, url)
             return form
     kind = "search or send" if body else "read"
@@ -171,11 +193,14 @@ def _check_values(match: re.Match[str], url: str) -> None:
 # The bodies of the search and the two sends
 
 
-def check_body(route: str, body: str) -> str:
-    """Check one --json value for the search or send route and return the form."""
+def check_body(route: str, body: str, *, placeholder: bool = True) -> str:
+    """Check one --json value for the search or send route and return the form; a real command
+    (placeholder False) carries no placeholder."""
     names = ("SEARCH",) if route == "SEARCH" else WRITES
     for name in names:
         if body == BODY_NAMES[name] or body in PLACEHOLDER_BODIES[name]:
+            if not placeholder:
+                _fail(f"a placeholder body goes only with the placeholder CONFIG: {body!r}")
             return name
     if body in BODY_NAMES.values() or any(body in bodies for bodies in PLACEHOLDER_BODIES.values()):
         _fail(f"{body} does not belong to the {route} route")
@@ -279,16 +304,26 @@ def check_address(value: object) -> None:
 
 
 def check_subject(value: object) -> None:
-    """A subject: one line of 1 to 200 characters, never three spaces in a row."""
+    """A subject: one line of 1 to 200 characters, never an ASCII double quote or three spaces
+    in a row."""
     _line(value, MAX_SUBJECT, "a subject")
+    _no_quote(value, "a subject")
     _no_runs(value, "a subject")
 
 
 def check_text(value: object) -> None:
-    """The email's plain text: 1 to 3,000 characters, line breaks allowed, never three spaces or
-    three line breaks in a row."""
+    """The email's plain text: 1 to 3,000 characters, line breaks allowed, never an ASCII double
+    quote or three spaces or three line breaks in a row."""
     _lines(value, MAX_TEXT, "a text")
+    _no_quote(value, "a text")
     _no_runs(value, "a text")
+
+
+def _no_quote(value: str, what: str) -> None:
+    """The subject comes before `text` and the text before a reply's `inReplyTo`: text after a
+    quote could look like the body's own keys and values in the approval dialog."""
+    if '"' in value:
+        _fail(f"{what} holds no ASCII double quote: {value!r}")
 
 
 def _no_runs(value: str, what: str) -> None:

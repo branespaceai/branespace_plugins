@@ -1,18 +1,20 @@
-import { AudioReader } from "./audioReader";
-import type { IsoMedia } from "./iso";
+import { AudioReader, startBuffer } from "./audioReader";
 import type { PlayerCallbacks, PlayerState } from "./player";
+import { isoVideo, sourceHasAudio, type SourceLookup } from "./source";
 import { VideoReader } from "./videoReader";
 import type { Compositor, Layer } from "../render/compositor";
-import { buildLayers, clipsNeededAt, mediaTimeFor } from "../render/layers";
+import { buildLayers, clipsNeededAt, mediaTimeFor, type ClipImage } from "../render/layers";
+import { clipHasGain, gainAt, gainEnvelope } from "../timeline/keyframes";
 import { clipEnd, clipsOnTrack, timelineDuration, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../timeline/model";
 
-export interface ProgramSources { media(id: string): IsoMedia | null }
+export type ProgramSources = SourceLookup;
 const MAX_PENDING = 12;
 const LOOKAHEAD_US = 500_000;
 const PUMP_INTERVAL_MS = 40;
 const MAX_CANVAS_WIDTH = 1280;
 interface VideoLane { clip: TimelineClip; reader: VideoReader; pending: VideoFrame[]; current: VideoFrame | null; holdUntil_us: number }
-interface AudioLane { clip: TimelineClip; reader: AudioReader; gain: GainNode }
+/** ISO audio streams through a reader; a decoded audio file plays its range from one buffer node. */
+interface AudioLane { clip: TimelineClip; reader: AudioReader | null; node: AudioBufferSourceNode | null; gain: GainNode }
 
 /** Plays a timeline: every visible video clip composited bottom to top, every audible clip mixed through Web Audio. */
 export class ProgramPlayer {
@@ -55,8 +57,13 @@ export class ProgramPlayer {
   private media(clip: TimelineClip): TimelineMedia | undefined { return this.document?.media.find((item) => item.id === clip.media_id); }
   private clipMediaTime(clip: TimelineClip, timeline_us: number): number { return mediaTimeFor(clip, timeline_us); }
   private clipTimelineTime(clip: TimelineClip, media_us: number): number { return media_us - clip.in_us + clip.start_us; }
+  /** A still's bitmap for an image clip; video clips take their frames from lanes or scrub reads. */
+  private stillFor(clip: TimelineClip): ImageBitmap | null {
+    const source = this.sources?.media(clip.media_id);
+    return source?.kind === "image" ? source.bitmap : null;
+  }
 
-  private layersAt(time_us: number, frameFor: (clip: TimelineClip) => VideoFrame | null): Layer[] {
+  private layersAt(time_us: number, frameFor: (clip: TimelineClip) => ClipImage | null): Layer[] {
     if (!this.document) return [];
     return buildLayers(this.document, time_us, frameFor, this.compositor.canvas.width, this.compositor.canvas.height);
   }
@@ -92,12 +99,14 @@ export class ProgramPlayer {
       const [from, until] = this.activeWindow(clip);
       const active = from <= now && now < until;
       const track = document.tracks[clip.track]!;
-      const media = sources.media(clip.media_id);
+      const source = sources.media(clip.media_id);
       const info = this.media(clip);
-      if (track.kind === "video" && !track.hidden && media?.video && info?.kind !== "title") {
+      const video = isoVideo(source);
+      if (track.kind === "video" && !track.hidden && source?.kind === "iso" && video && info?.kind !== "title") {
+        const media = source.iso;
         const lane = this.video.get(clip.id);
         if (active && !lane) {
-          const reader = new VideoReader(media, media.video);
+          const reader = new VideoReader(media, video);
           const entry: VideoLane = { clip, reader, pending: [], current: null, holdUntil_us: until };
           this.video.set(clip.id, entry);
           const mediaStart = this.clipMediaTime(clip, Math.max(now, clip.start_us));
@@ -106,39 +115,37 @@ export class ProgramPlayer {
             (message) => this.fail(message), mediaEnd);
         } else if (!active && lane) this.dropVideoLane(clip.id);
       }
-      if (media?.audio && clip.gain_milli > 0 && !track.muted && this.context && this.master && info?.kind !== "title") {
+      if (source && sourceHasAudio(source) && clipHasGain(clip) && !track.muted && this.context && this.master && info?.kind !== "title") {
         const lane = this.audio.get(clip.id);
         const audible = clip.start_us - LOOKAHEAD_US <= now && now < clipEnd(clip);
         if (audible && !lane) {
           const gain = this.context.createGain();
-          this.scheduleGain(gain, clip);
+          this.scheduleGain(gain, clip, now);
           gain.connect(this.master);
-          const reader = new AudioReader(media, media.audio);
-          this.audio.set(clip.id, { clip, reader, gain });
           const mediaStart = this.clipMediaTime(clip, Math.max(now, clip.start_us));
-          reader.start(this.context, gain, mediaStart, (message) => this.fail(message),
-            { originContextTime: this.contextTimeFor(this.clipTimelineTime(clip, mediaStart)), end_us: clip.out_us });
+          const origin = this.contextTimeFor(this.clipTimelineTime(clip, mediaStart));
+          if (source.kind === "iso" && source.iso.audio) {
+            const reader = new AudioReader(source.iso, source.iso.audio);
+            this.audio.set(clip.id, { clip, reader, node: null, gain });
+            reader.start(this.context, gain, mediaStart, (message) => this.fail(message), { originContextTime: origin, end_us: clip.out_us });
+          } else if (source.kind === "audio") {
+            this.audio.set(clip.id, { clip, reader: null, node: startBuffer(this.context, gain, source.buffer, origin, mediaStart, clip.out_us), gain });
+          }
         } else if (!audible && lane) this.dropAudioLane(clip.id);
       }
     }
     for (const id of [...this.video.keys()]) if (!document.clips.some((clip) => clip.id === id)) this.dropVideoLane(id);
     for (const id of [...this.audio.keys()]) if (!document.clips.some((clip) => clip.id === id)) this.dropAudioLane(id);
   }
-  /** Gain automation for fades, computed in context time from the clip's timeline position. */
-  private scheduleGain(gain: GainNode, clip: TimelineClip): void {
-    const level = clip.gain_milli / 1000;
-    const start = this.contextTimeFor(clip.start_us); const end = this.contextTimeFor(clipEnd(clip));
-    const now = this.context!.currentTime;
+  /** Gain automation for keyframes and fades: the shared envelope, scheduled in context time from the current timeline position. */
+  private scheduleGain(gain: GainNode, clip: TimelineClip, now_us: number): void {
+    const local = now_us - clip.start_us;
+    const contextNow = this.context!.currentTime;
     gain.gain.cancelScheduledValues(0);
-    if (clip.fade_in_us > 0) {
-      const fadeEnd = this.contextTimeFor(clip.start_us + clip.fade_in_us);
-      if (fadeEnd > now) { gain.gain.setValueAtTime(start >= now ? 0 : level * ((now - start) / (fadeEnd - start)), Math.max(now, start)); gain.gain.linearRampToValueAtTime(level, fadeEnd); }
-      else gain.gain.setValueAtTime(level, now);
-    } else gain.gain.setValueAtTime(level, now);
-    if (clip.fade_out_us > 0) {
-      const fadeStart = this.contextTimeFor(clipEnd(clip) - clip.fade_out_us);
-      if (fadeStart > now) { gain.gain.setValueAtTime(level, fadeStart); gain.gain.linearRampToValueAtTime(0, end); }
-      else if (end > now) { gain.gain.setValueAtTime(level * ((end - now) / (end - fadeStart)), now); gain.gain.linearRampToValueAtTime(0, end); }
+    gain.gain.setValueAtTime(gainAt(clip, local), contextNow);
+    for (const point of gainEnvelope(clip)) {
+      if (point.t_us <= local) continue;
+      gain.gain.linearRampToValueAtTime(point.level, Math.max(contextNow, this.contextTimeFor(clip.start_us + point.t_us)));
     }
   }
   private dropVideoLane(id: string): void {
@@ -152,7 +159,9 @@ export class ProgramPlayer {
   private dropAudioLane(id: string): void {
     const lane = this.audio.get(id);
     if (!lane) return;
-    lane.reader.dispose(); lane.gain.disconnect();
+    lane.reader?.dispose();
+    if (lane.node) { try { lane.node.stop(); } catch { /* not started */ } lane.node.disconnect(); }
+    lane.gain.disconnect();
     this.audio.delete(id);
   }
   private pumpStreams(): void {
@@ -167,14 +176,15 @@ export class ProgramPlayer {
       if (chosen) { lane.current?.close(); lane.current = chosen; this.dirty = true; }
       if (lane.pending.length < MAX_PENDING) lane.reader.pump(MAX_PENDING - lane.pending.length);
     }
-    for (const lane of this.audio.values()) lane.reader.pump();
+    for (const lane of this.audio.values()) lane.reader?.pump();
   }
   private tick(): void {
     if (!this.playing) return;
     this.pumpStreams();
     const now = this.time_us;
-    const layers = this.layersAt(now, (clip) => this.video.get(clip.id)?.current ?? null);
-    if (this.dirty || layers.some((layer) => !(layer.image instanceof VideoFrame))) { this.dirty = false; this.draw(layers); }
+    const layers = this.layersAt(now, (clip) => this.video.get(clip.id)?.current ?? this.stillFor(clip));
+    // Titles and stills are not video frames: their layers can change (fades, keyframes) without a new decoded frame.
+    if (this.dirty || layers.some((layer) => !("displayWidth" in layer.image))) { this.dirty = false; this.draw(layers); }
     this.callbacks.onTime(this.time_us);
     if (this.time_us >= this.duration_us) { this.stopStreams(); this.time_us = this.duration_us; this.callbacks.onTime(this.time_us); this.state("ended", this.failure); return; }
     this.frame = requestAnimationFrame(() => this.tick());
@@ -228,10 +238,11 @@ export class ProgramPlayer {
     const needed = clipsNeededAt(document, time_us).filter((clip) => this.media(clip)?.kind !== "title");
     const frames = new Map<string, VideoFrame | null>();
     await Promise.all(needed.map(async (clip) => {
-      const media = sources.media(clip.media_id);
-      if (!media?.video) { frames.set(clip.id, null); return; }
+      const source = sources.media(clip.media_id);
+      const video = isoVideo(source);
+      if (source?.kind !== "iso" || !video) { frames.set(clip.id, null); return; }
       let reader = this.scrubReaders.get(clip.media_id);
-      if (!reader) { reader = new VideoReader(media, media.video); this.scrubReaders.set(clip.media_id, reader); }
+      if (!reader) { reader = new VideoReader(source.iso, video); this.scrubReaders.set(clip.media_id, reader); }
       try { frames.set(clip.id, await reader.frameAt(this.clipMediaTime(clip, time_us))); }
       catch (error) { frames.set(clip.id, null); if (generation === this.seekGeneration) this.state("error", error instanceof Error ? error.message : "The frame could not be decoded."); }
     }));
@@ -239,7 +250,7 @@ export class ProgramPlayer {
     for (const frame of this.scrubFrames.values()) frame.close();
     this.scrubFrames.clear();
     for (const [id, frame] of frames) if (frame) this.scrubFrames.set(id, frame);
-    this.draw(this.layersAt(time_us, (clip) => this.scrubFrames.get(clip.id) ?? null));
+    this.draw(this.layersAt(time_us, (clip) => this.scrubFrames.get(clip.id) ?? this.stillFor(clip)));
   }
   async seek(time_us: number): Promise<void> {
     if (!this.document) return;

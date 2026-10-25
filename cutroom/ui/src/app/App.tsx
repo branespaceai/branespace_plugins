@@ -1,73 +1,56 @@
 import { Button, DropdownMenu, Icon } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import type { PresentationMethod, StudioBridge } from "../bridge/client";
-import type { Document, RecordSummary } from "../bridge/validation";
-import { inspectFile, type MediaFacts } from "../media/inspect";
-import type { IsoMedia } from "../media/iso";
-import { generateSampleClip } from "../media/sample";
-import { Inspector, type InspectorRow } from "../panels/Inspector";
-import { ClipInspector } from "../panels/ClipInspector";
-import { RenderPanel, type RenderRequest } from "../panels/RenderPanel";
+import type { Document } from "../bridge/validation";
 import { renderTimeline, type RenderFacts } from "../export/renderer";
 import { generateArtwork, type Artwork } from "../media/artwork";
+import { inspectFile, type MediaFacts } from "../media/inspect";
+import { generateSampleClip } from "../media/sample";
+import { disposeSource, type MediaSource } from "../media/source";
 import { Browser, type BrowserTab } from "../panels/Browser";
+import { ClipInspector } from "../panels/ClipInspector";
 import { Rail, type FrameState } from "../panels/Frame";
+import { bytesText, durationText, Inspector } from "../panels/Inspector";
 import { Monitor, type MonitorControl, type MonitorMode } from "../panels/Monitor";
+import { RenderPanel, type RenderRequest } from "../panels/RenderPanel";
 import { Splitter } from "../panels/Splitter";
 import { StudioIcon } from "../panels/icons";
 import { Timeline } from "../panels/Timeline";
-import { formats, mediaType, projectType, requestBudget, title } from "./config";
+import type { TimelineSettings } from "../timeline/model";
+import { formats, projectFrame, requestBudget, title } from "./config";
+import type { InspectorView, StudioHandle, StudioHost } from "./host";
 import { DEFAULT_PRESET, MIN_SIDE_PX, MIN_TIMELINE_PX, PRESET_IDS, PRESETS, RAIL_PX, clampLayout, gridTemplate, matchingPreset, panelShown, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized,
   type PanelId, type ResizablePanel, type Viewport, type WorkspaceLayout, type WorkspacePreset } from "./layout";
+import { relinkVerdict } from "./relink";
 import { createTimelineState } from "./timelineState";
 
 /** Waveform ink on the green audio clip body; the picture is a session convenience, never durable. */
 const WAVEFORM_COLOR = "rgba(236, 248, 240, 0.78)";
+const ACCEPT = "video/*,audio/*,image/*,.mp4,.m4v,.mov,.m4a,.mkv,.webm";
 
-export interface SessionMedia { id: string; file: File; facts: MediaFacts | null; iso: IsoMedia | null; error: string | null }
+/** A file open in this tab: its facts and, when the browser can play it, its source. A file relinked to timeline media takes that media's id. */
+export interface SessionMedia { id: string; file: File; facts: MediaFacts | null; source: MediaSource | null; error: string | null }
 export type Selection = { kind: "none" } | { kind: "project"; id: string } | { kind: "media"; id: string } | { kind: "session"; id: string } | { kind: "clip" };
 
-const outcomeMessages: Record<string, string> = {
-  cancelled: "Operation cancelled.",
-  conflict: "The record changed. Refresh before trying again.",
-  unavailable: "This operation is currently unavailable.",
-  outcome_unknown: "The operation outcome is unknown. Check its exact state in Branespace before deciding what to do.",
-};
-function text(document: Document | null, key: string): string {
-  const value = document?.[key];
-  if (Array.isArray(value)) return value.length ? value.map(String).join(", ") : "Not set";
-  return value === undefined || value === null || value === "" ? "Not set" : String(value);
-}
-function bytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1073741824) return `${(value / 1048576).toFixed(1)} MB`;
-  return `${(value / 1073741824).toFixed(2)} GB`;
-}
-function duration(ms: number | null): string {
-  if (ms === null) return "Unknown";
-  const total = Math.round(ms / 1000);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")} (${ms} ms)`;
+function newSessionId(): string { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+/** Timeline settings a project record dictates: its format's size and its frame rate. */
+export function projectSettings(document: Document | null): Partial<TimelineSettings> {
+  const frame = projectFrame(document);
+  const frameRate = typeof document?.frame_rate === "string" ? Number(document.frame_rate) : NaN;
+  return { ...(frame ? { width: frame.width, height: frame.height } : {}),
+    ...(Number.isFinite(frameRate) && frameRate > 0 ? { fps_num: frameRate, fps_den: 1 } : {}) };
 }
 
-export function StudioApp(props: { bridge: StudioBridge }) {
-  const [ready, setReady] = createSignal(props.bridge.isReady());
-  const [closed, setClosed] = createSignal(false);
-  const [status, setStatus] = createSignal({ text: "Connecting to Branespace…", error: false });
-  const [loading, setLoading] = createSignal(false);
-  const [presenting, setPresenting] = createSignal(false);
-  const [loaded, setLoaded] = createSignal(false);
-  const [projects, setProjects] = createSignal<RecordSummary[]>([]);
-  const [mediaRecords, setMediaRecords] = createSignal<RecordSummary[]>([]);
-  const [documents, setDocuments] = createSignal<Record<string, Document | null>>({});
+/** The editing workspace: browser, viewer, inspector and timeline over one cut. The host decides where the cut comes from and whether it can be saved. */
+export function StudioApp(props: { host: StudioHost }) {
+  const host = props.host;
+  const [status, setStatus] = createSignal(host.status());
   const [sessionMedia, setSessionMedia] = createSignal<SessionMedia[]>([]);
   const [selection, setSelection] = createSignal<Selection>({ kind: "none" });
-  const [requests, setRequests] = createSignal(props.bridge.requestsUsed());
   const [generating, setGenerating] = createSignal(false);
   const [monitorMode, setMonitorMode] = createSignal<MonitorMode>("program");
   const [artwork, setArtwork] = createSignal<Record<string, Artwork>>({});
   let monitor: MonitorControl | null = null;
-  // Workspace layout: session-only, like the cut; the sandbox has no storage to keep it in.
+  // Workspace layout: session-only, like the session bin; the sandbox has no storage to keep it in.
   const [viewport, setViewport] = createSignal<Viewport>({ width: 0, height: 0 });
   const [layout, setLayoutRaw] = createSignal<WorkspaceLayout>(presetLayout(DEFAULT_PRESET));
   const [lastPreset, setLastPreset] = createSignal<WorkspacePreset>(DEFAULT_PRESET);
@@ -84,86 +67,58 @@ export function StudioApp(props: { bridge: StudioBridge }) {
   const [renderResult, setRenderResult] = createSignal<{ file: File; facts: RenderFacts } | null>(null);
   const [renderError, setRenderError] = createSignal<string | null>(null);
   let renderAbort: AbortController | null = null;
-  const disabled = () => !ready() || loading() || presenting();
   let disposed = false;
-  let generation = 0;
+  let relinkTarget: string | null = null;
+  let relinkInput: HTMLInputElement | undefined;
 
-  function report(text: string, error = false) { setStatus({ text, error }); setRequests(props.bridge.requestsUsed()); }
+  function report(text: string, error = false) { setStatus({ text, error }); }
+  createEffect(on(host.status, (value) => setStatus(value), { defer: true }));
   const timeline = createTimelineState({
-    sources: () => sessionMedia().map((entry) => ({ id: entry.id, file: entry.file, iso: entry.iso, fingerprint: entry.facts?.fingerprint ?? null })),
+    sources: () => sessionMedia().map((entry) => ({ id: entry.id, file: entry.file, source: entry.source, fingerprint: entry.facts?.fingerprint ?? null })),
     report,
   });
-
-  const selectedProject = createMemo(() => {
-    const current = selection();
-    const id = current.kind === "project" ? current.id : null;
-    return id ? projects().find((record) => record.record_id === id) ?? null : null;
-  });
-  const projectDocument = createMemo(() => { const project = selectedProject(); return project ? documents()[project.record_id] ?? null : null; });
+  const handle: StudioHandle = { timeline, selection, select: setSelection, sessionMedia, addFiles: (files) => addFiles(files), report };
+  host.attach(handle);
+  const library = host.library();
+  const libraryTools = host.libraryTools?.();
+  const toolbar = host.toolbar();
+  const footer = host.footer();
+  const inspectorPanel = host.inspectorPanel?.();
+  const projectDocument = () => host.project()?.document ?? null;
+  const projectName = () => host.project()?.label ?? null;
+  /** The preset key when the project uses one; a custom frame reaches the panels through the timeline settings instead. */
   const format = createMemo(() => { const value = projectDocument()?.format; return typeof value === "string" && value in formats ? value : null; });
+  const frame = createMemo(() => projectFrame(projectDocument()));
 
-  async function refresh(quiet = false) {
-    const current = ++generation;
-    setLoading(true);
-    try {
-      const [projectPage, mediaPage] = await Promise.all([props.bridge.query(projectType.id, null), props.bridge.query(mediaType.id, null)]);
-      if (disposed || current !== generation) return;
-      setProjects(projectPage.records);
-      setMediaRecords(mediaPage.records);
-      setLoaded(true);
-      const active = selection();
-      if ((active.kind === "project" && !projectPage.records.some((record) => record.record_id === active.id))
-        || (active.kind === "media" && !mediaPage.records.some((record) => record.record_id === active.id))) setSelection({ kind: "none" });
-      if (!quiet) report(`Loaded ${projectPage.records.length} projects and ${mediaPage.records.length} media assets.`);
-    } catch (error) {
-      if (disposed || current !== generation) return;
-      if (ready()) report(error instanceof Error ? error.message : "Records could not be loaded.", true);
-    } finally { if (!disposed && current === generation) setLoading(false); }
-  }
-  async function select(kind: "project" | "media", id: string) {
-    setSelection({ kind, id });
-    if (documents()[id] !== undefined) return;
-    try {
-      const read = await props.bridge.read(kind === "project" ? projectType.id : mediaType.id, id);
-      if (disposed) return;
-      setDocuments((previous) => ({ ...previous, [id]: read.document }));
-      setRequests(props.bridge.requestsUsed());
-    } catch (error) {
-      if (!disposed && ready()) report(error instanceof Error ? error.message : "The record could not be read.", true);
-    }
-  }
-  async function present(method: PresentationMethod, recordTypeId: string, recordId?: string) {
-    if (disabled()) return;
-    setPresenting(true);
-    report("Waiting for the Branespace form…");
-    try {
-      const result = await props.bridge.present(method, recordTypeId, recordId);
-      if (disposed) return;
-      if (result.outcome === "completed") {
-        if (recordId) setDocuments((previous) => { const next = { ...previous }; delete next[recordId]; return next; });
-        await refresh(true);
-        if (disposed) return;
-        report("Saved in Branespace.");
-        if (recordId && selection().kind !== "none") void select(recordTypeId === projectType.id ? "project" : "media", recordId);
-        return;
-      }
-      report(outcomeMessages[result.outcome] ?? "The operation ended.", result.outcome !== "cancelled");
-    } catch (error) {
-      if (!disposed && ready()) report(error instanceof Error ? error.message : "The operation is unavailable.", true);
-    } finally { if (!disposed) setPresenting(false); }
-  }
-  async function addFiles(files: File[]) {
-    const entries: SessionMedia[] = files.slice(0, 24).map((file) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, file, facts: null, iso: null, error: null }));
+  async function addFiles(files: File[], relinkId?: string) {
+    const entries: SessionMedia[] = files.slice(0, 24).map((file) => ({ id: newSessionId(), file, facts: null, source: null, error: null }));
     if (!entries.length) return;
     setSessionMedia((previous) => [...previous, ...entries]);
-    const first = entries[0];
-    if (first) setSelection({ kind: "session", id: first.id });
+    if (!relinkId) setSelection({ kind: "session", id: entries[0]!.id });
     for (const entry of entries) {
       try {
         const inspection = await inspectFile(entry.file);
-        if (disposed) return;
-        setSessionMedia((previous) => previous.map((item) => item.id === entry.id ? { ...item, facts: inspection.facts, iso: inspection.iso } : item));
-        if (inspection.iso) void generateArtwork(inspection.iso, WAVEFORM_COLOR).then((art) => { if (!disposed) setArtwork((previous) => ({ ...previous, [entry.id]: art })); });
+        if (disposed) { disposeSource(inspection.source); return; }
+        // Offline timeline media whose fingerprint the file proves takes that media's id, which relinks every clip using it.
+        const target = relinkId ? timeline.document().media.find((media) => media.id === relinkId) ?? null
+          : timeline.offlineMedia().find((media) => media.fingerprint !== "" && media.fingerprint === inspection.facts.fingerprint) ?? null;
+        let id = entry.id;
+        if (target) {
+          const verdict = relinkVerdict(target, inspection.facts, inspection.source);
+          if (!verdict.ok && relinkId) {
+            disposeSource(inspection.source);
+            setSessionMedia((previous) => previous.filter((item) => item.id !== entry.id));
+            report(verdict.reason, true);
+            continue;
+          }
+          if (verdict.ok && !sessionMedia().some((item) => item.id === target.id)) {
+            id = target.id;
+            report([`Relinked ${target.name}${verdict.verified ? ", verified by fingerprint" : ""}.`, ...verdict.warnings].join(" "));
+          }
+        }
+        setSessionMedia((previous) => previous.map((item) => item.id === entry.id ? { ...item, id, facts: inspection.facts, source: inspection.source } : item));
+        if (id !== entry.id) { const current = selection(); if (current.kind === "session" && current.id === entry.id) setSelection({ kind: "session", id }); }
+        if (inspection.source) void generateArtwork(inspection.source, WAVEFORM_COLOR).then((art) => { if (!disposed) setArtwork((previous) => ({ ...previous, [id]: art })); }).catch(() => undefined);
       } catch (error) {
         if (disposed) return;
         setSessionMedia((previous) => previous.map((item) => item.id === entry.id
@@ -171,6 +126,8 @@ export function StudioApp(props: { bridge: StudioBridge }) {
       }
     }
   }
+  /** The bin's Relink button: the chosen file must prove, by fingerprint, that it is the offline media. */
+  function relink(mediaId: string) { relinkTarget = mediaId; relinkInput?.click(); }
   async function sampleClip() {
     if (generating()) return;
     setGenerating(true);
@@ -216,6 +173,7 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     report(copied ? `Copied the project JSON (${text.length} characters).` : "The clipboard is not available in this sandbox.", !copied);
   }
   function removeSession(id: string) {
+    disposeSource(sessionMedia().find((item) => item.id === id)?.source);
     setSessionMedia((previous) => previous.filter((item) => item.id !== id));
     setArtwork((previous) => { const next = { ...previous }; delete next[id]; return next; });
     if (selection().kind === "session" && (selection() as { id: string }).id === id) setSelection({ kind: "none" });
@@ -226,20 +184,23 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     if (current.kind !== "session") return null;
     return sessionMedia().find((item) => item.id === current.id) ?? null;
   });
-  const monitorMedia = createMemo(() => monitorEntry()?.iso ?? null);
+  const monitorMedia = createMemo(() => monitorEntry()?.source ?? null);
   const canApply = createMemo(() => selection().kind === "clip" && timeline.selectedOnVideoTrack());
   function selectClip(id: string | null) {
     timeline.setSelectedClipId(id);
     if (id) { setSelection({ kind: "clip" }); setMonitorMode("program"); }
   }
   createEffect(() => {
-    const document = projectDocument();
-    const chosen = format();
-    const frameRate = typeof document?.frame_rate === "string" ? Number(document.frame_rate) : NaN;
-    if (!chosen && !Number.isFinite(frameRate)) return;
-    timeline.applySettings({ ...(chosen ? { width: formats[chosen]!.width, height: formats[chosen]!.height } : {}),
-      ...(Number.isFinite(frameRate) && frameRate > 0 ? { fps_num: frameRate, fps_den: 1 } : {}) });
+    const patch = projectSettings(projectDocument());
+    if (Object.keys(patch).length) timeline.applySettings(patch);
   });
+  // A cut handed over by the host (the saved record) replaces the timeline; the project's format and frame rate still win.
+  const cut = host.cut;
+  if (cut) createEffect(on(cut, (loaded) => {
+    if (!loaded) return;
+    const next = { ...loaded.document, settings: { ...loaded.document.settings, ...projectSettings(projectDocument()) } };
+    if (timeline.load(next)) { setSelection({ kind: "none" }); setMonitorMode("program"); }
+  }));
   function handleKey(event: KeyboardEvent) {
     const target = event.target as HTMLElement | null;
     if (target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)) return;
@@ -266,7 +227,7 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     }
   }
   onMount(() => window.addEventListener("keydown", handleKey));
-  onCleanup(() => window.removeEventListener("keydown", handleKey));
+  onCleanup(() => { disposed = true; window.removeEventListener("keydown", handleKey); for (const entry of sessionMedia()) disposeSource(entry.source); });
   onMount(() => {
     if (!main || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => { const rect = entries[0]?.contentRect; if (rect) setViewport({ width: rect.width, height: rect.height }); });
@@ -280,7 +241,7 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     report(`${PRESETS[id].label} workspace.`);
   }
   /** The frame controls a panel header shows; collapse folds the panel into its rail. */
-  function frame(id: PanelId, collapse?: ResizablePanel, collapseIcon?: "left" | "right" | "chevron"): FrameState {
+  function panelFrame(id: PanelId, collapse?: ResizablePanel, collapseIcon?: "left" | "right" | "chevron"): FrameState {
     return { id, maximized: layout().maximized === id, onMaximize: () => setLayout(toggleMaximized(layout(), id)),
       onCollapse: collapse ? () => setLayout(setCollapsed(layout(), collapse, true)) : undefined, collapseIcon };
   }
@@ -299,64 +260,40 @@ export function StudioApp(props: { bridge: StudioBridge }) {
   const shown = (id: PanelId) => panelShown(layout(), id);
   const folded = (panel: ResizablePanel) => layout().collapsed[panel] && !template().stacked && shown(panel);
 
-  const inspector = createMemo((): { title: string; rows: InspectorRow[]; note: string } => {
+  const inspector = createMemo((): InspectorView => {
     const current = selection();
-    if (current.kind === "project" && selectedProject()) {
-      const document = projectDocument();
-      const project = selectedProject()!;
-      return { title: project.label, note: document ? "Edit opens the Branespace form; the cut itself stays in this tab." : "Reading the project…", rows: [
-        ["Format", format() ? formats[format()!]!.label : text(document, "format")], ["Frame rate", `${text(document, "frame_rate")} fps`],
-        ["Status", text(document, "status")], ["Tags", text(document, "tags")], ["Description", text(document, "description")],
-        ["Notes", text(document, "notes")], ["Revision", String(project.revision)], ["Changed", project.changed_at]] };
-    }
-    if (current.kind === "media") {
-      const record = mediaRecords().find((item) => item.record_id === current.id);
-      const document = record ? documents()[record.record_id] ?? null : null;
-      if (!record) return { title: "Nothing selected", rows: [], note: "" };
-      return { title: record.label, note: "A media asset describes a file; its bytes stay in your files.", rows: [
-        ["Kind", text(document, "kind")], ["Container", text(document, "container")], ["Video codec", text(document, "video_codec")],
-        ["Audio codec", text(document, "audio_codec")], ["Duration", text(document, "duration_ms") === "Not set" ? "Not set" : duration(Number(document?.duration_ms))],
-        ["Size", text(document, "size_bytes") === "Not set" ? "Not set" : bytes(Number(document?.size_bytes))], ["Fingerprint", text(document, "fingerprint")],
-        ["Tags", text(document, "tags")], ["Notes", text(document, "notes")], ["Revision", String(record.revision)]] };
-    }
+    const fromHost = host.inspect(current);
+    if (fromHost) return fromHost;
     if (current.kind === "session") {
       const entry = sessionMedia().find((item) => item.id === current.id);
       if (!entry) return { title: "Nothing selected", rows: [], note: "" };
       const facts = entry.facts;
       return { title: entry.file.name, note: entry.error ?? facts?.warning ?? (facts ? "Open in this session only. Create a media asset to keep a record of it." : "Inspecting…"), rows: facts ? [
-        ["Kind", facts.kind], ["Container", facts.container || "Unknown"], ["Duration", duration(facts.duration_ms)],
+        ["Kind", facts.kind], ["Container", facts.container || "Unknown"], ["Duration", durationText(facts.duration_ms)],
         ["Dimensions", facts.width && facts.height ? `${facts.width} x ${facts.height}` : "Unknown"],
         ["Frame rate", facts.frame_rate_milli ? `${(facts.frame_rate_milli / 1000).toFixed(3)} fps` : "Unknown"],
-        ["Video codec", facts.video_codec ?? "None"], ["Audio codec", facts.audio_codec ?? "None"], ["Size", bytes(facts.size_bytes)],
-        ["Type", facts.mime], ["Fingerprint", facts.fingerprint]] : [["Size", bytes(entry.file.size)], ["Type", entry.file.type || "(none)"]] };
+        ["Video codec", facts.video_codec ?? "None"], ["Audio codec", facts.audio_codec ?? "None"], ["Size", bytesText(facts.size_bytes)],
+        ["Type", facts.mime], ["Fingerprint", facts.fingerprint]] : [["Size", bytesText(entry.file.size)], ["Type", entry.file.type || "(none)"]] };
     }
     if (current.kind === "clip" && timeline.selectedClip()) {
       const clip = timeline.selectedClip()!; const media = timeline.selectedMedia();
       return { title: media?.name ?? "Clip", rows: [["Track", timeline.document().tracks[clip.track]?.name ?? ""], ["Start", `${(clip.start_us / 1_000_000).toFixed(2)} s`],
         ["Length", `${((clip.out_us - clip.in_us) / 1_000_000).toFixed(2)} s`], ["Source in", `${(clip.in_us / 1_000_000).toFixed(2)} s`]], note: "" };
     }
-    return { title: "Nothing selected", rows: [], note: "Select a project, a media asset, a session file or a clip." };
+    return { title: "Nothing selected", rows: [], note: host.kind === "editor" ? "Select the project in the Library, a file or a clip." : "Select a project, a media asset, a session file or a clip." };
   });
-
-  const removeReady = props.bridge.onReady(() => { setReady(true); void refresh(); });
-  const removeClosed = props.bridge.onClosed((message) => {
-    setReady(false); setClosed(true);
-    report(presenting() ? `${message} The operation may have completed; check its state in Branespace before trying again.` : message, true);
-  });
-  onMount(() => { if (ready()) void refresh(); });
-  onCleanup(() => { disposed = true; generation++; removeReady(); removeClosed(); });
 
   const projectReadout = () => {
-    const chosen = format();
+    const chosen = frame();
     const settings = timeline.document().settings;
-    return `${chosen ? formats[chosen]!.label : `${settings.width} × ${settings.height}`} · ${settings.fps_num / settings.fps_den} fps`;
+    return `${chosen ? chosen.label : `${settings.width} × ${settings.height}`} · ${settings.fps_num / settings.fps_den} fps`;
   };
   return <main class="studio" ref={main} aria-label={`${title} workspace`} data-maximized={layout().maximized ?? undefined} classList={{ "studio-stacked": template().stacked }}
     style={template().stacked ? undefined : { "grid-template-rows": template().rows }} onPointerDown={(event) => rememberPanel(event.target)} onFocusIn={(event) => rememberPanel(event.target)}>
     <header class="studio-toolbar">
       <div class="studio-brand"><StudioIcon name="clapper" class="studio-brand-mark" /><h1>{title}</h1></div>
       <div class="studio-toolbar-project">
-        <span class="studio-toolbar-name">{selectedProject()?.label ?? "Untitled cut"}</span>
+        <span class="studio-toolbar-name">{projectName() ?? "Untitled cut"}</span>
         <span class="studio-toolbar-readout studio-mono">{projectReadout()}</span>
       </div>
       <div class="studio-toolbar-actions">
@@ -378,35 +315,34 @@ export function StudioApp(props: { bridge: StudioBridge }) {
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!timeline.historyState().canRedo} onClick={() => timeline.redo()}><StudioIcon name="redo" /></Button>
         <span class="studio-toolbar-divider" aria-hidden="true" />
         <Button variant="secondary" size="small" onClick={() => { timeline.newTitle(); setSelection({ kind: "clip" }); setMonitorMode("program"); }}><StudioIcon name="text" />Title</Button>
-        <Button variant="secondary" size="small" disabled={disabled()} onClick={() => void present("domain_records.present_create", projectType.id)}><Icon name="plus" />New project</Button>
-        <Button variant="primary" size="small" disabled={timeline.duration() === 0} onClick={() => { setRenderError(null); setRenderOpen(true); }}><Icon name="download" />Render</Button>
-        <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Refresh records" title="Refresh records" disabled={disabled()} onClick={() => void refresh()}><Icon name="reset" /></Button>
+        <Button variant={host.kind === "editor" ? "secondary" : "primary"} size="small" disabled={timeline.duration() === 0} onClick={() => { setRenderError(null); setRenderOpen(true); }}><Icon name="download" />Render</Button>
+        <span class="studio-toolbar-divider" aria-hidden="true" />
+        {toolbar}
       </div>
     </header>
     <div class="studio-body" hidden={layout().maximized === "timeline"} style={template().stacked ? undefined : { "grid-template-columns": template().columns }}>
       <div class="studio-cell" hidden={!shown("browser") || folded("browser")}>
-        <Browser tab={browserTab} onTab={setBrowserTab} frame={frame("browser", "browser", "left")} projects={projects} records={mediaRecords} session={sessionMedia} artwork={artwork} selection={selection} disabled={disabled} loaded={loaded} generating={generating} canApply={canApply}
-          onAddFiles={(files) => void addFiles(files)} onSampleClip={() => void sampleClip()}
-          onSelectProject={(id) => void select("project", id)} onEditProject={(id) => void present("domain_records.present_update", projectType.id, id)}
-          onDeleteProject={(id) => void present("domain_records.present_delete", projectType.id, id)}
-          onCreateRecord={() => void present("domain_records.present_create", mediaType.id)} onSelectRecord={(id) => void select("media", id)}
-          onEditRecord={(id) => void present("domain_records.present_update", mediaType.id, id)} onDeleteRecord={(id) => void present("domain_records.present_delete", mediaType.id, id)}
+        <Browser tab={browserTab} onTab={setBrowserTab} frame={panelFrame("browser", "browser", "left")} library={library} libraryTools={libraryTools} libraryCount={() => host.libraryCount()}
+          session={sessionMedia} offline={timeline.offlineMedia} artwork={artwork} selection={selection} generating={generating} canApply={canApply}
+          onAddFiles={(files) => void addFiles(files)} onSampleClip={() => void sampleClip()} onRelink={relink}
           onSelectSession={(id) => { setSelection({ kind: "session", id }); setMonitorMode("source"); }} onRemoveSession={removeSession}
           onAddToTimeline={(id) => { if (timeline.addSource(id)) setMonitorMode("program"); }}
           onApplyEffect={(type) => timeline.addClipEffect(type)} onApplyTransition={(type) => { const id = timeline.selectedClipId(); if (id) timeline.setTransitionOn(id, type); }} />
       </div>
       <Show when={folded("browser")}><Rail label="Browser" orientation="vertical" icon="right" onExpand={() => setLayout(setCollapsed(layout(), "browser", false))} /></Show>
       <Splitter orientation="vertical" label="Browser width" value={layout().collapsed.browser ? RAIL_PX : layout().browser} min={MIN_SIDE_PX} max={sideLimit(layout(), "browser", viewport())} collapsed={layout().collapsed.browser} {...splitterHandlers("browser")} />
-      <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={frame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={() => selectedProject()?.label ?? null}
-        document={timeline.document} sources={timeline.programSources} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
+      <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={panelFrame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={projectName}
+        document={timeline.document} sources={timeline.programSources} offlineMediaIds={timeline.offlineMediaIds} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
         onController={(control) => { monitor = control; }} /></section>
       <Splitter orientation="vertical" label="Inspector width" value={layout().collapsed.inspector ? RAIL_PX : layout().inspector} min={MIN_SIDE_PX} max={sideLimit(layout(), "inspector", viewport())} collapsed={layout().collapsed.inspector} invert {...splitterHandlers("inspector")} />
       <Show when={folded("inspector")}><Rail label="Inspector" orientation="vertical" icon="left" onExpand={() => setLayout(setCollapsed(layout(), "inspector", false))} /></Show>
       <div class="studio-cell" hidden={!shown("inspector") || folded("inspector")}>
-        <Inspector frame={frame("inspector", "inspector", "right")} title={() => inspector().title} rows={() => inspector().rows} note={() => inspector().note}>
+        <Inspector frame={panelFrame("inspector", "inspector", "right")} title={() => inspector().title} rows={() => inspector().rows} note={() => inspector().note}>
+          {inspectorPanel}
           <Show when={selection().kind === "clip" && timeline.selectedClip()}>
-            <ClipInspector clip={timeline.selectedClip} media={timeline.selectedMedia} isVideoTrack={timeline.selectedOnVideoTrack}
-              onEdit={timeline.editClip} onAddEffect={timeline.addClipEffect} onEffectParam={timeline.editEffect} onEffectEnabled={timeline.toggleEffect}
+            <ClipInspector clip={timeline.selectedClip} media={timeline.selectedMedia} isVideoTrack={timeline.selectedOnVideoTrack} playhead={timeline.playhead}
+              onEdit={timeline.editClip} onAnimate={timeline.animateProperty} onKeyframe={timeline.keyframeAction} onEase={timeline.easeKeyframe}
+              onAddEffect={timeline.addClipEffect} onEffectParam={timeline.editEffect} onEffectEnabled={timeline.toggleEffect}
               onRemoveEffect={timeline.removeClipEffect} onTitle={timeline.editTitle} />
           </Show>
         </Inspector>
@@ -415,19 +351,21 @@ export function StudioApp(props: { bridge: StudioBridge }) {
     <Splitter orientation="horizontal" label="Timeline height" value={layout().collapsed.timeline ? RAIL_PX : layout().timeline} min={MIN_TIMELINE_PX} max={timelineLimit(viewport())} collapsed={layout().collapsed.timeline} invert {...splitterHandlers("timeline")} />
     <Show when={folded("timeline")}><Rail label="Timeline" orientation="horizontal" icon="up" onExpand={() => setLayout(setCollapsed(layout(), "timeline", false))} /></Show>
     <div class="studio-cell" hidden={!shown("timeline") || folded("timeline")}>
-      <Timeline frame={frame("timeline", "timeline", "chevron")} document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
+      <Timeline frame={panelFrame("timeline", "timeline", "chevron")} document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
         onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
         onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
         onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
-        onTrackFlag={timeline.setTrackFlag} />
+        onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} />
     </div>
-    <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFormat={format}
+    <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFrame={frame}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}
       onStart={(request) => void startRender(request)} onCancel={cancelRender} onClose={() => { if (!renderBusy()) setRenderOpen(false); }}
       onPlayResult={() => void playRenderResult()} onCopyProject={copyProjectJson} />
+    <input ref={relinkInput} type="file" accept={ACCEPT} class="br-sr-only" aria-label="Choose the original file to relink"
+      onChange={(event) => { const file = event.currentTarget.files?.[0]; const target = relinkTarget; relinkTarget = null; event.currentTarget.value = ""; if (file && target) void addFiles([file], target); }} />
     <footer class="studio-status">
       <p classList={{ "studio-status-text": true, "br-error": status().error }} role="status" aria-live="polite">{status().text}</p>
-      <p class="studio-status-meta studio-mono">{closed() ? "Connection closed." : `Requests ${requests()} of ${requestBudget}`} · {timeline.document().clips.length} clips{timeline.historyState().canUndo ? " · undo available" : ""} · The cut lives in this tab until you close it.</p>
+      <p class="studio-status-meta studio-mono">{host.closed() ? "Connection closed." : `Requests ${host.requests()} of ${requestBudget}`} · {timeline.document().clips.length} clips{timeline.historyState().canUndo ? " · undo available" : ""} · {footer}</p>
     </footer>
   </main>;
 }

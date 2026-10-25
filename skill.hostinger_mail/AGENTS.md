@@ -48,6 +48,17 @@
 - Core's computer resource runs on macOS and Linux (Windows has none), and
   this skill runs on both, with curl only.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway and QuickBooks
+  reviews ported here, in R&D, keeping the version at 0.1.0: CURL, CONFIG
+  and the mailbox address are restated in one short line in every reply
+  that reviews or runs commands, because Branespace passes on at most 10
+  earlier turns within 12,000 characters; subjects and texts hold no ASCII
+  double quote, so that text cannot look like the body's own keys in the
+  approval dialog, while a search term, the last key of its body, still
+  may; CURL is refused in folders that other accounts or removable disks
+  can fill; and the tests accept the documents' placeholders only together,
+  never mixed with real values, and find a claim that the skill must never
+  make whatever else its sentence says.
 
 Defaults chosen with those decisions: a token for selected mailboxes with
 Manage all SMTP/IMAP actions only, never Manage webhooks and never a hosting
@@ -86,7 +97,10 @@ and described how search matches.
   server) needs an explicit decision by the repository owner, recorded
   here, with the tests and every document updated in the same change.
 - **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
-  absolute path followed by the byte-exact prefix
+  absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, followed by the byte-exact prefix
   `-q --proto =https --proto-redir =https --max-redirs 0 -sS
   --fail-with-body --max-time 90 --max-filesize 700000 -K CONFIG`, with
   `-q` first and every prefix option once. CONFIG is the user's file,
@@ -107,9 +121,10 @@ and described how search matches.
   with `to`, `cc` only as agreed, `subject` and `text`; and a reply then
   `inReplyTo` with `uid` and `folder`. Dates are real days written
   YYYY-MM-DD; terms, subjects and texts have no invisible characters and no
-  space or line break at their edges, and subjects and texts no three
-  spaces or three line breaks in a row; addresses are plain ASCII, 1 to 20
-  in all, none twice. The whole body is at most 8,192 bytes.
+  space or line break at their edges, and subjects and texts no ASCII
+  double quote and no three spaces or three line breaks in a row; addresses
+  are plain ASCII, 1 to 20 in all, none twice. The whole body is at most
+  8,192 bytes.
 - **Sends.** Only when the user asks, after the user agrees to the exact
   mailbox, recipients, subject and text, and for a reply the original, and
   right after an ME read that lists the reviewed mailbox and, for a reply, a

@@ -271,8 +271,16 @@ config: /Users/you/.config/brane-superhuman/mcporter.json
   two lines, `node` with the output of `command -v node` and `cli` with the
   output of `realpath "$(command -v mcporter)"`, which ends in
   `mcporter/dist/cli.js`. This form is not verified.
+- The skill refuses an mcporter, node or cli path under `/tmp`, `/private`,
+  `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`,
+  `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+  `/Library/AppStore` or a top-level folder whose name starts with a dot, such
+  as `/.vol`, which other accounts or removable disks can fill or which lead
+  into such folders.
 
-The message holds no token, only the paths.
+The message holds no token, only the paths. The Agent restates them in its
+replies, so that later turns of a long conversation still have them, and asks
+for this message again when it no longer sees them.
 
 ## 8. First live use
 

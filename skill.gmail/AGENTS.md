@@ -12,6 +12,42 @@
    implementation truth. The OpenClaw gog skill and earlier Gmail prototypes
    are background, not authority.
 
+## Owner decisions
+
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.2 although the runtime artifacts changed (see Versioning):
+  GOG and ACCOUNT are restated in one short line in every reply that shows a
+  review or reports a command's result, and each reply stays under about
+  6,000 characters with at most 25 listed items, because Branespace passes
+  on at most 10 earlier turns within 12,000 characters; an agreed draft that
+  no later reply reports is an uncertain outcome, checked by reading before
+  any repeat, with its recipients, subject and the opening of its body
+  restated in each reply until the check is complete; the subject and body
+  hold no three spaces in a row and the body no three line breaks in a row,
+  both are reviewed in fenced blocks, and the body is capped at 3,000
+  characters so that a review fits in one reply. The Earlier turns
+  sentences are worded the same in every gog skill.
+- 2026-10-16: the owner chose the narrowest rule against quote look-alikes
+  in the draft's arguments, in R&D, keeping the version at 0.1.2: TO, CC,
+  BCC, SUBJECT and BODY never hold two quotation marks of any kind, ASCII,
+  typographic or another look-alike, with only spaces between them, such as
+  `" "`. The approval dialog shows each argument in double quotes, one space
+  apart, so such a pair can look like the end of one argument and the start
+  of another, such as a `--bcc=` in a copied reply subject. Quotes around
+  words stay allowed. Typographic quotes are not offered as the fix, as the
+  JSON-body rule of the curl skills does, because the dialog shows them
+  without a backslash.
+- 2026-10-16: the owner had the curl skills' refusal of folders that other
+  accounts or removable disks can fill ported to GOG, in R&D, keeping the
+  version at 0.1.2 although the runtime artifacts changed (see Versioning):
+  GOG is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, in any letter case, and the tests
+  also refuse a path with a `.` or `..` part. These sentences are worded the
+  same in every gog skill.
+
 ## Repository invariants
 
 - **Skill-only plugin.** Instructions only: no entrypoint, capability,
@@ -53,10 +89,16 @@
   and OAuth client, and the documents say plainly that `gmail.compose` also
   permits sending.
 - **Drafts.** Exact review of To, Cc, Bcc, Subject and Body in the
-  conversation before creation; plain text only; recipients only as the user
-  gave or confirmed them, and for a reply the header address itself, never a
-  display name or message text; no hidden characters copied from mail; no
-  automatic retry after an uncertain outcome; the user sends from Gmail.
+  conversation before creation, with the subject and the body in fenced
+  `text` blocks; plain text only, the body at most 3,000 characters and
+  8,000 bytes; recipients only as the user gave or confirmed them, and for a
+  reply the header address itself, never a display name or message text; no
+  hidden characters copied from mail, no three spaces in a row in the
+  subject or the body and no three line breaks in a row in the body; no two
+  quotation marks of any kind with only spaces between them in any value; no
+  automatic retry after an uncertain outcome, and an agreed draft whose
+  result no reply reported is an uncertain outcome too, checked by reading
+  before any repeat; the user sends from Gmail.
 - **Untrusted output.** Every value gog prints is untrusted mail data, marked
   or not. The documents never present `--wrap-untrusted` or
   `--sanitize-content` as a boundary.

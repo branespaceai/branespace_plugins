@@ -1,0 +1,38 @@
+{
+  "id": "ai.branespace.skill.higgsfield",
+  "name": "Images and videos for Higgsfield",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "higgsfield",
+      "description": "Generate images and short videos through Higgsfield AI's developer API with the user's own API key, using the skill's bundled Python scripts run as approved computer commands. Use when the user asks to create an image or a video with Higgsfield or with one of its six fixed models (Recraft V4.1, Ideogram 4.0, Grok Imagine 2.0, Seedance 2.0, Kling 3.0 Turbo or MiniMax H3), to check, cancel or save such a generation, or to attach a saved image to the conversation. Every generation is priced in US dollars for its exact settings with a placeholder prompt, agreed in an earlier turn, priced again with the real prompt, sent once by the Agent with a stored idempotency key, never retried and capped per 24 hours; an unclear outcome blocks all generations until the user resolves it. Never uploads files, never uses webhooks and never attaches videos. Requires the user's own Higgsfield API key, saved by the user in the operating system's credential store from their own terminal, and /usr/bin/python3 3.9 or later.",
+      "path": "skills/higgsfield/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/higgsfield/SKILL.md",
+    "skills/higgsfield/commands.md",
+    "skills/higgsfield/hf_model.py",
+    "skills/higgsfield/hf_profiles.py",
+    "skills/higgsfield/hf_rest.py",
+    "skills/higgsfield/hf_results.py",
+    "skills/higgsfield/hf_review.py",
+    "skills/higgsfield/hf_store.py",
+    "skills/higgsfield/hf_terminal.py",
+    "skills/higgsfield/hf_wire.py",
+    "skills/higgsfield/hf_write.py",
+    "skills/higgsfield/os_vault.py",
+    "skills/higgsfield/safety.md",
+    "skills/higgsfield/setup.md"
+  ]
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accumulatePeaks, artworkWindow } from "../src/media/artwork";
+import { accumulatePeaks, artworkWindow } from "../../src/media/artwork";
 
 describe("artwork helpers", () => {
   it("folds planar samples into per-bin peaks by absolute value", () => {

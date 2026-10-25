@@ -61,24 +61,30 @@ variables change how mcporter behaves in that terminal only, so the setup
 could differ from what the Agent's commands do. Values of these variables
 can be secrets: never paste them into a conversation.
 
-mcporter's standalone build for macOS is a Bun executable. Bun also reads
-`.env`, `.env.local`, `.env.<NODE_ENV>` and `bunfig.toml` from the folder
-mcporter runs in, and such files could move the vault, change how mcporter
-behaves or turn off certificate checks during sign-in. So the user runs
-steps 4 and 5, the reset under Signing in again and the line under Removing
-access from the config folder of step 3, `~/.config/brane-canva`, which
-holds only `mcporter.json`: `ls -A ~/.config/brane-canva` lists nothing
-else. Those blocks start with `cd ~/.config/brane-canva`. That the released
-build reads these files was read from mcporter's build script and Bun's
-documentation, not verified live.
+mcporter's standalone build for macOS is a Bun executable. Bun also reads any
+`.env` or `.env.*` file, such as `.env.local` or `.env.development.local`, and
+`bunfig.toml` from the folder mcporter runs in, and such files could move the
+vault, change how mcporter behaves or turn off certificate checks during
+sign-in. So the user runs steps 4 and 5, the reset under Signing in again and
+the line under Removing access from the config folder of step 3,
+`~/.config/brane-canva`, which holds only `mcporter.json`:
+`ls -A ~/.config/brane-canva` lists nothing else. Those blocks start with
+`cd ~/.config/brane-canva`. The folder that the approval dialog shows for the
+Agent's commands must hold none of these files either; the user looks once
+with `ls -A` and that folder's path. That the released build reads these files
+was read from mcporter's build script and Bun's documentation, not verified
+live.
 
 ## 3. Write the config file
 
 The skill uses a config file of its own, so that mcporter reaches only
-Canva and only the tools the skill uses:
+Canva and only the tools the skill uses. The same lines make mcporter's own
+folder `~/.mcporter`, where step 4 stores the sign-in, readable only by the
+user's account:
 
 ```sh
-mkdir -p ~/.config/brane-canva
+mkdir -p -m 700 ~/.config/brane-canva ~/.mcporter
+chmod 700 ~/.config/brane-canva ~/.mcporter
 ```
 
 The user saves this as `~/.config/brane-canva/mcporter.json`:
@@ -110,6 +116,18 @@ The user saves this as `~/.config/brane-canva/mcporter.json`:
   "imports": []
 }
 ```
+
+Then the user makes the file readable only by their account and checks the
+folders:
+
+```sh
+chmod 600 ~/.config/brane-canva/mcporter.json
+ls -A ~/.config/brane-canva
+ls -ld ~/.config/brane-canva ~/.config/brane-canva/mcporter.json ~/.mcporter
+```
+
+`ls -A` must list only `mcporter.json`, and `ls -ld` must show `drwx------`
+for both folders and `-rw-------` for the file. In the file:
 
 - `brane-canva-read` is the server's name, one that no general mcporter
   setup uses: mcporter keeps one stored sign-in per server name and address
@@ -167,9 +185,12 @@ config file; if that happened, they sign in again with the reset line under
 Signing in again.
 
 mcporter stores the tokens and its registration in
-`~/.mcporter/credentials.json`: a plaintext JSON file that only the user's
-account can read (mode 0600), not the operating system's keyring. Any
-program running as the user can read it, and it is never pasted into a
+`~/.mcporter/credentials.json`: a plaintext JSON file, not the operating
+system's keyring. mcporter creates that file readable only by the user's
+account (mode 0600), but it keeps the mode of a file that already exists, such
+as one written by mcporter before 0.11 or copied from elsewhere (read from
+mcporter's source), which is why step 3 makes the folder private. Any program
+running as the user can still read the file, and it is never pasted into a
 conversation.
 
 Canva's tools used by this skill are available on every Canva plan. A Canva
@@ -184,14 +205,26 @@ mcporter --config ~/.config/brane-canva/mcporter.json list brane-canva-read
 ```
 
 This lists the twelve tools from step 3 and nothing else. If it lists more,
-the `allowedTools` list is missing or misspelled: fix the file. Then the
-user tells the Agent the output of `command -v mcporter` and the config
-file's absolute path, such as `/Users/you/.config/brane-canva/mcporter.json`
-(the Agent accepts only a full path, not `~`, so the approval dialog shows
-the real file). If the user installed mcporter with Homebrew or npm, they
-give the Agent instead the outputs of `command -v node` and
+the `allowedTools` list is missing or misspelled: fix the file. Then the user
+tells the Agent the output of `command -v mcporter` and the full path of the
+config file in their home folder:
+`/Users/NAME/.config/brane-canva/mcporter.json` on macOS, or
+`/home/NAME/.config/brane-canva/mcporter.json` on Linux (the Agent accepts
+only a full path, not `~`, so the approval dialog shows the real file); the
+skill accepts no other place. If the user installed mcporter with Homebrew or
+npm, they give the Agent instead the outputs of `command -v node` and
 `realpath "$(command -v mcporter)"` (the second ends in `dist/cli.js`),
-together with the config file's path. This form is not verified.
+together with the config file's path. This form is not verified. The Agent
+restates these paths in its replies, so that later turns of a long
+conversation still have them, and asks for them again when it no longer sees
+them.
+
+The skill refuses an mcporter, node or `dist/cli.js` path under `/tmp`,
+`/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders.
 
 Canva's access tokens expire. mcporter renews them with the stored refresh
 token, without a browser (read from its source). Whether Canva gives

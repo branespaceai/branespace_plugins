@@ -33,17 +33,18 @@ stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
 Placeholders: CURL is curl's absolute path and CONFIG the user's key file,
-both from the user's setup message; WORK_DIR the plan's working directory;
-JOB_ID a job's ID and N a number of documents to skip; URL, QUERY and the
-bodies are values you fill in as SKILL.md says.
+both from the user's setup message or as an earlier message of yours restated
+them (SKILL.md, Before the first command, item 4); WORK_DIR the plan's working
+directory; JOB_ID a job's ID and N a number of documents to skip; URL, QUERY
+and the bodies are values you fill in as SKILL.md says.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `CURL` | curl's absolute path from the user; a bare `curl` is not on the sealed `PATH`. |
+| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | The prefix | The fifteen arguments after CURL are exactly the fixed prefix below, each once, in that order. A repeated `--max-redirs`, `--max-time` or `--max-filesize` replaces the earlier value, and a repeated `--proto` or `--proto-redir` adds to the earlier list (for example `--proto +file` lets curl read local files), so a repeated option could undo the prefix. |
-| `CONFIG` | The absolute path of the user's file, ending in `/.config/brane-firecrawl/firecrawl.curl`. No `~`: no shell expands it. |
+| `CONFIG` | The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by `/.config/brane-firecrawl/firecrawl.curl`; never under `/Users/Shared`. No `~`: no shell expands it. |
 | The URL | The last argument and the only URL: `https://api.firecrawl.dev/v2/` followed by exactly one of the routes below. No `[`, `]`, `{` or `}`: curl would expand them into several requests. |
 | `--json` | Its value is one body from SKILL.md: compact JSON that starts with `{`, at most 8,192 bytes. A value that starts with `@` makes curl read a file, and a second `--json` would be appended to the first. |
 | `-X` | Only `-X DELETE`, and only on a job URL with nothing after the job ID. |
@@ -360,6 +361,17 @@ activity form for its kind to find the job without starting another one:
 {"executable": "/usr/bin/env", "arguments": ["CURL", "-q", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "-sS", "--fail-with-body", "--max-time", "60", "--max-filesize", "700000", "-K", "CONFIG", "https://api.firecrawl.dev/v2/team/activity?endpoint=batch_scrape&limit=20"], "cwd": "WORK_DIR"}
 ```
 
+A start whose result no later reply reports, such as after a turn that was
+interrupted or failed, is such a start: Branespace keeps no reply of such a
+turn. State in your reply at once, and again in each later reply until the
+check is complete, whether it was a crawl or a batch, its start URL or, for a
+batch, its first URL, and the date (UTC) on which it was sent: Branespace
+keeps only the newest turns, so these statements are what a later check works
+from. If you do not know the date, ask the user for it: you are not given
+today's date. The check is complete once the user has picked a job and you
+have read its status, or once the user has said that none of the candidates is
+theirs.
+
 The activity forms return `"success":true` and `data`, the team's 20 most
 recent crawls or batches of the last 24 hours, each with `id`, `endpoint`,
 `api_version`, `created_at` and `target`, and `cursor` and `has_more`, which
@@ -370,13 +382,14 @@ verbatim, its target and its time, and let the user decide which one, if
 any, is theirs. The IDs must appear in your reply, because a later turn may
 use a job ID only from an earlier message.
 
-An entry alone does not show that the job is running or was charged:
-Firecrawl records the request before it stores and queues the job (source at
-tag v2.11.444). Once the user picks a job, read it with the "crawl status" or
+An entry alone does not show that the job is running or was charged: Firecrawl
+records the request before it stores and queues the job (source at tag
+v2.11.444). Once the user picks a job, read it with the "crawl status" or
 "batch status" form with N = 0; HTTP 404 then means that the job was never
-stored or has expired. A job that has just started may take a while to
-appear in the list (inferred from Firecrawl's source, not verified); if none
-matches, offer to look once more later. Never start the job again because
+stored or has expired. A job that has just started may take a while to appear
+in the list (inferred from Firecrawl's source, not verified); if none matches,
+offer to look once more later, and say that a start more than 24 hours before
+the check no longer appears in the list. Never start the job again because
 none matches. Whether these reads cost credits is not stated in Firecrawl's
 documentation (not verified).
 
@@ -408,14 +421,16 @@ documentation (not verified).
 
 For a map, search, scrape, extract, start or cancel: Exit code 2, 6, 7, 26,
 35, 60, 126 or 127, or launch failed (no exit code or output) means nothing
-was sent (for 6, 7, 35 and 60 this is inferred from what curl does). HTTP
-400, 401, 402, 403, 404 or 429 means that Firecrawl refused it (429
-inferred). Exit code 63 means that the work was done and charged. Every other
-result except 0 with a valid reply is an unknown outcome, including exit code
-28, 18, 52, 55 or 56, HTTP 408 or 5xx, deadline exceeded, cut-off output and
-a reply that is not JSON or lacks `"success":true`: the work may have been
-done and charged. Never resend it by yourself. After a start, look for the
-job with the activity form for its kind, tell the user what you found, with
-each candidate's job ID, and ask; once the user picks one, read its status
-(section 11). After a cancel, read the job's status again. Until the user
-decides, the outcome stays unknown and the request must not be sent again.
+was sent (for 6, 7, 35 and 60 this is inferred from what curl does). HTTP 400,
+401, 402, 403, 404 or 429 means that Firecrawl refused it (429 inferred). Exit
+code 63 means that the work was done and charged. Every other result except 0
+with a valid reply is an unknown outcome, including exit code 28, 18, 52, 55
+or 56, HTTP 408 or 5xx, deadline exceeded, cut-off output and a reply that is
+not JSON or lacks `"success":true`: the work may have been done and charged.
+So is a request whose result no later reply reports, such as after a turn that
+was interrupted or failed. Never resend it by yourself. After a start, look
+for the job with the activity form for its kind, tell the user what you found,
+with each candidate's job ID, and ask; once the user picks one, read its
+status (section 11). After a cancel, read the job's status again. Until the
+user decides, the outcome stays unknown and the request must not be sent
+again.

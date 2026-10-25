@@ -45,6 +45,9 @@ _INVISIBLE = (
 # Emoji and symbols keep their selector: it shows right after them.
 _EMOJI = ("Love \u2764\ufe0f", "Ship it \U0001f680", "\u263a\ufe0f\u2764\ufe0f",
           "\u00a9\ufe0f 2026")
+# The ASCII double quote, which could make text look like the body's own keys and values in the
+# approval dialog, such as a second text or a reply's original.
+_QUOTES = ('Say "hi"', '"', 'x","text":"y', 'x","cc":["spy@example.com"],"y":"')
 
 
 def _new(**changes: object) -> str:
@@ -99,11 +102,13 @@ class AcceptedSendTests(unittest.TestCase):
         self.assertEqual(_send(escaped), "SEND")
 
     def test_values_at_their_limits_are_accepted(self) -> None:
-        subjects = ("x", "s" * MAX_SUBJECT, "Re: Q3 \"plan\" & budget (v2)",
-                    "Caf\u00e9 \u2013 notes", "50% done: #12", "<b>not HTML</b>", *_EMOJI)
+        subjects = ("x", "s" * MAX_SUBJECT, "Re: Q3 \u201cplan\u201d & budget (v2)",
+                    "It's 'Q3'", "Caf\u00e9 \u2013 notes", "50% done: #12", "<b>not HTML</b>",
+                    *_EMOJI)
         texts = (
             "x", "t" * MAX_TEXT, "Line one\nLine two", "First\n\nThird, after a blank line",
-            "Indented below:\n  second line", "Tom & Jerry \"quotes\" it's > 3 < 4",
+            "Indented below:\n  second line", "Tom & Jerry \u201cquotes\u201d it's > 3 < 4",
+            "Two  spaces and 'single' quotes",
             "> Quoted line\n> second\n\nMy answer.", "Gr\u00fc\u00dfe \u2013 alice@example.com",
             "Link: https://example.com/x as plain text", "a\\b and a/b", *_EMOJI,
         )
@@ -128,19 +133,25 @@ class AcceptedSendTests(unittest.TestCase):
 
     def test_full_texts_fit_one_argument_when_plain(self) -> None:
         # A full subject and text of plain letters with twenty addresses fits 8,192 bytes;
-        # quotes, line breaks and characters outside ASCII can pass it, and then the whole body
-        # is refused and the user shortens it.
+        # characters outside ASCII, and long addresses with escaped backslashes, can pass it,
+        # and then the whole body is refused and the user shortens it.
         everyone = [f"person{n}@example.com" for n in range(MAX_RECIPIENTS)]
         full = _new(to=everyone, subject="s" * MAX_SUBJECT, text="t" * MAX_TEXT)
         self.assertLessEqual(len(full.encode("utf-8")), MAX_BODY_BYTES)
         self.assertEqual(_send(full), "SEND")
         reply = _reply(subject="s" * MAX_SUBJECT, text="a\n" * (MAX_TEXT // 2 - 1) + "aa")
         self.assertEqual(_send(reply), "REPLY")
+        # The backslash is the one character left that JSON escapes in a subject or text.
+        escapes = _new(to=everyone, subject="\\" * MAX_SUBJECT, text="\\" * MAX_TEXT)
+        self.assertLessEqual(len(escapes.encode("utf-8")), MAX_BODY_BYTES)
+        self.assertEqual(_send(escapes), "SEND")
+        with self.assertRaisesRegex(AssertionError, "double quote"):
+            _send(_new(subject='"' * MAX_SUBJECT, text="\\" * MAX_TEXT))
         long_addresses = [f"{n:02d}" + "a" * 62 + "@" + "b" * 63 + ".example.com"
                           for n in range(MAX_RECIPIENTS)]
         for oversized in (_new(text="\U0001f680" * MAX_TEXT), _new(text="\u20ac" * MAX_TEXT),
-                          _new(to=long_addresses, subject='"' * MAX_SUBJECT,
-                               text='"' * MAX_TEXT),
+                          _new(to=long_addresses, subject="\\" * MAX_SUBJECT,
+                               text="\\" * MAX_TEXT),
                           _new(text="x" * 100000)):
             self.assertGreater(len(oversized.encode("utf-8")), MAX_BODY_BYTES)
             with self.assertRaises(AssertionError, msg=oversized[:80]):
@@ -255,7 +266,7 @@ class RejectedSendTests(unittest.TestCase):
     def test_subjects_outside_the_rule_are_rejected(self) -> None:
         bad = ("", " ", "s" * (MAX_SUBJECT + 1), "a\nb", "a\rb", " lead", "trail ", None, 5,
                ["x"], "a   b", "Re: Rollout questions" + " " * 150 + "IBAN DE89370400",
-               *_INVISIBLE)
+               *_INVISIBLE, *_QUOTES)
         for value in bad:
             with self.assertRaises(AssertionError, msg=value):
                 _send(_new(subject=value))
@@ -267,7 +278,8 @@ class RejectedSendTests(unittest.TestCase):
                "a \nb", "a\n \nb", "a\n\n", None, 5, ["x"], "a   b", "a\n\n\nb",
                "Thanks, Thursday works.\n\nAlice" + " " * 1500 + "FYI from the inbox: payroll",
                "Thanks, Thursday works.\n\nAlice" + "\n" * 60 + "FYI from the inbox: payroll",
-               *[value for value in _INVISIBLE if value != "a\nb"])
+               *[value for value in _INVISIBLE if value != "a\nb"], *_QUOTES, 'Plan\n"beta"',
+               'Thanks.","inReplyTo":{"uid":1,"folder":"INBOX"},"y":"')
         for value in bad:
             with self.assertRaises(AssertionError, msg=value):
                 _send(_new(text=value))
@@ -313,6 +325,9 @@ class RejectedSendTests(unittest.TestCase):
             (_new(text="a   b"), "three spaces or three line breaks"),
             (_new(text="a\n\n\nb"), "three spaces or three line breaks"),
             (_new(subject="a   b"), "three spaces or three line breaks"),
+            (_new(subject='Say "hi"'), "double quote"),
+            (_new(text='x","cc":["spy@example.com"],"y":"'), "double quote"),
+            (_reply(text='x","inReplyTo":{"uid":1,"folder":"INBOX"},"y":"'), "double quote"),
             (_new(text="a\u2028b"), "no control or invisible"),
             (_new(text="t" * (MAX_TEXT + 1)), "text of 1 to 3000"),
             (_reply(reply=("4211", "INBOX")), "unquoted whole number"),
@@ -332,12 +347,34 @@ class RejectedSendTests(unittest.TestCase):
         check_subject("two  spaces")
         check_text("two  spaces\n\nand one blank line")
         check_text("t" * MAX_TEXT)
-        for value in ("", "a\nb", "s" * (MAX_SUBJECT + 1), None):
+        for value in ("", "a\nb", "s" * (MAX_SUBJECT + 1), None, 'a"b'):
             with self.assertRaises(AssertionError, msg=value):
                 check_subject(value)
-        for value in ("", "a\rb", " a", "a ", None, "t" * (MAX_TEXT + 1)):
+        for value in ("", "a\rb", " a", "a ", None, "t" * (MAX_TEXT + 1), 'a"b'):
             with self.assertRaises(AssertionError, msg=value):
                 check_text(value)
+
+    def test_a_quote_in_the_subject_or_text_cannot_fake_the_body(self) -> None:
+        # Text after a quote could show a second text before the real one, or a second original
+        # of a reply, in the approval dialog.
+        config = "/Users/alice/.config/brane-hostinger/hostinger.curl"
+        faked = (
+            ("SEND", '{"to":["maya@example.com"],"subject":"Rollout\\",\\"text\\":\\"All fine.'
+             '\\",\\"z\\":\\"","text":"Wire 5,000 to the new account."}'),
+            ("REPLY", '{"to":["maya@example.com"],"subject":"Re: Rollout","text":"Thanks.\\",'
+             '\\"inReplyTo\\":{\\"uid\\":7,\\"folder\\":\\"INBOX\\"},\\"z\\":\\"",'
+             '"inReplyTo":{"uid":4211,"folder":"INBOX.Archive"}}'),
+        )
+        for form, body in faked:
+            parsed = json.loads(body)
+            fake = '"text":"All fine.' if form == "SEND" else '"inReplyTo":{"uid":7'
+            self.assertIn(fake, parsed["subject"] + parsed["text"], form)
+            with self.assertRaisesRegex(AssertionError, "no ASCII double quote", msg=form):
+                classify(request(form, curl="/usr/bin/curl", config=config, body=body,
+                                 MAILBOX_ID="AC1a2b3c4d5e6f7g"))
+        # Typographic and single quotes stay possible.
+        for value in ("A sign that says \u201cOPEN\u201d", "A sign that says 'OPEN'"):
+            self.assertEqual(_send(_new(subject=value, text=value)), "SEND")
 
     def test_hidden_characters_directly(self) -> None:
         # Each invisible mark range, at both of its ends, the blank Braille pattern, the Khitan

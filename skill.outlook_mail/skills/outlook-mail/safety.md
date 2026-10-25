@@ -81,8 +81,11 @@ If the user asks what to look for in the approval dialog:
   IDs into the Microsoft Graph address unencoded;
 - for a draft, the message text starts with `From: ` and their own address,
   its To, Cc, Bcc, Subject and body are exactly what they agreed, the Subject
-  contains no `=?`, it has no other header lines, and for a reply its
-  In-Reply-To and References name the message they are answering;
+  contains no `=?`, the Subject and body hold no three spaces or three `\n`
+  in a row, no two quotation marks in the text have only spaces between
+  them, such as `\" \"` or the same with typographic quotes, it has no other
+  header lines, and for a reply its In-Reply-To and References name the
+  message they are answering;
 - nothing else: no `send`, `delete`, `move`, `copy`, `update` or `get`, no
   `--seen`, `--raw`, `--output`, `--attach` or `--body-file`, no `imap`,
   `smtp`, `account`, `configure` or `json-schema`, no `NAME=value`, and no
@@ -96,7 +99,13 @@ never uses a shell.
 - **Exact review in the conversation.** The approval dialog shows the whole
   message text as one quoted argument, which is hard to read when it is
   long. So the readable version goes in the conversation first, and the
-  dialog must match it.
+  dialog must match it. The conversation formats the Agent's Markdown, which
+  can hide a link or change how text looks, so the Agent shows the subject
+  and the body as plain text in fenced blocks. The fenced blocks do not
+  wrap, so a run of spaces or blank lines could push the rest of the text
+  out of view: the Agent never writes three spaces or three line breaks in a
+  row. A draft holds at most 4,000 bytes, so that its review fits within the
+  12,000 characters of earlier turns that Branespace passes on.
 - **Plain text only.** An HTML body can load remote images, including
   tracking pixels, when it is opened, and can hide where a link really goes.
   A plain-text body cannot load images, and any link in it is visible.
@@ -115,6 +124,15 @@ never uses a shell.
   sending it. The Subject is always plain text, never an encoded word such
   as `=?utf-8?B?...?=`: Outlook decodes those, so an encoded word would hide
   such characters, or a different subject, behind plain ASCII text.
+- **Quote pairs.** The dialog shows each argument in double quotes, one
+  space apart, and a `"` inside an argument as `\"`. A reply subject copied
+  from an email, such as `Re: x" "--account=...`, would therefore show as
+  `Re: x\" \"--account=...`, which a hasty reader can take for the end of
+  the message text and an extra `--account=` argument. Typographic quotes
+  and other look-alikes show without a backslash, so swapping them in would
+  make such a pair look even more real. The Agent therefore never writes
+  two quotation marks of any kind with only spaces between them into a
+  draft, and rewords text that has such a pair; quotes around words stay.
 - **No files.** `--attach`, `--body-file` and `--signature-file` read local
   files, and a draft argument that names an existing file makes Himalaya
   upload that file instead. The draft text therefore always starts with
@@ -125,7 +143,12 @@ never uses a shell.
   source; lower layers and live behaviour not verified). The Agent treats
   such an outcome as unknown:
   it lists the Drafts folder with the read account, shows the user the date
-  and subject of what it finds, and asks.
+  and subject of what it finds, and asks. It treats an agreed draft whose
+  result no reply reports the same way, because Branespace keeps no reply of
+  an interrupted or failed turn. It runs that check first when the user asks
+  for the draft again, and until the check is complete each reply restates
+  the mailbox, the recipients, the answered message, the subject and the
+  opening of the body, because Branespace passes on only the newest turns.
 - **The user sends.** The skill has no send command. The user checks the
   recipients, subject and body in Outlook's Drafts folder and sends the draft
   from there.

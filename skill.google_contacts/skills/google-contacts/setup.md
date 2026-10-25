@@ -181,7 +181,16 @@ prompts: if a dialog is pending, gog gives up after about 30 seconds with
 again (answering N if gog asks to re-authorize) and answers the dialog (not
 yet verified). `gog auth list` alone is not enough, because it does not read
 the saved client secret. Then tell the Agent the account address and the
-output of `command -v gog` (in PowerShell, `(Get-Command gog).Source`).
+output of `command -v gog` (in PowerShell, `(Get-Command gog).Source`). The
+Agent restates both in its replies, so that later turns of a long
+conversation still have them, and asks for them again when it no longer sees
+them.
+
+The skill refuses a gog under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+`/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+`/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder
+whose name starts with a dot, such as `/.vol`, which other accounts or
+removable disks can fill or which lead into such folders.
 
 ## Signing in again
 

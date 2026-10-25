@@ -256,13 +256,13 @@ def _bad_character(character, lines):
 
 
 def new_text(value, maximum, lines, empty=False):
-    """A new topic (one line) or agenda (LF allowed): NFC, U+0020 as the only space, no
-    control, format, private-use, unassigned or ignorable character; never stripped."""
+    """A topic (one line) or agenda (LF allowed), never stripped: NFC, U+0020 as the only space,
+    no control, format, private-use, unassigned or ignorable character, no run of 3 spaces or LF."""
     if len(value) > maximum or len(value.encode("utf-8", "surrogatepass")) > MAX_TEXT_BYTES:
         raise Broken("length")
     if not value and not empty:
         raise Broken("length")
-    if any(_bad_character(character, lines) for character in value):
+    if "   " in value or "\n\n\n" in value or any(_bad_character(c, lines) for c in value):
         raise Broken("characters")
     if unicodedata.normalize("NFC", value) != value or (not lines and value != value.strip(" ")):
         raise Broken("characters")

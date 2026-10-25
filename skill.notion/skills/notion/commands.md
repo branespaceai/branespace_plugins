@@ -33,18 +33,19 @@ stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
 Placeholders: CURL is curl's absolute path and CONFIG the user's key file,
-both from the user's setup message; WORK_DIR the plan's working directory;
-ID, CURSOR and PROPERTY_ID are values from the user or from earlier replies,
-and TEXT, TITLE, NOTE and the bodies are values you fill in, as SKILL.md
-says.
+both from the user's setup message or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 4); WORK_DIR the
+plan's working directory; ID, CURSOR and PROPERTY_ID are values from the
+user or from earlier replies, and TEXT, TITLE, NOTE and the bodies are
+values you fill in, as SKILL.md says.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `CURL` | curl's absolute path from the user; a bare `curl` is not on the sealed `PATH`. |
+| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | The prefix | The seventeen arguments after CURL are exactly the fixed prefix below, each once, in that order. A repeated `--max-redirs`, `--max-time` or `--max-filesize` replaces the earlier value, a repeated `--proto` or `--proto-redir` adds to the earlier list (for example `--proto +file` lets curl read local files), and every further `-H` adds a header, so a repeated option could undo the prefix. |
-| `CONFIG` | The absolute path of the user's file, ending in `/.config/brane-notion/notion.curl`. No `~`: no shell expands it. |
+| `CONFIG` | The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by `/.config/brane-notion/notion.curl`; never under `/Users/Shared`. No `~`: no shell expands it. |
 | The URL | The last argument and the only URL: `https://api.notion.com/v1/` followed by exactly one of the routes below, with no `?` or `#`. No `[`, `]`, `{` or `}`: curl would expand them into several requests. |
 | `--url-query` | Only `page_size=50`, and after it at most one `start_cursor=` with a cursor; curl percent-encodes the cursor. A value that starts with `@` or `+`, or has no `=`, changes what curl sends, and `NAME@FILE` reads a local file. |
 | `--json` | Its value is one body from SKILL.md: compact JSON that starts with `{`, at most 8,192 bytes. A value that starts with `@` makes curl read a file, and a second `--json` would be appended to the first. |
@@ -346,8 +347,15 @@ show the page's content.
 
 ## 13. Check an unclear insert
 
-After an insert whose outcome is unknown, check by reading only, with the
-forms above, and never send the insert again:
+After an insert whose outcome is unknown (SKILL.md, Inserts, step 10),
+check by reading only, with the forms above, and never send the insert
+again. An agreed insert whose result no later reply reports, such as after
+a turn that was interrupted or failed, is such an insert: Branespace keeps
+no reply of such a turn. State in your reply at once, and again in each
+later reply until the check is complete, the target page's title and ID,
+for a child page the agreed title, the bot's ID, the marker and any
+committed ID of a 503 reply: Branespace keeps only the newest turns, so
+these statements are what a later check works from.
 
 - If the reply was HTTP 503 and its `additional_data` names
   `committed_child_ids` (a note) or `committed_resource_id` (a child page),
@@ -358,9 +366,9 @@ forms above, and never send the insert again:
 - Otherwise, for a note, read the target with section 4 and look for the
   marker's 32 hexadecimal characters; the Markdown may escape the marker's
   brackets (not verified). If that read fails with exit code 63 or the
-  Markdown is truncated, read the target's children with section 8, at
-  most 4 reads, and look for a paragraph whose joined text equals the agreed
-  paragraph and whose `created_by.id` is the bot's ID.
+  Markdown is truncated, read the target's children with section 8, at most 4
+  reads, and look for a paragraph whose joined text holds the marker's 32
+  hexadecimal characters and whose `created_by.id` is the bot's ID.
 - For a child page, read the target's children with section 8, at most 4
   reads, and take as candidates the `child_page` blocks whose title equals
   the agreed title and whose `created_by.id` is the bot's ID. With more than
@@ -411,6 +419,7 @@ Notion refused it before any change (inferred). Every other result except 0
 with the expected reply is an unknown outcome, including exit code 18, 28,
 52, 55, 56, 63 or 92, HTTP 409, 5xx or 529, deadline exceeded, cut-off
 output and a reply that is not the expected object: the insert may have been
-saved. Never resend it by yourself. Check it by reading only (section 13)
-and tell the user what you found. Until then the outcome stays unknown and
-the insert must not be sent again.
+saved. So is an agreed insert whose result no later reply reports, such as
+after a turn that was interrupted or failed. Never resend it by yourself.
+Check it by reading only (section 13) and tell the user what you found.
+Until then the outcome stays unknown and the insert must not be sent again.

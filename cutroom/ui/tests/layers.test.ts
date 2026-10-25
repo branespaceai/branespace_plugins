@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildLayers, clipOpacity, clipsNeededAt, outgoingFor } from "../src/render/layers";
+import { buildLayers, clipOpacity, clipsNeededAt, outgoingFor, outgoingOpacity } from "../src/render/layers";
+import { clipHasGain, clipTransformAt, gainAt, gainEnvelope } from "../src/timeline/keyframes";
 import { emptyTimeline, type TimelineMedia } from "../src/timeline/model";
-import { addClip, addTitle, setTrackFlags, updateClip } from "../src/timeline/operations";
+import { addClip, addTitle, applyClipEdit, setAnimated, setKeyframeEase, setTrackFlags, updateClip } from "../src/timeline/operations";
 import { DEFAULT_TITLE } from "../src/timeline/effects";
 
 function media(id: string, duration_us = 4_000_000): TimelineMedia {
@@ -53,5 +54,63 @@ describe("layer composition", () => {
     for (const clip of document.clips) frames.set(clip.id, fake);
     const layers = buildLayers(document, 1_000_000, (clip) => frames.get(clip.id) ?? null, 1920, 1080);
     expect(layers).toHaveLength(1);
+  });
+
+  it("evaluates keyframed position and opacity through the layer builder, once for playback and render", () => {
+    let document = emptyTimeline();
+    const added = ok(addClip(document, media("a"), 1, 0)); document = added.document;
+    const id = added.clipId!;
+    document = ok(setAnimated(document, id, "x_milli", true, 0)).document;
+    document = ok(applyClipEdit(document, id, { transform: { x_milli: 1000 }, opacity_milli: 500 }, 4_000_000)).document;
+    document = ok(setAnimated(document, id, "opacity_milli", true, 4_000_000)).document;
+    document = ok(applyClipEdit(document, id, { opacity_milli: 0 }, 0)).document;
+    const clip = document.clips[0]!;
+    expect(clipTransformAt(clip, 1_000_000)).toEqual({ x_milli: 250, y_milli: 0, scale_milli: 1000, rotation_millideg: 0 });
+    const still = ok(setAnimated(document, id, "x_milli", false, 0)).document.clips[0]!;
+    expect(clipTransformAt(still, 1_000_000)).toBe(still.transform);
+    expect(clipOpacity(clip, 2_000_000, true)).toBeCloseTo(0.25, 5);
+    const fake = { displayWidth: 1280, displayHeight: 720 } as unknown as VideoFrame;
+    const layers = buildLayers(document, 3_000_000, () => fake, 1920, 1080);
+    expect(layers).toHaveLength(1);
+    expect(layers[0]!.transform.x_milli).toBe(750);
+    expect(layers[0]!.opacity).toBeCloseTo(0.375, 5);
+    const faded = ok(updateClip(document, id, { fade_in_us: 2_000_000 })).document;
+    expect(clipOpacity(faded.clips[0]!, 1_000_000, true)).toBeCloseTo(0.0625, 5);
+    const next = ok(addClip(faded, media("b"), 1, 4_000_000));
+    const dipped = ok(updateClip(next.document, next.clipId!, { transition_in: { type: "dip_to_black", duration_us: 1_000_000 } })).document;
+    expect(outgoingOpacity(dipped.clips[0]!, dipped.clips[1]!, 4_250_000)).toBeCloseTo(0.25, 5);
+  });
+
+  it("builds one gain envelope for playback and the offline mix from keyframes and fades", () => {
+    let document = emptyTimeline();
+    const added = ok(addClip(document, media("a"), 2, 0)); document = added.document;
+    const id = added.clipId!;
+    const flat = gainEnvelope(document.clips[0]!);
+    expect(flat).toEqual([{ t_us: 0, level: 1 }, { t_us: 4_000_000, level: 1 }]);
+    document = ok(updateClip(document, id, { fade_in_us: 1_000_000, fade_out_us: 1_000_000 })).document;
+    expect(gainEnvelope(document.clips[0]!)).toEqual([{ t_us: 0, level: 0 }, { t_us: 1_000_000, level: 1 }, { t_us: 3_000_000, level: 1 }, { t_us: 4_000_000, level: 0 }]);
+    document = ok(setAnimated(document, id, "gain_milli", true, 0)).document;
+    document = ok(applyClipEdit(document, id, { gain_milli: 2000 }, 2_000_000)).document;
+    document = ok(applyClipEdit(document, id, { gain_milli: 0 }, 4_000_000)).document;
+    let clip = document.clips[0]!;
+    expect(gainAt(clip, 2_000_000)).toBe(2);
+    expect(gainAt(clip, 500_000)).toBeCloseTo(0.625, 5);
+    expect(gainAt(clip, 3_000_000)).toBe(1);
+    expect(gainAt(clip, 3_500_000)).toBeCloseTo(0.25, 5);
+    expect(gainAt(clip, 9_000_000)).toBe(0);
+    let envelope = gainEnvelope(clip, 250_000);
+    expect(envelope.map((point) => point.t_us)).toEqual([0, 250_000, 500_000, 750_000, 1_000_000, 2_000_000, 3_000_000, 3_250_000, 3_500_000, 3_750_000, 4_000_000]);
+    expect(envelope.every((point, index) => index === 0 || point.t_us > envelope[index - 1]!.t_us)).toBe(true);
+    expect(envelope[4]!.level).toBe(1.5);
+    expect(envelope.at(-1)!.level).toBe(0);
+    document = ok(updateClip(document, id, { fade_in_us: 0, fade_out_us: 0 })).document;
+    document = ok(setKeyframeEase(document, id, "gain_milli", 0, "ease_in_out")).document;
+    clip = document.clips[0]!;
+    envelope = gainEnvelope(clip, 500_000);
+    expect(envelope.map((point) => point.t_us)).toEqual([0, 500_000, 1_000_000, 1_500_000, 2_000_000, 4_000_000]);
+    expect(envelope[1]!.level).toBeCloseTo(1.156, 3);
+    expect(clipHasGain(clip)).toBe(true);
+    expect(clipHasGain({ ...clip, animation: { gain_milli: [{ t_us: 0, value: 0, ease: "linear" }] } })).toBe(false);
+    expect(clipHasGain({ ...clip, animation: undefined, gain_milli: 0 })).toBe(false);
   });
 });

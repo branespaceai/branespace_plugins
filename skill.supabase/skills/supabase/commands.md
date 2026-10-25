@@ -27,19 +27,21 @@ Limits per command: at most 128 arguments and 8,192 bytes per argument;
 stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
-Placeholders: CURL is curl's absolute path and CONFIG the user's `.curl`
-file, both from the allowlist; REF the project ref; TABLE, COLUMNS, KEY,
-COLUMN, SCHEMA, BUCKET and REVISION_COLUMN names from the allowlist; WORK_DIR
-the plan's working directory. VALUE, OFFSET, PREFIX, PATH, BODY and N are
-values you fill in.
+Placeholders: CURL is curl's absolute path and CONFIG the user's `.curl` file,
+both from the allowlist or as an earlier message of yours restated them
+(SKILL.md, Before the first command, item 5); REF the project ref; TABLE,
+COLUMNS, KEY, COLUMN, SCHEMA, BUCKET and REVISION_COLUMN names from the
+allowlist, which comes only from the user's own message; WORK_DIR the plan's
+working directory. VALUE, OFFSET, PREFIX, PATH, BODY and N are values you
+fill in.
 
 ## Rules for every command
 
 | Argument | Rule |
 | --- | --- |
-| `CURL` | curl's absolute path from the user; a bare `curl` is not on the sealed `PATH`. |
+| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | The prefix | The fifteen arguments after CURL are exactly the fixed prefix below, each once, in that order. curl uses the last value of a repeated `--proto`, `--max-redirs`, `--max-time` or `--max-filesize`, so a repeated option could undo the prefix. |
-| `CONFIG` | The absolute path of the user's file, ending in `/.config/brane-supabase/REF.curl`. No `~`: no shell expands it. |
+| `CONFIG` | The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by `/.config/brane-supabase/REF.curl`; never under `/Users/Shared`. No `~`: no shell expands it. |
 | The URL | The last argument and the only URL: `https://REF.supabase.co/` with the same REF as CONFIG, then one of the routes below. No `?`, `#`, `[`, `]`, `{`, `}`, `//`, `%2E` or `%2F` (in either case), and no `.` or `..` part in it. |
 | `--url-query` | Its value is one argument, `NAME=value`, where NAME is `select`, `order`, `limit`, `offset` or an allowlisted column. curl percent-encodes the value. A value that starts with `@` or `+`, or has no `=`, changes what curl sends, and `NAME@FILE` reads a local file. |
 | `--json` | Its value is literal JSON that starts with `{`. A value that starts with `@` makes curl read a file. |
@@ -102,13 +104,14 @@ before the URL:
 ```
 
 Output: a JSON array of row objects with exactly the selected columns, `[]`
-when no visible row matches. 51 rows mean that there are more; show 50.
-PostgREST sorts by the key, so pages do not overlap while the table stays the
-same, but they are not a snapshot. Row-level security filters rows without an
-error. A value such as an email address is sent without quotes, the way
-Supabase's own JavaScript client sends `eq` values (read from its source);
-that PostgREST reads every character after `eq.` as the value, including
-`,`, `.` or `:`, is not verified live.
+when no visible row matches. 51 rows mean that there are more: the first 50
+are the page, and one reply shows at most 25 of them (SKILL.md, Before the
+first command, item 5). PostgREST sorts by the key, so pages do not overlap
+while the table stays the same, but they are not a snapshot. Row-level
+security filters rows without an error. A value such as an email address is
+sent without quotes, the way Supabase's own JavaScript client sends `eq`
+values (read from its source); that PostgREST reads every character after
+`eq.` as the value, including `,`, `.` or `:`, is not verified live.
 
 ## 2. Read one row
 
@@ -209,6 +212,10 @@ Rules:
 
 - `-X PATCH` with `--json` sends BODY as the request body. Never add `-G`: it
   would move BODY into the URL.
+- BODY is at most 3,000 bytes, and no string in it, at any depth, holds the
+  ASCII double quote `"`, three spaces in a row or three line breaks in a row
+  (SKILL.md, Updates, step 5): so the review fits in one reply, and no value
+  can look like another column in the approval dialog.
 - `handling=strict` makes PostgREST refuse a `Prefer:` value it does not
   support instead of ignoring it, and `max-affected=1` then makes it refuse,
   with HTTP 400 and `PGRST124`, an update that would change more than one
@@ -254,12 +261,17 @@ paragraph below.
 | output limit exceeded, or JSON that does not parse | Output was cut off. | Do not repeat it and never use the partial output as complete. Select fewer columns, add filters or read a smaller file. |
 
 For an update: Exit code 2, 126 or 127, or launch failed (no exit code or
-output) means nothing was sent. Every other result, except 0 with exactly
-one matching row or `[]`, is an unknown outcome, including exit code 28, a
-network or HTTP error and unexpected output: never retry by yourself. Read
-the row again with "read row", tell the user what you found and ask.
-Exception: after HTTP 401 or a body with `PGRST301`, `PGRST303` or `JWT
-expired`, do not read the row now. Ask the user to run their refresh
-routine (see the 401 row). Once they confirm, read the row again before
-anything else. Until then the outcome stays unknown and the update must not
-be sent again.
+output) means nothing was sent. Every other result, except 0 with exactly one
+matching row or `[]`, is an unknown outcome, including exit code 28, a network
+or HTTP error and unexpected output: never retry by yourself. So is an agreed
+update whose result no later reply reports, such as after a turn that was
+interrupted or failed: Branespace keeps no reply of such a turn. State in your
+reply at once, and again in each later reply until the check is complete, the
+schema and table, the full key, the reviewed revision N and each changed
+column with its agreed value: Branespace keeps only the newest turns, so these
+statements are what a later check works from. Check by reading the row again
+with "read row", tell the user what you found and ask. Exception: after HTTP
+401 or a body with `PGRST301`, `PGRST303` or `JWT expired`, do not read the
+row now. Ask the user to run their refresh routine (see the 401 row). Once
+they confirm, read the row again before anything else. Until then the outcome
+stays unknown and the update must not be sent again.

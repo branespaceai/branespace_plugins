@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -68,6 +69,21 @@ TAILS = {
     ),
 }
 DRAFT_OPTIONS = ("--to=", "--cc=", "--bcc=", "--subject=", "--body=", "--reply-to-message-id=")
+# Quotation marks of any kind: Unicode's Quotation_Mark characters and look-alikes such as primes,
+# the ditto mark and the ornamental quotes. The approval dialog shows each argument in double
+# quotes, one space apart, and shows these marks without a backslash, apart from the ASCII `"`,
+# so two of them with only spaces between them can look like the end of one argument and the
+# start of another, such as a `--bcc=` in a copied reply subject.
+QUOTE_MARKS = frozenset(
+    "\"'\u00ab\u00bb\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2039\u203a\u2e42"
+    "\u300c\u300d\u300e\u300f\u301d\u301e\u301f\ufe41\ufe42\ufe43\ufe44\uff02\uff07\uff62\uff63"
+    "\u02ba\u02bc\u02dd\u02ee\u05f3\u05f4\u2032\u2033\u2035\u2036\u3003\u275b\u275c\u275d\u275e"
+    "\U0001f676\U0001f677\U0001f678"
+)
+# Characters that show as a gap between two quotation marks: any space, including a line or
+# paragraph separator, which the dialog does not escape. A line break shows as `\n` and ends the
+# gap; an invisible format character neither shows nor ends it.
+_GAP_SPACES = frozenset({"Zs", "Zl", "Zp"})
 _SCOPE = "https://www.googleapis.com/auth/"
 SIGN_IN = (
     "gog auth add you@gmail.com --services gmail --readonly --gmail-scope readonly "
@@ -312,6 +328,17 @@ _JOINED = re.compile(r"[\w@/=]|:.")
 # but not part of a path, file name or longer word.
 _PROSE_GOG = re.compile(r"[^\w./-]*gog")
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_GOG_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*gog")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
 _ID = re.compile(r"[0-9A-Za-z]+")
 
 
@@ -451,7 +478,7 @@ def skill_files() -> list[str]:
 
 def classify(arguments: list[str] | tuple[str, ...]) -> str:
     """Return the allowlist path of one documented request, or raise AssertionError."""
-    arguments = tuple(arguments)
+    arguments = gog_placeholder(tuple(arguments))
     if arguments == VERSION_ARGUMENTS:
         return "version"
     for argument in arguments:
@@ -471,6 +498,24 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
             f"--readonly must be present exactly when not creating a draft: {arguments!r}"
         )
     return path
+
+
+def gog_placeholder(arguments: tuple[str, ...]) -> tuple[str, ...]:
+    """Put the documents' placeholder GOG in place of gog's absolute path.
+
+    The path never lies in a folder that other accounts or removable disks can fill. A first
+    argument that is not gog's absolute path, or that has a "." or ".." part, stays as it is,
+    and the prefix check refuses it.
+    """
+    program = arguments[0] if arguments else ""
+    if not _GOG_PATH.fullmatch(program) or {".", ".."} & set(program.split("/")):
+        return arguments
+    if _SHARED_FOLDER.match(program):
+        raise AssertionError(
+            "gog never runs from a folder that other accounts or removable disks can fill: "
+            + repr(program)
+        )
+    return ("GOG", *arguments[1:])
 
 
 def _classify_tail(tail: tuple[str, ...]) -> str:
@@ -524,6 +569,31 @@ def _check_draft_options(options: list[str]) -> None:
         prefix = next((p for p in DRAFT_OPTIONS if option.startswith(p)), None)
         if prefix is None or prefix in seen or len(option) == len(prefix):
             raise AssertionError(f"draft option {option!r} is not allowed here")
+        pair = quote_pair(option[len(prefix) :])
+        if pair is not None:
+            raise AssertionError(f"draft option {option!r} holds the quote pair {pair!r}")
         seen.append(prefix)
     if "--subject=" not in seen or "--body=" not in seen:
         raise AssertionError(f"draft create needs --subject= and --body=: {options!r}")
+
+
+def quote_pair(text: str) -> str | None:
+    """Return the first two quotation marks with only spaces between them, or None.
+
+    `" "`, `' '` or a typographic pair such as U+201D, a space and U+201C all count; quotes
+    around words, an empty `""` and quotes on either side of a line break do not.
+    """
+    for start, mark in enumerate(text):
+        if mark not in QUOTE_MARKS:
+            continue
+        end, spaced = start + 1, False
+        while end < len(text):
+            category = unicodedata.category(text[end])
+            if category in _GAP_SPACES:
+                spaced = True
+            elif category != "Cf":
+                break
+            end += 1
+        if spaced and end < len(text) and text[end] in QUOTE_MARKS:
+            return text[start : end + 1]
+    return None

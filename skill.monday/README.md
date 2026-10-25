@@ -200,9 +200,18 @@ curl: /usr/bin/curl
 config: /Users/alice/.config/brane-monday/monday.curl
 ```
 
-`curl` is the output of `command -v curl`, and `config` the full path of the
-key file, without `~` (on Linux it usually starts with `/home/`). The
-message holds no token, only the two paths.
+`curl` is the output of `command -v curl`. The skill refuses a curl under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders. `config` is the full path of the key file in your home
+folder, without `~`: `/Users/NAME/.config/brane-monday/monday.curl` on
+macOS, or `/home/NAME/.config/brane-monday/monday.curl` on Linux, so that
+the approval dialog shows the real file; the skill accepts no other place.
+The message holds no token, only the two paths. The Agent restates them in
+its replies, so that later turns of a long conversation still have them,
+and asks you for this message again when it no longer sees them.
 
 ### 7. First live use
 
@@ -281,9 +290,10 @@ Before approving, check that:
   from the setup message;
 - the next seventeen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
-  `--max-time`, `90`, `--max-filesize`, `700000`, `-K`, the key file from
-  the setup message, `-H` and `API-Version: 2026-07`, in that order and each
-  once, with `-q` first;
+  `--max-time`, `90`, `--max-filesize`, `700000`, `-K`, the key file from the
+  setup message, `-H` and `API-Version: 2026-07`, in that order and each once,
+  with `-q` first; the key file is your home folder, such as `/Users/alice`,
+  followed directly by `/.config/brane-monday/monday.curl`;
 - exactly three arguments follow: `--json`, one body, and
   `https://api.monday.com/v2`, which is the last argument and the whole URL,
   with nothing after `/v2`;
@@ -295,12 +305,14 @@ Before approving, check that:
 - every ID is digits in quotes, never a bare number, and in a read it stands
   alone in square brackets; `page` is a number from 1 to 1,000; a cursor is
   the one from the previous items reply;
-- for a change, the board, the item or the group, the name, the values and
-  the update text are exactly the ones you agreed to in the conversation;
-  `values` holds 1 to 12 column IDs with only the shapes of SKILL.md's
-  Column values: a status as `{"index":` with the label's `id`, never
-  `"label"`, a checkbox as `{"checked":"true"}` or `null`, and a cleared
-  value as `null`, never `""`;
+- for a change, the board, the item or the group, the name, the values and the
+  update text are exactly the ones you agreed to in the conversation; `values`
+  holds 1 to 12 column IDs with only the shapes of SKILL.md's Column values: a
+  status as `{"index":` with the label's `id`, never `"label"`, a checkbox as
+  `{"checked":"true"}` or `null`, and a cleared value as `null`, never `""`;
+  no name or text holds `"`, and none in `values` holds `\`, so that each ends
+  at the first quote after its key, and none holds three spaces or three line
+  breaks in a row;
 - an update's text sits between `<p>` and `</p>`, with each line break as
   `<br>` and `&`, `<`, `>`, `"` and `'` as `&amp;`, `&lt;`, `&gt;`, `&quot;`
   and `&#x27;`, and nothing else in between;
@@ -321,12 +333,12 @@ reveal invisible, bidirectional or look-alike characters, so read unusual
 text with care. A Run can approve only a limited number of commands (the
 node policy defaults to 16), so the Agent reads only what you need.
 
-Before a change, the Agent reads the board and the item and shows you the
-user and account, the board, the item or the group, each column with its
-exact value before and after, and the exact update text in the
-conversation, points out every character that is not plain ASCII, and sends
-the change only after you agree and after a new CHECK and new reads of the
-board and the item show the same user, account, board and values.
+Before a change, the Agent reads the board and the item and shows you the user
+and account, the board, the item or the group, each column with its exact
+value before and after, and the exact update text in the conversation, the
+names and texts in fenced blocks, points out every character that is not plain
+ASCII, and sends the change only after you agree and after a new CHECK and new
+reads of the board and the item show the same user, account, board and values.
 
 ## Platforms
 
@@ -363,14 +375,18 @@ board and the item show the same user, account, board and values.
   enforces. If a command were changed, it could delete boards and items,
   change permissions or invite people. Your approval of each command is the
   real gate for the key file and the account.
-- **Unclear changes are never repeated.** monday.com answers most errors
-  with HTTP 200, and a change can be applied even when its reply is lost or
-  unclear. The skill sends no idempotency key. If a change's reply is lost
-  or unclear, the Agent never sends it again by itself and sends no other
-  change in that Run: it reads the item, the board's items or the item's
-  updates and tells you what it found. It prepares a new change, with a new
-  review, only when you explicitly ask. A change that timed out can still
-  land later, so the Agent reads again right before any repeat you ask for.
+- **Unclear changes are never repeated.** monday.com answers most errors with
+  HTTP 200, and a change can be applied even when its reply is lost or
+  unclear. The skill sends no idempotency key. If a change's reply is lost or
+  unclear, or no reply reports its result because the turn was interrupted or
+  failed, the Agent never sends it again by itself and sends no other change
+  in that Run: it reads the item, the board's items or the item's updates and
+  tells you what it found. Until that check is complete, each reply restates
+  the target and the agreed values with the values before, and when you ask
+  for the change again, the Agent runs the check first. It prepares a new
+  change, with a new review, only when you explicitly ask. A change that timed
+  out can still land later, so the Agent reads again right before any repeat
+  you ask for.
 - **Changes are visible.** Everyone with access to the board sees a change,
   and it may start the board's automations and integrations and notify
   people. The checks before a change are not a lock or a transaction.
@@ -423,15 +439,24 @@ board and the item show the same user, account, board and values.
   characters, long text of up to 2,000, a status by its label ID (a whole
   number from 0 to 9,999; that label IDs stay below that is not verified), a
   date without a time, a number of up to 12 digits and 6 decimals, and a
-  checkbox, at most 12 values in one change; `null` clears a value, also a
-  text value, so that `""`, which sets a numbers column to 0, is never
-  sent. Names and texts never start or end with a space or line break, and
-  no line ends in a space, because a review cannot show such spaces. Only
-  on active classic boards that you can edit, and only on top-level items:
-  never on subitems or multi-level boards.
+  checkbox, at most 12 values in one change, whose new names and texts hold at
+  most 3,000 characters together, so that its review fits what Branespace
+  passes on to later turns, with a value before of more than 300 characters
+  shown by its first 200 characters and its length; `null` clears a value,
+  also a text value, so that `""`, which sets a numbers column to 0, is never
+  sent. Names and texts never start or end with a space or line break, and no
+  line ends in a space, because a review cannot show such spaces. They never
+  hold three spaces or three line breaks in a row, because the review's fenced
+  blocks do not wrap, and never the ASCII double quote `"`, so that text
+  cannot look like the body's own keys in the approval dialog: use typographic
+  or single quotes instead. A new name in a change and text and long text
+  values never hold the backslash `\` either, because they travel as JSON
+  inside the body. Only on active classic boards that you can edit, and only
+  on top-level items: never on subitems or multi-level boards.
 - Updates: plain text of at most 1,000 characters (the kick-start allowed
   5,000, which does not fit one 8,192-byte argument once escaped), sent as
-  `<p>` HTML with `<br>` line breaks. How monday.com shows this HTML and how
+  `<p>` HTML with `<br>` line breaks and quotes as `&quot;`, never with three
+  spaces or three line breaks in a row. How monday.com shows this HTML and how
   `text_body` returns entities and line breaks are not verified.
 - A separate form creates an item with a name only, because whether
   monday.com accepts empty column values is not verified. monday.com's

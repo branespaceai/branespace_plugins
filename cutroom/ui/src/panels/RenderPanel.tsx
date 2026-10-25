@@ -1,6 +1,6 @@
 import { Button, Icon } from "@brane-uikit";
 import { createSignal, Show, type Accessor } from "solid-js";
-import { formats } from "../app/config";
+import { formats, type ProjectFrame } from "../app/config";
 import type { RenderFacts } from "../export/renderer";
 import { Choice } from "./Choice";
 
@@ -11,7 +11,8 @@ export interface RenderPanelProps {
   progress: Accessor<{ fraction: number; stage: string }>;
   result: Accessor<{ file: File; facts: RenderFacts } | null>;
   error: Accessor<string | null>;
-  projectFormat: Accessor<string | null>;
+  /** The project's frame, offered first; a custom size is rendered as the project says. */
+  projectFrame: Accessor<ProjectFrame | null>;
   projectFps: Accessor<number>;
   durationUs: Accessor<number>;
   onStart: (request: RenderRequest) => void;
@@ -20,15 +21,18 @@ export interface RenderPanelProps {
   onPlayResult: () => void;
   onCopyProject: () => void;
 }
-const FORMAT_OPTIONS = Object.entries(formats).map(([key, value]) => ({ value: key, label: value.label }));
+const PRESET_OPTIONS = Object.entries(formats).map(([key, value]) => ({ value: key, label: value.label }));
 const BITRATE_OPTIONS = [4, 8, 16, 30].map((value) => ({ value: String(value), label: `${value} Mbit/s` }));
 function bytes(value: number): string { return value < 1048576 ? `${(value / 1024).toFixed(0)} KB` : `${(value / 1048576).toFixed(1)} MB`; }
 
 /** Render sheet: choose the frame and bitrate, watch progress, then play the in-memory result or copy the project text. */
 export function RenderPanel(props: RenderPanelProps) {
-  const [format, setFormat] = createSignal<string>(props.projectFormat() ?? "1080p");
+  const [choice, setChoice] = createSignal<string | null>(null);
   const [bitrate, setBitrate] = createSignal(8);
-  const dimensions = () => formats[format()] ?? formats["1080p"]!;
+  const options = () => { const frame = props.projectFrame(); return [...(frame ? [{ value: "project", label: `Project frame (${frame.width} x ${frame.height})` }] : []), ...PRESET_OPTIONS]; };
+  // The project's own frame is the default until the user picks another; it follows the project when nothing was picked.
+  const format = () => choice() ?? (props.projectFrame() ? "project" : "1080p");
+  const dimensions = () => (format() === "project" ? props.projectFrame() : formats[format()]) ?? formats["1080p"]!;
   const start = () => props.onStart({ width: dimensions().width, height: dimensions().height, fps: props.projectFps(), videoBitrate: bitrate() * 1_000_000 });
   return <Show when={props.open()}>
     <div class="studio-sheet-backdrop" role="presentation">
@@ -39,7 +43,7 @@ export function RenderPanel(props: RenderPanelProps) {
         <Show when={!props.result()}>
           <p class="br-caption">The cut is encoded in this tab with WebCodecs into an MP4 that stays in memory. The sandbox cannot save it to disk; you can play it back here.</p>
           <div class="studio-field"><span class="studio-field-label">Frame</span>
-            <Choice label="Output frame" value={format()} disabled={props.busy()} options={FORMAT_OPTIONS} onChange={setFormat} />
+            <Choice label="Output frame" value={format()} disabled={props.busy()} options={options()} onChange={setChoice} />
           </div>
           <div class="studio-field"><span class="studio-field-label">Bitrate</span>
             <Choice label="Video bitrate" value={String(bitrate())} disabled={props.busy()} options={BITRATE_OPTIONS} onChange={(value) => setBitrate(Number(value))} />

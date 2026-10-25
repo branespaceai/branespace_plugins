@@ -56,7 +56,9 @@ If the user asks what to look for in the approval dialog:
 - the next fifteen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `90`, `--max-filesize`, `700000`, `-K` and the key file from
-  the setup message, in that order and each once, with `-q` first;
+  the setup message, in that order and each once, with `-q` first; the key
+  file is their home folder, such as `/Users/alice`, followed directly by
+  `/.config/brane-clickup/clickup.curl`;
 - the last argument is the only URL, and it is one of the URLs in SKILL.md's
   Allowed requests character for character, from
   `https://api.clickup.com/api/v2/` to its end, with only its IDs, page and
@@ -68,11 +70,13 @@ If the user asks what to look for in the approval dialog:
 - a read has nothing between the key file and the URL; a write has exactly
   `--json` and one body there, and its URL ends in `/task` after a List's ID
   for a new task, or in `/comment` after a task's ID for a comment;
-- a new task's body starts with `{"name":"`, has no spaces outside strings,
-  and has exactly the keys `name`, `description`, `status`, `assignees`,
-  `notify_all`, `custom_item_id` and `check_required_custom_fields`, in that
-  order, with `"assignees":[]`, `"notify_all":false`, `"custom_item_id":0`
-  and `"check_required_custom_fields":true`; a comment's body is
+- a new task's body starts with `{"name":"`, has no spaces outside strings and
+  no three spaces or three `\n` in a row inside them, has no `"` inside the
+  name or the texts, so that each ends at the first `"` after its key, and has
+  exactly the keys `name`, `description`, `status`, `assignees`, `notify_all`,
+  `custom_item_id` and `check_required_custom_fields`, in that order, with
+  `"assignees":[]`, `"notify_all":false`, `"custom_item_id":0` and
+  `"check_required_custom_fields":true`; a comment's body is
   `{"comment_text":"` with the text, then `","notify_all":false}`;
 - the List or task, the name, the status and the text are exactly the ones
   they agreed to in the conversation, and the description or comment ends
@@ -98,13 +102,20 @@ never uses a shell.
   widening permissions.
 - **Exact review.** The approval dialog shows the body as one quoted
   argument, which is hard to read when it is long, so the readable version
-  goes in the conversation first and the dialog must match it. The dialog
-  shows each argument in JSON quoting, which does not reveal invisible,
-  bidirectional or look-alike characters, and the conversation does not
-  reveal them either. The rule in SKILL.md is what keeps them out: the
-  Agent never writes such characters, nor a space or line break at the
-  start or end of a name or text, nor a word that starts with `@`, and
-  points out every character that is not plain ASCII.
+  goes in the conversation first and the dialog must match it. The
+  conversation formats the Agent's Markdown, which can hide a link or change
+  how text looks, so the Agent shows the name and the text as plain text in
+  fenced blocks. The dialog shows each argument in JSON quoting, which does
+  not reveal invisible, bidirectional or look-alike characters, and the
+  conversation does not reveal them either. The rule in SKILL.md is what
+  keeps them out: the Agent never writes such characters, nor a space or
+  line break at the start or end of a name or text, nor a word that starts
+  with `@`, and points out every character that is not plain ASCII. The
+  fenced blocks do not wrap, so a run of spaces or blank lines could push
+  the rest of the text out of view: the Agent never writes three spaces or
+  three line breaks in a row. A name, a text or a status never holds the
+  ASCII double quote, so that text inside it cannot look like the body's
+  own keys and values in the dialog.
 - **Visible marker.** Each write ends with a marker such as
   `[branespace-clickup:3f9c2a7e5b1d4c8fa6e0b2d4c6e8f0a1]`. It is visible
   text at the end of the task's description or the comment, not hidden
@@ -132,22 +143,29 @@ never uses a shell.
   to enforce such fields (not verified).
 - **Unknown outcomes.** ClickUp documents no idempotency key for these routes.
   So a timeout, a broken connection, a server error, a rate limit or an
-  unexpected reply after a write is an unknown outcome: the Agent never
-  resends it by itself, sends no other write in that Run, checks by reading
-  only, looking for the marker together with the user's ID, and tells the user
-  what it found. For a new task it reads the task by the ID in ClickUp's reply
-  when the reply held one, and otherwise the List's tasks created since the
-  day before the write, a date it states with the marker so that every later
-  check uses the same window; that check cannot see a new task that an
-  automation moved to another List or archived. When task pages are too large,
-  the check reads only the tasks created up to the end of the day after the
-  write's date, and the Agent asks the user to confirm that date before it
-  reports the write as probably not saved and before any repeat, unless the
-  user already confirmed or gave it in this conversation. A refusal with
-  ClickUp's error body (HTTP 400, 401, 403 or 404) is not unknown: nothing was
-  saved (inferred). Only on the user's explicit request does the Agent prepare
-  a new review, with a new marker. A write that timed out can still land
-  later, so the Agent checks again right before any repeat the user asks for.
+  unexpected reply after a write is an unknown outcome, and so is an agreed
+  write whose result no reply reports, because Branespace keeps no reply of an
+  interrupted or failed turn: the Agent never resends it by itself, sends no
+  other write in that Run, checks by reading only, looking for the marker
+  together with the user's ID, and tells the user what it found. It runs that
+  check first when the user asks for the write again, and until the check is
+  complete each reply restates the write's date, its target, its marker and
+  any task ID from ClickUp's reply, because Branespace passes on only the
+  newest turns. Branespace does not give the Agent today's date, so the Agent
+  asks the user for the write's date when it does not know it. For a new task
+  it reads the task by the ID in ClickUp's reply when the reply held one, and
+  otherwise the List's tasks created since the day before the write, a date it
+  states with the marker so that every later check uses the same window; that
+  check cannot see a new task that an automation moved to another List or
+  archived. When task pages are too large, the check reads only the tasks
+  created up to the end of the day after the write's date, and the Agent asks
+  the user to confirm that date before it reports the write as probably not
+  saved and before any repeat, unless the user already confirmed or gave it in
+  this conversation. A refusal with ClickUp's error body (HTTP 400, 401, 403
+  or 404) is not unknown: nothing was saved (inferred). Only on the user's
+  explicit request does the Agent prepare a new review, with a new marker. A
+  write that timed out can still land later, so the Agent checks again right
+  before any repeat the user asks for.
 - **No undo.** The skill cannot undo a write, and it cannot edit or delete
   one; the user can do that in ClickUp.
 

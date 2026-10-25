@@ -335,7 +335,10 @@ class RequestTests(unittest.TestCase):
         for text in (task["description"], comment["comment_text"]):
             check_marked_text(text, "an example")
             self.assertIn("\n", text.rpartition("\n\n")[0])
-        self.assertIn('"beta"', task["description"])
+        # The examples quote with single quotes: no text holds the ASCII double quote.
+        self.assertIn("'beta'", task["description"])
+        for value in (task["name"], task["description"], task["status"], comment["comment_text"]):
+            self.assertNotIn('"', value)
         self.assertIn("&", comment["comment_text"])
         size = len(MARKER_PREFIX) + 33
         markers = [text[-size:] for text in (task["description"], comment["comment_text"])]
@@ -362,7 +365,7 @@ class RequestTests(unittest.TestCase):
         executable, curl, *arguments = shlex.split(block)
         self.assertEqual(executable, "/usr/bin/env")
         self.assertEqual(curl, "/usr/bin/curl")
-        self.assertEqual(classify(("CURL", *arguments)), "TASK")
+        self.assertEqual(classify((curl, *arguments)), "TASK")
 
 
 if __name__ == "__main__":

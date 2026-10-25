@@ -52,7 +52,8 @@ If the user asks what to look for in the approval dialog:
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `90`, `--max-filesize`, `700000`, `-K`, the key file from
   the setup message, `-H` and `Notion-Version: 2026-03-11`, in that order
-  and each once, with `-q` first;
+  and each once, with `-q` first; the key file is their home folder, such as
+  `/Users/alice`, followed directly by `/.config/brane-notion/notion.curl`;
 - the last argument is the only URL; it starts with exactly
   `https://api.notion.com/v1/`, followed by `users/me`, `search`, `pages`,
   `pages/` and an ID alone, with `/markdown` or with `/properties/` and a
@@ -71,14 +72,17 @@ If the user asks what to look for in the approval dialog:
   cursor from an earlier reply, for `/children` or `/properties/`; `--json`
   and one body for `search`, `/query` or `pages`; or `-X`, `PATCH`,
   `--json` and one body for `/children`, to append a note;
-- every body starts with `{`, has no spaces outside strings, and is the
-  body for its route in SKILL.md's Request bodies, with the same keys in the
-  same order, each key once and no other key, except a search's optional
-  `query` and a query's optional `filter` as the first key and an optional
-  `start_cursor` as the last key of either. Only the values SKILL.md names
-  may differ: the search text, `"page"` or `"data_source"`, the text of a
-  query's title filter, the cursor, the target page's ID, the child page's
-  title and the paragraph's text;
+- every body starts with `{`, has no spaces outside strings and no three
+  spaces or three `\n` in a row in a title or a paragraph, has no `"` inside
+  the search text, the filter text, the title or the paragraph, so that each
+  ends at the first `"` after its key, and is the body for its route in
+  SKILL.md's Request bodies, with the same keys in the same order, each key
+  once and no other key, except a search's optional `query` and a query's
+  optional `filter` as the first key and an optional `start_cursor` as the
+  last key of either. Only the values SKILL.md names may differ: the search
+  text, `"page"` or `"data_source"`, the text of a query's title filter, the
+  cursor, the target page's ID, the child page's title and the paragraph's
+  text;
 - every other value in a body is exactly as SKILL.md shows it: a search has
   `"sort":{"timestamp":"last_edited_time","direction":"descending"}` and
   `"page_size":20`, a query has the same sort in `sorts` and
@@ -110,12 +114,19 @@ never uses a shell.
   Agent never suggests it.
 - **Exact review.** The approval dialog shows the body as one quoted
   argument, which is hard to read when it is long, so the readable version
-  goes in the conversation first and the dialog must match it. The dialog
-  shows each argument in JSON quoting, which does not reveal invisible,
-  bidirectional or look-alike characters, and the conversation does not
-  reveal them either. The rule in SKILL.md is what keeps them out: the Agent
-  never writes such characters and points out every character that is not
-  plain ASCII.
+  goes in the conversation first and the dialog must match it. The
+  conversation formats the Agent's Markdown, which can hide a link or change
+  how text looks, so the Agent shows the title and the paragraph as plain
+  text in fenced blocks. The dialog shows each argument in JSON quoting,
+  which does not reveal invisible, bidirectional or look-alike characters,
+  and the conversation does not reveal them either. The rule in SKILL.md is
+  what keeps them out: the Agent never writes such characters and points out
+  every character that is not plain ASCII. The fenced blocks do not wrap, so
+  a run of spaces or blank lines could push the rest of the text out of
+  view: the Agent never writes three spaces or three line breaks in a row. A
+  title, a paragraph, a search text or a filter text never holds the ASCII
+  double quote, so that text inside it cannot look like the body's own keys
+  and values in the dialog.
 - **Visible marker.** Each insert ends with a marker such as
   `[branespace-notion:3f9c2a7e5b1d4c8fa6e0b2d4c6e8f0a1]`. It is visible
   page text, not hidden data, and it exists so that the Agent can find the
@@ -141,9 +152,14 @@ never uses a shell.
   routes, and its documentation says that a write can be saved and still
   answer HTTP 503, and that repeating it applies the change twice. So a
   timeout, a broken connection, a server error or an unexpected reply after
-  an insert is an unknown outcome: the Agent never resends it by itself,
-  checks by reading only, looking for the marker, and tells the user what
-  it found. Only on the user's explicit request does it prepare a new
+  an insert is an unknown outcome, and so is an agreed insert whose result
+  no reply reports, because Branespace keeps no reply of an interrupted or
+  failed turn: the Agent never resends it by itself, checks by reading only,
+  looking for the marker, and tells the user what it found. It runs that
+  check first when the user asks for the insert again, and until the check
+  is complete each reply restates the insert's target, its marker and any
+  committed ID from Notion's reply, because Branespace passes on only the
+  newest turns. Only on the user's explicit request does it prepare a new
   review, with a new marker.
 - **No undo.** The skill cannot undo an insert, and it cannot edit or
   delete one; the user can do that in Notion.

@@ -23,6 +23,12 @@ CONTEXTUAL_VIEWS = {
         "script_path": "web/media_player.js",
         "style_path": "web/media_player.css",
     },
+    "cutroom.editor.contextual.v1": {
+        "record_type_id": "cutroom.project.v1",
+        "operations": ["read", "propose_update"],
+        "script_path": "web/editor.js",
+        "style_path": "web/editor.css",
+    },
 }
 RUNTIME_ARTIFACTS = [
     SCRIPT_PATH,

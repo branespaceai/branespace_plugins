@@ -16,6 +16,10 @@ from tests.policy import (
 )
 from tests.support import (
     MAX_BODY_BYTES,
+    MAX_LONG_TEXT,
+    MAX_NAME,
+    MAX_REVIEW_TEXT,
+    MAX_TEXT,
     MAX_UPDATE,
     QUERIES,
     VARIABLES,
@@ -45,6 +49,14 @@ _INVISIBLE = (
 # cannot show them. Line breaks are allowed only in long text values and update texts.
 _EDGES = (" a", "a ", " a b", "a b ")
 _LINE_EDGES = ("a\n", "\na", "a \nb", "a\n \nb", "a\nb ")
+# The ASCII double quote, which could make text look like the body's own keys and values in
+# the approval dialog, a backslash, which inside VALUES could hide which `\"` is a quote of the
+# documented shapes, and runs of three spaces or line breaks, which can push the rest of the
+# text out of view in the review's fenced blocks that do not wrap.
+_QUOTES = ('Say "hi"', '"', 'x","values":"', 'x\\",\\"status\\":{\\"index\\":3}')
+_BACKSLASHES = ("a\\b", "\\", "C:\\temp", "end\\")
+_SPACES = ("a   b", "a    b", "Two   spaces here")
+_LINE_BREAKS = ("a\n\n\nb", "a\n\n\n\nb", "x\n\n\ny z")
 # Emoji and symbols keep their selector: it shows right after them.
 _EMOJI = (
     "Love \u2764\ufe0f", "\u2764\ufe0f first", "Ship it \U0001f680", "\u263a\ufe0f\u2764\ufe0f",
@@ -100,7 +112,11 @@ class AcceptedBodyTests(unittest.TestCase):
             ("CHANGE", _change({"checkbox": None, "numbers": None, "text": None,
                                 "long_text": None, "status": None, "date4": None})),
             ("CHANGE", _change({f"col_{n}": "v" for n in range(12)})),
-            ("CHANGE", _change({"text_mk1abc-23": "Caf\u00e9 \"quoted\" \\ 2026"})),
+            ("CHANGE", _change({"text_mk1abc-23": "Caf\u00e9 \u201cquoted\u201d / 2026"})),
+            ("CHANGE", _change({"text": "It's 'quoted'", "name": "Two  spaces",
+                                "long_text": {"text": "First\n\nThird, after a blank line"}})),
+            ("CREATE_NAME", body("CREATE_NAME", board=_BOARD, group="topics",
+                                 name="Path a\\b \u201cdraft\u201d")),
             ("CREATE", _create({"status": {"index": 1}, "text": "Owner: Alice"})),
             ("CREATE", _create({"date4": {"date": "2026-10-15"}})),
             ("CREATE_NAME", body("CREATE_NAME", board=_BOARD, group="new_group-29179",
@@ -130,12 +146,13 @@ class AcceptedBodyTests(unittest.TestCase):
         self.assertEqual(check_body(escaped), "CHANGE")
 
     def test_body_size_limit_is_exact(self) -> None:
+        # Within the cap of 3,000 characters, only characters of three or four bytes, such as
+        # emoji, reach the body's 8,192 bytes.
         def change_body(count: int) -> str:
-            values = {f"long{n}": {"text": "x" * 2000} for n in range(3)}
-            values["long3"] = {"text": "y" * count}
-            return _change(values)
+            return _change({"long0": {"text": "\U0001f600" * 1900},
+                            "long1": {"text": "y" * count}})
 
-        count = next(n for n in range(1, 2001)
+        count = next(n for n in range(1, MAX_REVIEW_TEXT - 1900)
                      if len(change_body(n).encode("utf-8")) == MAX_BODY_BYTES)
         self.assertEqual(len(change_body(count + 1).encode("utf-8")), MAX_BODY_BYTES + 1)
         self.assertEqual(check_body(change_body(count)), "CHANGE")
@@ -154,6 +171,28 @@ class AcceptedBodyTests(unittest.TestCase):
         self.assertGreater(len(kick_start.encode("utf-8")), MAX_BODY_BYTES)
         with self.assertRaises(AssertionError):
             check_body(_update(update_html("a" * (MAX_UPDATE + 1))))
+
+    def test_names_and_texts_of_one_change_fit_its_review(self) -> None:
+        # At most 3,000 characters of names and texts in one change, so that its review fits what
+        # Branespace passes on to later turns; numbers values do not count.
+        full = {"long_text": {"text": "l" * MAX_LONG_TEXT}, "text": "t" * MAX_TEXT}
+        self.assertEqual(sum((MAX_LONG_TEXT, MAX_TEXT)), MAX_REVIEW_TEXT)
+        self.assertEqual(check_body(_change(full)), "CHANGE")
+        self.assertEqual(check_body(_change({**full, "numbers": "123456789012"})), "CHANGE")
+        name = "n" * MAX_NAME
+        create = body("CREATE", board=_BOARD, group="topics", name=name, values=compact({
+            "long_text": {"text": "l" * MAX_LONG_TEXT}, "text": "t" * (MAX_TEXT - MAX_NAME)}))
+        self.assertEqual(check_body(create), "CREATE")
+        over = (
+            _change({**full, "name": "x"}), _change({**full, "text2": "x"}),
+            _change({"long0": {"text": "l" * MAX_LONG_TEXT}, "long1": {"text": "l" * 1001}}),
+            body("CREATE", board=_BOARD, group="topics", name=name, values=compact({
+                "long_text": {"text": "l" * MAX_LONG_TEXT},
+                "text": "t" * (MAX_TEXT - MAX_NAME + 1)})),
+        )
+        for text in over:
+            with self.assertRaisesRegex(AssertionError, "at most 3000 characters", msg=text[:80]):
+                check_body(text)
 
 
 class RejectedBodyTests(unittest.TestCase):
@@ -260,7 +299,9 @@ class RejectedBodyTests(unittest.TestCase):
             # Item names: one line of 1 to 255 visible characters.
             *(body("CREATE_NAME", board=_BOARD, group="topics", name=value) for value in (
                 "", " ", "n" * 256, "a\nb", "a\tb", "Hidden\u200bname", "Bidi\u202ename", None,
-                *_INVISIBLE, *_EDGES, *_LINE_EDGES)),
+                *_INVISIBLE, *_EDGES, *_LINE_EDGES, *_QUOTES, *_SPACES)),
+            *(body("CREATE", board=_BOARD, group="topics", name=value, values='{"text":"x"}')
+              for value in (*_QUOTES, *_SPACES)),
         )
         for text in bad:
             with self.assertRaises(AssertionError, msg=text):
@@ -282,10 +323,12 @@ class RejectedBodyTests(unittest.TestCase):
             {"name": None}, {"name": ""}, {"name": "n" * 256}, {"name": "a\nb"},
             {"name": {"text": "x"}}, *({"name": text} for text in _INVISIBLE),
             *({"name": text} for text in (*_EDGES, *_LINE_EDGES)),
+            *({"name": text} for text in (*_QUOTES, *_BACKSLASHES, *_SPACES)),
             # Text and numbers: never "", one line, visible characters, no space at the edges.
             {"text": ""}, {"numbers": ""}, {"text": " "}, {"text": "t" * 1001},
             {"text": "a\nb"}, {"text": "Hidden\u200bspace"}, {"text": "Tag\U000e0041char"},
             *({"text": text} for text in (*_INVISIBLE, *_EDGES, *_LINE_EDGES)),
+            *({"text": text} for text in (*_QUOTES, *_BACKSLASHES, *_SPACES)),
             {"numbers": " 42"}, {"numbers": "42 "},
             {"numbers": 42}, {"numbers": 42.5}, {"numbers": True}, {"numbers": [1]},
             # Long text.
@@ -293,6 +336,8 @@ class RejectedBodyTests(unittest.TestCase):
             {"long_text": {"text": "a\r\nb"}}, {"long_text": {"text": "Private\ue000use"}},
             {"long_text": {"text": None}}, {"long_text": {"text": "x", "extra": 1}},
             *({"long_text": {"text": text}} for text in (*_INVISIBLE, *_EDGES, *_LINE_EDGES)),
+            *({"long_text": {"text": text}}
+              for text in (*_QUOTES, *_BACKSLASHES, *_SPACES, *_LINE_BREAKS)),
             # Status by label ID only.
             {"status": {"label": "Done"}}, {"status": {"index": "1"}}, {"status": {"index": -1}},
             {"status": {"index": 10000}}, {"status": {"index": True}}, {"status": {"index": 1.0}},
@@ -348,7 +393,7 @@ class RejectedBodyTests(unittest.TestCase):
             "<p>Bidi\u202eoverride</p>",
             "<p>Windows\r<br>line</p>",
             *(f"<p>{text}</p>" for text in _INVISIBLE),
-            *(update_html(text) for text in (*_EDGES, *_LINE_EDGES)),
+            *(update_html(text) for text in (*_EDGES, *_LINE_EDGES, *_SPACES, *_LINE_BREAKS)),
             "<p>a<br></p>",
             "<p><br>a</p>",
             "<p>a <br>b</p>",
@@ -372,6 +417,17 @@ class RejectedBodyTests(unittest.TestCase):
             (body("ITEM", item=["2345678901"])[:-1] + ',"variables":{}}', "repeats a key"),
             (_change('{"text":"x","text":"y"}'), "repeats a key"),
             (_change('{"text":"x"}').replace('\\"x\\"', '\\"x\\" '), "compact"),
+            (body("CREATE_NAME", board=_BOARD, group="topics", name='Say "hi"'), "double quote"),
+            (_change({"text": 'x","status":{"index":3},"y":"'}), "double quote"),
+            (_change({"long_text": {"text": 'a "b"'}}), "double quote"),
+            (_change({"name": "a\\b"}), "no backslash"),
+            (_change({"text": "C:\\temp"}), "no backslash"),
+            (_change({"long_text": {"text": "end\\"}}), "no backslash"),
+            (body("CREATE_NAME", board=_BOARD, group="topics", name="a   b"), "three spaces"),
+            (_change({"text": "a   b"}), "three spaces"),
+            (_change({"long_text": {"text": "a\n\n\nb"}}), "three line breaks"),
+            (_update(update_html("a\n\n\nb")), "three line breaks"),
+            (_update(update_html("a   b")), "three spaces"),
         )
         for text, message in layers:
             with self.assertRaisesRegex(AssertionError, message, msg=text):
@@ -425,9 +481,10 @@ class RejectedBodyTests(unittest.TestCase):
         check_update_text("a\nb")
         check_update_text("a\n\n  b")
         for text in ("", "x" * (MAX_UPDATE + 1), "a\rb", "a\x00b", " a", "a ", "a \nb",
-                     "a\n", "\na"):
+                     "a\n", "\na", "a   b", "a\n\n\nb"):
             with self.assertRaises(AssertionError, msg=text):
                 check_update_text(text)
+        check_update_text('Say "hi" and C:\\temp')
         check_values("VALUES", create=True)
         with self.assertRaises(AssertionError):
             check_values({"text": "x"}, create=False)

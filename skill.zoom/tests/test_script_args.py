@@ -264,20 +264,33 @@ class ParserTests(unittest.TestCase):
             ("filler" + chr(0x3164), "characters"),
             ("tag" + chr(0xE0041), "characters"),
             ("lone" + chr(0xDCFF), "characters"),
+            # The agreement's fenced blocks do not wrap: no run of three spaces.
+            ("three   spaces", "characters"),
+            ("x" + " " * 150 + "y", "characters"),
         ):
             self.refused(base[:1] + ["--topic=" + value] + base[2:], "topic", rule, script="review")
+        parse(base[:1] + ["--topic=two  spaces"] + base[2:])
 
     def test_agenda_rules(self):
         parse = parser("review")
         head = ["review-create", "--topic=T"]
         tail = ["--start=" + START, "--duration=30"]
-        for value in ("Line one\nLine two", "  kept as typed  \n", "x" * 2000):
+        for value in (
+            "Line one\nLine two",
+            "  kept as typed  \n",
+            "x" * 2000,
+            "One blank line\n\nthen two  spaces",
+        ):
             self.assertEqual(parse(head + ["--agenda=" + value] + tail)[2]["agenda"], value)
         for value, rule in (
             ("x" * 2001, "length"),
             ("", "length"),
             ("cr\r\nhere", "characters"),
             ("tab\t", "characters"),
+            # The agreement's fenced blocks do not wrap: no run of three spaces or line breaks.
+            ("three   spaces", "characters"),
+            ("two blank\n\n\nlines", "characters"),
+            ("end\n\n\n", "characters"),
         ):
             self.refused(head + ["--agenda=" + value] + tail, "agenda", rule, script="review")
         update = parser("review")(["review-update", "--meeting=" + MEETING, "--agenda="])

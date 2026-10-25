@@ -67,8 +67,10 @@ If the user asks what to look for in the approval dialog:
   `commits/...` or `contents...?ref=` followed by a 40-character SHA, then
   exactly `--method=GET` and either one of the two documented
   `--header=Accept:` values or the documented `--jq=` folder expression;
-- for a write, the title and body are exactly the text they agreed to,
-  ending with the marker line;
+- for a write, the title and body are exactly the text they agreed to, with
+  no three spaces or three `\n` in a row, ending with the marker line, and
+  no two quotation marks in them have only spaces between them, such as
+  `\" \"` or the same with typographic quotes;
 - nothing else: no short options such as `-R`, `-L` or `-w`, no `--web`,
   `--editor`, `--body-file`, `--log`, `--hostname`, `--show-token`,
   `--edit-last`, `--delete-last` or `--yes`, no `NAME=value`, no `auth`,
@@ -89,16 +91,32 @@ never uses a shell.
   starting with `/`. References such as `#N`, `GH-N`, `OWNER/REPO#N` or a
   link to an issue or pull request add an entry to the other item's
   timeline, even in another repository.
-- **Exact review.** The approval dialog shows the body as one quoted
-  argument, which is hard to read when it is long. So the readable version
-  goes in the conversation first, and the dialog must match it. The Web
+- **Exact review.** The approval dialog shows the body as one quoted argument,
+  which is hard to read when it is long. So the readable version goes in the
+  conversation first, and the dialog must match it. The conversation formats
+  the Agent's Markdown, which can hide a link or change how text looks, so the
+  Agent shows the title and the body as plain text in fenced blocks. The Web
   Shell dialog shows each argument in JSON quoting, which shows invisible,
-  bidirectional and look-alike characters as they are rather than as
-  escapes, and the conversation does not reveal them either. The rule in
-  SKILL.md is what keeps them out: the Agent therefore never writes such
-  characters and points out every character that is not plain ASCII,
-  including in text copied from GitHub content. The user should still check
-  the posted text on GitHub afterwards and edit it there if needed.
+  bidirectional and look-alike characters as they are rather than as escapes,
+  and the conversation does not reveal them either. The rule in SKILL.md is
+  what keeps them out: the Agent therefore never writes such characters and
+  points out every character that is not plain ASCII, including in text copied
+  from GitHub content. The fenced blocks do not wrap, so a run of spaces or
+  blank lines could push the rest of the text out of view: the Agent never
+  writes three spaces or three line breaks in a row. A body holds at most
+  4,000 bytes and a title at most 200 characters, so that the review fits
+  within the 12,000 characters of earlier turns that Branespace passes on. The
+  user should still check the posted text on GitHub afterwards and edit it
+  there if needed.
+- **Quote pairs.** The dialog shows each argument in double quotes, one
+  space apart, and a `"` inside an argument as `\"`. Pasted text such as
+  `x" "--repo=...` in a body would therefore show as `x\" \"--repo=...`,
+  which a hasty reader can take for the end of the body and an extra
+  `--repo=` argument. Typographic quotes and other look-alikes show without
+  a backslash, so swapping them in would make such a pair look even more
+  real. The Agent therefore never writes two quotation marks of any kind
+  with only spaces between them into a title or a body, and rewords text
+  that has such a pair; quotes around words and in code stay.
 - **The right target.** `gh issue comment` also accepts a pull request
   number, and `gh issue view` shows a pull request too. A read in the same
   Run, with a `url` ending in `/issues/NUMBER` for an issue or
@@ -112,7 +130,13 @@ never uses a shell.
   command stopped at 120 seconds, or a network failure after the request was
   sent, can leave an issue or comment created while gh reports an error, and
   a blind retry would post twice. So the Agent never retries by itself: it
-  checks read-only, tells the user what it found and asks.
+  checks read-only, tells the user what it found and asks. An agreed write
+  whose result no reply reports is an unknown outcome too, because
+  Branespace keeps no reply of an interrupted or failed turn. The Agent runs
+  that check first when the user asks for the write again, and until the
+  check is complete each reply restates the repository, the target's number
+  or the new issue's title, and the marker, because Branespace passes on
+  only the newest turns.
 - **No editing afterwards.** The skill cannot edit or delete what it posted;
   the user does that on GitHub.
 

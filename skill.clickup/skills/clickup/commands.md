@@ -33,7 +33,9 @@ stdout and stderr are each cut off at 786,432 bytes; 120 seconds. Each
 command also uses one unit of the Run's computer allowance (often 16).
 
 Placeholders: CURL is curl's absolute path and CONFIG the user's key file,
-both from the user's setup message; WORK_DIR the plan's working directory;
+both from the user's setup message or as an earlier message of yours
+restated them (SKILL.md, Before the first command, item 4); WORK_DIR the
+plan's working directory;
 TEAM_ID, SPACE_ID, FOLDER_ID, LIST_ID, TASK_ID, PAGE, SINCE_MS, UNTIL_MS,
 START_MS and COMMENT_ID are values from the user or from earlier replies,
 and NAME, TEXT, MARKER and STATUS are values you fill in, as SKILL.md says.
@@ -42,9 +44,9 @@ and NAME, TEXT, MARKER and STATUS are values you fill in, as SKILL.md says.
 
 | Argument | Rule |
 | --- | --- |
-| `CURL` | curl's absolute path from the user; a bare `curl` is not on the sealed `PATH`. |
+| `CURL` | curl's absolute path from the user, so that the approval shows the exact program; a curl outside the sealed `PATH`, such as Homebrew's, is not found by name. Never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot, such as `/.vol`, which other accounts or removable disks can fill or which lead into such folders. |
 | The prefix | The fifteen arguments after CURL are exactly the fixed prefix below, each once, in that order. A repeated `--max-redirs`, `--max-time` or `--max-filesize` replaces the earlier value, a repeated `--proto` or `--proto-redir` adds to the earlier list (for example `--proto +file` lets curl read local files), and a second `-K` reads one more file, so a repeated option could undo the prefix. |
-| `CONFIG` | The absolute path of the user's file, ending in `/.config/brane-clickup/clickup.curl`. No `~`: no shell expands it. |
+| `CONFIG` | The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the user's home folder, followed directly by `/.config/brane-clickup/clickup.curl`; never under `/Users/Shared`. No `~`: no shell expands it. |
 | The URL | The last argument and the only URL: one of the URLs in SKILL.md's Allowed requests, starting with `https://api.clickup.com/api/v2/`, with only its IDs, page and times filled in and its query exactly as shown. No `[`, `]`, `{` or `}`: curl would expand them into several requests. |
 | `--json` | Only in the two writes, exactly once, right before the URL. Its value is one body from SKILL.md: compact JSON that starts with `{`, at most 8,192 bytes. A value that starts with `@` makes curl read a file, and a second `--json` would be appended to the first. |
 | Other options | None. |
@@ -364,7 +366,7 @@ name, status and text the user agreed to.
 A filled-in example:
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "-sS", "--fail-with-body", "--max-time", "90", "--max-filesize", "700000", "-K", "/Users/alice/.config/brane-clickup/clickup.curl", "--json", "{\"name\":\"Prepare the beta review\",\"description\":\"Agenda: \\\"beta\\\" scope and owners.\\nBring the launch checklist.\\n\\n[branespace-clickup:3f9c2a7e5b1d4c8fa6e0b2d4c6e8f0a1]\",\"status\":\"to do\",\"assignees\":[],\"notify_all\":false,\"custom_item_id\":0,\"check_required_custom_fields\":true}", "https://api.clickup.com/api/v2/list/901200000003/task"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "-sS", "--fail-with-body", "--max-time", "90", "--max-filesize", "700000", "-K", "/Users/alice/.config/brane-clickup/clickup.curl", "--json", "{\"name\":\"Prepare the beta review\",\"description\":\"Agenda: 'beta' scope and owners.\\nBring the launch checklist.\\n\\n[branespace-clickup:3f9c2a7e5b1d4c8fa6e0b2d4c6e8f0a1]\",\"status\":\"to do\",\"assignees\":[],\"notify_all\":false,\"custom_item_id\":0,\"check_required_custom_fields\":true}", "https://api.clickup.com/api/v2/list/901200000003/task"], "cwd": "WORK_DIR"}
 ```
 
 Rules:
@@ -384,9 +386,12 @@ Rules:
   its FAQ says that an action through the API triggers the same
   notifications as in the app. A new task may also start the Workspace's
   automations.
-- The description is plain text; ClickUp's guide says to write `"` as `\"`.
-  The form never sends `markdown_content`, which ClickUp renders as
-  Markdown, with links and images, in place of the description.
+- The name and the description are plain text without the ASCII double
+  quote `"`, which SKILL.md's Request bodies keep out of every text, so
+  that no text can look like a key in the approval dialog; ClickUp's guide
+  would write it as `\"`. The form never sends `markdown_content`, which
+  ClickUp renders as Markdown, with links and images, in place of the
+  description.
 
 Output: HTTP 200 with the new task, as in section 13 without `subtasks` and
 `attachments`: its `id`, `name`, `status`, `creator` (`id`), `list` (`id`),
@@ -423,12 +428,18 @@ in ClickUp's reference.
 
 ## 17. Check an unclear write
 
-After a write whose outcome is unknown, check by reading only, with the forms
-above, and never send the write again. State in your reply at once the write's
-date, the date (UTC) on which it was sent, its marker and any task `id` in its
-reply; if you do not know the date, ask the user for it. Every later check of
-that write, in a later turn or before a repeat (SKILL.md, Writes, step 6),
-uses that date, that marker and that `id`, never today's date.
+After a write whose outcome is unknown (SKILL.md, Writes, step 10), check by
+reading only, with the forms above, and never send the write again. An agreed
+write whose result no later reply reports, such as after a turn that was
+interrupted or failed, is such a write: Branespace keeps no reply of such a
+turn. State in your reply at once, and again in each later reply until the
+check is complete, the write's date, the date (UTC) on which it was sent, the
+List's or task's name and ID, its marker and any task `id` in its reply:
+Branespace keeps only the newest turns, so these statements are what a later
+check works from. If you do not know the date, ask the user for it: you are
+not given today's date. Every later check of that write, in a later turn or
+before a repeat (SKILL.md, Writes, step 6), uses that date, that marker and
+that `id`, never today's date.
 
 - A comment: read the task's comments with section 14, the newest page and
   then older pages, at most 4 pages in all, until a page holds a match or has
@@ -509,13 +520,14 @@ uses that date, that marker and that `id`, never today's date.
 
 For a write: Exit code 2, 6, 7, 26, 35, 60, 126 or 127, or launch failed (no
 exit code or output) means nothing was sent (for 6, 7, 35 and 60 this is
-inferred from what curl does). HTTP 400, 401, 403 or 404 with ClickUp's
-error body (`err` and `ECODE`) means that ClickUp refused it before any
-change (inferred). Every other result except 0 with the expected reply is
-an unknown outcome, including exit code 18, 28, 52, 55, 56, 63 or 92, HTTP
-409, 429 or 5xx, any other HTTP status, a 4xx without ClickUp's error body,
-deadline exceeded, cut-off output and a reply that is not the expected
-shape: the write may have been saved. Never resend it by yourself, and send
-no other write in this Run. Check it by reading only (section 17) and tell
-the user what you found. Until then the outcome stays unknown and the write
-must not be sent again.
+inferred from what curl does). HTTP 400, 401, 403 or 404 with ClickUp's error
+body (`err` and `ECODE`) means that ClickUp refused it before any change
+(inferred). Every other result except 0 with the expected reply is an unknown
+outcome, including exit code 18, 28, 52, 55, 56, 63 or 92, HTTP 409, 429 or
+5xx, any other HTTP status, a 4xx without ClickUp's error body, deadline
+exceeded, cut-off output and a reply that is not the expected shape: the write
+may have been saved. So is an agreed write whose result no later reply
+reports, such as after a turn that was interrupted or failed. Never resend it
+by yourself, and send no other write in this Run. Check it by reading only
+(section 17) and tell the user what you found. Until then the outcome stays
+unknown and the write must not be sent again.

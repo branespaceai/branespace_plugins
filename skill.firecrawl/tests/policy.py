@@ -1,8 +1,11 @@
 """The command policy as one executable check: classify() accepts exactly the documented forms.
 
-It mirrors SKILL.md: the fixed prefix, one URL on a documented route, and for a POST one body
-with the documented keys, fixed values, ranges, target URL rules and schema subset (the
-Firecrawl workbench kick-start's model.py, simplified to what a reviewer can read).
+It mirrors SKILL.md: curl's absolute path outside folders that others can fill, the fixed prefix
+with the user's key file in their home folder, one URL on a documented route, and for a POST one
+body with the documented keys, fixed values, ranges, target URL rules and schema subset, its free
+text without the ASCII double quote (the Firecrawl workbench kick-start's model.py, simplified to
+what a reviewer can read). The documents' placeholders are accepted only together, never mixed
+with real values.
 """
 
 from __future__ import annotations
@@ -25,9 +28,24 @@ from tests.support import (
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _CURL_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*curl")
-_CONFIG = re.compile(r"/(?:[^/\x00]+/)*\.config/brane-firecrawl/firecrawl\.curl")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
+# The user's home folder, /Users/NAME on macOS or /home/NAME on Linux, followed directly by the
+# key file of setup step 4; never /Users/Shared, which every account can write to.
+_CONFIG = re.compile(
+    r"/(?:Users/(?!(?i:shared)/)|home/)[A-Za-z0-9._-]+/\.config/brane-firecrawl/firecrawl\.curl"
+)
 _JOB_ROUTE = re.compile(
-    rf"(crawl|batch/scrape)/({UUID}|JOB_ID)(/errors|\?skip=(?:0|[1-9][0-9]{{0,7}}|N)&limit=[15])?"
+    rf"(crawl|batch/scrape)/(?P<id>{UUID}|JOB_ID)"
+    rf"(/errors|\?skip=(?P<skip>0|[1-9][0-9]{{0,7}}|N)&limit=[15])?"
 )
 _READS = {
     "team/credit-usage": "check credits",
@@ -88,32 +106,60 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
     for argument in arguments:
         if len(argument.encode("utf-8")) > MAX_ARGUMENT_BYTES:
             _fail(f"argument over {MAX_ARGUMENT_BYTES} bytes")
-    if not arguments or (arguments[0] != "CURL" and not _CURL_PATH.fullmatch(arguments[0])):
-        _fail(f"request does not start with curl's absolute path: {arguments!r}")
+    placeholder = _check_program(arguments)
     if arguments[1 : len(PREFIX) - 1] != PREFIX[1:-1] or len(arguments) <= len(PREFIX):
         _fail(f"request does not carry the exact fixed prefix: {arguments!r}")
-    _check_config(arguments[len(PREFIX) - 1])
+    _check_config(arguments[len(PREFIX) - 1], placeholder)
     *options, url = arguments[len(PREFIX) :]
-    method, name = _route(url)
+    method, name = _route(url, placeholder)
     options = tuple(options)
     if method == "get" and options == ():
         return name
     if method == "job" and options == ("-X", "DELETE"):
         return "cancel " + name
     if method == "post" and len(options) == 2 and options[0] == "--json":
-        return check_body(name, options[1])
+        return check_body(name, options[1], placeholder=placeholder)
     _fail(f"tail is not one of the allowed forms for {url!r}: {options!r}")
     raise AssertionError("unreachable")
 
 
-def _check_config(argument: str) -> None:
+def _check_program(arguments: tuple[str, ...]) -> bool:
+    """curl's absolute path, or the documents' placeholder; return whether it is the latter."""
+    if arguments[:1] == ("CURL",):
+        return True
+    if arguments and _CURL_PATH.fullmatch(arguments[0]) and not _dot_parts(arguments[0]):
+        if _SHARED_FOLDER.match(arguments[0]):
+            _fail("curl never runs from a folder that other accounts or removable disks can "
+                  f"fill: {arguments[0]!r}")
+        return False
+    _fail(f"request does not start with curl's absolute path: {arguments!r}")
+    raise AssertionError("unreachable")
+
+
+def _dot_parts(path: str) -> bool:
+    return bool({".", ".."} & set(path.split("/")))
+
+
+def _check_config(argument: str, placeholder: bool) -> None:
     if argument == "CONFIG":
+        if not placeholder:
+            _fail(f"CONFIG is a placeholder; a real curl path needs the real file: {argument!r}")
         return
-    if _CONFIG.fullmatch(argument) is None or any(p in {".", ".."} for p in argument.split("/")):
-        _fail(f"-K takes the user's file under .config/brane-firecrawl: {argument!r}")
+    if _CONFIG.fullmatch(argument) is None or _dot_parts(argument):
+        _fail("-K takes the user's file in their home folder, /Users/NAME or /home/NAME, then "
+              f"/.config/brane-firecrawl/firecrawl.curl: {argument!r}")
+    if placeholder:
+        # On a disk that ignores case, /usr/bin/env runs curl for CURL: the placeholders are the
+        # documents' shapes, never a command, so they never mix with real values.
+        _fail(f"CURL is a placeholder; it goes only with the placeholder CONFIG: {argument!r}")
 
 
-def _route(url: str) -> tuple[str, str]:
+def _placeholder_allowed(placeholder: bool, value: object) -> None:
+    if not placeholder:
+        _fail(f"a real command carries no placeholder in its body: {value!r}")
+
+
+def _route(url: str, placeholder: bool = True) -> tuple[str, str]:
     if not url.startswith(API):
         _fail(f"the last argument must start with {API}: {url!r}")
     route = url[len(API) :]
@@ -127,6 +173,8 @@ def _route(url: str) -> tuple[str, str]:
     if job is None:
         _fail(f"route is not one of the allowed routes: {url!r}")
         raise AssertionError("unreachable")
+    if not placeholder and (job["id"] == "JOB_ID" or job["skip"] == "N"):
+        _fail(f"a real command carries no placeholder in its URL: {url!r}")
     kind = "crawl" if job[1] == "crawl" else "batch"
     if job[3] is None:
         return "job", kind
@@ -137,9 +185,12 @@ def _route(url: str) -> tuple[str, str]:
 # Bodies
 
 
-def check_body(form: str, body: str) -> str:
-    """Check one --json value for the route's form and return the form's label."""
+def check_body(form: str, body: str, *, placeholder: bool = True) -> str:
+    """Check one --json value for the route's form and return the form's label; a real command
+    (placeholder False) carries no placeholder."""
     if body in BODY_FORMS:
+        if not placeholder:
+            _fail(f"a placeholder body goes only with the placeholder CONFIG: {body!r}")
         label = BODY_FORMS[body]
         if label != form and not (form == "scrape" and label == "extract"):
             _fail(f"{body} does not belong to {form}")
@@ -155,7 +206,7 @@ def check_body(form: str, body: str) -> str:
         "map": _check_map, "search": _check_search, "scrape": _check_page,
         "start crawl": _check_crawl, "start batch": _check_batch,
     }
-    return checks[form](parsed)
+    return checks[form](parsed, placeholder)
 
 
 def _strict_json(text: str) -> object:
@@ -194,6 +245,14 @@ def _text(value: object, limit: int, name: str) -> None:
         _fail(f"{name} is text of 1 to {limit} characters: {value!r}")
     if hidden_characters(value):
         _fail(f"{name} contains control or invisible characters: {value!r}")
+    _no_quote(value, name)
+
+
+def _no_quote(value: str, name: str) -> None:
+    """Text after a quote could look like the body's own keys and values in the approval
+    dialog, such as a second limit or skipTlsVerification."""
+    if '"' in value:
+        _fail(f"{name} holds no ASCII double quote: {value!r}")
 
 
 def _fixed(body: dict, values: dict) -> None:
@@ -202,21 +261,25 @@ def _fixed(body: dict, values: dict) -> None:
             _fail(f"{key} must be {json.dumps(expected)}: {json.dumps(body[key])}")
 
 
-def _check_map(body: dict) -> str:
+def _check_map(body: dict, placeholder: bool) -> str:
     keys = ("url", "limit", "includeSubdomains", "ignoreQueryParameters", "sitemap", "timeout")
     _keys(body, (*keys, "search") if "search" in body else keys)
-    check_target(body["url"])
+    check_target(body["url"], placeholder)
     _integer(body["limit"], 1, 100, "the map limit")
     _fixed(body, {"includeSubdomains": False, "ignoreQueryParameters": True, "sitemap": "include",
                   "timeout": 45000})
     if "search" in body:
         _text(body["search"], 200, "the map search term")
+        if body["search"] == "TERM":
+            _placeholder_allowed(placeholder, body["search"])
     return "map"
 
 
-def _check_search(body: dict) -> str:
+def _check_search(body: dict, placeholder: bool) -> str:
     _keys(body, ("query", "limit", "sources", "safe", "timeout"))
     _text(body["query"], 500, "the query")
+    if body["query"] == "QUERY":
+        _placeholder_allowed(placeholder, body["query"])
     _integer(body["limit"], 1, 10, "the search limit")
     _fixed(body, {"sources": ["web"], "safe": True, "timeout": 45000})
     return "search"
@@ -248,20 +311,20 @@ def _check_scrape_options(options: dict, *, extract_allowed: bool) -> bool:
     return extract
 
 
-def _check_page(body: dict) -> str:
+def _check_page(body: dict, placeholder: bool) -> str:
     _keys(body, ("url", *_SCRAPE_KEYS))
-    check_target(body["url"])
+    check_target(body["url"], placeholder)
     return "extract" if _check_scrape_options(body, extract_allowed=True) else "scrape"
 
 
-def _check_crawl(body: dict) -> str:
+def _check_crawl(body: dict, placeholder: bool) -> str:
     _keys(
         body,
         ("url", "limit", "maxDiscoveryDepth", "crawlEntireDomain", "allowExternalLinks",
          "allowSubdomains", "ignoreRobotsTxt", "sitemap", "ignoreQueryParameters",
          "maxConcurrency", "delay", "scrapeOptions"),
     )
-    check_target(body["url"])
+    check_target(body["url"], placeholder)
     _integer(body["limit"], 1, 25, "the crawl limit")
     _integer(body["maxDiscoveryDepth"], 0, 3, "the crawl depth")
     _fixed(body, {"crawlEntireDomain": False, "allowExternalLinks": False,
@@ -275,13 +338,13 @@ def _check_crawl(body: dict) -> str:
     return "start crawl"
 
 
-def _check_batch(body: dict) -> str:
+def _check_batch(body: dict, placeholder: bool) -> str:
     _keys(body, ("urls", "ignoreInvalidURLs", "maxConcurrency", *_SCRAPE_KEYS))
     urls = body["urls"]
     if not isinstance(urls, list) or not 1 <= len(urls) <= 10:
         _fail(f"a batch has 1 to 10 URLs: {urls!r}")
     for url in urls:
-        check_target(url)
+        check_target(url, placeholder)
     if len({_normal_url(url) for url in urls}) != len(urls):
         _fail(f"a batch has distinct URLs: {urls!r}")
     _fixed(body, {"ignoreInvalidURLs": False, "maxConcurrency": 1})
@@ -315,12 +378,14 @@ def _check_schema_node(node: object, depth: int, count: list[int]) -> None:
     kind = node.get("type")
     if not isinstance(kind, str) or kind not in _TYPES:
         _fail(f"every schema states a supported type: {node!r}")
-    if "description" in node and (
-        not isinstance(node["description"], str)
-        or len(node["description"]) > 500
-        or hidden_characters(node["description"])
-    ):
-        _fail("a description is plain text of at most 500 characters")
+    if "description" in node:
+        if (
+            not isinstance(node["description"], str)
+            or len(node["description"]) > 500
+            or hidden_characters(node["description"])
+        ):
+            _fail("a description is plain text of at most 500 characters")
+        _no_quote(node["description"], "a description")
     if "enum" in node:
         values = node["enum"]
         if not isinstance(values, list) or not 1 <= len(values) <= 20:
@@ -328,6 +393,8 @@ def _check_schema_node(node: object, depth: int, count: list[int]) -> None:
         for value in values:
             if isinstance(value, dict | list) or (isinstance(value, str) and hidden_characters(value)):
                 _fail("enum values are plain scalars")
+            if isinstance(value, str):
+                _no_quote(value, "an enum value")
     if kind == "object":
         _check_object(node, depth, count)
     elif kind == "array":
@@ -362,15 +429,19 @@ def _check_object(node: dict, depth: int, count: list[int]) -> None:
 # Target URLs
 
 
-def check_target(url: object) -> None:
-    """The kick-start's textual public-URL rules; "URL" is the documented placeholder."""
+def check_target(url: object, placeholder: bool = True) -> None:
+    """The kick-start's textual public-URL rules; "URL" is the documented placeholder, which a
+    real command (placeholder False) never carries."""
     if url == "URL":
+        _placeholder_allowed(placeholder, url)
         return
     if not isinstance(url, str) or not 1 <= len(url) <= 2048:
         _fail(f"a target URL is text of at most 2,048 characters: {url!r}")
         raise AssertionError("unreachable")
     if any(not 0x21 <= ord(character) <= 0x7E for character in url) or "\\" in url:
         _fail(f"a target URL is printable ASCII without spaces or backslashes: {url!r}")
+    # The URL comes first in a body, so text after a quote could look like the fixed values.
+    _no_quote(url, "a target URL")
     if not url.startswith(("https://", "http://")) or "#" in url:
         _fail(f"a target URL is http or https without a fragment: {url!r}")
     if any(ord(character) < 0x20 or ord(character) == 0x7F for character in unquote(url)):

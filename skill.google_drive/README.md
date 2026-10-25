@@ -320,7 +320,16 @@ set `GOG_KEYRING_BACKEND` and `GOG_KEYRING_PASSWORD` for this skill.
 
 Note gog's path with `command -v gog` (macOS and Linux) or
 `(Get-Command gog).Source` (PowerShell), and give it to the Agent together
-with your account address. The skill never looks the path up itself.
+with your account address. The skill never looks the path up itself. The
+Agent restates both in its replies, so that later turns of a long
+conversation still have them, and asks you for them again when it no longer
+sees them.
+
+The skill refuses a gog under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+`/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+`/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level folder
+whose name starts with a dot, such as `/.vol`, which other accounts or
+removable disks can fill or which lead into such folders.
 
 ### Signing in again
 

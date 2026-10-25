@@ -708,9 +708,17 @@ bucket: project-files
 folders: 2b9a6a3e-8b0a-4c39-9b1e-0f2f3c4d5e6f
 ```
 
-- `project` is REF; `curl` the output of `command -v curl`; `config` the
-  full path of the `.curl` file, without `~` (on Linux it usually starts
-  with `/home/`).
+- `project` is REF.
+- `curl` is the output of `command -v curl`. The skill refuses a curl under
+  `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+  `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+  `/Library/AppStore` or a top-level folder whose name starts with a dot, such
+  as `/.vol`, which other accounts or removable disks can fill or which lead
+  into such folders.
+- `config` is the full path of the `.curl` file in the user's home folder,
+  without `~`: `/Users/NAME/.config/brane-supabase/REF.curl` on macOS, or
+  `/home/NAME/.config/brane-supabase/REF.curl` on Linux, so that the approval
+  dialog shows the real file. The skill accepts no other place.
 - One `table:` block per table: `schema` (`public` when left out),
   `columns` the Agent may read, and `key` the primary-key columns in order.
   A schema other than `public` must also be listed in the project's Data
@@ -721,6 +729,11 @@ folders: 2b9a6a3e-8b0a-4c39-9b1e-0f2f3c4d5e6f
   take) and, with the optional check, `expected: expected_revision`.
 - One `bucket:` block per bucket: `folders` the Agent may list and read,
   with subfolders, or `(root)` for the whole bucket.
+
+The Agent restates the `curl` and `config` paths in its replies, so that later
+turns of a long conversation still have them, but takes the rest of the
+allowlist only from the user's own message, and asks for this message again
+when it no longer sees it.
 
 ## Before each working session
 

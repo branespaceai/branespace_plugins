@@ -76,3 +76,22 @@ describe("project card", () => {
     expect(() => parseProject({ ...project, notes: 5 })).toThrow("notes");
   });
 });
+
+describe("custom project format", () => {
+  it("parses a custom format with its size and shows it on the card; without a size the card says so", async () => {
+    const custom = { ...project, format: "custom", custom_width: 1441, custom_height: 1440 };
+    expect(parseProject(custom).custom_width).toBe(1441);
+    expect(() => parseProject({ ...project, format: "cinema" })).toThrow("format");
+    const { bridge } = fakeBridge(contextRead(custom));
+    mount(bridge);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1440 × 1440"));
+    expect(document.body.textContent).toContain("Custom (1440 x 1440)");
+    expect(document.querySelector<HTMLElement>(".ctx-format")!.style.getPropertyValue("--ctx-aspect")).toBe("1440 / 1440");
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    document.body.replaceChildren();
+    const { bridge: bare } = fakeBridge(contextRead({ ...project, format: "custom" }));
+    mount(bare);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Custom (size not set)"));
+    expect(document.body.textContent).toContain("Size not set");
+  });
+});

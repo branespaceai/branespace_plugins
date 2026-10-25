@@ -16,7 +16,10 @@ with its CSP meta tag); refresh the copy when Core changes it.
 Serve the plugin root, then open `/rd/harness/index.html` (probe, srcdoc),
 `/rd/harness/index-url.html` (probe, exact frame) or
 `/rd/harness/studio.html` (Cutroom Studio bundle from `web/`, add
-`?frame=url` for the exact frame in Chrome):
+`?frame=url` for the exact frame in Chrome, or `?files=1` for a
+same-origin test frame with a toolbar that generates a PNG and a WAV in
+the page, or forwards files chosen on the page, and drops them onto the
+Studio's bin; a test aid, not the Shell's frame):
 
 ```sh
 cd cutroom && python3 -I -m http.server 5199 --bind 127.0.0.1
@@ -28,7 +31,8 @@ three `present_*` operations, simulated with browser prompts; records
 live only in that page. It is not Core and grants nothing.
 
 `contextual.html` replays the v3 contextual protocol for the mini-apps:
-`?view=card` (project card) or `?view=player` (media player), with the
+`?view=card` (project card), `?view=player` (media player) or
+`?view=editor` (project editor with a seeded cut), with the
 same `frame=srcdoc|url` choice plus `frame=plain`, which evaluates the
 bundle in the page itself (no sandbox) so the harness can synthesize a
 sample MP4 with WebCodecs and drop it into the player. The fake host

@@ -23,7 +23,7 @@ from tests.support import (
 )
 
 _CONFIG = "/Users/alice/.config/brane-clickup/clickup.curl"
-_HEAD = ("CURL", *PREFIX[1:CONFIG_INDEX], _CONFIG)
+_HEAD = ("/usr/bin/curl", *PREFIX[1:CONFIG_INDEX], _CONFIG)
 _TEAM = "9012345678"
 _SPACE = "90120000001"
 _FOLDER = "90120000002"
@@ -87,6 +87,13 @@ class AcceptedTests(unittest.TestCase):
         self.assertEqual(classify(linux), "USER")
         homebrew = ("/opt/homebrew/opt/curl/bin/curl", *_HEAD[1:], API + "user")
         self.assertEqual(classify(homebrew), "USER")
+        # Folders whose names only start like a refused one are other folders.
+        for program in ("/usr/local/bin/curl", "/home/linuxbrew/.linuxbrew/bin/curl",
+                        "/snap/bin/curl", "/nix/var/nix/profiles/default/bin/curl",
+                        "/devtools/bin/curl", "/Users/SharedTools/bin/curl",
+                        "/mediatools/bin/curl", "/run/current-system/sw/bin/curl",
+                        "/Library/Cachesx/curl"):
+            self.assertEqual(classify((program, *_HEAD[1:], API + "user")), "USER", program)
 
     def test_values_at_their_limits_are_accepted(self) -> None:
         good = (
@@ -119,14 +126,25 @@ class RejectedShapeTests(unittest.TestCase):
             # Shells, environment assignments and other programs.
             ("/bin/sh", "-c", "command -v curl"),
             ("CURL_HOME=/tmp", *prefix, task),
-            ("CURL", "NAME=value", *prefix[1:], task),
+            ("/usr/bin/curl", "NAME=value", *prefix[1:], task),
             ("curl", *prefix[1:], task),
             ("/usr/bin/wget", *prefix[1:], task),
             ("~/bin/curl", *prefix[1:], task),
+            ("/usr/local/../tmp/curl", *prefix[1:], task),
+            ("/usr/bin/./curl", *prefix[1:], task),
+            # curl from a folder that other accounts or removable disks can fill, in any case.
+            *((program, *prefix[1:], task) for program in (
+                "/Users/Shared/curl", "/users/shared/bin/curl", "/tmp/curl", "/TMP/curl",
+                "/private/tmp/curl", "/var/tmp/curl", "/dev/shm/curl", "/Volumes/Installer/curl",
+                "/System/Volumes/Data/private/tmp/curl", "/System/Volumes/Data/Users/Shared/curl",
+                "/media/alice/usb/curl", "/run/media/alice/usb/curl", "/Library/Caches/curl",
+                "/library/appstore/curl", "/.vol/16777229/116681245/curl",
+                "/.nofollow/private/tmp/curl", "/.resolve/1/2/curl", "/run/lock/curl",
+                "/run/shm/curl")),
             # A missing, moved or changed prefix or key file.
-            ("CURL", *prefix[2:], task),
-            ("CURL", "--proto", "=https", "-q", *prefix[4:], task),
-            ("CURL", "--disable", *prefix[2:], task),
+            ("/usr/bin/curl", *prefix[2:], task),
+            ("/usr/bin/curl", "--proto", "=https", "-q", *prefix[4:], task),
+            ("/usr/bin/curl", "--disable", *prefix[2:], task),
             (*prefix[:3], "=https,file", *prefix[4:], task),
             (*prefix[:5], "=all", *prefix[6:], task),
             (*prefix[:7], "5", *prefix[8:], task),
@@ -328,6 +346,54 @@ class RejectedShapeTests(unittest.TestCase):
             with self.assertRaises(AssertionError, msg=arguments):
                 classify(arguments)
 
+    def test_key_files_outside_the_home_folder_are_rejected(self) -> None:
+        for config in (
+            "~/.config/brane-clickup/clickup.curl", ".config/brane-clickup/clickup.curl",
+            "/Users/alice/.config/brane-clickup/../x/clickup.curl",
+            "/Users/alice/../bob/.config/brane-clickup/clickup.curl",
+            "/Users/./alice/.config/brane-clickup/clickup.curl",
+            "/Users/alice/.config/brane-notion/clickup.curl",
+            "/Users/alice/.config/brane-clickup/clickup.curl.bak",
+            "/Users/alice/x/.config/brane-clickup/clickup.curl",
+            "/Users/Shared/.config/brane-clickup/clickup.curl",
+            "/Users/shared/.config/brane-clickup/clickup.curl",
+            "/tmp/.config/brane-clickup/clickup.curl", "/root/.config/brane-clickup/clickup.curl",
+            "/Volumes/usb/.config/brane-clickup/clickup.curl",
+            "/Users/al\u0456ce/.config/brane-clickup/clickup.curl",
+            "/Users/alice\n/.config/brane-clickup/clickup.curl", "/Users/alice/.netrc", "",
+        ):
+            with self.assertRaises(AssertionError, msg=config):
+                classify(request("USER", curl="/usr/bin/curl", config=config))
+
+    def test_placeholders_never_mix_with_real_values(self) -> None:
+        # On a disk that ignores case, /usr/bin/env would run curl for CURL, which must not read
+        # a real key file; a real curl never reads a file named CONFIG in the working folder.
+        for arguments in (request("USER", config=_CONFIG), request("USER", curl="/usr/bin/curl"),
+                          ("CURL", *_HEAD[1:], _TASK_URL)):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # A real command carries no placeholder in its URL or body.
+        real = {"curl": "/usr/bin/curl", "config": _CONFIG}
+        for arguments in (
+            request("LIST", LIST_ID="LIST_ID", **real), request("TASK", **real),
+            request("LIST_TASKS", LIST_ID=_LIST, **real),
+            request("CREATE_TASK", LIST_ID=_LIST, **real),
+            request("CREATE_TASK", LIST_ID=_LIST, body="TASK_BODY", **real),
+            request("POST_COMMENT", TASK_ID=_TASK, **real),
+            request("CREATE_TASK", LIST_ID=_LIST, **real,
+                    body=task_body(name="NAME", text="Agenda.", marker=_MARKER, status="to do")),
+            request("CREATE_TASK", LIST_ID=_LIST, **real,
+                    body=task_body(name="Plan", text="Agenda.", marker=_MARKER, status="STATUS")),
+            request("POST_COMMENT", TASK_ID=_TASK, **real,
+                    body=comment_body(text="TEXT", marker="MARKER")),
+        ):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # The documents' placeholders stay accepted together, and real values in a real command.
+        self.assertEqual(classify(request("CREATE_TASK")), "CREATE_TASK")
+        self.assertEqual(classify(request("CREATE_TASK", LIST_ID=_LIST, body=_TASK_BODY, **real)),
+                         "CREATE_TASK")
+
     def test_placeholder_values_of_other_shapes_are_rejected(self) -> None:
         bad = (
             # Numeric IDs: 1 to 19 digits, not starting with 0.
@@ -372,12 +438,12 @@ class RejectedShapeTests(unittest.TestCase):
             classify(_request(*(["-q"] * MAX_ARGUMENTS), API + "user"))
         with self.assertRaises(AssertionError):
             classify(_request("--json", "{" + " " * 8192 + "}", _CREATE_URL))
-        # The key file's folders are free text, so only the per-argument cap bounds that path.
+        # The home folder's name is free text, so only the per-argument cap bounds that path.
+        prefix, suffix = "/Users/", "/.config/brane-clickup/clickup.curl"
         for size, accepted in ((8192, True), (8193, False)):
-            config = "/" + "a" * (size - len("//.config/brane-clickup/clickup.curl")) + "/"
-            config += ".config/brane-clickup/clickup.curl"
+            config = prefix + "a" * (size - len(prefix) - len(suffix)) + suffix
             self.assertEqual(len(config), size)
-            arguments = request("USER", config=config)
+            arguments = request("USER", curl="/usr/bin/curl", config=config)
             if accepted:
                 self.assertEqual(classify(arguments), "USER")
             else:
@@ -404,6 +470,21 @@ class RejectedShapeTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "SINCE_MS is smaller than UNTIL_MS"):
             classify(_request(url("LIST_TASKS_BETWEEN", LIST_ID=_LIST, PAGE="0",
                                   SINCE_MS=_UNTIL, UNTIL_MS=_SINCE)))
+        # The program, the key file and the placeholders each refuse on their own.
+        for arguments, message in (
+            (("/tmp/curl", *_HEAD[1:], _TASK_URL), "other accounts or removable disks"),
+            (("/usr/local/../tmp/curl", *_HEAD[1:], _TASK_URL), "absolute path"),
+            (request("USER", curl="/usr/bin/curl", config="/tmp/.config/brane-clickup/"
+                     "clickup.curl"), "home folder"),
+            (request("USER", config=_CONFIG), "CURL is a placeholder"),
+            (request("USER", curl="/usr/bin/curl"), "CONFIG is a placeholder"),
+            (_request(url("TASK", TASK_ID="TASK_ID")), "no placeholder in its URL"),
+            (_request("--json", "TASK_BODY", _CREATE_URL), "placeholder body"),
+            (_request("--json", task_body(name="NAME", text="x", marker=_MARKER, status="to do"),
+                      _CREATE_URL), "no placeholder in its body"),
+        ):
+            with self.assertRaisesRegex(AssertionError, message, msg=arguments):
+                classify(arguments)
         # Every pattern matches its whole route only: no suffix, query or fragment is added.
         for form, pattern in _PATTERNS.items():
             route = ROUTES[form]

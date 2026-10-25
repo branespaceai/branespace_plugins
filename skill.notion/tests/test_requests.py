@@ -8,11 +8,18 @@ from tests.policy import _ID, _ROUTES, check_body, check_cursor, check_property_
 from tests.support import API, BODIES, PREFIX, TAILS, VERSION_HEADER, compact, paragraph, split_note
 
 _CONFIG = "/Users/alice/.config/brane-notion/notion.curl"
-_HEAD = ("CURL", *PREFIX[1:15], _CONFIG, *PREFIX[16:])
+_HEAD = ("/usr/bin/curl", *PREFIX[1:15], _CONFIG, *PREFIX[16:])
 _PAGE = "59833787-2cf9-4fdf-8782-e53db20768a5"
 _SOURCE = "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b"
 _CURSOR = "c02fc1d3-db8b-45c5-a222-27595b15aea7"
+_MARKER = "[branespace-notion:3f9c2a7e5b1d4c8fa6e0b2d4c6e8f0a1]"
 _SEARCH = compact(BODIES["SEARCH_BODY"]).replace('"TEXT"', '"Project plan"')
+_NOTE = compact({**BODIES["NOTE_BODY"], "children": [paragraph("Shipped.\n\n" + _MARKER)]})
+_CHILD = compact({
+    "parent": {"page_id": _PAGE},
+    "properties": {"title": {"title": [{"type": "text", "text": {"content": "Weekly review"}}]}},
+    "children": [paragraph("Agenda.\n\n" + _MARKER)],
+})
 _PAGING = ("--url-query", "page_size=50")
 
 
@@ -40,9 +47,9 @@ class AcceptedTests(unittest.TestCase):
                      API + f"pages/{_PAGE}/properties/%3BKmA"): "read property",
             _request("--json", compact(BODIES["QUERY_BODY"]),
                      API + f"data_sources/{_SOURCE}/query"): "query rows",
-            _request("-X", "PATCH", "--json", "NOTE_BODY", API + f"blocks/{_PAGE}/children"):
+            _request("-X", "PATCH", "--json", _NOTE, API + f"blocks/{_PAGE}/children"):
                 "append note",
-            _request("--json", "CHILD_PAGE_BODY", API + "pages"): "create child page",
+            _request("--json", _CHILD, API + "pages"): "create child page",
         }
         for arguments, label in good.items():
             self.assertEqual(classify(arguments), label, arguments)
@@ -51,6 +58,13 @@ class AcceptedTests(unittest.TestCase):
         self.assertEqual(classify(linux), "whoami")
         homebrew = ("/opt/homebrew/opt/curl/bin/curl", *_HEAD[1:], API + "users/me")
         self.assertEqual(classify(homebrew), "whoami")
+        # Folders whose names only start like a refused one are other folders.
+        for program in ("/usr/local/bin/curl", "/home/linuxbrew/.linuxbrew/bin/curl",
+                        "/snap/bin/curl", "/nix/var/nix/profiles/default/bin/curl",
+                        "/devtools/bin/curl", "/Users/SharedTools/bin/curl",
+                        "/mediatools/bin/curl", "/run/current-system/sw/bin/curl",
+                        "/Library/Cachesx/curl"):
+            self.assertEqual(classify((program, *_HEAD[1:], API + "users/me")), "whoami", program)
 
     def test_cursor_and_property_id_rules(self) -> None:
         for cursor in ("CURSOR", _CURSOR, "a", "a" * 2048, "eyJhIjoxfQ==", "a+b/c=d:e~f!#$%&'()*,.;<>?@[]^_`{|}"):
@@ -76,14 +90,25 @@ class RejectedShapeTests(unittest.TestCase):
             # Shells, environment assignments and other programs.
             ("/bin/sh", "-c", "command -v curl"),
             ("CURL_HOME=/tmp", *prefix, page),
-            ("CURL", "NAME=value", *prefix[1:], page),
+            ("/usr/bin/curl", "NAME=value", *prefix[1:], page),
             ("curl", *prefix[1:], page),
             ("/usr/bin/wget", *prefix[1:], page),
             ("~/bin/curl", *prefix[1:], page),
+            ("/usr/local/../tmp/curl", *prefix[1:], page),
+            ("/usr/bin/./curl", *prefix[1:], page),
+            # curl from a folder that other accounts or removable disks can fill, in any case.
+            *((program, *prefix[1:], page) for program in (
+                "/Users/Shared/curl", "/users/shared/bin/curl", "/tmp/curl", "/TMP/curl",
+                "/private/tmp/curl", "/var/tmp/curl", "/dev/shm/curl", "/Volumes/Installer/curl",
+                "/System/Volumes/Data/private/tmp/curl", "/System/Volumes/Data/Users/Shared/curl",
+                "/media/alice/usb/curl", "/run/media/alice/usb/curl", "/Library/Caches/curl",
+                "/library/appstore/curl", "/.vol/16777229/116681245/curl",
+                "/.nofollow/private/tmp/curl", "/.resolve/1/2/curl", "/run/lock/curl",
+                "/run/shm/curl")),
             # A missing, moved or changed prefix, version header or key file.
-            ("CURL", *prefix[2:], page),
-            ("CURL", "--proto", "=https", "-q", *prefix[4:], page),
-            ("CURL", "--disable", *prefix[2:], page),
+            ("/usr/bin/curl", *prefix[2:], page),
+            ("/usr/bin/curl", "--proto", "=https", "-q", *prefix[4:], page),
+            ("/usr/bin/curl", "--disable", *prefix[2:], page),
             (*prefix[:3], "=https,file", *prefix[4:], page),
             (*prefix[:7], "5", *prefix[8:], page),
             (*prefix[:11], "600", *prefix[12:], page),
@@ -246,17 +271,72 @@ class RejectedShapeTests(unittest.TestCase):
             with self.assertRaises(AssertionError, msg=arguments):
                 classify(arguments)
 
+    def test_key_files_outside_the_home_folder_are_rejected(self) -> None:
+        for config in (
+            "~/.config/brane-notion/notion.curl", ".config/brane-notion/notion.curl",
+            "/Users/alice/.config/brane-notion/../x/notion.curl",
+            "/Users/alice/../bob/.config/brane-notion/notion.curl",
+            "/Users/./alice/.config/brane-notion/notion.curl",
+            "/Users/alice/.config/brane-clickup/notion.curl",
+            "/Users/alice/.config/brane-notion/notion.curl.bak",
+            "/Users/alice/x/.config/brane-notion/notion.curl",
+            "/Users/Shared/.config/brane-notion/notion.curl",
+            "/Users/shared/.config/brane-notion/notion.curl",
+            "/tmp/.config/brane-notion/notion.curl", "/root/.config/brane-notion/notion.curl",
+            "/Volumes/usb/.config/brane-notion/notion.curl",
+            "/Users/al\u0456ce/.config/brane-notion/notion.curl",
+            "/Users/alice\n/.config/brane-notion/notion.curl", "/Users/alice/.netrc", "",
+        ):
+            with self.assertRaises(AssertionError, msg=config):
+                classify(("/usr/bin/curl", *PREFIX[1:15], config, *PREFIX[16:], API + "users/me"))
+
+    def test_placeholders_never_mix_with_real_values(self) -> None:
+        # On a disk that ignores case, /usr/bin/env would run curl for CURL, which must not read
+        # a real key file; a real curl never reads a file named CONFIG in the working folder.
+        for arguments in (("CURL", *_HEAD[1:], API + "users/me"),
+                          ("/usr/bin/curl", *PREFIX[1:], API + "users/me")):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # A real command carries no placeholder in its URL, its paging or its body.
+        children = API + f"blocks/{_PAGE}/children"
+        for arguments in (
+            _request(API + "pages/ID"),
+            _request(API + "pages/ID/markdown"),
+            _request(*_PAGING, API + "blocks/ID/children"),
+            _request(*_PAGING, API + f"pages/{_PAGE}/properties/PROPERTY_ID"),
+            _request(*_PAGING, API + "pages/ID/properties/title"),
+            _request(*_PAGING, "--url-query", "start_cursor=CURSOR", children),
+            _request("--json", "SEARCH_BODY", API + "search"),
+            _request("--json", "QUERY_BODY", API + f"data_sources/{_SOURCE}/query"),
+            _request("--json", compact(BODIES["QUERY_BODY"]), API + "data_sources/ID/query"),
+            _request("-X", "PATCH", "--json", "NOTE_BODY", children),
+            _request("--json", "CHILD_PAGE_BODY", API + "pages"),
+            _request("--json", compact(BODIES["SEARCH_BODY"]), API + "search"),
+            _request("--json", compact({**BODIES["SEARCH_BODY"], "query": "Project plan",
+                                        "start_cursor": "CURSOR"}), API + "search"),
+            _request("-X", "PATCH", "--json", compact(BODIES["NOTE_BODY"]), children),
+            _request("--json", _CHILD.replace(_PAGE, "ID"), API + "pages"),
+            _request("--json", _CHILD.replace("Weekly review", "TITLE"), API + "pages"),
+            _request("--json", compact(BODIES["CHILD_PAGE_BODY"]), API + "pages"),
+        ):
+            with self.assertRaisesRegex(AssertionError, "placeholder", msg=arguments):
+                classify(arguments)
+        # The documents' placeholders stay accepted together, and real values in a real command.
+        self.assertEqual(classify((*PREFIX, "-X", "PATCH", "--json", "NOTE_BODY",
+                                   API + "blocks/ID/children")), "append note")
+        self.assertEqual(classify(_request("--json", _CHILD, API + "pages")), "create child page")
+
     def test_argument_limits(self) -> None:
         with self.assertRaises(AssertionError):
             classify(_request(*(["-q"] * 120), API + "users/me"))
         with self.assertRaises(AssertionError):
             classify(_request("--json", "{" + " " * 8192 + "}", API + "search"))
-        # The key file's folders are free text, so only the per-argument cap bounds that path.
+        # The home folder's name is free text, so only the per-argument cap bounds that path.
+        prefix, suffix = "/Users/", "/.config/brane-notion/notion.curl"
         for size, accepted in ((8192, True), (8193, False)):
-            config = "/" + "a" * (size - len("//.config/brane-notion/notion.curl")) + "/"
-            config += ".config/brane-notion/notion.curl"
+            config = prefix + "a" * (size - len(prefix) - len(suffix)) + suffix
             self.assertEqual(len(config), size)
-            request = ("CURL", *PREFIX[1:15], config, *PREFIX[16:], API + "users/me")
+            request = ("/usr/bin/curl", *PREFIX[1:15], config, *PREFIX[16:], API + "users/me")
             if accepted:
                 self.assertEqual(classify(request), "whoami")
             else:
@@ -282,6 +362,22 @@ class RejectedShapeTests(unittest.TestCase):
                       "users/me#x", "pages/ID/properties/a b"):
             with self.assertRaisesRegex(AssertionError, "characters outside", msg=route):
                 classify((*PREFIX, API + route))
+        # The program, the key file and the placeholders each refuse on their own.
+        page = API + f"pages/{_PAGE}"
+        for arguments, message in (
+            (("/tmp/curl", *_HEAD[1:], page), "other accounts or removable disks"),
+            (("/usr/local/../tmp/curl", *_HEAD[1:], page), "absolute path"),
+            (("/usr/bin/curl", *PREFIX[1:15], "/tmp/.config/brane-notion/notion.curl",
+              *PREFIX[16:], page), "home folder"),
+            (("CURL", *_HEAD[1:], page), "CURL is a placeholder"),
+            (("/usr/bin/curl", *PREFIX[1:], page), "CONFIG is a placeholder"),
+            (_request(API + "pages/ID"), "no placeholder in its URL"),
+            (_request("--json", "SEARCH_BODY", API + "search"), "placeholder body"),
+            (_request("--json", compact(BODIES["SEARCH_BODY"]), API + "search"),
+             "no placeholder in its URL or body"),
+        ):
+            with self.assertRaisesRegex(AssertionError, message, msg=arguments):
+                classify(arguments)
         for pattern, _, name in _ROUTES:
             for suffix in ("?include_transcript=true", "?x", "#x", "/"):
                 sample = {"read property": "pages/ID/properties/title"}.get(

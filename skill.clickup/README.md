@@ -207,14 +207,23 @@ config: /Users/alice/.config/brane-clickup/clickup.curl
 workspace: 9012345678
 ```
 
-`curl` is the output of `command -v curl`, and `config` the full path of the
-key file, without `~` (on Linux it usually starts with `/home/`).
-`workspace` is optional: the digits right after `https://app.clickup.com/`
-in your browser while the Workspace is open, which ClickUp's help center
-calls the Workspace ID. With it, the Agent can list the Workspace's Spaces
-without first listing your Workspaces, a read that sends the names and e-mail
+`curl` is the output of `command -v curl`. The skill refuses a curl under
+`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
+`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+`/Library/AppStore` or a top-level folder whose name starts with a dot, such
+as `/.vol`, which other accounts or removable disks can fill or which lead
+into such folders. `config` is the full path of the key file in your home
+folder, without `~`: `/Users/NAME/.config/brane-clickup/clickup.curl` on
+macOS, or `/home/NAME/.config/brane-clickup/clickup.curl` on Linux, so that
+the approval dialog shows the real file; the skill accepts no other place.
+`workspace` is optional: the digits right after `https://app.clickup.com/` in
+your browser while the Workspace is open, which ClickUp's help center calls
+the Workspace ID. With it, the Agent can list the Workspace's Spaces without
+first listing your Workspaces, a read that sends the names and e-mail
 addresses of every member to the model provider. The message holds no token,
-only the paths and that ID.
+only the paths and that ID. The Agent restates them in its replies, so that
+later turns of a long conversation still have them, and asks you for this
+message again when it no longer sees them.
 
 ### 7. First live use
 
@@ -299,7 +308,9 @@ Before approving, check that:
 - the next fifteen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `90`, `--max-filesize`, `700000`, `-K` and the key file from
-  the setup message, in that order and each once, with `-q` first;
+  the setup message, in that order and each once, with `-q` first; the key
+  file is your home folder, such as `/Users/alice`, followed directly by
+  `/.config/brane-clickup/clickup.curl`;
 - the last argument is the only URL, and it is one of the URLs in SKILL.md's
   Allowed requests character for character, from
   `https://api.clickup.com/api/v2/` to its end, with only its IDs, page and
@@ -311,11 +322,13 @@ Before approving, check that:
 - a read has nothing between the key file and the URL; a write has exactly
   `--json` and one body there, and its URL ends in `/task` after a List's ID
   for a new task, or in `/comment` after a task's ID for a comment;
-- a new task's body starts with `{"name":"`, has no spaces outside strings,
-  and has exactly the keys `name`, `description`, `status`, `assignees`,
-  `notify_all`, `custom_item_id` and `check_required_custom_fields`, in that
-  order, with `"assignees":[]`, `"notify_all":false`, `"custom_item_id":0`
-  and `"check_required_custom_fields":true`; a comment's body is
+- a new task's body starts with `{"name":"`, has no spaces outside strings and
+  no three spaces or three `\n` in a row inside them, has no `"` inside the
+  name or the texts, so that each ends at the first `"` after its key, and has
+  exactly the keys `name`, `description`, `status`, `assignees`, `notify_all`,
+  `custom_item_id` and `check_required_custom_fields`, in that order, with
+  `"assignees":[]`, `"notify_all":false`, `"custom_item_id":0` and
+  `"check_required_custom_fields":true`; a comment's body is
   `{"comment_text":"` with the text, then `","notify_all":false}`;
 - the List or task, the name, the status and the text are exactly the ones
   you agreed to in the conversation, and the description or comment ends
@@ -338,12 +351,13 @@ reveal invisible, bidirectional or look-alike characters, so read unusual
 text with care. A Run can approve only a limited number of commands (the
 node policy defaults to 16), so the Agent reads only what you need.
 
-Before a write, the Agent reads the List or the task and shows you the
-ClickUp user, the List's or task's name and ID, the new task's name and
-status, and the exact description or comment with its marker in the
-conversation, points out every character that is not plain ASCII, and
-sends the write only after you agree and after a new USER read and new reads
-of the List and its Space, or of the task, show the same user and target.
+Before a write, the Agent reads the List or the task and shows you the ClickUp
+user, the List's or task's name and ID, the new task's name and status, the
+write's date (UTC), which it asks you for when it does not know it, and the
+exact description or comment with its marker in the conversation, the texts in
+fenced blocks, points out every character that is not plain ASCII, and sends
+the write only after you agree and after a new USER read and new reads of the
+List and its Space, or of the task, show the same user and target.
 
 ## Platforms
 
@@ -380,14 +394,17 @@ of the List and its Space, or of the task, show the same user and target.
   enforces. If a command were changed, it could delete tasks, Lists and
   Spaces, change permissions or invite people. Your approval of each command
   is the real gate for the key file and the account.
-- **Unclear writes are never repeated.** ClickUp documents no idempotency
-  key, and a write can be saved even when its reply is lost or unclear. If
-  a write's reply is lost or unclear, the Agent never sends it again by
-  itself and sends no other write in that Run: it looks for the write's
-  marker with read-only commands and tells you what it found. It prepares a
-  new write, with a new review and a new marker, only when you explicitly
-  ask. A write that timed out can still land later, so the Agent checks
-  again right before any repeat you ask for.
+- **Unclear writes are never repeated.** ClickUp documents no idempotency key,
+  and a write can be saved even when its reply is lost or unclear. If a
+  write's reply is lost or unclear, or no reply reports its result because the
+  turn was interrupted or failed, the Agent never sends it again by itself and
+  sends no other write in that Run: it looks for the write's marker with
+  read-only commands and tells you what it found. Until that check is
+  complete, each reply restates the write's date, its target and its marker,
+  and when you ask for the write again, the Agent runs the check first. It
+  prepares a new write, with a new review and a new marker, only when you
+  explicitly ask. A write that timed out can still land later, so the Agent
+  checks again right before any repeat you ask for.
 - **Writes are visible.** Everyone with access to the List or task sees a
   write, marker included. ClickUp notifies the task's assignees and watchers
   whatever the skill sends, and a new task or comment may start the
@@ -444,13 +461,17 @@ of the List and its Space, or of the task, show the same user and target.
   window and 4 pages (100 comments) of one task's comments unless you ask
   for more, never more than 4 pages of one list in one Run, and says when a
   list is incomplete.
-- Writes: a task name of one line of 1 to 200 characters, and a description
-  or comment of 1 to 1,500 characters of plain text before the marker (the
+- Writes: a task name of one line of 1 to 200 characters, and a description or
+  comment of 1 to 1,500 characters of plain text before the marker (the
   kick-start allowed 10,000, which does not fit one 8,192-byte argument).
-  Names and texts never start or end with a space or line break, and no
-  line ends in a space, because a review cannot show such spaces. No word
-  starts with `@`, because whether ClickUp turns `@name` in plain text into
-  a mention that notifies someone is not verified.
+  Names and texts never start or end with a space or line break, and no line
+  ends in a space, because a review cannot show such spaces. They never hold
+  three spaces or three line breaks in a row, because the review's fenced
+  blocks do not wrap, and never the ASCII double quote `"`, so that text
+  cannot look like the body's own keys in the approval dialog: use typographic
+  or single quotes instead. No word starts with `@`, because whether ClickUp
+  turns `@name` in plain text into a mention that notifies someone is not
+  verified.
 - A new task starts in a status of type `open` or `custom` from the List,
   never `closed` or `done`, and is assigned to nobody. With
   `check_required_custom_fields` set, a List with a required Custom Field

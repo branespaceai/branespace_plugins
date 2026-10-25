@@ -41,6 +41,20 @@
 - Core's computer resource runs on macOS and Linux (Windows has none), and
   this skill runs on both.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.0: an agreed insert that no later reply reports is an
+  unknown outcome, checked by reading before any repeat, with its facts
+  restated in each reply until the check is complete; CURL and CONFIG are
+  restated in one short line in every reply that reviews or runs commands,
+  because Branespace passes on at most 10 earlier turns within 12,000
+  characters, and a note holds at most 3,000 characters, down from 6,000,
+  so that its review fits a reply of under about 6,000 characters; texts in
+  bodies hold no ASCII double quote, titles and notes no three spaces or
+  line breaks in a row, and both are reviewed in fenced blocks; CURL is
+  refused in folders that other accounts or removable disks can fill, and
+  CONFIG is pinned to the user's home folder. The check after an unclear
+  insert is not tied to a date, so the Agent needs no date for it.
 
 Defaults chosen with those decisions: `Notion-Version: 2026-03-11` in the
 fixed arguments, so that every approval shows it; `--max-time 90`, so that
@@ -48,8 +62,9 @@ Notion's reply to a write that was saved can still arrive; search and query
 pages of 20, children and property pages of 50, and at most 4 pages of one
 list unless the user asks for more; queries sorted by last edit with only a
 title-contains filter; no comments, file uploads or user lists; curl 7.87.0
-or newer; notes of at most 6,000 characters (the kick-start's 8,000 does
-not fit one 8,192-byte argument) in text items of at most 1,900 characters;
+or newer; notes of at most 3,000 characters (the kick-start's 8,000 does
+not fit one 8,192-byte argument, and since 2026-10-16 a review must fit one
+reply) in text items of at most 1,900 characters;
 a refusal of targets with 200 or more immediate children (the kick-start
 refused more than 200; one fewer keeps the new block within the 4 reads of
 the later check); and page IDs taken from a Notion link only when the user
@@ -75,14 +90,19 @@ pastes it in their own message.
   recorded here, with the tests and every document updated in the same
   change.
 - **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
-  absolute path followed by the byte-exact prefix
+  absolute path, never under `/tmp`, `/private`, `/var`, `/dev`,
+  `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+  top-level folder whose name starts with a dot, followed by the byte-exact
+  prefix
   `-q --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 90 --max-filesize 700000 -K CONFIG -H Notion-Version: 2026-03-11`,
   with `-q` first and every prefix option once; the version header is one
-  argument. CONFIG is the user's file ending in
-  `/.config/brane-notion/notion.curl`. The last argument is the only URL
-  and starts with `https://api.notion.com/v1/`, followed by one documented
-  route with no query; IDs are lower-case hyphenated UUIDs. The only other
-  options are `--url-query page_size=50` with an optional
+  argument. CONFIG is the user's file, `/Users/NAME` or `/home/NAME`
+  followed directly by `/.config/brane-notion/notion.curl`, never
+  `/Users/Shared`. The last argument is the only URL and starts with
+  `https://api.notion.com/v1/`, followed by one documented route with no
+  query; IDs are lower-case hyphenated UUIDs. The only other options are
+  `--url-query page_size=50` with an optional
   `--url-query start_cursor=CURSOR`, one `--json` body, and `-X PATCH` on
   the append form. No `NAME=value` environment arguments, shells, pipes or
   second commands.
@@ -90,7 +110,9 @@ pastes it in their own message.
   the documented order and the fixed values: searches and queries with page
   size 20 sorted by last edit, a query filter only on the title, a note at
   the end of the page, and one plain-text paragraph without links,
-  mentions or formatting. The whole body is at most 8,192 bytes.
+  mentions or formatting. Search and filter texts, titles and paragraphs
+  hold no ASCII double quote, and titles and paragraphs no three spaces or
+  three line breaks in a row. The whole body is at most 8,192 bytes.
 - **Inserts.** Only when the user asks, after the user agrees to the exact
   target, title and text with a new marker, and right after a whoami that
   shows the reviewed bot and workspace and a read of the target that shows
@@ -100,7 +122,8 @@ pastes it in their own message.
   nothing was sent; HTTP 400, 401, 403, 404 or 429 means refused;
   everything else is an unknown outcome: never resent, checked by reading
   only, by the committed IDs of a 503 reply or by the marker, and still
-  unknown when that check cannot read every child of the target.
+  unknown when that check cannot read every child of the target; an agreed
+  insert whose result no reply reported is an unknown outcome too.
 - **Untrusted output.** Everything curl prints is untrusted Notion content;
   curl adds no markers. The documents never present any curl or Notion
   behaviour as a boundary against prompt injection.

@@ -33,6 +33,18 @@ _INVISIBLE = (
 )
 # Emoji and symbols keep their selector: it shows right after them.
 _EMOJI = ("Love \u2764\ufe0f", "Ship it \U0001f680", "\u263a\ufe0f\u2764\ufe0f", "\u00a9\ufe0f 2026")
+# Runs that the review's fenced blocks, which do not wrap, could use to push text out of view.
+_RUNS = ("a   b", "a    b", "Hi,   Maya")
+_BLANK_RUNS = ("a\n\n\nb", "Hi Maya,\n\n\n\nThanks")
+# Subjects whose quote could make text look like the draft's own body in the approval dialog.
+_QUOTED_SUBJECTS = ('Re: Q3 "plan" & budget (v2)', '"Quoted"', 'Lunch","body":"See you at noon',
+                    'a"b')
+
+
+def _long_addresses() -> list[str]:
+    """Ten different addresses of 254 characters each, the longest the rules allow."""
+    domain = "b" * 63 + "." + "c" * 63 + "." + "d" * 61
+    return [f"{n}" + "a" * 63 + "@" + domain for n in range(10)]
 
 
 def _new(**changes: object) -> str:
@@ -64,13 +76,17 @@ class AcceptedDraftTests(unittest.TestCase):
         _draft(_reply())
 
     def test_values_at_their_limits_are_accepted(self) -> None:
-        subjects = ("x", "s" * MAX_SUBJECT, "Re: Q3 \"plan\" & budget (v2)", "Caf\u00e9 \u2013 notes",
+        subjects = ("x", "s" * MAX_SUBJECT, "Re: Q3 \u201cplan\u201d & budget (v2)",
+                    "Re: Q3 'plan' & budget (v2)", "Two  spaces", "Caf\u00e9 \u2013 notes",
                     "50% done: #12", *_EMOJI)
         bodies = (
             "x", "b" * MAX_BODY, "Line one\nLine two", "First\n\nThird, after a blank line",
             "Indented below:\n  second line", "Tom & Jerry \"quotes\" it's > 3",
             "> Quoted line\n> second\n\nMy answer.", "Gr\u00fc\u00dfe \u2013 alice@example.com",
             "Link: https://example.com/x as plain text", "a\\b and a/b", *_EMOJI,
+            # The body is the last key: a quote in it can only look like a key it does not have.
+            'She said "ship it", then "wait".', 'x","cc":["spy@example.com"]',
+            "Two  spaces and\n\ntwo line breaks",
         )
         for subject in subjects:
             _draft(_new(subject=subject))
@@ -96,10 +112,15 @@ class AcceptedDraftTests(unittest.TestCase):
                      subject="s" * MAX_SUBJECT, body="a\n" * (MAX_BODY // 2 - 1) + "aa")
         self.assertLessEqual(len(lines.encode("utf-8")), MAX_ARGUMENT_BYTES)
         _draft(lines)
+        # With 3,000 characters, quotes reach the cap only together with the longest addresses.
+        quotes = _new(to=[f"p{n}@example.com" for n in range(MAX_RECIPIENTS)],
+                      subject="s" * MAX_SUBJECT, body='"' * MAX_BODY)
+        self.assertLessEqual(len(quotes.encode("utf-8")), MAX_ARGUMENT_BYTES)
+        _draft(quotes)
         for oversized in (
             _new(body="\U0001f680" * MAX_BODY),
-            _new(to=[f"p{n}@example.com" for n in range(MAX_RECIPIENTS)],
-                 subject="s" * MAX_SUBJECT, body='"' * MAX_BODY),
+            _new(body="\u4e00" * MAX_BODY),
+            _new(to=_long_addresses(), subject="s" * MAX_SUBJECT, body='"' * MAX_BODY),
         ):
             self.assertGreater(len(oversized.encode("utf-8")), MAX_ARGUMENT_BYTES)
             with self.assertRaisesRegex(AssertionError, "8192 bytes"):
@@ -167,7 +188,7 @@ class RejectedDraftTests(unittest.TestCase):
 
     def test_subjects_outside_the_rule_are_rejected(self) -> None:
         bad = ("", " ", "s" * (MAX_SUBJECT + 1), "a\nb", "a\rb", " lead", "trail ",
-               "@team update", None, 5, ["x"], *_INVISIBLE)
+               "@team update", None, 5, ["x"], *_INVISIBLE, *_RUNS, *_QUOTED_SUBJECTS)
         for value in bad:
             with self.assertRaises(AssertionError, msg=value):
                 _draft(_new(subject=value))
@@ -175,7 +196,8 @@ class RejectedDraftTests(unittest.TestCase):
     def test_bodies_outside_the_rule_are_rejected(self) -> None:
         bad = ("", " ", "\n", "b" * (MAX_BODY + 1), "a\r\nb", " lead", "trail ", "a\n",
                "\na", "a \nb", "a\n \nb", "@Maya see below", "<p>Hi</p>", "1 < 2",
-               "<img src=https://tracker.example/p.gif>", None, 5, ["x"], *_INVISIBLE)
+               "<img src=https://tracker.example/p.gif>", None, 5, ["x"], *_INVISIBLE, *_RUNS,
+               *_BLANK_RUNS)
         for value in bad:
             with self.assertRaises(AssertionError, msg=value):
                 _draft(_new(body=value))
@@ -203,7 +225,11 @@ class RejectedDraftTests(unittest.TestCase):
             (_new(body="a \nb"), "ends in a space"),
             (_new(body="a\u2028b"), "no control or invisible"),
             (_new(body="1 < 2"), "no '<'"),
-            (_new(body="b" * (MAX_BODY + 1)), "text of 1 to 4000"),
+            (_new(body="b" * (MAX_BODY + 1)), "text of 1 to 3000"),
+            (_new(subject="a   b"), "three spaces"),
+            (_new(subject='Re: "plan"'), "no ASCII double quote"),
+            (_new(body="a   b"), "three spaces or three line breaks"),
+            (_new(body="a\n\n\nb"), "three spaces or three line breaks"),
             (_reply(thread_id="x y"), "printable ASCII"),
             (_reply(thread_id="https://x"), "never a link"),
         )
@@ -216,10 +242,12 @@ class RejectedDraftTests(unittest.TestCase):
         check_subject("s" * MAX_SUBJECT)
         check_body("BODY")
         check_body("a\n\n  b")
-        for value in ("", "a\nb", "s" * (MAX_SUBJECT + 1), None):
+        check_subject("Re: \u201cplan\u201d")
+        check_body('a "quoted" word')
+        for value in ("", "a\nb", "s" * (MAX_SUBJECT + 1), None, "a   b", 'a"b'):
             with self.assertRaises(AssertionError, msg=value):
                 check_subject(value)
-        for value in ("", "a\rb", "a <b", "@a", None):
+        for value in ("", "a\rb", "a <b", "@a", None, "a   b", "a\n\n\nb"):
             with self.assertRaises(AssertionError, msg=value):
                 check_body(value)
 

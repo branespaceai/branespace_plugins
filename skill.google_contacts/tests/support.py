@@ -259,6 +259,17 @@ _BLANK_LINE = re.compile(r"\n[ \t]*\n")
 # such as -ja: the next word is always its value.
 _ACCOUNT_OPTION = re.compile(r"--account|--acct|-[a-z]*a")
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_GOG_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*gog")
+# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
+# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
+# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
+# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
+# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm.
+_SHARED_FOLDER = re.compile(
+    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
+    r"|users/shared|library/caches|library/appstore)/",
+    re.IGNORECASE,
+)
 _RESOURCE = re.compile(r"people/c[0-9]+")
 _PAGE = re.compile(r"--page=(PAGE_TOKEN|[0-9A-Za-z_.~+/=][0-9A-Za-z_.~+/=-]*)")
 
@@ -410,7 +421,7 @@ def skill_files() -> list[str]:
 
 def classify(arguments: list[str] | tuple[str, ...]) -> str:
     """Return the allowlist path of one documented request, or raise AssertionError."""
-    arguments = tuple(arguments)
+    arguments = gog_placeholder(tuple(arguments))
     if arguments == VERSION_ARGUMENTS:
         return "version"
     for argument in arguments:
@@ -421,6 +432,24 @@ def classify(arguments: list[str] | tuple[str, ...]) -> str:
     if arguments[: len(PREFIX)] != PREFIX:
         raise AssertionError(f"request does not start with the fixed prefix: {arguments!r}")
     return _classify_tail(arguments[len(PREFIX) :])
+
+
+def gog_placeholder(arguments: tuple[str, ...]) -> tuple[str, ...]:
+    """Put the documents' placeholder GOG in place of gog's absolute path.
+
+    The path never lies in a folder that other accounts or removable disks can fill. A first
+    argument that is not gog's absolute path, or that has a "." or ".." part, stays as it is,
+    and the prefix check refuses it.
+    """
+    program = arguments[0] if arguments else ""
+    if not _GOG_PATH.fullmatch(program) or {".", ".."} & set(program.split("/")):
+        return arguments
+    if _SHARED_FOLDER.match(program):
+        raise AssertionError(
+            "gog never runs from a folder that other accounts or removable disks can fill: "
+            + repr(program)
+        )
+    return ("GOG", *arguments[1:])
 
 
 def _classify_tail(tail: tuple[str, ...]) -> str:

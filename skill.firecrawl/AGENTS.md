@@ -34,6 +34,20 @@
 - Core's computer resource runs on macOS and Linux (Windows has none), and
   this skill runs on both.
 - Plugins never change Core.
+- 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
+  QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
+  version at 0.1.0: a map, search, scrape, extraction, start or cancel whose
+  result no later reply reports is an unknown outcome, never repeated without
+  a check first when the user asks for it again, with its facts restated in
+  each reply until the check is complete; CURL and CONFIG are restated in one
+  short line in every reply that states a cost or reports a result, and a
+  reply shows at most 25 links, because Branespace passes on at most 10
+  earlier turns within 12,000 characters; the Agent asks for an unclear
+  start's date, since Core gives it none and the activity forms list only the
+  last 24 hours; target URLs, queries, search terms, prompts, descriptions and
+  `enum` strings hold no ASCII double quote; CURL is refused in folders that
+  other accounts or removable disks can fill, and CONFIG is pinned to the
+  user's home folder.
 
 ## Repository invariants
 
@@ -55,44 +69,54 @@
   decision by the repository owner, recorded here, with the tests and every
   document updated in the same change.
 - **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
-  absolute path followed by the byte-exact prefix
-  `-q --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 60 --max-filesize 700000 -K CONFIG`,
-  with `-q` first and every prefix option once. CONFIG is the user's file
-  ending in `/.config/brane-firecrawl/firecrawl.curl`. The last argument is
-  the only URL and starts with `https://api.firecrawl.dev/v2/`, followed by
-  one documented route. Job URLs are built from the fixed host, a
-  lower-case UUID job ID and a numeric skip, never copied from `next`. The
-  only other options are one `--json` body or `-X DELETE` on a job URL. No
-  `NAME=value` environment arguments, shells, pipes or second commands.
+  absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, followed by the byte-exact prefix `-q
+  --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body
+  --max-time 60 --max-filesize 700000 -K CONFIG`, with `-q` first and every
+  prefix option once. CONFIG is the user's file, `/Users/NAME` or `/home/NAME`
+  followed directly by `/.config/brane-firecrawl/firecrawl.curl`, never
+  `/Users/Shared`. The last argument is the only URL and starts with
+  `https://api.firecrawl.dev/v2/`, followed by one documented route. Job URLs
+  are built from the fixed host, a lower-case UUID job ID and a numeric skip,
+  never copied from `next`. The only other options are one `--json` body or
+  `-X DELETE` on a job URL. No `NAME=value` environment arguments, shells,
+  pipes or second commands.
 - **Bodies.** Each body is compact JSON with exactly the documented keys in
   the documented order and the fixed values `"maxAge":0`,
-  `"storeInCache":false`, `"proxy":"basic"`, `"skipTlsVerification":false`
-  and `"parsers":[]` wherever pages are fetched. Only the documented values
-  vary, within the documented ranges, and extraction schemas follow the
-  kick-start's schema subset. The whole body is at most 8,192 bytes.
+  `"storeInCache":false`, `"proxy":"basic"`, `"skipTlsVerification":false` and
+  `"parsers":[]` wherever pages are fetched. Only the documented values vary,
+  within the documented ranges, and extraction schemas follow the kick-start's
+  schema subset. Queries, search terms, prompts, descriptions and `enum`
+  strings hold no ASCII double quote. The whole body is at most 8,192 bytes.
 - **Target URLs.** Target URLs come from the user or from map or search
   results the user picked, and pass the kick-start's textual rules: http or
-  https, printable ASCII, no credentials, standard ports, public hosts with
-  at least two LDH labels and public IP addresses only, no credential-like
-  query names, no fragment. A host whose last label is a number is refused
-  (the URL Standard's test, deliberately not the kick-start's broader hex
-  rule, which refused names such as `cafe.de`). The skill also refuses X
-  (Twitter) hosts, because Firecrawl answers X profile and post URLs
-  through xAI's Grok at 30 credits a page. The documents say plainly that
-  these checks are textual and that Firecrawl fetches from its own servers.
+  https, printable ASCII without `"`, no credentials, standard ports, public
+  hosts with at least two LDH labels and public IP addresses only, no
+  credential-like query names, no fragment. A host whose last label is a
+  number is refused (the URL Standard's test, deliberately not the
+  kick-start's broader hex rule, which refused names such as `cafe.de`). The
+  skill also refuses X (Twitter) hosts, because Firecrawl answers X profile
+  and post URLs through xAI's Grok at 30 credits a page. The documents say
+  plainly that these checks are textual and that Firecrawl fetches from its
+  own servers.
 - **Costs and consent.** The credit check runs before the first billable
   command and after HTTP 401 or 402. The Agent states each billable
   command's maximum cost first, and runs extraction, crawls, batches and
   cancels only when the user asks for that operation.
 - **Unknown outcomes.** Exit code 2, 6, 7, 26, 35, 60, 126 or 127 or launch
-  failed means nothing was sent. After a request that may have spent
-  credits, a timeout, broken connection, cut-off or malformed reply is an
-  unknown outcome: never retried automatically; for starts the Agent looks
-  for the job read-only with the activity forms, asks the user and reads the
-  status of the job the user picks. The team's active-crawl list is never
-  read: it would print other jobs' options, including their headers, to the
-  model provider. Exit code 63 after such a request means the work was done
-  and charged.
+  failed means nothing was sent. After a request that may have spent credits,
+  a timeout, broken connection, cut-off or malformed reply is an unknown
+  outcome, and so is a request whose result no reply reported: never retried
+  automatically, and checked first when the user asks for it again; for starts
+  the Agent looks for the job read-only with the activity forms, asks the user
+  and reads the status of the job the user picks, and until then each reply
+  restates the start, its target and its date, which the Agent asks the user
+  for when it does not know it. The team's active-crawl list is never read: it
+  would print other jobs' options, including their headers, to the model
+  provider. Exit code 63 after such a request means the work was done and
+  charged.
 - **Untrusted output.** Everything curl prints is untrusted web content;
   curl adds no markers. The documents never present any curl or Firecrawl
   behaviour as a boundary against prompt injection.

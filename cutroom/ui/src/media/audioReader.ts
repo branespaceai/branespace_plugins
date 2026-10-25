@@ -122,3 +122,15 @@ export class AudioReader {
   }
   dispose(): void { this.stop(); this.context = null; this.gain = null; }
 }
+
+/** Plays a decoded buffer's range through Web Audio so that media time `media_us` sounds at `originContextTime`; a late start skips ahead instead of drifting. */
+export function startBuffer(context: BaseAudioContext, destination: AudioNode, buffer: AudioBuffer, originContextTime: number, media_us: number, end_us: number): AudioBufferSourceNode {
+  const node = context.createBufferSource();
+  node.buffer = buffer;
+  node.connect(destination);
+  const late = Math.max(0, context.currentTime - originContextTime);
+  const offset = media_us / 1_000_000 + late;
+  const duration = Math.min(buffer.duration, end_us / 1_000_000) - offset;
+  if (duration > 0) node.start(Math.max(context.currentTime, originContextTime), offset, duration);
+  return node;
+}

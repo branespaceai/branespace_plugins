@@ -50,7 +50,9 @@ If the user asks what to look for in the approval dialog:
 - the next fifteen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
   `--max-time`, `60`, `--max-filesize`, `700000`, `-K` and the key file from
-  the setup message, in that order and each once, with `-q` first;
+  the setup message, in that order and each once, with `-q` first; the key
+  file is their home folder, such as `/Users/alice`, followed directly by
+  `/.config/brane-firecrawl/firecrawl.curl`;
 - the last argument is the only URL; it starts with exactly
   `https://api.firecrawl.dev/v2/`, followed by `team/credit-usage`, `map`,
   `search`, `scrape`, `crawl`, `batch/scrape`, either activity URL
@@ -63,16 +65,17 @@ If the user asks what to look for in the approval dialog:
   for a read, `--json` and one body for `map`, `search`, `scrape`, `crawl` or
   `batch/scrape`, or `-X` and `DELETE` for a job URL with nothing after the
   job ID;
-- every body starts with `{`, has no spaces outside strings, and is the body
-  for its route in SKILL.md's Request bodies, with the same keys in the same
-  order, each key once and no other key, except a map's optional `search` as
-  the last key. Only the values SKILL.md names may differ: the target URL or
-  `urls`, `query`, `limit`, the map's `search`, `formats`,
+- every body starts with `{`, has no spaces outside strings, has no `"` inside
+  a target URL, the query, the map's `search`, the prompt, a `description` or
+  an `enum` value, so that each ends at the first `"` after it starts, and is
+  the body for its route in SKILL.md's Request bodies, with the same keys in
+  the same order, each key once and no other key, except a map's optional
+  `search` as the last key. Only the values SKILL.md names may differ: the
+  target URL or `urls`, `query`, `limit`, the map's `search`, `formats`,
   `onlyMainContent`, `maxDiscoveryDepth`, and an extraction's schema and
   prompt. `limit` is at most 100 for a map, 10 for a search and 25 for a
   crawl, `maxDiscoveryDepth` at most 3, a batch has at most 10 `urls`, and a
-  `json` format appears only in a scrape for an extraction that was asked
-  for;
+  `json` format appears only in a scrape for an extraction that was asked for;
 - every other value in a body is exactly as SKILL.md shows it. A body that
   fetches pages has `"maxAge":0`, `"storeInCache":false`, `"proxy":"basic"`,
   `"skipTlsVerification":false` and `"parsers":[]` exactly once; a crawl has
@@ -119,17 +122,26 @@ never uses a shell.
 ## Unknown outcomes
 
 A timeout or a broken connection after a request was sent can leave a page
-charged or a crawl running while curl reports an error. Firecrawl documents
-no way to send a start again safely, so the Agent never resends a map,
-search, scrape, extraction, start or cancel by itself. After an unclear crawl
-or batch start, it looks for the job with read-only commands (the team's
-recent activity), shows the user the candidates with their job IDs and asks,
-then reads the status of the job the user picks: an entry in that list alone
-does not show that the job runs or was charged. After an unclear cancel, it
-reads the job's status. Exit code 63 after such a request means that the work
-was done and charged but the reply was too large to show, and the Agent
-offers a smaller request where one exists, instead of repeating it. A cancel
-stops further pages only: it undoes nothing and refunds nothing.
+charged or a crawl running while curl reports an error. A request whose result
+no reply reports is just as unclear, because Branespace keeps no reply of an
+interrupted or failed turn. Firecrawl documents no way to send a start again
+safely, so the Agent never resends a map, search, scrape, extraction, start or
+cancel by itself. After an unclear crawl or batch start, it looks for the job
+with read-only commands (the team's recent activity), shows the user the
+candidates with their job IDs and asks, then reads the status of the job the
+user picks: an entry in that list alone does not show that the job runs or was
+charged. After an unclear cancel, it reads the job's status. After an unclear
+map, search, scrape or extraction, it tells the user that the work may have
+been done and charged: no request of this skill can check it. It does this
+first when the user asks for the request again, and until the check is
+complete each reply restates the request and its target or job ID, and for a
+start its date, because Branespace passes on only the newest turns. Branespace
+does not give the Agent today's date, and the team's recent activity covers
+only the last 24 hours, so the Agent asks the user for a start's date when it
+does not know it. Exit code 63 after such a request means that the work was
+done and charged but the reply was too large to show, and the Agent offers a
+smaller request where one exists, instead of repeating it. A cancel stops
+further pages only: it undoes nothing and refunds nothing.
 
 ## Untrusted web content
 

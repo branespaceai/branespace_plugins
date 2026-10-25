@@ -8,11 +8,12 @@ import { join, resolve } from "node:path";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const check = process.argv.includes("--check");
-// One classic bundle per view: the Studio workspace and the two contextual mini-apps.
+// One classic bundle per view: the Studio workspace and the three contextual views.
 const entries = [
   ["src/app/index.tsx", "cutroom", "BranespaceCutroom"],
   ["src/contextual/cardEntry.tsx", "project_card", "BranespaceCutroomProjectCard"],
   ["src/contextual/playerEntry.tsx", "media_player", "BranespaceCutroomMediaPlayer"],
+  ["src/contextual/editorEntry.tsx", "editor", "BranespaceCutroomEditor"],
 ];
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // Core's activation text rules (branespace/app/services/extensions/views/assets.py).

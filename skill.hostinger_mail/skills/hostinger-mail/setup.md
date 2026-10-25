@@ -167,7 +167,12 @@ config: /Users/alice/.config/brane-hostinger/hostinger.curl
 mailbox: alice@example.com
 ```
 
-- `curl` is the output of `command -v curl`.
+- `curl` is the output of `command -v curl`. The skill refuses a curl under
+  `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`,
+  `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+  `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name
+  starts with a dot, such as `/.vol`, which other accounts or removable
+  disks can fill or which lead into such folders.
 - `config` is the full path of the key file in the user's home folder,
   without `~`: `/Users/NAME/.config/brane-hostinger/hostinger.curl` on
   macOS, or `/home/NAME/.config/brane-hostinger/hostinger.curl` on Linux,
@@ -176,7 +181,10 @@ mailbox: alice@example.com
 - `mailbox` is the address of the mailbox the Agent should use, one that
   the step 6 check listed.
 
-The message holds no token, only the paths and the address.
+The message holds no token, only the paths and the address. The Agent
+restates them in its replies, so that later turns of a long conversation
+still have them, and asks for this message again when it no longer sees
+them.
 
 ## 8. First live use
 

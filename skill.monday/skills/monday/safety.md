@@ -53,9 +53,10 @@ If the user asks what to look for in the approval dialog:
   from the setup message;
 - the next seventeen arguments are exactly `-q`, `--proto`, `=https`,
   `--proto-redir`, `=https`, `--max-redirs`, `0`, `-sS`, `--fail-with-body`,
-  `--max-time`, `90`, `--max-filesize`, `700000`, `-K`, the key file from
-  the setup message, `-H` and `API-Version: 2026-07`, in that order and each
-  once, with `-q` first;
+  `--max-time`, `90`, `--max-filesize`, `700000`, `-K`, the key file from the
+  setup message, `-H` and `API-Version: 2026-07`, in that order and each once,
+  with `-q` first; the key file is their home folder, such as `/Users/alice`,
+  followed directly by `/.config/brane-monday/monday.curl`;
 - exactly three arguments follow: `--json`, one body, and
   `https://api.monday.com/v2`, which is the last argument and the whole URL,
   with nothing after `/v2`;
@@ -67,12 +68,14 @@ If the user asks what to look for in the approval dialog:
 - every ID is digits in quotes, never a bare number, and in a read it stands
   alone in square brackets; `page` is a number from 1 to 1,000; a cursor is
   the one from the previous items reply;
-- for a change, the board, the item or the group, the name, the values and
-  the update text are exactly the ones they agreed to in the conversation;
-  `values` holds 1 to 12 column IDs with only the shapes of SKILL.md's
-  Column values: a status as `{"index":` with the label's `id`, never
-  `"label"`, a checkbox as `{"checked":"true"}` or `null`, and a cleared
-  value as `null`, never `""`;
+- for a change, the board, the item or the group, the name, the values and the
+  update text are exactly the ones they agreed to in the conversation;
+  `values` holds 1 to 12 column IDs with only the shapes of SKILL.md's Column
+  values: a status as `{"index":` with the label's `id`, never `"label"`, a
+  checkbox as `{"checked":"true"}` or `null`, and a cleared value as `null`,
+  never `""`; no name or text holds `"`, and none in `values` holds `\`, so
+  that each ends at the first quote after its key, and none holds three spaces
+  or three line breaks in a row;
 - an update's text sits between `<p>` and `</p>`, with each line break as
   `<br>` and `&`, `<`, `>`, `"` and `'` as `&amp;`, `&lt;`, `&gt;`, `&quot;`
   and `&#x27;`, and nothing else in between;
@@ -94,15 +97,23 @@ never uses a shell.
   target and values in the conversation and the approval of the exact
   command. A user who wants reads only denies every mutation; the Agent
   never suggests widening permissions.
-- **Exact review.** The approval dialog shows the body as one quoted
-  argument, which is hard to read, especially with the values written as a
-  JSON string inside it, so the readable version goes in the conversation
-  first and the dialog must match it. The dialog shows each argument in JSON
+- **Exact review.** The approval dialog shows the body as one quoted argument,
+  which is hard to read, especially with the values written as a JSON string
+  inside it, so the readable version goes in the conversation first and the
+  dialog must match it. The conversation formats the Agent's Markdown, which
+  can hide a link or change how text looks, so the Agent shows names and texts
+  as plain text in fenced blocks. The dialog shows each argument in JSON
   quoting, which does not reveal invisible, bidirectional or look-alike
   characters, and the conversation does not reveal them either. The rule in
-  SKILL.md is what keeps them out: the Agent never writes such characters,
-  nor a space or line break at the start or end of a name or text, and
-  points out every character that is not plain ASCII.
+  SKILL.md is what keeps them out: the Agent never writes such characters, nor
+  a space or line break at the start or end of a name or text, and points out
+  every character that is not plain ASCII. The fenced blocks do not wrap, so a
+  run of spaces or blank lines could push the rest of the text out of view:
+  the Agent never writes three spaces or three line breaks in a row. A name or
+  a text never holds the ASCII double quote, and one in `values`, which is
+  JSON inside the body's JSON, never the backslash either, so that text inside
+  it cannot look like the body's own keys and values in the dialog; an update
+  writes its quotes as `&quot;`.
 - **Visible side effects.** A change is seen by everyone with access to the
   board. It may start the board's automations and integrations, notify
   people and send emails; this skill cannot see or limit what they do. A
@@ -119,20 +130,25 @@ never uses a shell.
   between them. monday.com offers no compare-and-swap for values, and a
   column's `revision` is not checked by any value change (not verified).
 - **Unknown outcomes.** monday.com answers most errors with HTTP 200, can
-  return an error together with partial data, and counts every request
-  towards its limits, even one that fails. The skill sends no idempotency
-  key: monday.com does not document what happens when the same key comes
-  with another body, an Agent-made key could repeat an earlier one, and curl
-  never retries. So a timeout, a broken connection, a server error, a rate
-  limit or an unexpected reply after a change is an unknown outcome: the
-  Agent never resends it by itself, sends no other change in that Run,
-  checks by reading only, and tells the user what it found. A match it
-  finds may not come from this change, so it never reports one as created
-  on its own; for a new item it looks for the agreed name in every group,
-  since an automation may have moved the item, and for an update it notes
-  the newest update right before the change and counts every newer update
-  by the user. Only on the user's explicit request does it prepare a new
-  review. A change that timed out can still land later, so the Agent reads
+  return an error together with partial data, and counts every request towards
+  its limits, even one that fails. The skill sends no idempotency key:
+  monday.com does not document what happens when the same key comes with
+  another body, an Agent-made key could repeat an earlier one, and curl never
+  retries. So a timeout, a broken connection, a server error, a rate limit or
+  an unexpected reply after a change is an unknown outcome, and so is an
+  agreed change whose result no reply reports, because Branespace keeps no
+  reply of an interrupted or failed turn: the Agent never resends it by
+  itself, sends no other change in that Run, checks by reading only, and tells
+  the user what it found. It runs that check first when the user asks for the
+  change again, and until the check is complete each reply restates the
+  target, the agreed values with the values before and, for an update, the
+  newest update before it, because Branespace passes on only the newest turns.
+  A match it finds may not come from this change, so it never reports one as
+  created on its own; for a new item it looks for the agreed name in every
+  group, since an automation may have moved the item, and for an update it
+  notes the newest update right before the change and counts every newer
+  update by the user. Only on the user's explicit request does it prepare a
+  new review. A change that timed out can still land later, so the Agent reads
   again right before any repeat the user asks for.
 - **No undo.** The skill cannot undo a change and never deletes or archives
   anything; the user can do that in monday.com.

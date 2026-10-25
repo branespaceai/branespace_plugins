@@ -60,8 +60,11 @@ rm ~/Downloads/PDFServicesSDK-credentials.zip
 The script accepts the file only if it is a regular file (not a link) owned
 by the user, with mode 0600 or 0400, in a folder that no other account can
 write. The user later gives the Agent the file's location, never its
-contents. If the contents ever went into a message, rotate the secret in the
-Adobe Developer Console at once (see below).
+contents. The Agent restates that location, and the region of step 4, in its
+replies, so that later turns of a long conversation still have them, and
+asks for them again when it no longer sees them. If the contents ever went
+into a message, rotate the secret in the Adobe Developer Console at once (see
+below).
 
 ## 4. Choose a region
 

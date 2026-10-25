@@ -80,6 +80,13 @@ _RETIRED = (
     "same recipients and subject as a send agreed earlier", "its sender, subject, date and size",
     "the message's `size` is in neither",
     "Only when the message's `size` is at most 600,000 bytes.",
+    # Wording that the port of the sibling reviews' hardening replaced on 2026-10-16: paths and
+    # the mailbox only from the setup message, quotes written into a subject or text, and curl's
+    # old reason for an absolute path.
+    "from the user's setup message. If the user", "both from the user's setup message;",
+    "The setup message also names the mailbox address", 'write `"` as `\\"`',
+    "text with many quotes", "separator characters, and no three spaces",
+    "and subjects and texts no three spaces", "is not on the sealed `PATH`",
 )
 
 
@@ -168,7 +175,7 @@ class DocumentTests(unittest.TestCase):
     def test_retired_wording_check_ignores_case(self) -> None:
         for text in ("The Skill Is Read-Only.", "It was NOT sent.", "MATCHING RULES ARE NOT "
                      "documented.", "Accept: Application/JSON", "it Saves A Draft",
-                     "[Branespace-mail:00]"):
+                     "[Branespace-mail:00]", "Long Text With Many Quotes"):
             self.assertTrue(_retired_in(text), text)
         self.assertEqual(_retired_in("The token is not read-only. Nothing was sent."), [])
 

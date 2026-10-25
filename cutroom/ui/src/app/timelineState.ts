@@ -1,14 +1,17 @@
 import { createMemo, createSignal, type Accessor } from "solid-js";
-import type { IsoMedia } from "../media/iso";
+import { describeSource, type MediaSource } from "../media/source";
+import { offlineMedia as offlineMediaList } from "./relink";
 import type { ProgramSources } from "../media/timelinePlayer";
 import { TimelineHistory } from "../timeline/history";
-import { clipDuration, emptyTimeline, frameDuration, timelineDuration, videoClipAt, type TimelineDocument, type TimelineMedia, type TimelineSettings, type TrackFlag } from "../timeline/model";
-import { addClip, addEffect, addTitle, moveClip, removeClip, removeEffect, setTrackFlags, splitClip, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle, type OperationResult } from "../timeline/operations";
+import { sameCut } from "../timeline/storage";
+import { clipDuration, clipEnd, emptyTimeline, frameDuration, timelineDuration, toFrameGrid, trackFlag, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineSettings, type TrackFlag } from "../timeline/model";
+import { addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle, type OperationResult } from "../timeline/operations";
+import { PROPERTY_LABELS, keyframesOf, neighbourKeyframe, type AnimatedProperty, type Easing } from "../timeline/keyframes";
 import { DEFAULT_TITLE, type EffectType, type TitleSpec, type TransitionType } from "../timeline/effects";
 import type { ClipEdit } from "../panels/ClipInspector";
 import type { TimelineEdit } from "../panels/Timeline";
 
-export interface SessionSource { id: string; file: File; iso: IsoMedia | null; fingerprint: string | null }
+export interface SessionSource { id: string; file: File; source: MediaSource | null; fingerprint: string | null }
 
 /** Timeline editing state: one history, a playhead, a selection and the edit handlers the panels call. */
 export function createTimelineState(options: { sources: Accessor<SessionSource[]>; report: (text: string, error?: boolean) => void }) {
@@ -17,6 +20,8 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   const [playhead, setPlayheadSignal] = createSignal(0);
   const [selectedClipId, setSelectedClipId] = createSignal<string | null>(null);
   const [historyState, setHistoryState] = createSignal({ canUndo: false, canRedo: false });
+  /** The animated property whose keyframes the timeline shows on the selected clip; the inspector steers it. */
+  const [shownProperty, setShownProperty] = createSignal<AnimatedProperty | null>(null);
   let dragBase: TimelineDocument | null = null;
 
   const sync = () => setHistoryState({ canUndo: history.canUndo, canRedo: history.canRedo });
@@ -30,14 +35,13 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   const duration = createMemo(() => timelineDuration(document()));
   const settings = () => document().settings;
   function setPlayhead(time_us: number) { setPlayheadSignal(Math.max(0, Math.min(Math.max(duration(), 0), Math.round(time_us)))); }
-  const programSources: ProgramSources = { media: (id) => options.sources().find((source) => source.id === id)?.iso ?? null };
-  const offlineMediaIds = createMemo(() => new Set(document().media.filter((media) => !programSources.media(media.id)).map((media) => media.id)));
+  const programSources: ProgramSources = { media: (id) => options.sources().find((source) => source.id === id)?.source ?? null };
+  /** Timeline media whose file is not open in this session; titles are never offline. */
+  const offlineMedia = createMemo(() => offlineMediaList(document(), programSources));
+  const offlineMediaIds = createMemo(() => new Set(offlineMedia().map((media) => media.id)));
 
   function describe(source: SessionSource): TimelineMedia | null {
-    const iso = source.iso;
-    if (!iso) return null;
-    return { id: source.id, name: source.file.name, size_bytes: source.file.size, fingerprint: source.fingerprint ?? "", duration_us: iso.duration_us,
-      width: iso.video?.width ?? null, height: iso.video?.height ?? null, has_video: iso.video !== null, has_audio: iso.audio !== null };
+    return source.source ? describeSource(source.id, source.source, source.fingerprint ?? "") : null;
   }
   function addSource(sessionId: string, track?: number, time_us?: number): boolean {
     const source = options.sources().find((item) => item.id === sessionId);
@@ -52,6 +56,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     dragBase ??= document();
     const base = dragBase;
     const result = edit.kind === "move" ? moveClip(base, edit.clipId, edit.start_us, edit.track)
+      : edit.kind === "keyframe" ? moveKeyframe(base, edit.clipId, edit.property, edit.from_us, edit.time_us)
       : edit.kind === "trim_start" ? trimClipStart(base, edit.clipId, edit.time_us) : trimClipEnd(base, edit.clipId, edit.time_us);
     if (result.ok) setDocument(history.replace(result.document));
   }
@@ -64,11 +69,42 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     commit(current);
   }
   function selectedOrUnderPlayhead(): string | null { return selectedClipId() ?? videoClipAt(document(), playhead())?.id ?? null; }
-  function split() { const id = selectedOrUnderPlayhead(); if (id) apply(splitClip(document(), id, playhead())); }
+  /** What Split cuts: the selected clip when the playhead is inside it, otherwise every clip under the playhead on an unlocked track. */
+  function splitTargets(): TimelineClip[] {
+    const current = document();
+    const at = toFrameGrid(playhead(), current.settings);
+    const inside = (clip: TimelineClip) => clip.start_us < at && at < clipEnd(clip);
+    const selected = current.clips.find((clip) => clip.id === selectedClipId());
+    if (selected && inside(selected)) return trackFlag(current, selected.track, "locked") ? [] : [selected];
+    return current.clips.filter((clip) => inside(clip) && !trackFlag(current, clip.track, "locked"));
+  }
+  const canSplit = createMemo(() => splitTargets().length > 0);
+  /** Cuts at the playhead as Premiere's Add Edit does: one history entry whether one clip or every unlocked track is cut. */
+  function split() {
+    const targets = splitTargets();
+    if (!targets.length) { options.report("Nothing to split: put the playhead inside a clip on an unlocked track.", true); return; }
+    let next = document();
+    let tail: string | undefined;
+    for (const clip of targets) {
+      const result = splitClip(next, clip.id, playhead());
+      if (!result.ok) { options.report(result.reason, true); return; }
+      next = result.document; tail = result.clipId;
+    }
+    commit(next);
+    if (targets.length === 1 && tail) setSelectedClipId(tail);
+    options.report(targets.length === 1 ? "Split the clip at the playhead." : `Split ${targets.length} clips at the playhead.`);
+  }
   function remove() { const id = selectedClipId(); if (!id) return; if (apply(removeClip(document(), id))) setSelectedClipId(null); }
   function trimToPlayhead(edge: "start" | "end") {
     const id = selectedOrUnderPlayhead(); if (!id) return;
     apply(edge === "start" ? trimClipStart(document(), id, playhead()) : trimClipEnd(document(), id, playhead()));
+  }
+  /** Installs a cut that arrived from outside the tab (a saved record). The same cut keeps the editing history; returns whether the cut changed. */
+  function load(next: TimelineDocument): boolean {
+    if (sameCut(document(), next)) return false;
+    dragBase = null;
+    setDocument(history.reset(next)); sync(); setSelectedClipId(null); setPlayheadSignal(0); setShownProperty(null);
+    return true;
   }
   function undo() { setDocument(history.undo()); sync(); setSelectedClipId(null); }
   function redo() { setDocument(history.redo()); sync(); setSelectedClipId(null); }
@@ -86,9 +122,31 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     if (dragBase) { const base = dragBase; dragBase = null; history.replace(base); }
     commit(result.document);
   }
+  /** Inspector edits land at the playhead: a keyframe for animated properties, the static value otherwise. */
   function editClip(edit: ClipEdit, transient: boolean) {
     const id = selectedClipId(); if (!id) return;
-    applyProperty(updateClip(document(), id, edit), transient);
+    applyProperty(applyClipEdit(document(), id, edit, playhead()), transient);
+  }
+  /** The stopwatch: on converts the static value into a keyframe at the playhead, off keeps the value at the playhead. */
+  function animateProperty(property: AnimatedProperty, animated: boolean) {
+    const id = selectedClipId(); if (!id) return;
+    if (!apply(setAnimated(document(), id, property, animated, playhead()))) return;
+    setShownProperty(animated ? property : null);
+    options.report(animated ? `${PROPERTY_LABELS[property]} animated: edits now set keyframes at the playhead.` : `${PROPERTY_LABELS[property]} keyframes removed.`);
+  }
+  /** The keyframe navigator: add or remove the keyframe at the playhead, or jump to the neighbouring one. */
+  function keyframeAction(property: AnimatedProperty, action: "toggle" | "previous" | "next") {
+    const clip = selectedClip(); if (!clip) return;
+    setShownProperty(property);
+    if (action === "toggle") { apply(toggleKeyframe(document(), clip.id, property, playhead())); return; }
+    const frames = keyframesOf(clip, property); if (!frames) return;
+    const target = neighbourKeyframe(frames, playhead() - clip.start_us, action === "next" ? 1 : -1);
+    if (target) setPlayhead(clip.start_us + target.t_us);
+  }
+  function easeKeyframe(property: AnimatedProperty, ease: Easing) {
+    const id = selectedClipId(); if (!id) return;
+    setShownProperty(property);
+    apply(setKeyframeEase(document(), id, property, playhead(), ease));
   }
   function addClipEffect(type: EffectType) { const id = selectedClipId(); if (id) apply(addEffect(document(), id, type)); }
   /** Applies an effect to a named clip, as a drop from the effects browser does, and selects it. */
@@ -124,8 +182,9 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   const selectedMedia = createMemo(() => { const clip = selectedClip(); return clip ? document().media.find((media) => media.id === clip.media_id) ?? null : null; });
   const selectedOnVideoTrack = createMemo(() => { const clip = selectedClip(); return clip ? document().tracks[clip.track]?.kind === "video" : false; });
 
-  return { document, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, programSources,
-    addSource, previewEdit, commitEdit, split, remove, trimToPlayhead, undo, redo, applySettings, nudge,
-    editClip, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle, selectedClip, selectedMedia, selectedOnVideoTrack };
+  return { document, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
+    addSource, load, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
+    editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle,
+    selectedClip, selectedMedia, selectedOnVideoTrack };
 }
 export type TimelineState = ReturnType<typeof createTimelineState>;
