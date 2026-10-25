@@ -1,14 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../src/compute/client";
-import { newScene } from "../src/document/scene";
-import { DocumentSession } from "../src/document/session";
-import { decodeSceneFile, encodeSceneFile, SCENE_MEDIA_TYPE } from "../src/format/sceneFile";
-import { fakeView } from "./support";
+import { ComputeClient } from "../../src/compute/client";
+import { newScene } from "../../src/document/scene";
+import { DocumentSession } from "../../src/document/session";
+import { decodeSceneFile, encodeSceneFile, SCENE_MEDIA_TYPE } from "../../src/format/sceneFile";
+import { fakeView } from "../support/support";
 
 const compute = new ComputeClient();
 const sceneBlob = async (name: string) => encodeSceneFile({ ...newScene(), name }, [], compute);
-const rename = (session: DocumentSession, name: string) => session.edit((scene) => ({ ...scene, name }));
+const rename = (session: DocumentSession, name: string) => session.apply("Rename", (scene) => ({ ...scene, name }));
 
 describe("document session", () => {
   it("does nothing with files until the host is connected", async () => {
@@ -76,7 +76,8 @@ describe("document session", () => {
     };
     rename(session, "Before");
     const saving = session.save();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Encoding takes a few tasks, longer under load; wait until the dialog is actually open.
+    while (host.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     rename(session, "After");
     release();
     await saving;

@@ -1,16 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../src/compute/client";
-import { newScene, type Scene } from "../src/document/scene";
-import { CHUNK_HEADER_BYTES, HEADER_BYTES, readContainer, writeContainer, type ContainerChunk } from "../src/format/chunks";
-import { FLAG_ANCILLARY, FLAG_COPY_SAFE, FLAG_DEFLATE, encodePayload, sha256 } from "../src/format/payload";
-import { decodeSceneFile, encodeSceneFile, SceneFileError } from "../src/format/sceneFile";
+import { ComputeClient } from "../../src/compute/client";
+import { newScene, type Scene } from "../../src/document/scene";
+import { CHUNK_HEADER_BYTES, HEADER_BYTES, readContainer, writeContainer, type ContainerChunk } from "../../src/format/chunks";
+import { FLAG_ANCILLARY, FLAG_COPY_SAFE, FLAG_DEFLATE, encodePayload, sha256 } from "../../src/format/payload";
+import { decodeSceneFile, encodeSceneFile, SceneFileError } from "../../src/format/sceneFile";
 
 const compute = new ComputeClient();
 const bytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 const bigScene = (): Scene => ({
   ...newScene(), name: "Desk lamp",
-  nodes: Array.from({ length: 60 }, (_, index) => ({ id: `n${index}`, kind: "future_box", name: `Box ${index}`, params: { width: index } })),
+  nodes: Array.from({ length: 60 }, (_, index) => {
+    const raw = { id: `n${index}`, kind: "future_box", name: `Box ${index}`, params: { width: index } };
+    return { type: "foreign" as const, id: raw.id, name: raw.name, kind: raw.kind, raw };
+  }),
 });
 
 async function chunk(id: string, flags: number, text: string): Promise<ContainerChunk> {
@@ -97,7 +100,7 @@ describe(".shumbark files", () => {
       const payload = await encodePayload(raw, false);
       return writeContainer([{ id: "SCNE", flags: 0, rawLength: payload.rawLength, sha256: payload.sha256, stored: new Blob([raw]) }]);
     };
-    const future = { format: "shumbark.scene", version: 1, name: "Future", units: "meters", grid: { spacing: 1, major_every: 5 }, nodes: [{ kind: "torus_knot", p: 3 }], lights: [{ kind: "sky" }] };
+    const future = { format: "shumbark.scene", version: 1, name: "Future", units: "meters", grid: { spacing: 1, major_every: 5 }, nodes: [{ id: "n9", kind: "torus_knot", name: "Knot", p: 3 }], lights: [{ kind: "sky" }] };
     const opened = await decodeSceneFile(await encode(future), compute);
     expect(opened.scene.extra).toEqual({ lights: [{ kind: "sky" }] });
     const again = await decodeSceneFile(await encodeSceneFile(opened.scene, [], compute), compute);

@@ -4,17 +4,36 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.1 is an R&D preview of the editor's foundations. It has no
-modelling tools yet; modelling, mesh editing, materials, animation and
-rendering come in later releases.
+Release 0.0.2 is an R&D preview: you can build scenes from the standard
+primitives. Mesh editing, modifiers, materials, animation and rendering
+come in later releases.
 
-## What works in 0.0.1
+## What works in 0.0.2
 
+- **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
+  Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
+  (or the Model menu), then drag in a viewport: the first drag sets the
+  base or radius, and each further click sets the height or second radius.
+  Objects build on the plane each view faces, or on the home grid in
+  Perspective.
+- **Command Panel**: Create and Modify tabs with Name and Color and the
+  object's parameters as spinners. Click an arrow to step, drag on the
+  arrows to change the value live, right-click them to reset, or type a
+  value. The Create tab keeps your values for the next object.
+- **Selection**: click an object, drag a region, add with Ctrl (⌘ on a
+  Mac) and take away with Alt; Select All, None and Invert, Select by Name,
+  and Delete. Select and Move drags the selection on the view's plane.
+- **Undo and Redo** of every change, each step named in the Edit menu. A
+  spinner drag or a move is one step, and undo brings the selection back.
+- **Grid snap**: snap creation and moves to the home grid's points.
+- **Shading per viewport**: Smooth + Highlights, Facets + Highlights or
+  Wireframe, and Edged Faces. Orthographic views start as wireframes and
+  Perspective shaded, with default lights that follow each view.
 - **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
   and Help. Areas that are not built yet are shown as not available.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
-  with a maximize toggle.
+  with a maximize toggle and Zoom Extents All.
 - **Navigation**: wheel zoom about the cursor, middle-button pan,
   Alt + middle-button arc rotate in Perspective, and Pan View and Arc
   Rotate buttons for a mouse or trackpad without a middle button.
@@ -54,6 +73,16 @@ bar shows when there are some.
 | Action | Key or mouse |
 | --- | --- |
 | Open, Save, Save As | Ctrl+O, Ctrl+S, Ctrl+Shift+S (⌘ on a Mac) |
+| Undo, Redo | Ctrl+Z, Ctrl+Y (⌘Z, ⇧⌘Z on a Mac) |
+| Select Object, Select and Move | Q, W |
+| Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
+| Select by Name | H |
+| Delete the selection | Delete |
+| Snap to grid points | S |
+| Wireframe or shaded, Edged Faces (active viewport) | F3, F4 |
+| Add to or take from the selection | Ctrl or Alt + click or drag |
+| Square base while creating | Ctrl + drag |
+| Cancel creating or moving | Right-click or Esc |
 | Maximize Viewport Toggle | Alt+W |
 | Top, Front, Left, Perspective, Bottom | T, F, L, P, B |
 | Show or hide the home grid | G |

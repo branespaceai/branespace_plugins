@@ -1,12 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { commandFor, isMacPlatform, shortcutLabel, type KeyLike } from "../src/app/keys";
-import { studioMenus, type MenuActions, type MenuItem, type MenuState } from "../src/app/menus";
+import { commandFor, isMacPlatform, shortcutLabel, type KeyLike } from "../../src/app/keys";
+import { studioMenus, type MenuActions, type MenuItem, type MenuState } from "../../src/app/menus";
 
 const key = (code: string, modifiers: Partial<KeyLike> = {}): KeyLike =>
   ({ key: "", code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers });
 const actions = new Proxy({}, { get: () => () => undefined }) as MenuActions;
-const state: MenuState = { busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective", mac: false };
+const state: MenuState = {
+  busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
+  activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, mac: false,
+};
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));
 
@@ -23,6 +26,19 @@ describe("keyboard", () => {
     expect(commandFor(key("KeyT", { shiftKey: true }), false)).toBeUndefined();
     expect(commandFor(key("KeyN", { ctrlKey: true }), false)).toBeUndefined();
     expect(commandFor(key("F5"), false)).toBeUndefined();
+    expect([commandFor(key("KeyQ"), false), commandFor(key("KeyW"), false), commandFor(key("KeyS"), false), commandFor(key("KeyH"), false)])
+      .toEqual(["tool_select", "tool_move", "toggle_snap", "select_by_name"]);
+    expect([commandFor(key("KeyA", { ctrlKey: true }), false), commandFor(key("KeyD", { metaKey: true }), true), commandFor(key("Backspace"), true)])
+      .toEqual(["select_all", "select_none", "delete"]);
+  });
+
+  it("maps undo, redo and the viewport shading keys", () => {
+    expect([commandFor(key("KeyZ", { metaKey: true }), true), commandFor(key("KeyZ", { metaKey: true, shiftKey: true }), true)]).toEqual(["undo", "redo"]);
+    expect([commandFor(key("KeyZ", { ctrlKey: true }), false), commandFor(key("KeyY", { ctrlKey: true }), false)]).toEqual(["undo", "redo"]);
+    expect(commandFor(key("KeyY", { metaKey: true }), true)).toBeUndefined();
+    expect(commandFor(key("KeyZ"), false)).toBe("zoom_extents_all");
+    expect([commandFor(key("F3"), false), commandFor(key("F4"), true)]).toEqual(["toggle_wireframe", "toggle_edged_faces"]);
+    expect([shortcutLabel("undo", true), shortcutLabel("redo", true), shortcutLabel("redo", false)]).toEqual(["⌘Z", "⇧⌘Z", "Ctrl+Y"]);
   });
 
   it("labels shortcuts for each platform", () => {
@@ -37,10 +53,17 @@ describe("main menu", () => {
     const menus = studioMenus(state, actions);
     expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
     const all = items(menus);
-    for (const id of ["model.none", "animation.none", "materials.none", "rendering.none", "edit.undo"]) expect(all.get(id)?.enabled).toBe(false);
+    for (const id of ["animation.none", "materials.none", "rendering.none", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
+    expect([all.get("model.box")?.enabled, all.get("model.box")?.checked, all.get("model.plane")?.label]).toEqual([true, false, "Plane"]);
     expect(all.get("view.perspective")?.checked).toBe(true);
     expect(all.get("view.top")?.checked).toBe(false);
     expect(all.get("file.save")?.shortcut).toBe("Ctrl+S");
+    expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked]).toEqual([false, false]);
+  });
+
+  it("names the step that Undo and Redo would change", () => {
+    const all = items(studioMenus({ ...state, undoLabel: "Create Box001", redoLabel: "Delete Box002" }, actions));
+    expect([all.get("edit.undo")?.label, all.get("edit.undo")?.enabled, all.get("edit.redo")?.label]).toEqual(["Undo Create Box001", true, "Redo Delete Box002"]);
   });
 
   it("disables file actions while one runs or when the host does not offer them", () => {

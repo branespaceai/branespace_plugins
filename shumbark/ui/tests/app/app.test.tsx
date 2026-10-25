@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
-import { App } from "../src/app/App";
-import { ComputeClient } from "../src/compute/client";
-import { decodeSceneFile } from "../src/format/sceneFile";
-import { fakeView } from "./support";
+import { App } from "../../src/app/App";
+import { ComputeClient } from "../../src/compute/client";
+import { decodeSceneFile } from "../../src/format/sceneFile";
+import { fakeView } from "../support/support";
 
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });
+// jsdom lacks ResizeObserver, which the Command Panel's tab indicator needs; nothing here resizes.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 
 function mount(view = fakeView()) {
   // jsdom has no WebGL; return null instead of logging "not implemented".

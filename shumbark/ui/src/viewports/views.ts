@@ -33,10 +33,30 @@ export const ORTHO_AXES: Record<OrthoType, { readonly right: Vec3; readonly up: 
   right: { right: [0, 1, 0], up: [0, 0, 1] },
 };
 
+export type ShadedStyle = "smooth" | "facets";
+export type Shading = ShadedStyle | "wireframe";
+export const SHADINGS: readonly Shading[] = ["smooth", "facets", "wireframe"];
+export const SHADING_LABELS: Record<Shading, string> = { smooth: "Smooth + Highlights", facets: "Facets + Highlights", wireframe: "Wireframe" };
+/**
+ * How a viewport draws objects. It belongs to the viewport, not its camera, so switching the view keeps it;
+ * the shaded style is remembered while the viewport shows wireframes, so F3 toggles back to it.
+ */
+export interface ViewDisplay { readonly wireframe: boolean; readonly shaded: ShadedStyle; readonly edgedFaces: boolean }
+
+export const shadingOf = (display: ViewDisplay): Shading => (display.wireframe ? "wireframe" : display.shaded);
+export function withShading(display: ViewDisplay, shading: Shading): ViewDisplay {
+  return shading === "wireframe" ? { ...display, wireframe: true } : { ...display, wireframe: false, shaded: shading };
+}
+
 /** The default four-viewport arrangement: Top, Front, Left and Perspective. */
 export const DEFAULT_SLOTS: readonly ViewType[] = ["top", "front", "left", "perspective"];
 export const MAX_PITCH = (89 * Math.PI) / 180;
 const DEFAULT_FOV = 45;
+
+/** Orthographic views start as wireframes and Perspective shaded, as in the classic layout. */
+export function homeDisplay(type: ViewType): ViewDisplay {
+  return { wireframe: type !== "perspective", shaded: "smooth", edgedFaces: false };
+}
 
 export function homeView(type: ViewType, grid: GridSettings): ViewState {
   const extent = grid.spacing * 10;
@@ -65,12 +85,15 @@ export function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
-/** Camera placement and screen axes for any view state. */
-export function cameraFrame(state: ViewState): { position: Vec3; right: Vec3; up: Vec3; forward: Vec3 } {
+/**
+ * Camera placement and screen axes for any view state. Orthographic cameras stand back far enough to see
+ * everything within `reach` of the origin, so no object is cut off in front of or behind the grid.
+ */
+export function cameraFrame(state: ViewState, reach = 0): { position: Vec3; right: Vec3; up: Vec3; forward: Vec3 } {
   if (state.kind === "ortho") {
     const { right, up } = ORTHO_AXES[state.type];
     const back = cross(right, up);
-    const distance = Math.max(1e4, state.halfHeight * 100);
+    const distance = Math.max(1e4, state.halfHeight * 100, 2 * (reach + Math.hypot(...state.target)));
     const position: Vec3 = [state.target[0] + back[0] * distance, state.target[1] + back[1] * distance, state.target[2] + back[2] * distance];
     return { position, right, up, forward: [-back[0], -back[1], -back[2]] };
   }

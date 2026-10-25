@@ -1,21 +1,31 @@
+import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Switch } from "solid-js";
 import { ComputeClient } from "../compute/client";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
+import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
+import { setSettings } from "../document/edits";
 import { formatLength, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
+import { PRIMITIVES } from "../geometry/objects/primitives";
 import { followHostAppearance } from "../host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
+import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
+import { sceneBounds, zoomExtents } from "../viewports/extents";
+import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
 import { ViewportArea } from "../viewports/ViewportArea";
-import { changeViewType, DEFAULT_SLOTS, homeView, viewType, type ViewState, type ViewType } from "../viewports/views";
+import {
+  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, viewType, type ViewDisplay, type ViewState, type ViewType,
+} from "../viewports/views";
+import { createEditing, type MainTool } from "./editing";
 import { commandFor, isMacPlatform, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "./MenuBar";
 import { studioMenus, type MenuActions } from "./menus";
 import { StatusBar, type NavigationTool } from "./StatusBar";
 import { runSystemCheck } from "./systemCheck";
 
-type Dialog = { kind: "scene" | "system" | "shortcuts" | "about" } | { kind: "discard"; then: () => void };
+type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" } | { kind: "discard"; then: () => void };
 
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
 
@@ -26,7 +36,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.closest('[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"]') !== null;
 }
 
-/** Shumbark Studio 3D: the main menu, four viewports and the status bar. */
+/** Shumbark Studio 3D: the main menu and tools, four viewports, the Command Panel and the status bar. */
 export function App(props: { view?: BraneView }) {
   const view = props.view ?? hostView();
   const compute = new ComputeClient(view?.workerAccess ? async () => {
@@ -38,20 +48,35 @@ export function App(props: { view?: BraneView }) {
   const mac = isMacPlatform(navigator.platform ?? "");
   const [connected, setConnected] = createSignal<BraneView>();
   const [views, setViews] = createSignal<ViewState[]>(homeViews(session.scene()));
+  const [displays, setDisplays] = createSignal<ViewDisplay[]>(DEFAULT_SLOTS.map(homeDisplay));
   const [active, setActive] = createSignal(3);
   const [maximized, setMaximized] = createSignal<number>();
   const [gridVisible, setGridVisible] = createSignal(true);
   const [tool, setTool] = createSignal<NavigationTool>("select");
   const [dialog, setDialog] = createSignal<Dialog>();
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
+  const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
+  const editing = createEditing(session, setNotice);
+  const choose = (next: MainTool) => {
+    editing.choose(next);
+    if (next.kind === "create") setPanelTab("create");
+  };
   let renderer: RendererInfo | undefined;
+  // Width over height per slot, kept from the last layout that showed it (a maximized view hides the others).
+  const aspects = DEFAULT_SLOTS.map(() => 1);
+  const onLayout = (rects: readonly SlotRect[]) => { for (const rect of rects) if (rect.height > 0) aspects[rect.slot] = rect.width / rect.height; };
 
   // A new document message replaces any viewport hint.
   createEffect(on(session.status, () => setNotice(undefined), { defer: true }));
 
   const resetViews = () => setViews(views().map((state) => homeView(viewType(state), session.scene().grid)));
   const setView = (slot: number, state: ViewState) => setViews((list) => list.map((item, index) => (index === slot ? state : item)));
-  const guard = (next: () => void) => { if (session.dirty()) setDialog({ kind: "discard", then: next }); else next(); };
+  const setDisplay = (slot: number, display: ViewDisplay) => setDisplays((list) => list.map((item, index) => (index === slot ? display : item)));
+  const activeDisplay = () => displays()[active()] ?? homeDisplay(viewType(views()[active()]!));
+  const guard = (next: () => void) => {
+    editing.interrupt();
+    if (session.dirty()) setDialog({ kind: "discard", then: next }); else next();
+  };
 
   const actions: MenuActions = {
     newScene: () => guard(() => { session.newDocument(); resetViews(); }),
@@ -60,11 +85,26 @@ export function App(props: { view?: BraneView }) {
     saveAs: () => { void session.saveAs(); },
     exportDescription: () => { void session.exportDescription(); },
     sceneSettings: () => setDialog({ kind: "scene" }),
+    // Undo during a creation or a drag only drops it.
+    undo: () => { if (!editing.interrupt()) session.undo(); },
+    redo: () => { if (!editing.pointerTool().engaged()) session.redo(); },
+    deleteSelection: editing.deleteSelection,
+    selectAll: editing.selectAll,
+    selectNone: editing.selectNone,
+    selectInvert: editing.selectInvert,
+    selectByName: () => { editing.interrupt(); setDialog({ kind: "names" }); },
+    create: (kind) => choose(editing.creating() === kind ? { kind: "select" } : { kind: "create", primitive: kind }),
     toggleMaximize: () => setMaximized((current) => (current === undefined ? active() : undefined)),
     toggleGrid: () => setGridVisible((visible) => !visible),
-    // The scene has no objects yet, so its extents are the home grid.
-    zoomExtentsAll: () => resetViews(),
+    // An empty scene's extents are the home grid.
+    zoomExtentsAll: () => {
+      const bounds = sceneBounds(session.scene());
+      if (!bounds) return resetViews();
+      setViews(views().map((state, slot) => zoomExtents(state, bounds, aspects[slot] ?? 1)));
+    },
     setActiveView: (type) => setView(active(), changeViewType(views()[active()]!, type)),
+    toggleWireframe: () => setDisplay(active(), { ...activeDisplay(), wireframe: !activeDisplay().wireframe }),
+    toggleEdgedFaces: () => setDisplay(active(), { ...activeDisplay(), edgedFaces: !activeDisplay().edgedFaces }),
     shortcuts: () => setDialog({ kind: "shortcuts" }),
     systemCheck: () => setDialog({ kind: "system" }),
     about: () => setDialog({ kind: "about" }),
@@ -75,10 +115,26 @@ export function App(props: { view?: BraneView }) {
       case "open": return actions.open();
       case "save": return actions.save();
       case "save_as": return actions.saveAs();
+      case "undo": return actions.undo();
+      case "redo": return actions.redo();
+      case "toggle_wireframe": return actions.toggleWireframe();
+      case "toggle_edged_faces": return actions.toggleEdgedFaces();
       case "toggle_maximize": return actions.toggleMaximize();
       case "toggle_grid": return actions.toggleGrid();
       case "zoom_extents_all": return actions.zoomExtentsAll();
-      case "cancel_tool": return setTool("select");
+      case "tool_select": return choose({ kind: "select" });
+      case "tool_move": return choose({ kind: "move" });
+      case "toggle_snap": return editing.toggleSnap();
+      case "delete": return actions.deleteSelection();
+      case "select_all": return actions.selectAll();
+      case "select_none": return actions.selectNone();
+      case "select_invert": return actions.selectInvert();
+      case "select_by_name": return actions.selectByName();
+      case "cancel_tool":
+        if (editing.interrupt()) return;
+        if (tool() !== "select") return setTool("select");
+        if (editing.creating()) choose({ kind: "select" });
+        return;
       default: return actions.setActiveView(command.slice("view_".length) as ViewType);
     }
   };
@@ -119,6 +175,12 @@ export function App(props: { view?: BraneView }) {
     gridVisible: gridVisible(),
     maximized: maximized() !== undefined,
     activeView: viewType(views()[active()]!),
+    activeDisplay: activeDisplay(),
+    undoLabel: session.undoLabel(),
+    redoLabel: session.redoLabel(),
+    hasObjects: session.scene().nodes.some((node) => node.type === "primitive" && !node.hidden && !node.frozen),
+    hasSelection: session.selection().length > 0,
+    creating: editing.creating(),
     mac,
   }, actions));
 
@@ -128,6 +190,12 @@ export function App(props: { view?: BraneView }) {
   };
   const shortcutRows = (): InfoRow[] => [
     ["Open a scene", shortcutLabel("open", mac)], ["Save", shortcutLabel("save", mac)], ["Save As", shortcutLabel("save_as", mac)],
+    ["Undo", shortcutLabel("undo", mac)], ["Redo", shortcutLabel("redo", mac)],
+    ["Select Object, Select and Move", "Q, W"], ["Snap to grid points", "S"], ["Delete the selection", "Delete"],
+    ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
+    ["Select by Name", "H"], ["Add to or take from the selection", `${mac ? "⌘" : "Ctrl"} or Alt + click`],
+    ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
+    ["Wireframe or shaded, active viewport", "F3"], ["Edged Faces, active viewport", "F4"],
     ["Maximize Viewport Toggle", shortcutLabel("toggle_maximize", mac)], ["Show or hide the home grid", "G"], ["Zoom Extents All", "Z"],
     ["Top, Front, Left, Perspective, Bottom view", "T, F, L, P, B"], ["Leave Pan View or Arc Rotate", "Esc or right-click"],
     ["Zoom", "Mouse wheel"], ["Pan", "Middle-button drag"], ["Arc Rotate (Perspective)", "Alt + middle-button drag"],
@@ -137,22 +205,46 @@ export function App(props: { view?: BraneView }) {
     return runSystemCheck({ view: connected(), compute, renderer, viewport: { width: box?.width ?? 0, height: box?.height ?? 0 }, pixelRatio: window.devicePixelRatio || 1 });
   };
   const closeDialog = () => setDialog(undefined);
+  const selectionLabel = () => {
+    const count = session.selection().length;
+    return count === 0 ? "None Selected" : count === 1 ? "1 Object Selected" : `${count} Objects Selected`;
+  };
+  const toolButton = (label: string, title: string, pressed: () => boolean, run: () => void) =>
+    <Button variant="quiet" size="small" class="sb-tool-button" title={title} aria-pressed={pressed()}
+      data-active={pressed() ? "" : undefined} onClick={run}>{label}</Button>;
+  const tools = <div class="sb-tools" role="toolbar" aria-label="Main toolbar">
+    {toolButton("Select", "Select Object (Q)", () => editing.mainTool().kind === "select", () => choose({ kind: "select" }))}
+    {toolButton("Move", "Select and Move (W)", () => editing.mainTool().kind === "move", () => choose({ kind: "move" }))}
+    {toolButton("Snap", "Snap to grid points (S)", editing.snapping, () => editing.toggleSnap())}
+  </div>;
 
   return <div class="sb-studio">
-    <MenuBar menus={menus()} />
+    <MenuBar menus={menus()} tools={tools} />
     <main class="sb-main">
-      <ViewportArea views={views()} grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} onActivate={setActive} onView={setView} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
-        onViewType={(slot, type) => setView(slot, changeViewType(views()[slot]!, type))}
+      <ViewportArea views={views()} displays={displays()} scene={session.scene()} selection={session.selection()}
+        grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
+        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()}
+        onEditIdleCancel={() => { if (editing.creating()) choose({ kind: "select" }); }}
+        onActivate={setActive} onView={setView} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
+        onViewType={(slot, type) => setView(slot, changeViewType(views()[slot]!, type))} onDisplay={setDisplay} onLayout={onLayout}
         onRenderer={(info) => { renderer = info; }} onStatus={setNotice} />
+      <CommandPanel session={session} tab={panelTab()} onTab={setPanelTab} creating={editing.creating()} lastCreated={editing.lastCreated()}
+        onCreate={(kind) => choose(kind ? { kind: "create", primitive: kind } : { kind: "select" })}
+        creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10} />
     </main>
-    <StatusBar status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
+    <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
       gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} tool={tool()}
       maximized={maximized() !== undefined} onTool={setTool} onZoomExtentsAll={actions.zoomExtentsAll} onToggleMaximize={actions.toggleMaximize} />
     <Switch>
       <Match when={dialog()?.kind === "scene"}>
         <SceneSettingsDialog initial={{ name: session.scene().name, units: session.scene().units, grid: session.scene().grid }}
-          onClose={closeDialog} onApply={(settings) => { session.edit((scene) => ({ ...scene, ...settings })); closeDialog(); }} />
+          onClose={closeDialog} onApply={(settings) => { session.apply("Scene Settings", (scene) => setSettings(scene, settings)); closeDialog(); }} />
+      </Match>
+      <Match when={dialog()?.kind === "names"}>
+        <SelectByNameDialog selected={session.selection()} onClose={closeDialog}
+          entries={session.scene().nodes.flatMap((node) => node.type === "primitive" && !node.hidden && !node.frozen
+            ? [{ id: node.id, name: node.name, kind: PRIMITIVES[node.kind].label }] : [])}
+          onSelect={(ids) => { session.select(ids); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "system"}><SystemCheckDialog run={systemCheck} onClose={closeDialog} /></Match>
       <Match when={dialog()?.kind === "shortcuts"}><ShortcutsDialog rows={shortcutRows()} onClose={closeDialog} /></Match>

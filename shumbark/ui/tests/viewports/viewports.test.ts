@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { newScene } from "../src/document/scene";
-import { gridLines, gridPlaneFor } from "../src/viewports/grid";
-import { layoutSlots, toNdc } from "../src/viewports/layout";
-import { orbitView, panView, wheelFactor, zoomView } from "../src/viewports/navigation";
-import { cameraFrame, changeViewType, cross, homeView, MAX_PITCH, ORTHO_AXES, pixelsPerUnit, type Vec3, type ViewState } from "../src/viewports/views";
+import { newScene } from "../../src/document/scene";
+import { gridLines, gridPlaneFor } from "../../src/viewports/grid";
+import { layoutSlots, toNdc } from "../../src/viewports/layout";
+import { orbitView, panView, wheelFactor, zoomView } from "../../src/viewports/navigation";
+import { cameraFrame, changeViewType, cross, homeView, MAX_PITCH, ORTHO_AXES, pixelsPerUnit, type Vec3, type ViewState } from "../../src/viewports/views";
 
 const grid = newScene().grid;
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

@@ -1,23 +1,43 @@
 import { Button, DropdownMenu, Icon } from "@brane-uikit";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import type { GridSettings } from "../document/scene";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { Vector2 } from "three";
+import type { GridSettings, Scene } from "../document/scene";
+import type { Region } from "../interaction/picking";
+import type { PointerTool, ViewportPointer } from "../interaction/tools";
+import { viewCamera } from "./camera";
 import { layoutSlots, toNdc, type SlotRect } from "./layout";
 import { orbitView, panView, wheelFactor, zoomView } from "./navigation";
 import { ViewportRenderer, type RendererInfo } from "./renderer";
-import { VIEW_LABELS, viewType, type ViewState, type ViewType } from "./views";
+import {
+  homeDisplay, SHADING_LABELS, SHADINGS, shadingOf, VIEW_LABELS, viewType, withShading,
+  type ViewDisplay, type ViewState, type ViewType,
+} from "./views";
 
 export type DragTool = "select" | "pan" | "orbit";
 
 export interface ViewportAreaProps {
   views: readonly ViewState[];
+  displays: readonly ViewDisplay[];
+  scene: Scene;
+  selection: readonly string[];
   grid: GridSettings;
   gridVisible: boolean;
   active: number;
   maximized: number | undefined;
   tool: DragTool;
+  /** The selection or creation tool that a primary-button press reaches when no navigation tool is on. */
+  editTool?: PointerTool;
+  /** "create" shows a crosshair. */
+  editMode?: "select" | "move" | "create";
+  region?: { slot: number; region: Region } | undefined;
+  /** A right-click with nothing in progress, which ends a creation tool. */
+  onEditIdleCancel?(): void;
   onActivate(slot: number): void;
   onView(slot: number, state: ViewState): void;
   onViewType(slot: number, type: ViewType): void;
+  onDisplay(slot: number, display: ViewDisplay): void;
+  /** The viewport rectangles after every layout change, for commands that depend on a viewport's shape. */
+  onLayout?(rects: readonly SlotRect[]): void;
   onToggleMaximize(): void;
   onTool(tool: DragTool): void;
   onRenderer(info: RendererInfo | undefined): void;
@@ -32,6 +52,8 @@ export function ViewportArea(props: ViewportAreaProps) {
   let canvas!: HTMLCanvasElement;
   let renderer: ViewportRenderer | undefined;
   let drag: { slot: number; mode: "pan" | "orbit"; pointerId: number; x: number; y: number } | undefined;
+  /** The viewport an edit tool is working in; later creation steps follow the pointer without a capture. */
+  let edit: { slot: number } | undefined;
   const [size, setSize] = createSignal({ width: 0, height: 0 });
   const [problem, setProblem] = createSignal<string>();
   const rects = createMemo(() => layoutSlots(size().width, size().height, props.maximized));
@@ -42,6 +64,23 @@ export function ViewportArea(props: ViewportAreaProps) {
   };
   const slotAt = (point: { x: number; y: number }): SlotRect | undefined =>
     rects().find((rect) => point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height);
+  /** The pointer in a viewport's own terms, measured in that viewport even when it is over another one. */
+  const pointerFor = (slot: number, event: MouseEvent): ViewportPointer | undefined => {
+    const rect = rects().find((item) => item.slot === slot);
+    const state = props.views[slot];
+    if (!rect || !state || rect.width < 1 || rect.height < 1) return undefined;
+    const at = local(event);
+    return {
+      slot, state, display: props.displays[slot] ?? homeDisplay(viewType(state)),
+      camera: viewCamera(state, rect.width / rect.height, renderer?.reach ?? 0).camera,
+      size: new Vector2(rect.width, rect.height), point: new Vector2(at.x - rect.x, at.y - rect.y),
+      add: event.ctrlKey || event.metaKey, subtract: event.altKey,
+    };
+  };
+  const capture = (event: PointerEvent) => container.setPointerCapture?.(event.pointerId);
+  const release = (event: PointerEvent) => { if (container.hasPointerCapture?.(event.pointerId)) container.releasePointerCapture(event.pointerId); };
+  // A new tool starts fresh; the App cancels whatever the previous one had in progress.
+  createEffect(on(() => props.editTool, () => { edit = undefined; }, { defer: true }));
 
   onMount(() => {
     try {
@@ -74,9 +113,12 @@ export function ViewportArea(props: ViewportAreaProps) {
     const layout = rects();
     renderer?.resize(width, height, window.devicePixelRatio || 1);
     renderer?.setLayout(layout);
+    props.onLayout?.(layout);
   });
   createEffect(() => renderer?.setStates(props.views));
+  createEffect(() => renderer?.setDisplays(props.displays));
   createEffect(() => renderer?.setGrid(props.grid, props.gridVisible));
+  createEffect(() => renderer?.setObjects(props.scene, props.selection));
 
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as Element;
@@ -87,6 +129,17 @@ export function ViewportArea(props: ViewportAreaProps) {
     if (label) {
       const slot = Number(label.closest<HTMLElement>(".sb-viewport")?.dataset.slot);
       if (Number.isInteger(slot)) props.onActivate(slot);
+      return;
+    }
+    const tool = props.editTool;
+    // A tool following the pointer (a later creation step) takes every press, wherever it lands.
+    if (edit && tool?.engaged()) {
+      if (event.button === 2) tool.cancel();
+      else if (event.button === 0) {
+        const pointer = pointerFor(edit.slot, event);
+        if (pointer && tool.down(pointer)) capture(event);
+      }
+      if (!tool.engaged()) edit = undefined;
       return;
     }
     const rect = slotAt(local(event));
@@ -108,12 +161,26 @@ export function ViewportArea(props: ViewportAreaProps) {
       props.onStatus("Arc Rotate works in the Perspective viewport in this preview.");
       return;
     }
-    if (!mode) return;
+    if (!mode) {
+      if (event.button === 0 && props.tool === "select" && tool) {
+        const pointer = pointerFor(rect.slot, event);
+        if (pointer && tool.down(pointer)) capture(event);
+        if (tool.engaged()) edit = { slot: rect.slot };
+      } else if (event.button === 2 && props.tool === "select" && !tool?.cancel()) {
+        props.onEditIdleCancel?.();
+      }
+      return;
+    }
     drag = { slot: rect.slot, mode, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-    container.setPointerCapture?.(event.pointerId);
+    capture(event);
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (!drag && edit && props.editTool) {
+      const pointer = pointerFor(edit.slot, event);
+      if (pointer) props.editTool.move(pointer);
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointerId) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
@@ -126,8 +193,17 @@ export function ViewportArea(props: ViewportAreaProps) {
   };
 
   const endDrag = (event: PointerEvent) => {
+    if (!drag && edit && props.editTool) {
+      const tool = props.editTool;
+      const pointer = pointerFor(edit.slot, event);
+      if (event.type === "pointercancel") tool.cancel();
+      else if (pointer) tool.up(pointer);
+      release(event);
+      if (!tool.engaged()) edit = undefined;
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointerId) return;
-    if (container.hasPointerCapture?.(event.pointerId)) container.releasePointerCapture(event.pointerId);
+    release(event);
     drag = undefined;
   };
 
@@ -141,7 +217,7 @@ export function ViewportArea(props: ViewportAreaProps) {
     props.onView(rect.slot, zoomView(state, wheelFactor(event.deltaY, event.deltaMode), toNdc(rect, point.x, point.y), rect.width / Math.max(1, rect.height)));
   }
 
-  return <div class="sb-viewports" ref={container} data-tool={props.tool}
+  return <div class="sb-viewports" ref={container} data-tool={props.tool} data-edit={props.editMode}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
     onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
     onAuxClick={(event) => event.preventDefault()} onContextMenu={(event) => event.preventDefault()}>
@@ -150,15 +226,35 @@ export function ViewportArea(props: ViewportAreaProps) {
     <For each={rects()}>{(rect) => {
       const state = () => props.views[rect.slot];
       const type = () => { const value = state(); return value ? viewType(value) : "perspective"; };
+      const display = () => props.displays[rect.slot] ?? homeDisplay(type());
       return <section class="sb-viewport" classList={{ "sb-viewport--active": props.active === rect.slot }}
         style={{ left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` }}
         data-slot={rect.slot} data-view={type()} aria-label={`${VIEW_LABELS[type()]} viewport`}>
+        <Show when={props.region?.slot === rect.slot ? props.region.region : undefined}>{(region) =>
+          <div class="sb-region" aria-hidden="true" style={{
+            left: `${Math.min(region().x0, region().x1)}px`, top: `${Math.min(region().y0, region().y1)}px`,
+            width: `${Math.abs(region().x1 - region().x0)}px`, height: `${Math.abs(region().y1 - region().y0)}px`,
+          }} />}
+        </Show>
         <DropdownMenu placement="bottom-start" gutter={2}>
           <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="sb-viewport-label" aria-label={`${VIEW_LABELS[type()]} viewport options`}>
             {VIEW_LABELS[type()]}
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content class="br-popup br-menu sb-menu" aria-label={`${VIEW_LABELS[type()]} viewport`}>
+              <For each={SHADINGS}>{(shading) =>
+                <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={shadingOf(display()) === shading} textValue={SHADING_LABELS[shading]}
+                  onChange={() => props.onDisplay(rect.slot, withShading(display(), shading))}>
+                  <span class="sb-menu-check" aria-hidden="true"><DropdownMenu.ItemIndicator><Icon name="check" /></DropdownMenu.ItemIndicator></span>
+                  <span class="sb-menu-label">{SHADING_LABELS[shading]}</span>
+                </DropdownMenu.CheckboxItem>}
+              </For>
+              <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={display().edgedFaces} textValue="Edged Faces"
+                onChange={() => props.onDisplay(rect.slot, { ...display(), edgedFaces: !display().edgedFaces })}>
+                <span class="sb-menu-check" aria-hidden="true"><DropdownMenu.ItemIndicator><Icon name="check" /></DropdownMenu.ItemIndicator></span>
+                <span class="sb-menu-label">Edged Faces</span>
+              </DropdownMenu.CheckboxItem>
+              <DropdownMenu.Separator class="br-menu-separator" />
               <For each={VIEW_CHOICES}>{(choice) =>
                 <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={type() === choice} textValue={VIEW_LABELS[choice]}
                   onChange={() => props.onViewType(rect.slot, choice)}>

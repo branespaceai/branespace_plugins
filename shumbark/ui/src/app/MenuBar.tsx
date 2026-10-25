@@ -1,9 +1,9 @@
 import { Button, DropdownMenu, Icon } from "@brane-uikit";
-import { For, Show } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import type { Menu, MenuItem } from "./menus";
 
-/** The main menu: File, Edit, View, Model, Animation, Materials, Rendering, Help. */
-export function MenuBar(props: { menus: readonly Menu[] }) {
+/** The main menu: File, Edit, View, Model, Animation, Materials, Rendering, Help; `tools` sits at its far end. */
+export function MenuBar(props: { menus: readonly Menu[]; tools?: JSX.Element }) {
   return <nav class="sb-menubar" aria-label="Main menu">
     <For each={props.menus}>{(menu) =>
       <DropdownMenu placement="bottom-start" gutter={2}>
@@ -17,6 +17,7 @@ export function MenuBar(props: { menus: readonly Menu[] }) {
         </DropdownMenu.Portal>
       </DropdownMenu>}
     </For>
+    {props.tools}
   </nav>;
 }
 

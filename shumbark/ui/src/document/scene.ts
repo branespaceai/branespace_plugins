@@ -1,4 +1,5 @@
 /** The scene document stored in a .shumbark file's SCNE chunk (UTF-8 JSON, Z-up like 3ds Max). */
+import { MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
 
 export const SCENE_FORMAT = "shumbark.scene";
 /** Bumped only for incompatible changes; new optional fields keep the version and survive as `extra`. */
@@ -26,8 +27,8 @@ export interface Scene {
   readonly name: string;
   readonly units: Units;
   readonly grid: GridSettings;
-  /** Scene nodes. 0.0.1 creates none; nodes written by later releases are kept verbatim. */
-  readonly nodes: readonly Readonly<Record<string, unknown>>[];
+  /** Objects in creation order; kinds from a newer release are kept verbatim as foreign nodes. */
+  readonly nodes: readonly SceneNode[];
   /** Top-level fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -47,7 +48,7 @@ export function sceneToJson(scene: Scene): Record<string, unknown> {
     name: scene.name,
     units: scene.units,
     grid: { spacing: scene.grid.spacing, major_every: scene.grid.majorEvery },
-    nodes: scene.nodes,
+    nodes: scene.nodes.map(nodeToJson),
   };
 }
 
@@ -57,8 +58,14 @@ export function sceneFromJson(value: unknown): Scene {
   if (!Number.isSafeInteger(item.version) || (item.version as number) < 1) throw new SceneError("The scene version is malformed.");
   if ((item.version as number) > SCENE_VERSION) throw new SceneError(`The scene was written by a newer release (scene version ${String(item.version)}).`);
   const grid = record(item.grid, "The grid settings");
-  if (!Array.isArray(item.nodes)) throw new SceneError("The scene's node list is malformed.");
-  const nodes = item.nodes.map((node) => record(node, "A scene node"));
+  if (!Array.isArray(item.nodes) || item.nodes.length > MAX_NODES) throw new SceneError("The scene's node list is malformed.");
+  let nodes: SceneNode[];
+  try {
+    nodes = item.nodes.map(nodeFromJson);
+  } catch (error) {
+    throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
+  }
+  if (new Set(nodes.map((node) => node.id)).size !== nodes.length) throw new SceneError("Two scene nodes share an id.");
   const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN_KEYS.has(key)));
   const scene: Scene = {
     name: item.name as string,

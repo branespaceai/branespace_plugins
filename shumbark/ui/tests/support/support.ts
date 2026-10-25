@@ -1,4 +1,4 @@
-import type { AppFileSnapshot, BraneView, FileActionOutcome } from "../src/host/view";
+import type { AppFileSnapshot, BraneView, FileActionOutcome } from "../../src/host/view";
 
 export interface FileCall { readonly action: "open" | "save" | "export" | "release"; readonly snapshot?: AppFileSnapshot & { target?: string }; readonly target?: string }
 

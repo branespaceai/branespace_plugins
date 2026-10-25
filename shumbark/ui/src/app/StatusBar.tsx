@@ -18,6 +18,7 @@ function NavIcon(props: { name: keyof typeof NAV_PATHS }) {
 }
 
 export interface StatusBarProps {
+  selectionLabel: string;
   status: string;
   documentLabel: string;
   dirty: boolean;
@@ -33,6 +34,7 @@ export interface StatusBarProps {
 export function StatusBar(props: StatusBarProps) {
   const toggle = (tool: NavigationTool) => props.onTool(props.tool === tool ? "select" : tool);
   return <footer class="sb-statusbar">
+    <p class="sb-selection">{props.selectionLabel}</p>
     <p class="sb-prompt" role="status" aria-live="polite">{props.status}</p>
     <p class="sb-document" title={props.documentLabel}>
       <span class="sb-document-name">{props.documentLabel}</span>

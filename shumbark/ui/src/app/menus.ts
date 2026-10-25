@@ -1,5 +1,6 @@
 /** The main menu as plain data, so its contents and enabled states are testable without a DOM. */
-import { VIEW_LABELS, type ViewType } from "../viewports/views";
+import { PRIMITIVE_KINDS, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
 import { shortcutLabel, type Command } from "./keys";
 
 export interface MenuItem {
@@ -23,6 +24,14 @@ export interface MenuState {
   readonly gridVisible: boolean;
   readonly maximized: boolean;
   readonly activeView: ViewType;
+  readonly activeDisplay: ViewDisplay;
+  /** What Undo and Redo would change, when there is anything. */
+  readonly undoLabel?: string;
+  readonly redoLabel?: string;
+  readonly hasObjects: boolean;
+  readonly hasSelection: boolean;
+  /** The kind the creation tool makes while it is on. */
+  readonly creating?: PrimitiveKind;
   readonly mac: boolean;
 }
 
@@ -33,10 +42,20 @@ export interface MenuActions {
   saveAs(): void;
   exportDescription(): void;
   sceneSettings(): void;
+  undo(): void;
+  redo(): void;
+  deleteSelection(): void;
+  selectAll(): void;
+  selectNone(): void;
+  selectInvert(): void;
+  selectByName(): void;
+  create(kind: PrimitiveKind): void;
   toggleMaximize(): void;
   toggleGrid(): void;
   zoomExtentsAll(): void;
   setActiveView(type: ViewType): void;
+  toggleWireframe(): void;
+  toggleEdgedFaces(): void;
   shortcuts(): void;
   systemCheck(): void;
   about(): void;
@@ -63,18 +82,29 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("file.scene", "Scene Settings…", true, actions.sceneSettings),
     ] },
     { id: "edit", label: "Edit", entries: [
-      { kind: "item", id: "edit.undo", label: "Undo", enabled: false },
-      { kind: "item", id: "edit.redo", label: "Redo", enabled: false },
+      item("edit.undo", state.undoLabel ? `Undo ${state.undoLabel}` : "Undo", state.undoLabel !== undefined, actions.undo, key("undo")),
+      item("edit.redo", state.redoLabel ? `Redo ${state.redoLabel}` : "Redo", state.redoLabel !== undefined, actions.redo, key("redo")),
+      separator,
+      item("edit.delete", "Delete", state.hasSelection, actions.deleteSelection, key("delete")),
+      separator,
+      item("edit.select_all", "Select All", state.hasObjects, actions.selectAll, key("select_all")),
+      item("edit.select_none", "Select None", state.hasSelection, actions.selectNone, key("select_none")),
+      item("edit.select_invert", "Select Invert", state.hasObjects, actions.selectInvert, key("select_invert")),
+      item("edit.select_by_name", "Select by Name…", state.hasObjects, actions.selectByName, key("select_by_name")),
     ] },
     { id: "view", label: "View", entries: [
       ...views.map((type) => item(`view.${type}`, VIEW_LABELS[type], true, () => actions.setActiveView(type),
         key(`view_${type}`), state.activeView === type)),
       separator,
+      item("view.wireframe", "Wireframe", true, actions.toggleWireframe, key("toggle_wireframe"), state.activeDisplay.wireframe),
+      item("view.edged", "Edged Faces", true, actions.toggleEdgedFaces, key("toggle_edged_faces"), state.activeDisplay.edgedFaces),
+      separator,
       item("view.maximize", "Maximize Active Viewport", true, actions.toggleMaximize, key("toggle_maximize"), state.maximized),
       item("view.grid", "Show Home Grid", true, actions.toggleGrid, key("toggle_grid"), state.gridVisible),
       item("view.extents", "Zoom Extents All", true, actions.zoomExtentsAll, key("zoom_extents_all")),
     ] },
-    { id: "model", label: "Model", entries: [unavailable("model.none")] },
+    { id: "model", label: "Model", entries: PRIMITIVE_KINDS.map((kind) =>
+      item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)) },
     { id: "animation", label: "Animation", entries: [unavailable("animation.none")] },
     { id: "materials", label: "Materials", entries: [unavailable("materials.none")] },
     { id: "rendering", label: "Rendering", entries: [unavailable("rendering.none")] },

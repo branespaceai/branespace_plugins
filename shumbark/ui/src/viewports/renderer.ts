@@ -1,12 +1,14 @@
 /** One WebGL2 context drawing every viewport through scissor rectangles, only when something changed. */
 import {
-  BufferGeometry, Color, Float32BufferAttribute, LineBasicMaterial, LineSegments, OrthographicCamera,
-  PerspectiveCamera, Scene, WebGLRenderer,
+  AmbientLight, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, LineBasicMaterial, LineSegments,
+  OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer,
 } from "three";
-import type { GridSettings } from "../document/scene";
+import { viewCamera, type ViewCamera } from "./camera";
+import type { Scene as SceneDocument, GridSettings } from "../document/scene";
 import { GRID_PLANES, gridLines, gridPlaneFor, MIN_MINOR_SPACING_PX, type GridPlane } from "./grid";
 import type { SlotRect } from "./layout";
-import { cameraFrame, pixelsPerUnit, viewType, type ViewState } from "./views";
+import { objectLayers, SceneObjects } from "./objects";
+import { cameraFrame, homeDisplay, pixelsPerUnit, viewType, type ViewDisplay, type ViewState } from "./views";
 
 /** Classic modeller viewport colours: a mid-grey ground with darker grid lines. */
 export const VIEWPORT_COLORS = { background: 0x7d7d7d, minor: 0x6f6f6f, major: 0x5c5c5c, axes: 0x3d3d3d } as const;
@@ -21,6 +23,15 @@ export interface RendererInfo {
 }
 
 interface GridObjects { minor: LineSegments; major: LineSegments; axes: LineSegments }
+type Frame = ReturnType<typeof cameraFrame>;
+
+/**
+ * Default lighting follows each viewport's camera: a key light from the upper left in front and a dimmer
+ * fill from the lower right behind, so shaded objects read well from every side until the scene has lights.
+ */
+const KEY_LIGHT = { right: -0.55, up: 0.75, back: 1, intensity: 2.4 } as const;
+const FILL_LIGHT = { right: 0.6, up: -0.45, back: -0.7, intensity: 0.8 } as const;
+const AMBIENT_INTENSITY = 0.75;
 
 export class ViewportRenderer {
   readonly #renderer: WebGLRenderer;
@@ -29,8 +40,12 @@ export class ViewportRenderer {
   readonly #ortho = new OrthographicCamera();
   readonly #perspective = new PerspectiveCamera();
   readonly #dirty = new Set<number>();
+  readonly #objects = new SceneObjects();
+  readonly #key = new DirectionalLight(0xffffff, KEY_LIGHT.intensity);
+  readonly #fill = new DirectionalLight(0xffffff, FILL_LIGHT.intensity);
   #rects: readonly SlotRect[] = [];
   #states: readonly ViewState[] = [];
+  #displays: readonly ViewDisplay[] = [];
   #height = 0;
   #frame = 0;
   #clearAll = true;
@@ -42,6 +57,7 @@ export class ViewportRenderer {
   constructor(private readonly canvas: HTMLCanvasElement, private readonly onContextChange?: (lost: boolean) => void) {
     this.#renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     this.#renderer.autoClear = false;
+    this.#scene.add(this.#objects.root, new AmbientLight(0xffffff, AMBIENT_INTENSITY), this.#key, this.#fill);
     canvas.addEventListener("webglcontextlost", this.#onLost);
     canvas.addEventListener("webglcontextrestored", this.#onRestored);
   }
@@ -81,6 +97,20 @@ export class ViewportRenderer {
     states.forEach((state, slot) => { if (state !== previous[slot]) this.invalidate(slot); });
   }
 
+  setDisplays(displays: readonly ViewDisplay[]): void {
+    const previous = this.#displays;
+    this.#displays = displays;
+    displays.forEach((display, slot) => { if (display !== previous[slot]) this.invalidate(slot); });
+  }
+
+  /** Show the scene's objects with the selection highlighted; redraws only when something visible changed. */
+  setObjects(scene: SceneDocument, selection: readonly string[]): void {
+    if (this.#objects.sync(scene, selection)) this.invalidate();
+  }
+
+  /** How far the shown objects extend from the origin; picking cameras use it to match the drawn ones. */
+  get reach(): number { return this.#objects.reach; }
+
   setGrid(grid: GridSettings, visible: boolean): void {
     this.#gridVisible = visible;
     this.#gridSpacing = grid.spacing;
@@ -90,8 +120,10 @@ export class ViewportRenderer {
       const make = (positions: Float32Array, color: number) => {
         const geometry = new BufferGeometry();
         geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-        const line = new LineSegments(geometry, new LineBasicMaterial({ color }));
+        // The grid is a backdrop: drawn first and never hiding an object, even one lying on it.
+        const line = new LineSegments(geometry, new LineBasicMaterial({ color, depthWrite: false }));
         line.layers.set(PLANE_LAYERS[plane]);
+        line.renderOrder = -1;
         line.frustumCulled = false;
         this.#scene.add(line);
         return line;
@@ -113,6 +145,7 @@ export class ViewportRenderer {
     this.canvas.removeEventListener("webglcontextlost", this.#onLost);
     this.canvas.removeEventListener("webglcontextrestored", this.#onRestored);
     this.#disposeGrids();
+    this.#objects.dispose();
     this.#renderer.dispose();
   }
 
@@ -142,38 +175,36 @@ export class ViewportRenderer {
       renderer.setViewport(rect.x, y, rect.width, rect.height);
       renderer.setScissor(rect.x, y, rect.width, rect.height);
       renderer.clear();
+      const { camera, frame } = this.#camera(state, rect);
       const plane = gridPlaneFor(viewType(state));
       const grid = this.#grids.get(plane);
       if (grid && this.#gridVisible) {
         grid.minor.visible = pixelsPerUnit(state, rect.height) * this.#gridSpacing >= MIN_MINOR_SPACING_PX;
-        renderer.render(this.#scene, this.#camera(state, rect, PLANE_LAYERS[plane]));
+        camera.layers.enable(PLANE_LAYERS[plane]);
       }
+      for (const layer of objectLayers(this.#displays[rect.slot] ?? homeDisplay(viewType(state)))) camera.layers.enable(layer);
+      this.#placeLights(frame);
+      renderer.render(this.#scene, camera);
     }
     this.#dirty.clear();
   };
 
-  #camera(state: ViewState, rect: SlotRect, layer: number): OrthographicCamera | PerspectiveCamera {
-    const frame = cameraFrame(state);
-    const aspect = rect.width / rect.height;
-    const camera = state.kind === "ortho" ? this.#ortho : this.#perspective;
-    if (state.kind === "ortho") {
-      const ortho = camera as OrthographicCamera;
-      ortho.left = -state.halfHeight * aspect; ortho.right = state.halfHeight * aspect;
-      ortho.top = state.halfHeight; ortho.bottom = -state.halfHeight;
-      const distance = Math.max(1e4, state.halfHeight * 100);
-      ortho.near = 1; ortho.far = distance * 2;
-    } else {
-      const perspective = camera as PerspectiveCamera;
-      perspective.fov = state.fov; perspective.aspect = aspect;
-      perspective.near = Math.max(1e-4, state.distance * 1e-3); perspective.far = state.distance * 1e3;
-    }
-    camera.position.set(...frame.position);
-    camera.up.set(...frame.up);
-    camera.lookAt(...state.target);
-    camera.updateProjectionMatrix();
-    camera.layers.set(0);
-    camera.layers.enable(layer);
-    return camera;
+  #placeLights(frame: Frame): void {
+    const place = (light: DirectionalLight, at: { right: number; up: number; back: number }) => {
+      const axis = (index: 0 | 1 | 2) => frame.right[index] * at.right + frame.up[index] * at.up - frame.forward[index] * at.back;
+      // A directional light shines from its position towards its target at the origin.
+      light.position.set(axis(0), axis(1), axis(2));
+    };
+    place(this.#key, KEY_LIGHT);
+    place(this.#fill, FILL_LIGHT);
+  }
+
+  /** The viewport's camera with only the always-on layer 0 (lights) enabled. */
+  #camera(state: ViewState, rect: SlotRect): { camera: ViewCamera; frame: Frame } {
+    const reuse = state.kind === "ortho" ? this.#ortho : this.#perspective;
+    const view = viewCamera(state, rect.width / rect.height, this.#objects.reach, reuse);
+    view.camera.layers.set(0);
+    return view;
   }
 
   readonly #onLost = (event: Event): void => {

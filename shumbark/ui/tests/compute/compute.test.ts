@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../src/compute/client";
-import { transferables } from "../src/compute/kernels";
-import { COMPUTE_PROTOCOL, handleComputeRequest } from "../src/compute/protocol";
+import { ComputeClient } from "../../src/compute/client";
+import { transferables } from "../../src/compute/kernels";
+import { COMPUTE_PROTOCOL, handleComputeRequest } from "../../src/compute/protocol";
 
 /** A stand-in Worker that runs the real worker handler asynchronously, as the packaged worker does. */
 class FakeWorker {

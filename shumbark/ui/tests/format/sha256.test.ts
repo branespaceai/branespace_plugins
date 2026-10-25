@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { decodePayload, encodePayload, sha256 } from "../src/format/payload";
-import { sha256Portable } from "../src/format/sha256";
+import { decodePayload, encodePayload, sha256 } from "../../src/format/payload";
+import { sha256Portable } from "../../src/format/sha256";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 

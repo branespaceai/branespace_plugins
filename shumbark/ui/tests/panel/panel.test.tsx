@@ -1,0 +1,79 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { render } from "solid-js/web";
+import { createSignal } from "solid-js";
+import { ComputeClient } from "../../src/compute/client";
+import { addNode } from "../../src/document/edits";
+import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
+import { DocumentSession } from "../../src/document/session";
+import { defaults, type ParamValues } from "../../src/geometry/objects/params";
+import { PRIMITIVES, type PrimitiveKind } from "../../src/geometry/objects/primitives";
+import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
+
+let dispose: (() => void) | undefined;
+afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+
+function mount(tab: PanelTab, creating?: PrimitiveKind) {
+  const session = new DocumentSession(new ComputeClient());
+  session.apply("Create Box001", (scene) => addNode(scene, nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70" })), ["n1"]);
+  const [params, setParams] = createSignal<Partial<Record<PrimitiveKind, ParamValues>>>({});
+  const root = document.createElement("div");
+  document.body.append(root);
+  dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
+    onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(PRIMITIVES[kind].params)}
+    onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1} />, root);
+  return { root, session, params };
+}
+
+const box = (session: DocumentSession) => session.scene().nodes[0] as PrimitiveNode;
+const pointer = (type: string, y: number, buttons: number) =>
+  new PointerEvent(type, { bubbles: true, pointerId: 1, button: type === "pointermove" ? -1 : 0, buttons, clientX: 5, clientY: y });
+
+describe("Command Panel", () => {
+  it("records a spinner drag as one undo step and remembers the value for the next object", () => {
+    const { root, session, params } = mount("create", "box");
+    const arrows = root.querySelectorAll(".sb-spinner-arrows")[0]!;
+    arrows.dispatchEvent(pointer("pointerdown", 100, 1));
+    for (const y of [99, 95, 90, 80]) arrows.dispatchEvent(pointer("pointermove", y, 1));
+    expect(box(session).params.length).toBe(70);
+    arrows.dispatchEvent(pointer("pointerup", 80, 0));
+    expect([session.undoLabel(), params().box?.length]).toEqual(["Change Length", 70]);
+    session.undo();
+    expect([box(session).params.length, session.undoLabel()]).toEqual([50, "Create Box001"]);
+  });
+
+  it("drops a drag on Escape and steps on a click", () => {
+    const { root, session } = mount("modify");
+    const arrows = root.querySelectorAll(".sb-spinner-arrows")[1]!;
+    arrows.dispatchEvent(pointer("pointerdown", 100, 1));
+    arrows.dispatchEvent(pointer("pointermove", 60, 1));
+    expect(box(session).params.width).toBe(90);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect([box(session).params.width, session.undoLabel()]).toEqual([50, "Create Box001"]);
+    // jsdom lays nothing out, so the arrows' box is empty at y = 0 and a press above it is on the up arrow.
+    arrows.dispatchEvent(pointer("pointerdown", -1, 1));
+    arrows.dispatchEvent(pointer("pointerup", -1, 0));
+    expect([box(session).params.width, session.undoLabel()]).toEqual([51, "Change Width"]);
+  });
+
+  it("applies typed values and names, refusing invalid ones", () => {
+    const { root, session } = mount("modify");
+    const input = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input")[2]!;
+    input.focus();
+    input.value = "-12.5";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(box(session).params.height).toBe(-12.5);
+    const name = root.querySelector<HTMLInputElement>(".sb-name-input")!;
+    name.focus();
+    name.value = "   ";
+    name.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    name.dispatchEvent(new FocusEvent("blur"));
+    expect([box(session).name, name.value]).toEqual(["Box001", "Box001"]);
+    name.focus();
+    name.value = "Desk";
+    name.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    name.dispatchEvent(new FocusEvent("blur"));
+    expect([box(session).name, session.undoLabel()]).toEqual(["Desk", "Rename Box001"]);
+  });
+});
