@@ -3,15 +3,19 @@ import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/compute/client";
 import { setParam, setTransform, translateNodes } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
-import { DEFAULT_TIME, keyFrames, nodeAt, paramAt, sceneAt, trackValue, type Key, type Track } from "../../src/document/animation";
-import { applyAtFrame, deleteKeys, keyFramesOf, moveKeys, setKeyInterpolation, setTime } from "../../src/document/keying";
+import {
+  DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, sceneAt, trackValue, withSlopes, withTangents, type Tangent, type Track,
+} from "../../src/document/animation";
+import { applyAtFrame, deleteKeys, keyFramesOf, moveKeys, setKeyTangents, setTime } from "../../src/document/keying";
 import { nodeFromJson, nodeToJson, type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/document/session";
 import { addModifier, removeModifier, setModifierParam } from "../../src/document/stack";
 import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 
-const keys = <V>(...pairs: [number, V, Key<V>["interpolation"]?][]): Track<V> => pairs.map(([frame, value, interpolation = "smooth"]) => ({ frame, value, interpolation }));
+/** Keys as [frame, value, in tangent, out tangent]; tangents left out are Smooth. */
+const keys = <V>(...items: [number, V, Tangent?, Tangent?][]): Track<V> =>
+  items.map(([frame, value, inTangent = "smooth", outTangent = "smooth"]) => ({ frame, value, inTangent, outTangent }));
 const box = (extra: Record<string, unknown> = {}) => nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", ...extra }) as PrimitiveNode;
 const sceneWith = (...nodes: Scene["nodes"]): Scene => ({ ...newScene(), nodes });
 const first = (scene: Scene) => scene.nodes[0] as ObjectNode;
@@ -20,9 +24,10 @@ const moveTo = (position: Vec3) => (scene: Scene) => setTransform(scene, "n1", {
 
 describe("tracks", () => {
   it("go straight, hold or ease in and out between keys, and hold beyond them", () => {
-    const line = keys<number>([0, 0, "linear"], [10, 100]);
+    const line = keys<number>([0, 0, "smooth", "linear"], [10, 100, "linear"]);
     expect([trackValue(line, -5), trackValue(line, 5), trackValue(line, 20)]).toEqual([0, 50, 100]);
-    expect(trackValue(keys<number>([0, 0, "step"], [10, 100]), 9)).toBe(0);
+    expect(trackValue(keys<number>([0, 0, "smooth", "step"], [10, 100]), 9)).toBe(0);
+    expect(trackValue(keys<number>([0, 0], [10, 100, "step"]), 9)).toBe(0);
     const eased = keys<number>([0, 0], [10, 100]);
     // Flat at both ends: slow near the keys, the middle half way.
     expect(trackValue(eased, 1)).toBeLessThan(10);
@@ -30,16 +35,31 @@ describe("tracks", () => {
     expect(trackValue(eased, 9)).toBeGreaterThan(90);
     const three = keys<number>([0, 0], [10, 100], [20, 0]);
     expect([trackValue(three, 10), trackValue(three, 15)]).toEqual([100, expect.closeTo(50, 9)]);
-    expect(trackValue(keys<Vec3>([0, [0, 0, 0], "linear"], [4, [4, 8, -4]]), 1)).toEqual([1, 2, -1]);
+    expect(trackValue(keys<Vec3>([0, [0, 0, 0], "smooth", "linear"], [4, [4, 8, -4], "linear"]), 1)).toEqual([1, 2, -1]);
+  });
+
+  it("slow to a stop at Slow keys, speed up at Fast ones and keep Custom slopes", () => {
+    // Leaving slowly and arriving fast: a quarter of the way at half the time.
+    expect(trackValue(keys<number>([0, 0, "smooth", "slow"], [10, 100, "fast"]), 5)).toBeCloseTo(25, 9);
+    const line = keys<number>([0, 0, "smooth", "linear"], [10, 100, "linear"]);
+    expect([keySlopes(line, 0).out, keySlopes(line, 1).in]).toEqual([[10], [10]]);
+    expect(keySlopes(keys<number>([0, 0], [10, 50], [20, 100]), 1)).toEqual({ in: [5], out: [5] });
+    // Made Custom, a key keeps its shape until its slopes change.
+    const eased = keys<number>([0, 0], [10, 50], [20, 100]);
+    const custom = withTangents(eased, new Set([10]), "custom");
+    expect([custom[1]!.inTangent, custom[1]!.inSlope, trackValue(custom, 4)]).toEqual(["custom", [5], trackValue(eased, 4)]);
+    const flat = withSlopes(custom, 10, { in: [0], out: [0] });
+    expect([trackValue(flat, 10), trackValue(flat, 9) > trackValue(custom, 9)]).toEqual([50, true]);
+    expect(withSlopes(custom, 10, { out: [20] })[1]).toMatchObject({ inSlope: [5], outSlope: [20] });
   });
 
   it("round whole numbers, keep values in range, blend colours and hold switches", () => {
     const segments = PRIMITIVES.sphere.params.find((spec) => spec.key === "segments")!;
-    expect(paramAt(segments, keys<number>([0, 4, "linear"], [10, 7]), 5)).toBe(6);
+    expect(paramAt(segments, keys<number>([0, 4, "smooth", "linear"], [10, 7, "linear"]), 5)).toBe(6);
     // A curve that overshoots stays within the parameter's range.
     const radius = PRIMITIVES.sphere.params.find((spec) => spec.key === "radius")!;
     expect(paramAt(radius, keys<number>([0, 0], [5, 0], [10, 50]), 4)).toBeGreaterThanOrEqual(0);
-    expect(trackValue(keys<string>([0, "#000000", "linear"], [10, "#ff8000"]), 5)).toBe("#804000");
+    expect(trackValue(keys<string>([0, "#000000", "smooth", "linear"], [10, "#ff8000", "linear"]), 5)).toBe("#804000");
     expect(trackValue(keys<boolean>([0, true], [10, false]), 9)).toBe(true);
   });
 });
@@ -98,7 +118,7 @@ describe("the scene at a frame", () => {
     expect(keyFramesOf(scene, ["n1"])).toEqual([0, 10, 20]);
     const moved = moveKeys(scene, ["n1"], 10, 15);
     expect(keyFramesOf(moved, ["n1"])).toEqual([0, 15, 20]);
-    const stepped = setKeyInterpolation(scene, ["n1"], 0, "step");
+    const stepped = setKeyTangents(scene, ["n1"], 0, "step");
     expect(first(sceneAt(stepped, 5)).transform.position).toEqual([0, 0, 0]);
     const bare = deleteKeys(scene, ["n1"], new Set([0, 10, 20]), 10);
     expect([first(bare).animation, first(bare).transform.position]).toEqual([undefined, [10, 0, 0]]);
@@ -120,11 +140,23 @@ describe("keys in scene files", () => {
     expect((await decodeSceneFile(await encodeSceneFile(scene, [], compute), compute)).scene).toEqual(scene);
   });
 
+  it("read 0.0.11's single word as how a key goes on to the next, and write tangents back as they are", () => {
+    const old = box({ animation: { params: { height: [[0, 10, "linear"], [10, 30]] } } });
+    expect(old.animation?.params?.height).toEqual(keys<number>([0, 10, "smooth", "linear"], [10, 30, "linear"]));
+    expect(trackValue(old.animation!.params!.height!, 5)).toBe(20);
+    const custom = box({ animation: { position: [[0, [0, 0, 0], { out: "custom", out_slope: [1, 2, 3] }], [10, [5, 5, 5], { in: "fast" }]] } });
+    expect(custom.animation?.position?.[0]).toMatchObject({ inTangent: "smooth", outTangent: "custom", outSlope: [1, 2, 3] });
+    expect((nodeToJson(custom).animation as Record<string, unknown>).position).toEqual([[0, [0, 0, 0], { out: "custom", out_slope: [1, 2, 3] }], [10, [5, 5, 5], { in: "fast" }]]);
+    expect(nodeFromJson(nodeToJson(custom))).toEqual(custom);
+  });
+
   it("refuse keys out of order, out of range or of an unknown interpolation, and bad time settings", () => {
     expect(() => box({ animation: { position: [[10, [0, 0, 0]], [5, [1, 1, 1]]] } })).toThrow(/whole frames in order/);
     expect(() => box({ animation: { params: { length_segments: [[0, 0]] } } })).toThrow(/out of range/);
     expect(() => box({ animation: { scale: [[0, [0, 1, 1]]] } })).toThrow(/out of range/);
-    expect(() => box({ animation: { rotation: [[0, [0, 0, 0], "bezier"]] } })).toThrow(/unknown interpolation/);
+    expect(() => box({ animation: { rotation: [[0, [0, 0, 0], "bezier"]] } })).toThrow(/unknown tangent/);
+    expect(() => box({ animation: { rotation: [[0, [0, 0, 0], { in: "custom", in_slope: [1] }]] } })).toThrow(/malformed slope/);
+    expect(() => box({ animation: { rotation: [[0, [0, 0, 0], { out: "springy" }]] } })).toThrow(/unknown tangent/);
     const base = sceneToJson(newScene());
     expect(() => sceneFromJson({ ...base, time: { start: 10, end: 10 } })).toThrow(/end on a whole frame after/);
     expect(() => sceneFromJson({ ...base, time: { fps: 0 } })).toThrow(/frame rate/);

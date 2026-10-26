@@ -5,6 +5,7 @@ import { frameCanvas, frameFileName, renderSequence, type RenderedFrame } from "
 import { zipStored } from "../animation/zip";
 import { TimeBar } from "../animation/TimeBar";
 import { TimeConfigDialog } from "../animation/TimeConfigDialog";
+import { TrackView } from "../animation/TrackView";
 import { ComputeClient } from "../compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
@@ -105,6 +106,7 @@ export function App(props: { view?: BraneView }) {
   const cameras = createCameraSlots(session, views, aspects, (slot, state) => setView(slot, state));
   const materials = createMaterialSlots(session, setNotice);
   const [materialEditor, setMaterialEditor] = createSignal(false);
+  const [trackView, setTrackView] = createSignal(false);
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
     result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
@@ -297,6 +299,7 @@ export function App(props: { view?: BraneView }) {
       session.apply(`Delete Keys at Frame ${frame}`, (scene) => deleteKeys(scene, session.selection(), new Set([frame]), frame));
     },
     timeConfig: () => { editing.interrupt(); playback.stop(); setDialog({ kind: "time" }); },
+    trackView: () => setTrackView((open) => !open),
   };
 
   const runCommand = (command: Command) => {
@@ -403,6 +406,7 @@ export function App(props: { view?: BraneView }) {
     activeCamera: cameras.cameraOf(active())?.name,
     hasCameras: sceneCameras().length > 0,
     materialEditorOpen: materialEditor(),
+    trackViewOpen: trackView(),
     hasRendering: rendering() !== undefined,
     autoKey: session.autoKey(),
     playing: playback.playing(),
@@ -509,7 +513,7 @@ export function App(props: { view?: BraneView }) {
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
         subs={editing.subs} onCollapse={editing.collapseStack} />
     </main>
-    <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} />
+    <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
     <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
       gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} tool={tool()}
       maximized={maximized() !== undefined} onTool={setTool} onZoomExtentsAll={actions.zoomExtentsAll} onToggleMaximize={actions.toggleMaximize} />
@@ -552,6 +556,7 @@ export function App(props: { view?: BraneView }) {
       </Match>
     </Switch>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
+    <Show when={trackView()}><TrackView session={session} onClose={() => setTrackView(false)} /></Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
         onSave={saveImage} onClose={() => setFrameOpen(false)}
