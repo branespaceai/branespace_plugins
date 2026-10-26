@@ -1,6 +1,7 @@
 /**
  * Which object a click hits and which objects a selection rectangle touches. Shaded viewports hit
- * surfaces; wireframe viewports hit wires within a few pixels, as only the wires are drawn there.
+ * surfaces; wireframe viewports hit wires within a few pixels, as only the wires are drawn there. Light and
+ * camera icons are lines, hit within a few pixels in every viewport.
  */
 import { Matrix3, Matrix4, Vector2, Vector3, type Ray } from "three";
 import type { Scene } from "../document/scene";
@@ -9,8 +10,15 @@ import { nodeMesh } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
 import { transformMatrix } from "../document/transforms";
 import { toScreen, type ViewCamera } from "../viewports/camera";
+import { iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
 
-export interface Pickable { readonly id: string; readonly mesh: PolyMesh; readonly matrix: Matrix4 }
+export interface Pickable {
+  readonly id: string;
+  readonly mesh: PolyMesh;
+  readonly matrix: Matrix4;
+  /** Vertex pairs to pick instead of the polygons: an icon's lines, which have no surface. */
+  readonly lines?: Uint32Array;
+}
 export interface Region { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 
 /** Pixels between the pointer and a wire that still count as a hit. */
@@ -28,9 +36,15 @@ const cached = <T>(map: WeakMap<PolyMesh, T>, mesh: PolyMesh, make: (mesh: PolyM
 
 /** Objects that can be picked: shown, not frozen, of a kind this release knows. */
 export function pickables(scene: Scene): Pickable[] {
-  return scene.nodes.flatMap((node) => isGeometry(node) && !node.hidden && !node.frozen
-    ? [{ id: node.id, mesh: nodeMesh(node), matrix: transformMatrix(node.transform) }]
-    : []);
+  const size = iconSize(scene.grid.spacing);
+  return scene.nodes.flatMap((node): Pickable[] => {
+    if (node.type === "foreign" || node.hidden || node.frozen) return [];
+    if (isGeometry(node)) return [{ id: node.id, mesh: nodeMesh(node), matrix: transformMatrix(node.transform) }];
+    if (!isIcon(node)) return [];
+    const positions = iconLines(node, size);
+    const mesh: PolyMesh = { positions, faceStarts: new Uint32Array(1), faceVertices: new Uint32Array(0), smoothing: new Uint32Array(0) };
+    return [{ id: node.id, mesh, matrix: iconMatrix(node), lines: Uint32Array.from({ length: positions.length / 3 }, (_, index) => index) }];
+  });
 }
 
 /**
@@ -38,14 +52,42 @@ export function pickables(scene: Scene): Pickable[] {
  * so `line` also accepts hits behind the ray's origin.
  */
 export function pickSurface(items: readonly Pickable[], ray: Ray, line: boolean): string | undefined {
-  let best = Infinity;
-  let hit: string | undefined;
+  return pickSurfaceHit(items, ray, line)?.id;
+}
+
+/** The first surface the ray meets and how far along the ray it lies. */
+export function pickSurfaceHit(items: readonly Pickable[], ray: Ray, line: boolean): { id: string; t: number } | undefined {
+  let best: { id: string; t: number } | undefined;
   for (const item of items) {
+    if (item.lines) continue;
     const { origin, direction } = localRay(item.matrix, ray);
     const found = nearestTriangle(item.mesh, origin, direction, line);
-    if (found && found.t < best) { best = found.t; hit = item.id; }
+    if (found && (!best || found.t < best.t)) best = { id: item.id, t: found.t };
   }
-  return hit;
+  return best;
+}
+
+/** The icon with a line nearest the pointer within the tolerance, and how far along the ray that point of it lies. */
+export function pickIcon(items: readonly Pickable[], camera: ViewCamera, size: Vector2, pointer: Vector2, ray: Ray, tolerance = WIRE_TOLERANCE): { id: string; t: number } | undefined {
+  let best: { id: string; distance: number; t: number } | undefined;
+  const a3 = new Vector3(), b3 = new Vector3();
+  for (const item of items) {
+    if (!item.lines) continue;
+    const screen = projectVertices(item, camera, size);
+    for (let index = 0; index < item.lines.length; index += 2) {
+      const first = item.lines[index]!, second = item.lines[index + 1]!;
+      const a = screen[first], b = screen[second];
+      if (!a || !b) continue;
+      const along = segmentParameter(pointer, a, b);
+      const distance = Math.hypot(pointer.x - (a.x + (b.x - a.x) * along), pointer.y - (a.y + (b.y - a.y) * along));
+      if (distance > tolerance) continue;
+      a3.fromArray(item.mesh.positions, first * 3).applyMatrix4(item.matrix);
+      b3.fromArray(item.mesh.positions, second * 3).applyMatrix4(item.matrix);
+      const t = a3.lerp(b3, along).sub(ray.origin).dot(ray.direction);
+      if (!best || distance < best.distance - 0.5 || (Math.abs(distance - best.distance) <= 0.5 && t < best.t)) best = { id: item.id, distance, t };
+    }
+  }
+  return best && { id: best.id, t: best.t };
 }
 
 /** A world ray in an object's space; unnormalised, so distances along it equal distances along the world ray. */
@@ -71,7 +113,7 @@ export function pickWire(items: readonly Pickable[], camera: ViewCamera, size: V
   let best: { id: string; distance: number; depth: number } | undefined;
   for (const item of items) {
     const screen = projectVertices(item, camera, size);
-    const pairs = cached(edges, item.mesh, uniqueEdges);
+    const pairs = item.lines ?? cached(edges, item.mesh, uniqueEdges);
     let distance = Infinity;
     let depth = Infinity;
     for (let index = 0; index < pairs.length; index += 2) {
@@ -96,7 +138,7 @@ export function pickRegion(items: readonly Pickable[], camera: ViewCamera, size:
   return items.filter((item) => {
     const screen = projectVertices(item, camera, size);
     if (screen.some((point) => point !== undefined && inside(point))) return true;
-    const pairs = cached(edges, item.mesh, uniqueEdges);
+    const pairs = item.lines ?? cached(edges, item.mesh, uniqueEdges);
     for (let index = 0; index < pairs.length; index += 2) {
       const a = screen[pairs[index]!], b = screen[pairs[index + 1]!];
       if (a && b && segmentCrossesBox(a, b, box)) return true;
@@ -169,10 +211,15 @@ function rayMeetsBox(mesh: PolyMesh, origin: Vector3, direction: Vector3, line: 
 }
 
 export function segmentDistance(point: Vector2, a: Vector2, b: Vector2): number {
+  const t = segmentParameter(point, a, b);
+  return Math.hypot(point.x - (a.x + t * (b.x - a.x)), point.y - (a.y + t * (b.y - a.y)));
+}
+
+/** Where along the segment, from 0 at `a` to 1 at `b`, the point nearest `point` lies. */
+function segmentParameter(point: Vector2, a: Vector2, b: Vector2): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const length = dx * dx + dy * dy;
-  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
-  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+  return length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
 }
 
 /** Liang-Barsky: whether any part of the segment lies inside the box. */

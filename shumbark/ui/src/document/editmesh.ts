@@ -13,8 +13,9 @@ import type { Scene } from "./scene";
 export function collapseNodes(scene: Scene, ids: readonly string[]): Scene {
   return updateNodes(scene, ids, (node): MeshNode => {
     if (node.type === "mesh" && node.modifiers.length === 0) return node;
-    const { id, name, transform, color, hidden, frozen, extra } = node;
-    return { type: "mesh", id, name, mesh: evaluateNode(node).mesh, transform, color, hidden, frozen, modifiers: [], extra };
+    const { id, name, transform, color, hidden, frozen, material, extra } = node;
+    // The material stays on the object.
+    return { type: "mesh", id, name, mesh: evaluateNode(node).mesh, transform, color, hidden, frozen, modifiers: [], ...(material === undefined ? {} : { material }), extra };
   });
 }
 

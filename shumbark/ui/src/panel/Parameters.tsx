@@ -63,6 +63,13 @@ export function Parameters(props: ParametersProps) {
           <span>{spec.label}</span>
         </label>;
       }
+      if (spec.type === "color") {
+        return <label class="sb-color-row">
+          <span>{spec.label}:</span>
+          <input class="sb-color" type="color" value={String(props.values[spec.key] ?? spec.default)}
+            onChange={(event) => { const value = event.currentTarget.value.toLowerCase(); if (value !== props.values[spec.key]) commit(spec, value); }} />
+        </label>;
+      }
       if (spec.type === "choice") {
         return <div class="sb-choice-row">
           <span class="sb-choice-label">{spec.label}:</span>

@@ -16,6 +16,8 @@ export interface PerspectiveState {
   readonly pitch: number;
   /** Vertical field of view, in degrees. */
   readonly fov: number;
+  /** Turn about the view direction, in radians; a camera's view keeps the camera's roll. */
+  readonly roll?: number;
 }
 export type ViewState = OrthoState | PerspectiveState;
 
@@ -101,7 +103,11 @@ export function cameraFrame(state: ViewState, reach = 0): { position: Vec3; righ
   const offset: Vec3 = [c * Math.cos(state.yaw), c * Math.sin(state.yaw), Math.sin(state.pitch)];
   const position: Vec3 = [state.target[0] + offset[0] * state.distance, state.target[1] + offset[1] * state.distance, state.target[2] + offset[2] * state.distance];
   const forward: Vec3 = [-offset[0], -offset[1], -offset[2]];
-  const right = normalize(cross(forward, [0, 0, 1]));
+  // Level whatever the pitch, so a view looking straight down still has a right.
+  const level: Vec3 = [-Math.sin(state.yaw), Math.cos(state.yaw), 0];
+  const roll = state.roll ?? 0;
+  const turned = cross(forward, level);
+  const right: Vec3 = roll === 0 ? level : [0, 1, 2].map((axis) => level[axis]! * Math.cos(roll) + turned[axis]! * Math.sin(roll)) as unknown as Vec3;
   return { position, right, up: cross(right, forward), forward };
 }
 
@@ -109,9 +115,4 @@ export function cameraFrame(state: ViewState, reach = 0): { position: Vec3; righ
 export function pixelsPerUnit(state: ViewState, viewportHeight: number): number {
   const halfHeight = state.kind === "ortho" ? state.halfHeight : state.distance * Math.tan(((state.fov / 2) * Math.PI) / 180);
   return viewportHeight / (2 * halfHeight);
-}
-
-function normalize(v: Vec3): Vec3 {
-  const length = Math.hypot(v[0], v[1], v[2]) || 1;
-  return [v[0] / length, v[1] / length, v[2] / length];
 }

@@ -4,7 +4,7 @@
  * depend on that, so the convention lives here and nowhere else.
  */
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
-import { updateNodes } from "./edits";
+import { updateObjects } from "./edits";
 import { fileCoordinate, fileScale, tidy, type Transform, type Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -34,7 +34,7 @@ export function transformMatrix(transform: Transform, target = new Matrix4()): M
 export function rotateNodes(scene: Scene, ids: readonly string[], axis: Vec3, degrees: number, center?: Vec3): Scene {
   if (degrees === 0) return scene;
   const turn = new Quaternion().setFromAxisAngle(new Vector3(...axis), degrees * DEGREES);
-  return updateNodes(scene, ids, (node) => {
+  return updateObjects(scene, ids, (node) => {
     const { transform } = node;
     const rotation = rotationDegrees(turn.clone().multiply(rotationQuaternion(transform.rotation)));
     const position = center ? around(transform.position, center, (offset) => offset.applyQuaternion(turn)) : transform.position;
@@ -45,7 +45,7 @@ export function rotateNodes(scene: Scene, ids: readonly string[], axis: Vec3, de
 /** Scale objects uniformly by `factor` about `center`, or else about each object's pivot. */
 export function scaleNodes(scene: Scene, ids: readonly string[], factor: number, center?: Vec3): Scene {
   if (factor === 1 || !(factor > 0)) return scene;
-  return updateNodes(scene, ids, (node) => {
+  return updateObjects(scene, ids, (node) => {
     const { transform } = node;
     const [x, y, z] = transform.scale;
     const scale: Vec3 = [tidy(fileScale(x * factor)), tidy(fileScale(y * factor)), tidy(fileScale(z * factor))];

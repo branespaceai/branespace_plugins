@@ -1,11 +1,13 @@
 /**
- * Scene nodes, as stored in the SCNE chunk: a parametric object or an editable mesh, its modifier stack and a
- * transform. An editable mesh's arrays live in a MESH chunk; the node names them by a key.
+ * Scene nodes, as stored in the SCNE chunk: parametric objects and editable meshes (with modifier stacks and an
+ * optional material), lights and cameras, each with a transform. An editable mesh's arrays live in a MESH chunk;
+ * the node names them by a key.
  */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { isModifierKind, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { CAMERA_KIND, CAMERA_PARAMS, LIGHT_FILE_KINDS, LIGHT_KINDS, LIGHT_PARAMS, type LightKind } from "./lights";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -26,6 +28,8 @@ export interface PrimitiveNode {
   readonly frozen: boolean;
   /** Modifiers applied to the primitive, the first one first (the bottom of the stack). */
   readonly modifiers: readonly StackEntry[];
+  /** The scene material it wears, by id; without one it renders in its wire colour. */
+  readonly material?: string;
   /** Parameters and fields from a newer release, written back unchanged. */
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
@@ -58,25 +62,58 @@ export interface MeshNode {
   readonly hidden: boolean;
   readonly frozen: boolean;
   readonly modifiers: readonly StackEntry[];
+  readonly material?: string;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 export const MESH_KIND = "editable_mesh";
 
+/** A light; it shines along its local -Z axis (an omni light shines everywhere). */
+export interface LightNode {
+  readonly type: "light";
+  readonly id: string;
+  readonly name: string;
+  readonly kind: LightKind;
+  readonly params: ParamValues;
+  readonly transform: Transform;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/** A camera; it looks along its local -Z axis, with its local Y up. */
+export interface CameraNode {
+  readonly type: "camera";
+  readonly id: string;
+  readonly name: string;
+  readonly params: ParamValues;
+  readonly transform: Transform;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
 /** A node of a kind this release does not know; it is shown in lists and saved back verbatim. */
 export interface ForeignNode { readonly type: "foreign"; readonly id: string; readonly name: string; readonly kind: string; readonly raw: Readonly<Record<string, unknown>> }
 
-/** Everything that has geometry: drawn, picked, transformed and modified alike. */
+/** Everything that has geometry: drawn as surfaces, modified and given materials alike. */
 export type GeometryNode = PrimitiveNode | MeshNode;
-export type SceneNode = GeometryNode | ForeignNode;
-export const isGeometry = (node: SceneNode): node is GeometryNode => node.type !== "foreign";
+/** Everything this release knows: selected, transformed, hidden, frozen, cloned and deleted alike. */
+export type ObjectNode = GeometryNode | LightNode | CameraNode;
+export type SceneNode = ObjectNode | ForeignNode;
+export const isGeometry = (node: SceneNode): node is GeometryNode => node.type === "primitive" || node.type === "mesh";
+export const isObject = (node: SceneNode): node is ObjectNode => node.type !== "foreign";
 
 export class NodeError extends Error {}
 
 export const MAX_NODES = 100000;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
-const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers"]);
-const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers"]);
+const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers", "material"]);
+const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers", "material"]);
+const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen"]);
+const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
 const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params"]);
 /** The largest coordinate a scene file accepts, in scene units. */
 export const COORDINATE_LIMIT = 1e9;
@@ -112,15 +149,25 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   const name = typeof item.name === "string" ? item.name : "";
   if (!id) throw new NodeError("A scene node has no valid id.");
   const isMesh = item.kind === MESH_KIND;
-  if (!isMesh && !isPrimitiveKind(item.kind)) return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
+  const light = LIGHT_BY_FILE_KIND.get(String(item.kind));
+  const isCamera = item.kind === CAMERA_KIND;
+  if (!isMesh && !light && !isCamera && !isPrimitiveKind(item.kind)) return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
   if (!validName(name)) throw new NodeError(`Node ${id} has an invalid name.`);
-  if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
   for (const flag of ["hidden", "frozen"]) {
     if (item[flag] !== undefined && typeof item[flag] !== "boolean") throw new NodeError(`Node ${name} has an invalid ${flag} flag.`);
   }
+  const placed = { id, name, transform: transformFromJson(item.transform, name), hidden: item.hidden === true, frozen: item.frozen === true };
+  if (light || isCamera) {
+    const read = readStoredParams(light ? LIGHT_PARAMS[light] : CAMERA_PARAMS, item.params, name);
+    const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !PLAIN_KNOWN.has(key)));
+    return light ? { type: "light", ...placed, kind: light, params: read.params, extraParams: read.extra, extra }
+      : { type: "camera", ...placed, params: read.params, extraParams: read.extra, extra };
+  }
+  if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
+  if (item.material !== undefined && (typeof item.material !== "string" || !ID.test(item.material))) throw new NodeError(`Node ${name} names an invalid material.`);
   const common = {
-    id, name, transform: transformFromJson(item.transform, name), color: Number.parseInt(item.color.slice(1), 16),
-    hidden: item.hidden === true, frozen: item.frozen === true, modifiers: modifiersFromJson(item.modifiers, name),
+    ...placed, color: Number.parseInt(item.color.slice(1), 16), modifiers: modifiersFromJson(item.modifiers, name),
+    ...(typeof item.material === "string" ? { material: item.material } : {}),
   };
   if (isMesh) {
     const mesh = typeof item.mesh === "string" ? meshes.get(item.mesh) : undefined;
@@ -182,11 +229,16 @@ export function nextModifierId(entries: readonly StackEntry[]): string {
 /** Write a node; `meshKey` names an editable mesh's MESH record. */
 export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string): Record<string, unknown> {
   if (node.type === "foreign") return { ...node.raw };
+  const transform = { position: [...node.transform.position], rotation: [...node.transform.rotation], scale: [...node.transform.scale] };
+  if (node.type === "light" || node.type === "camera") {
+    const kind = node.type === "light" ? LIGHT_FILE_KINDS[node.kind] : CAMERA_KIND;
+    return { ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, transform, hidden: node.hidden, frozen: node.frozen };
+  }
   const common = {
-    transform: { position: [...node.transform.position], rotation: [...node.transform.rotation], scale: [...node.transform.scale] },
-    color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
-    // Files without modifiers stay as they were before modifiers existed.
+    transform, color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
+    // Files without modifiers or materials stay as they were before those existed.
     ...(node.modifiers.length ? { modifiers: node.modifiers.map(modifierToJson) } : {}),
+    ...(node.material ? { material: node.material } : {}),
   };
   if (node.type === "mesh") {
     if (!meshKey) throw new NodeError(`The mesh of ${node.name} has nowhere to be written.`);

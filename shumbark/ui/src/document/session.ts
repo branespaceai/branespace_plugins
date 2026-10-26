@@ -10,7 +10,7 @@ import { decodeSceneFile, describeScene, encodeSceneFile, sceneFileName, SCENE_M
 import type { ContainerChunk } from "../format/chunks";
 import type { BraneView, FileActionOutcome } from "../host/view";
 import { History } from "./history";
-import { isGeometry } from "./nodes";
+import { isObject } from "./nodes";
 import { newScene, type Scene } from "./scene";
 
 export type FileAction = "open" | "save" | "save_as" | "export";
@@ -27,6 +27,8 @@ export interface Gesture {
   commit(): void;
   /** Go back to the scene and selection as they were when the gesture began. */
   cancel(): void;
+  /** Whether this is still the open gesture; another edit, an undo or a new gesture closes it. */
+  isOpen(): boolean;
 }
 
 export class DocumentSession {
@@ -119,6 +121,7 @@ export class DocumentSession {
       update: (update) => { if (open()) this.#setScene(update(gesture.base.scene)); },
       commit: () => { if (open()) this.#closeGesture(true); },
       cancel: () => { if (open()) this.#closeGesture(false); },
+      isOpen: open,
     };
   }
 
@@ -216,20 +219,30 @@ export class DocumentSession {
   saveAs(): Promise<void> { return this.#write("save_as"); }
 
   /** Exports a readable JSON description of the scene; the document's file and state are unchanged. */
-  async exportDescription(): Promise<void> {
+  exportDescription(): Promise<void> {
+    const scene = this.#history.value.scene;
+    return this.exportFile(this.exportName(".scene.json"), "application/json",
+      () => new Blob([JSON.stringify(describeScene(scene), null, 2), "\n"], { type: "application/json" }));
+  }
+
+  /** Exports a file the Studio makes, such as a rendered image; the document's file and state are unchanged. */
+  async exportFile(name: string, mediaType: string, make: () => Blob | Promise<Blob>): Promise<void> {
     const view = this.#begin("export");
     if (!view) return;
-    const scene = this.#history.value.scene;
     try {
-      const name = sceneFileName(scene.name, this.fileName()).replace(/\.shumbark$/i, ".scene.json");
-      const blob = new Blob([JSON.stringify(describeScene(scene), null, 2), "\n"], { type: "application/json" });
-      const outcome = await view.files.export({ name, mediaType: "application/json", blob });
+      const blob = await make();
+      const outcome = await view.files.export({ name, mediaType, blob });
       this.#setStatus(writeMessage("export", outcome, name, false));
     } catch (error) {
       this.#setStatus(`The export could not start. ${errorText(error)}`);
     } finally {
       this.#setBusy(undefined);
     }
+  }
+
+  /** The scene file's name with `extension` in place of .shumbark, for exports. */
+  exportName(extension: string): string {
+    return sceneFileName(this.#history.value.scene.name, this.fileName()).replace(/\.shumbark$/i, extension);
   }
 
   /** Writes the last recorded step; a gesture still in progress is not part of the file. */
@@ -347,7 +360,7 @@ function meshCost(previous: Scene, next: Scene): number {
 function selectable(scene: Scene, ids: readonly string[]): readonly string[] {
   if (ids.length === 0) return ids;
   const open = new Set<string>();
-  for (const node of scene.nodes) if (isGeometry(node) && !node.hidden && !node.frozen) open.add(node.id);
+  for (const node of scene.nodes) if (isObject(node) && !node.hidden && !node.frozen) open.add(node.id);
   return ids.filter((id) => open.delete(id));
 }
 

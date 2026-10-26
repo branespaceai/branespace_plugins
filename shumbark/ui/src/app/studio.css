@@ -98,6 +98,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 }
 .sb-rollout-sign { color: var(--br-text-muted); }
 .sb-rollout-body { display: grid; gap: 4px; padding: 6px 2px 2px; }
+.sb-categories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin-bottom: 6px; }
+.sb-category.br-button { min-width: 0; justify-content: center; padding-inline: 2px; }
+.sb-category.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 24%, transparent); }
 .sb-object-types { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .sb-object-type.br-button { min-width: 0; justify-content: center; }
 .sb-object-type.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, var(--br-surface)); border-color: var(--br-accent); }
@@ -122,6 +125,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-spinner-up::after { border-top-width: 0; border-bottom-color: currentColor; }
 .sb-spinner-down::after { border-bottom-width: 0; border-top-color: currentColor; }
 .sb-check { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.sb-color-row { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 6px; align-items: center; font-size: 12px; }
+.sb-color-row > span { text-align: right; }
 .sb-choice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; }
 .sb-choice-label { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .sb-choice-buttons { display: inline-flex; overflow: hidden; border: 1px solid var(--br-border); border-radius: 3px; }
@@ -150,3 +155,45 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-name-entry { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-name-kind { margin-inline-start: auto; color: var(--br-text-muted); font-size: 11px; }
 .sb-name-actions { display: flex; gap: 4px; }
+.sb-name-color > .sb-name-input:only-child { grid-column: 1 / -1; }
+.sb-floating {
+  position: fixed; z-index: 40; display: flex; flex-direction: column; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
+  overflow: hidden; color: var(--br-text); background: var(--br-popup); border: 1px solid var(--br-border-strong);
+  border-radius: var(--br-radius-panel); box-shadow: var(--br-shadow-float);
+}
+.sb-floating-header {
+  display: flex; flex: none; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 4px 4px 10px;
+  border-bottom: 1px solid var(--br-border); cursor: move; touch-action: none; user-select: none;
+}
+.sb-floating-title { margin: 0; font-size: 13px; font-weight: 600; }
+.sb-floating-body { display: grid; gap: 8px; min-height: 0; padding: 8px 10px 10px; overflow: auto; }
+.sb-floating-footer { display: flex; flex: none; gap: 8px; align-items: center; justify-content: flex-end; padding: 6px 10px; border-top: 1px solid var(--br-border); }
+.sb-material-editor { width: 300px; }
+.sb-slots { display: grid; grid-template-columns: repeat(3, 84px); gap: 6px; justify-content: center; }
+.sb-slot {
+  position: relative; width: 84px; height: 84px; padding: 0; overflow: hidden; border: 2px solid var(--br-border);
+  border-radius: 2px; background: none; cursor: pointer;
+}
+.sb-slot canvas { display: block; width: 100%; height: 100%; }
+.sb-slot[aria-pressed="true"] { border-color: #ffffff; }
+/* Slots showing a scene material carry white corners, as hot slots did in the classic editor. */
+.sb-slot[data-in-scene]::before, .sb-slot[data-in-scene]::after {
+  content: ""; position: absolute; width: 0; height: 0; border: 7px solid transparent;
+}
+.sb-slot[data-in-scene]::before { top: 0; left: 0; border-top-color: #ffffff; border-left-color: #ffffff; }
+.sb-slot[data-in-scene]::after { right: 0; bottom: 0; border-right-color: #ffffff; border-bottom-color: #ffffff; }
+.sb-material-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.sb-material-tools .br-button { min-width: 0; justify-content: center; }
+.sb-material-name { display: grid; gap: 4px; }
+.sb-material-name .br-input { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
+.sb-material-state { color: var(--br-text-muted); font-size: 11px; }
+.sb-frame-buffer { min-width: 240px; }
+.sb-frame { display: grid; place-items: center; background: #000000; }
+.sb-frame canvas { display: block; width: auto; height: auto; max-width: min(1200px, calc(100vw - 48px)); max-height: calc(100vh - 140px); }
+.sb-frame-note { margin-inline-end: auto; color: var(--br-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sb-size-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.sb-size-presets .br-button { min-width: 0; justify-content: center; font-variant-numeric: tabular-nums; }
+.sb-size-presets .br-button[aria-pressed="true"] { border-color: var(--br-accent); }
+.sb-size-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sb-environment-row { grid-template-columns: minmax(0, 1fr) 48px; font-size: 13px; }
+.sb-environment-row > span { text-align: left; }

@@ -1,12 +1,14 @@
 /**
  * Scene nodes as three.js objects, updated incrementally. Each shown node is a group holding a smooth and
  * a faceted shaded mesh, its polygon wireframe, darker edges for Edged Faces and selection brackets, each
- * on its own layer, so every viewport draws what its shading mode asks for from one shared scene.
+ * on its own layer, so every viewport draws what its shading mode asks for from one shared scene. Shaded
+ * objects show their material, approximated with Phong shading, or else their wire colour.
  */
 import {
-  BufferAttribute, BufferGeometry, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, Vector3,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, Vector3,
 } from "three";
 import { nodeMesh } from "../document/evaluate";
+import { physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
@@ -21,6 +23,8 @@ const EDGE_SHADE = 0.45;
 
 interface Entry {
   node: GeometryNode;
+  /** The material it wears, or none. */
+  material: Material | undefined;
   selected: boolean;
   bounds: Bounds;
   /** Distance from the origin to the far side of the object's bounding sphere. */
@@ -55,22 +59,25 @@ export class SceneObjects {
   /** Brings the objects in line with the scene and says whether anything changed; an unchanged node costs one comparison. */
   sync(scene: Scene, selection: readonly string[]): boolean {
     const selected = new Set(selection);
+    const materials = new Map(scene.materials.map((material) => [material.id, material]));
     const shown = new Set<string>();
     let changed = false;
     for (const node of scene.nodes) {
       if (!isGeometry(node) || node.hidden) continue;
       shown.add(node.id);
       const isSelected = selected.has(node.id);
+      const material = node.material === undefined ? undefined : materials.get(node.material);
       const entry = this.#entries.get(node.id);
       if (!entry) {
-        this.#entries.set(node.id, this.#create(node, isSelected));
+        this.#entries.set(node.id, this.#create(node, material, isSelected));
         changed = true;
         continue;
       }
-      if (entry.node === node && entry.selected === isSelected) continue;
+      if (entry.node === node && entry.selected === isSelected && entry.material === material) continue;
       const previous = entry.node;
       entry.node = node;
       entry.selected = isSelected;
+      entry.material = material;
       if (!sameBase(previous, node) || previous.modifiers !== node.modifiers) this.#setGeometry(entry);
       if (previous.transform !== node.transform) this.#setMatrix(entry);
       this.#setColors(entry);
@@ -95,7 +102,7 @@ export class SceneObjects {
     this.#bracketMaterial.dispose();
   }
 
-  #create(node: GeometryNode, selected: boolean): Entry {
+  #create(node: GeometryNode, material: Material | undefined, selected: boolean): Entry {
     const phong = (flatShading: boolean) => new MeshPhongMaterial({
       side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a,
       // Pushed back a little, so wire edges drawn over the faces win the depth test.
@@ -106,7 +113,7 @@ export class SceneObjects {
     const group = new Group();
     group.matrixAutoUpdate = false;
     const entry: Entry = {
-      node, selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
+      node, material, selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
       smooth: new Mesh(shaded, phong(false)), facets: new Mesh(shaded, phong(true)),
       wire: new LineSegments(lines, new LineBasicMaterial()), edges: new LineSegments(lines, new LineBasicMaterial()),
       brackets: new LineSegments(new BufferGeometry(), this.#bracketMaterial),
@@ -150,8 +157,11 @@ export class SceneObjects {
   #setColors(entry: Entry): void {
     const { node, selected } = entry;
     const color = node.frozen ? FROZEN_COLOR : node.color;
-    entry.smooth.material.color.setHex(color);
-    entry.facets.material.color.setHex(color);
+    const surface = node.frozen ? undefined : entry.material;
+    for (const shaded of [entry.smooth.material, entry.facets.material]) {
+      if (surface) phongLook(surface, shaded);
+      else plainLook(color, shaded);
+    }
     entry.wire.material.color.setHex(selected ? SELECTION_COLOR : color);
     if (selected) entry.edges.material.color.setHex(SELECTION_COLOR);
     else entry.edges.material.color.setHex(color).multiplyScalar(EDGE_SHADE);
@@ -174,6 +184,42 @@ export class SceneObjects {
   }
 }
 
+const PLAIN = { shininess: 30, specular: 0x2a2a2a } as const;
+
+/** An object without a material: its wire colour with a soft highlight. */
+function plainLook(color: number, target: MeshPhongMaterial): void {
+  target.color.setHex(color);
+  target.specular.setHex(PLAIN.specular);
+  target.shininess = PLAIN.shininess;
+  target.emissive.setHex(0);
+  setOpacity(target, 1);
+}
+
+const diffuse = new Color();
+
+/** A Phong approximation of a material: metals lose diffuse colour and tint their highlights. */
+export function phongLook(material: Material, target: MeshPhongMaterial): void {
+  const look = physical(material.params);
+  diffuse.setHex(look.color);
+  target.color.copy(diffuse).multiplyScalar(1 - look.metalness * 0.8);
+  target.specular.setScalar(look.specularIntensity * 0.5).lerp(diffuse.clone().multiplyScalar(look.specularIntensity), look.metalness);
+  // The Blinn exponent that matches a GGX roughness, within what Phong shading shows well.
+  target.shininess = Math.min(1000, Math.max(1, 2 / look.roughness ** 4 - 2));
+  target.emissive.copy(diffuse).multiplyScalar(look.emissive);
+  setOpacity(target, look.opacity);
+}
+
+function setOpacity(target: MeshPhongMaterial, opacity: number): void {
+  const transparent = opacity < 1;
+  if (target.transparent !== transparent) {
+    target.transparent = transparent;
+    // Transparent surfaces must not hide what lies behind them.
+    target.depthWrite = !transparent;
+    target.needsUpdate = true;
+  }
+  target.opacity = opacity;
+}
+
 /** Whether two versions of a node start their stacks from the same geometry. */
 function sameBase(a: GeometryNode, b: GeometryNode): boolean {
   if (a.type === "mesh") return b.type === "mesh" && a.mesh === b.mesh;
@@ -181,7 +227,7 @@ function sameBase(a: GeometryNode, b: GeometryNode): boolean {
 }
 
 /** One vertex per face corner, so smoothing groups can give a shared position different normals. */
-function shadedGeometry(mesh: PolyMesh): BufferGeometry {
+export function shadedGeometry(mesh: PolyMesh): BufferGeometry {
   const corners = mesh.faceVertices.length;
   const positions = new Float32Array(corners * 3);
   for (let corner = 0; corner < corners; corner += 1) {

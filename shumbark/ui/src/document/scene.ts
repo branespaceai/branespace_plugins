@@ -1,6 +1,7 @@
 /** The scene document stored in a .shumbark file's SCNE chunk (UTF-8 JSON, Z-up like 3ds Max). */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
-import { MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
+import { MAX_MATERIALS, MaterialError, materialFromJson, materialToJson, type Material } from "./materials";
+import { isGeometry, MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
 
 export const SCENE_FORMAT = "shumbark.scene";
 /** Bumped only for incompatible changes; new optional fields keep the version and survive as `extra`. */
@@ -15,7 +16,9 @@ const UNIT_SUFFIX: Record<Units, string> = { generic: "", millimeters: " mm", ce
 export const MAX_NAME_LENGTH = 120;
 export const GRID_SPACING_RANGE = { min: 0.001, max: 100000 } as const;
 export const MAJOR_EVERY_RANGE = { min: 1, max: 100 } as const;
-const KNOWN_KEYS = new Set(["format", "version", "name", "units", "grid", "nodes"]);
+const KNOWN_KEYS = new Set(["format", "version", "name", "units", "grid", "nodes", "materials", "environment", "render"]);
+const HEX = /^#[0-9a-f]{6}$/i;
+const toHex = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 
 export interface GridSettings {
   /** Distance between minor grid lines, in scene units. */
@@ -24,12 +27,36 @@ export interface GridSettings {
   readonly majorEvery: number;
 }
 
+/** What renders see around the objects: the background colour and the ambient light. */
+export interface Environment {
+  readonly background: number;
+  readonly ambient: number;
+  /** Fields from a newer release, written back unchanged. */
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+export const DEFAULT_ENVIRONMENT: Environment = { background: 0x000000, ambient: 0x000000, extra: {} };
+
+/** How Render draws the active viewport: the output size in pixels, shadows and antialiasing. */
+export interface RenderSettings {
+  readonly width: number;
+  readonly height: number;
+  readonly shadows: boolean;
+  readonly antialias: boolean;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+export const DEFAULT_RENDER: RenderSettings = { width: 640, height: 480, shadows: true, antialias: true, extra: {} };
+export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
+
 export interface Scene {
   readonly name: string;
   readonly units: Units;
   readonly grid: GridSettings;
   /** Objects in creation order; kinds from a newer release are kept verbatim as foreign nodes. */
   readonly nodes: readonly SceneNode[];
+  /** The material library; objects name materials by id. */
+  readonly materials: readonly Material[];
+  readonly environment: Environment;
+  readonly render: RenderSettings;
   /** Top-level fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -37,7 +64,10 @@ export interface Scene {
 export class SceneError extends Error {}
 
 export function newScene(): Scene {
-  return { name: "Untitled", units: "generic", grid: { spacing: 10, majorEvery: 10 }, nodes: [], extra: {} };
+  return {
+    name: "Untitled", units: "generic", grid: { spacing: 10, majorEvery: 10 }, nodes: [], materials: [],
+    environment: DEFAULT_ENVIRONMENT, render: DEFAULT_RENDER, extra: {},
+  };
 }
 
 /** The scene as JSON; `meshKey` names each editable mesh's MESH record (see sceneFile.ts). */
@@ -51,7 +81,25 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
     units: scene.units,
     grid: { spacing: scene.grid.spacing, major_every: scene.grid.majorEvery },
     nodes: scene.nodes.map((node) => nodeToJson(node, meshKey)),
+    // Scenes that use no materials and keep the default environment and render settings stay as they were before those existed.
+    ...(scene.materials.length ? { materials: scene.materials.map(materialToJson) } : {}),
+    ...(sameEnvironment(scene.environment, DEFAULT_ENVIRONMENT) ? {} : { environment: environmentToJson(scene.environment) }),
+    ...(sameRender(scene.render, DEFAULT_RENDER) ? {} : { render: renderToJson(scene.render) }),
   };
+}
+
+export const sameEnvironment = (a: Environment, b: Environment) =>
+  a.background === b.background && a.ambient === b.ambient && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
+export const sameRender = (a: RenderSettings, b: RenderSettings) =>
+  a.width === b.width && a.height === b.height && a.shadows === b.shadows && a.antialias === b.antialias
+  && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
+
+function environmentToJson(environment: Environment): Record<string, unknown> {
+  return { ...environment.extra, background: toHex(environment.background), ambient: toHex(environment.ambient) };
+}
+
+function renderToJson(render: RenderSettings): Record<string, unknown> {
+  return { ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias };
 }
 
 /** Read a scene; `meshes` holds the file's MESH records by key. */
@@ -69,16 +117,71 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
   }
   if (new Set(nodes.map((node) => node.id)).size !== nodes.length) throw new SceneError("Two scene nodes share an id.");
+  const materials = materialsFromJson(item.materials);
+  const known = new Set(materials.map((material) => material.id));
+  for (const node of nodes) {
+    if (isGeometry(node) && node.material !== undefined && !known.has(node.material)) throw new SceneError(`The material of ${node.name} is missing from the scene.`);
+  }
   const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN_KEYS.has(key)));
   const scene: Scene = {
     name: item.name as string,
     units: item.units as Units,
     grid: { spacing: grid.spacing as number, majorEvery: grid.major_every as number },
     nodes,
+    materials,
+    environment: environmentFromJson(item.environment),
+    render: renderFromJson(item.render),
     extra,
   };
   validateSettings(scene);
   return scene;
+}
+
+function materialsFromJson(value: unknown): Material[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_MATERIALS) throw new SceneError("The scene's material library is malformed.");
+  let materials: Material[];
+  try {
+    materials = value.map(materialFromJson);
+  } catch (error) {
+    throw new SceneError(error instanceof MaterialError ? error.message : "A material is malformed.");
+  }
+  if (new Set(materials.map((material) => material.id)).size !== materials.length) throw new SceneError("Two materials share an id.");
+  return materials;
+}
+
+function environmentFromJson(value: unknown): Environment {
+  if (value === undefined) return DEFAULT_ENVIRONMENT;
+  const item = record(value, "The environment");
+  const colour = (key: "background" | "ambient") => {
+    const raw = item[key];
+    if (raw === undefined) return DEFAULT_ENVIRONMENT[key];
+    if (typeof raw !== "string" || !HEX.test(raw)) throw new SceneError(`The environment's ${key} colour is invalid.`);
+    return Number.parseInt(raw.slice(1), 16);
+  };
+  return { background: colour("background"), ambient: colour("ambient"), extra: extraOf(item, ["background", "ambient"]) };
+}
+
+function renderFromJson(value: unknown): RenderSettings {
+  if (value === undefined) return DEFAULT_RENDER;
+  const item = record(value, "The render settings");
+  const size = (key: "width" | "height") => {
+    const raw = item[key] ?? DEFAULT_RENDER[key];
+    if (!Number.isSafeInteger(raw) || (raw as number) < RENDER_SIZE_RANGE.min || (raw as number) > RENDER_SIZE_RANGE.max) {
+      throw new SceneError(`The render ${key} must be a whole number of pixels from ${RENDER_SIZE_RANGE.min} to ${RENDER_SIZE_RANGE.max}.`);
+    }
+    return raw as number;
+  };
+  const flag = (key: "shadows" | "antialias") => {
+    const raw = item[key] ?? DEFAULT_RENDER[key];
+    if (typeof raw !== "boolean") throw new SceneError(`The render setting ${key} must be true or false.`);
+    return raw;
+  };
+  return { width: size("width"), height: size("height"), shadows: flag("shadows"), antialias: flag("antialias"), extra: extraOf(item, ["width", "height", "shadows", "antialias"]) };
+}
+
+function extraOf(item: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(item).filter(([key]) => !known.includes(key)));
 }
 
 /** Throws a SceneError naming the first setting that is out of range. */

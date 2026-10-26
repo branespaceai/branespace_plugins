@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createSpecs } from "../../src/app/editing";
 import { Ray, Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/compute/client";
@@ -7,7 +8,7 @@ import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
 import { newScene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/document/session";
 import { defaults } from "../../src/geometry/objects/params";
-import { PRIMITIVES, type PrimitiveKind } from "../../src/geometry/objects/primitives";
+import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 import {
   beginCreation, constructionPlane, creationResult, isDegenerate, measure, nextStep, planePoint, planeRotation, rayHeight, snap,
 } from "../../src/interaction/creation";
@@ -32,7 +33,7 @@ const sessionWith = (...nodes: PrimitiveNode[]) => {
 };
 const context = (session: DocumentSession, snapping = false, constraint: Constraint = "xy", angleSnapping = false): ToolContext => ({
   session, snapping: () => snapping, angleSnapping: () => angleSnapping, constraint: () => constraint, grid: () => grid,
-  creationParams: (kind: PrimitiveKind) => defaults(PRIMITIVES[kind].params), prompt: () => undefined, region: () => undefined,
+  creationParams: (kind) => defaults(createSpecs(kind)), prompt: () => undefined, region: () => undefined,
 });
 
 describe("construction planes and creation steps", () => {

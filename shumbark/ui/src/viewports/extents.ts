@@ -1,22 +1,30 @@
-/** World-space extents of objects, and Zoom Extents for any view. */
+/** World-space extents of objects, lights and cameras, and Zoom Extents for any view. */
 import { Box3, Matrix4, Vector3 } from "three";
 import type { Scene } from "../document/scene";
 import { meshBounds, type Bounds } from "../geometry/mesh/polymesh";
 import { transformMatrix } from "../document/transforms";
 import { nodeMesh } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
+import { iconLines, iconMatrix, iconSize, isIcon } from "./icons";
 import { cameraFrame, type Vec3, type ViewState } from "./views";
 
 /** Room left around the objects, as a factor of their extent. */
 const MARGIN = 1.15;
 
-/** Bounds of the shown objects, or only of `ids`, from each object's transformed box; undefined when none is shown. */
+/** Bounds of the shown objects, or only of `ids`, from each object's transformed box or icon; undefined when none is shown. */
 export function sceneBounds(scene: Scene, ids?: ReadonlySet<string>): Bounds | undefined {
   const box = new Box3();
   const matrix = new Matrix4();
   const corner = new Vector3();
   for (const node of scene.nodes) {
-    if (!isGeometry(node) || node.hidden || (ids && !ids.has(node.id))) continue;
+    if (node.type === "foreign" || node.hidden || (ids && !ids.has(node.id))) continue;
+    if (isIcon(node)) {
+      const lines = iconLines(node, iconSize(scene.grid.spacing));
+      iconMatrix(node, matrix);
+      for (let index = 0; index < lines.length; index += 3) box.expandByPoint(corner.fromArray(lines, index).applyMatrix4(matrix));
+      continue;
+    }
+    if (!isGeometry(node)) continue;
     const { min, max } = meshBounds(nodeMesh(node));
     transformMatrix(node.transform, matrix);
     for (let index = 0; index < 8; index += 1) {

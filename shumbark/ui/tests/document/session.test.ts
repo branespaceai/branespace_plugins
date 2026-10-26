@@ -127,6 +127,18 @@ describe("document session", () => {
     expect([session.dirty(), session.fileName(), session.status()]).toEqual([true, undefined, "Downloaded the export Lamp.scene.json."]);
   });
 
+  it("exports a rendered image under the scene's name, and reports a failed encoding", async () => {
+    const host = fakeView();
+    const session = new DocumentSession(compute, host.view);
+    rename(session, "Lamp");
+    host.push({ outcome: "saved", name: "Lamp.png" });
+    await session.exportFile(session.exportName(".png"), "image/png", () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }));
+    expect(host.calls[0]!.snapshot).toMatchObject({ name: "Lamp.png", mediaType: "image/png" });
+    expect([session.status(), session.busy()]).toEqual(["Exported Lamp.png.", undefined]);
+    await session.exportFile("Lamp.png", "image/png", () => Promise.reject(new Error("The image could not be encoded as PNG.")));
+    expect([host.calls.length, session.status()]).toEqual([1, "The export could not start. The image could not be encoded as PNG."]);
+  });
+
   it("only offers the file actions the view declares", () => {
     const session = new DocumentSession(compute, fakeView({ fileAccess: ["open"] }).view);
     expect([session.can("open"), session.can("save"), session.can("export")]).toEqual([true, false, false]);

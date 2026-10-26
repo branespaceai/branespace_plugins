@@ -1,7 +1,7 @@
 /** Parameters of objects and modifiers: typed, bounded, with Max-like labels and defaults. */
 
-/** Lengths are in scene units, angles in degrees, numbers unitless; a choice stores one of its option values. */
-export type ParamType = "length" | "integer" | "boolean" | "angle" | "number" | "choice";
+/** Lengths are in scene units, angles in degrees, numbers unitless; a choice stores one of its option values, a colour "#rrggbb". */
+export type ParamType = "length" | "integer" | "boolean" | "angle" | "number" | "choice" | "color";
 export type ParamValue = number | boolean | string;
 export type ParamValues = Readonly<Record<string, ParamValue>>;
 
@@ -33,11 +33,14 @@ export const amount = (key: string, label: string, value: number, min: number, m
   ({ key, label, type: "number", default: value, min, max });
 export const choice = (key: string, label: string, options: readonly (readonly [string, string])[], value: string): ParamSpec =>
   ({ key, label, type: "choice", default: value, options });
+export const color = (key: string, label: string, value: string): ParamSpec => ({ key, label, type: "color", default: value });
+const HEX = /^#[0-9a-f]{6}$/;
 
 /** Clamp and round a value to what the spec admits; non-finite numbers become the default. */
 export function fitParam(spec: ParamSpec, value: unknown): ParamValue {
   if (spec.type === "boolean") return typeof value === "boolean" ? value : Boolean(spec.default);
   if (spec.type === "choice") return spec.options?.some(([option]) => option === value) ? (value as string) : spec.default;
+  if (spec.type === "color") return typeof value === "string" && HEX.test(value) ? value : spec.default;
   if (typeof value !== "number" || !Number.isFinite(value)) return spec.default;
   const rounded = spec.type === "integer" ? Math.round(value) : value;
   return Math.min(spec.max ?? Infinity, Math.max(spec.min ?? -Infinity, rounded));
@@ -66,6 +69,11 @@ export const num = (params: ParamValues, key: string): number => {
   return typeof value === "number" ? value : 0;
 };
 export const bool = (params: ParamValues, key: string): boolean => params[key] === true;
+/** A colour parameter as 0xRRGGBB. */
+export const hex = (params: ParamValues, key: string): number => {
+  const value = params[key];
+  return typeof value === "string" && HEX.test(value) ? Number.parseInt(value.slice(1), 16) : 0;
+};
 export const text = (params: ParamValues, key: string): string => {
   const value = params[key];
   return typeof value === "string" ? value : "";

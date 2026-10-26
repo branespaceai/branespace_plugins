@@ -42,7 +42,7 @@ describe("editing commands", () => {
   it("let Delete and tool changes only drop a creation that is in progress", () => {
     const { session, editing, prompts } = setup();
     session.select(["n1"]);
-    editing.choose({ kind: "create", primitive: "sphere" });
+    editing.choose({ kind: "create", object: "sphere" });
     expect(prompts.at(-1)).toBe("Drag in a viewport to create a Sphere.");
     editing.pointerTool().down(at(100, 100));
     editing.pointerTool().move(at(120, 100));
@@ -114,7 +114,7 @@ describe("editing commands", () => {
     expect(editing.subs.context()).toBeUndefined();
     session.select(["n1"]);
     editing.subs.toggleLevel("edge");
-    editing.choose({ kind: "create", primitive: "box" });
+    editing.choose({ kind: "create", object: "box" });
     expect(editing.subs.level()).toBeUndefined();
   });
 });

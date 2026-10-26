@@ -4,12 +4,12 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.5 is an R&D preview: you can build scenes from the standard
+Release 0.0.6 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
-stack, and edit them as meshes. Materials, animation and rendering come in
-later releases.
+stack, edit them as meshes, give them materials, light them, place cameras
+and render images. Animation comes in a later release.
 
-## What works in 0.0.5
+## What works in 0.0.6
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -44,6 +44,36 @@ later releases.
   sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
   Inset spinners (drag them and watch), Bevel, Weld Selected and Collapse.
   Editable meshes are saved in the scene file as binary mesh data.
+- **Lights**: Omni, Free Spot and Free Direct under Lights in the Create
+  tab (or the Model menu). Click in a viewport to place one ten grid
+  squares in front of the construction plane, shining into it. Each has
+  On, Color, Multiplier and Cast Shadows; a spot light also has Hotspot and
+  Falloff, and a selected spot shows its cones. Lights do not fade with
+  distance, and hidden lights still shine. Once the scene has a light, the
+  viewports and renders use the scene's lights instead of the default
+  ones.
+- **Cameras**: Free Camera under Cameras in the Create tab, or Model >
+  Create Camera From View (Ctrl+C, ⌘C on a Mac), which matches the
+  Perspective view. A camera has a horizontal field of view and a target
+  distance. Show a camera in a viewport from the viewport's label menu or
+  with C; wheel zoom, pan and arc rotate then move the camera, one undo
+  step per drag. A selected camera shows its field of view.
+- **Materials**: the Material Editor (M) has six sample slots with
+  Diffuse colour, Specular Level, Glossiness, Self-Illumination, Opacity
+  and Metalness. Assign to Selection puts the active slot's material on
+  the selected objects; Get from Selection takes an object's material into
+  the slot. Slots whose material is in the scene have white corners, and
+  editing them changes the objects at once, as an undo step. Materials >
+  Remove Material from Selection takes them off again. The scene keeps
+  the materials its objects wear; the slots belong to the window and are
+  not saved.
+- **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
+  viewport into the Rendered Frame window, with shadows from lights that
+  cast them and smooth edges; Save Image exports a PNG, confirmed in
+  Branespace. Render Setup (F10) sets the output size, shadows and
+  antialiasing, and Environment (8) the background colour and the ambient
+  light. Both are saved with the scene. A render keeps the width the
+  viewport shows, so another output shape shows more or less height.
 - **Transform rollout** (Modify tab): position, rotation and scale of the
   selected object as spinners.
 - **Hold and Fetch** (Edit menu): keep the scene in memory and bring it
@@ -57,9 +87,10 @@ later releases.
 - **Grid snap**: snap creation and moves to the home grid's points.
 - **Shading per viewport**: Smooth + Highlights, Facets + Highlights or
   Wireframe, and Edged Faces. Orthographic views start as wireframes and
-  Perspective shaded, with default lights that follow each view.
+  Perspective shaded, with default lights that follow each view until the
+  scene has lights. Objects show their material, or else their colour.
 - **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
-  and Help. Areas that are not built yet are shown as not available.
+  and Help. Animation is not built yet and is shown as not available.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
   with a maximize toggle and Zoom Extents All.
@@ -118,6 +149,10 @@ bar shows when there are some.
 | Cancel creating or moving | Right-click or Esc |
 | Maximize Viewport Toggle | Alt+W |
 | Top, Front, Left, Perspective, Bottom | T, F, L, P, B |
+| Look through the selected (or only) camera | C |
+| Create Camera From View | Ctrl+C (⌘C on a Mac) |
+| Material Editor | M |
+| Render, Render Setup, Environment | Shift+Q or F9, F10, 8 |
 | Show or hide the home grid | G |
 | Zoom Extents All | Z |
 | Zoom | Mouse wheel |
@@ -126,8 +161,8 @@ bar shows when there are some.
 | Leave Pan View or Arc Rotate | Esc or right-click |
 
 Click a viewport first so the Studio receives the keys. Inside the Studio,
-F5 restricts to X and never reloads the page; a browser may still keep F6
-or F7 for itself.
+F5 restricts to X and never reloads the page; a browser may still keep F6,
+F7 or F10 for itself.
 
 ## Privacy and security
 

@@ -10,6 +10,7 @@ import type { GridSettings, Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
 import { rotateNodes, scaleNodes, transformMatrix } from "../document/transforms";
 import { selectedVertices, transformVertices, type SubLevel } from "../geometry/mesh/editing";
+import type { PlaceKind } from "../document/lights";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { viewRay, type ViewCamera } from "../viewports/camera";
@@ -19,7 +20,7 @@ import {
   beginCreation, constructionPlane, creationResult, currentStep, isDegenerate, measure, nextStep, planePoint, rayHeight,
   snap, STEP_PROMPTS, type ConstructionPlane, type Creation, type Vec2,
 } from "./creation";
-import { pickables, pickRegion, pickSurface, pickWire, type Region } from "./picking";
+import { pickables, pickIcon, pickRegion, pickSurfaceHit, pickWire, type Region } from "./picking";
 import { pickSubObjects, regionSubObjects } from "./subobjects";
 
 /** Pixels the pointer may wander before a press counts as a drag. */
@@ -74,7 +75,7 @@ export interface ToolContext {
   readonly constraint: () => Constraint;
   readonly grid: () => GridSettings;
   /** The Create panel's parameters for new objects of a kind. */
-  readonly creationParams: (kind: PrimitiveKind) => ParamValues;
+  readonly creationParams: (kind: PrimitiveKind | PlaceKind) => ParamValues;
   readonly prompt: (text: string) => void;
   /** Show or clear the selection rectangle. */
   readonly region: (region: { slot: number; region: Region } | undefined) => void;
@@ -97,14 +98,20 @@ const SUB_NOUNS: Readonly<Record<SubLevel, readonly [string, string]>> = {
 /** "Vertex" or "4 Vertices": how undo steps and prompts name sub-objects. */
 export const subObjects = (level: SubLevel, count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
 
-const ndc = (pointer: ViewportPointer) => ({ x: (pointer.point.x / pointer.size.x) * 2 - 1, y: 1 - (pointer.point.y / pointer.size.y) * 2 });
-const isOrtho = (pointer: ViewportPointer) => pointer.state.kind === "ortho";
+export const ndc = (pointer: ViewportPointer) => ({ x: (pointer.point.x / pointer.size.x) * 2 - 1, y: 1 - (pointer.point.y / pointer.size.y) * 2 });
+export const isOrtho = (pointer: ViewportPointer) => pointer.state.kind === "ortho";
 
-/** The object under the pointer: the first surface in shaded viewports, the nearest wire in wireframe ones. */
+/**
+ * The object under the pointer: the first surface in shaded viewports, the nearest wire in wireframe ones.
+ * Light and camera icons are lines everywhere; in a shaded viewport one wins when it lies in front of the surface.
+ */
 export function pickAt(session: DocumentSession, pointer: ViewportPointer): string | undefined {
   const items = pickables(session.scene());
   if (pointer.display.wireframe) return pickWire(items, pointer.camera, pointer.size, pointer.point);
-  return pickSurface(items, viewRay(pointer.camera, ndc(pointer)), isOrtho(pointer));
+  const ray = viewRay(pointer.camera, ndc(pointer));
+  const icon = pickIcon(items, pointer.camera, pointer.size, pointer.point, ray);
+  const surface = pickSurfaceHit(items, ray, isOrtho(pointer));
+  return icon && (!surface || icon.t < surface.t) ? icon.id : surface?.id;
 }
 
 /** The selection after a click or region: replace it, add to it (a click toggles), or take away from it. */

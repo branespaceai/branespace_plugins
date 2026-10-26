@@ -3,10 +3,10 @@ import { render } from "solid-js/web";
 import { createSignal } from "solid-js";
 import { ComputeClient } from "../../src/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson, type LightNode, type PrimitiveNode } from "../../src/document/nodes";
 import { DocumentSession } from "../../src/document/session";
 import { defaults, type ParamValues } from "../../src/geometry/objects/params";
-import { PRIMITIVES, type PrimitiveKind } from "../../src/geometry/objects/primitives";
+import { createSpecs, type CreateKind } from "../../src/app/editing";
 import { createSubObjects } from "../../src/app/subobjects";
 import { collapseNodes } from "../../src/document/editmesh";
 import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
@@ -15,15 +15,15 @@ let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 
-function mount(tab: PanelTab, creating?: PrimitiveKind) {
+function mount(tab: PanelTab, creating?: CreateKind) {
   const session = new DocumentSession(new ComputeClient());
   session.apply("Create Box001", (scene) => addNode(scene, nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70" })), ["n1"]);
-  const [params, setParams] = createSignal<Partial<Record<PrimitiveKind, ParamValues>>>({});
+  const [params, setParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const subs = createSubObjects(session, () => undefined, () => false);
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
-    onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(PRIMITIVES[kind].params)}
+    onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
     subs={subs} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))} />, root);
   return { root, session, params, subs };
@@ -157,5 +157,34 @@ describe("Command Panel", () => {
     expect([faces(), session.undoLabel(), extrude.querySelector("input")!.value]).toEqual([10, "Extrude Polygon", "0"]);
     session.undo();
     expect([faces(), session.undoLabel()]).toEqual([6, "Collapse"]);
+  });
+
+  it("edits a light's General Parameters and offers lights and cameras for creating", () => {
+    const { root, session } = mount("modify");
+    session.apply("Create FSpot001", (scene) => addNode(scene, nodeFromJson({ id: "n2", kind: "spot_light", name: "FSpot001" })), ["n2"]);
+    const titles = () => [...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""));
+    expect(titles()).toEqual(["Name", "General Parameters", "Transform"]);
+    expect(root.querySelector('.sb-name-color input[type="color"]')).toBeNull();
+    const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
+    // Multiplier, Hotspot and Falloff, then the transform's nine.
+    expect(inputs.length).toBe(12);
+    inputs[1]!.focus();
+    inputs[1]!.value = "50";
+    inputs[1]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    inputs[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const spot = () => session.scene().nodes[1] as LightNode;
+    expect([spot().params.hotspot, spot().params.falloff, session.undoLabel()]).toEqual([50, 50.5, "Change Hotspot (degrees)"]);
+    const checks = [...root.querySelectorAll<HTMLLabelElement>(".sb-command-panel .sb-check")];
+    checks.find((label) => label.textContent === "Cast Shadows")!.querySelector("input")!.click();
+    expect([spot().params.shadows, session.undoLabel()]).toEqual([true, "Change Cast Shadows"]);
+  });
+
+  it("switches the Create panel between geometry, lights and cameras", () => {
+    const { root } = mount("create", "omni");
+    const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
+    expect(types()).toEqual(["Omni", "Free Spot", "Free Direct"]);
+    expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters"]);
+    [...root.querySelectorAll<HTMLButtonElement>(".sb-categories button")].find((button) => button.textContent === "Cameras")!.click();
+    expect(types()).toEqual(["Free Camera"]);
   });
 });

@@ -10,7 +10,8 @@ export type Command =
   | "tool_select" | "tool_move" | "tool_rotate" | "tool_scale" | "toggle_snap" | "toggle_angle_snap" | `constrain_${Constraint}`
   | "clone" | `sub_${SubLevel}`
   | "delete" | "select_all" | "select_none" | "select_invert" | "select_by_name"
-  | `view_${ViewType}`;
+  | `view_${ViewType}` | "view_camera" | "camera_from_view"
+  | "material_editor" | "render" | "render_setup" | "environment";
 
 export interface KeyLike {
   readonly key: string;
@@ -54,15 +55,21 @@ export function commandFor(event: KeyLike, mac: boolean): Command | undefined {
     if (code === "KeyD") return "select_none";
     if (code === "KeyI") return "select_invert";
     if (code === "KeyV") return "clone";
+    if (code === "KeyC") return "camera_from_view";
     return undefined;
   }
   if (event.ctrlKey || event.metaKey) return undefined;
   if (event.altKey) return code === "KeyW" && !event.shiftKey ? "toggle_maximize" : undefined;
-  if (event.shiftKey) return undefined;
+  if (event.shiftKey) return code === "KeyQ" ? "render" : undefined;
   if (code === "Escape") return "cancel_tool";
   if (code === "F3") return "toggle_wireframe";
   if (code === "F4") return "toggle_edged_faces";
   if (code === "Delete" || code === "Backspace") return "delete";
+  if (code === "F9") return "render";
+  if (code === "F10") return "render_setup";
+  if (code === "KeyM") return "material_editor";
+  if (code === "Digit8") return "environment";
+  if (code === "KeyC") return "view_camera";
   if (code === "KeyQ") return "tool_select";
   if (code === "KeyW") return "tool_move";
   if (code === "KeyE") return "tool_rotate";
@@ -120,6 +127,12 @@ export function shortcutLabel(command: Command, mac: boolean): string | undefine
     case "view_left": return "L";
     case "view_perspective": return "P";
     case "view_bottom": return "B";
+    case "view_camera": return "C";
+    case "camera_from_view": return `${mod}C`;
+    case "material_editor": return "M";
+    case "render": return mac ? "⇧Q" : "Shift+Q";
+    case "render_setup": return "F10";
+    case "environment": return "8";
     default: return undefined;
   }
 }

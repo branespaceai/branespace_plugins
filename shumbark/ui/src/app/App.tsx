@@ -1,34 +1,49 @@
 import { Button } from "@brane-uikit";
-import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { ComputeClient } from "../compute/client";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
+import { MaterialEditor } from "../dialogs/MaterialEditor";
+import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
-import { setSettings } from "../document/edits";
-import { isGeometry } from "../document/nodes";
+import { addNode, setEnvironment, setRenderSettings, setSettings } from "../document/edits";
+import { isObject, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } from "../document/nodes";
+import { CAMERA_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { followHostAppearance } from "../host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
+import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
+import { cameraParamsFor, cameraPlacement } from "../viewports/cameraViews";
 import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
 import { ViewportArea } from "../viewports/ViewportArea";
 import {
-  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, viewType, type ViewDisplay, type ViewState, type ViewType,
+  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, VIEW_LABELS, viewType, type ViewDisplay, type ViewState, type ViewType,
 } from "../viewports/views";
+import { createCameraSlots } from "./cameraSlots";
 import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "./MenuBar";
+import { createMaterialSlots } from "./materialSlots";
 import { studioMenus, type MenuActions } from "./menus";
 import { StatusBar, type NavigationTool } from "./StatusBar";
 import { runSystemCheck } from "./systemCheck";
 
-type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" } | { kind: "discard"; then: () => void };
+type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" } | { kind: "discard"; then: () => void };
 
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
+
+/** How lists name an object's kind. */
+function kindLabel(node: ObjectNode): string {
+  if (node.type === "mesh") return "Editable Mesh";
+  if (node.type === "light") return LIGHT_LABELS[node.kind];
+  if (node.type === "camera") return "Camera";
+  return PRIMITIVES[node.kind].label;
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -64,16 +79,54 @@ export function App(props: { view?: BraneView }) {
   };
   let renderer: RendererInfo | undefined;
   // Width over height per slot, kept from the last layout that showed it (a maximized view hides the others).
-  const aspects = DEFAULT_SLOTS.map(() => 1);
-  const onLayout = (rects: readonly SlotRect[]) => { for (const rect of rects) if (rect.height > 0) aspects[rect.slot] = rect.width / rect.height; };
+  const [aspects, setAspects] = createSignal<readonly number[]>(DEFAULT_SLOTS.map(() => 1));
+  const onLayout = (rects: readonly SlotRect[]) => {
+    const next = [...aspects()];
+    for (const rect of rects) if (rect.height > 0) next[rect.slot] = rect.width / rect.height;
+    if (next.some((aspect, slot) => aspect !== aspects()[slot])) setAspects(next);
+  };
+  const cameras = createCameraSlots(session, views, aspects, (slot, state) => setView(slot, state));
+  const materials = createMaterialSlots(session, setNotice);
+  const [materialEditor, setMaterialEditor] = createSignal(false);
+  const [rendering, setRendering] = createSignal<{ result: RenderResult; label: string }>();
+  const [frameOpen, setFrameOpen] = createSignal(false);
+  const sceneCameras = () => session.scene().nodes.filter((node): node is CameraNode => node.type === "camera");
+  const viewLabel = (slot: number) => cameras.cameraOf(slot)?.name ?? VIEW_LABELS[viewType(cameras.shown()[slot]!)];
 
   // A new document message replaces any viewport hint.
   createEffect(on(session.status, () => setNotice(undefined), { defer: true }));
 
-  const resetViews = () => setViews(views().map((state) => homeView(viewType(state), session.scene().grid)));
+  const resetViews = () => {
+    cameras.releaseAll();
+    setViews(views().map((state) => homeView(viewType(state), session.scene().grid)));
+  };
   const setView = (slot: number, state: ViewState) => setViews((list) => list.map((item, index) => (index === slot ? state : item)));
   const setDisplay = (slot: number, display: ViewDisplay) => setDisplays((list) => list.map((item, index) => (index === slot ? display : item)));
   const activeDisplay = () => displays()[active()] ?? homeDisplay(viewType(views()[active()]!));
+  /** Another view type for a viewport; one looking through a camera keeps what the camera saw. */
+  const changeView = (slot: number, type: ViewType) => setView(slot, changeViewType(cameras.release(slot) ?? views()[slot]!, type));
+  const render = () => {
+    editing.interrupt();
+    const slot = active();
+    const state = cameras.shown()[slot]!;
+    const label = viewLabel(slot);
+    setNotice(`Rendering ${label}…`);
+    // A frame first, so the status shows before the render holds the page.
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        const result = renderImage(session.scene(), state, aspects()[slot] ?? 1, session.scene().render);
+        setRendering({ result, label });
+        setFrameOpen(true);
+        setNotice(`Rendered ${label} at ${result.width} × ${result.height} pixels.`);
+      } catch (error) {
+        setNotice(error instanceof RenderError ? error.message : "The render did not complete.");
+      }
+    }, 0));
+  };
+  const saveImage = () => {
+    const shown = rendering();
+    if (shown) void session.exportFile(session.exportName(".png"), "image/png", () => pngOf(shown.result.canvas));
+  };
   const guard = (next: () => void) => {
     editing.interrupt();
     if (session.dirty()) setDialog({ kind: "discard", then: next }); else next();
@@ -102,17 +155,47 @@ export function App(props: { view?: BraneView }) {
     unhideAll: editing.unhideAll,
     freezeSelection: editing.freezeSelection,
     unfreezeAll: editing.unfreezeAll,
-    create: (kind) => choose(editing.creating() === kind ? { kind: "select" } : { kind: "create", primitive: kind }),
+    create: (kind) => choose(editing.creating() === kind ? { kind: "select" } : { kind: "create", object: kind }),
     convertToMesh: editing.convertToMesh,
+    viewCamera: () => {
+      const all = sceneCameras();
+      const ids = session.selection();
+      const chosen = (ids.length === 1 ? all.find((node) => node.id === ids[0]) : undefined) ?? (all.length === 1 ? all[0] : undefined);
+      if (chosen) return cameras.show(active(), chosen.id);
+      setNotice(all.length === 0 ? "The scene has no cameras yet; create one under Cameras in the Create panel."
+        : "Select the camera to look through, or choose it in the viewport's label menu.");
+    },
+    cameraFromView: () => {
+      editing.interrupt();
+      const slot = active();
+      const state = cameras.shown()[slot]!;
+      if (state.kind !== "perspective") return setNotice("Create Camera From View works in a Perspective viewport.");
+      const scene = session.scene();
+      const id = nextNodeId(scene.nodes);
+      const name = nextNodeName(scene.nodes, CAMERA_PREFIX);
+      const node: CameraNode = {
+        type: "camera", id, name, params: cameraParamsFor(state, aspects()[slot] ?? 1), transform: cameraPlacement(state),
+        hidden: false, frozen: false, extraParams: {}, extra: {},
+      };
+      session.apply(`Create ${name}`, (current) => addNode(current, node), [id]);
+      cameras.show(slot, id);
+    },
+    materialEditor: () => setMaterialEditor((open) => !open),
+    removeMaterial: () => { editing.interrupt(); materials.removeFromSelection(); },
+    render,
+    renderSetup: () => { editing.interrupt(); setDialog({ kind: "render_setup" }); },
+    showLastRendering: () => { if (rendering()) setFrameOpen(true); },
+    environment: () => { editing.interrupt(); setDialog({ kind: "environment" }); },
     toggleMaximize: () => setMaximized((current) => (current === undefined ? active() : undefined)),
     toggleGrid: () => setGridVisible((visible) => !visible),
     // An empty scene's extents are the home grid.
     zoomExtentsAll: () => {
       const bounds = sceneBounds(session.scene());
-      if (!bounds) return resetViews();
-      setViews(views().map((state, slot) => zoomExtents(state, bounds, aspects[slot] ?? 1)));
+      // Camera viewports keep their cameras where they are.
+      if (!bounds) return setViews(views().map((state, slot) => (cameras.slots()[slot] ? state : homeView(viewType(state), session.scene().grid))));
+      setViews(views().map((state, slot) => (cameras.slots()[slot] ? state : zoomExtents(state, bounds, aspects()[slot] ?? 1))));
     },
-    setActiveView: (type) => setView(active(), changeViewType(views()[active()]!, type)),
+    setActiveView: (type) => changeView(active(), type),
     toggleWireframe: () => setDisplay(active(), { ...activeDisplay(), wireframe: !activeDisplay().wireframe }),
     toggleEdgedFaces: () => setDisplay(active(), { ...activeDisplay(), edgedFaces: !activeDisplay().edgedFaces }),
     shortcuts: () => setDialog({ kind: "shortcuts" }),
@@ -152,6 +235,12 @@ export function App(props: { view?: BraneView }) {
       case "select_none": return actions.selectNone();
       case "select_invert": return actions.selectInvert();
       case "select_by_name": return actions.selectByName();
+      case "view_camera": return actions.viewCamera();
+      case "camera_from_view": return actions.cameraFromView();
+      case "material_editor": return actions.materialEditor();
+      case "render": return actions.render();
+      case "render_setup": return actions.renderSetup();
+      case "environment": return actions.environment();
       case "cancel_tool":
         if (editing.interrupt()) return;
         if (tool() !== "select") return setTool("select");
@@ -203,12 +292,16 @@ export function App(props: { view?: BraneView }) {
     activeDisplay: activeDisplay(),
     undoLabel: session.undoLabel(),
     redoLabel: session.redoLabel(),
-    hasObjects: session.scene().nodes.some((node) => isGeometry(node) && !node.hidden && !node.frozen),
+    hasObjects: session.scene().nodes.some((node) => isObject(node) && !node.hidden && !node.frozen),
     hasSelection: session.selection().length > 0,
-    hasHidden: session.scene().nodes.some((node) => isGeometry(node) && node.hidden),
+    hasHidden: session.scene().nodes.some((node) => isObject(node) && node.hidden),
     canFetch: session.holding(),
-    hasFrozen: session.scene().nodes.some((node) => isGeometry(node) && node.frozen),
+    hasFrozen: session.scene().nodes.some((node) => isObject(node) && node.frozen),
     creating: editing.creating(),
+    activeCamera: cameras.cameraOf(active())?.name,
+    hasCameras: sceneCameras().length > 0,
+    materialEditorOpen: materialEditor(),
+    hasRendering: rendering() !== undefined,
     mac,
   }, actions));
 
@@ -228,7 +321,10 @@ export function App(props: { view?: BraneView }) {
     ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
     ["Wireframe or shaded, active viewport", "F3"], ["Edged Faces, active viewport", "F4"],
     ["Maximize Viewport Toggle", shortcutLabel("toggle_maximize", mac)], ["Show or hide the home grid", "G"], ["Zoom Extents All", "Z"],
-    ["Top, Front, Left, Perspective, Bottom view", "T, F, L, P, B"], ["Leave Pan View or Arc Rotate", "Esc or right-click"],
+    ["Top, Front, Left, Perspective, Bottom view", "T, F, L, P, B"], ["Look through the selected camera", "C"],
+    ["Create Camera From View", shortcutLabel("camera_from_view", mac)], ["Material Editor", "M"],
+    ["Render the active viewport", [shortcutLabel("render", mac), "F9"].join(", ")], ["Render Setup", "F10"], ["Environment", "8"],
+    ["Leave Pan View or Arc Rotate", "Esc or right-click"],
     ["Zoom", "Mouse wheel"], ["Pan", "Middle-button drag"], ["Arc Rotate (Perspective)", "Alt + middle-button drag"],
   ].map(([label, value]) => ({ label: label!, value: value ?? "" }));
   const systemCheck = () => {
@@ -260,15 +356,17 @@ export function App(props: { view?: BraneView }) {
   return <div class="sb-studio">
     <MenuBar menus={menus()} tools={tools} />
     <main class="sb-main">
-      <ViewportArea views={views()} displays={displays()} scene={session.scene()} selection={session.selection()}
+      <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
         tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.context()}
+        cameras={sceneCameras()} cameraSlots={cameras.slots()} onCamera={(slot, id) => cameras.show(slot, id)}
         onEditIdleCancel={() => { if (editing.creating()) choose({ kind: "select" }); }}
-        onActivate={setActive} onView={setView} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
-        onViewType={(slot, type) => setView(slot, changeViewType(views()[slot]!, type))} onDisplay={setDisplay} onLayout={onLayout}
+        onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}
+        onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
+        onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
         onRenderer={(info) => { renderer = info; }} onStatus={setNotice} />
       <CommandPanel session={session} tab={panelTab()} onTab={setPanelTab} creating={editing.creating()} lastCreated={editing.lastCreated()}
-        onCreate={(kind) => choose(kind ? { kind: "create", primitive: kind } : { kind: "select" })}
+        onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
         subs={editing.subs} onCollapse={editing.collapseStack} />
     </main>
@@ -282,17 +380,30 @@ export function App(props: { view?: BraneView }) {
       </Match>
       <Match when={dialog()?.kind === "names"}>
         <SelectByNameDialog selected={session.selection()} onClose={closeDialog}
-          entries={session.scene().nodes.flatMap((node) => isGeometry(node) && !node.hidden && !node.frozen
-            ? [{ id: node.id, name: node.name, kind: node.type === "mesh" ? "Editable Mesh" : PRIMITIVES[node.kind].label }] : [])}
+          entries={session.scene().nodes.flatMap((node) => isObject(node) && !node.hidden && !node.frozen
+            ? [{ id: node.id, name: node.name, kind: kindLabel(node) }] : [])}
           onSelect={(ids) => { session.select(ids); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "system"}><SystemCheckDialog run={systemCheck} onClose={closeDialog} /></Match>
       <Match when={dialog()?.kind === "shortcuts"}><ShortcutsDialog rows={shortcutRows()} onClose={closeDialog} /></Match>
       <Match when={dialog()?.kind === "about"}><AboutDialog onClose={closeDialog} /></Match>
+      <Match when={dialog()?.kind === "render_setup"}>
+        <RenderSetupDialog initial={session.scene().render} viewLabel={viewLabel(active())} onClose={closeDialog}
+          onApply={(settings, now) => { session.apply("Render Setup", (scene) => setRenderSettings(scene, settings)); closeDialog(); if (now) render(); }} />
+      </Match>
+      <Match when={dialog()?.kind === "environment"}>
+        <EnvironmentDialog initial={session.scene().environment} onClose={closeDialog}
+          onApply={(environment) => { session.apply("Environment", (scene) => setEnvironment(scene, environment)); closeDialog(); }} />
+      </Match>
       <Match when={dialog()?.kind === "discard"}>
         <DiscardDialog documentLabel={documentLabel()} onClose={closeDialog}
           onDiscard={() => { const next = dialog(); closeDialog(); if (next?.kind === "discard") next.then(); }} />
       </Match>
     </Switch>
+    <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
+    <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
+      <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
+        onSave={saveImage} onClose={() => setFrameOpen(false)} />}
+    </Show>
   </div>;
 }

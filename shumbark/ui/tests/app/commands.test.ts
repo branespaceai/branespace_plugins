@@ -8,7 +8,8 @@ const key = (code: string, modifiers: Partial<KeyLike> = {}): KeyLike =>
 const actions = new Proxy({}, { get: () => () => undefined }) as MenuActions;
 const state: MenuState = {
   busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
-  activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false, mac: false,
+  activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false,
+  hasCameras: false, materialEditorOpen: false, hasRendering: false, mac: false,
 };
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));
@@ -25,7 +26,7 @@ describe("keyboard", () => {
     expect(commandFor(key("KeyG"), false)).toBe("toggle_grid");
     expect(commandFor(key("KeyT", { shiftKey: true }), false)).toBeUndefined();
     expect(commandFor(key("KeyN", { ctrlKey: true }), false)).toBeUndefined();
-    expect(commandFor(key("F9"), false)).toBeUndefined();
+    expect(commandFor(key("F2"), false)).toBeUndefined();
     expect([commandFor(key("KeyQ"), false), commandFor(key("KeyW"), false), commandFor(key("KeyS"), false), commandFor(key("KeyH"), false)])
       .toEqual(["tool_select", "tool_move", "toggle_snap", "select_by_name"]);
     expect([commandFor(key("KeyA", { ctrlKey: true }), false), commandFor(key("KeyD", { metaKey: true }), true), commandFor(key("Backspace"), true)])
@@ -59,12 +60,28 @@ describe("main menu", () => {
     const menus = studioMenus(state, actions);
     expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
     const all = items(menus);
-    for (const id of ["animation.none", "materials.none", "rendering.none", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
+    for (const id of ["animation.none", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
     expect([all.get("model.box")?.enabled, all.get("model.box")?.checked, all.get("model.plane")?.label]).toEqual([true, false, "Plane"]);
     expect(all.get("view.perspective")?.checked).toBe(true);
     expect(all.get("view.top")?.checked).toBe(false);
     expect(all.get("file.save")?.shortcut).toBe("Ctrl+S");
     expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked]).toEqual([false, false]);
+  });
+
+  it("offers lights, cameras, materials and rendering", () => {
+    const all = items(studioMenus(state, actions));
+    expect(["model.omni", "model.spot", "model.directional", "model.camera"].map((id) => all.get(id)?.label))
+      .toEqual(["Omni Light", "Free Spot Light", "Free Direct Light", "Free Camera"]);
+    expect([all.get("view.camera")?.enabled, all.get("model.camera_from_view")?.enabled, all.get("model.camera_from_view")?.shortcut]).toEqual([false, true, "Ctrl+C"]);
+    expect([all.get("materials.editor")?.shortcut, all.get("materials.remove")?.enabled, all.get("rendering.render")?.shortcut, all.get("rendering.last")?.enabled])
+      .toEqual(["M", false, "Shift+Q", false]);
+    const camera = items(studioMenus({ ...state, activeCamera: "Camera001", hasCameras: true, hasRendering: true, materialEditorOpen: true }, actions));
+    expect([camera.get("view.perspective")?.checked, camera.get("view.camera")?.checked, camera.get("view.camera")?.label]).toEqual([false, true, "Camera: Camera001"]);
+    expect([camera.get("rendering.last")?.enabled, camera.get("materials.editor")?.checked]).toEqual([true, true]);
+    expect(items(studioMenus({ ...state, activeView: "top" }, actions)).get("model.camera_from_view")?.enabled).toBe(false);
+    expect(["KeyC", "KeyM", "Digit8", "F9", "F10"].map((code) => commandFor(key(code), false)))
+      .toEqual(["view_camera", "material_editor", "environment", "render", "render_setup"]);
+    expect([commandFor(key("KeyQ", { shiftKey: true }), false), commandFor(key("KeyC", { metaKey: true }), true)]).toEqual(["render", "camera_from_view"]);
   });
 
   it("offers Clone, Hide and Freeze only when they have something to act on", () => {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { Vector2 } from "three";
+import { createSpecs } from "../../src/app/editing";
 import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/compute/client";
 import { addNode } from "../../src/document/edits";
@@ -9,7 +10,6 @@ import { newScene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/document/session";
 import { edgeKey, type SubLevel } from "../../src/geometry/mesh/editing";
 import { defaults } from "../../src/geometry/objects/params";
-import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 import { pickSubObjects, regionSubObjects } from "../../src/interaction/subobjects";
 import { selectTool, transformTool, type Constraint, type SubContext, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
 import { viewCamera } from "../../src/viewports/camera";
@@ -60,7 +60,7 @@ describe("sub-object tools", () => {
     const sub = (): SubContext => ({ node: session.scene().nodes[0] as MeshNode, level, items, select: (next) => { items = new Set(next); } });
     const context: ToolContext = {
       session, snapping: () => false, angleSnapping: () => false, constraint: () => constraint, grid: () => grid,
-      creationParams: (kind) => defaults(PRIMITIVES[kind].params), prompt: () => undefined, region: () => undefined, subObject: sub,
+      creationParams: (kind) => defaults(createSpecs(kind)), prompt: () => undefined, region: () => undefined, subObject: sub,
     };
     return { session, context, items: () => items, node: () => session.scene().nodes[0] as MeshNode };
   };

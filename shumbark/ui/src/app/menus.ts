@@ -1,5 +1,7 @@
 /** The main menu as plain data, so its contents and enabled states are testable without a DOM. */
-import { PRIMITIVE_KINDS, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { CAMERA_KIND, LIGHT_KINDS, placeLabel } from "../document/lights";
+import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
+import type { CreateKind } from "./editing";
 import { VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
 import { shortcutLabel, type Command } from "./keys";
 
@@ -35,7 +37,12 @@ export interface MenuState {
   readonly canFetch: boolean;
   readonly hasFrozen: boolean;
   /** The kind the creation tool makes while it is on. */
-  readonly creating?: PrimitiveKind;
+  readonly creating?: CreateKind;
+  /** The camera the active viewport looks through, if any. */
+  readonly activeCamera?: string;
+  readonly hasCameras: boolean;
+  readonly materialEditorOpen: boolean;
+  readonly hasRendering: boolean;
   readonly mac: boolean;
 }
 
@@ -61,8 +68,16 @@ export interface MenuActions {
   selectNone(): void;
   selectInvert(): void;
   selectByName(): void;
-  create(kind: PrimitiveKind): void;
+  create(kind: CreateKind): void;
   convertToMesh(): void;
+  viewCamera(): void;
+  cameraFromView(): void;
+  materialEditor(): void;
+  removeMaterial(): void;
+  render(): void;
+  renderSetup(): void;
+  showLastRendering(): void;
+  environment(): void;
   toggleMaximize(): void;
   toggleGrid(): void;
   zoomExtentsAll(): void;
@@ -111,7 +126,8 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
     ] },
     { id: "view", label: "View", entries: [
       ...views.map((type) => item(`view.${type}`, VIEW_LABELS[type], true, () => actions.setActiveView(type),
-        key(`view_${type}`), state.activeView === type)),
+        key(`view_${type}`), state.activeCamera === undefined && state.activeView === type)),
+      item("view.camera", state.activeCamera ? `Camera: ${state.activeCamera}` : "Camera", state.hasCameras, actions.viewCamera, key("view_camera"), state.activeCamera !== undefined),
       separator,
       item("view.wireframe", "Wireframe", true, actions.toggleWireframe, key("toggle_wireframe"), state.activeDisplay.wireframe),
       item("view.edged", "Edged Faces", true, actions.toggleEdgedFaces, key("toggle_edged_faces"), state.activeDisplay.edgedFaces),
@@ -129,11 +145,24 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
     { id: "model", label: "Model", entries: [
       ...PRIMITIVE_KINDS.map((kind) => item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)),
       separator,
+      ...LIGHT_KINDS.map((kind) => item(`model.${kind}`, `${placeLabel(kind)} Light`, true, () => actions.create(kind), undefined, state.creating === kind)),
+      item("model.camera", placeLabel(CAMERA_KIND), true, () => actions.create(CAMERA_KIND), undefined, state.creating === CAMERA_KIND),
+      item("model.camera_from_view", "Create Camera From View", state.activeView === "perspective", actions.cameraFromView, key("camera_from_view")),
+      separator,
       item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
     ] },
     { id: "animation", label: "Animation", entries: [unavailable("animation.none")] },
-    { id: "materials", label: "Materials", entries: [unavailable("materials.none")] },
-    { id: "rendering", label: "Rendering", entries: [unavailable("rendering.none")] },
+    { id: "materials", label: "Materials", entries: [
+      item("materials.editor", "Material Editor", true, actions.materialEditor, key("material_editor"), state.materialEditorOpen),
+      item("materials.remove", "Remove Material from Selection", state.hasSelection, actions.removeMaterial),
+    ] },
+    { id: "rendering", label: "Rendering", entries: [
+      item("rendering.render", "Render", !state.busy, actions.render, key("render")),
+      item("rendering.setup", "Render Setup…", true, actions.renderSetup, key("render_setup")),
+      item("rendering.last", "Show Last Rendering", state.hasRendering, actions.showLastRendering),
+      separator,
+      item("rendering.environment", "Environment…", true, actions.environment, key("environment")),
+    ] },
     { id: "help", label: "Help", entries: [
       item("help.shortcuts", "Keyboard Shortcuts", true, actions.shortcuts),
       item("help.system", "System Check", true, actions.systemCheck),

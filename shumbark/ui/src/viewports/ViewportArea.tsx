@@ -33,10 +33,18 @@ export interface ViewportAreaProps {
   region?: { slot: number; region: Region } | undefined;
   /** Sub-object editing's overlay of the editable mesh being edited. */
   overlay?: Overlay | undefined;
+  /** The scene's cameras, which the label menus offer as views. */
+  cameras?: readonly { readonly id: string; readonly name: string }[];
+  /** Per viewport, the camera it looks through. */
+  cameraSlots?: readonly (string | undefined)[];
   /** A right-click with nothing in progress, which ends a creation tool. */
   onEditIdleCancel?(): void;
   onActivate(slot: number): void;
-  onView(slot: number, state: ViewState): void;
+  /** A navigated view; `wheel` marks wheel zooming, which has no end of its own. */
+  onView(slot: number, state: ViewState, wheel?: boolean): void;
+  /** A pan or orbit drag ended. */
+  onViewDone?(slot: number): void;
+  onCamera?(slot: number, id: string): void;
   onViewType(slot: number, type: ViewType): void;
   onDisplay(slot: number, display: ViewDisplay): void;
   /** The viewport rectangles after every layout change, for commands that depend on a viewport's shape. */
@@ -209,7 +217,9 @@ export function ViewportArea(props: ViewportAreaProps) {
     }
     if (!drag || event.pointerId !== drag.pointerId) return;
     release(event);
+    const { slot } = drag;
     drag = undefined;
+    props.onViewDone?.(slot);
   };
 
   function onWheel(event: WheelEvent) {
@@ -219,7 +229,7 @@ export function ViewportArea(props: ViewportAreaProps) {
     if (!rect || !state) return;
     event.preventDefault();
     props.onActivate(rect.slot);
-    props.onView(rect.slot, zoomView(state, wheelFactor(event.deltaY, event.deltaMode), toNdc(rect, point.x, point.y), rect.width / Math.max(1, rect.height)));
+    props.onView(rect.slot, zoomView(state, wheelFactor(event.deltaY, event.deltaMode), toNdc(rect, point.x, point.y), rect.width / Math.max(1, rect.height)), true);
   }
 
   return <div class="sb-viewports" ref={container} data-tool={props.tool} data-edit={props.editMode}
@@ -232,9 +242,11 @@ export function ViewportArea(props: ViewportAreaProps) {
       const state = () => props.views[rect.slot];
       const type = () => { const value = state(); return value ? viewType(value) : "perspective"; };
       const display = () => props.displays[rect.slot] ?? homeDisplay(type());
+      const camera = () => props.cameraSlots?.[rect.slot];
+      const label = () => props.cameras?.find((item) => item.id === camera())?.name ?? VIEW_LABELS[type()];
       return <section class="sb-viewport" classList={{ "sb-viewport--active": props.active === rect.slot }}
         style={{ left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` }}
-        data-slot={rect.slot} data-view={type()} aria-label={`${VIEW_LABELS[type()]} viewport`}>
+        data-slot={rect.slot} data-view={camera() ? "camera" : type()} aria-label={`${label()} viewport`}>
         <Show when={props.region?.slot === rect.slot ? props.region.region : undefined}>{(region) =>
           <div class="sb-region" aria-hidden="true" style={{
             left: `${Math.min(region().x0, region().x1)}px`, top: `${Math.min(region().y0, region().y1)}px`,
@@ -242,11 +254,11 @@ export function ViewportArea(props: ViewportAreaProps) {
           }} />}
         </Show>
         <DropdownMenu placement="bottom-start" gutter={2}>
-          <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="sb-viewport-label" aria-label={`${VIEW_LABELS[type()]} viewport options`}>
-            {VIEW_LABELS[type()]}
+          <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="sb-viewport-label" aria-label={`${label()} viewport options`}>
+            {label()}
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content class="br-popup br-menu sb-menu" aria-label={`${VIEW_LABELS[type()]} viewport`}>
+            <DropdownMenu.Content class="br-popup br-menu sb-menu" aria-label={`${label()} viewport`}>
               <For each={SHADINGS}>{(shading) =>
                 <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={shadingOf(display()) === shading} textValue={SHADING_LABELS[shading]}
                   onChange={() => props.onDisplay(rect.slot, withShading(display(), shading))}>
@@ -261,12 +273,22 @@ export function ViewportArea(props: ViewportAreaProps) {
               </DropdownMenu.CheckboxItem>
               <DropdownMenu.Separator class="br-menu-separator" />
               <For each={VIEW_CHOICES}>{(choice) =>
-                <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={type() === choice} textValue={VIEW_LABELS[choice]}
+                <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={!camera() && type() === choice} textValue={VIEW_LABELS[choice]}
                   onChange={() => props.onViewType(rect.slot, choice)}>
                   <span class="sb-menu-check" aria-hidden="true"><DropdownMenu.ItemIndicator><Icon name="check" /></DropdownMenu.ItemIndicator></span>
                   <span class="sb-menu-label">{VIEW_LABELS[choice]}</span>
                 </DropdownMenu.CheckboxItem>}
               </For>
+              <Show when={props.cameras?.length}>
+                <DropdownMenu.Separator class="br-menu-separator" />
+                <For each={props.cameras}>{(item) =>
+                  <DropdownMenu.CheckboxItem class="br-menu-item sb-menu-item" checked={camera() === item.id} textValue={item.name}
+                    onChange={() => props.onCamera?.(rect.slot, item.id)}>
+                    <span class="sb-menu-check" aria-hidden="true"><DropdownMenu.ItemIndicator><Icon name="check" /></DropdownMenu.ItemIndicator></span>
+                    <span class="sb-menu-label">{item.name}</span>
+                  </DropdownMenu.CheckboxItem>}
+                </For>
+              </Show>
               <DropdownMenu.Separator class="br-menu-separator" />
               <DropdownMenu.Item class="br-menu-item sb-menu-item" textValue="Maximize Viewport Toggle"
                 onSelect={() => { props.onActivate(rect.slot); props.onToggleMaximize(); }}>
