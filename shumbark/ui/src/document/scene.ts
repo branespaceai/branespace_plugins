@@ -1,5 +1,6 @@
 /** The scene document stored in a .shumbark file's SCNE chunk (UTF-8 JSON, Z-up like 3ds Max). */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
+import { AnimationError, DEFAULT_TIME, FRAME_LIMIT, sameTime, timeFromJson, timeToJson, type TimeSettings } from "./animation";
 import { MAX_MATERIALS, MaterialError, materialFromJson, materialToJson, type Material } from "./materials";
 import { isGeometry, MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
 
@@ -16,7 +17,7 @@ const UNIT_SUFFIX: Record<Units, string> = { generic: "", millimeters: " mm", ce
 export const MAX_NAME_LENGTH = 120;
 export const GRID_SPACING_RANGE = { min: 0.001, max: 100000 } as const;
 export const MAJOR_EVERY_RANGE = { min: 1, max: 100 } as const;
-const KNOWN_KEYS = new Set(["format", "version", "name", "units", "grid", "nodes", "materials", "environment", "render"]);
+const KNOWN_KEYS = new Set(["format", "version", "name", "units", "grid", "nodes", "materials", "environment", "render", "time"]);
 const HEX = /^#[0-9a-f]{6}$/i;
 const toHex = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 
@@ -72,6 +73,10 @@ export const TONE_MAPPINGS = ["none", "neutral", "agx", "filmic"] as const;
 export type ToneMapping = (typeof TONE_MAPPINGS)[number];
 export const TONE_MAPPING_LABELS: Readonly<Record<ToneMapping, string>> = { none: "None", neutral: "Neutral", agx: "AgX", filmic: "Filmic" };
 
+/** Which frames Render draws: the current one, the active time segment, or a range; every Nth of them. */
+export const TIME_OUTPUTS = ["single", "segment", "range"] as const;
+export type TimeOutput = (typeof TIME_OUTPUTS)[number];
+
 /** How Render draws the active viewport. */
 export interface RenderSettings {
   readonly width: number;
@@ -88,16 +93,35 @@ export interface RenderSettings {
   readonly occlusionRadius?: number;
   /** In percent. */
   readonly occlusionStrength: number;
+  readonly timeOutput: TimeOutput;
+  /** The frames of a range, both included. */
+  readonly rangeStart: number;
+  readonly rangeEnd: number;
+  readonly everyNth: number;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 export const DEFAULT_RENDER: RenderSettings = {
-  width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, occlusion: true, occlusionStrength: 100, extra: {},
+  width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, occlusion: true, occlusionStrength: 100,
+  timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
 };
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
 export const EXPOSURE_RANGE = { min: -10, max: 10 } as const;
 export const OCCLUSION_RADIUS_RANGE = { min: 1e-3, max: 1e7 } as const;
 export const OCCLUSION_STRENGTH_RANGE = { min: 0, max: 100 } as const;
-const RENDER_KEYS = ["width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "occlusion", "occlusionRadius", "occlusionStrength"] as const;
+export const EVERY_NTH_RANGE = { min: 1, max: 1000 } as const;
+const RENDER_KEYS = [
+  "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "occlusion", "occlusionRadius", "occlusionStrength",
+  "timeOutput", "rangeStart", "rangeEnd", "everyNth",
+] as const;
+
+/** The frames Render draws, in order. */
+export function renderFrames(render: Pick<RenderSettings, "timeOutput" | "rangeStart" | "rangeEnd" | "everyNth">, time: Pick<TimeSettings, "start" | "end">, current: number): number[] {
+  if (render.timeOutput === "single") return [current];
+  const [from, to] = render.timeOutput === "segment" ? [time.start, time.end] : [render.rangeStart, render.rangeEnd];
+  const frames: number[] = [];
+  for (let frame = from; frame <= to; frame += render.everyNth) frames.push(frame);
+  return frames;
+}
 
 export interface Scene {
   readonly name: string;
@@ -109,6 +133,8 @@ export interface Scene {
   readonly materials: readonly Material[];
   readonly environment: Environment;
   readonly render: RenderSettings;
+  /** The frame rate and the active time segment. */
+  readonly time: TimeSettings;
   /** Top-level fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -118,7 +144,7 @@ export class SceneError extends Error {}
 export function newScene(): Scene {
   return {
     name: "Untitled", units: "generic", grid: { spacing: 10, majorEvery: 10 }, nodes: [], materials: [],
-    environment: DEFAULT_ENVIRONMENT, render: DEFAULT_RENDER, extra: {},
+    environment: DEFAULT_ENVIRONMENT, render: DEFAULT_RENDER, time: DEFAULT_TIME, extra: {},
   };
 }
 
@@ -137,6 +163,7 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
     ...(scene.materials.length ? { materials: scene.materials.map(materialToJson) } : {}),
     ...(sameEnvironment(scene.environment, DEFAULT_ENVIRONMENT) ? {} : { environment: environmentToJson(scene.environment) }),
     ...(sameRender(scene.render, DEFAULT_RENDER) ? {} : { render: renderToJson(scene.render) }),
+    ...(sameTime(scene.time, DEFAULT_TIME) ? {} : { time: timeToJson(scene.time) }),
   };
 }
 
@@ -166,6 +193,7 @@ function renderToJson(render: RenderSettings): Record<string, unknown> {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
     tone_mapping: render.toneMapping, exposure: render.exposure, ambient_occlusion: render.occlusion,
     ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength,
+    time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
   };
 }
 
@@ -198,6 +226,7 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     materials,
     environment: environmentFromJson(item.environment),
     render: renderFromJson(item.render),
+    time: timeOf(item.time),
     extra,
   };
   validateSettings(scene);
@@ -215,6 +244,14 @@ function materialsFromJson(value: unknown, images: ReadonlyMap<string, Uint8Arra
   }
   if (new Set(materials.map((material) => material.id)).size !== materials.length) throw new SceneError("Two materials share an id.");
   return materials;
+}
+
+function timeOf(value: unknown): TimeSettings {
+  try {
+    return timeFromJson(value);
+  } catch (error) {
+    throw new SceneError(error instanceof AnimationError ? error.message : "The time settings are malformed.");
+  }
 }
 
 function environmentFromJson(value: unknown): Environment {
@@ -277,13 +314,30 @@ function renderFromJson(value: unknown): RenderSettings {
   const toneMapping = item.tone_mapping ?? DEFAULT_RENDER.toneMapping;
   if (!(TONE_MAPPINGS as readonly unknown[]).includes(toneMapping)) throw new SceneError("The render's tone mapping is not one this release knows.");
   const radius = item.ao_radius === undefined ? undefined : number(item, "ao_radius", 1, OCCLUSION_RADIUS_RANGE, "The ambient occlusion radius");
+  const timeOutput = item.time_output ?? DEFAULT_RENDER.timeOutput;
+  if (!(TIME_OUTPUTS as readonly unknown[]).includes(timeOutput)) throw new SceneError("The render's time output is not one this release knows.");
+  const frame = (key: string, fallback: number) => {
+    const raw = item[key] ?? fallback;
+    if (!Number.isSafeInteger(raw) || Math.abs(raw as number) > FRAME_LIMIT) throw new SceneError(`The render's ${key.replace("_", " ")} must be a whole frame.`);
+    return raw as number;
+  };
+  const rangeStart = frame("range_start", DEFAULT_RENDER.rangeStart), rangeEnd = frame("range_end", DEFAULT_RENDER.rangeEnd);
+  if (rangeEnd < rangeStart) throw new SceneError("The render's range must not end before it starts.");
+  const everyNth = item.every_nth ?? DEFAULT_RENDER.everyNth;
+  if (!Number.isSafeInteger(everyNth) || (everyNth as number) < EVERY_NTH_RANGE.min || (everyNth as number) > EVERY_NTH_RANGE.max) {
+    throw new SceneError(`The render's every Nth frame must be a whole number from ${EVERY_NTH_RANGE.min} to ${EVERY_NTH_RANGE.max}.`);
+  }
   return {
     width: size("width"), height: size("height"), shadows: flag("shadows", DEFAULT_RENDER.shadows), antialias: flag("antialias", DEFAULT_RENDER.antialias),
     transparent: flag("transparent", DEFAULT_RENDER.transparent), toneMapping: toneMapping as ToneMapping,
     exposure: number(item, "exposure", DEFAULT_RENDER.exposure, EXPOSURE_RANGE, "The render's exposure"),
     occlusion: flag("ambient_occlusion", DEFAULT_RENDER.occlusion), ...(radius === undefined ? {} : { occlusionRadius: radius }),
     occlusionStrength: number(item, "ao_strength", DEFAULT_RENDER.occlusionStrength, OCCLUSION_STRENGTH_RANGE, "The ambient occlusion strength"),
-    extra: extraOf(item, ["width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "ambient_occlusion", "ao_radius", "ao_strength"]),
+    timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
+    extra: extraOf(item, [
+      "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "ambient_occlusion", "ao_radius", "ao_strength",
+      "time_output", "range_start", "range_end", "every_nth",
+    ]),
   };
 }
 

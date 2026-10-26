@@ -1,5 +1,6 @@
 import { Button } from "@brane-uikit";
 import { createSignal, For, Show, type JSX } from "solid-js";
+import { hasKeyAt } from "../document/animation";
 import { setParam } from "../document/edits";
 import { evaluateNode } from "../document/evaluate";
 import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
@@ -117,12 +118,14 @@ export function ModifierRollouts(props: {
       <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.editMesh?.()}>{(primitive) =>
         <Rollout title={`${PRIMITIVES[primitive().kind].label} Parameters`}>
           <Parameters session={props.session} specs={PRIMITIVES[primitive().kind].params} values={primitive().params} lengthRate={props.lengthRate}
-            change={(scene, key, value) => setParam(scene, props.node.id, key, value)} />
+            change={(scene, key, value) => setParam(scene, props.node.id, key, value)}
+            keyed={(key) => hasKeyAt(primitive().animation?.params?.[key], props.session.frame())} />
         </Rollout>}
       </Show>}>{(modifier) =>
       <Rollout title={`${MODIFIERS[modifier().kind].label} Parameters`}>
         <Parameters session={props.session} specs={MODIFIERS[modifier().kind].params} values={modifier().params} lengthRate={props.lengthRate}
-          change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)} />
+          change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)}
+          keyed={(key) => hasKeyAt(props.node.animation?.modifiers?.[modifier().id]?.[key], props.session.frame())} />
       </Rollout>}
     </Show>
   </>;

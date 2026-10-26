@@ -58,6 +58,8 @@ export interface ViewportAreaProps {
   onTool(tool: DragTool): void;
   onRenderer(info: RendererInfo | undefined): void;
   onStatus(text: string): void;
+  /** With Auto Key on, the active viewport is framed in red, as the classic Animate button framed it. */
+  autoKey?: boolean;
 }
 
 const VIEW_CHOICES: readonly ViewType[] = ["top", "bottom", "front", "back", "left", "right", "perspective"];
@@ -259,7 +261,7 @@ export function ViewportArea(props: ViewportAreaProps) {
     props.onView(rect.slot, zoomView(state, wheelFactor(event.deltaY, event.deltaMode), toNdc(rect, point.x, point.y), rect.width / Math.max(1, rect.height)), true);
   }
 
-  return <div class="sb-viewports" ref={container} data-tool={props.tool} data-edit={props.editMode}
+  return <div class="sb-viewports" ref={container} data-tool={props.tool} data-edit={props.editMode} data-auto-key={props.autoKey ? "" : undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerLeave={endHover}
     onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
     onAuxClick={(event) => event.preventDefault()} onContextMenu={(event) => event.preventDefault()}>

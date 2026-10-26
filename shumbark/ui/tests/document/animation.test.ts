@@ -1,0 +1,151 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { ComputeClient } from "../../src/compute/client";
+import { setParam, setTransform, translateNodes } from "../../src/document/edits";
+import { collapseNodes } from "../../src/document/editmesh";
+import { DEFAULT_TIME, keyFrames, nodeAt, paramAt, sceneAt, trackValue, type Key, type Track } from "../../src/document/animation";
+import { applyAtFrame, deleteKeys, keyFramesOf, moveKeys, setKeyInterpolation, setTime } from "../../src/document/keying";
+import { nodeFromJson, nodeToJson, type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
+import { DocumentSession } from "../../src/document/session";
+import { addModifier, removeModifier, setModifierParam } from "../../src/document/stack";
+import { PRIMITIVES } from "../../src/geometry/objects/primitives";
+
+const keys = <V>(...pairs: [number, V, Key<V>["interpolation"]?][]): Track<V> => pairs.map(([frame, value, interpolation = "smooth"]) => ({ frame, value, interpolation }));
+const box = (extra: Record<string, unknown> = {}) => nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", ...extra }) as PrimitiveNode;
+const sceneWith = (...nodes: Scene["nodes"]): Scene => ({ ...newScene(), nodes });
+const first = (scene: Scene) => scene.nodes[0] as ObjectNode;
+const at = (frame: number, autoKey: boolean) => ({ frame, autoKey });
+const moveTo = (position: Vec3) => (scene: Scene) => setTransform(scene, "n1", { ...first(scene).transform, position });
+
+describe("tracks", () => {
+  it("go straight, hold or ease in and out between keys, and hold beyond them", () => {
+    const line = keys<number>([0, 0, "linear"], [10, 100]);
+    expect([trackValue(line, -5), trackValue(line, 5), trackValue(line, 20)]).toEqual([0, 50, 100]);
+    expect(trackValue(keys<number>([0, 0, "step"], [10, 100]), 9)).toBe(0);
+    const eased = keys<number>([0, 0], [10, 100]);
+    // Flat at both ends: slow near the keys, the middle half way.
+    expect(trackValue(eased, 1)).toBeLessThan(10);
+    expect(trackValue(eased, 5)).toBeCloseTo(50, 9);
+    expect(trackValue(eased, 9)).toBeGreaterThan(90);
+    const three = keys<number>([0, 0], [10, 100], [20, 0]);
+    expect([trackValue(three, 10), trackValue(three, 15)]).toEqual([100, expect.closeTo(50, 9)]);
+    expect(trackValue(keys<Vec3>([0, [0, 0, 0], "linear"], [4, [4, 8, -4]]), 1)).toEqual([1, 2, -1]);
+  });
+
+  it("round whole numbers, keep values in range, blend colours and hold switches", () => {
+    const segments = PRIMITIVES.sphere.params.find((spec) => spec.key === "segments")!;
+    expect(paramAt(segments, keys<number>([0, 4, "linear"], [10, 7]), 5)).toBe(6);
+    // A curve that overshoots stays within the parameter's range.
+    const radius = PRIMITIVES.sphere.params.find((spec) => spec.key === "radius")!;
+    expect(paramAt(radius, keys<number>([0, 0], [5, 0], [10, 50]), 4)).toBeGreaterThanOrEqual(0);
+    expect(trackValue(keys<string>([0, "#000000", "linear"], [10, "#ff8000"]), 5)).toBe("#804000");
+    expect(trackValue(keys<boolean>([0, true], [10, false]), 9)).toBe(true);
+  });
+});
+
+describe("the scene at a frame", () => {
+  const animated = box({ animation: { position: [[0, [0, 0, 0]], [10, [100, 0, 0], "linear"]], params: { height: [[0, 10], [10, 30]] } } });
+
+  it("shows each object as it stands then, and leaves scenes and values without keys as they are", () => {
+    const plain = sceneWith(box());
+    expect(sceneAt(plain, 50)).toBe(plain);
+    const scene = sceneWith(animated);
+    expect(first(sceneAt(scene, 5)).transform.position).toEqual([50, 0, 0]);
+    expect((first(sceneAt(scene, 10)) as PrimitiveNode).params.height).toBe(30);
+    // Past the last key nothing changes, so the same objects stand from frame to frame and nothing is rebuilt.
+    const later = nodeAt(animated, 20), latest = nodeAt(animated, 30);
+    expect([latest === later, keyFrames(animated)]).toEqual([true, [0, 10]]);
+  });
+
+  it("are written back as keys, frame 0 keeping the old value, with Auto Key on away from frame 0", () => {
+    let scene = sceneWith(box());
+    expect(applyAtFrame(scene, at(0, true), moveTo([5, 0, 0])).nodes[0]).not.toHaveProperty("animation");
+    scene = applyAtFrame(scene, at(20, true), moveTo([40, 0, 0]));
+    expect([first(scene).transform.position, first(scene).animation?.position]).toEqual([[0, 0, 0], keys<Vec3>([0, [0, 0, 0]], [20, [40, 0, 0]])]);
+    scene = applyAtFrame(scene, at(40, true), (shown) => setParam(shown, "n1", "height", 60));
+    expect(first(scene).animation?.params?.height).toEqual(keys<number>([0, 50], [40, 60]));
+    // A new object is not keyed.
+    const created = applyAtFrame(scene, at(30, true), (shown) => ({ ...shown, nodes: [...shown.nodes, box({ id: "n2", name: "Box002" })] }));
+    expect(created.nodes[1]).not.toHaveProperty("animation");
+  });
+
+  it("move whole animations with Auto Key off, scales by their ratio, and change values without keys plainly", () => {
+    let scene = sceneWith(box({ animation: { position: [[0, [0, 0, 0]], [10, [10, 0, 0]]], scale: [[0, [1, 1, 1]], [10, [2, 2, 2]]] } }));
+    scene = applyAtFrame(scene, at(10, false), (shown) => translateNodes(shown, ["n1"], [0, 5, 0]));
+    expect(first(scene).animation?.position?.map((key) => key.value)).toEqual([[0, 5, 0], [10, 5, 0]]);
+    scene = applyAtFrame(scene, at(10, false), (shown) => setTransform(shown, "n1", { ...first(shown).transform, scale: [4, 4, 4] }));
+    expect(first(scene).animation?.scale?.map((key) => key.value)).toEqual([[2, 2, 2], [4, 4, 4]]);
+    scene = applyAtFrame(scene, at(10, false), (shown) => setParam(shown, "n1", "width", 33));
+    expect([(first(scene) as PrimitiveNode).params.width, first(scene).animation?.params]).toEqual([33, undefined]);
+  });
+
+  it("key modifier parameters, drop a removed modifier's keys, and keep only transform keys on Convert to Editable Mesh", () => {
+    let scene = addModifier(sceneWith(box()), "n1", "bend", 0).scene;
+    const id = (first(scene) as PrimitiveNode).modifiers[0]!.id;
+    scene = applyAtFrame(scene, at(10, true), (shown) => setModifierParam(shown, "n1", id, "angle", 90));
+    scene = applyAtFrame(scene, at(10, true), moveTo([1, 2, 3]));
+    expect(first(scene).animation?.modifiers?.[id]?.angle).toEqual(keys<number>([0, 0], [10, 90]));
+    expect((first(sceneAt(scene, 10)) as PrimitiveNode).modifiers[0]).toMatchObject({ params: { angle: 90 } });
+    const removed = applyAtFrame(scene, at(10, true), (shown) => removeModifier(shown, "n1", id));
+    expect(first(removed).animation?.modifiers).toBeUndefined();
+    const mesh = applyAtFrame(scene, at(10, true), (shown) => collapseNodes(shown, ["n1"]));
+    expect([first(mesh).type, Object.keys(first(mesh).animation ?? {})]).toEqual(["mesh", ["position"]]);
+  });
+
+  it("delete, move and retime keys, a value left without keys keeping what it showed", () => {
+    const scene = sceneWith(box({ animation: { position: [[0, [0, 0, 0]], [10, [10, 0, 0]], [20, [20, 0, 0]]] } }));
+    expect(keyFramesOf(scene, ["n1"])).toEqual([0, 10, 20]);
+    const moved = moveKeys(scene, ["n1"], 10, 15);
+    expect(keyFramesOf(moved, ["n1"])).toEqual([0, 15, 20]);
+    const stepped = setKeyInterpolation(scene, ["n1"], 0, "step");
+    expect(first(sceneAt(stepped, 5)).transform.position).toEqual([0, 0, 0]);
+    const bare = deleteKeys(scene, ["n1"], new Set([0, 10, 20]), 10);
+    expect([first(bare).animation, first(bare).transform.position]).toEqual([undefined, [10, 0, 0]]);
+    expect(setTime(scene, { fps: 25, start: 0, end: 50 }).time).toEqual({ ...DEFAULT_TIME, fps: 25, end: 50 });
+  });
+});
+
+describe("keys in scene files", () => {
+  it("survive a save and an open, with the time settings, and old scenes stay as they were", async () => {
+    const node = box({ animation: { position: [[0, [0, 0, 0]], [10, [5, 0, 0], "linear"]], params: { height: [[0, 10, "step"], [5, 20]], future: [[0, "x"]] }, visibility: [[0, 1]] } });
+    expect(nodeFromJson(nodeToJson(node))).toEqual(node);
+    expect(node.animation?.extra).toEqual({ visibility: [[0, 1]] });
+    expect(Object.keys(nodeToJson(box()))).not.toContain("animation");
+    const scene = setTime(sceneWith(node), { fps: 24, start: -10, end: 240 });
+    expect(sceneToJson(scene).time).toEqual({ fps: 24, start: -10, end: 240 });
+    expect(Object.keys(sceneToJson(newScene()))).not.toContain("time");
+    const compute = new ComputeClient();
+    const { decodeSceneFile, encodeSceneFile } = await import("../../src/format/sceneFile");
+    expect((await decodeSceneFile(await encodeSceneFile(scene, [], compute), compute)).scene).toEqual(scene);
+  });
+
+  it("refuse keys out of order, out of range or of an unknown interpolation, and bad time settings", () => {
+    expect(() => box({ animation: { position: [[10, [0, 0, 0]], [5, [1, 1, 1]]] } })).toThrow(/whole frames in order/);
+    expect(() => box({ animation: { params: { length_segments: [[0, 0]] } } })).toThrow(/out of range/);
+    expect(() => box({ animation: { scale: [[0, [0, 1, 1]]] } })).toThrow(/out of range/);
+    expect(() => box({ animation: { rotation: [[0, [0, 0, 0], "bezier"]] } })).toThrow(/unknown interpolation/);
+    const base = sceneToJson(newScene());
+    expect(() => sceneFromJson({ ...base, time: { start: 10, end: 10 } })).toThrow(/end on a whole frame after/);
+    expect(() => sceneFromJson({ ...base, time: { fps: 0 } })).toThrow(/frame rate/);
+  });
+});
+
+describe("the session's frame", () => {
+  it("stays within the time segment, shows the scene at it and keys edits made there", () => {
+    const session = new DocumentSession(new ComputeClient());
+    session.apply("Create", (scene) => ({ ...scene, nodes: [box()] }));
+    session.setFrame(500);
+    expect(session.frame()).toBe(100);
+    session.setAutoKey(true);
+    session.setFrame(50);
+    session.apply("Move", (scene) => translateNodes(scene, ["n1"], [10, 0, 0]));
+    expect([first(session.scene()).transform.position, first(session.stored()).transform.position]).toEqual([[10, 0, 0], [0, 0, 0]]);
+    session.setFrame(25);
+    expect(first(session.scene()).transform.position[0]).toBeCloseTo(5, 9);
+    session.undo();
+    expect(first(session.stored()).animation).toBeUndefined();
+    session.apply("Time", (scene) => setTime(scene, { fps: 30, start: 0, end: 10 }));
+    expect(session.frame()).toBe(10);
+  });
+});

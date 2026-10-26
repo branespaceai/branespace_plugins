@@ -43,6 +43,11 @@ export interface MenuState {
   readonly hasCameras: boolean;
   readonly materialEditorOpen: boolean;
   readonly hasRendering: boolean;
+  readonly autoKey: boolean;
+  readonly playing: boolean;
+  /** Whether the selection has keys, and whether at the current frame. */
+  readonly selectionKeyed: boolean;
+  readonly keyedNow: boolean;
   readonly mac: boolean;
 }
 
@@ -89,10 +94,19 @@ export interface MenuActions {
   shortcuts(): void;
   systemCheck(): void;
   about(): void;
+  toggleAutoKey(): void;
+  play(): void;
+  goToStart(): void;
+  previousFrame(): void;
+  nextFrame(): void;
+  goToEnd(): void;
+  previousKey(): void;
+  nextKey(): void;
+  deleteKeysNow(): void;
+  timeConfig(): void;
 }
 
 const separator: MenuSeparator = { kind: "separator" };
-const unavailable = (id: string): MenuItem => ({ kind: "item", id, label: "Not available in this preview", enabled: false });
 
 export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
   const key = (command: Command) => shortcutLabel(command, state.mac);
@@ -156,7 +170,20 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       separator,
       item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
     ] },
-    { id: "animation", label: "Animation", entries: [unavailable("animation.none")] },
+    { id: "animation", label: "Animation", entries: [
+      item("animation.auto_key", "Auto Key", true, actions.toggleAutoKey, key("toggle_auto_key"), state.autoKey),
+      separator,
+      item("animation.play", state.playing ? "Stop" : "Play", true, actions.play, key("play")),
+      item("animation.start", "Go to Start", true, actions.goToStart, key("go_to_start")),
+      item("animation.previous", "Previous Frame", true, actions.previousFrame, key("previous_frame")),
+      item("animation.next", "Next Frame", true, actions.nextFrame, key("next_frame")),
+      item("animation.end", "Go to End", true, actions.goToEnd, key("go_to_end")),
+      item("animation.previous_key", "Previous Key", state.selectionKeyed, actions.previousKey),
+      item("animation.next_key", "Next Key", state.selectionKeyed, actions.nextKey),
+      separator,
+      item("animation.delete_keys", "Delete Selection's Keys at This Frame", state.keyedNow, actions.deleteKeysNow),
+      item("animation.time", "Time Configuration…", true, actions.timeConfig),
+    ] },
     { id: "materials", label: "Materials", entries: [
       item("materials.editor", "Material Editor", true, actions.materialEditor, key("material_editor"), state.materialEditorOpen),
       item("materials.remove", "Remove Material from Selection", state.hasSelection, actions.removeMaterial),

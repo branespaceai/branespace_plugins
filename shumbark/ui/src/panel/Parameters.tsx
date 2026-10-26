@@ -14,6 +14,8 @@ export interface ParametersProps {
   change?: (scene: Scene, key: string, value: ParamValue) => Scene;
   /** Keeps a value for the next object the Create panel makes. */
   remember?: (key: string, value: ParamValue) => void;
+  /** Whether a parameter has a key at the current frame. */
+  keyed?: (key: string) => boolean;
 }
 
 /** Change per pixel dragged: lengths follow the grid, angles a degree, plain numbers 1/200 of their range. */
@@ -58,13 +60,13 @@ export function Parameters(props: ParametersProps) {
   return <div class="sb-parameters">
     <For each={props.specs}>{(spec) => {
       if (spec.type === "boolean") {
-        return <label class="sb-check">
+        return <label class="sb-check" data-keyed={props.keyed?.(spec.key) ? "" : undefined}>
           <input type="checkbox" checked={props.values[spec.key] === true} onChange={(event) => commit(spec, event.currentTarget.checked)} />
           <span>{spec.label}</span>
         </label>;
       }
       if (spec.type === "color") {
-        return <label class="sb-color-row">
+        return <label class="sb-color-row" data-keyed={props.keyed?.(spec.key) ? "" : undefined}>
           <span>{spec.label}:</span>
           <input class="sb-color" type="color" value={String(props.values[spec.key] ?? spec.default)}
             onChange={(event) => { const value = event.currentTarget.value.toLowerCase(); if (value !== props.values[spec.key]) commit(spec, value); }} />
@@ -85,7 +87,7 @@ export function Parameters(props: ParametersProps) {
       const onDrag = dragFor(spec);
       return <Spinner label={`${spec.label}:`} value={Number(props.values[spec.key] ?? spec.default)} min={spec.min ?? -Infinity}
         max={spec.max ?? Infinity} integer={spec.type === "integer"} rate={rate(spec, props.lengthRate)}
-        onCommit={(value) => commit(spec, value)} onDrag={onDrag} />;
+        onCommit={(value) => commit(spec, value)} onDrag={onDrag} keyed={props.keyed?.(spec.key)} />;
     }}</For>
   </div>;
 }

@@ -144,6 +144,7 @@ describe("render settings and fog in scene files", () => {
     const json = sceneToJson(scene);
     expect(json.render).toEqual({
       width: 640, height: 480, shadows: true, antialias: true, transparent: true, tone_mapping: "agx", exposure: -1.5, ambient_occlusion: false, ao_radius: 12, ao_strength: 60,
+      time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
     });
     expect(sceneFromJson(json).render).toEqual(scene.render);
     expect("occlusionRadius" in setRenderSettings(scene, settings).render).toBe(false);
