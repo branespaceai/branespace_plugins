@@ -64,7 +64,7 @@ describe(".shumbark files", () => {
 
   it("refuses critical data it does not understand", async () => {
     const scene = (await readContainer(await encodeSceneFile(newScene(), [], compute))).chunks;
-    const file = writeContainer([...scene, await chunk("MESH", 0, "geometry")]);
+    const file = writeContainer([...scene, await chunk("MATL", 0, "materials")]);
     await expect(decodeSceneFile(file, compute)).rejects.toThrow(/newer release/);
   });
 

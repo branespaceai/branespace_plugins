@@ -1,11 +1,11 @@
 /**
- * What a node looks like: its primitive, then each switched-on modifier from the bottom of the stack up.
+ * What a node looks like: its primitive or editable mesh, then each switched-on modifier from the bottom up.
  * Each node's latest evaluation is kept, so changing one modifier re-evaluates only it and those above it.
  */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { primitiveMesh } from "../geometry/objects/primitives";
-import type { PrimitiveNode, StackEntry } from "./nodes";
+import type { GeometryNode, StackEntry } from "./nodes";
 
 export interface Evaluation {
   readonly mesh: PolyMesh;
@@ -14,7 +14,8 @@ export interface Evaluation {
 }
 
 interface Chain {
-  readonly params: object;
+  /** What the stack starts from: the primitive's parameters or the editable mesh, by identity. */
+  readonly base: object;
   readonly entries: readonly StackEntry[];
   /** The mesh after each entry, and each entry's note. */
   readonly meshes: readonly PolyMesh[];
@@ -29,13 +30,17 @@ let chainBytes = 0;
 const NO_NOTES: ReadonlyMap<string, string> = new Map();
 export const UNKNOWN_MODIFIER_NOTE = "A modifier from a newer release; it is kept in the file but not applied.";
 
-export function evaluateNode(node: PrimitiveNode): Evaluation {
-  const base = primitiveMesh(node.kind, node.params);
+/** The mesh a node's stack starts from. */
+export const baseMesh = (node: GeometryNode): PolyMesh => (node.type === "mesh" ? node.mesh : primitiveMesh(node.kind, node.params));
+
+export function evaluateNode(node: GeometryNode): Evaluation {
+  const base = baseMesh(node);
   if (node.modifiers.length === 0) return { mesh: base, notes: NO_NOTES };
+  const key = node.type === "mesh" ? node.mesh : node.params;
   const previous = chains.get(node.id);
   // Keep the longest unchanged bottom part of the stack: entries are immutable, so identity means unchanged.
   let reuse = 0;
-  if (previous && previous.params === node.params) {
+  if (previous && previous.base === key) {
     while (reuse < node.modifiers.length && reuse < previous.entries.length && previous.entries[reuse] === node.modifiers[reuse]) reuse += 1;
   }
   const meshes = previous ? previous.meshes.slice(0, reuse) : [];
@@ -49,13 +54,13 @@ export function evaluateNode(node: PrimitiveNode): Evaluation {
     meshes.push(current);
     notes.push(note);
   }
-  remember(node.id, { params: node.params, entries: node.modifiers, meshes, notes, bytes: chainSize(base, meshes) });
+  remember(node.id, { base: key, entries: node.modifiers, meshes, notes, bytes: chainSize(base, meshes) });
   const byId = new Map<string, string>();
   node.modifiers.forEach((entry, index) => { if (notes[index]) byId.set(entry.id, notes[index]!); });
   return { mesh: current, notes: byId };
 }
 
-export const nodeMesh = (node: PrimitiveNode): PolyMesh => evaluateNode(node).mesh;
+export const nodeMesh = (node: GeometryNode): PolyMesh => evaluateNode(node).mesh;
 
 function remember(id: string, chain: Chain): void {
   const old = chains.get(id);

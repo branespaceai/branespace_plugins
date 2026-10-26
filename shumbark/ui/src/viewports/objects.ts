@@ -7,7 +7,7 @@ import {
   BufferAttribute, BufferGeometry, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, Vector3,
 } from "three";
 import { nodeMesh } from "../document/evaluate";
-import type { PrimitiveNode } from "../document/nodes";
+import { isGeometry, type GeometryNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
 import { cornerNormals, meshBounds, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
@@ -20,7 +20,7 @@ export const FROZEN_COLOR = 0x585858;
 const EDGE_SHADE = 0.45;
 
 interface Entry {
-  node: PrimitiveNode;
+  node: GeometryNode;
   selected: boolean;
   bounds: Bounds;
   /** Distance from the origin to the far side of the object's bounding sphere. */
@@ -58,7 +58,7 @@ export class SceneObjects {
     const shown = new Set<string>();
     let changed = false;
     for (const node of scene.nodes) {
-      if (node.type !== "primitive" || node.hidden) continue;
+      if (!isGeometry(node) || node.hidden) continue;
       shown.add(node.id);
       const isSelected = selected.has(node.id);
       const entry = this.#entries.get(node.id);
@@ -71,7 +71,7 @@ export class SceneObjects {
       const previous = entry.node;
       entry.node = node;
       entry.selected = isSelected;
-      if (previous.kind !== node.kind || previous.params !== node.params || previous.modifiers !== node.modifiers) this.#setGeometry(entry);
+      if (!sameBase(previous, node) || previous.modifiers !== node.modifiers) this.#setGeometry(entry);
       if (previous.transform !== node.transform) this.#setMatrix(entry);
       this.#setColors(entry);
       changed = true;
@@ -95,7 +95,7 @@ export class SceneObjects {
     this.#bracketMaterial.dispose();
   }
 
-  #create(node: PrimitiveNode, selected: boolean): Entry {
+  #create(node: GeometryNode, selected: boolean): Entry {
     const phong = (flatShading: boolean) => new MeshPhongMaterial({
       side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a,
       // Pushed back a little, so wire edges drawn over the faces win the depth test.
@@ -172,6 +172,12 @@ export class SceneObjects {
     entry.brackets.geometry.dispose();
     for (const material of [entry.smooth.material, entry.facets.material, entry.wire.material, entry.edges.material]) material.dispose();
   }
+}
+
+/** Whether two versions of a node start their stacks from the same geometry. */
+function sameBase(a: GeometryNode, b: GeometryNode): boolean {
+  if (a.type === "mesh") return b.type === "mesh" && a.mesh === b.mesh;
+  return b.type === "primitive" && a.kind === b.kind && a.params === b.params;
 }
 
 /** One vertex per face corner, so smoothing groups can give a shared position different normals. */

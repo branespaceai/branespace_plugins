@@ -1,10 +1,12 @@
 import { Button, Tabs } from "@brane-uikit";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
-import { primitive, setColor, setName, setParam } from "../document/edits";
-import { validName, type PrimitiveNode } from "../document/nodes";
+import { geometry, primitive, setColor, setName, setParam } from "../document/edits";
+import { validName, type GeometryNode, type MeshNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import type { SubObjects } from "../app/subobjects";
+import { EditMeshRollouts } from "./EditMesh";
 import { ModifierRollouts } from "./ModifierStack";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
@@ -25,6 +27,10 @@ export interface CommandPanelProps {
   onCreationParams(kind: PrimitiveKind, params: ParamValues): void;
   /** Change per pixel for length spinners. */
   lengthRate: number;
+  /** Sub-object editing of editable meshes. */
+  subs: SubObjects;
+  /** Collapse an object's stack into an editable mesh. */
+  onCollapse(id: string): void;
 }
 
 /** The Command Panel's Create and Modify tabs, with the classic rollouts. */
@@ -32,10 +38,11 @@ export function CommandPanel(props: CommandPanelProps) {
   const { session } = props;
   const single = () => {
     const selection = session.selection();
-    return selection.length === 1 ? primitive(session.scene(), selection[0]) : undefined;
+    return selection.length === 1 ? geometry(session.scene(), selection[0]) : undefined;
   };
   const created = () => {
-    const node = single();
+    const selection = session.selection();
+    const node = selection.length === 1 ? primitive(session.scene(), selection[0]) : undefined;
     return node && node.id === props.lastCreated && node.kind === props.creating ? node : undefined;
   };
   return <aside class="sb-command-panel" aria-label="Command Panel">
@@ -71,7 +78,8 @@ export function CommandPanel(props: CommandPanelProps) {
         <Switch fallback={<p class="sb-panel-note">Select an object to change it.</p>}>
           <Match when={single()}>{(node) => <>
             <Rollout title="Name and Color"><NameAndColor session={session} node={node()} /></Rollout>
-            <ModifierRollouts session={session} node={node()} lengthRate={props.lengthRate} />
+            <ModifierRollouts session={session} node={node()} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(node().id)}
+              editMesh={() => <EditMeshRollouts session={session} node={node() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />} />
             <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>
           </>}</Match>
           <Match when={session.selection().length > 1}>
@@ -84,7 +92,7 @@ export function CommandPanel(props: CommandPanelProps) {
 }
 
 /** The object's name and colour; without an object (the next one to create) both wait for one. */
-function NameAndColor(props: { session: DocumentSession; node: PrimitiveNode | undefined }) {
+function NameAndColor(props: { session: DocumentSession; node: GeometryNode | undefined }) {
   const [text, setText] = createSignal(props.node?.name ?? "");
   let editing = false;
   createEffect(on(() => props.node?.name, (name) => { if (!editing) setText(name ?? ""); }));

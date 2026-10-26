@@ -1,4 +1,8 @@
-/** Scene nodes: a parametric object recipe, its modifier stack and a transform, as stored in the SCNE chunk. */
+/**
+ * Scene nodes, as stored in the SCNE chunk: a parametric object or an editable mesh, its modifier stack and a
+ * transform. An editable mesh's arrays live in a MESH chunk; the node names them by a key.
+ */
+import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { isModifierKind, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
@@ -43,10 +47,28 @@ export interface ForeignModifier { readonly type: "foreign"; readonly id: string
 export type StackEntry = Modifier | ForeignModifier;
 export const MAX_MODIFIERS = 64;
 
+/** An editable mesh: geometry kept as polygons instead of parameters, from Collapse or Convert to Editable Mesh. */
+export interface MeshNode {
+  readonly type: "mesh";
+  readonly id: string;
+  readonly name: string;
+  readonly mesh: PolyMesh;
+  readonly transform: Transform;
+  readonly color: number;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly modifiers: readonly StackEntry[];
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+export const MESH_KIND = "editable_mesh";
+
 /** A node of a kind this release does not know; it is shown in lists and saved back verbatim. */
 export interface ForeignNode { readonly type: "foreign"; readonly id: string; readonly name: string; readonly kind: string; readonly raw: Readonly<Record<string, unknown>> }
 
-export type SceneNode = PrimitiveNode | ForeignNode;
+/** Everything that has geometry: drawn, picked, transformed and modified alike. */
+export type GeometryNode = PrimitiveNode | MeshNode;
+export type SceneNode = GeometryNode | ForeignNode;
+export const isGeometry = (node: SceneNode): node is GeometryNode => node.type !== "foreign";
 
 export class NodeError extends Error {}
 
@@ -54,6 +76,7 @@ export const MAX_NODES = 100000;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers"]);
+const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers"]);
 const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params"]);
 /** The largest coordinate a scene file accepts, in scene units. */
 export const COORDINATE_LIMIT = 1e9;
@@ -81,23 +104,33 @@ export const WIRE_COLORS: readonly number[] = [
   0x8a2be2, 0x1a9a70, 0xe5a50a, 0x3c73c8, 0xc0392b, 0x2e9fbf, 0x86b31c, 0xd9579b, 0x7d5ab8, 0xe07b2b, 0x25a07e, 0xa6a6a6,
 ];
 
-export function nodeFromJson(value: unknown): SceneNode {
+/** Read a node; `meshes` holds the file's MESH records by key, for editable meshes. */
+export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map()): SceneNode {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NodeError("A scene node is malformed.");
   const item = value as Record<string, unknown>;
   const id = typeof item.id === "string" && ID.test(item.id) ? item.id : undefined;
   const name = typeof item.name === "string" ? item.name : "";
   if (!id) throw new NodeError("A scene node has no valid id.");
-  if (!isPrimitiveKind(item.kind)) return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
+  const isMesh = item.kind === MESH_KIND;
+  if (!isMesh && !isPrimitiveKind(item.kind)) return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
   if (!validName(name)) throw new NodeError(`Node ${id} has an invalid name.`);
-  const read = readStoredParams(PRIMITIVES[item.kind].params, item.params, name);
   if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
   for (const flag of ["hidden", "frozen"]) {
     if (item[flag] !== undefined && typeof item[flag] !== "boolean") throw new NodeError(`Node ${name} has an invalid ${flag} flag.`);
   }
+  const common = {
+    id, name, transform: transformFromJson(item.transform, name), color: Number.parseInt(item.color.slice(1), 16),
+    hidden: item.hidden === true, frozen: item.frozen === true, modifiers: modifiersFromJson(item.modifiers, name),
+  };
+  if (isMesh) {
+    const mesh = typeof item.mesh === "string" ? meshes.get(item.mesh) : undefined;
+    if (!mesh) throw new NodeError(`The mesh data of ${name} is missing from the file.`);
+    return { type: "mesh", ...common, mesh, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MESH_KNOWN.has(key))) };
+  }
+  const kind = item.kind as PrimitiveKind;
+  const read = readStoredParams(PRIMITIVES[kind].params, item.params, name);
   return {
-    type: "primitive", id, name, kind: item.kind, params: read.params, transform: transformFromJson(item.transform, name),
-    color: Number.parseInt(item.color.slice(1), 16), hidden: item.hidden === true, frozen: item.frozen === true,
-    modifiers: modifiersFromJson(item.modifiers, name),
+    type: "primitive", ...common, kind, params: read.params,
     extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN.has(key))),
   };
 }
@@ -146,15 +179,20 @@ export function nextModifierId(entries: readonly StackEntry[]): string {
   return `m${highest + 1}`;
 }
 
-export function nodeToJson(node: SceneNode): Record<string, unknown> {
+/** Write a node; `meshKey` names an editable mesh's MESH record. */
+export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string): Record<string, unknown> {
   if (node.type === "foreign") return { ...node.raw };
-  return {
-    ...node.extra, id: node.id, name: node.name, kind: node.kind, params: { ...node.extraParams, ...node.params },
+  const common = {
     transform: { position: [...node.transform.position], rotation: [...node.transform.rotation], scale: [...node.transform.scale] },
     color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
     // Files without modifiers stay as they were before modifiers existed.
     ...(node.modifiers.length ? { modifiers: node.modifiers.map(modifierToJson) } : {}),
   };
+  if (node.type === "mesh") {
+    if (!meshKey) throw new NodeError(`The mesh of ${node.name} has nowhere to be written.`);
+    return { ...node.extra, id: node.id, name: node.name, kind: MESH_KIND, mesh: meshKey(node.mesh), ...common };
+  }
+  return { ...node.extra, id: node.id, name: node.name, kind: node.kind, params: { ...node.extraParams, ...node.params }, ...common };
 }
 
 export function validName(name: string): boolean {

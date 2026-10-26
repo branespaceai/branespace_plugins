@@ -1,6 +1,6 @@
 /** Pure scene edits; each returns a new scene and shares every node it does not change. */
 import type { ParamValue } from "../geometry/objects/params";
-import { fileCoordinate, nextNodeId, nextNodeName, type PrimitiveNode, type SceneNode, type Transform } from "./nodes";
+import { fileCoordinate, isGeometry, nextNodeId, nextNodeName, type GeometryNode, type PrimitiveNode, type SceneNode, type Transform } from "./nodes";
 import type { GridSettings, Scene, Units } from "./scene";
 
 export function setSettings(scene: Scene, settings: { name: string; units: Units; grid: GridSettings }): Scene {
@@ -18,16 +18,14 @@ export function removeNodes(scene: Scene, ids: ReadonlySet<string>): Scene {
   return { ...scene, nodes: scene.nodes.filter((node) => !ids.has(node.id)) };
 }
 
-/** Replace one primitive node; foreign nodes and unknown ids leave the scene unchanged. */
+/** Replace one node with geometry; foreign nodes and unknown ids leave the scene unchanged. */
+export function updateNode(scene: Scene, id: string, update: (node: GeometryNode) => GeometryNode): Scene {
+  return updateNodes(scene, [id], update);
+}
+
+/** Replace one parametric object; anything else leaves the scene unchanged. */
 export function updatePrimitive(scene: Scene, id: string, update: (node: PrimitiveNode) => PrimitiveNode): Scene {
-  let changed = false;
-  const nodes = scene.nodes.map((node) => {
-    if (node.id !== id || node.type !== "primitive") return node;
-    const next = update(node);
-    if (next !== node) changed = true;
-    return next;
-  });
-  return changed ? { ...scene, nodes } : scene;
+  return updateNode(scene, id, (node) => (node.type === "primitive" ? update(node) : node));
 }
 
 export function setParam(scene: Scene, id: string, key: string, value: ParamValue): Scene {
@@ -35,24 +33,24 @@ export function setParam(scene: Scene, id: string, key: string, value: ParamValu
 }
 
 export function setName(scene: Scene, id: string, name: string): Scene {
-  return updatePrimitive(scene, id, (node) => (node.name === name ? node : { ...node, name }));
+  return updateNode(scene, id, (node) => (node.name === name ? node : { ...node, name }));
 }
 
 export function setColor(scene: Scene, id: string, color: number): Scene {
-  return updatePrimitive(scene, id, (node) => (node.color === color ? node : { ...node, color }));
+  return updateNode(scene, id, (node) => (node.color === color ? node : { ...node, color }));
 }
 
 export function setTransform(scene: Scene, id: string, transform: Transform): Scene {
-  return updatePrimitive(scene, id, (node) => ({ ...node, transform }));
+  return updateNode(scene, id, (node) => ({ ...node, transform }));
 }
 
-/** Replace several primitives in one pass; the scene is unchanged when no node changes. */
-export function updatePrimitives(scene: Scene, ids: readonly string[], update: (node: PrimitiveNode) => PrimitiveNode): Scene {
+/** Replace several nodes with geometry in one pass; the scene is unchanged when no node changes. */
+export function updateNodes(scene: Scene, ids: readonly string[], update: (node: GeometryNode) => GeometryNode): Scene {
   if (ids.length === 0) return scene;
   const chosen = new Set(ids);
   let changed = false;
   const nodes = scene.nodes.map((node) => {
-    if (node.type !== "primitive" || !chosen.has(node.id)) return node;
+    if (!isGeometry(node) || !chosen.has(node.id)) return node;
     const next = update(node);
     if (next !== node) changed = true;
     return next;
@@ -63,7 +61,7 @@ export function updatePrimitives(scene: Scene, ids: readonly string[], update: (
 /** Move objects by a world-space offset, within the coordinate range a scene file accepts. */
 export function translateNodes(scene: Scene, ids: readonly string[], offset: readonly [number, number, number]): Scene {
   if (offset.every((value) => value === 0)) return scene;
-  return updatePrimitives(scene, ids, (node) => {
+  return updateNodes(scene, ids, (node) => {
     const [x, y, z] = node.transform.position;
     const position = [fileCoordinate(x + offset[0]), fileCoordinate(y + offset[1]), fileCoordinate(z + offset[2])] as const;
     return { ...node, transform: { ...node.transform, position } };
@@ -72,7 +70,7 @@ export function translateNodes(scene: Scene, ids: readonly string[], offset: rea
 
 /** Hide or show, freeze or unfreeze objects. */
 export function setFlag(scene: Scene, ids: readonly string[], flag: "hidden" | "frozen", value: boolean): Scene {
-  return updatePrimitives(scene, ids, (node) => (node[flag] === value ? node : { ...node, [flag]: value }));
+  return updateNodes(scene, ids, (node) => (node[flag] === value ? node : { ...node, [flag]: value }));
 }
 
 /** Copies with fresh ids and the next free names (Box001 gives Box002), added after the existing nodes. */
@@ -81,12 +79,17 @@ export function cloneNodes(scene: Scene, ids: readonly string[]): { scene: Scene
   const nodes = [...scene.nodes];
   const copies: string[] = [];
   for (const node of scene.nodes) {
-    if (node.type !== "primitive" || !chosen.has(node.id)) continue;
+    if (!isGeometry(node) || !chosen.has(node.id)) continue;
     const id = nextNodeId(nodes);
     nodes.push({ ...node, id, name: nextNodeName(nodes, node.name.replace(/\d+$/, "")) });
     copies.push(id);
   }
   return copies.length ? { scene: { ...scene, nodes }, ids: copies } : { scene, ids: [] };
+}
+
+export function geometry(scene: Scene, id: string | undefined): GeometryNode | undefined {
+  const node = id === undefined ? undefined : scene.nodes.find((item) => item.id === id);
+  return node && isGeometry(node) ? node : undefined;
 }
 
 export function primitive(scene: Scene, id: string | undefined): PrimitiveNode | undefined {

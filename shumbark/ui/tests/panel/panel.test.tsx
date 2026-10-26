@@ -7,6 +7,8 @@ import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
 import { DocumentSession } from "../../src/document/session";
 import { defaults, type ParamValues } from "../../src/geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../../src/geometry/objects/primitives";
+import { createSubObjects } from "../../src/app/subobjects";
+import { collapseNodes } from "../../src/document/editmesh";
 import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
 
 let dispose: (() => void) | undefined;
@@ -17,12 +19,14 @@ function mount(tab: PanelTab, creating?: PrimitiveKind) {
   const session = new DocumentSession(new ComputeClient());
   session.apply("Create Box001", (scene) => addNode(scene, nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70" })), ["n1"]);
   const [params, setParams] = createSignal<Partial<Record<PrimitiveKind, ParamValues>>>({});
+  const subs = createSubObjects(session, () => undefined, () => false);
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(PRIMITIVES[kind].params)}
-    onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1} />, root);
-  return { root, session, params };
+    onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
+    subs={subs} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))} />, root);
+  return { root, session, params, subs };
 }
 
 const box = (session: DocumentSession) => session.scene().nodes[0] as PrimitiveNode;
@@ -131,5 +135,27 @@ describe("Command Panel", () => {
     // Undo brings the removed modifier back; the current entry stays where it moved.
     session.undo();
     expect(stack()).toEqual(["MeshSmooth", "Bend", "Bend*", "Box"]);
+  });
+
+  it("collapses an object into an editable mesh and extrudes its polygons live, as one undo step", () => {
+    const { root, session, subs } = mount("modify");
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;
+    button("Collapse").click();
+    expect([session.scene().nodes[0]!.type, session.undoLabel(), button("Collapse").disabled]).toEqual(["mesh", "Collapse", true]);
+    expect([...root.querySelectorAll(".sb-stack-row")].map((row) => row.textContent)).toEqual(["Editable Mesh"]);
+    button("Polygon").click();
+    subs.context()!.select([0]);
+    const spinners = [...root.querySelectorAll(".sb-spinner")];
+    const extrude = spinners.find((spinner) => spinner.textContent?.startsWith("Extrude"))!;
+    const arrows = extrude.querySelector(".sb-spinner-arrows")!;
+    arrows.dispatchEvent(pointer("pointerdown", 100, 1));
+    arrows.dispatchEvent(pointer("pointermove", 90, 1));
+    const faces = () => (session.scene().nodes[0] as import("../../src/document/nodes").MeshNode).mesh.faceStarts.length - 1;
+    expect(faces()).toBe(10);
+    arrows.dispatchEvent(pointer("pointermove", 80, 1));
+    arrows.dispatchEvent(pointer("pointerup", 80, 0));
+    expect([faces(), session.undoLabel(), extrude.querySelector("input")!.value]).toEqual([10, "Extrude Polygon", "0"]);
+    session.undo();
+    expect([faces(), session.undoLabel()]).toEqual([6, "Collapse"]);
   });
 });

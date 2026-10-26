@@ -5,6 +5,7 @@ import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type In
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
 import { setSettings } from "../document/edits";
+import { isGeometry } from "../document/nodes";
 import { formatLength, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
 import { PRIMITIVES } from "../geometry/objects/primitives";
@@ -102,6 +103,7 @@ export function App(props: { view?: BraneView }) {
     freezeSelection: editing.freezeSelection,
     unfreezeAll: editing.unfreezeAll,
     create: (kind) => choose(editing.creating() === kind ? { kind: "select" } : { kind: "create", primitive: kind }),
+    convertToMesh: editing.convertToMesh,
     toggleMaximize: () => setMaximized((current) => (current === undefined ? active() : undefined)),
     toggleGrid: () => setGridVisible((visible) => !visible),
     // An empty scene's extents are the home grid.
@@ -141,6 +143,10 @@ export function App(props: { view?: BraneView }) {
       case "constrain_z": return editing.constrain("z");
       case "constrain_xy": return editing.constrain("xy");
       case "clone": return actions.cloneSelection();
+      case "sub_vertex": return editing.subs.toggleLevel("vertex");
+      case "sub_edge": return editing.subs.toggleLevel("edge");
+      case "sub_polygon": return editing.subs.toggleLevel("polygon");
+      case "sub_element": return editing.subs.toggleLevel("element");
       case "delete": return actions.deleteSelection();
       case "select_all": return actions.selectAll();
       case "select_none": return actions.selectNone();
@@ -197,11 +203,11 @@ export function App(props: { view?: BraneView }) {
     activeDisplay: activeDisplay(),
     undoLabel: session.undoLabel(),
     redoLabel: session.redoLabel(),
-    hasObjects: session.scene().nodes.some((node) => node.type === "primitive" && !node.hidden && !node.frozen),
+    hasObjects: session.scene().nodes.some((node) => isGeometry(node) && !node.hidden && !node.frozen),
     hasSelection: session.selection().length > 0,
-    hasHidden: session.scene().nodes.some((node) => node.type === "primitive" && node.hidden),
+    hasHidden: session.scene().nodes.some((node) => isGeometry(node) && node.hidden),
     canFetch: session.holding(),
-    hasFrozen: session.scene().nodes.some((node) => node.type === "primitive" && node.frozen),
+    hasFrozen: session.scene().nodes.some((node) => isGeometry(node) && node.frozen),
     creating: editing.creating(),
     mac,
   }, actions));
@@ -216,6 +222,7 @@ export function App(props: { view?: BraneView }) {
     ["Select Object, Select and Move, Rotate, Scale", "Q, W, E, R"], ["Snap to grid points, Angle Snap", "S, A"],
     ["Restrict to X, Y, Z or the XY plane", "F5, F6, F7, F8"], ["Move, rotate or scale a copy", "Shift + drag"],
     ["Clone the selection", shortcutLabel("clone", mac)], ["Delete the selection", "Delete"],
+    ["Vertex, Edge, Polygon, Element sub-objects (editable meshes)", "1, 2, 4, 5"],
     ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
     ["Select by Name", "H"], ["Add to or take from the selection", `${mac ? "⌘" : "Ctrl"} or Alt + click`],
     ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
@@ -255,14 +262,15 @@ export function App(props: { view?: BraneView }) {
     <main class="sb-main">
       <ViewportArea views={views()} displays={displays()} scene={session.scene()} selection={session.selection()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()}
+        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.context()}
         onEditIdleCancel={() => { if (editing.creating()) choose({ kind: "select" }); }}
         onActivate={setActive} onView={setView} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={(slot, type) => setView(slot, changeViewType(views()[slot]!, type))} onDisplay={setDisplay} onLayout={onLayout}
         onRenderer={(info) => { renderer = info; }} onStatus={setNotice} />
       <CommandPanel session={session} tab={panelTab()} onTab={setPanelTab} creating={editing.creating()} lastCreated={editing.lastCreated()}
         onCreate={(kind) => choose(kind ? { kind: "create", primitive: kind } : { kind: "select" })}
-        creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10} />
+        creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
+        subs={editing.subs} onCollapse={editing.collapseStack} />
     </main>
     <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
       gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} tool={tool()}
@@ -274,8 +282,8 @@ export function App(props: { view?: BraneView }) {
       </Match>
       <Match when={dialog()?.kind === "names"}>
         <SelectByNameDialog selected={session.selection()} onClose={closeDialog}
-          entries={session.scene().nodes.flatMap((node) => node.type === "primitive" && !node.hidden && !node.frozen
-            ? [{ id: node.id, name: node.name, kind: PRIMITIVES[node.kind].label }] : [])}
+          entries={session.scene().nodes.flatMap((node) => isGeometry(node) && !node.hidden && !node.frozen
+            ? [{ id: node.id, name: node.name, kind: node.type === "mesh" ? "Editable Mesh" : PRIMITIVES[node.kind].label }] : [])}
           onSelect={(ids) => { session.select(ids); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "system"}><SystemCheckDialog run={systemCheck} onClose={closeDialog} /></Match>

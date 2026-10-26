@@ -5,6 +5,7 @@ import type { GridSettings, Scene } from "../document/scene";
 import type { Region } from "../interaction/picking";
 import type { PointerTool, ViewportPointer } from "../interaction/tools";
 import { viewCamera } from "./camera";
+import type { Overlay } from "./overlay";
 import { layoutSlots, toNdc, type SlotRect } from "./layout";
 import { orbitView, panView, wheelFactor, zoomView } from "./navigation";
 import { ViewportRenderer, type RendererInfo } from "./renderer";
@@ -30,6 +31,8 @@ export interface ViewportAreaProps {
   /** "create" shows a crosshair. */
   editMode?: "select" | "move" | "rotate" | "scale" | "create";
   region?: { slot: number; region: Region } | undefined;
+  /** Sub-object editing's overlay of the editable mesh being edited. */
+  overlay?: Overlay | undefined;
   /** A right-click with nothing in progress, which ends a creation tool. */
   onEditIdleCancel?(): void;
   onActivate(slot: number): void;
@@ -120,6 +123,7 @@ export function ViewportArea(props: ViewportAreaProps) {
   createEffect(() => renderer?.setDisplays(props.displays));
   createEffect(() => renderer?.setGrid(props.grid, props.gridVisible));
   createEffect(() => renderer?.setObjects(props.scene, props.selection));
+  createEffect(() => renderer?.setOverlay(props.overlay));
 
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as Element;

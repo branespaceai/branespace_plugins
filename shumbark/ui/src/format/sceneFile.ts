@@ -1,7 +1,14 @@
-/** Encode and decode whole .shumbark files: the SCNE scene chunk plus chunks kept for newer releases. */
+/**
+ * Encode and decode whole .shumbark files: the SCNE scene chunk, MESH chunks for editable meshes, and chunks
+ * kept for newer releases. MESH chunks are ancillary and copy-safe, so an older release that cannot draw an
+ * editable mesh still keeps it, with its node, when it saves the file again.
+ */
 import type { Compute } from "../compute/client";
+import { NodeError } from "../document/nodes";
 import { sceneFromJson, sceneToJson, SceneError, type Scene } from "../document/scene";
+import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { hasUnknownFlags, readContainer, writeContainer, ContainerError, type ContainerChunk } from "./chunks";
+import { decodeMeshRecords, encodeMeshRecords, groupMeshRecords, MAX_MESH_CHUNK_BYTES, MESH_CHUNK, MeshDataError } from "./meshes";
 import { FLAG_ANCILLARY, FLAG_COPY_SAFE, PayloadError } from "./payload";
 
 export const SCENE_CHUNK = "SCNE";
@@ -21,15 +28,35 @@ export interface SceneFile {
 /** Any reason a file cannot be opened, phrased for the person who chose it. */
 export class SceneFileError extends Error {}
 
+/** Keys for the scene's distinct meshes, in node order; copies that share a mesh share its record. */
+function meshKeys(scene: Scene): Map<PolyMesh, string> {
+  const keys = new Map<PolyMesh, string>();
+  for (const node of scene.nodes) if (node.type === "mesh" && !keys.has(node.mesh)) keys.set(node.mesh, `mesh${keys.size + 1}`);
+  return keys;
+}
+
 export async function encodeSceneFile(scene: Scene, preserved: readonly ContainerChunk[], compute: Compute): Promise<Blob> {
-  const raw = new TextEncoder().encode(JSON.stringify(sceneToJson(scene)));
+  const keys = meshKeys(scene);
+  const raw = new TextEncoder().encode(JSON.stringify(sceneToJson(scene, (mesh) => keys.get(mesh)!)));
   if (raw.byteLength > MAX_SCENE_JSON_BYTES) throw new SceneFileError("The scene is too large to save.");
-  const payload = await compute.run("payload.encode", { raw, compress: true });
-  const sceneChunk: ContainerChunk = {
-    id: SCENE_CHUNK, flags: payload.flags, rawLength: payload.rawLength, sha256: payload.sha256,
-    stored: new Blob([payload.stored as Uint8Array<ArrayBuffer>]),
+  const chunk = async (id: string, bytes: Uint8Array, flags = 0): Promise<ContainerChunk> => {
+    const payload = await compute.run("payload.encode", { raw: bytes, compress: true });
+    return { id, flags: payload.flags | flags, rawLength: payload.rawLength, sha256: payload.sha256, stored: new Blob([payload.stored as Uint8Array<ArrayBuffer>]) };
   };
-  return writeContainer([sceneChunk, ...preserved]);
+  const chunks = [await chunk(SCENE_CHUNK, raw)];
+  for (const group of groupMeshRecords([...keys].map(([mesh, key]) => [key, mesh] as const))) {
+    chunks.push(await chunk(MESH_CHUNK, encodeMeshRecords(group), FLAG_ANCILLARY | FLAG_COPY_SAFE));
+  }
+  return writeContainer([...chunks, ...preserved]);
+}
+
+/** The scene as readable JSON for Export: editable meshes appear as their vertex and face counts. */
+export function describeScene(scene: Scene): Record<string, unknown> {
+  const keys = meshKeys(scene);
+  const json = sceneToJson(scene, (mesh) => keys.get(mesh)!);
+  if (keys.size === 0) return json;
+  const meshes = Object.fromEntries([...keys].map(([mesh, key]) => [key, { vertices: mesh.positions.length / 3, faces: mesh.faceStarts.length - 1 }]));
+  return { ...json, meshes };
 }
 
 export async function decodeSceneFile(file: Blob, compute: Compute): Promise<SceneFile> {
@@ -38,9 +65,14 @@ export async function decodeSceneFile(file: Blob, compute: Compute): Promise<Sce
     const sceneChunks = container.chunks.filter((chunk) => chunk.id === SCENE_CHUNK);
     if (sceneChunks.length !== 1) throw new SceneFileError("The file must contain exactly one scene.");
     const preserved: ContainerChunk[] = [];
+    const meshes = new Map<string, PolyMesh>();
     let dropped = 0;
     for (const chunk of container.chunks) {
       if (chunk.id === SCENE_CHUNK) continue;
+      if (chunk.id === MESH_CHUNK && !hasUnknownFlags(chunk)) {
+        decodeMeshRecords(await readPayload(chunk, compute, MAX_MESH_CHUNK_BYTES), meshes);
+        continue;
+      }
       if (!(chunk.flags & FLAG_ANCILLARY)) {
         throw new SceneFileError(`The file needs a newer release of Shumbark Studio 3D (it contains ${chunk.id} data).`);
       }
@@ -49,26 +81,30 @@ export async function decodeSceneFile(file: Blob, compute: Compute): Promise<Sce
     }
     const sceneChunk = sceneChunks[0]!;
     if (hasUnknownFlags(sceneChunk)) throw new SceneFileError("The scene uses storage features this release cannot read.");
-    const stored = new Uint8Array(await sceneChunk.stored.arrayBuffer());
-    const raw = await compute.run("payload.decode", {
-      stored, flags: sceneChunk.flags, rawLength: sceneChunk.rawLength,
-      // The kernel may run in a worker; send a copy so the chunk keeps its own digest.
-      sha256: sceneChunk.sha256.slice(), maxRawLength: MAX_SCENE_JSON_BYTES,
-    });
+    const raw = await readPayload(sceneChunk, compute, MAX_SCENE_JSON_BYTES);
     let json: unknown;
     try {
       json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
     } catch {
       throw new SceneFileError("The scene data is not valid text.");
     }
-    return { scene: sceneFromJson(json), preserved, dropped };
+    return { scene: sceneFromJson(json, meshes), preserved, dropped };
   } catch (error) {
     if (error instanceof SceneFileError) throw error;
-    if (error instanceof ContainerError || error instanceof PayloadError || error instanceof SceneError) {
+    if (error instanceof ContainerError || error instanceof PayloadError || error instanceof SceneError || error instanceof MeshDataError || error instanceof NodeError) {
       throw new SceneFileError(error.message);
     }
     throw new SceneFileError(`The file could not be read${error instanceof Error && error.message ? `: ${error.message}` : "."}`);
   }
+}
+
+async function readPayload(chunk: ContainerChunk, compute: Compute, maxRawLength: number): Promise<Uint8Array> {
+  const stored = new Uint8Array(await chunk.stored.arrayBuffer());
+  return compute.run("payload.decode", {
+    stored, flags: chunk.flags, rawLength: chunk.rawLength,
+    // The kernel may run in a worker; send a copy so the chunk keeps its own digest.
+    sha256: chunk.sha256.slice(), maxRawLength,
+  });
 }
 
 /** A file name ending in .shumbark, derived from the scene name when there is no file yet. */

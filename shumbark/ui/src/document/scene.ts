@@ -1,4 +1,5 @@
 /** The scene document stored in a .shumbark file's SCNE chunk (UTF-8 JSON, Z-up like 3ds Max). */
+import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
 
 export const SCENE_FORMAT = "shumbark.scene";
@@ -39,7 +40,8 @@ export function newScene(): Scene {
   return { name: "Untitled", units: "generic", grid: { spacing: 10, majorEvery: 10 }, nodes: [], extra: {} };
 }
 
-export function sceneToJson(scene: Scene): Record<string, unknown> {
+/** The scene as JSON; `meshKey` names each editable mesh's MESH record (see sceneFile.ts). */
+export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string): Record<string, unknown> {
   validateSettings(scene);
   return {
     ...scene.extra,
@@ -48,11 +50,12 @@ export function sceneToJson(scene: Scene): Record<string, unknown> {
     name: scene.name,
     units: scene.units,
     grid: { spacing: scene.grid.spacing, major_every: scene.grid.majorEvery },
-    nodes: scene.nodes.map(nodeToJson),
+    nodes: scene.nodes.map((node) => nodeToJson(node, meshKey)),
   };
 }
 
-export function sceneFromJson(value: unknown): Scene {
+/** Read a scene; `meshes` holds the file's MESH records by key. */
+export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map()): Scene {
   const item = record(value, "The scene document");
   if (item.format !== SCENE_FORMAT) throw new SceneError("The file does not contain a Shumbark scene.");
   if (!Number.isSafeInteger(item.version) || (item.version as number) < 1) throw new SceneError("The scene version is malformed.");
@@ -61,7 +64,7 @@ export function sceneFromJson(value: unknown): Scene {
   if (!Array.isArray(item.nodes) || item.nodes.length > MAX_NODES) throw new SceneError("The scene's node list is malformed.");
   let nodes: SceneNode[];
   try {
-    nodes = item.nodes.map(nodeFromJson);
+    nodes = item.nodes.map((node) => nodeFromJson(node, meshes));
   } catch (error) {
     throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
   }

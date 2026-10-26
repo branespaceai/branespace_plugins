@@ -6,6 +6,7 @@ import { Matrix3, Matrix4, Vector2, Vector3, type Ray } from "three";
 import type { Scene } from "../document/scene";
 import { meshBounds, triangulateCorners, uniqueEdges, type PolyMesh } from "../geometry/mesh/polymesh";
 import { nodeMesh } from "../document/evaluate";
+import { isGeometry } from "../document/nodes";
 import { transformMatrix } from "../document/transforms";
 import { toScreen, type ViewCamera } from "../viewports/camera";
 
@@ -18,6 +19,7 @@ export const WIRE_TOLERANCE = 4;
 const triangles = new WeakMap<PolyMesh, Uint32Array>();
 const edges = new WeakMap<PolyMesh, Uint32Array>();
 const boxes = new WeakMap<PolyMesh, ReturnType<typeof meshBounds>>();
+const owners = new WeakMap<PolyMesh, Uint32Array>();
 const cached = <T>(map: WeakMap<PolyMesh, T>, mesh: PolyMesh, make: (mesh: PolyMesh) => T): T => {
   let value = map.get(mesh);
   if (value === undefined) { value = make(mesh); map.set(mesh, value); }
@@ -26,7 +28,7 @@ const cached = <T>(map: WeakMap<PolyMesh, T>, mesh: PolyMesh, make: (mesh: PolyM
 
 /** Objects that can be picked: shown, not frozen, of a kind this release knows. */
 export function pickables(scene: Scene): Pickable[] {
-  return scene.nodes.flatMap((node) => node.type === "primitive" && !node.hidden && !node.frozen
+  return scene.nodes.flatMap((node) => isGeometry(node) && !node.hidden && !node.frozen
     ? [{ id: node.id, mesh: nodeMesh(node), matrix: transformMatrix(node.transform) }]
     : []);
 }
@@ -38,19 +40,30 @@ export function pickables(scene: Scene): Pickable[] {
 export function pickSurface(items: readonly Pickable[], ray: Ray, line: boolean): string | undefined {
   let best = Infinity;
   let hit: string | undefined;
-  const inverse = new Matrix4();
-  const linear = new Matrix3();
-  const origin = new Vector3();
-  const direction = new Vector3();
   for (const item of items) {
-    inverse.copy(item.matrix).invert();
-    // Unnormalised, so a distance along the object-space ray equals the distance along the world ray.
-    origin.copy(ray.origin).applyMatrix4(inverse);
-    direction.copy(ray.direction).applyMatrix3(linear.setFromMatrix4(inverse));
-    const t = nearestTriangle(item.mesh, origin, direction, line);
-    if (t !== undefined && t < best) { best = t; hit = item.id; }
+    const { origin, direction } = localRay(item.matrix, ray);
+    const found = nearestTriangle(item.mesh, origin, direction, line);
+    if (found && found.t < best) { best = found.t; hit = item.id; }
   }
   return hit;
+}
+
+/** A world ray in an object's space; unnormalised, so distances along it equal distances along the world ray. */
+export function localRay(matrix: Matrix4, ray: Ray): { origin: Vector3; direction: Vector3 } {
+  const inverse = matrix.clone().invert();
+  return { origin: ray.origin.clone().applyMatrix4(inverse), direction: ray.direction.clone().applyMatrix3(new Matrix3().setFromMatrix4(inverse)) };
+}
+
+/** Which polygon each triangle of `triangulateCorners` belongs to. */
+export function triangleFaces(mesh: PolyMesh): Uint32Array {
+  return cached(owners, mesh, (source) => {
+    const out = new Uint32Array(cached(triangles, source, triangulateCorners).length / 3);
+    let at = 0;
+    for (let face = 0; face < source.faceStarts.length - 1; face += 1) {
+      for (let count = source.faceStarts[face + 1]! - source.faceStarts[face]! - 2; count > 0; count -= 1) out[at++] = face;
+    }
+    return out;
+  });
 }
 
 /** The object with a wire nearest the pointer within the tolerance; on a tie, the one nearer the viewer. */
@@ -92,9 +105,10 @@ export function pickRegion(items: readonly Pickable[], camera: ViewCamera, size:
   }).map((item) => item.id);
 }
 
-type ScreenPoint = Vector2 & { depth: number };
+export type ScreenPoint = Vector2 & { depth: number };
 
-function projectVertices(item: Pickable, camera: ViewCamera, size: Vector2): (ScreenPoint | undefined)[] {
+/** Every vertex on screen (undefined behind the camera), with its squared distance from the camera. */
+export function projectVertices(item: Pickable, camera: ViewCamera, size: Vector2): (ScreenPoint | undefined)[] {
   const { positions } = item.mesh;
   const world = new Vector3();
   const out: (ScreenPoint | undefined)[] = [];
@@ -107,13 +121,13 @@ function projectVertices(item: Pickable, camera: ViewCamera, size: Vector2): (Sc
   return out;
 }
 
-/** Nearest double-sided triangle hit (Moller-Trumbore), or undefined. */
-function nearestTriangle(mesh: PolyMesh, origin: Vector3, direction: Vector3, line: boolean): number | undefined {
+/** Nearest double-sided triangle hit (Moller-Trumbore) in object space: its distance and its index, or undefined. */
+export function nearestTriangle(mesh: PolyMesh, origin: Vector3, direction: Vector3, line: boolean): { t: number; triangle: number } | undefined {
   // A box check first: most objects are nowhere near the pointer.
   if (!rayMeetsBox(mesh, origin, direction, line)) return undefined;
   const corners = cached(triangles, mesh, triangulateCorners);
   const { positions: p, faceVertices } = mesh;
-  let best: number | undefined;
+  let best: { t: number; triangle: number } | undefined;
   for (let index = 0; index < corners.length; index += 3) {
     const a = faceVertices[corners[index]!]! * 3, b = faceVertices[corners[index + 1]!]! * 3, c = faceVertices[corners[index + 2]!]! * 3;
     const e1x = p[b]! - p[a]!, e1y = p[b + 1]! - p[a + 1]!, e1z = p[b + 2]! - p[a + 2]!;
@@ -129,7 +143,7 @@ function nearestTriangle(mesh: PolyMesh, origin: Vector3, direction: Vector3, li
     const v = (direction.x * qx + direction.y * qy + direction.z * qz) * inv;
     if (v < 0 || u + v > 1) continue;
     const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-    if ((line || t > 0) && (best === undefined || t < best)) best = t;
+    if ((line || t > 0) && (best === undefined || t < best.t)) best = { t, triangle: index / 3 };
   }
   return best;
 }
@@ -154,7 +168,7 @@ function rayMeetsBox(mesh: PolyMesh, origin: Vector3, direction: Vector3, line: 
   return true;
 }
 
-function segmentDistance(point: Vector2, a: Vector2, b: Vector2): number {
+export function segmentDistance(point: Vector2, a: Vector2, b: Vector2): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const length = dx * dx + dy * dy;
   const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
@@ -162,7 +176,7 @@ function segmentDistance(point: Vector2, a: Vector2, b: Vector2): number {
 }
 
 /** Liang-Barsky: whether any part of the segment lies inside the box. */
-function segmentCrossesBox(a: Vector2, b: Vector2, box: Region): boolean {
+export function segmentCrossesBox(a: Vector2, b: Vector2, box: Region): boolean {
   let t0 = 0, t1 = 1;
   const dx = b.x - a.x, dy = b.y - a.y;
   for (const [p, q] of [[-dx, a.x - box.x0], [dx, box.x1 - a.x], [-dy, a.y - box.y0], [dy, box.y1 - a.y]] as const) {

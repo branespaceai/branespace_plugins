@@ -62,6 +62,7 @@ export interface MenuActions {
   selectInvert(): void;
   selectByName(): void;
   create(kind: PrimitiveKind): void;
+  convertToMesh(): void;
   toggleMaximize(): void;
   toggleGrid(): void;
   zoomExtentsAll(): void;
@@ -125,8 +126,11 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("view.freeze", "Freeze Selection", state.hasSelection, actions.freezeSelection),
       item("view.unfreeze", "Unfreeze All", state.hasFrozen, actions.unfreezeAll),
     ] },
-    { id: "model", label: "Model", entries: PRIMITIVE_KINDS.map((kind) =>
-      item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)) },
+    { id: "model", label: "Model", entries: [
+      ...PRIMITIVE_KINDS.map((kind) => item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)),
+      separator,
+      item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
+    ] },
     { id: "animation", label: "Animation", entries: [unavailable("animation.none")] },
     { id: "materials", label: "Materials", entries: [unavailable("materials.none")] },
     { id: "rendering", label: "Rendering", entries: [unavailable("rendering.none")] },

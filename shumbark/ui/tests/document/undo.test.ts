@@ -26,6 +26,15 @@ describe("undo history", () => {
     expect([history.undo(), history.undo(), history.undo(), history.value]).toEqual([true, true, false, "a"]);
   });
 
+  it("drops the oldest steps when what they hold passes the budget", () => {
+    const history = new History(0, 200, 100);
+    for (let value = 1; value <= 5; value += 1) history.push(`Step ${value}`, value, 40);
+    let undone = 0;
+    while (history.undo()) undone += 1;
+    // Steps of 40 bytes against 100: the present one and one step back fit, so one undo is left.
+    expect([undone, history.value]).toEqual([1, 4]);
+  });
+
   it("keeps the newest steps, gives every entry a fresh id and lets the present change without a step", () => {
     const history = new History(0, 3);
     for (let value = 1; value <= 5; value += 1) history.push(`Step ${value}`, value);

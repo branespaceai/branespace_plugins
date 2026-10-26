@@ -1,8 +1,8 @@
 import { Button } from "@brane-uikit";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import { setParam } from "../document/edits";
 import { evaluateNode } from "../document/evaluate";
-import type { Modifier, PrimitiveNode, StackEntry } from "../document/nodes";
+import type { GeometryNode, Modifier, StackEntry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam } from "../document/stack";
 import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
@@ -17,7 +17,16 @@ const entryLabel = (entry: StackEntry) => (entry.type === "modifier" ? MODIFIERS
  * The Modify tab's Modifiers, Modifier Stack and Parameters rollouts. The current stack entry is where new
  * modifiers go (just above it) and whose parameters show; each node remembers its own while the panel is open.
  */
-export function ModifierRollouts(props: { session: DocumentSession; node: PrimitiveNode; lengthRate: number }) {
+export function ModifierRollouts(props: {
+  session: DocumentSession;
+  node: GeometryNode;
+  lengthRate: number;
+  /** What an editable mesh shows when its base entry is current: the Edit Mesh rollouts. */
+  editMesh?: () => JSX.Element;
+  /** Collapse bakes the stack into an editable mesh. */
+  onCollapse?: () => void;
+}) {
+  const baseLabel = () => (props.node.type === "mesh" ? "Editable Mesh" : PRIMITIVES[props.node.kind].label);
   const [chosen, setChosen] = createSignal<ReadonlyMap<string, string>>(new Map());
   const currentId = () => {
     const { node } = props;
@@ -75,21 +84,25 @@ export function ModifierRollouts(props: { session: DocumentSession; node: Primit
         </For>
         <li class="sb-stack-row" data-current={currentId() === BASE ? "" : undefined}>
           <span class="sb-stack-check" aria-hidden="true" />
-          <button type="button" class="sb-stack-entry" aria-pressed={currentId() === BASE} onClick={() => choose(BASE)}>{PRIMITIVES[props.node.kind].label}</button>
+          <button type="button" class="sb-stack-entry" aria-pressed={currentId() === BASE} onClick={() => choose(BASE)}>{baseLabel()}</button>
         </li>
       </ul>
       <div class="sb-stack-actions">
         <Button variant="quiet" size="small" disabled={!current() || index() === props.node.modifiers.length - 1} onClick={() => move(1)}>Up</Button>
         <Button variant="quiet" size="small" disabled={!current() || index() === 0} onClick={() => move(-1)}>Down</Button>
         <Button variant="quiet" size="small" disabled={!current()} onClick={remove}>Remove</Button>
+        <Button variant="quiet" size="small" title="Bake the object and its modifiers into an editable mesh"
+          disabled={props.node.type === "mesh" && props.node.modifiers.length === 0} onClick={() => props.onCollapse?.()}>Collapse</Button>
       </div>
       <Show when={note()}><p class="sb-panel-note">{note()}</p></Show>
     </Rollout>
     <Show when={currentModifier()} fallback={
-      <Rollout title={`${PRIMITIVES[props.node.kind].label} Parameters`}>
-        <Parameters session={props.session} specs={PRIMITIVES[props.node.kind].params} values={props.node.params} lengthRate={props.lengthRate}
-          change={(scene, key, value) => setParam(scene, props.node.id, key, value)} />
-      </Rollout>}>{(modifier) =>
+      <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.editMesh?.()}>{(primitive) =>
+        <Rollout title={`${PRIMITIVES[primitive().kind].label} Parameters`}>
+          <Parameters session={props.session} specs={PRIMITIVES[primitive().kind].params} values={primitive().params} lengthRate={props.lengthRate}
+            change={(scene, key, value) => setParam(scene, props.node.id, key, value)} />
+        </Rollout>}
+      </Show>}>{(modifier) =>
       <Rollout title={`${MODIFIERS[modifier().kind].label} Parameters`}>
         <Parameters session={props.session} specs={MODIFIERS[modifier().kind].params} values={modifier().params} lengthRate={props.lengthRate}
           change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)} />

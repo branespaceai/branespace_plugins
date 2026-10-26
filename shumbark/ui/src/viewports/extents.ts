@@ -4,6 +4,7 @@ import type { Scene } from "../document/scene";
 import { meshBounds, type Bounds } from "../geometry/mesh/polymesh";
 import { transformMatrix } from "../document/transforms";
 import { nodeMesh } from "../document/evaluate";
+import { isGeometry } from "../document/nodes";
 import { cameraFrame, type Vec3, type ViewState } from "./views";
 
 /** Room left around the objects, as a factor of their extent. */
@@ -15,7 +16,7 @@ export function sceneBounds(scene: Scene, ids?: ReadonlySet<string>): Bounds | u
   const matrix = new Matrix4();
   const corner = new Vector3();
   for (const node of scene.nodes) {
-    if (node.type !== "primitive" || node.hidden || (ids && !ids.has(node.id))) continue;
+    if (!isGeometry(node) || node.hidden || (ids && !ids.has(node.id))) continue;
     const { min, max } = meshBounds(nodeMesh(node));
     transformMatrix(node.transform, matrix);
     for (let index = 0; index < 8; index += 1) {

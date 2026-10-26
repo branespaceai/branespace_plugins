@@ -142,7 +142,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   min-width: 0; padding: 3px 4px; overflow: hidden; border: 0; color: inherit; background: none;
   font: inherit; font-size: 12px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
-.sb-stack-actions { display: flex; gap: 2px; }
+.sb-stack-actions { display: flex; flex-wrap: wrap; gap: 2px; }
+.sb-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sb-levels .sb-choice-button { min-width: 0; padding: 0 2px; }
 .sb-name-list { max-height: 280px; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--br-border); border-radius: 4px; }
 .sb-name-list li { padding: 2px 6px; }
 .sb-name-entry { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

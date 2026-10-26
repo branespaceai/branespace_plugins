@@ -1,4 +1,5 @@
 /** Keyboard shortcuts, modelled on long-standing 3ds Max keys where the browser allows them. */
+import type { SubLevel } from "../geometry/mesh/editing";
 import type { Constraint } from "../interaction/tools";
 import type { ViewType } from "../viewports/views";
 
@@ -7,7 +8,7 @@ export type Command =
   | "toggle_maximize" | "toggle_grid" | "zoom_extents_all" | "cancel_tool"
   | "toggle_wireframe" | "toggle_edged_faces"
   | "tool_select" | "tool_move" | "tool_rotate" | "tool_scale" | "toggle_snap" | "toggle_angle_snap" | `constrain_${Constraint}`
-  | "clone"
+  | "clone" | `sub_${SubLevel}`
   | "delete" | "select_all" | "select_none" | "select_invert" | "select_by_name"
   | `view_${ViewType}`;
 
@@ -21,6 +22,8 @@ export interface KeyLike {
 }
 
 const VIEW_KEYS: Record<string, ViewType> = { KeyT: "top", KeyF: "front", KeyL: "left", KeyP: "perspective", KeyB: "bottom" };
+/** Sub-object levels on 1, 2, 4 and 5, as for the classic editable mesh (3 was its triangle level). */
+const LEVEL_KEYS: Record<string, SubLevel> = { Digit1: "vertex", Digit2: "edge", Digit4: "polygon", Digit5: "element" };
 /** Axis constraints on F5 to F8, as in the classic modeller; F5 never reloads the Studio (see App). */
 const CONSTRAINT_KEYS: Record<string, Constraint> = { F5: "x", F6: "y", F7: "z", F8: "xy" };
 
@@ -66,6 +69,8 @@ export function commandFor(event: KeyLike, mac: boolean): Command | undefined {
   if (code === "KeyR") return "tool_scale";
   if (code === "KeyS") return "toggle_snap";
   if (code === "KeyA") return "toggle_angle_snap";
+  const level = LEVEL_KEYS[code];
+  if (level) return `sub_${level}`;
   const constraint = CONSTRAINT_KEYS[code];
   if (constraint) return `constrain_${constraint}`;
   if (code === "KeyH") return "select_by_name";
@@ -97,6 +102,10 @@ export function shortcutLabel(command: Command, mac: boolean): string | undefine
     case "constrain_z": return "F7";
     case "constrain_xy": return "F8";
     case "clone": return `${mod}V`;
+    case "sub_vertex": return "1";
+    case "sub_edge": return "2";
+    case "sub_polygon": return "4";
+    case "sub_element": return "5";
     case "delete": return "Delete";
     case "select_all": return `${mod}A`;
     case "select_none": return `${mod}D`;

@@ -8,6 +8,7 @@ import type { Scene as SceneDocument, GridSettings } from "../document/scene";
 import { GRID_PLANES, gridLines, gridPlaneFor, MIN_MINOR_SPACING_PX, type GridPlane } from "./grid";
 import type { SlotRect } from "./layout";
 import { objectLayers, SceneObjects } from "./objects";
+import { OVERLAY_LAYER, SubObjectOverlay, type Overlay } from "./overlay";
 import { cameraFrame, homeDisplay, pixelsPerUnit, viewType, type ViewDisplay, type ViewState } from "./views";
 
 /** Classic modeller viewport colours: a mid-grey ground with darker grid lines. */
@@ -41,6 +42,7 @@ export class ViewportRenderer {
   readonly #perspective = new PerspectiveCamera();
   readonly #dirty = new Set<number>();
   readonly #objects = new SceneObjects();
+  readonly #overlay = new SubObjectOverlay();
   readonly #key = new DirectionalLight(0xffffff, KEY_LIGHT.intensity);
   readonly #fill = new DirectionalLight(0xffffff, FILL_LIGHT.intensity);
   #rects: readonly SlotRect[] = [];
@@ -57,7 +59,7 @@ export class ViewportRenderer {
   constructor(private readonly canvas: HTMLCanvasElement, private readonly onContextChange?: (lost: boolean) => void) {
     this.#renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     this.#renderer.autoClear = false;
-    this.#scene.add(this.#objects.root, new AmbientLight(0xffffff, AMBIENT_INTENSITY), this.#key, this.#fill);
+    this.#scene.add(this.#objects.root, this.#overlay.root, new AmbientLight(0xffffff, AMBIENT_INTENSITY), this.#key, this.#fill);
     canvas.addEventListener("webglcontextlost", this.#onLost);
     canvas.addEventListener("webglcontextrestored", this.#onRestored);
   }
@@ -108,6 +110,11 @@ export class ViewportRenderer {
     if (this.#objects.sync(scene, selection)) this.invalidate();
   }
 
+  /** The sub-object overlay of the editable mesh being edited, or none. */
+  setOverlay(overlay: Overlay | undefined): void {
+    if (this.#overlay.sync(overlay)) this.invalidate();
+  }
+
   /** How far the shown objects extend from the origin; picking cameras use it to match the drawn ones. */
   get reach(): number { return this.#objects.reach; }
 
@@ -146,6 +153,7 @@ export class ViewportRenderer {
     this.canvas.removeEventListener("webglcontextrestored", this.#onRestored);
     this.#disposeGrids();
     this.#objects.dispose();
+    this.#overlay.dispose();
     this.#renderer.dispose();
   }
 
@@ -183,6 +191,7 @@ export class ViewportRenderer {
         camera.layers.enable(PLANE_LAYERS[plane]);
       }
       for (const layer of objectLayers(this.#displays[rect.slot] ?? homeDisplay(viewType(state)))) camera.layers.enable(layer);
+      camera.layers.enable(OVERLAY_LAYER);
       this.#placeLights(frame);
       renderer.render(this.#scene, camera);
     }

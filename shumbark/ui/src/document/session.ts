@@ -6,11 +6,12 @@
  */
 import { createSignal, type Accessor } from "solid-js";
 import type { Compute } from "../compute/client";
-import { decodeSceneFile, encodeSceneFile, sceneFileName, SCENE_MEDIA_TYPE } from "../format/sceneFile";
+import { decodeSceneFile, describeScene, encodeSceneFile, sceneFileName, SCENE_MEDIA_TYPE } from "../format/sceneFile";
 import type { ContainerChunk } from "../format/chunks";
 import type { BraneView, FileActionOutcome } from "../host/view";
 import { History } from "./history";
-import { newScene, sceneToJson, type Scene } from "./scene";
+import { isGeometry } from "./nodes";
+import { newScene, type Scene } from "./scene";
 
 export type FileAction = "open" | "save" | "save_as" | "export";
 export interface LastWrite { readonly kind: "saved" | "downloaded"; readonly name: string }
@@ -47,7 +48,7 @@ export class DocumentSession {
   /** Bumped whenever the history or the open gesture changes, which neither can signal by itself. */
   readonly #version: Accessor<number>;
   readonly #setVersion: (update: (version: number) => number) => void;
-  readonly #history = new History<DocState>({ scene: newScene(), selection: [] });
+  readonly #history = new History<DocState>({ scene: newScene(), selection: [] }, 200, UNDO_BYTES);
   /** The history entry that the last save or download wrote. */
   #savedId = this.#history.id;
   #gesture: { readonly label: string; readonly base: DocState } | undefined;
@@ -221,7 +222,7 @@ export class DocumentSession {
     const scene = this.#history.value.scene;
     try {
       const name = sceneFileName(scene.name, this.fileName()).replace(/\.shumbark$/i, ".scene.json");
-      const blob = new Blob([JSON.stringify(sceneToJson(scene), null, 2), "\n"], { type: "application/json" });
+      const blob = new Blob([JSON.stringify(describeScene(scene), null, 2), "\n"], { type: "application/json" });
       const outcome = await view.files.export({ name, mediaType: "application/json", blob });
       this.#setStatus(writeMessage("export", outcome, name, false));
     } catch (error) {
@@ -295,7 +296,7 @@ export class DocumentSession {
   #record(label: string, scene: Scene, selection: readonly string[]): boolean {
     const state = { scene, selection: selectable(scene, selection) };
     const changed = scene !== this.#history.value.scene;
-    if (changed) this.#history.push(label, state);
+    if (changed) this.#history.push(label, state, meshCost(this.#history.value.scene, scene));
     else this.#history.replace(state);
     this.#show(state);
     return changed;
@@ -325,11 +326,28 @@ export class DocumentSession {
   #bump(): void { this.#setVersion((version) => version + 1); }
 }
 
+/** Memory undo steps may hold in edited meshes before the oldest steps go. */
+const UNDO_BYTES = 256 * 1024 * 1024;
+
+/** Bytes of mesh arrays `next` holds that `previous` does not: what one undo step keeps alive. */
+function meshCost(previous: Scene, next: Scene): number {
+  const before = new Map(previous.nodes.flatMap((node) => (node.type === "mesh" ? [[node.id, node.mesh] as const] : [])));
+  let bytes = 0;
+  for (const node of next.nodes) {
+    if (node.type !== "mesh") continue;
+    const old = before.get(node.id);
+    if (old === node.mesh) continue;
+    if (node.mesh.positions !== old?.positions) bytes += node.mesh.positions.byteLength;
+    if (node.mesh.faceVertices !== old?.faceVertices) bytes += node.mesh.faceVertices.byteLength + node.mesh.faceStarts.byteLength + node.mesh.smoothing.byteLength;
+  }
+  return bytes;
+}
+
 /** Only visible, unfrozen objects of known kinds can be selected; each id is kept once, in order. */
 function selectable(scene: Scene, ids: readonly string[]): readonly string[] {
   if (ids.length === 0) return ids;
   const open = new Set<string>();
-  for (const node of scene.nodes) if (node.type === "primitive" && !node.hidden && !node.frozen) open.add(node.id);
+  for (const node of scene.nodes) if (isGeometry(node) && !node.hidden && !node.frozen) open.add(node.id);
   return ids.filter((id) => open.delete(id));
 }
 

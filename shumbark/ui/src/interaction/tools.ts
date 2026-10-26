@@ -2,12 +2,14 @@
  * Pointer tools for the viewports: Select (click or region), Select and Move, Rotate or Scale, and creating
  * objects. A tool works in world terms on a viewport pointer and changes the document only through the session.
  */
-import type { Vector2 } from "three";
+import { Matrix4, Vector3, type Vector2 } from "three";
 import { addNode, cloneNodes, translateNodes } from "../document/edits";
-import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type PrimitiveNode, type Vec3 } from "../document/nodes";
+import { editMesh } from "../document/editmesh";
+import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type Vec3 } from "../document/nodes";
 import type { GridSettings, Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
-import { rotateNodes, scaleNodes } from "../document/transforms";
+import { rotateNodes, scaleNodes, transformMatrix } from "../document/transforms";
+import { selectedVertices, transformVertices, type SubLevel } from "../geometry/mesh/editing";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { viewRay, type ViewCamera } from "../viewports/camera";
@@ -18,6 +20,7 @@ import {
   snap, STEP_PROMPTS, type ConstructionPlane, type Creation, type Vec2,
 } from "./creation";
 import { pickables, pickRegion, pickSurface, pickWire, type Region } from "./picking";
+import { pickSubObjects, regionSubObjects } from "./subobjects";
 
 /** Pixels the pointer may wander before a press counts as a drag. */
 export const DRAG_PIXELS = 3;
@@ -77,7 +80,22 @@ export interface ToolContext {
   readonly region: (region: { slot: number; region: Region } | undefined) => void;
   /** Told about each object the creation tool completes. */
   readonly created?: (id: string) => void;
+  /** Sub-object editing of an editable mesh, while a level is chosen: tools then pick and transform its parts. */
+  readonly subObject?: () => SubContext | undefined;
 }
+
+export interface SubContext {
+  readonly node: MeshNode;
+  readonly level: SubLevel;
+  readonly items: ReadonlySet<number>;
+  select(items: Iterable<number>): void;
+}
+
+const SUB_NOUNS: Readonly<Record<SubLevel, readonly [string, string]>> = {
+  vertex: ["Vertex", "Vertices"], edge: ["Edge", "Edges"], polygon: ["Polygon", "Polygons"], element: ["Polygon", "Polygons"],
+};
+/** "Vertex" or "4 Vertices": how undo steps and prompts name sub-objects. */
+export const subObjects = (level: SubLevel, count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
 
 const ndc = (pointer: ViewportPointer) => ({ x: (pointer.point.x / pointer.size.x) * 2 - 1, y: 1 - (pointer.point.y / pointer.size.y) * 2 });
 const isOrtho = (pointer: ViewportPointer) => pointer.state.kind === "ortho";
@@ -90,7 +108,7 @@ export function pickAt(session: DocumentSession, pointer: ViewportPointer): stri
 }
 
 /** The selection after a click or region: replace it, add to it (a click toggles), or take away from it. */
-export function combine(current: readonly string[], hits: readonly string[], pointer: Pick<ViewportPointer, "add" | "subtract">, click: boolean): string[] {
+export function combine<T>(current: readonly T[], hits: readonly T[], pointer: Pick<ViewportPointer, "add" | "subtract">, click: boolean): T[] {
   if (pointer.subtract) return current.filter((id) => !hits.includes(id));
   if (!pointer.add) return [...hits];
   if (click) return hits.reduce((ids, id) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]), [...current]);
@@ -116,6 +134,14 @@ export function selectTool(context: ToolContext): PointerTool {
       press = undefined;
       if (!start) return;
       context.region(undefined);
+      const sub = context.subObject?.();
+      if (sub) {
+        const hits = start.dragging
+          ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point))
+          : pickSubObjects(sub.node, sub.level, { ...start.pointer, ortho: isOrtho(start.pointer) });
+        sub.select(combine([...sub.items], hits, start.pointer, !start.dragging));
+        return;
+      }
       const { session } = context;
       if (start.dragging) {
         const hits = pickRegion(pickables(session.scene()), pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point));
@@ -154,6 +180,8 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     readonly clone: boolean;
     readonly center: Vec3 | undefined;
     readonly gesture: Gesture;
+    /** Sub-object editing: the mesh node, the vertices that move, and its matrix and inverse. */
+    readonly sub?: { readonly id: string; readonly vertices: Uint32Array; readonly matrix: Matrix4; readonly inverse: Matrix4 };
     moving: boolean;
   } | undefined;
 
@@ -182,9 +210,41 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     return [plane.right[0] * du + plane.up[0] * dv, plane.right[1] * du + plane.up[1] * dv, plane.right[2] * du + plane.up[2] * dv];
   };
 
+  /** Press on a sub-object: it joins (or becomes) the selection, and the selection's vertices follow the drag. */
+  const downOnSub = (pointer: ViewportPointer, sub: SubContext): boolean => {
+    const hits = pickSubObjects(sub.node, sub.level, { ...pointer, ortho: isOrtho(pointer) });
+    if (hits.length === 0) {
+      selecting = true;
+      return select.down(pointer);
+    }
+    let items = sub.items;
+    if (!hits.every((hit) => items.has(hit))) {
+      items = new Set(pointer.add ? [...items, ...hits] : hits);
+      sub.select(items);
+    }
+    const vertices = selectedVertices(sub.node.mesh, sub.level, items);
+    if (vertices.length === 0) return false;
+    const plane = constructionPlane(pointer.state);
+    const from = planeAt(pointer, plane);
+    if (mode === "move" && !from) return false;
+    const matrix = transformMatrix(sub.node.transform);
+    const sum = new Vector3();
+    const point = new Vector3();
+    for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
+    const center = sum.divideScalar(vertices.length).toArray() as unknown as Vec3;
+    drag = {
+      start: pointer, plane, from, fromHeight: from ? heightAt(pointer, plane, from, pointer) : 0, sources: [], ids: [], clone: false, center,
+      gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? vertices.length : items.size)}`),
+      sub: { id: sub.node.id, vertices, matrix, inverse: matrix.clone().invert() }, moving: false,
+    };
+    return true;
+  };
+
   return {
     down(pointer) {
       const { session } = context;
+      const sub = context.subObject?.();
+      if (sub) return downOnSub(pointer, sub);
       const hit = pickAt(session, pointer);
       if (!hit) {
         selecting = true;
@@ -217,23 +277,34 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       // A press that hardly moves changes nothing, so Shift-clicking never leaves a stray copy.
       if (!drag.moving && drag.start.point.distanceTo(pointer.point) < DRAG_PIXELS) return;
       drag.moving = true;
-      const { plane, sources, ids, clone, center, start, gesture } = drag;
+      const { plane, sources, ids, clone, center, start, gesture, sub } = drag;
       const prepare = (base: Scene) => (clone ? cloneNodes(base, sources).scene : base);
+      // Sub-objects take the same world-space change, carried into the object's own space.
+      const onVertices = (world: Matrix4) => {
+        const local = sub!.inverse.clone().multiply(world).multiply(sub!.matrix);
+        return (base: Scene) => editMesh(base, sub!.id, (mesh) => transformVertices(mesh, sub!.vertices, local));
+      };
+      const aroundCenter = (change: Matrix4) => {
+        const [x, y, z] = center ?? [0, 0, 0];
+        return new Matrix4().makeTranslation(x, y, z).multiply(change).multiply(new Matrix4().makeTranslation(-x, -y, -z));
+      };
       if (mode === "move") {
         const offset = moveOffset(pointer);
         if (!offset) return;
-        gesture.update((base) => translateNodes(prepare(base), ids, offset));
+        gesture.update(sub ? onVertices(new Matrix4().makeTranslation(...offset)) : (base) => translateNodes(prepare(base), ids, offset));
         context.prompt(`Move X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
       } else if (mode === "rotate") {
         let degrees = (start.point.y - pointer.point.y) * ROTATE_RATE;
         if (context.angleSnapping()) degrees = Math.round(degrees / ANGLE_SNAP) * ANGLE_SNAP;
         const constraint = context.constraint();
         const axis = constraint === "x" ? plane.right : constraint === "y" ? plane.up : plane.normal;
-        gesture.update((base) => rotateNodes(prepare(base), ids, axis, degrees, center));
+        gesture.update(sub
+          ? onVertices(aroundCenter(new Matrix4().makeRotationAxis(new Vector3(...axis), (degrees * Math.PI) / 180)))
+          : (base) => rotateNodes(prepare(base), ids, axis, degrees, center));
         context.prompt(`Rotate ${readout(degrees)}° about ${constraint === "x" ? "X" : constraint === "y" ? "Y" : "Z"}`);
       } else {
         const factor = Math.exp((start.point.y - pointer.point.y) * SCALE_RATE);
-        gesture.update((base) => scaleNodes(prepare(base), ids, factor, center));
+        gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeScale(factor, factor, factor))) : (base) => scaleNodes(prepare(base), ids, factor, center));
         context.prompt(`Scale ${readout(factor * 100)}%`);
       }
     },

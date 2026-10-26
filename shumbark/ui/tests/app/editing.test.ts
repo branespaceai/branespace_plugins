@@ -83,4 +83,38 @@ describe("editing commands", () => {
     editing.cloneSelection();
     expect([session.scene().nodes.length, session.selection(), session.undoLabel()]).toEqual([5, ["n4", "n5"], "Clone 2 Objects"]);
   });
+
+  it("convert to an editable mesh and edit its sub-objects, leaving sub-objects when the selection or tool changes", () => {
+    const { session, editing, prompts } = setup();
+    session.select(["n1"]);
+    editing.subs.toggleLevel("vertex");
+    expect(prompts.at(-1)).toMatch(/convert the object first/);
+    editing.convertToMesh();
+    expect([session.scene().nodes[0]!.type, session.undoLabel()]).toEqual(["mesh", "Convert Box n1 to Editable Mesh"]);
+    editing.subs.toggleLevel("vertex");
+    editing.selectAll();
+    expect(editing.subs.context()?.items.size).toBe(8);
+    editing.selectInvert();
+    expect(editing.subs.context()?.items.size).toBe(0);
+    editing.subs.toggleLevel("polygon");
+    const mesh = () => (session.scene().nodes[0] as import("../../src/document/nodes").MeshNode).mesh;
+    const faces = () => mesh().faceStarts.length - 1;
+    editing.subs.context()!.select([0]);
+    editing.deleteSelection();
+    expect([faces(), session.undoLabel(), editing.subs.context()?.items.size]).toEqual([5, "Delete Polygon", 0]);
+    session.undo();
+    editing.subs.context()!.select([0, 1]);
+    editing.subs.detach();
+    expect([faces(), session.scene().nodes.at(-1)!.name, session.undoLabel()]).toEqual([4, "Object001", "Detach 2 Polygons"]);
+    session.undo();
+    editing.subs.context()!.select([0]);
+    editing.subs.collapse();
+    expect([faces(), mesh().positions.length / 3]).toEqual([5, 5]);
+    session.select(["n2"]);
+    expect(editing.subs.context()).toBeUndefined();
+    session.select(["n1"]);
+    editing.subs.toggleLevel("edge");
+    editing.choose({ kind: "create", primitive: "box" });
+    expect(editing.subs.level()).toBeUndefined();
+  });
 });

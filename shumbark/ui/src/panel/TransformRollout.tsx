@@ -1,6 +1,6 @@
 import { For } from "solid-js";
-import { primitive, setTransform } from "../document/edits";
-import { COORDINATE_LIMIT, SCALE_RANGE, tidy, type PrimitiveNode, type Vec3 } from "../document/nodes";
+import { geometry, setTransform } from "../document/edits";
+import { COORDINATE_LIMIT, SCALE_RANGE, tidy, type GeometryNode, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
 import { Spinner, type SpinnerDrag } from "./Spinner";
@@ -17,14 +17,14 @@ const PARTS: readonly PartSpec[] = [
 const AXES = ["X", "Y", "Z"] as const;
 
 /** One object's position, rotation and scale; a typed value, a click or a drag is one undo step. */
-export function TransformRollout(props: { session: DocumentSession; node: PrimitiveNode; lengthRate: number }) {
+export function TransformRollout(props: { session: DocumentSession; node: GeometryNode; lengthRate: number }) {
   return <div class="sb-transform">
     <For each={PARTS}>{(spec) => <>
       <p class="sb-transform-title">{spec.title}</p>
       <For each={AXES}>{(axis, index) => {
         // The id is read when an edit starts, so the rows keep working when the selection moves to another object.
         const change = (value: number) => (scene: Scene) => {
-          const node = primitive(scene, props.node.id);
+          const node = geometry(scene, props.node.id);
           if (!node) return scene;
           const values = [...node.transform[spec.part]] as [number, number, number];
           const next = tidy(value / spec.shown);

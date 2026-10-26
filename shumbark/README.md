@@ -4,12 +4,12 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.4 is an R&D preview: you can build scenes from the standard
-primitives, move, rotate, scale and copy them, and shape them with a
-modifier stack. Mesh editing, materials, animation and rendering come in
+Release 0.0.5 is an R&D preview: you can build scenes from the standard
+primitives, move, rotate, scale and copy them, shape them with a modifier
+stack, and edit them as meshes. Materials, animation and rendering come in
 later releases.
 
-## What works in 0.0.4
+## What works in 0.0.5
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -37,6 +37,13 @@ later releases.
   the bottom included, to edit its parameters. Deformers work along an
   axis through the object's pivot, optionally within limits; MeshSmooth
   subdivides up to four times and stops before a million faces.
+- **Editable meshes**: Model > Convert to Editable Mesh, or Collapse in the
+  Modifier Stack, bakes an object and its modifiers into polygons. Choose
+  Vertex, Edge, Polygon or Element (1, 2, 4, 5) and select by clicking or
+  dragging a region; Move, Rotate and Scale then work on the selected
+  sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
+  Inset spinners (drag them and watch), Bevel, Weld Selected and Collapse.
+  Editable meshes are saved in the scene file as binary mesh data.
 - **Transform rollout** (Modify tab): position, rotation and scale of the
   selected object as spinners.
 - **Hold and Fetch** (Edit menu): keep the scene in memory and bring it
@@ -100,6 +107,7 @@ bar shows when there are some.
 | Restrict to X, Y, Z or the XY plane | F5, F6, F7, F8 |
 | Move, rotate or scale a copy | Shift + drag |
 | Clone the selection | Ctrl+V (⌘V on a Mac) |
+| Vertex, Edge, Polygon, Element (editable meshes) | 1, 2, 4, 5 |
 | Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
 | Select by Name | H |
 | Delete the selection | Delete |

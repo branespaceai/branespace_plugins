@@ -4,6 +4,8 @@
  */
 import { createSignal } from "solid-js";
 import { cloneNodes, removeNodes, setFlag } from "../document/edits";
+import { collapseNodes } from "../document/editmesh";
+import { isGeometry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { defaults, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
@@ -12,6 +14,7 @@ import {
   ANGLE_SNAP, createTool, SELECT_PROMPT, selectTool, TRANSFORM_PROMPTS, transformTool,
   type Constraint, type PointerTool, type ToolContext, type TransformMode,
 } from "../interaction/tools";
+import { createSubObjects } from "./subobjects";
 
 export type MainTool = { readonly kind: "select" | TransformMode } | { readonly kind: "create"; readonly primitive: PrimitiveKind };
 
@@ -31,16 +34,19 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const [params, setAllParams] = createSignal<Partial<Record<PrimitiveKind, ParamValues>>>({});
   const [lastCreated, setLastCreated] = createSignal<string>();
   const paramsFor = (kind: PrimitiveKind) => params()[kind] ?? defaults(PRIMITIVES[kind].params);
+  /** Drops what the tool has in progress (a creation, a transform, a region); true when there was something. */
+  const interrupt = () => pointerTool().cancel();
+  const subs = createSubObjects(session, prompt, interrupt);
   const context: ToolContext = {
     session, snapping, angleSnapping, constraint, grid: () => session.scene().grid, creationParams: paramsFor, prompt,
-    region: setRegion, created: setLastCreated,
+    region: setRegion, created: setLastCreated, subObject: subs.context,
   };
   const [pointerTool, setPointerTool] = createSignal<PointerTool>(selectTool(context));
 
-  /** Drops what the tool has in progress (a creation, a transform, a region); true when there was something. */
-  const interrupt = () => pointerTool().cancel();
   const choose = (next: MainTool) => {
     interrupt();
+    // Creating objects ends sub-object editing, as in the classic modeller.
+    if (next.kind === "create" && subs.level()) subs.setLevel(undefined);
     setMainTool(next);
     setPointerTool(next.kind === "create" ? createTool(context, next.primitive) : next.kind === "select" ? selectTool(context) : transformTool(context, next.kind));
     prompt(toolPrompt(next));
@@ -57,10 +63,11 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     const ids = session.selection();
     if (ids.length > 0) run(ids);
   };
-  const flagged = (flag: "hidden" | "frozen") => session.scene().nodes.filter((node) => node.type === "primitive" && node[flag]).map((node) => node.id);
+  const deleteObjects = onSelection((ids) => { session.apply(`Delete ${describe(ids)}`, (scene) => removeNodes(scene, new Set(ids)), []); });
+  const flagged = (flag: "hidden" | "frozen") => session.scene().nodes.filter((node) => isGeometry(node) && node[flag]).map((node) => node.id);
 
   return {
-    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor,
+    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs,
     snapping, angleSnapping, constraint,
     toggleSnap: () => {
       setSnapping(!snapping());
@@ -75,7 +82,13 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       prompt(next === "xy" ? "Moves follow the view's plane; rotations turn about its Z axis." : `Moves and rotations follow the ${CONSTRAINT_LABELS[next]} axis.`);
     },
     setParams: (kind: PrimitiveKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
-    deleteSelection: onSelection((ids) => { session.apply(`Delete ${describe(ids)}`, (scene) => removeNodes(scene, new Set(ids)), []); }),
+    /** Delete takes the selected sub-objects while a sub-object level is chosen, otherwise the selected objects. */
+    deleteSelection: () => (subs.context() ? subs.deleteItems() : deleteObjects()),
+    convertToMesh: onSelection((ids) => { session.apply(`Convert ${describe(ids)} to Editable Mesh`, (scene) => collapseNodes(scene, ids)); }),
+    collapseStack: (id: string) => {
+      interrupt();
+      session.apply(`Collapse ${describe([id])}`, (scene) => collapseNodes(scene, [id]));
+    },
     /** Copies in place, selected instead of the originals, as Edit > Clone does in the classic modeller. */
     cloneSelection: onSelection((ids) => {
       const copies = cloneNodes(session.scene(), ids).ids;
@@ -85,7 +98,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     hideUnselected: () => {
       interrupt();
       const selected = new Set(session.selection());
-      const others = session.scene().nodes.filter((node) => node.type === "primitive" && !node.hidden && !selected.has(node.id)).map((node) => node.id);
+      const others = session.scene().nodes.filter((node) => isGeometry(node) && !node.hidden && !selected.has(node.id)).map((node) => node.id);
       if (others.length > 0) session.apply("Hide Unselected", (scene) => setFlag(scene, others, "hidden", true));
     },
     unhideAll: () => {
@@ -99,10 +112,11 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       const frozen = flagged("frozen");
       if (frozen.length > 0) session.apply("Unfreeze All", (scene) => setFlag(scene, frozen, "frozen", false));
     },
-    selectAll: () => { interrupt(); session.select(session.scene().nodes.map((node) => node.id)); },
-    selectNone: () => { interrupt(); session.select([]); },
+    selectAll: () => { interrupt(); if (subs.context()) subs.selectAll(); else session.select(session.scene().nodes.map((node) => node.id)); },
+    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else session.select([]); },
     selectInvert: () => {
       interrupt();
+      if (subs.context()) return subs.selectInvert();
       const current = new Set(session.selection());
       session.select(session.scene().nodes.filter((node) => !current.has(node.id)).map((node) => node.id));
     },
