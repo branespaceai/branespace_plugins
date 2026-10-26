@@ -1,0 +1,51 @@
+/** The modifiers this release knows: their labels, parameters with the classic names and defaults, and effects. */
+import type { PolyMesh } from "../mesh/polymesh";
+import { amount, angle, bool, choice, count, flag, length, num, type ParamSpec, type ParamValues } from "../objects/params";
+import { bend, noise, skew, spherify, stretch, taper, twist } from "./deformers";
+import { MAX_SMOOTH_FACES, meshSmooth } from "./meshsmooth";
+
+export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth"] as const;
+export type ModifierKind = (typeof MODIFIER_KINDS)[number];
+
+/** What a modifier made of its input, with a note when it could not do all that was asked. */
+export interface ModifierResult { readonly mesh: PolyMesh; readonly note?: string }
+
+export interface ModifierType {
+  readonly label: string;
+  readonly params: readonly ParamSpec[];
+  readonly apply: (mesh: PolyMesh, params: ParamValues) => ModifierResult;
+}
+
+const axis = (label: string) => choice("axis", label, [["x", "X"], ["y", "Y"], ["z", "Z"]], "z");
+const limits: readonly ParamSpec[] = [flag("limit", "Limit Effect", false), length("upper", "Upper Limit", 0), length("lower", "Lower Limit", 0, true)];
+const deformer = (apply: (mesh: PolyMesh, params: ParamValues) => PolyMesh) => (mesh: PolyMesh, params: ParamValues) => ({ mesh: apply(mesh, params) });
+
+export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
+  bend: { label: "Bend", apply: deformer(bend), params: [angle("angle", "Angle", 0), angle("direction", "Direction", 0), axis("Bend Axis"), ...limits] },
+  taper: { label: "Taper", apply: deformer(taper), params: [
+    amount("amount", "Amount", 0, -10, 10), amount("curve", "Curve", 0, -10, 10), axis("Primary Axis"), flag("symmetry", "Symmetry", false), ...limits,
+  ] },
+  twist: { label: "Twist", apply: deformer(twist), params: [angle("angle", "Angle", 0), amount("bias", "Bias", 0, -100, 100), axis("Twist Axis"), ...limits] },
+  noise: { label: "Noise", apply: deformer(noise), params: [
+    count("seed", "Seed", 0, 0, 99999), length("scale", "Scale", 100), flag("fractal", "Fractal", false),
+    amount("roughness", "Roughness", 0, 0, 1), count("iterations", "Iterations", 6, 1, 10),
+    length("strength_x", "Strength X", 0, true), length("strength_y", "Strength Y", 0, true), length("strength_z", "Strength Z", 0, true),
+  ] },
+  skew: { label: "Skew", apply: deformer(skew), params: [length("amount", "Amount", 0, true), angle("direction", "Direction", 0), axis("Skew Axis"), ...limits] },
+  stretch: { label: "Stretch", apply: deformer(stretch), params: [
+    amount("stretch", "Stretch", 0, -10, 10), amount("amplify", "Amplify", 0, -10, 10), axis("Stretch Axis"), ...limits,
+  ] },
+  spherify: { label: "Spherify", apply: deformer(spherify), params: [amount("percent", "Percent", 100, 0, 100)] },
+  meshsmooth: { label: "MeshSmooth", params: [count("iterations", "Iterations", 1, 0, 4), flag("smooth", "Smooth Result", true)],
+    apply: (mesh, params) => {
+      const asked = num(params, "iterations");
+      const result = meshSmooth(mesh, asked, bool(params, "smooth"));
+      return result.applied < asked
+        ? { mesh: result.mesh, note: `Smoothed ${result.applied} of ${asked} times; more would pass ${MAX_SMOOTH_FACES.toLocaleString("en-US")} faces.` }
+        : { mesh: result.mesh };
+    } },
+};
+
+export function isModifierKind(value: unknown): value is ModifierKind {
+  return typeof value === "string" && (MODIFIER_KINDS as readonly string[]).includes(value);
+}

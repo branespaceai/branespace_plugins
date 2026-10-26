@@ -54,7 +54,7 @@ function mountInspector(doc: TimelineDocument, clipId: string) {
   const root = window.document.createElement("div");
   window.document.body.append(root);
   cleanups.push(render(() => <ClipInspector clip={clip} media={media} isVideoTrack={() => true} playhead={playhead} onEdit={edits} onAnimate={animate} onKeyframe={keyframe} onEase={ease}
-    onAddEffect={vi.fn()} onEffectParam={vi.fn()} onEffectEnabled={vi.fn()} onRemoveEffect={vi.fn()} onTitle={vi.fn()} />, root));
+    onAddEffect={vi.fn()} onEffectParam={vi.fn()} onEffectEnabled={vi.fn()} onRemoveEffect={vi.fn()} onTitle={vi.fn()} onShape={vi.fn()} />, root));
   return { setDocument, setPlayhead, edits, animate, keyframe, ease };
 }
 function pointer(type: string, target: Element, clientX: number, clientY = 0) {

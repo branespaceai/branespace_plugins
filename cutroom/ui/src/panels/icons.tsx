@@ -28,6 +28,8 @@ const paths = {
   layout: ["M3 4h18v16H3z", "M3 10h18M9 10v10M15 10v10"],
   stopwatch: ["M12 21a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M10 2h4M12 2v5M12 14l3-3", "m19 7-1.5 1.5"],
   keyframe: ["m12 4 8 8-8 8-8-8z"],
+  shape: ["M3 13h8v8H3z", "m16.5 3 4.5 8h-9z", "M17 13.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"],
+  mask: ["M4 4h16v16H4z", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"],
 } as const;
 export type StudioIconName = keyof typeof paths;
 

@@ -1,11 +1,12 @@
-import { clampParams, defaultParams, type EffectType, type TitleSpec, type TransitionType } from "./effects";
+import { DEFAULT_MASK, SHAPE_LABELS, SHAPE_LIMITS, clampParams, defaultParams, type ClipMask, type EffectType, type MatteMode, type ShapeSpec, type TitleSpec, type TransitionType } from "./effects";
 import { clipDuration, clipEnd, clipsOnTrack, defaultClipFields, toFrameGrid, type ClipTransform, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineTrack } from "./model";
-import { ANIMATED_PROPERTIES, clampValue, fitAnimation, interpolate, isTransformProperty, keyframesOf, localKeyframeTime, moveKeyframeTo, removeKeyframeAt, setKeyframeValue, staticValue,
+import { ANIMATED_PROPERTIES, PROPERTY_RANGES, clampValue, fitAnimation, interpolate, isMaskProperty, isTransformProperty, keyframesOf, localKeyframeTime, maskField, moveKeyframeTo, removeKeyframeAt, setKeyframeValue, staticValue,
   type AnimatedProperty, type ClipAnimation, type Easing, type Keyframe } from "./keyframes";
 
 export type OperationResult = { ok: true; document: TimelineDocument; clipId?: string } | { ok: false; reason: string };
 /** Editable clip properties as the inspector sends them. */
-export type ClipPatch = Partial<Pick<TimelineClip, "gain_milli" | "opacity_milli" | "fade_in_us" | "fade_out_us" | "transition_in">> & { transform?: Partial<ClipTransform> };
+export type ClipPatch = Partial<Pick<TimelineClip, "gain_milli" | "opacity_milli" | "fade_in_us" | "fade_out_us" | "transition_in">>
+  & { transform?: Partial<ClipTransform>; mask?: Partial<ClipMask> | null; matte?: MatteMode | null };
 const MIN_CLIP_US = 1;
 const DEFAULT_TITLE_US = 5_000_000;
 
@@ -47,8 +48,16 @@ function withKeyframes(clip: TimelineClip, property: AnimatedProperty, frames: r
 /** The clip with a property's static value replaced, within the property's range. */
 function withStaticValue(clip: TimelineClip, property: AnimatedProperty, value: number): TimelineClip {
   const clamped = clampValue(property, value);
+  if (isMaskProperty(property)) return { ...clip, mask: { ...(clip.mask ?? DEFAULT_MASK), [maskField(property)]: clamped } };
   if (isTransformProperty(property)) return { ...clip, transform: { ...clip.transform, [property]: clamped } };
   return { ...clip, [property]: clamped };
+}
+/** A mask with every number inside its range. */
+function clampMask(mask: ClipMask): ClipMask {
+  const clamp = (value: number, [min, max]: readonly [number, number]) => Math.max(min, Math.min(max, Math.round(value)));
+  return { ...mask, x_milli: clamp(mask.x_milli, PROPERTY_RANGES.mask_x_milli), y_milli: clamp(mask.y_milli, PROPERTY_RANGES.mask_y_milli),
+    width_milli: clamp(mask.width_milli, PROPERTY_RANGES.mask_width_milli), height_milli: clamp(mask.height_milli, PROPERTY_RANGES.mask_height_milli),
+    feather_milli: clamp(mask.feather_milli, PROPERTY_RANGES.mask_feather_milli), rotation_millideg: clamp(mask.rotation_millideg, PROPERTY_RANGES.rotation_millideg) };
 }
 /** Whether a span is free on the track, ignoring one clip. */
 export function spanIsFree(document: TimelineDocument, track: number, start_us: number, end_us: number, ignoreId?: string): boolean {
@@ -154,6 +163,36 @@ export function addTitle(document: TimelineDocument, spec: TitleSpec, track: num
   const clip: TimelineClip = { id: newId("clip"), media_id: media.id, track, start_us: start, in_us: 0, out_us: length, ...defaultClipFields() };
   return { ok: true, document: { ...document, media: [...document.media, media], clips: [...document.clips, clip] }, clipId: clip.id };
 }
+/** Creates a shape media entry and places it on a video track; like a title it has no fixed duration. */
+export function addShape(document: TimelineDocument, spec: ShapeSpec, track: number, wanted_us: number, duration_us = DEFAULT_TITLE_US): OperationResult {
+  const media: TimelineMedia = { id: newId("shape"), name: SHAPE_LABELS[spec.type], size_bytes: 0, fingerprint: "", duration_us: 0,
+    width: null, height: null, has_video: true, has_audio: false, kind: "shape", shape: { ...spec } };
+  const trackInfo = document.tracks[track];
+  if (!trackInfo || trackInfo.kind !== "video") return { ok: false, reason: "Shapes go on a video track." };
+  const locked = lockedReason(document, track);
+  if (locked) return { ok: false, reason: locked };
+  const length = Math.max(MIN_CLIP_US, duration_us);
+  const start = nearestFreeStart(document, track, toFrameGrid(wanted_us, document.settings), length);
+  if (start === null) return { ok: false, reason: "No room for a shape on that track." };
+  const clip: TimelineClip = { id: newId("clip"), media_id: media.id, track, start_us: start, in_us: 0, out_us: length, ...defaultClipFields() };
+  return { ok: true, document: { ...document, media: [...document.media, media], clips: [...document.clips, clip] }, clipId: clip.id };
+}
+/** Replaces shape fields; numbers are clamped to their documented ranges and the entry's name follows the shape type. */
+export function updateShape(document: TimelineDocument, mediaId: string, patch: Partial<ShapeSpec>): OperationResult {
+  const media = document.media.find((item) => item.id === mediaId);
+  if (!media || media.kind !== "shape" || !media.shape) return { ok: false, reason: "Unknown shape." };
+  for (const clip of document.clips) {
+    if (clip.media_id !== mediaId) continue;
+    const locked = lockedReason(document, clip.track);
+    if (locked) return { ok: false, reason: locked };
+  }
+  const shape: ShapeSpec = { ...media.shape, ...patch };
+  for (const key of Object.keys(SHAPE_LIMITS) as (keyof typeof SHAPE_LIMITS)[]) {
+    const [min, max] = SHAPE_LIMITS[key];
+    shape[key] = Math.max(min, Math.min(max, Math.round(shape[key])));
+  }
+  return { ok: true, document: { ...document, media: document.media.map((item) => item.id === mediaId ? { ...item, shape, name: SHAPE_LABELS[shape.type] } : item) } };
+}
 export function updateTitle(document: TimelineDocument, mediaId: string, patch: Partial<TitleSpec>): OperationResult {
   const media = document.media.find((item) => item.id === mediaId);
   if (!media || media.kind !== "title" || !media.title) return { ok: false, reason: "Unknown title." };
@@ -183,7 +222,17 @@ export function updateClip(document: TimelineDocument, clipId: string, patch: Cl
   const next: TimelineClip = { ...clip, transform, fade_in_us: fadeIn, fade_out_us: fadeOut, transition_in: transition,
     gain_milli: Math.max(0, Math.min(2000, Math.round(patch.gain_milli ?? clip.gain_milli))),
     opacity_milli: Math.max(0, Math.min(1000, Math.round(patch.opacity_milli ?? clip.opacity_milli))) };
+  // A mask patch merges into the current mask (or the default one); null removes the mask and its keyframes.
+  if (patch.mask === null) { delete next.mask; if (next.animation) { const rest = fitMaskless(next.animation); if (rest) next.animation = rest; else delete next.animation; } }
+  else if (patch.mask !== undefined) next.mask = clampMask({ ...(clip.mask ?? DEFAULT_MASK), ...patch.mask });
+  if (patch.matte === null) delete next.matte; else if (patch.matte !== undefined) next.matte = patch.matte;
   return { ok: true, document: replaceClip(document, next), clipId };
+}
+/** Drops mask keyframes once the mask is gone; an animation left empty disappears. */
+function fitMaskless(animation: ClipAnimation): ClipAnimation | undefined {
+  const rest: ClipAnimation = {};
+  for (const property of ANIMATED_PROPERTIES) if (!isMaskProperty(property) && animation[property]?.length) rest[property] = animation[property];
+  return Object.keys(rest).length ? rest : undefined;
 }
 export function addEffect(document: TimelineDocument, clipId: string, type: EffectType): OperationResult {
   const found = editableClip(document, clipId);
@@ -256,13 +305,13 @@ export function applyClipEdit(document: TimelineDocument, clipId: string, patch:
   const found = editableClip(document, clipId);
   if ("reason" in found) return { ok: false, reason: found.reason };
   let clip = found.clip;
-  const rest: ClipPatch = { ...patch, transform: { ...patch.transform } };
+  const rest: ClipPatch = { ...patch, transform: { ...patch.transform }, ...(patch.mask ? { mask: { ...patch.mask } } : {}) };
   for (const property of ANIMATED_PROPERTIES) {
-    const value = isTransformProperty(property) ? rest.transform![property] : rest[property];
+    const value = isTransformProperty(property) ? rest.transform![property] : isMaskProperty(property) ? (rest.mask?.[maskField(property)] as number | undefined) : rest[property];
     const frames = keyframesOf(clip, property);
     if (value === undefined || !frames) continue;
     clip = withKeyframes(clip, property, setKeyframeValue(frames, localKeyframeTime(clip, time_us), clampValue(property, value)));
-    if (isTransformProperty(property)) delete rest.transform![property]; else delete rest[property];
+    if (isTransformProperty(property)) delete rest.transform![property]; else if (isMaskProperty(property)) delete rest.mask![maskField(property)]; else delete rest[property];
   }
   return updateClip(replaceClip(document, clip), clipId, rest);
 }

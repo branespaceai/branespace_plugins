@@ -1,38 +1,57 @@
+import { DEFAULT_MASK, type ClipMask } from "./effects";
 import type { ClipTransform, TimelineClip } from "./model";
 
 /**
  * Keyframe animation of clip properties. A keyframe holds an integer clip-relative time in microseconds, an integer
  * value in the property's own unit and the easing of the segment that leaves it, so documents stay integer-only JSON.
  */
-export type AnimatedProperty = "x_milli" | "y_milli" | "scale_milli" | "rotation_millideg" | "opacity_milli" | "gain_milli";
+export type AnimatedProperty = "x_milli" | "y_milli" | "scale_milli" | "rotation_millideg" | "opacity_milli" | "gain_milli"
+  | "mask_x_milli" | "mask_y_milli" | "mask_width_milli" | "mask_height_milli" | "mask_feather_milli";
+export type MaskProperty = Extract<AnimatedProperty, `mask_${string}`>;
 export type Easing = "linear" | "ease_in_out";
 export interface Keyframe { t_us: number; value: number; ease: Easing }
 /** Keyframes per property; a property without an entry keeps its static value. Lists are sorted and never empty. */
 export type ClipAnimation = Partial<Record<AnimatedProperty, Keyframe[]>>;
-export const ANIMATED_PROPERTIES: readonly AnimatedProperty[] = ["x_milli", "y_milli", "scale_milli", "rotation_millideg", "opacity_milli", "gain_milli"];
+export const ANIMATED_PROPERTIES: readonly AnimatedProperty[] = ["x_milli", "y_milli", "scale_milli", "rotation_millideg", "opacity_milli", "gain_milli",
+  "mask_x_milli", "mask_y_milli", "mask_width_milli", "mask_height_milli", "mask_feather_milli"];
 export const TRANSFORM_PROPERTIES: readonly AnimatedProperty[] = ["x_milli", "y_milli", "scale_milli", "rotation_millideg"];
+export const MASK_PROPERTIES: readonly MaskProperty[] = ["mask_x_milli", "mask_y_milli", "mask_width_milli", "mask_height_milli", "mask_feather_milli"];
 export const PROPERTY_LABELS: Record<AnimatedProperty, string> = {
   x_milli: "Position X", y_milli: "Position Y", scale_milli: "Scale", rotation_millideg: "Rotation", opacity_milli: "Opacity", gain_milli: "Audio gain",
+  mask_x_milli: "Mask X", mask_y_milli: "Mask Y", mask_width_milli: "Mask width", mask_height_milli: "Mask height", mask_feather_milli: "Mask feather",
 };
-/** Keyframe value bounds per property, in the property's unit. Rotation may spin ten turns either way. */
+/** Keyframe value bounds per property, in the property's unit. Rotation may spin ten turns either way; mask fields are thousandths of the clip's frame. */
 export const PROPERTY_RANGES: Record<AnimatedProperty, readonly [number, number]> = {
   x_milli: [-2000, 2000], y_milli: [-2000, 2000], scale_milli: [1, 10_000], rotation_millideg: [-3_600_000, 3_600_000], opacity_milli: [0, 1000], gain_milli: [0, 2000],
+  mask_x_milli: [-1000, 1000], mask_y_milli: [-1000, 1000], mask_width_milli: [0, 2000], mask_height_milli: [0, 2000], mask_feather_milli: [0, 1000],
 };
-/** Per property; six properties at the limit stay near 9 KiB, well inside the 64 KiB record budget the document check enforces. */
+/** Per property; eleven properties at the limit stay near 17 KiB, inside the 64 KiB record budget the document check enforces. */
 export const MAX_KEYFRAMES = 32;
 /** Dense sampling step for gain ramps where the curve bends (eased segments, fades over a changing gain). */
 const DENSE_STEP_US = 25_000;
 
 export function isAnimatedProperty(value: unknown): value is AnimatedProperty { return typeof value === "string" && (ANIMATED_PROPERTIES as readonly string[]).includes(value); }
 export function isTransformProperty(property: AnimatedProperty): property is keyof ClipTransform { return (TRANSFORM_PROPERTIES as readonly string[]).includes(property); }
+export function isMaskProperty(property: AnimatedProperty): property is MaskProperty { return (MASK_PROPERTIES as readonly string[]).includes(property); }
+/** The mask field a mask property animates. */
+export function maskField(property: MaskProperty): "x_milli" | "y_milli" | "width_milli" | "height_milli" | "feather_milli" { return property.slice(5) as ReturnType<typeof maskField>; }
 function clipLength(clip: Pick<TimelineClip, "in_us" | "out_us">): number { return clip.out_us - clip.in_us; }
 export function clampValue(property: AnimatedProperty, value: number): number {
   const [min, max] = PROPERTY_RANGES[property];
   return Math.max(min, Math.min(max, Math.round(value)));
 }
-/** A property's static value, read from the transform or the clip levels. */
+/** A property's static value, read from the transform, the mask or the clip levels. */
 export function staticValue(clip: TimelineClip, property: AnimatedProperty): number {
+  if (isMaskProperty(property)) return (clip.mask ?? DEFAULT_MASK)[maskField(property)];
   return isTransformProperty(property) ? clip.transform[property] : clip[property];
+}
+/** The clip's mask at a timeline time, with animated fields evaluated; null when the clip has no mask. */
+export function clipMaskAt(clip: TimelineClip, timeline_us: number): ClipMask | null {
+  if (!clip.mask) return null;
+  if (!MASK_PROPERTIES.some((property) => isAnimated(clip, property))) return clip.mask;
+  const mask = { ...clip.mask };
+  for (const property of MASK_PROPERTIES) mask[maskField(property)] = clipValueAt(clip, property, timeline_us);
+  return mask;
 }
 /** The property's keyframes, or null when it is not animated. */
 export function keyframesOf(clip: TimelineClip, property: AnimatedProperty): readonly Keyframe[] | null {

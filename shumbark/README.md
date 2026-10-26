@@ -1,0 +1,201 @@
+# Shumbark Studio 3D
+
+A 3D modelling studio for Branespace, in the spirit of the classic desktop
+modellers of the late 1990s: a main menu, four viewports on a home grid,
+and scenes kept in ordinary files on your computer.
+
+Release 0.0.6 is an R&D preview: you can build scenes from the standard
+primitives, move, rotate, scale and copy them, shape them with a modifier
+stack, edit them as meshes, give them materials, light them, place cameras
+and render images. Animation comes in a later release.
+
+## What works in 0.0.6
+
+- **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
+  Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
+  (or the Model menu), then drag in a viewport: the first drag sets the
+  base or radius, and each further click sets the height or second radius.
+  Objects build on the plane each view faces, or on the home grid in
+  Perspective.
+- **Command Panel**: Create and Modify tabs with Name and Color and the
+  object's parameters as spinners. Click an arrow to step, drag on the
+  arrows to change the value live, right-click them to reset, or type a
+  value. The Create tab keeps your values for the next object.
+- **Selection**: click an object, drag a region, add with Ctrl (⌘ on a
+  Mac) and take away with Alt; Select All, None and Invert, Select by Name,
+  and Delete.
+- **Transforms**: Select and Move, Select and Rotate, and Select and
+  Uniform Scale. Press on an object and drag; rotating and scaling follow
+  the pointer up or down. Restrict moves and rotations to the view's X, Y
+  or Z axis or its XY plane, and turn in 5° steps with Angle Snap. A single
+  object turns and scales about its pivot, several about their shared
+  centre. Shift-drag transforms a copy; Edit > Clone copies in place.
+- **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
+  Stretch, Spherify and MeshSmooth, with their classic parameters. A new
+  modifier goes just above the current stack entry; switch modifiers off,
+  move them up or down, or remove them, and pick any entry, the object at
+  the bottom included, to edit its parameters. Deformers work along an
+  axis through the object's pivot, optionally within limits; MeshSmooth
+  subdivides up to four times and stops before a million faces.
+- **Editable meshes**: Model > Convert to Editable Mesh, or Collapse in the
+  Modifier Stack, bakes an object and its modifiers into polygons. Choose
+  Vertex, Edge, Polygon or Element (1, 2, 4, 5) and select by clicking or
+  dragging a region; Move, Rotate and Scale then work on the selected
+  sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
+  Inset spinners (drag them and watch), Bevel, Weld Selected and Collapse.
+  Editable meshes are saved in the scene file as binary mesh data.
+- **Lights**: Omni, Free Spot and Free Direct under Lights in the Create
+  tab (or the Model menu). Click in a viewport to place one ten grid
+  squares in front of the construction plane, shining into it. Each has
+  On, Color, Multiplier and Cast Shadows; a spot light also has Hotspot and
+  Falloff, and a selected spot shows its cones. Lights do not fade with
+  distance, and hidden lights still shine. Once the scene has a light, the
+  viewports and renders use the scene's lights instead of the default
+  ones.
+- **Cameras**: Free Camera under Cameras in the Create tab, or Model >
+  Create Camera From View (Ctrl+C, ⌘C on a Mac), which matches the
+  Perspective view. A camera has a horizontal field of view and a target
+  distance. Show a camera in a viewport from the viewport's label menu or
+  with C; wheel zoom, pan and arc rotate then move the camera, one undo
+  step per drag. A selected camera shows its field of view.
+- **Materials**: the Material Editor (M) has six sample slots with
+  Diffuse colour, Specular Level, Glossiness, Self-Illumination, Opacity
+  and Metalness. Assign to Selection puts the active slot's material on
+  the selected objects; Get from Selection takes an object's material into
+  the slot. Slots whose material is in the scene have white corners, and
+  editing them changes the objects at once, as an undo step. Materials >
+  Remove Material from Selection takes them off again. The scene keeps
+  the materials its objects wear; the slots belong to the window and are
+  not saved.
+- **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
+  viewport into the Rendered Frame window, with shadows from lights that
+  cast them and smooth edges; Save Image exports a PNG, confirmed in
+  Branespace. Render Setup (F10) sets the output size, shadows and
+  antialiasing, and Environment (8) the background colour and the ambient
+  light. Both are saved with the scene. A render keeps the width the
+  viewport shows, so another output shape shows more or less height.
+- **Transform rollout** (Modify tab): position, rotation and scale of the
+  selected object as spinners.
+- **Hold and Fetch** (Edit menu): keep the scene in memory and bring it
+  back later, as one undo step.
+- **Hide and Freeze** (View menu): hide the selection or everything else,
+  freeze the selection so it stays visible in grey but cannot be picked,
+  and bring all back.
+- **Undo and Redo** of every change, each step named in the Edit menu. A
+  spinner drag or a transform is one step, and undo brings the selection
+  back.
+- **Grid snap**: snap creation and moves to the home grid's points.
+- **Shading per viewport**: Smooth + Highlights, Facets + Highlights or
+  Wireframe, and Edged Faces. Orthographic views start as wireframes and
+  Perspective shaded, with default lights that follow each view until the
+  scene has lights. Objects show their material, or else their colour.
+- **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
+  and Help. Animation is not built yet and is shown as not available.
+- **Viewports**: Top, Front, Left and Perspective on a home grid, any of
+  them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
+  with a maximize toggle and Zoom Extents All.
+- **Navigation**: wheel zoom about the cursor, middle-button pan,
+  Alt + middle-button arc rotate in Perspective, and Pan View and Arc
+  Rotate buttons for a mouse or trackpad without a middle button.
+- **Scene files**: New, Open, Save, Save As and Export Scene Description
+  (JSON). Scene Settings edits the scene name, units and grid spacing.
+- **System Check** (Help menu): measured facts about the browser, the
+  graphics and the background worker.
+
+## Requirements
+
+- Branespace Core with the bridge v5 workspace profile for installed apps
+  (physical files, packaged workers).
+- A browser with WebGL2. Chromium-based browsers are the primary target;
+  Safari and Firefox are not yet verified.
+
+## Using it
+
+Install, enable and activate the plugin, then open **+ View** >
+**Installed modules** > **Shumbark Studio 3D** and confirm the exact
+release Branespace shows you.
+
+Scenes are `.shumbark` files on your computer, or on any file system your
+browser can reach. Every Open, Save, Save As and Export is confirmed in a
+Branespace dialog; the Studio cannot read or write a file by itself.
+
+- Browsers that can write back to a chosen file save in place.
+- Other browsers download a copy instead. The Studio then says
+  "Downloaded a copy", never "Saved", and the file you opened stays as it
+  was.
+
+Nothing is stored in Branespace: no records, no uploads and no artifacts.
+Closing or refreshing the view discards unsaved changes, and the status
+bar shows when there are some.
+
+## Keys and mouse
+
+| Action | Key or mouse |
+| --- | --- |
+| Open, Save, Save As | Ctrl+O, Ctrl+S, Ctrl+Shift+S (⌘ on a Mac) |
+| Undo, Redo | Ctrl+Z, Ctrl+Y (⌘Z, ⇧⌘Z on a Mac) |
+| Select Object, Move, Rotate, Scale | Q, W, E, R |
+| Restrict to X, Y, Z or the XY plane | F5, F6, F7, F8 |
+| Move, rotate or scale a copy | Shift + drag |
+| Clone the selection | Ctrl+V (⌘V on a Mac) |
+| Vertex, Edge, Polygon, Element (editable meshes) | 1, 2, 4, 5 |
+| Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
+| Select by Name | H |
+| Delete the selection | Delete |
+| Snap to grid points, Angle Snap | S, A |
+| Wireframe or shaded, Edged Faces (active viewport) | F3, F4 |
+| Add to or take from the selection | Ctrl or Alt + click or drag |
+| Square base while creating | Ctrl + drag |
+| Cancel creating or moving | Right-click or Esc |
+| Maximize Viewport Toggle | Alt+W |
+| Top, Front, Left, Perspective, Bottom | T, F, L, P, B |
+| Look through the selected (or only) camera | C |
+| Create Camera From View | Ctrl+C (⌘C on a Mac) |
+| Material Editor | M |
+| Render, Render Setup, Environment | Shift+Q or F9, F10, 8 |
+| Show or hide the home grid | G |
+| Zoom Extents All | Z |
+| Zoom | Mouse wheel |
+| Pan | Middle-button drag, or Pan View and drag |
+| Arc Rotate (Perspective) | Alt + middle-button drag, or Arc Rotate and drag |
+| Leave Pan View or Arc Rotate | Esc or right-click |
+
+Click a viewport first so the Studio receives the keys. Inside the Studio,
+F5 restricts to X and never reloads the page; a browser may still keep F6,
+F7 or F10 for itself.
+
+## Privacy and security
+
+The Studio runs inside Branespace's sandboxed frame for installed views.
+It has no network access and no storage of its own, and it receives files
+only through Branespace's trusted dialogs. Its background worker runs
+inside the same sandbox and ends when the view closes. Installing a plugin
+is still a trust decision: the sandbox reduces what installed code can
+reach, but it is not a guarantee against malicious code.
+
+## Development
+
+Use Node 24 for the UI and Python 3.14 with `unittest` and Ruff:
+
+```sh
+cd ui && npm ci && npm run build && npm test
+python3.14 -I -B scripts/verify.py --ruff /path/to/ruff
+```
+
+`scripts/build_manifest.py` generates `plugin.json`. `rd/harness/` runs
+the Studio in a plain page with a stand-in for the Branespace host, for
+fast loops without Core. Bump the version in `scripts/build_manifest.py`,
+`pyproject.toml`, `ui/src/app/version.ts` and this README whenever the
+built assets change, then rebuild and activate the new release.
+
+Design notes live in `docs/design/`.
+
+## Licence
+
+First-party code is AGPL-3.0-only; see `LICENSE` and `NOTICE` for the
+bundled third-party libraries.
+
+## The name
+
+Šumbark is a district of Havířov in the Czech Republic, where the author
+grew up and, as a twelve-year-old, learned programming and OpenGL.

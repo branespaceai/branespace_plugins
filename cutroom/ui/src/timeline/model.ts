@@ -1,4 +1,4 @@
-import { EFFECT_CATALOG, HEX_COLOR, TRANSITION_LABELS, clampParams, type EffectType, type TitleSpec, type TransitionType } from "./effects";
+import { EFFECT_CATALOG, HEX_COLOR, MASK_SHAPES, MATTE_MODES, SHAPE_LIMITS, SHAPE_TYPES, TRANSITION_LABELS, clampParams, type ClipMask, type EffectType, type MatteMode, type ShapeSpec, type TitleSpec, type TransitionType } from "./effects";
 import { validateAnimation, type ClipAnimation } from "./keyframes";
 
 /** Timeline document: integer microseconds and thousandths only, so it can cross the bridge and fit a record. */
@@ -10,13 +10,13 @@ export interface ClipTransition { type: TransitionType; duration_us: number }
 export const IDENTITY_TRANSFORM: ClipTransform = { x_milli: 0, y_milli: 0, scale_milli: 1000, rotation_millideg: 0 };
 
 export interface TimelineSettings { width: number; height: number; fps_num: number; fps_den: number; sample_rate: number }
-/** `file` is a demuxed MP4, MOV or M4A; `image` a still with no length of its own; `audio` a decoded plain audio file; `title` lives in the document. */
-export type MediaKind = "file" | "title" | "image" | "audio";
-export const MEDIA_KINDS: readonly MediaKind[] = ["file", "title", "image", "audio"];
+/** `file` is a demuxed MP4, MOV or M4A; `image` a still with no length of its own; `audio` a decoded plain audio file; `title` and `shape` live in the document. */
+export type MediaKind = "file" | "title" | "image" | "audio" | "shape";
+export const MEDIA_KINDS: readonly MediaKind[] = ["file", "title", "image", "audio", "shape"];
 export interface TimelineMedia {
   id: string; name: string; size_bytes: number; fingerprint: string; duration_us: number;
   width: number | null; height: number | null; has_video: boolean; has_audio: boolean;
-  kind?: MediaKind; title?: TitleSpec;
+  kind?: MediaKind; title?: TitleSpec; shape?: ShapeSpec;
 }
 /** Track flags are optional so older documents stay valid; a missing flag means false. */
 export type TrackFlag = "hidden" | "muted" | "locked";
@@ -29,11 +29,17 @@ export interface TimelineClip {
   fade_in_us: number; fade_out_us: number;
   /** Keyframes per animated property; absent when every property is static. */
   animation?: ClipAnimation;
+  /** A rectangle or ellipse in the clip's own frame that limits what shows; absent means the whole clip. */
+  mask?: ClipMask;
+  /** The clip directly above as a track matte; absent means none. */
+  matte?: MatteMode;
 }
 export function defaultClipFields(): Pick<TimelineClip, "gain_milli" | "opacity_milli" | "transform" | "effects" | "transition_in" | "fade_in_us" | "fade_out_us"> {
   return { gain_milli: 1000, opacity_milli: 1000, transform: { ...IDENTITY_TRANSFORM }, effects: [], transition_in: null, fade_in_us: 0, fade_out_us: 0 };
 }
 export function isTitleMedia(media: TimelineMedia | undefined | null): boolean { return media?.kind === "title"; }
+/** Titles and shapes are drawn from the document; they have no file, never go offline and need no decoder. */
+export function isGenerated(media: TimelineMedia | undefined | null): boolean { return media?.kind === "title" || media?.kind === "shape"; }
 export interface TimelineDocument {
   schema: typeof TIMELINE_SCHEMA;
   settings: TimelineSettings;
@@ -130,6 +136,18 @@ export function validateTimeline(document: TimelineDocument): string | null {
         || !HEX_COLOR.test(title.color) || (title.background !== null && !HEX_COLOR.test(title.background))
         || !["left", "center", "right"].includes(title.align) || !integer(title.y_milli) || title.y_milli > 1000) return `Title ${media.id} is invalid.`;
     }
+    if (media.kind === "shape") {
+      const shape = media.shape;
+      if (!shape || !SHAPE_TYPES.includes(shape.type) || (shape.fill !== null && !HEX_COLOR.test(shape.fill)) || (shape.stroke !== null && !HEX_COLOR.test(shape.stroke))
+        || (Object.keys(SHAPE_LIMITS) as (keyof typeof SHAPE_LIMITS)[]).some((key) => !Number.isSafeInteger(shape[key]) || shape[key] < SHAPE_LIMITS[key][0] || shape[key] > SHAPE_LIMITS[key][1])) return `Shape ${media.id} is invalid.`;
+    }
+    if (clip.mask !== undefined) {
+      const mask = clip.mask;
+      if (!mask || !MASK_SHAPES.includes(mask.shape) || !Number.isSafeInteger(mask.x_milli) || Math.abs(mask.x_milli) > 1000 || !Number.isSafeInteger(mask.y_milli) || Math.abs(mask.y_milli) > 1000
+        || !integer(mask.width_milli) || mask.width_milli > 2000 || !integer(mask.height_milli) || mask.height_milli > 2000 || !integer(mask.feather_milli) || mask.feather_milli > 1000
+        || !Number.isSafeInteger(mask.rotation_millideg) || Math.abs(mask.rotation_millideg) > 3_600_000 || typeof mask.invert !== "boolean") return `Clip ${clip.id} has an invalid mask.`;
+    }
+    if (clip.matte !== undefined && !MATTE_MODES.includes(clip.matte)) return `Clip ${clip.id} has an unknown matte mode.`;
   }
   for (let track = 0; track < document.tracks.length; track++) {
     const ordered = clipsOnTrack(document, track);

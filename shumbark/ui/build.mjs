@@ -1,0 +1,82 @@
+import { build } from "vite";
+import solid from "vite-plugin-solid";
+import { fileURLToPath } from "node:url";
+import { mkdtemp, readFile, mkdir, rm, copyFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const root = fileURLToPath(new URL(".", import.meta.url));
+const check = process.argv.includes("--check");
+// One classic bundle per runtime artifact: the Studio (with its stylesheet) and the compute worker.
+const entries = [
+  { entry: "src/app/index.tsx", name: "shumbark", globalName: "BranespaceShumbark", style: true },
+  { entry: "src/compute/worker.ts", name: "compute-worker", globalName: "BranespaceShumbarkComputeWorker", style: false },
+];
+// ADR-153 v5 bounds: scripts and worker resources share the 16 MiB runtime-file bound; CSS keeps 1 MiB.
+const LIMITS = { js: 16 * 1024 * 1024, css: 1024 * 1024 };
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+// Core's activation text rules for scripts and workers (branespace/app/services/extensions/views/assets.py).
+const forbiddenScript = [
+  /^\s*(?:import(?:\s|["'{*])|export(?:\s|[{*]))/m,
+  /\b(?:import|importScripts|require)\s*\(/,
+  /[#@]\s*(?:sourceMappingURL|sourceURL)\s*=/,
+];
+for (const snapshotFile of ["metadata/snapshots/uikit-snapshot.json", "metadata/snapshots/app-api-snapshot.json"]) {
+  const snapshot = JSON.parse(await readFile(join(root, snapshotFile), "utf8"));
+  const vendor = snapshotFile.includes("uikit") ? "vendor/brane_uikit" : "vendor/branespace_app_api";
+  for (const [path, sha256] of Object.entries(snapshot.files_sha256)) {
+    if (digest(await readFile(join(root, vendor, path))) !== sha256) throw new Error(`Vendored snapshot differs: ${vendor}/${path}`);
+  }
+}
+const temporary = await mkdtemp(join(tmpdir(), "branespace-shumbark-ui-"));
+try {
+  for (const { entry, name, globalName, style } of entries) {
+    const results = await build({
+      configFile: false, root, logLevel: "warn", plugins: [solid()],
+      resolve: { dedupe: ["solid-js"], alias: [
+        { find: /^@brane-uikit$/, replacement: join(root, "vendor/brane_uikit/entry/index.ts") },
+        { find: /^@brane-uikit\/styles\.css$/, replacement: join(root, "vendor/brane_uikit/entry/styles.css") },
+      ] },
+      build: {
+        target: "es2022", outDir: temporary, emptyOutDir: false, sourcemap: false, minify: true,
+        lib: { entry: join(root, entry), name: globalName, formats: ["iife"], fileName: () => `${name}.js`, cssFileName: name },
+      },
+    });
+    for (const result of Array.isArray(results) ? results : [results]) {
+      for (const item of result.output) {
+        if (item.type === "chunk" && (item.imports.length || item.dynamicImports.length)) throw new Error("Runtime imports are forbidden.");
+        if (item.type === "asset" && !item.fileName.endsWith(".css")) throw new Error(`Unexpected emitted asset ${item.fileName}.`);
+      }
+    }
+    for (const extension of style ? ["js", "css"] : ["js"]) {
+      const path = `${name}.${extension}`;
+      const bytes = await readFile(join(temporary, path));
+      const text = bytes.toString("utf8");
+      if (bytes.length > LIMITS[extension]) throw new Error(`${path} exceeds the ADR-153 v5 asset limit.`);
+      if (extension === "js") {
+        for (const pattern of forbiddenScript) {
+          const match = pattern.exec(text);
+          if (match) throw new Error(`${path} would fail Core's text check (${pattern}) near: ${text.slice(Math.max(0, match.index - 60), match.index + 60)}`);
+        }
+      } else if (/@import\b/.test(text) || /url\(\s*["']?(?!data:|#)[^)]+\)/.test(text)) {
+        throw new Error("CSS has an external resource.");
+      }
+      const destination = resolve(root, "../web", path);
+      if (check) {
+        if (!bytes.equals(await readFile(destination))) throw new Error(`${path} is stale; run npm run build.`);
+      } else {
+        await mkdir(resolve(root, "../web"), { recursive: true });
+        await copyFile(join(temporary, path), destination);
+      }
+      console.log(`${check ? "Verified" : "Built"} ${path}: ${bytes.length} bytes; sha256:${digest(bytes)}`);
+    }
+    if (!style) {
+      // A worker entry must not drag in UI code: Vite would emit a stylesheet for it.
+      const stray = await readFile(join(temporary, `${name}.css`)).catch(() => undefined);
+      if (stray !== undefined) throw new Error(`${name} unexpectedly produced a stylesheet.`);
+    }
+  }
+} finally {
+  await rm(temporary, { recursive: true, force: true });
+}

@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 VIEW_TYPE_ID = "cutroom.studio.view.v1"
@@ -144,8 +144,16 @@ ANIMATED_PROPERTIES: dict[str, tuple[int, int]] = {
     "rotation_millideg": (-3_600_000, 3_600_000),
     "opacity_milli": (0, 1000),
     "gain_milli": (0, 2000),
+    "mask_x_milli": (-1000, 1000),
+    "mask_y_milli": (-1000, 1000),
+    "mask_width_milli": (0, 2000),
+    "mask_height_milli": (0, 2000),
+    "mask_feather_milli": (0, 1000),
 }
-MEDIA_KINDS = ("file", "title", "image", "audio")
+MEDIA_KINDS = ("file", "title", "image", "audio", "shape")
+SHAPE_TYPES = ("rectangle", "ellipse", "polygon", "star")
+MASK_SHAPES = ("rectangle", "ellipse")
+MATTE_MODES = ("alpha", "alpha_inverted", "luma", "luma_inverted")
 # Every effect parameter of the catalogue with the widest range any effect gives it.
 EFFECT_PARAMETERS: dict[str, tuple[int, int]] = {
     "brightness_milli": (-1000, 1000),
@@ -189,6 +197,28 @@ def timeline_schema() -> dict[str, Any]:
         },
         ("text", "font_px", "color", "align", "y_milli", "weight"),
     )
+    shape = closed(
+        {
+            "type": choice(*SHAPE_TYPES),
+            "fill": text(minimum=7, maximum=7),
+            "stroke": text(minimum=7, maximum=7),
+            "stroke_px": integer(maximum=200),
+            "radius_milli": integer(maximum=500),
+            "points": integer(minimum=3, maximum=12),
+            "inner_milli": integer(minimum=100, maximum=900),
+            "width_milli": integer(minimum=10, maximum=2000),
+            "height_milli": integer(minimum=10, maximum=2000),
+        },
+        (
+            "type",
+            "stroke_px",
+            "radius_milli",
+            "points",
+            "inner_milli",
+            "width_milli",
+            "height_milli",
+        ),
+    )
     media = closed(
         {
             "id": identifier,
@@ -202,6 +232,7 @@ def timeline_schema() -> dict[str, Any]:
             "has_audio": boolean(),
             "kind": choice(*MEDIA_KINDS),
             "title": title,
+            "shape": shape,
         },
         ("id", "name", "size_bytes", "fingerprint", "duration_us", "has_video", "has_audio"),
     )
@@ -220,6 +251,28 @@ def timeline_schema() -> dict[str, Any]:
         name: integer(minimum=low, maximum=high)
         for name, (low, high) in ANIMATED_PROPERTIES.items()
     }
+    mask = closed(
+        {
+            "shape": choice(*MASK_SHAPES),
+            "x_milli": bounded["mask_x_milli"],
+            "y_milli": bounded["mask_y_milli"],
+            "width_milli": bounded["mask_width_milli"],
+            "height_milli": bounded["mask_height_milli"],
+            "feather_milli": bounded["mask_feather_milli"],
+            "rotation_millideg": bounded["rotation_millideg"],
+            "invert": boolean(),
+        },
+        (
+            "shape",
+            "x_milli",
+            "y_milli",
+            "width_milli",
+            "height_milli",
+            "feather_milli",
+            "rotation_millideg",
+            "invert",
+        ),
+    )
     transform = closed(
         {
             name: bounded[name]
@@ -275,6 +328,8 @@ def timeline_schema() -> dict[str, Any]:
             "fade_in_us": time_us,
             "fade_out_us": time_us,
             "animation": animation,
+            "mask": mask,
+            "matte": choice(*MATTE_MODES),
         },
         (
             "id",

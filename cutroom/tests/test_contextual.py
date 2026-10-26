@@ -187,7 +187,10 @@ class ContextualViewTests(unittest.TestCase):
                 (keyframe["value"]["minimum"], keyframe["value"]["maximum"]), (low, high)
             )
             self.assertEqual(keyframe["ease"]["enum"], re.findall(r'"(\w+)"', easings))
-            static = clip["transform"]["properties"].get(name, clip.get(name))
+            if name.startswith("mask_"):
+                static = clip["mask"]["properties"][name.removeprefix("mask_")]
+            else:
+                static = clip["transform"]["properties"].get(name, clip.get(name))
             self.assertEqual((static["minimum"], static["maximum"]), (low, high), name)
 
     def test_timeline_schema_limits_match_the_stored_form(self) -> None:
@@ -226,6 +229,24 @@ class ContextualViewTests(unittest.TestCase):
         self.assertEqual(
             sorted(timeline["properties"]), ["clips", "media", "schema", "settings", "tracks"]
         )
+
+        # Shapes, masks and mattes: closed objects and enums the TypeScript vocabulary defines.
+        effects = ui_source("timeline", "effects.ts")
+        shape = media["items"]["properties"]["shape"]["properties"]
+        enum_of = lambda name: re.findall(  # noqa: E731
+            r'"(\w+)"', re.search(rf"export const {name}[^=]*= \[([^\]]+)\]", effects).group(1)
+        )
+        self.assertEqual(shape["type"]["enum"], enum_of("SHAPE_TYPES"))
+        limits = effects[effects.index("SHAPE_LIMITS") : effects.index("MaskShape")]
+        for key, low, high in re.findall(r"(\w+): \[(-?\d+), (-?\d+)\]", limits):
+            self.assertEqual(
+                (shape[key]["minimum"], shape[key]["maximum"]), (int(low), int(high)), key
+            )
+        mask = clip["items"]["properties"]["mask"]
+        self.assertEqual(mask["properties"]["shape"]["enum"], enum_of("MASK_SHAPES"))
+        self.assertEqual(clip["items"]["properties"]["matte"]["enum"], enum_of("MATTE_MODES"))
+        self.assertNotIn("mask", clip["items"]["required"])
+        self.assertNotIn("matte", clip["items"]["required"])
 
     def test_project_schema_offers_presets_and_a_custom_frame(self) -> None:
         value = manifest()

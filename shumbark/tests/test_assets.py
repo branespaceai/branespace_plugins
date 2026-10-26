@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import re
+import unittest
+
+from tests.support import ROOT, RUNTIME_ARTIFACTS, SCRIPT_PATH, WORKER_PATH, authored_sources
+
+# Core's activation text rules for scripts and workers (branespace/app/services/extensions/views/assets.py).
+FORBIDDEN_SCRIPT_PATTERNS = (
+    re.compile(r"(?m)^\s*(?:import(?:\s|[\"'{*])|export(?:\s|[{*]))"),
+    re.compile(r"\b(?:import|importScripts|require)\s*\("),
+    re.compile(r"[#@]\s*(?:sourceMappingURL|sourceURL)\s*="),
+)
+# ADR-153 v5 bounds, and this plugin's own tighter budget for the Studio bundle.
+CORE_SCRIPT_LIMIT = 16 * 1024 * 1024
+CORE_STYLE_LIMIT = 1024 * 1024
+STUDIO_BUDGET = 1536 * 1024
+FORBIDDEN_AUTHORED_TOKENS = (
+    "fetch(",
+    "xmlhttprequest",
+    "websocket",
+    "eventsource",
+    "sendbeacon",
+    "localstorage",
+    "sessionstorage",
+    "indexeddb",
+    "serviceworker",
+    "sharedworker",
+    "importscripts",
+    "eval(",
+    "new function",
+    "innerhtml",
+    "bearer",
+    "branespace.sandbox_view",
+    "showsavefilepicker",
+    "showopenfilepicker",
+)
+
+
+class AssetTests(unittest.TestCase):
+    def test_scripts_satisfy_core_size_encoding_and_text_rules(self) -> None:
+        for path in (path for path in RUNTIME_ARTIFACTS if path.endswith(".js")):
+            bundle = (ROOT / path).read_bytes()
+            self.assertLessEqual(len(bundle), CORE_SCRIPT_LIMIT, path)
+            text = bundle.decode("utf-8", errors="strict")
+            self.assertNotIn("\x00", text, path)
+            for pattern in FORBIDDEN_SCRIPT_PATTERNS:
+                self.assertIsNone(pattern.search(text), (path, pattern.pattern))
+        self.assertLessEqual((ROOT / SCRIPT_PATH).stat().st_size, STUDIO_BUDGET)
+        studio = (ROOT / SCRIPT_PATH).read_text(encoding="utf-8")
+        worker = (ROOT / WORKER_PATH).read_text(encoding="utf-8")
+        self.assertIn("compute.worker", studio)
+        self.assertIn("braneView", studio)
+        for bundle in (studio, worker):
+            self.assertIn("shumbark.compute.v1", bundle)
+        self.assertIn("onmessage", worker)
+        self.assertNotIn("braneView", worker)
+
+    def test_stylesheet_has_no_external_resources(self) -> None:
+        for path in (path for path in RUNTIME_ARTIFACTS if path.endswith(".css")):
+            style = (ROOT / path).read_bytes()
+            self.assertLessEqual(len(style), CORE_STYLE_LIMIT, path)
+            text = style.decode("utf-8", errors="strict")
+            self.assertNotIn("@import", text)
+            self.assertIsNone(re.search(r"url\(\s*[\"']?(?!data:|#)[^)]+\)", text), path)
+
+    def test_authored_sources_use_only_the_v5_host_api(self) -> None:
+        sources = authored_sources()
+        self.assertTrue(sources)
+        authored = "\n".join(path.read_text(encoding="utf-8") for path in sources).casefold()
+        for token in FORBIDDEN_AUTHORED_TOKENS:
+            self.assertNotIn(token, authored, token)
+        for required in (
+            "files.open",
+            "files.save",
+            "files.export",
+            "files.release",
+            "createworker",
+        ):
+            self.assertIn(required, authored)
+        self.assertIn("@brane-uikit", authored)
+        for path in sources:
+            text = path.read_text(encoding="utf-8")
+            self.assertLessEqual(len(text.splitlines()), 1000, path)
+            self.assertFalse(
+                any(ord(char) < 32 and char not in "\n\t" for char in text),
+                f"control char in {path}",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

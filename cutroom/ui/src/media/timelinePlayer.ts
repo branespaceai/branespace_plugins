@@ -5,7 +5,7 @@ import { VideoReader } from "./videoReader";
 import type { Compositor, Layer } from "../render/compositor";
 import { buildLayers, clipsNeededAt, mediaTimeFor, type ClipImage } from "../render/layers";
 import { clipHasGain, gainAt, gainEnvelope } from "../timeline/keyframes";
-import { clipEnd, clipsOnTrack, timelineDuration, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../timeline/model";
+import { clipEnd, clipsOnTrack, isGenerated, timelineDuration, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../timeline/model";
 
 export type ProgramSources = SourceLookup;
 const MAX_PENDING = 12;
@@ -102,7 +102,7 @@ export class ProgramPlayer {
       const source = sources.media(clip.media_id);
       const info = this.media(clip);
       const video = isoVideo(source);
-      if (track.kind === "video" && !track.hidden && source?.kind === "iso" && video && info?.kind !== "title") {
+      if (track.kind === "video" && !track.hidden && source?.kind === "iso" && video && !isGenerated(info)) {
         const media = source.iso;
         const lane = this.video.get(clip.id);
         if (active && !lane) {
@@ -115,7 +115,7 @@ export class ProgramPlayer {
             (message) => this.fail(message), mediaEnd);
         } else if (!active && lane) this.dropVideoLane(clip.id);
       }
-      if (source && sourceHasAudio(source) && clipHasGain(clip) && !track.muted && this.context && this.master && info?.kind !== "title") {
+      if (source && sourceHasAudio(source) && clipHasGain(clip) && !track.muted && this.context && this.master && !isGenerated(info)) {
         const lane = this.audio.get(clip.id);
         const audible = clip.start_us - LOOKAHEAD_US <= now && now < clipEnd(clip);
         if (audible && !lane) {
@@ -235,7 +235,7 @@ export class ProgramPlayer {
     const document = this.document; const sources = this.sources;
     if (!document || !sources) return;
     const generation = ++this.seekGeneration;
-    const needed = clipsNeededAt(document, time_us).filter((clip) => this.media(clip)?.kind !== "title");
+    const needed = clipsNeededAt(document, time_us).filter((clip) => !isGenerated(this.media(clip)));
     const frames = new Map<string, VideoFrame | null>();
     await Promise.all(needed.map(async (clip) => {
       const source = sources.media(clip.media_id);

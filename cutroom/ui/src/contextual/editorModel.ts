@@ -1,6 +1,6 @@
 import { customFormat, projectFrame } from "../app/config";
 import type { Document, Json } from "../bridge/validation";
-import type { TimelineDocument } from "../timeline/model";
+import { isGenerated, type TimelineDocument } from "../timeline/model";
 import { fromStored, storedEquals, storedProblem, toStored, type Stored } from "../timeline/storage";
 import { clone, documentBytes } from "./mediaModel";
 import { parseProject, type ProjectModel } from "./ProjectCard";
@@ -72,7 +72,7 @@ export function cutYieldText(document: Document, timeline: TimelineDocument, bud
   if (budget <= 0) return "";
   const tags = Array.isArray(document.tags) ? document.tags.map(String) : [];
   const titles = timeline.media.filter((media) => media.kind === "title").map((media) => media.title?.text ?? "");
-  const names = timeline.media.filter((media) => media.kind !== "title").map((media) => media.name);
+  const names = timeline.media.filter((media) => !isGenerated(media)).map((media) => media.name);
   const parts = [...tags, ...titles, ...names].map(printable).filter(Boolean);
   const unique = parts.filter((part, index) => parts.indexOf(part) === index);
   let text = "";

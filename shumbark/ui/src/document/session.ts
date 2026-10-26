@@ -1,0 +1,395 @@
+/**
+ * The open document: its undo history, selection and file actions. Every file action goes through the
+ * host's trusted file dialog; outcomes are reported exactly (a download is never called a save) and
+ * nothing is retried. Every change is one undo step; a gesture (dragging a spinner, creating an object)
+ * shows its changes live and records one step when it ends.
+ */
+import { createSignal, type Accessor } from "solid-js";
+import type { Compute } from "../compute/client";
+import { decodeSceneFile, describeScene, encodeSceneFile, sceneFileName, SCENE_MEDIA_TYPE } from "../format/sceneFile";
+import type { ContainerChunk } from "../format/chunks";
+import type { BraneView, FileActionOutcome } from "../host/view";
+import { History } from "./history";
+import { isObject } from "./nodes";
+import { newScene, type Scene } from "./scene";
+
+export type FileAction = "open" | "save" | "save_as" | "export";
+export interface LastWrite { readonly kind: "saved" | "downloaded"; readonly name: string }
+
+/** What an undo step restores: the scene and the selection that went with it (the selection is never saved). */
+interface DocState { readonly scene: Scene; readonly selection: readonly string[] }
+
+/** A change in progress. Only the gesture that is currently open has any effect. */
+export interface Gesture {
+  /** Show `update(base)`, where `base` is the scene when the gesture began; nothing is recorded yet. */
+  update(update: (base: Scene) => Scene): void;
+  /** Record the result as one undo step; nothing is recorded when nothing changed. */
+  commit(): void;
+  /** Go back to the scene and selection as they were when the gesture began. */
+  cancel(): void;
+  /** Whether this is still the open gesture; another edit, an undo or a new gesture closes it. */
+  isOpen(): boolean;
+}
+
+export class DocumentSession {
+  readonly scene: Accessor<Scene>;
+  readonly selection: Accessor<readonly string[]>;
+  readonly fileName: Accessor<string | undefined>;
+  readonly busy: Accessor<FileAction | undefined>;
+  readonly status: Accessor<string>;
+  readonly lastWrite: Accessor<LastWrite | undefined>;
+  /** Whether Hold has kept a scene for Fetch. */
+  readonly holding: Accessor<boolean>;
+  readonly #setScene: (scene: Scene) => void;
+  readonly #setSelection: (ids: readonly string[]) => void;
+  readonly #setFileName: (name: string | undefined) => void;
+  readonly #setBusy: (action: FileAction | undefined) => void;
+  readonly #setStatus: (text: string) => void;
+  readonly #setLastWrite: (write: LastWrite | undefined) => void;
+  readonly #setHolding: (holding: boolean) => void;
+  /** Bumped whenever the history or the open gesture changes, which neither can signal by itself. */
+  readonly #version: Accessor<number>;
+  readonly #setVersion: (update: (version: number) => number) => void;
+  readonly #history = new History<DocState>({ scene: newScene(), selection: [] }, 200, UNDO_BYTES);
+  /** The history entry that the last save or download wrote. */
+  #savedId = this.#history.id;
+  #gesture: { readonly label: string; readonly base: DocState } | undefined;
+  #target: string | undefined;
+  #preserved: readonly ContainerChunk[] = [];
+  #view: BraneView | undefined;
+  #held: Scene | undefined;
+
+  /** Unsaved: the scene differs from what the last save or download wrote, or a gesture is changing it. */
+  readonly dirty: Accessor<boolean> = () => {
+    this.#version();
+    const gesture = this.#gesture;
+    return this.#history.id !== this.#savedId || (gesture !== undefined && this.scene() !== gesture.base.scene);
+  };
+  /** What Undo would take back; while a gesture is open, Undo cancels it. */
+  readonly undoLabel: Accessor<string | undefined> = () => {
+    this.#version();
+    return this.#gesture?.label ?? this.#history.undoLabel;
+  };
+  readonly redoLabel: Accessor<string | undefined> = () => {
+    this.#version();
+    return this.#gesture ? undefined : this.#history.redoLabel;
+  };
+
+  /** Pass `view` only once the host is ready; otherwise call `connect` after the host's handshake. */
+  constructor(private readonly compute: Compute, view?: BraneView) {
+    this.#view = view;
+    [this.scene, this.#setScene] = createSignal<Scene>(this.#history.value.scene);
+    [this.selection, this.#setSelection] = createSignal<readonly string[]>([], { equals: sameIds });
+    [this.fileName, this.#setFileName] = createSignal<string | undefined>();
+    [this.busy, this.#setBusy] = createSignal<FileAction | undefined>();
+    // Every report counts, even a repeat ("Save cancelled." twice), so it replaces any newer viewport hint.
+    [this.status, this.#setStatus] = createSignal("Ready.", { equals: false });
+    [this.lastWrite, this.#setLastWrite] = createSignal<LastWrite | undefined>();
+    [this.holding, this.#setHolding] = createSignal(false);
+    [this.#version, this.#setVersion] = createSignal(0);
+  }
+
+  /** Attach the host API once `braneView.ready` has resolved. */
+  connect(view: BraneView | undefined): void {
+    this.#view = view;
+    this.#setStatus(view ? "Ready." : "Files are available only when Branespace opens the Studio.");
+  }
+
+  /** Whether the connected host offers a file action at all (Core declares them per view). */
+  can(action: "open" | "save" | "export"): boolean {
+    return this.#view?.fileAccess.includes(action) ?? false;
+  }
+
+  /**
+   * Applies an edit as one undo step and says whether it changed the scene; `selection` replaces the
+   * selection. A gesture that is still open is recorded first.
+   */
+  apply(label: string, update: (scene: Scene) => Scene, selection?: readonly string[]): boolean {
+    this.#closeGesture(true);
+    return this.#record(label, update(this.#history.value.scene), selection ?? this.selection());
+  }
+
+  /** Starts a gesture, recording any gesture that is still open; `selection` applies while it runs. */
+  gesture(label: string, selection?: readonly string[]): Gesture {
+    this.#closeGesture(true);
+    const gesture = { label, base: this.#history.value };
+    this.#gesture = gesture;
+    if (selection) this.#setSelection(selection);
+    this.#bump();
+    const open = () => this.#gesture === gesture;
+    return {
+      update: (update) => { if (open()) this.#setScene(update(gesture.base.scene)); },
+      commit: () => { if (open()) this.#closeGesture(true); },
+      cancel: () => { if (open()) this.#closeGesture(false); },
+      isOpen: open,
+    };
+  }
+
+  /** Selecting is not an undo step of its own, but every undo step brings back the selection it had. */
+  select(ids: readonly string[]): void {
+    const selection = selectable(this.scene(), ids);
+    this.#setSelection(selection);
+    if (!this.#gesture) this.#history.replace({ scene: this.#history.value.scene, selection });
+  }
+
+  /** Keeps the scene as it is now, in memory only, so Fetch can bring it back. */
+  hold(): void {
+    this.#closeGesture(true);
+    this.#held = this.#history.value.scene;
+    this.#setHolding(true);
+    this.#setStatus("Held the scene. Fetch brings this state back.");
+  }
+
+  /** Brings back the held scene as one undo step, so even a Fetch can be taken back. */
+  fetchHeld(): boolean {
+    const held = this.#held;
+    if (!held) return false;
+    const changed = this.apply("Fetch", () => held, []);
+    this.#setStatus(changed ? "Fetched the held scene." : "The scene is already as it was held.");
+    return changed;
+  }
+
+  /** Takes back the last step; an open gesture is cancelled instead. */
+  undo(): boolean {
+    if (this.#gesture) {
+      this.#closeGesture(false);
+      return true;
+    }
+    const label = this.#history.undoLabel;
+    if (!this.#history.undo()) return false;
+    this.#show(this.#history.value);
+    this.#setStatus(`Undone: ${label}.`);
+    return true;
+  }
+
+  redo(): boolean {
+    if (this.#gesture) return false;
+    const label = this.#history.redoLabel;
+    if (!this.#history.redo()) return false;
+    this.#show(this.#history.value);
+    this.#setStatus(`Redone: ${label}.`);
+    return true;
+  }
+
+  newDocument(): void {
+    if (this.busy()) return;
+    this.#forgetTarget();
+    this.#preserved = [];
+    this.#reset(newScene());
+    this.#setFileName(undefined);
+    this.#setLastWrite(undefined);
+    this.#setStatus("New scene.");
+  }
+
+  /** Resolves true when a scene was opened and replaced the current one. */
+  async open(): Promise<boolean> {
+    const view = this.#begin("open");
+    if (!view) return false;
+    try {
+      const outcome = await view.files.open();
+      if (outcome.outcome !== "opened") { this.#setStatus(openMessage(outcome)); return false; }
+      let file;
+      try {
+        file = await decodeSceneFile(outcome.blob, this.compute);
+      } catch (error) {
+        if (outcome.target) void view.files.release(outcome.target).catch(() => undefined);
+        this.#setStatus(`Could not open ${outcome.name}. ${errorText(error)}`);
+        return false;
+      }
+      if (this.#target && this.#target !== outcome.target) this.#forgetTarget();
+      this.#target = outcome.target;
+      this.#preserved = file.preserved;
+      this.#reset(file.scene);
+      this.#setFileName(outcome.name);
+      this.#setLastWrite(undefined);
+      this.#setStatus(file.dropped > 0
+        ? `Opened ${outcome.name}. ${file.dropped} part${file.dropped === 1 ? "" : "s"} from a newer release will not be saved again.`
+        : `Opened ${outcome.name}.`);
+      return true;
+    } catch (error) {
+      this.#setStatus(`The file could not be opened. ${errorText(error)}`);
+      return false;
+    } finally {
+      this.#setBusy(undefined);
+    }
+  }
+
+  /** Save to the opened file when the host can write back to it; otherwise this is Save As. */
+  save(): Promise<void> { return this.#write(this.#target ? "save" : "save_as"); }
+  saveAs(): Promise<void> { return this.#write("save_as"); }
+
+  /** Exports a readable JSON description of the scene; the document's file and state are unchanged. */
+  exportDescription(): Promise<void> {
+    const scene = this.#history.value.scene;
+    return this.exportFile(this.exportName(".scene.json"), "application/json",
+      () => new Blob([JSON.stringify(describeScene(scene), null, 2), "\n"], { type: "application/json" }));
+  }
+
+  /** Exports a file the Studio makes, such as a rendered image; the document's file and state are unchanged. */
+  async exportFile(name: string, mediaType: string, make: () => Blob | Promise<Blob>): Promise<void> {
+    const view = this.#begin("export");
+    if (!view) return;
+    try {
+      const blob = await make();
+      const outcome = await view.files.export({ name, mediaType, blob });
+      this.#setStatus(writeMessage("export", outcome, name, false));
+    } catch (error) {
+      this.#setStatus(`The export could not start. ${errorText(error)}`);
+    } finally {
+      this.#setBusy(undefined);
+    }
+  }
+
+  /** The scene file's name with `extension` in place of .shumbark, for exports. */
+  exportName(extension: string): string {
+    return sceneFileName(this.#history.value.scene.name, this.fileName()).replace(/\.shumbark$/i, extension);
+  }
+
+  /** Writes the last recorded step; a gesture still in progress is not part of the file. */
+  async #write(action: "save" | "save_as"): Promise<void> {
+    const view = this.#begin(action);
+    if (!view) return;
+    const id = this.#history.id;
+    const scene = this.#history.value.scene;
+    const target = action === "save" ? this.#target : undefined;
+    // Browsers without native save handles never return a target, so "a file is open" is the file name.
+    const fromFile = this.fileName() !== undefined;
+    const name = sceneFileName(scene.name, this.fileName());
+    try {
+      const blob = await encodeSceneFile(scene, this.#preserved, this.compute);
+      const outcome = await view.files.save({ name, mediaType: SCENE_MEDIA_TYPE, blob, ...(target ? { target } : {}) });
+      if (outcome.outcome === "saved") {
+        if (outcome.target !== undefined && outcome.target !== this.#target) {
+          this.#forgetTarget();
+          this.#target = outcome.target;
+        }
+        this.#setFileName(outcome.name);
+        this.#setLastWrite({ kind: "saved", name: outcome.name });
+        this.#markSaved(id);
+      } else if (outcome.outcome === "download_started") {
+        this.#setLastWrite({ kind: "downloaded", name });
+        this.#markSaved(id);
+      }
+      this.#setStatus(writeMessage(action, outcome, outcome.outcome === "saved" ? outcome.name : name, fromFile));
+    } catch (error) {
+      this.#setStatus(`The save could not start. ${errorText(error)}`);
+    } finally {
+      this.#setBusy(undefined);
+    }
+  }
+
+  #begin(action: FileAction): BraneView | undefined {
+    if (this.busy()) return undefined;
+    const needed = action === "save_as" ? "save" : action;
+    if (!this.#view || !this.can(needed)) {
+      this.#setStatus("Files are available only when Branespace opens the Studio.");
+      return undefined;
+    }
+    this.#setBusy(action);
+    this.#setStatus(action === "open" ? "Choose a scene in the Branespace dialog…" : "Confirm in the Branespace dialog…");
+    return this.#view;
+  }
+
+  /** Forget the save destination; this never deletes or changes the file itself. */
+  #forgetTarget(): void {
+    const target = this.#target;
+    this.#target = undefined;
+    if (target && this.#view) void this.#view.files.release(target).catch(() => undefined);
+  }
+
+  #closeGesture(keep: boolean): void {
+    const gesture = this.#gesture;
+    if (!gesture) return;
+    this.#gesture = undefined;
+    if (keep) this.#record(gesture.label, this.scene(), this.selection());
+    else this.#show(gesture.base);
+  }
+
+  /** Records `scene` as one step; a scene identical to the present one only updates the selection. */
+  #record(label: string, scene: Scene, selection: readonly string[]): boolean {
+    const state = { scene, selection: selectable(scene, selection) };
+    const changed = scene !== this.#history.value.scene;
+    if (changed) this.#history.push(label, state, meshCost(this.#history.value.scene, scene));
+    else this.#history.replace(state);
+    this.#show(state);
+    return changed;
+  }
+
+  #reset(scene: Scene): void {
+    this.#gesture = undefined;
+    // A held scene belongs to the document it was held from.
+    this.#held = undefined;
+    this.#setHolding(false);
+    this.#history.reset({ scene, selection: [] });
+    this.#markSaved(this.#history.id);
+    this.#show(this.#history.value);
+  }
+
+  #markSaved(id: number): void {
+    this.#savedId = id;
+    this.#bump();
+  }
+
+  #show(state: DocState): void {
+    this.#setScene(state.scene);
+    this.#setSelection(state.selection);
+    this.#bump();
+  }
+
+  #bump(): void { this.#setVersion((version) => version + 1); }
+}
+
+/** Memory undo steps may hold in edited meshes before the oldest steps go. */
+const UNDO_BYTES = 256 * 1024 * 1024;
+
+/** Bytes of mesh arrays `next` holds that `previous` does not: what one undo step keeps alive. */
+function meshCost(previous: Scene, next: Scene): number {
+  const before = new Map(previous.nodes.flatMap((node) => (node.type === "mesh" ? [[node.id, node.mesh] as const] : [])));
+  let bytes = 0;
+  for (const node of next.nodes) {
+    if (node.type !== "mesh") continue;
+    const old = before.get(node.id);
+    if (old === node.mesh) continue;
+    if (node.mesh.positions !== old?.positions) bytes += node.mesh.positions.byteLength;
+    if (node.mesh.faceVertices !== old?.faceVertices) bytes += node.mesh.faceVertices.byteLength + node.mesh.faceStarts.byteLength + node.mesh.smoothing.byteLength;
+  }
+  return bytes;
+}
+
+/** Only visible, unfrozen objects of known kinds can be selected; each id is kept once, in order. */
+function selectable(scene: Scene, ids: readonly string[]): readonly string[] {
+  if (ids.length === 0) return ids;
+  const open = new Set<string>();
+  for (const node of scene.nodes) if (isObject(node) && !node.hidden && !node.frozen) open.add(node.id);
+  return ids.filter((id) => open.delete(id));
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+export function openMessage(outcome: FileActionOutcome): string {
+  switch (outcome.outcome) {
+    case "cancelled": return "Open cancelled.";
+    case "refused": return "Branespace did not open the file.";
+    default: return "The file could not be opened.";
+  }
+}
+
+export function writeMessage(action: FileAction, outcome: FileActionOutcome, name: string, hasFile: boolean): string {
+  const verb = action === "export" ? "export" : "save";
+  switch (outcome.outcome) {
+    case "saved": return action === "export" ? `Exported ${name}.` : `Saved ${name}.`;
+    case "download_started":
+      return action === "export" ? `Downloaded the export ${name}.`
+        : hasFile ? `Downloaded a copy as ${name}. The opened file is unchanged.` : `Downloaded a copy as ${name}.`;
+    case "cancelled": return action === "export" ? "Export cancelled." : "Save cancelled. Your changes are still here.";
+    case "refused": return `Branespace refused the ${verb}. Your changes are still here.`;
+    case "outcome_unknown": return `It is not known whether ${name} was written. Check the file before trying again.`;
+    default: return `The ${verb} did not complete.`;
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "Something went wrong.";
+}

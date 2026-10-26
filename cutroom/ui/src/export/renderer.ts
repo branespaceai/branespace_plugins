@@ -4,7 +4,7 @@ import type { SourceLookup } from "../media/source";
 import { VideoReader } from "../media/videoReader";
 import { Compositor } from "../render/compositor";
 import { buildLayers, clipsNeededAt, mediaTimeFor } from "../render/layers";
-import { clipEnd, timelineDuration, type TimelineClip, type TimelineDocument } from "../timeline/model";
+import { clipEnd, isGenerated, timelineDuration, type TimelineClip, type TimelineDocument } from "../timeline/model";
 import { mixTimelineAudio } from "./audio";
 
 export type RenderSources = SourceLookup;
@@ -75,7 +75,7 @@ export async function renderTimeline(document: TimelineDocument, sources: Render
     for (let index = 0; index < totalFrames; index++) {
       if (signal?.aborted) throw new Error("Render cancelled.");
       const time_us = index * frameDuration;
-      const needed = clipsNeededAt(document, time_us).filter((clip) => document.media.find((item) => item.id === clip.media_id)?.kind !== "title");
+      const needed = clipsNeededAt(document, time_us).filter((clip) => !isGenerated(document.media.find((item) => item.id === clip.media_id)));
       for (const clip of needed) {
         if (lanes.has(clip.id)) continue;
         const source = sources.media(clip.media_id);

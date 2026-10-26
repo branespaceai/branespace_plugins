@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shumbark Studio 3D — harness</title>
+  <style>
+    #harness { position: fixed; left: 8px; bottom: 44px; z-index: 1000; width: 300px; padding: 8px; border-radius: 8px;
+      font: 12px/1.4 system-ui, sans-serif; color: #eee; background: rgb(20 20 24 / 0.92); box-shadow: 0 8px 24px #0006; }
+    #harness[data-collapsed] > :not(header) { display: none; }
+    #harness header { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+    #harness select, #harness button { font: inherit; }
+    #harness ol { max-height: 160px; overflow: auto; margin: 6px 0 0; padding-left: 18px; }
+    #harness a { color: #9cf; }
+  </style>
+</head>
+<body>
+  <div id="branespace-plugin-root"></div>
+  <aside id="harness" aria-label="Harness">
+    <header><span>Harness (stand-in host)</span><button id="h-toggle" type="button">Hide</button></header>
+    <label>Save and export answer
+      <select id="h-mode">
+        <option value="native">saved (native file handle)</option>
+        <option value="download">download_started (fallback)</option>
+        <option value="cancel">cancelled</option>
+        <option value="refused">refused</option>
+        <option value="unknown">outcome_unknown</option>
+      </select>
+    </label>
+    <p><button id="h-open-last" type="button">Queue last saved file for Open</button></p>
+    <ol id="h-log"></ol>
+  </aside>
+  <script>
+  (() => {
+    "use strict";
+    // A stand-in for Core's fixed v5 bootstrap: the same window.braneView surface, built on ordinary browser APIs.
+    const params = new URLSearchParams(location.search);
+    const mode = document.getElementById("h-mode");
+    mode.value = params.get("save") || "native";
+    const logList = document.getElementById("h-log");
+    const log = (text, blob, name) => {
+      const item = document.createElement("li");
+      item.textContent = `${new Date().toLocaleTimeString()} ${text} `;
+      if (blob) { const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = name; link.textContent = "download"; item.append(link); }
+      logList.prepend(item);
+      console.info("[harness]", text);
+    };
+    document.getElementById("h-toggle").onclick = (event) => {
+      const panel = document.getElementById("harness");
+      panel.toggleAttribute("data-collapsed");
+      event.currentTarget.textContent = panel.hasAttribute("data-collapsed") ? "Show" : "Hide";
+    };
+    let queued = null, lastSaved = null, nextTarget = 1;
+    const targets = new Map();
+    const harness = {
+      /** Queue bytes for the next files.open (the pane cannot drive file dialogs). */
+      queueOpen(blob, name) { queued = new File([blob], name, { type: blob.type }); log(`queued ${name} (${blob.size} bytes) for Open`); },
+      lastSaved: () => lastSaved,
+      targets: () => [...targets.keys()],
+    };
+    window.__shumbarkHarness = harness;
+    document.getElementById("h-open-last").onclick = () => { if (lastSaved) harness.queueOpen(lastSaved.blob, lastSaved.name); else log("nothing saved yet"); };
+    const pick = () => new Promise((resolve) => {
+      const input = Object.assign(document.createElement("input"), { type: "file" });
+      input.addEventListener("change", () => resolve(input.files[0] || null), { once: true });
+      input.addEventListener("cancel", () => resolve(null), { once: true });
+      input.click();
+    });
+    const answer = (action, snapshot, keepTarget) => {
+      const name = snapshot.name;
+      switch (mode.value) {
+        case "native": {
+          lastSaved = { blob: snapshot.blob, name };
+          let target = snapshot.target;
+          if (action === "save" && !target) { target = `harness-${nextTarget++}`; targets.set(target, name); }
+          log(`${action} ${name}: saved (${snapshot.blob.size} bytes, ${snapshot.mediaType})`, snapshot.blob, name);
+          return { outcome: "saved", name, ...(keepTarget && target ? { target } : {}) };
+        }
+        case "download": lastSaved = { blob: snapshot.blob, name }; log(`${action} ${name}: download_started`, snapshot.blob, name); return { outcome: "download_started" };
+        case "cancel": log(`${action} ${name}: cancelled`); return { outcome: "cancelled" };
+        case "refused": log(`${action} ${name}: refused`); return { outcome: "refused" };
+        default: log(`${action} ${name}: outcome_unknown`); return { outcome: "outcome_unknown" };
+      }
+    };
+    const fetchText = async (path) => (await fetch(path, { cache: "no-store" })).text();
+    const skin = params.get("skin") || (matchMedia("(prefers-color-scheme: light)").matches ? "pearl" : "lunar");
+    window.braneView = Object.freeze({
+      ready: Promise.resolve(),
+      viewTypeId: "shumbark.studio.workspace.v1",
+      fileAccess: Object.freeze(["export", "open", "save"]),
+      workerAccess: true,
+      files: Object.freeze({
+        async open() {
+          const file = queued || await pick();
+          queued = null;
+          if (!file) { log("open: cancelled"); return { outcome: "cancelled" }; }
+          const target = mode.value === "native" ? `harness-${nextTarget++}` : undefined;
+          if (target) targets.set(target, file.name);
+          log(`open ${file.name}: opened (${file.size} bytes)`);
+          return { outcome: "opened", name: file.name, mediaType: file.type || "application/octet-stream", blob: file, ...(target ? { target } : {}) };
+        },
+        async save(snapshot) { return answer("save", snapshot, true); },
+        async export(snapshot) { return answer("export", snapshot, false); },
+        async release(target) { targets.delete(target); log(`release ${target}`); return { outcome: "released" }; },
+      }),
+      async readAsset(resourceId) { throw new Error(`The harness has no data resource ${resourceId}.`); },
+      async createWorker(resourceId) {
+        if (resourceId !== "compute.worker") throw new Error(`Unknown resource ${resourceId}.`);
+        const source = await fetchText("../../web/compute-worker.js");
+        return new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+      },
+      async request(method) { throw new Error(`The harness does not implement ${method}.`); },
+      async subscribeAppearance(listener) {
+        listener({ schema_version: 1, skin, density: "comfortable", motion: "system", glass: false, roundness: 100 });
+        return () => undefined;
+      },
+      dispose() {},
+    });
+    (async () => {
+      const style = document.createElement("style");
+      style.textContent = await fetchText("../../web/shumbark.css");
+      document.head.append(style);
+      const script = document.createElement("script");
+      script.textContent = await fetchText("../../web/shumbark.js");
+      document.body.append(script);
+    })();
+  })();
+  </script>
+</body>
+</html>

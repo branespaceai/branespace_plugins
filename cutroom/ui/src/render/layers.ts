@@ -1,6 +1,7 @@
+import { rasterShape } from "./shapes";
 import { rasterTitle } from "./titles";
 import type { Layer } from "./compositor";
-import { clipTransformAt, clipValueAt, fadeFactor } from "../timeline/keyframes";
+import { clipMaskAt, clipTransformAt, clipValueAt, fadeFactor } from "../timeline/keyframes";
 import { clipEnd, clipsOnTrack, type TimelineClip, type TimelineDocument } from "../timeline/model";
 
 /** Opacity of a clip at a timeline time: fades, the (possibly keyframed) clip opacity and an incoming dissolve or dip. */
@@ -48,6 +49,13 @@ export type ClipImage = VideoFrame | ImageBitmap;
 export function imageSize(image: ClipImage): { width: number; height: number } {
   return "displayWidth" in image ? { width: image.displayWidth, height: image.displayHeight } : { width: image.width, height: image.height };
 }
+/** The clip directly above (next video track up) at a time, which a matte mode uses as the matte; null when none is there. */
+export function matteClipFor(document: TimelineDocument, clip: TimelineClip, time_us: number): TimelineClip | null {
+  if (!clip.matte) return null;
+  const above = document.tracks[clip.track - 1];
+  if (!above || above.kind !== "video" || above.hidden) return null;
+  return document.clips.find((item) => item.track === clip.track - 1 && item.start_us <= time_us && time_us < clipEnd(item)) ?? null;
+}
 /** Builds the compositor layer stack bottom to top for a time from an image lookup (video frames or still bitmaps); the one place a clip becomes a layer. */
 export function buildLayers(document: TimelineDocument, time_us: number, frameFor: (clip: TimelineClip) => ClipImage | null, width: number, height: number): Layer[] {
   const layers: Layer[] = [];
@@ -55,23 +63,40 @@ export function buildLayers(document: TimelineDocument, time_us: number, frameFo
     const media = document.media.find((item) => item.id === clip.media_id);
     if (!media) return null;
     const transform = clipTransformAt(clip, time_us);
+    const mask = clipMaskAt(clip, time_us) ?? undefined;
     if (media.kind === "title" && media.title) {
       const image = rasterTitle(media.title, width, height);
-      return { image, width, height, transform, opacity, effects: clip.effects ?? [] };
+      return { image, width, height, transform, opacity, effects: clip.effects ?? [], mask };
+    }
+    if (media.kind === "shape" && media.shape) {
+      const image = rasterShape(media.shape, width, height);
+      return { image, width, height, transform, opacity, effects: clip.effects ?? [], mask };
     }
     const frame = frameFor(clip);
     if (!frame) return null;
     const size = imageSize(frame);
-    return { image: frame, width: size.width, height: size.height, transform, opacity, effects: clip.effects ?? [] };
+    return { image: frame, width: size.width, height: size.height, transform, opacity, effects: clip.effects ?? [], mask };
   };
+  // A clip serving as another clip's matte is drawn into the matte, never on its own.
+  const consumed = new Set<string>();
+  for (const clip of document.clips) {
+    if (clip.start_us > time_us || time_us >= clipEnd(clip) || document.tracks[clip.track]?.kind !== "video" || document.tracks[clip.track]?.hidden) continue;
+    const matte = matteClipFor(document, clip, time_us);
+    if (matte) consumed.add(matte.id);
+  }
   for (let track = document.tracks.length - 1; track >= 0; track--) {
     if (document.tracks[track]!.kind !== "video" || document.tracks[track]!.hidden) continue;
     const clip = document.clips.find((item) => item.track === track && item.start_us <= time_us && time_us < clipEnd(item));
-    if (!clip) continue;
+    if (!clip || consumed.has(clip.id)) continue;
     const outgoing = outgoingFor(document, clip, time_us);
     if (outgoing) { const layer = layerFor(outgoing, outgoingOpacity(outgoing, clip, time_us)); if (layer) layers.push(layer); }
     const layer = layerFor(clip, clipOpacity(clip, time_us, true));
     if (!layer) continue;
+    const matteClip = matteClipFor(document, clip, time_us);
+    if (matteClip && clip.matte) {
+      const matteLayer = layerFor(matteClip, clipOpacity(matteClip, time_us, true));
+      if (matteLayer) layer.matte = { layer: matteLayer, mode: clip.matte };
+    }
     const transition = clip.transition_in;
     if (transition && time_us < clip.start_us + transition.duration_us && transition.type !== "cross_dissolve" && transition.type !== "dip_to_black") {
       layer.transition = { type: transition.type, progress: (time_us - clip.start_us) / transition.duration_us };

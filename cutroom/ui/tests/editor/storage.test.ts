@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TITLE } from "../../src/timeline/effects";
+import { DEFAULT_SHAPE, DEFAULT_TITLE } from "../../src/timeline/effects";
 import { emptyTimeline, type TimelineDocument, type TimelineMedia } from "../../src/timeline/model";
-import { addClip, addEffect, addTitle, applyClipEdit, setAnimated, setTrackFlags, updateClip } from "../../src/timeline/operations";
+import { addClip, addEffect, addShape, addTitle, applyClipEdit, setAnimated, setTrackFlags, updateClip } from "../../src/timeline/operations";
 import { fromStored, sameCut, STORAGE_LIMITS, storedProblem, toStored, type Stored, type StoredValue } from "../../src/timeline/storage";
 
 const PRINT = `sha256:${"ab".repeat(32)}`;
@@ -23,6 +23,10 @@ export function richCut(): TimelineDocument {
   document = ok(setAnimated(document, first.clipId!, "x_milli", true, 0)).document;
   document = ok(applyClipEdit(document, first.clipId!, { transform: { x_milli: 600 } }, 2_000_000)).document;
   document = ok(addTitle(document, { ...DEFAULT_TITLE, text: "Hello", background: "#102030" }, 0, 1_000_000)).document;
+  const shape = ok(addShape(document, { ...DEFAULT_SHAPE, type: "star", stroke: "#ffffff", stroke_px: 12 }, 0, 6_000_000)); document = shape.document;
+  document = ok(updateClip(document, shape.clipId!, { mask: { shape: "ellipse", feather_milli: 120, invert: true }, matte: "alpha" })).document;
+  document = ok(setAnimated(document, shape.clipId!, "mask_feather_milli", true, 6_000_000)).document;
+  document = ok(applyClipEdit(document, shape.clipId!, { mask: { feather_milli: 400 } }, 8_000_000)).document;
   const audio = ok(addClip(document, media("m1", 4_000_000), 2, 0)); document = audio.document;
   document = ok(updateClip(document, audio.clipId!, { gain_milli: 800 })).document;
   document = ok(setTrackFlags(document, 3, { muted: true })).document;
@@ -48,6 +52,12 @@ describe("stored timelines", () => {
     expect(clips[0]!.animation).toEqual({ x_milli: [{ t_us: 0, value: 0, ease: "linear" }, { t_us: 2_000_000, value: 600, ease: "linear" }] });
     expect(clips[1]!.transition_in).toEqual({ type: "cross_dissolve", duration_us: 500_000 });
     expect((stored.tracks as Stored[])[3]).toEqual({ id: "a2", kind: "audio", name: "A2", muted: true });
+    const star = (stored.media as Stored[]).find((item) => item.kind === "shape")!;
+    expect(star.shape).toEqual({ type: "star", fill: "#4f9cf7", stroke: "#ffffff", stroke_px: 12, radius_milli: 0, points: 5, inner_milli: 500, width_milli: 500, height_milli: 300 });
+    const masked = clips.find((clip) => clip.matte === "alpha")!;
+    expect(masked.mask).toEqual({ shape: "ellipse", x_milli: 0, y_milli: 0, width_milli: 600, height_milli: 600, feather_milli: 120, rotation_millideg: 0, invert: true });
+    const starClip = document.clips.find((clip) => clip.matte === "alpha")!;
+    expect((masked.animation as Stored).mask_feather_milli).toEqual([{ t_us: 6_000_000 - starClip.start_us, value: 120, ease: "linear" }, { t_us: 8_000_000 - starClip.start_us, value: 400, ease: "linear" }]);
     expect(fromStored(JSON.parse(JSON.stringify(stored)))).toEqual(document);
     expect(sameCut(document, fromStored(stored))).toBe(true);
     expect(storedProblem(document)).toBeNull();
@@ -75,6 +85,10 @@ describe("stored timelines", () => {
     expect(broken((stored) => { (stored.media as Stored[])[0]!.width = null as unknown as StoredValue; })).toThrow("media width");
     expect(broken((stored) => { (stored.clips as Stored[])[1]!.start_us = 0; })).toThrow("Clips overlap");
     expect(broken((stored) => { (stored.media as Stored[])[2]!.title = undefined as unknown as StoredValue; })).toThrow("has no title");
+    expect(broken((stored) => { ((stored.media as Stored[])[3]!.shape as Stored).points = 2; })).toThrow("shape points");
+    const matted = (stored: Stored) => (stored.clips as Stored[]).find((clip) => clip.matte === "alpha")!;
+    expect(broken((stored) => { (matted(stored).mask as Stored).shape = "triangle"; })).toThrow("mask shape");
+    expect(broken((stored) => { matted(stored).matte = "difference"; })).toThrow("matte mode");
   });
   it("reports counts and lengths the record cannot hold before a proposal is built", () => {
     let document = emptyTimeline();

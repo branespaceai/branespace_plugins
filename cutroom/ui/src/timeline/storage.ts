@@ -1,4 +1,4 @@
-import { EFFECT_CATALOG, HEX_COLOR, TRANSITION_LABELS, type EffectType, type TitleSpec, type TransitionType } from "./effects";
+import { EFFECT_CATALOG, HEX_COLOR, MASK_SHAPES, MATTE_MODES, SHAPE_LIMITS, SHAPE_TYPES, TRANSITION_LABELS, type ClipMask, type EffectType, type ShapeSpec, type TitleSpec, type TransitionType } from "./effects";
 import { ANIMATED_PROPERTIES, MAX_KEYFRAMES, PROPERTY_RANGES, type AnimatedProperty, type ClipAnimation, type Keyframe } from "./keyframes";
 import { MEDIA_KINDS, TIMELINE_SCHEMA, validateTimeline, type ClipEffect, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineTrack } from "./model";
 
@@ -22,12 +22,19 @@ function storedTitle(title: TitleSpec): Stored {
   if (title.background !== null) out.background = title.background;
   return out;
 }
+function storedShape(shape: ShapeSpec): Stored {
+  const out: Stored = { type: shape.type, stroke_px: shape.stroke_px, radius_milli: shape.radius_milli, points: shape.points, inner_milli: shape.inner_milli, width_milli: shape.width_milli, height_milli: shape.height_milli };
+  if (shape.fill !== null) out.fill = shape.fill;
+  if (shape.stroke !== null) out.stroke = shape.stroke;
+  return out;
+}
 function storedMedia(media: TimelineMedia): Stored {
   const out: Stored = { id: media.id, name: media.name, size_bytes: media.size_bytes, fingerprint: media.fingerprint, duration_us: media.duration_us, has_video: media.has_video, has_audio: media.has_audio };
   if (media.width !== null) out.width = media.width;
   if (media.height !== null) out.height = media.height;
   if (media.kind) out.kind = media.kind;
   if (media.title) out.title = storedTitle(media.title);
+  if (media.shape) out.shape = storedShape(media.shape);
   return out;
 }
 function storedTrack(track: TimelineTrack): Stored {
@@ -54,6 +61,9 @@ function storedClip(clip: TimelineClip): Stored {
   if (clip.transition_in) out.transition_in = { type: clip.transition_in.type, duration_us: clip.transition_in.duration_us };
   const animation = clip.animation ? storedAnimation(clip.animation) : null;
   if (animation) out.animation = animation;
+  if (clip.mask) out.mask = { shape: clip.mask.shape, x_milli: clip.mask.x_milli, y_milli: clip.mask.y_milli, width_milli: clip.mask.width_milli, height_milli: clip.mask.height_milli,
+    feather_milli: clip.mask.feather_milli, rotation_millideg: clip.mask.rotation_millideg, invert: clip.mask.invert };
+  if (clip.matte) out.matte = clip.matte;
   return out;
 }
 /** The record field for a timeline. Only declared fields are copied, so nothing outside the closed schema can leak in. */
@@ -117,15 +127,30 @@ function readTitle(value: unknown): TitleSpec {
     background: item.background === undefined ? null : color(item.background, "title background"), align: pick(item.align, "title alignment", ALIGNMENTS),
     y_milli: int(item.y_milli, "title position", 0, 1000), weight: pick(item.weight, "title weight", WEIGHTS) };
 }
+function readShape(value: unknown): ShapeSpec {
+  const item = record(value, "shape", ["type", "fill", "stroke", "stroke_px", "radius_milli", "points", "inner_milli", "width_milli", "height_milli"]);
+  const bounded = (key: keyof typeof SHAPE_LIMITS) => int(item[key], `shape ${key}`, ...SHAPE_LIMITS[key]);
+  return { type: pick(item.type, "shape type", SHAPE_TYPES), fill: item.fill === undefined ? null : color(item.fill, "shape fill"), stroke: item.stroke === undefined ? null : color(item.stroke, "shape stroke"),
+    stroke_px: bounded("stroke_px"), radius_milli: bounded("radius_milli"), points: bounded("points"), inner_milli: bounded("inner_milli"), width_milli: bounded("width_milli"), height_milli: bounded("height_milli") };
+}
+function readMask(value: unknown): ClipMask {
+  const item = record(value, "mask", ["shape", "x_milli", "y_milli", "width_milli", "height_milli", "feather_milli", "rotation_millideg", "invert"]);
+  return { shape: pick(item.shape, "mask shape", MASK_SHAPES), x_milli: int(item.x_milli, "mask x", ...PROPERTY_RANGES.mask_x_milli), y_milli: int(item.y_milli, "mask y", ...PROPERTY_RANGES.mask_y_milli),
+    width_milli: int(item.width_milli, "mask width", ...PROPERTY_RANGES.mask_width_milli), height_milli: int(item.height_milli, "mask height", ...PROPERTY_RANGES.mask_height_milli),
+    feather_milli: int(item.feather_milli, "mask feather", ...PROPERTY_RANGES.mask_feather_milli), rotation_millideg: int(item.rotation_millideg, "mask rotation", ...PROPERTY_RANGES.rotation_millideg),
+    invert: bool(item.invert, "mask invert") };
+}
 function readMedia(value: unknown): TimelineMedia {
-  const item = record(value, "media", ["id", "name", "size_bytes", "fingerprint", "duration_us", "width", "height", "has_video", "has_audio", "kind", "title"]);
+  const item = record(value, "media", ["id", "name", "size_bytes", "fingerprint", "duration_us", "width", "height", "has_video", "has_audio", "kind", "title", "shape"]);
   const media: TimelineMedia = { id: str(item.id, "media id", 1, STORAGE_LIMITS.id), name: str(item.name, "media name", 1, STORAGE_LIMITS.name),
     size_bytes: int(item.size_bytes, "media size", 0, Number.MAX_SAFE_INTEGER), fingerprint: str(item.fingerprint, "media fingerprint", 0, STORAGE_LIMITS.fingerprint),
     duration_us: int(item.duration_us, "media duration", 0, DAY), width: item.width === undefined ? null : int(item.width, "media width", 1, 16_384),
     height: item.height === undefined ? null : int(item.height, "media height", 1, 16_384), has_video: bool(item.has_video, "media video flag"), has_audio: bool(item.has_audio, "media audio flag") };
   if (item.kind !== undefined) media.kind = pick(item.kind, "media kind", MEDIA_KINDS);
   if (item.title !== undefined) media.title = readTitle(item.title);
+  if (item.shape !== undefined) media.shape = readShape(item.shape);
   if (media.kind === "title" && !media.title) fail("title media", "has no title");
+  if (media.kind === "shape" && !media.shape) fail("shape media", "has no shape");
   return media;
 }
 function readTrack(value: unknown): TimelineTrack {
@@ -154,7 +179,7 @@ function readAnimation(value: unknown): ClipAnimation {
   return animation;
 }
 function readClip(value: unknown): TimelineClip {
-  const item = record(value, "clip", ["id", "media_id", "track", "start_us", "in_us", "out_us", "gain_milli", "opacity_milli", "transform", "effects", "transition_in", "fade_in_us", "fade_out_us", "animation"]);
+  const item = record(value, "clip", ["id", "media_id", "track", "start_us", "in_us", "out_us", "gain_milli", "opacity_milli", "transform", "effects", "transition_in", "fade_in_us", "fade_out_us", "animation", "mask", "matte"]);
   const transform = record(item.transform, "clip transform", ["x_milli", "y_milli", "scale_milli", "rotation_millideg"]);
   const transition = item.transition_in === undefined ? null : record(item.transition_in, "transition", ["type", "duration_us"]);
   const range = (property: AnimatedProperty) => PROPERTY_RANGES[property];
@@ -167,6 +192,8 @@ function readClip(value: unknown): TimelineClip {
     transition_in: transition === null ? null : { type: pick(transition.type, "transition type", TRANSITION_TYPES), duration_us: int(transition.duration_us, "transition length", 1, DAY) },
     fade_in_us: int(item.fade_in_us, "clip fade in", 0, DAY), fade_out_us: int(item.fade_out_us, "clip fade out", 0, DAY) };
   if (item.animation !== undefined) clip.animation = readAnimation(item.animation);
+  if (item.mask !== undefined) clip.mask = readMask(item.mask);
+  if (item.matte !== undefined) clip.matte = pick(item.matte, "matte mode", MATTE_MODES);
   return clip;
 }
 /** Reads a stored timeline strictly; anything outside the schema or the timeline invariants throws with the reason. */

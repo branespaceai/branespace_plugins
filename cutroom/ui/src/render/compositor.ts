@@ -1,4 +1,4 @@
-import type { TransitionType } from "../timeline/effects";
+import type { ClipMask, MatteMode, TransitionType } from "../timeline/effects";
 import type { ClipEffect, ClipTransform } from "../timeline/model";
 import { BLUR_FRAGMENT, LAYER_FRAGMENT, QUAD_VERTEX } from "./shaders";
 
@@ -11,8 +11,13 @@ export interface Layer {
   opacity: number;
   effects: readonly ClipEffect[];
   transition?: { type: TransitionType; progress: number };
+  /** A rectangle or ellipse in the layer's own frame, evaluated at the current time. */
+  mask?: ClipMask;
+  /** Another layer drawn alone into a frame-sized target, then used as this layer's alpha or luma matte. */
+  matte?: { layer: Layer; mode: MatteMode };
 }
 interface Target { framebuffer: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number }
+const MATTE_CODES: Record<MatteMode, number> = { alpha: 1, alpha_inverted: 2, luma: 3, luma_inverted: 4 };
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)!;
@@ -64,6 +69,7 @@ export class Compositor {
   private readonly sourceTexture: WebGLTexture;
   private readonly vao: WebGLVertexArrayObject;
   private targets: [Target, Target] | null = null;
+  private matteTarget: Target | null = null;
   private disposed = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -124,6 +130,26 @@ export class Compositor {
     for (const target of this.targets) { this.gl.deleteFramebuffer(target.framebuffer); this.gl.deleteTexture(target.texture); }
     this.targets = null;
   }
+  /** A frame-sized target for track mattes, separate from the blur pair, which follows the layer's size. */
+  private ensureMatteTarget(width: number, height: number): Target {
+    const gl = this.gl;
+    if (this.matteTarget && this.matteTarget.width === width && this.matteTarget.height === height) return this.matteTarget;
+    this.disposeMatteTarget();
+    const texture = this.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const framebuffer = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.matteTarget = { framebuffer, texture, width, height };
+    return this.matteTarget;
+  }
+  private disposeMatteTarget(): void {
+    if (!this.matteTarget) return;
+    this.gl.deleteFramebuffer(this.matteTarget.framebuffer); this.gl.deleteTexture(this.matteTarget.texture);
+    this.matteTarget = null;
+  }
   /** Blurs the uploaded source texture into a render target at source resolution; returns the texture to sample. */
   private blur(radius: number, width: number, height: number): WebGLTexture {
     const gl = this.gl;
@@ -149,7 +175,7 @@ export class Compositor {
     gl.enable(gl.BLEND);
     return source;
   }
-  /** Draws the layers in order onto the canvas over black. */
+  /** Draws the layers in order onto the canvas over black; a layer with a matte first draws the matte layer alone into the matte target. */
   render(layers: readonly Layer[]): void {
     if (this.disposed) return;
     const gl = this.gl;
@@ -161,6 +187,25 @@ export class Compositor {
     gl.bindVertexArray(this.vao);
     for (const layer of layers) {
       if (layer.opacity <= 0) continue;
+      let matte: WebGLTexture | null = null;
+      if (layer.matte) {
+        const target = this.ensureMatteTarget(width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+        gl.viewport(0, 0, width, height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        this.drawLayer(layer.matte.layer, width, height, target.framebuffer, null, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, width, height);
+        matte = target.texture;
+      }
+      this.drawLayer(layer, width, height, null, matte, layer.matte ? MATTE_CODES[layer.matte.mode] : 0);
+    }
+  }
+  /** Draws one layer into the bound target: upload, optional blur, then the layer pass with effects, mask and matte. */
+  private drawLayer(layer: Layer, width: number, height: number, framebuffer: WebGLFramebuffer | null, matte: WebGLTexture | null, matteCode: number): void {
+    const gl = this.gl;
+    {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.sourceTexture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -170,12 +215,26 @@ export class Compositor {
       if (radius > 0) {
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         texture = this.blur(radius, layer.width, layer.height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, width, height);
       }
       const program = this.layerProgram;
       gl.useProgram(program);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform1i(this.uniform(program, "u_tex"), 0);
+      const mask = layer.mask;
+      gl.uniform1i(this.uniform(program, "u_mask"), mask ? (mask.shape === "rectangle" ? 1 : 2) : 0);
+      gl.uniform2f(this.uniform(program, "u_maskCenter"), 0.5 + (mask?.x_milli ?? 0) / 1000, 0.5 - (mask?.y_milli ?? 0) / 1000);
+      gl.uniform2f(this.uniform(program, "u_maskHalf"), (mask?.width_milli ?? 0) / 2000, (mask?.height_milli ?? 0) / 2000);
+      gl.uniform1f(this.uniform(program, "u_maskFeather"), (mask?.feather_milli ?? 0) / 1000);
+      gl.uniform1f(this.uniform(program, "u_maskRotation"), ((mask?.rotation_millideg ?? 0) / 1000) * (Math.PI / 180));
+      gl.uniform1i(this.uniform(program, "u_maskInvert"), mask?.invert ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, matte ?? texture);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(this.uniform(program, "u_matteTex"), 1);
+      gl.uniform1i(this.uniform(program, "u_matte"), matte ? matteCode : 0);
+      gl.uniform2f(this.uniform(program, "u_resolution"), width, height);
       gl.uniformMatrix3fv(this.uniform(program, "u_matrix"), false, layerMatrix(layer, width, height));
       gl.uniform2f(this.uniform(program, "u_texSize"), layer.width, layer.height);
       gl.uniform1f(this.uniform(program, "u_opacity"), Math.max(0, Math.min(1, layer.opacity)));
@@ -209,6 +268,7 @@ export class Compositor {
     if (this.disposed) return;
     this.disposed = true;
     this.disposeTargets();
+    this.disposeMatteTarget();
     this.gl.deleteTexture(this.sourceTexture);
     this.gl.deleteProgram(this.layerProgram);
     this.gl.deleteProgram(this.blurProgram);
