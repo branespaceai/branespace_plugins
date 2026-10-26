@@ -110,6 +110,7 @@ export function CommandPanel(props: CommandPanelProps) {
             </>}>{(shape) => <>
               <Rollout title="Name and Color"><NameAndColor session={session} node={shape()} /></Rollout>
               <ModifierRollouts session={session} node={shape()} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
+                onEditLevel={(level) => props.subs.editLevel(level)}
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />} />
             </>}</Show>
             <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>

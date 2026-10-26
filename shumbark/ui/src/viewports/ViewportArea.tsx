@@ -5,6 +5,7 @@ import type { GridSettings, Scene } from "../document/scene";
 import type { Region } from "../interaction/picking";
 import type { PointerTool, ViewportPointer } from "../interaction/tools";
 import { viewCamera } from "./camera";
+import type { GizmoState } from "./gizmo";
 import type { Overlay } from "./overlay";
 import { layoutSlots, toNdc, type SlotRect } from "./layout";
 import { orbitView, panView, wheelFactor, zoomView } from "./navigation";
@@ -33,6 +34,10 @@ export interface ViewportAreaProps {
   region?: { slot: number; region: Region } | undefined;
   /** Sub-object editing's overlay of the editable mesh being edited. */
   overlay?: Overlay | undefined;
+  /** The transform gizmo, while one shows. */
+  gizmo?: GizmoState | undefined;
+  /** The pointer over a viewport with no button held, at most once a frame, or undefined once it leaves or presses. */
+  onHover?(pointer: ViewportPointer | undefined): void;
   /** The scene's cameras, which the label menus offer as views. */
   cameras?: readonly { readonly id: string; readonly name: string }[];
   /** Per viewport, the camera it looks through. */
@@ -91,6 +96,25 @@ export function ViewportArea(props: ViewportAreaProps) {
   // Capture is best effort: a pointer that is already gone cannot be captured, and the drag still follows moves.
   const capture = (event: PointerEvent) => { try { container.setPointerCapture?.(event.pointerId); } catch { /* not capturable */ } };
   const release = (event: PointerEvent) => { if (container.hasPointerCapture?.(event.pointerId)) container.releasePointerCapture(event.pointerId); };
+  let hovering: { event: PointerEvent; frame: number } | undefined;
+  const hoverAt = (event: PointerEvent) => {
+    if (!props.onHover) return;
+    if (hovering) { hovering.event = event; return; }
+    hovering = {
+      event, frame: requestAnimationFrame(() => {
+        const last = hovering!.event;
+        hovering = undefined;
+        const rect = slotAt(local(last));
+        props.onHover?.(rect ? pointerFor(rect.slot, last) : undefined);
+      }),
+    };
+  };
+  const endHover = () => {
+    if (hovering) cancelAnimationFrame(hovering.frame);
+    hovering = undefined;
+    props.onHover?.(undefined);
+  };
+  onCleanup(() => { if (hovering) cancelAnimationFrame(hovering.frame); });
   // A new tool starts fresh; the App cancels whatever the previous one had in progress.
   createEffect(on(() => props.editTool, () => { edit = undefined; }, { defer: true }));
 
@@ -132,12 +156,14 @@ export function ViewportArea(props: ViewportAreaProps) {
   createEffect(() => renderer?.setGrid(props.grid, props.gridVisible));
   createEffect(() => renderer?.setObjects(props.scene, props.selection));
   createEffect(() => renderer?.setOverlay(props.overlay));
+  createEffect(() => renderer?.setGizmo(props.gizmo));
 
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as Element;
     // Solid bubbles delegated events from portal content (an open label menu) through the component tree;
     // only presses on the viewports themselves may activate a viewport or start a drag.
     if (!container.contains(target)) return;
+    endHover();
     const label = target.closest<HTMLElement>(".sb-viewport-label");
     if (label) {
       const slot = Number(label.closest<HTMLElement>(".sb-viewport")?.dataset.slot);
@@ -189,6 +215,7 @@ export function ViewportArea(props: ViewportAreaProps) {
   };
 
   const onPointerMove = (event: PointerEvent) => {
+    if (!drag && !edit && event.buttons === 0) hoverAt(event);
     if (!drag && edit && props.editTool) {
       const pointer = pointerFor(edit.slot, event);
       if (pointer) props.editTool.move(pointer);
@@ -233,7 +260,7 @@ export function ViewportArea(props: ViewportAreaProps) {
   }
 
   return <div class="sb-viewports" ref={container} data-tool={props.tool} data-edit={props.editMode}
-    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
+    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerLeave={endHover}
     onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
     onAuxClick={(event) => event.preventDefault()} onContextMenu={(event) => event.preventDefault()}>
     <canvas class="sb-viewport-canvas" ref={canvas} aria-hidden="true" />

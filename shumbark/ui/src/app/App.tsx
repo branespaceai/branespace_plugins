@@ -30,6 +30,7 @@ import {
 import { createCameraSlots } from "./cameraSlots";
 import { copyText } from "./clipboard";
 import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
+import type { Constraint } from "../interaction/constraints";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "./MenuBar";
 import { createMaterialSlots } from "./materialSlots";
@@ -243,10 +244,9 @@ export function App(props: { view?: BraneView }) {
       case "tool_scale": return choose({ kind: "scale" });
       case "toggle_snap": return editing.toggleSnap();
       case "toggle_angle_snap": return editing.toggleAngleSnap();
-      case "constrain_x": return editing.constrain("x");
-      case "constrain_y": return editing.constrain("y");
-      case "constrain_z": return editing.constrain("z");
-      case "constrain_xy": return editing.constrain("xy");
+      case "constrain_x": case "constrain_y": case "constrain_z": case "constrain_xy": case "constrain_yz": case "constrain_zx":
+        return editing.constrain(command.slice("constrain_".length) as Constraint);
+      case "cycle_plane": return editing.cyclePlane();
       case "clone": return actions.cloneSelection();
       case "sub_vertex": return editing.subs.toggleLevel("vertex");
       case "sub_edge": return editing.subs.toggleLevel("edge");
@@ -335,7 +335,7 @@ export function App(props: { view?: BraneView }) {
     ["Open a scene", shortcutLabel("open", mac)], ["Save", shortcutLabel("save", mac)], ["Save As", shortcutLabel("save_as", mac)],
     ["Undo", shortcutLabel("undo", mac)], ["Redo", shortcutLabel("redo", mac)],
     ["Select Object, Select and Move, Rotate, Scale", "Q, W, E, R"], ["Snap to grid points, Angle Snap", "S, A"],
-    ["Restrict to X, Y, Z or the XY plane", "F5, F6, F7, F8"], ["Move, rotate or scale a copy", "Shift + drag"],
+    ["Restrict to X, Y or Z; go round the XY, YZ and ZX planes", "F5, F6, F7; F8"], ["Move, rotate or scale a copy", "Shift + drag"],
     ["Clone the selection", shortcutLabel("clone", mac)], ["Delete the selection", "Delete"],
     ["Vertex, Edge, Polygon, Element sub-objects (editable meshes)", "1, 2, 4, 5"],
     ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
@@ -399,8 +399,8 @@ export function App(props: { view?: BraneView }) {
     {toolButton("Rotate", "Select and Rotate (E)", () => editing.mainTool().kind === "rotate", () => choose({ kind: "rotate" }))}
     {toolButton("Scale", "Select and Uniform Scale (R)", () => editing.mainTool().kind === "scale", () => choose({ kind: "scale" }))}
     <span class="sb-tools-gap" aria-hidden="true" />
-    {(["x", "y", "z", "xy"] as const).map((axis, index) => toolButton(CONSTRAINT_LABELS[axis],
-      axis === "xy" ? "Restrict to the view's XY plane (F8)" : `Restrict to ${CONSTRAINT_LABELS[axis]} (F${5 + index})`,
+    {(["x", "y", "z", "xy", "yz", "zx"] as const).map((axis, index) => toolButton(CONSTRAINT_LABELS[axis],
+      axis.length === 2 ? `Restrict to the ${CONSTRAINT_LABELS[axis]} plane (F8 goes round the planes)` : `Restrict to ${CONSTRAINT_LABELS[axis]} (F${5 + index})`,
       () => editing.constraint() === axis, () => editing.constrain(axis)))}
     <span class="sb-tools-gap" aria-hidden="true" />
     {toolButton("Snap", "Snap to grid points (S)", editing.snapping, () => editing.toggleSnap())}
@@ -412,7 +412,8 @@ export function App(props: { view?: BraneView }) {
     <main class="sb-main">
       <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.context()}
+        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay()}
+        onHover={editing.hover} gizmo={editing.gizmo()}
         cameras={sceneCameras()} cameraSlots={cameras.slots()} onCamera={(slot, id) => cameras.show(slot, id)}
         onEditIdleCancel={() => { if (editing.creating()) choose({ kind: "select" }); }}
         onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}

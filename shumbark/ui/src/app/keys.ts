@@ -7,7 +7,7 @@ export type Command =
   | "open" | "save" | "save_as" | "undo" | "redo"
   | "toggle_maximize" | "toggle_grid" | "zoom_extents_all" | "cancel_tool"
   | "toggle_wireframe" | "toggle_edged_faces"
-  | "tool_select" | "tool_move" | "tool_rotate" | "tool_scale" | "toggle_snap" | "toggle_angle_snap" | `constrain_${Constraint}`
+  | "tool_select" | "tool_move" | "tool_rotate" | "tool_scale" | "toggle_snap" | "toggle_angle_snap" | `constrain_${Constraint}` | "cycle_plane"
   | "clone" | `sub_${SubLevel}`
   | "delete" | "select_all" | "select_none" | "select_invert" | "select_by_name"
   | `view_${ViewType}` | "view_camera" | "camera_from_view"
@@ -25,8 +25,8 @@ export interface KeyLike {
 const VIEW_KEYS: Record<string, ViewType> = { KeyT: "top", KeyF: "front", KeyL: "left", KeyP: "perspective", KeyB: "bottom" };
 /** Sub-object levels on 1, 2, 4 and 5, as for the classic editable mesh (3 was its triangle level). */
 const LEVEL_KEYS: Record<string, SubLevel> = { Digit1: "vertex", Digit2: "edge", Digit4: "polygon", Digit5: "element" };
-/** Axis constraints on F5 to F8, as in the classic modeller; F5 never reloads the Studio (see App). */
-const CONSTRAINT_KEYS: Record<string, Constraint> = { F5: "x", F6: "y", F7: "z", F8: "xy" };
+/** Axis constraints on F5 to F7, and F8 going round the planes, as in the classic modeller; F5 never reloads the Studio (see App). */
+const CONSTRAINT_KEYS: Record<string, Constraint> = { F5: "x", F6: "y", F7: "z" };
 
 export function isMacPlatform(platform: string): boolean {
   return /Mac|iPhone|iPad/i.test(platform);
@@ -80,6 +80,7 @@ export function commandFor(event: KeyLike, mac: boolean): Command | undefined {
   if (level) return `sub_${level}`;
   const constraint = CONSTRAINT_KEYS[code];
   if (constraint) return `constrain_${constraint}`;
+  if (code === "F8") return "cycle_plane";
   if (code === "KeyH") return "select_by_name";
   if (code === "KeyG") return "toggle_grid";
   if (code === "KeyZ") return "zoom_extents_all";
@@ -107,7 +108,7 @@ export function shortcutLabel(command: Command, mac: boolean): string | undefine
     case "constrain_x": return "F5";
     case "constrain_y": return "F6";
     case "constrain_z": return "F7";
-    case "constrain_xy": return "F8";
+    case "cycle_plane": return "F8";
     case "clone": return `${mod}V`;
     case "sub_vertex": return "1";
     case "sub_edge": return "2";

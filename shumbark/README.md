@@ -4,13 +4,13 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.7 is an R&D preview: you can build scenes from the standard
+Release 0.0.8 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
 stack, edit them as meshes, give them materials, light them, place cameras,
 render images, and bring models in from and out to other programs.
 Animation comes in a later release.
 
-## What works in 0.0.7
+## What works in 0.0.8
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -28,9 +28,16 @@ Animation comes in a later release.
 - **Transforms**: Select and Move, Select and Rotate, and Select and
   Uniform Scale. Press on an object and drag; rotating and scaling follow
   the pointer up or down. Restrict moves and rotations to the view's X, Y
-  or Z axis or its XY plane, and turn in 5° steps with Angle Snap. A single
-  object turns and scales about its pivot, several about their shared
-  centre. Shift-drag transforms a copy; Edit > Clone copies in place.
+  or Z axis or its XY, YZ or ZX plane (F8 goes round the planes), and turn
+  in 5° steps with Angle Snap. A single object turns and scales about its
+  pivot, several about their shared centre. Shift-drag transforms a copy;
+  Edit > Clone copies in place.
+- **Transform gizmo**: with Move, Rotate or Scale on, the selection shows
+  a gizmo at its pivot in every viewport: arrows and plane squares for
+  Move, rings for Rotate, a triangle for Scale. The chosen constraint shows
+  yellow and the handle under the pointer white; drag a handle to move,
+  turn or scale along it, which also makes it the constraint. Handles a
+  view sees edge-on are left out of it.
 - **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
   Stretch, Spherify and MeshSmooth, with their classic parameters. A new
   modifier goes just above the current stack entry; switch modifiers off,
@@ -38,16 +45,19 @@ Animation comes in a later release.
   the bottom included, to edit its parameters. Deformers work along an
   axis through the object's pivot, optionally within limits; MeshSmooth
   subdivides up to four times and stops before a million faces.
-- **Editable meshes**: Model > Convert to Editable Mesh, or Collapse in the
-  Modifier Stack, bakes an object and its modifiers into polygons. Choose
-  Vertex, Edge, Polygon or Element (1, 2, 4, 5) and select by clicking or
-  dragging a region; Move, Rotate and Scale then work on the selected
-  sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
+- **Editable meshes**: choose Vertex, Edge, Polygon or Element (1, 2, 4, 5,
+  or the Selection rollout in the Modify panel) and a parametric object
+  becomes an editable mesh in one undo step, ready to edit; Convert to
+  Editable Mesh in the Modifier Stack or the Model menu does the same
+  without choosing a level. Select by clicking or dragging a region, with
+  what a click would pick highlighted under the pointer; Move, Rotate and
+  Scale then work on the selected sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
   Inset spinners (drag them and watch), Bevel, Weld Selected and Collapse.
   Editable meshes are saved in the scene file as binary mesh data.
 - **Lights**: Omni, Free Spot and Free Direct under Lights in the Create
-  tab (or the Model menu). Click in a viewport to place one ten grid
-  squares in front of the construction plane, shining into it. Each has
+  tab (or the Model menu). Click in a viewport to place one where you
+  click, ten grid squares in front of the construction plane (or halfway
+  to the eye, if that is nearer), shining into it. Each has
   On, Color, Multiplier and Cast Shadows; a spot light also has Hotspot and
   Falloff, and a selected spot shows its cones. Lights do not fade with
   distance, and hidden lights still shine. Once the scene has a light, the
@@ -108,7 +118,9 @@ Animation comes in a later release.
   Perspective shaded, with default lights that follow each view until the
   scene has lights. Objects show their material, or else their colour.
 - **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
-  and Help. Animation is not built yet and is shown as not available.
+  and Help. Once a menu is open, moving the pointer over another title
+  opens that one, and the arrow keys move between menus. Animation is not
+  built yet and is shown as not available.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
   with a maximize toggle and Zoom Extents All.
@@ -154,7 +166,7 @@ bar shows when there are some.
 | Open, Save, Save As | Ctrl+O, Ctrl+S, Ctrl+Shift+S (⌘ on a Mac) |
 | Undo, Redo | Ctrl+Z, Ctrl+Y (⌘Z, ⇧⌘Z on a Mac) |
 | Select Object, Move, Rotate, Scale | Q, W, E, R |
-| Restrict to X, Y, Z or the XY plane | F5, F6, F7, F8 |
+| Restrict to X, Y or Z; go round the XY, YZ and ZX planes | F5, F6, F7; F8 |
 | Move, rotate or scale a copy | Shift + drag |
 | Clone the selection | Ctrl+V (⌘V on a Mac) |
 | Vertex, Edge, Polygon, Element (editable meshes) | 1, 2, 4, 5 |
