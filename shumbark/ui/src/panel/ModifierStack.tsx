@@ -2,9 +2,11 @@ import { Button } from "@brane-uikit";
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { setParam } from "../document/edits";
 import { evaluateNode } from "../document/evaluate";
+import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
 import type { GeometryNode, Modifier, StackEntry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam } from "../document/stack";
+import type { SubLevel } from "../geometry/mesh/editing";
 import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { Parameters } from "./Parameters";
@@ -25,6 +27,8 @@ export function ModifierRollouts(props: {
   editMesh?: () => JSX.Element;
   /** Collapse bakes the stack into an editable mesh. */
   onCollapse?: () => void;
+  /** Choosing a sub-object level on a parametric object, which turns it into an editable mesh. */
+  onEditLevel?: (level: SubLevel) => void;
 }) {
   const baseLabel = () => (props.node.type === "mesh" ? "Editable Mesh" : PRIMITIVES[props.node.kind].label);
   const [chosen, setChosen] = createSignal<ReadonlyMap<string, string>>(new Map());
@@ -92,10 +96,23 @@ export function ModifierRollouts(props: {
         <Button variant="quiet" size="small" disabled={!current() || index() === 0} onClick={() => move(-1)}>Down</Button>
         <Button variant="quiet" size="small" disabled={!current()} onClick={remove}>Remove</Button>
         <Button variant="quiet" size="small" title="Bake the object and its modifiers into an editable mesh"
-          disabled={props.node.type === "mesh" && props.node.modifiers.length === 0} onClick={() => props.onCollapse?.()}>Collapse</Button>
+          disabled={props.node.type === "mesh" && props.node.modifiers.length === 0} onClick={() => props.onCollapse?.()}>
+          {props.node.type === "primitive" ? "Convert to Editable Mesh" : "Collapse"}
+        </Button>
       </div>
       <Show when={note()}><p class="sb-panel-note">{note()}</p></Show>
     </Rollout>
+    <Show when={props.node.type === "primitive" && props.onEditLevel}>{(edit) =>
+      <Rollout title="Selection">
+        <div class="sb-choice-buttons sb-levels" role="group" aria-label="Sub-object level">
+          <For each={SUB_LEVELS}>{(choice) =>
+            <button type="button" class="sb-choice-button" aria-pressed={false} title={`Edit ${SUB_LABELS[choice].toLowerCase()} sub-objects`}
+              onClick={() => edit()(choice)}>{SUB_LABELS[choice]}</button>}
+          </For>
+        </div>
+        <p class="sb-panel-note">Choosing a level turns the {baseLabel()} into an editable mesh, in one undo step.</p>
+      </Rollout>}
+    </Show>
     <Show when={currentModifier()} fallback={
       <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.editMesh?.()}>{(primitive) =>
         <Rollout title={`${PRIMITIVES[primitive().kind].label} Parameters`}>

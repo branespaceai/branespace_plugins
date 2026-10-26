@@ -3,16 +3,20 @@
  * its selection, and the commands on it. Selecting sub-objects is not an undo step; their indices are checked
  * against the mesh whenever they are read, so an undo that changes the topology never leaves a stale selection.
  */
-import { createSignal } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 import { geometry } from "../document/edits";
-import { detachFaces, editMesh } from "../document/editmesh";
+import { collapseNodes, detachFaces, editMesh } from "../document/editmesh";
 import type { MeshNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import {
   collapseVertices, edgeKey, flipFaces, removeFaces, selectedFaces, selectedVertices, weldVertices, type SubLevel,
 } from "../geometry/mesh/editing";
 import { faceCount, uniqueEdges, vertexCount, type PolyMesh } from "../geometry/mesh/polymesh";
-import { subObjects, type SubContext } from "../interaction/tools";
+import { pickSubObjects } from "../interaction/subobjects";
+import { subObjects, type SubContext, type ViewportPointer } from "../interaction/tools";
+import type { Overlay } from "../viewports/overlay";
+
+const NONE: ReadonlySet<number> = new Set();
 
 export const SUB_LEVELS: readonly SubLevel[] = ["vertex", "edge", "polygon", "element"];
 export const SUB_LABELS: Readonly<Record<SubLevel, string>> = { vertex: "Vertex", edge: "Edge", polygon: "Polygon", element: "Element" };
@@ -60,9 +64,24 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
       select: (items) => setState({ node: node.id, level: current.level, items: new Set(items) }),
     };
   };
+  // Editing ends once its object is no longer the one selected editable mesh, as after another selection or an
+  // undone conversion; it does not come back by itself when the object becomes a mesh again.
+  createEffect(() => {
+    const current = state();
+    if (current && current.node !== target()?.id) setState(undefined);
+  });
   const level = () => context()?.level;
+  const [hovered, setHovered] = createSignal<ReadonlySet<number>>(NONE);
+  /** What a click at the pointer would pick, for the overlay to highlight; nothing without a pointer. */
+  const hover = (pointer: ViewportPointer | undefined) => {
+    const sub = context();
+    const hits = sub && pointer ? pickSubObjects(sub.node, sub.level, { ...pointer, ortho: pointer.state.kind === "ortho" }) : [];
+    const current = hovered();
+    if (hits.length !== current.size || !hits.every((hit) => current.has(hit))) setHovered(hits.length ? new Set(hits) : NONE);
+  };
   const setLevel = (next: SubLevel | undefined) => {
     interrupt();
+    setHovered(NONE);
     const node = target();
     setState(next && node ? { node: node.id, level: next, items: new Set<number>() } : undefined);
     prompt(next && node ? `Editing ${SUB_LABELS[next].toLowerCase()} sub-objects of ${node.name}; choose the level again to stop.` : "Editing whole objects.");
@@ -75,13 +94,29 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
   };
   const clear = (sub: SubContext) => sub.select([]);
 
+  /**
+   * The level keys (1, 2, 4, 5) and level buttons: choose a level, or stop when it is already chosen. A
+   * parametric object becomes an editable mesh first, as one undo step, so its parts can be edited at once.
+   */
+  const editLevel = (next: SubLevel) => {
+    const ids = session.selection();
+    const node = ids.length === 1 ? geometry(session.scene(), ids[0]) : undefined;
+    if (!node) return prompt("Select one object to edit its vertices, edges, polygons or elements.");
+    if (node.type === "mesh") return setLevel(level() === next ? undefined : next);
+    interrupt();
+    session.apply(`Convert ${node.name} to Editable Mesh`, (scene) => collapseNodes(scene, [node.id]));
+    setLevel(next);
+    prompt(`Converted ${node.name} to an editable mesh to edit its ${SUB_LABELS[next].toLowerCase()} sub-objects; Undo brings its parameters back.`);
+  };
+
   return {
-    context, level, setLevel,
-    /** The level keys (1, 2, 4, 5): choose a level, or stop when it is already chosen. */
-    toggleLevel: (next: SubLevel) => {
-      if (!target()) return prompt("Sub-objects belong to editable meshes: convert the object first (Model > Convert to Editable Mesh).");
-      setLevel(level() === next ? undefined : next);
+    context, level, setLevel, editLevel, hover, hovered,
+    /** What the viewports draw over the mesh being edited. */
+    overlay: (): Overlay | undefined => {
+      const sub = context();
+      return sub && { node: sub.node, level: sub.level, items: sub.items, hovered: hovered() };
     },
+    toggleLevel: editLevel,
     selectAll: () => { const sub = context(); if (sub) sub.select(allSubObjects(sub.node.mesh, sub.level)); },
     selectNone: () => context()?.select([]),
     selectInvert: () => {

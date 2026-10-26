@@ -7,7 +7,7 @@ import { fileCoordinate, tidy, type Transform } from "../document/nodes";
 import { rotationDegrees } from "../document/transforms";
 import { fitParam, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
-import { cross, ORTHO_AXES, type Vec3, type ViewState } from "../viewports/views";
+import { viewFrame, type Vec3, type ViewState } from "../viewports/views";
 
 export type Vec2 = readonly [number, number];
 export type CreationStep = "base" | "radius" | "height" | "radius2";
@@ -28,13 +28,10 @@ export const STEP_PROMPTS: Readonly<Record<CreationStep, string>> = {
 
 /** A construction plane through the origin: its screen-aligned axes and the normal towards the viewer. */
 export interface ConstructionPlane { readonly right: Vec3; readonly up: Vec3; readonly normal: Vec3 }
-const HOME_PLANE: ConstructionPlane = { right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1] };
 
 /** Orthographic views build on the plane facing them; Perspective builds on the home grid. */
 export function constructionPlane(state: ViewState): ConstructionPlane {
-  if (state.kind === "perspective") return HOME_PLANE;
-  const { right, up } = ORTHO_AXES[state.type];
-  return { right, up, normal: cross(right, up) };
+  return viewFrame(state);
 }
 
 export interface Creation {

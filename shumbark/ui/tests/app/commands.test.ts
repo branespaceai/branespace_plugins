@@ -32,7 +32,7 @@ describe("keyboard", () => {
     expect([commandFor(key("KeyA", { ctrlKey: true }), false), commandFor(key("KeyD", { metaKey: true }), true), commandFor(key("Backspace"), true)])
       .toEqual(["select_all", "select_none", "delete"]);
     expect(["KeyE", "KeyR", "KeyA", "F5", "F6", "F7", "F8"].map((code) => commandFor(key(code), false)))
-      .toEqual(["tool_rotate", "tool_scale", "toggle_angle_snap", "constrain_x", "constrain_y", "constrain_z", "constrain_xy"]);
+      .toEqual(["tool_rotate", "tool_scale", "toggle_angle_snap", "constrain_x", "constrain_y", "constrain_z", "cycle_plane"]);
     expect([commandFor(key("KeyV", { metaKey: true }), true), commandFor(key("KeyV"), false), shortcutLabel("clone", false)]).toEqual(["clone", undefined, "Ctrl+V"]);
     // Some synthetic and assistive inputs send no `code`; letters and named keys still work.
     expect([commandFor(key("", { key: "v", metaKey: true }), true), commandFor(key("", { key: "F5" }), false), commandFor(key("", { key: "é" }), false)])

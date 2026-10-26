@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Vector2 } from "three";
+import { Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { createSpecs } from "../../src/app/editing";
 import { ComputeClient } from "../../src/compute/client";
@@ -9,9 +9,9 @@ import { newScene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/document/session";
 import { defaults } from "../../src/geometry/objects/params";
 import { pickables, pickRegion } from "../../src/interaction/picking";
-import { placeTool } from "../../src/interaction/placing";
+import { placePrompt, placeTool } from "../../src/interaction/placing";
 import { pickAt, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
-import { viewCamera } from "../../src/viewports/camera";
+import { viewCamera, viewRay } from "../../src/viewports/camera";
 import { homeDisplay, homeView, type ViewState } from "../../src/viewports/views";
 
 const grid = newScene().grid;
@@ -46,6 +46,18 @@ describe("placing lights and cameras", () => {
     expect(camera).toMatchObject({ type: "camera", name: "Camera001", params: { fov: 45, target_distance: 160 } });
     expect(camera.transform.position).toEqual([-10, -100, 0]);
     expect(camera.transform.rotation).toEqual([90, 0, 0]);
+  });
+
+  it("put a light under the pointer in Perspective, raised along the view at most halfway to the eye", () => {
+    const { session, context } = setup();
+    const at = pointer(homeView("perspective", grid), 100, 120, true);
+    placeTool(context, "omni").down(at);
+    const light = session.scene().nodes[0] as LightNode;
+    // The home view's eye is 150 units up, so the light stops at 75 rather than at ten grid squares.
+    expect(light.transform.position[2]).toBeCloseTo(75, 6);
+    const ray = viewRay(at.camera, { x: 0, y: -0.2 });
+    expect(new Vector3(...light.transform.position).sub(ray.origin).normalize().dot(ray.direction)).toBeCloseTo(1, 6);
+    expect([placePrompt("omni"), placePrompt("spot")]).toEqual(["Click in a viewport to place an Omni.", "Click in a viewport to place a Free Spot."]);
   });
 
   it("snap to the grid when snapping is on", () => {

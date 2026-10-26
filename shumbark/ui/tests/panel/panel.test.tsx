@@ -140,7 +140,8 @@ describe("Command Panel", () => {
   it("collapses an object into an editable mesh and extrudes its polygons live, as one undo step", () => {
     const { root, session, subs } = mount("modify");
     const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;
-    button("Collapse").click();
+    // On a parametric object the stack's Collapse reads Convert to Editable Mesh.
+    button("Convert to Editable Mesh").click();
     expect([session.scene().nodes[0]!.type, session.undoLabel(), button("Collapse").disabled]).toEqual(["mesh", "Collapse", true]);
     expect([...root.querySelectorAll(".sb-stack-row")].map((row) => row.textContent)).toEqual(["Editable Mesh"]);
     button("Polygon").click();
@@ -186,5 +187,17 @@ describe("Command Panel", () => {
     expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters"]);
     [...root.querySelectorAll<HTMLButtonElement>(".sb-categories button")].find((button) => button.textContent === "Cameras")!.click();
     expect(types()).toEqual(["Free Camera"]);
+  });
+
+  it("lets a parametric object's vertices, edges and polygons be edited from the Modify panel", () => {
+    const { root, session, subs } = mount("modify");
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label);
+    expect(button("Convert to Editable Mesh")).toBeDefined();
+    button("Polygon")!.click();
+    expect([session.scene().nodes[0]!.type, subs.level(), session.undoLabel()]).toEqual(["mesh", "polygon", "Convert Box001 to Editable Mesh"]);
+    // The mesh now shows its own Selection rollout, and the level buttons stop editing as before.
+    expect(button("Collapse")).toBeDefined();
+    session.undo();
+    expect([session.scene().nodes[0]!.type, subs.level()]).toEqual(["primitive", undefined]);
   });
 });

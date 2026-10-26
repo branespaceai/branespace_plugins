@@ -6,12 +6,13 @@ import {
 import { viewCamera, type ViewCamera } from "./camera";
 import type { Scene as SceneDocument, GridSettings } from "../document/scene";
 import { GRID_PLANES, gridLines, gridPlaneFor, MIN_MINOR_SPACING_PX, type GridPlane } from "./grid";
+import { GIZMO_LAYER, TransformGizmo, type GizmoState } from "./gizmo";
 import { ICON_LAYER, SceneIcons } from "./icons";
 import type { SlotRect } from "./layout";
 import { aimDefaultLight, DEFAULT_LIGHTING, SceneLights } from "./lighting";
 import { objectLayers, SceneObjects } from "./objects";
 import { OVERLAY_LAYER, SubObjectOverlay, type Overlay } from "./overlay";
-import { cameraFrame, homeDisplay, pixelsPerUnit, viewType, type ViewDisplay, type ViewState } from "./views";
+import { cameraFrame, homeDisplay, pixelsPerUnit, viewFrame, viewType, type ViewDisplay, type ViewState } from "./views";
 
 /** Classic modeller viewport colours: a mid-grey ground with darker grid lines. */
 export const VIEWPORT_COLORS = { background: 0x7d7d7d, minor: 0x6f6f6f, major: 0x5c5c5c, axes: 0x3d3d3d } as const;
@@ -39,6 +40,7 @@ export class ViewportRenderer {
   readonly #objects = new SceneObjects();
   readonly #icons = new SceneIcons();
   readonly #overlay = new SubObjectOverlay();
+  readonly #gizmo = new TransformGizmo();
   readonly #lights = new SceneLights();
   readonly #defaultLights = new Group();
   /** Default lighting follows each viewport's camera until the scene has lights, which then replace it, as in the classic modeller. */
@@ -59,7 +61,7 @@ export class ViewportRenderer {
     this.#renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     this.#renderer.autoClear = false;
     this.#defaultLights.add(new AmbientLight(0xffffff, DEFAULT_LIGHTING.ambient), this.#key, this.#fill);
-    this.#scene.add(this.#objects.root, this.#icons.root, this.#overlay.root, this.#lights.root, this.#defaultLights);
+    this.#scene.add(this.#objects.root, this.#icons.root, this.#overlay.root, this.#gizmo.root, this.#lights.root, this.#defaultLights);
     canvas.addEventListener("webglcontextlost", this.#onLost);
     canvas.addEventListener("webglcontextrestored", this.#onRestored);
   }
@@ -119,6 +121,11 @@ export class ViewportRenderer {
     if (this.#overlay.sync(overlay)) this.invalidate();
   }
 
+  /** The transform gizmo, or none. */
+  setGizmo(gizmo: GizmoState | undefined): void {
+    if (this.#gizmo.sync(gizmo)) this.invalidate();
+  }
+
   /** How far the shown objects extend from the origin; picking cameras use it to match the drawn ones. */
   get reach(): number { return Math.max(this.#objects.reach, this.#icons.reach); }
 
@@ -160,6 +167,7 @@ export class ViewportRenderer {
     this.#icons.dispose();
     this.#lights.dispose();
     this.#overlay.dispose();
+    this.#gizmo.dispose();
     this.#renderer.dispose();
   }
 
@@ -199,6 +207,9 @@ export class ViewportRenderer {
       for (const layer of objectLayers(this.#displays[rect.slot] ?? homeDisplay(viewType(state)))) camera.layers.enable(layer);
       camera.layers.enable(ICON_LAYER);
       camera.layers.enable(OVERLAY_LAYER);
+      camera.layers.enable(GIZMO_LAYER);
+      // The gizmo keeps its size on screen and turns to each view's frame.
+      this.#gizmo.place(viewFrame(state), camera, rect.height);
       this.#placeLights(frame);
       renderer.render(this.#scene, camera);
     }

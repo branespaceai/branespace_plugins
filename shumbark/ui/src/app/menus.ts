@@ -52,6 +52,8 @@ export interface MenuActions {
   save(): void;
   saveAs(): void;
   exportDescription(): void;
+  importModel(): void;
+  exportModel(): void;
   sceneSettings(): void;
   undo(): void;
   redo(): void;
@@ -105,6 +107,9 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       separator,
       item("file.save", "Save", files && state.canSave, actions.save, key("save")),
       item("file.save_as", "Save As…", files && state.canSave, actions.saveAs, key("save_as")),
+      separator,
+      item("file.import", "Import…", files && state.canOpen, actions.importModel),
+      item("file.export_model", "Export…", files, actions.exportModel),
       item("file.export", "Export Scene Description (JSON)…", files && state.canExport, actions.exportDescription),
       separator,
       item("file.scene", "Scene Settings…", true, actions.sceneSettings),

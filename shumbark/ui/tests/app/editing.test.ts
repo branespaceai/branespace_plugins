@@ -1,6 +1,6 @@
-// @vitest-environment node
+import { createRoot } from "solid-js";
 import { Vector2 } from "three";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createEditing } from "../../src/app/editing";
 import { ComputeClient } from "../../src/compute/client";
 import { addNode } from "../../src/document/edits";
@@ -16,8 +16,12 @@ const setup = () => {
   session.apply("Setup", (scene) => nodes.reduce((current, [id, hidden]) =>
     addNode(current, nodeFromJson({ id, kind: "box", name: `Box ${id}`, color: "#1a9a70", hidden })), scene));
   const prompts: string[] = [];
-  return { session, prompts, editing: createEditing(session, (text) => prompts.push(text)) };
+  // Effects start once the root is made, so the tests act outside it.
+  const editing = createRoot((dispose) => { disposers.push(dispose); return createEditing(session, (text) => prompts.push(text)); });
+  return { session, prompts, editing };
 };
+let disposers: (() => void)[] = [];
+afterEach(() => { for (const dispose of disposers) dispose(); disposers = []; });
 const top = homeView("top", { spacing: 10, majorEvery: 10 });
 const at = (x: number, y: number): ViewportPointer => ({
   slot: 0, state: top, display: homeDisplay("top"), camera: viewCamera(top, 1, 1000).camera,
@@ -87,8 +91,11 @@ describe("editing commands", () => {
   it("convert to an editable mesh and edit its sub-objects, leaving sub-objects when the selection or tool changes", () => {
     const { session, editing, prompts } = setup();
     session.select(["n1"]);
+    // A level key on a parametric object turns it into an editable mesh first, as one undo step.
     editing.subs.toggleLevel("vertex");
-    expect(prompts.at(-1)).toMatch(/convert the object first/);
+    expect(prompts.at(-1)).toMatch(/^Converted Box n1 to an editable mesh to edit its vertex sub-objects/);
+    expect([session.scene().nodes[0]!.type, session.undoLabel(), editing.subs.level()]).toEqual(["mesh", "Convert Box n1 to Editable Mesh", "vertex"]);
+    session.undo();
     editing.convertToMesh();
     expect([session.scene().nodes[0]!.type, session.undoLabel()]).toEqual(["mesh", "Convert Box n1 to Editable Mesh"]);
     editing.subs.toggleLevel("vertex");

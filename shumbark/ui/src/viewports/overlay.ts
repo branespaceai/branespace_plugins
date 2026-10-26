@@ -1,6 +1,7 @@
 /**
  * The overlay for sub-object editing, drawn in every viewport whatever its shading: vertex ticks (selected ones
- * red), the mesh's edges with the selected ones red, or the selected polygons tinted red.
+ * red), the mesh's edges with the selected ones red, or the selected polygons tinted red. What a click would
+ * pick under the pointer shows in yellow on top.
  */
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
@@ -14,29 +15,51 @@ import { uniqueEdges, type PolyMesh } from "../geometry/mesh/polymesh";
 export const OVERLAY_LAYER = 9;
 const TICK = 0x2d55ff;
 const PICKED = 0xff2a2a;
+const HOVER = 0xffd400;
 const EDGE = 0xc8c8c8;
 
-export interface Overlay { readonly node: MeshNode; readonly level: SubLevel; readonly items: ReadonlySet<number> }
+export interface Overlay {
+  readonly node: MeshNode;
+  readonly level: SubLevel;
+  readonly items: ReadonlySet<number>;
+  /** What a click would pick under the pointer. */
+  readonly hovered?: ReadonlySet<number>;
+}
 
 export class SubObjectOverlay {
   readonly root = new Group();
   #shown: Overlay | undefined;
+  /** The highlight of what is under the pointer, rebuilt alone as the pointer moves. */
+  #hover: Mesh | LineSegments | Points | undefined;
 
   constructor() { this.root.matrixAutoUpdate = false; }
 
   /** Show `overlay`, or nothing; says whether the picture changed. */
   sync(overlay: Overlay | undefined): boolean {
     const shown = this.#shown;
-    if (shown?.node === overlay?.node && shown?.level === overlay?.level && shown?.items === overlay?.items) return false;
+    const sameBase = shown?.node === overlay?.node && shown?.level === overlay?.level && shown?.items === overlay?.items;
+    if (sameBase && shown?.hovered === overlay?.hovered) return false;
     this.#shown = overlay;
-    this.#clear();
-    if (!overlay) return true;
-    const { node, level, items } = overlay;
-    transformMatrix(node.transform, this.root.matrix);
-    this.root.matrixWorldNeedsUpdate = true;
-    if (level === "vertex") this.#add(ticks(node.mesh, items));
-    else if (level === "edge") this.#add(...edges(node.mesh, items));
-    else this.#add(faces(node.mesh, items));
+    if (!sameBase) {
+      this.#clear();
+      if (!overlay) return true;
+      const { node, level, items } = overlay;
+      transformMatrix(node.transform, this.root.matrix);
+      this.root.matrixWorldNeedsUpdate = true;
+      if (level === "vertex") this.#add(ticks(node.mesh, items));
+      else if (level === "edge") this.#add(...edges(node.mesh, items));
+      else this.#add(faces(node.mesh, items, PICKED, 0.45));
+    } else {
+      this.#drop(this.#hover);
+    }
+    this.#hover = undefined;
+    const hovered = overlay?.hovered;
+    if (overlay && hovered && hovered.size > 0) {
+      const { node, level } = overlay;
+      this.#hover = level === "vertex" ? hoverTicks(node.mesh, hovered) : level === "edge" ? hoverEdges(node.mesh, hovered) : faces(node.mesh, hovered, HOVER, 0.35);
+      this.#add(this.#hover);
+      this.#hover.renderOrder = 3;
+    }
     return true;
   }
 
@@ -51,12 +74,16 @@ export class SubObjectOverlay {
     }
   }
 
+  #drop(object: Mesh | LineSegments | Points | undefined): void {
+    if (!object) return;
+    this.root.remove(object);
+    object.geometry.dispose();
+    (object.material as Material).dispose();
+  }
+
   #clear(): void {
-    for (const object of [...this.root.children] as (Mesh | LineSegments | Points)[]) {
-      this.root.remove(object);
-      object.geometry.dispose();
-      (object.material as Material).dispose();
-    }
+    for (const object of [...this.root.children] as (Mesh | LineSegments | Points)[]) this.#drop(object);
+    this.#hover = undefined;
   }
 }
 
@@ -83,7 +110,22 @@ function edges(mesh: PolyMesh, items: ReadonlySet<number>): LineSegments[] {
   ];
 }
 
-function faces(mesh: PolyMesh, items: ReadonlySet<number>): Mesh {
+/** The hovered vertices as larger yellow ticks. */
+function hoverTicks(mesh: PolyMesh, items: ReadonlySet<number>): Points {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+  geometry.setIndex(new BufferAttribute(Uint32Array.from(items), 1));
+  return new Points(geometry, new PointsMaterial({ size: 9, sizeAttenuation: false, color: HOVER, depthTest: false }));
+}
+
+function hoverEdges(mesh: PolyMesh, items: ReadonlySet<number>): LineSegments {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+  geometry.setIndex(new BufferAttribute(Uint32Array.from([...items].flatMap((key) => edgeEnds(key))), 1));
+  return new LineSegments(geometry, new LineBasicMaterial({ color: HOVER, depthTest: false }));
+}
+
+function faces(mesh: PolyMesh, items: ReadonlySet<number>, color: number, opacity: number): Mesh {
   const index: number[] = [];
   for (const face of items) {
     const start = mesh.faceStarts[face]!, end = mesh.faceStarts[face + 1]!;
@@ -93,7 +135,7 @@ function faces(mesh: PolyMesh, items: ReadonlySet<number>): Mesh {
   geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
   geometry.setIndex(new BufferAttribute(Uint32Array.from(index), 1));
   return new Mesh(geometry, new MeshBasicMaterial({
-    color: PICKED, transparent: true, opacity: 0.45, side: DoubleSide, depthWrite: false,
+    color, transparent: true, opacity, side: DoubleSide, depthWrite: false,
     // Pulled towards the viewer, so the tint wins over the polygon it covers.
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   }));

@@ -2,7 +2,7 @@
  * Pointer tools for the viewports: Select (click or region), Select and Move, Rotate or Scale, and creating
  * objects. A tool works in world terms on a viewport pointer and changes the document only through the session.
  */
-import { Matrix4, Vector3, type Vector2 } from "three";
+import { Matrix4, Vector3, type Ray, type Vector2 } from "three";
 import { addNode, cloneNodes, translateNodes } from "../document/edits";
 import { editMesh } from "../document/editmesh";
 import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type Vec3 } from "../document/nodes";
@@ -15,11 +15,16 @@ import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { viewRay, type ViewCamera } from "../viewports/camera";
 import { sceneBounds } from "../viewports/extents";
+import type { GizmoState } from "../viewports/gizmo";
 import { pixelsPerUnit, type ViewDisplay, type ViewState } from "../viewports/views";
 import {
   beginCreation, constructionPlane, creationResult, currentStep, isDegenerate, measure, nextStep, planePoint, rayHeight,
-  snap, STEP_PROMPTS, type ConstructionPlane, type Creation, type Vec2,
+  snap, STEP_PROMPTS, type Creation, type Vec2,
 } from "./creation";
+import {
+  AXIS_LABELS, CONSTRAINT_AXES, constrainedOffset, frameAxis, ROTATION_AXIS, snapOffset, type Constraint, type Frame,
+} from "./constraints";
+import { gizmoHandleAt } from "./gizmo";
 import { pickables, pickIcon, pickRegion, pickSurfaceHit, pickWire, type Region } from "./picking";
 import { pickSubObjects, regionSubObjects } from "./subobjects";
 
@@ -28,8 +33,7 @@ export const DRAG_PIXELS = 3;
 export const SELECT_PROMPT = "Click or drag to select objects.";
 
 export type TransformMode = "move" | "rotate" | "scale";
-/** Which view axes a move or a rotation follows: X, Y or Z alone, or the view's XY plane. */
-export type Constraint = "x" | "y" | "z" | "xy";
+export type { Constraint } from "./constraints";
 export const TRANSFORM_PROMPTS: Readonly<Record<TransformMode, string>> = {
   move: "Drag an object to move the selection; Shift-drag moves a copy.",
   rotate: "Drag an object up or down to rotate the selection; Shift-drag rotates a copy.",
@@ -83,6 +87,10 @@ export interface ToolContext {
   readonly created?: (id: string) => void;
   /** Sub-object editing of an editable mesh, while a level is chosen: tools then pick and transform its parts. */
   readonly subObject?: () => SubContext | undefined;
+  /** The transform gizmo on screen, whose handles a press may grab. */
+  readonly gizmo?: () => GizmoState | undefined;
+  /** Grabbing a gizmo handle makes its axis or plane the constraint. */
+  readonly setConstraint?: (constraint: Constraint) => void;
 }
 
 export interface SubContext {
@@ -169,18 +177,21 @@ export function selectTool(context: ToolContext): PointerTool {
 }
 
 /**
- * Select and Move, Rotate or Scale: press on an object (the selection follows it) and drag. A move follows
- * the view's plane or one of its axes; a rotation turns about a view axis and scaling is uniform, both about
- * the object's pivot, or the selection's centre when several objects take part. Shift copies them first.
+ * Select and Move, Rotate or Scale: press on an object (the selection follows it), or on a handle of the
+ * transform gizmo, and drag. A move follows one of the view's axes or planes through the transform centre; a
+ * rotation turns about a view axis and scaling is uniform, both about the object's pivot, or the selection's
+ * centre when several objects take part. A gizmo handle sets the constraint; Shift copies the objects first.
  */
 export function transformTool(context: ToolContext, mode: TransformMode): PointerTool {
   const select = selectTool(context);
   let selecting = false;
   let drag: {
     readonly start: ViewportPointer;
-    readonly plane: ConstructionPlane;
-    readonly from: Vec2 | undefined;
-    readonly fromHeight: number;
+    readonly frame: Frame;
+    readonly ray: Ray;
+    readonly constraint: Constraint;
+    /** Where the move's line or plane passes: the pivot, or the middle of what moves. */
+    readonly anchor: Vec3;
     /** The objects pressed on, and the ones that change: the same, or their copies. */
     readonly sources: readonly string[];
     readonly ids: readonly string[];
@@ -192,29 +203,53 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     moving: boolean;
   } | undefined;
 
-  const planeAt = (pointer: ViewportPointer, plane: ConstructionPlane) => {
-    const point = planePoint(viewRay(pointer.camera, ndc(pointer)), plane, isOrtho(pointer));
-    if (!point || !context.snapping()) return point;
-    const spacing = context.grid().spacing;
-    return [snap(point[0], spacing), snap(point[1], spacing)] as const;
-  };
-  // Looking straight along the normal, a height follows the pointer up the screen instead.
-  const heightAt = (pointer: ViewportPointer, plane: ConstructionPlane, origin: Vec2, start: ViewportPointer) =>
-    rayHeight(viewRay(pointer.camera, ndc(pointer)), plane, origin) ?? (start.point.y - pointer.point.y) / pixelsPerUnit(pointer.state, pointer.size.y);
-  const moveOffset = (pointer: ViewportPointer): Vec3 | undefined => {
-    const { plane, from, start, fromHeight } = drag!;
-    if (!from) return undefined;
-    const constraint = context.constraint();
-    if (constraint === "z") {
-      let height = heightAt(pointer, plane, from, start) - fromHeight;
-      if (context.snapping()) height = snap(height, context.grid().spacing);
-      return [plane.normal[0] * height, plane.normal[1] * height, plane.normal[2] * height];
+  const moveOffset = (pointer: ViewportPointer): Vec3 => {
+    const { frame, ray, constraint, anchor, start } = drag!;
+    let offset = constrainedOffset(constraint, frame, anchor, ray, viewRay(pointer.camera, ndc(pointer)), isOrtho(pointer));
+    if (!offset) {
+      // The one allowed axis points at the viewer: it follows the pointer up the screen instead.
+      offset = new Vector3(...frameAxis(frame, CONSTRAINT_AXES[constraint][0]!)).multiplyScalar((start.point.y - pointer.point.y) / pixelsPerUnit(pointer.state, pointer.size.y));
     }
-    const to = planeAt(pointer, plane);
-    if (!to) return undefined;
-    const du = constraint === "y" ? 0 : to[0] - from[0];
-    const dv = constraint === "x" ? 0 : to[1] - from[1];
-    return [plane.right[0] * du + plane.up[0] * dv, plane.right[1] * du + plane.up[1] * dv, plane.right[2] * du + plane.up[2] * dv];
+    if (context.snapping()) offset = snapOffset(offset, frame, constraint, context.grid().spacing);
+    return [offset.x, offset.y, offset.z];
+  };
+
+  /** Starts transforming the selected sub-objects. */
+  const startSub = (pointer: ViewportPointer, sub: SubContext, items: ReadonlySet<number>, constraint: Constraint): boolean => {
+    const vertices = selectedVertices(sub.node.mesh, sub.level, items);
+    if (vertices.length === 0) return false;
+    const matrix = transformMatrix(sub.node.transform);
+    const sum = new Vector3();
+    const point = new Vector3();
+    for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
+    const center = sum.divideScalar(vertices.length).toArray() as unknown as Vec3;
+    drag = {
+      start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor: center,
+      sources: [], ids: [], clone: false, center,
+      gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? vertices.length : items.size)}`),
+      sub: { id: sub.node.id, vertices, matrix, inverse: matrix.clone().invert() }, moving: false,
+    };
+    return true;
+  };
+
+  /** Starts transforming the selected objects, or copies of them. */
+  const startObjects = (pointer: ViewportPointer, constraint: Constraint): boolean => {
+    const { session } = context;
+    const scene = session.scene();
+    const sources = session.selection();
+    if (sources.length === 0) return false;
+    const ids = pointer.clone ? cloneNodes(scene, sources).ids : sources;
+    const bounds = sources.length > 1 ? sceneBounds(scene, new Set(sources)) : undefined;
+    const center: Vec3 | undefined = bounds && [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2];
+    const pivot = scene.nodes.find((node) => node.id === sources[0]);
+    const anchor: Vec3 = center ?? (pivot && pivot.type !== "foreign" ? pivot.transform.position : [0, 0, 0]);
+    const what = sources.length === 1 ? nameOf(session, sources[0]!) : `${sources.length} Objects`;
+    drag = {
+      start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor,
+      sources, ids, clone: pointer.clone, center,
+      gesture: session.gesture(`${pointer.clone ? "Clone" : VERBS[mode]} ${what}`, pointer.clone ? ids : undefined), moving: false,
+    };
+    return true;
   };
 
   /** Press on a sub-object: it joins (or becomes) the selection, and the selection's vertices follow the drag. */
@@ -229,28 +264,21 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       items = new Set(pointer.add ? [...items, ...hits] : hits);
       sub.select(items);
     }
-    const vertices = selectedVertices(sub.node.mesh, sub.level, items);
-    if (vertices.length === 0) return false;
-    const plane = constructionPlane(pointer.state);
-    const from = planeAt(pointer, plane);
-    if (mode === "move" && !from) return false;
-    const matrix = transformMatrix(sub.node.transform);
-    const sum = new Vector3();
-    const point = new Vector3();
-    for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
-    const center = sum.divideScalar(vertices.length).toArray() as unknown as Vec3;
-    drag = {
-      start: pointer, plane, from, fromHeight: from ? heightAt(pointer, plane, from, pointer) : 0, sources: [], ids: [], clone: false, center,
-      gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? vertices.length : items.size)}`),
-      sub: { id: sub.node.id, vertices, matrix, inverse: matrix.clone().invert() }, moving: false,
-    };
-    return true;
+    return startSub(pointer, sub, items, context.constraint());
   };
 
   return {
     down(pointer) {
       const { session } = context;
       const sub = context.subObject?.();
+      // A gizmo handle takes the press first, whatever lies under it, and sets the constraint.
+      const gizmo = context.gizmo?.();
+      const handle = gizmo ? gizmoHandleAt(gizmo, pointer) : undefined;
+      if (handle) {
+        const constraint = handle === "uniform" ? context.constraint() : handle;
+        if (handle !== "uniform") context.setConstraint?.(handle);
+        return sub ? startSub(pointer, sub, sub.items, constraint) : startObjects(pointer, constraint);
+      }
       if (sub) return downOnSub(pointer, sub);
       const hit = pickAt(session, pointer);
       if (!hit) {
@@ -263,20 +291,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       } else {
         session.select(pointer.add ? [...session.selection(), hit] : [hit]);
       }
-      const plane = constructionPlane(pointer.state);
-      const from = planeAt(pointer, plane);
-      if (mode === "move" && !from) return false;
-      const scene = session.scene();
-      const sources = session.selection();
-      const ids = pointer.clone ? cloneNodes(scene, sources).ids : sources;
-      const bounds = sources.length > 1 ? sceneBounds(scene, new Set(sources)) : undefined;
-      const center: Vec3 | undefined = bounds && [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2];
-      const what = sources.length === 1 ? nameOf(session, sources[0]!) : `${sources.length} Objects`;
-      drag = {
-        start: pointer, plane, from, fromHeight: from ? heightAt(pointer, plane, from, pointer) : 0, sources, ids, clone: pointer.clone, center,
-        gesture: session.gesture(`${pointer.clone ? "Clone" : VERBS[mode]} ${what}`, pointer.clone ? ids : undefined), moving: false,
-      };
-      return true;
+      return startObjects(pointer, context.constraint());
     },
     move(pointer) {
       if (selecting) return select.move(pointer);
@@ -284,7 +299,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       // A press that hardly moves changes nothing, so Shift-clicking never leaves a stray copy.
       if (!drag.moving && drag.start.point.distanceTo(pointer.point) < DRAG_PIXELS) return;
       drag.moving = true;
-      const { plane, sources, ids, clone, center, start, gesture, sub } = drag;
+      const { frame, constraint, sources, ids, clone, center, start, gesture, sub } = drag;
       const prepare = (base: Scene) => (clone ? cloneNodes(base, sources).scene : base);
       // Sub-objects take the same world-space change, carried into the object's own space.
       const onVertices = (world: Matrix4) => {
@@ -297,18 +312,17 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       };
       if (mode === "move") {
         const offset = moveOffset(pointer);
-        if (!offset) return;
         gesture.update(sub ? onVertices(new Matrix4().makeTranslation(...offset)) : (base) => translateNodes(prepare(base), ids, offset));
         context.prompt(`Move X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
       } else if (mode === "rotate") {
         let degrees = (start.point.y - pointer.point.y) * ROTATE_RATE;
         if (context.angleSnapping()) degrees = Math.round(degrees / ANGLE_SNAP) * ANGLE_SNAP;
-        const constraint = context.constraint();
-        const axis = constraint === "x" ? plane.right : constraint === "y" ? plane.up : plane.normal;
+        const turnAbout = ROTATION_AXIS[constraint];
+        const axis = frameAxis(frame, turnAbout);
         gesture.update(sub
           ? onVertices(aroundCenter(new Matrix4().makeRotationAxis(new Vector3(...axis), (degrees * Math.PI) / 180)))
           : (base) => rotateNodes(prepare(base), ids, axis, degrees, center));
-        context.prompt(`Rotate ${readout(degrees)}° about ${constraint === "x" ? "X" : constraint === "y" ? "Y" : "Z"}`);
+        context.prompt(`Rotate ${readout(degrees)}° about ${AXIS_LABELS[turnAbout]}`);
       } else {
         const factor = Math.exp((start.point.y - pointer.point.y) * SCALE_RATE);
         gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeScale(factor, factor, factor))) : (base) => scaleNodes(prepare(base), ids, factor, center));

@@ -79,6 +79,16 @@ export function changeViewType(state: ViewState, type: ViewType): ViewState {
   return { kind: "ortho", type, target: state.target, halfHeight: visible };
 }
 
+/**
+ * The frame moves, rotations, creation and the transform gizmo use in a view: the screen's right, up and
+ * towards-the-viewer axes in orthographic views, the world's X, Y and Z in Perspective and camera views.
+ */
+export function viewFrame(state: ViewState): { readonly right: Vec3; readonly up: Vec3; readonly normal: Vec3 } {
+  if (state.kind === "perspective") return { right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1] };
+  const { right, up } = ORTHO_AXES[state.type];
+  return { right, up, normal: cross(right, up) };
+}
+
 export function viewType(state: ViewState): ViewType {
   return state.kind === "ortho" ? state.type : "perspective";
 }

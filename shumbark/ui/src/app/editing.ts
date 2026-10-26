@@ -2,7 +2,7 @@
  * Editing state around the viewports: the main tool, axis constraint, grid and angle snap, the selection
  * rectangle and the Create panel's values, with the commands that act on the selection.
  */
-import { createSignal } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
 import { cloneNodes, removeNodes, setFlag } from "../document/edits";
 import { collapseNodes } from "../document/editmesh";
 import { isPlaceKind, placeLabel, placeSpecs, type PlaceKind } from "../document/lights";
@@ -10,12 +10,15 @@ import { isObject } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { defaults, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { AXIS_LABELS, CONSTRAINT_LABELS, nextPlane, ROTATION_AXIS } from "../interaction/constraints";
+import { gizmoHandleAt, transformCenter } from "../interaction/gizmo";
 import type { Region } from "../interaction/picking";
 import { placePrompt, placeTool } from "../interaction/placing";
 import {
   ANGLE_SNAP, createTool, SELECT_PROMPT, selectTool, TRANSFORM_PROMPTS, transformTool,
-  type Constraint, type PointerTool, type ToolContext, type TransformMode,
+  type Constraint, type PointerTool, type ToolContext, type TransformMode, type ViewportPointer,
 } from "../interaction/tools";
+import type { GizmoHandle, GizmoState } from "../viewports/gizmo";
 import { createSubObjects } from "./subobjects";
 
 /** What the Create panel makes: geometry by dragging, lights and cameras by clicking. */
@@ -30,7 +33,15 @@ export function toolPrompt(tool: MainTool): string {
   return tool.kind === "select" ? SELECT_PROMPT : TRANSFORM_PROMPTS[tool.kind];
 }
 
-export const CONSTRAINT_LABELS: Readonly<Record<Constraint, string>> = { x: "X", y: "Y", z: "Z", xy: "XY" };
+export { CONSTRAINT_LABELS };
+
+/** What the status line says a constraint does. */
+export function constraintPrompt(constraint: Constraint): string {
+  const turn = AXIS_LABELS[ROTATION_AXIS[constraint]];
+  return constraint.length === 2
+    ? `Moves follow the ${CONSTRAINT_LABELS[constraint]} plane; rotations turn about ${turn}.`
+    : `Moves and rotations follow the ${CONSTRAINT_LABELS[constraint]} axis.`;
+}
 
 export function createEditing(session: DocumentSession, prompt: (text: string) => void) {
   const [mainTool, setMainTool] = createSignal<MainTool>({ kind: "select" });
@@ -44,9 +55,17 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   /** Drops what the tool has in progress (a creation, a transform, a region); true when there was something. */
   const interrupt = () => pointerTool().cancel();
   const subs = createSubObjects(session, prompt, interrupt);
+  const [gizmoHover, setGizmoHover] = createSignal<GizmoHandle>();
+  /** The transform gizmo, while Move, Rotate or Scale is on and something is selected. */
+  const gizmo = createMemo((): GizmoState | undefined => {
+    const tool = mainTool();
+    if (tool.kind !== "move" && tool.kind !== "rotate" && tool.kind !== "scale") return undefined;
+    const center = transformCenter(session.scene(), session.selection(), subs.context());
+    return center && { mode: tool.kind, center, constraint: constraint(), hovered: gizmoHover() };
+  });
   const context: ToolContext = {
     session, snapping, angleSnapping, constraint, grid: () => session.scene().grid, creationParams: paramsFor, prompt,
-    region: setRegion, created: setLastCreated, subObject: subs.context,
+    region: setRegion, created: setLastCreated, subObject: subs.context, gizmo, setConstraint,
   };
   const [pointerTool, setPointerTool] = createSignal<PointerTool>(selectTool(context));
 
@@ -77,7 +96,14 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
 
   return {
     mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs,
-    snapping, angleSnapping, constraint,
+    snapping, angleSnapping, constraint, gizmo,
+    /** The pointer over a viewport with no button held: what sub-object or gizmo handle a press would take. */
+    hover: (pointer: ViewportPointer | undefined) => {
+      subs.hover(pointer);
+      const shown = gizmo();
+      const handle = shown && pointer ? gizmoHandleAt(shown, pointer) : undefined;
+      if (handle !== gizmoHover()) setGizmoHover(handle);
+    },
     toggleSnap: () => {
       setSnapping(!snapping());
       prompt(snapping() ? "Snap to grid points is on." : "Snap to grid points is off.");
@@ -88,7 +114,13 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     },
     constrain: (next: Constraint) => {
       setConstraint(next);
-      prompt(next === "xy" ? "Moves follow the view's plane; rotations turn about its Z axis." : `Moves and rotations follow the ${CONSTRAINT_LABELS[next]} axis.`);
+      prompt(constraintPrompt(next));
+    },
+    /** F8 goes round the XY, YZ and ZX planes. */
+    cyclePlane: () => {
+      const next = nextPlane(constraint());
+      setConstraint(next);
+      prompt(constraintPrompt(next));
     },
     setParams: (kind: CreateKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
     /** Delete takes the selected sub-objects while a sub-object level is chosen, otherwise the selected objects. */

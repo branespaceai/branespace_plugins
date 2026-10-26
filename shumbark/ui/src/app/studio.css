@@ -17,7 +17,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   display: flex; flex-wrap: wrap; gap: 2px; align-items: center; min-width: 0; padding: 3px 6px;
   border-bottom: 1px solid var(--br-border); background: var(--br-surface);
 }
+.sb-menubar-menus { display: flex; align-items: center; min-width: 0; }
 .sb-menubar-trigger { min-width: 0; padding-inline: 10px; }
+.sb-menubar-trigger[data-expanded] { color: var(--br-text); background: var(--br-highlight); }
 .sb-tools { display: flex; gap: 2px; margin-inline-start: auto; }
 .sb-tool-button.br-button { min-width: 0; padding-inline: 8px; }
 .sb-tools-gap { width: 8px; }
@@ -197,3 +199,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-size-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sb-environment-row { grid-template-columns: minmax(0, 1fr) 48px; font-size: 13px; }
 .sb-environment-row > span { text-align: left; }
+.sb-exchange-file { margin: 0; overflow-wrap: anywhere; }
+.sb-exchange-summary { margin: 0; color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }
+.sb-exchange-notes { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--br-text-secondary); font-size: 12px; }

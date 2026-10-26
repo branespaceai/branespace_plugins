@@ -10,9 +10,11 @@ import { newScene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/document/session";
 import { edgeKey, type SubLevel } from "../../src/geometry/mesh/editing";
 import { defaults } from "../../src/geometry/objects/params";
+import { createSubObjects } from "../../src/app/subobjects";
 import { pickSubObjects, regionSubObjects } from "../../src/interaction/subobjects";
 import { selectTool, transformTool, type Constraint, type SubContext, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
 import { viewCamera } from "../../src/viewports/camera";
+import { SubObjectOverlay } from "../../src/viewports/overlay";
 import { homeDisplay, homeView } from "../../src/viewports/views";
 
 const grid = newScene().grid;
@@ -88,5 +90,28 @@ describe("sub-object tools", () => {
     expect([node().transform.position, session.undoLabel()]).toEqual([[0, 0, 0], "Move Polygon"]);
     session.undo();
     expect(topFace(node())).toBe(face);
+  });
+});
+
+describe("hovering sub-objects", () => {
+  it("names what a click would pick, and the overlay swaps only its highlight as the pointer moves", () => {
+    const session = new DocumentSession(new ComputeClient());
+    session.apply("Setup", (scene) => addNode(scene, cubeNode()), ["n1"]);
+    const subs = createSubObjects(session, () => undefined, () => false);
+    subs.setLevel("polygon");
+    subs.hover(at(100, 100));
+    expect([...subs.hovered()]).toEqual([topFace(cubeNode())]);
+    const overlay = new SubObjectOverlay();
+    expect(overlay.sync(subs.overlay())).toBe(true);
+    const shown = [...overlay.root.children];
+    expect(shown.length).toBe(2);
+    subs.hover(at(100, 101));
+    expect(overlay.sync(subs.overlay())).toBe(false);
+    subs.hover(at(40, 40));
+    expect([subs.hovered().size, overlay.sync(subs.overlay())]).toEqual([0, true]);
+    expect(overlay.root.children).toEqual(shown.slice(0, 1));
+    subs.hover(at(100, 100));
+    subs.setLevel(undefined);
+    expect([subs.hovered().size, subs.overlay()]).toEqual([0, undefined]);
   });
 });
