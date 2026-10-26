@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { Color, CubeTexture, MixOperation, SRGBColorSpace, type Group, type Mesh, type MeshPhongMaterial } from "three";
+import { Color, CubeTexture, DirectionalLight, Fog, MixOperation, Sphere, SRGBColorSpace, Vector3, type FogExp2, type Group, type Mesh, type MeshPhongMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { assignMaterial, setEnvironment, updateMaterial } from "../../src/document/edits";
 import { MATERIAL_PARAMS, withMap, type Material } from "../../src/document/materials";
 import { nodeFromJson } from "../../src/document/nodes";
 import { DEFAULT_SKY, newScene, type Scene } from "../../src/document/scene";
 import { defaults } from "../../src/geometry/objects/params";
+import { occlusionRadius, supersampling } from "../../src/render/render";
 import { buildRenderScene, surfaceFor } from "../../src/render/renderScene";
 import { skyCube } from "../../src/textures/environment";
 import { newMap, type MapSlot, type MaterialMap } from "../../src/textures/maps";
@@ -65,5 +66,39 @@ describe("materials in renders", () => {
     const colour = buildRenderScene(setEnvironment(scene, { background: 0x102030, ambient: 0 }), { shadows: false, frame: cameraFrame(homeView("top", scene.grid)), orthographic: true });
     expect((colour.scene.background as Color).getHex(SRGBColorSpace)).toBe(0x102030);
     for (const built of [perspective, top, colour]) built.dispose();
+  });
+});
+
+describe("the world of a render", () => {
+  const perspective = (scene: Scene) => cameraFrame(homeView("perspective", scene.grid));
+  const misty = (scene: Scene): Scene => setEnvironment(scene, { background: 0x102030, ambient: 0, sky: DEFAULT_SKY, fog: { type: "linear", color: 0x808080, near: 10, far: 100 } });
+
+  it("lights with the sky in place of the default lights, shows fog only from a viewpoint, and leaves the background out when asked", () => {
+    const scene = misty({ ...newScene(), nodes: [box("n1")] });
+    const seen = buildRenderScene(scene, { shadows: false, frame: perspective(scene) });
+    expect([seen.scene.environment instanceof CubeTexture, seen.scene.environmentIntensity, seen.scene.fog instanceof Fog]).toEqual([true, 1, true]);
+    expect((seen.scene.background as Color).getHex(SRGBColorSpace)).toBe(0x808080);
+    expect(seen.scene.children.some((child) => child instanceof DirectionalLight)).toBe(false);
+    const top = buildRenderScene(scene, { shadows: false, frame: cameraFrame(homeView("top", scene.grid)), orthographic: true, transparent: true });
+    expect([top.scene.fog, top.scene.background, (top.behind as Color).getHex(SRGBColorSpace)]).toEqual([null, null, DEFAULT_SKY.ground]);
+    const thick = buildRenderScene(setEnvironment(scene, { ...scene.environment, fog: { type: "exponential", color: 0, near: 0, far: 50 } }), { shadows: false, frame: perspective(scene) });
+    expect((thick.scene.fog as FogExp2).density).toBeCloseTo(0.04, 9);
+    for (const built of [seen, top, thick]) built.dispose();
+  });
+
+  it("gives each shadow its light's map size, within what the renderer holds, and its Sample Range", () => {
+    const sun = nodeFromJson({ id: "l1", kind: "directional_light", name: "FDirect001", params: { shadows: true, shadow_map_size: 4096, sample_range: 7 } });
+    const scene: Scene = { ...newScene(), nodes: [box("n1"), sun] };
+    const built = buildRenderScene(scene, { shadows: true, frame: perspective(scene), maxShadowSize: 2048 });
+    const light = built.scene.children.find((child) => child instanceof DirectionalLight) as DirectionalLight;
+    expect([light.castShadow, light.shadow.mapSize.x, light.shadow.radius]).toEqual([true, 2048, 7]);
+    built.dispose();
+  });
+
+  it("supersamples as much as fits, and works an occlusion radius out from the size of what renders", () => {
+    expect([supersampling(640, 480, 16384), supersampling(1280, 720, 16384), supersampling(1920, 1080, 16384), supersampling(4096, 4096, 16384), supersampling(640, 480, 2000)])
+      .toEqual([4, 3, 2, 1, 3]);
+    const built = { bounds: new Sphere(new Vector3(), 50) };
+    expect([occlusionRadius({}, built), occlusionRadius({ occlusionRadius: 3 }, built)]).toEqual([4, 3]);
   });
 });

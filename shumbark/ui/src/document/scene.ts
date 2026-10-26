@@ -32,31 +32,72 @@ export interface Sky {
   readonly zenith: number;
   readonly horizon: number;
   readonly ground: number;
+  /** How strongly the sky lights the scene, in percent; at 0 it only shows and is mirrored. */
+  readonly light: number;
 }
-export const DEFAULT_SKY: Sky = { zenith: 0x3a6db4, horizon: 0xc6d4e2, ground: 0x6e665c };
+export const DEFAULT_SKY: Sky = { zenith: 0x3a6db4, horizon: 0xc6d4e2, ground: 0x6e665c, light: 100 };
 const SKY_KEYS = ["zenith", "horizon", "ground"] as const;
+export const SKY_LIGHT_RANGE = { min: 0, max: 1000 } as const;
 
-/** What renders see around the objects, and reflections mirror: the background colour or a sky, and the ambient light. */
+/** Fog thickens with distance from the eye: linearly from Near to Far, or exponentially towards Far. */
+export const FOG_TYPES = ["linear", "exponential"] as const;
+export type FogType = (typeof FOG_TYPES)[number];
+export interface Fog {
+  readonly type: FogType;
+  readonly color: number;
+  readonly near: number;
+  readonly far: number;
+}
+export const DEFAULT_FOG: Fog = { type: "linear", color: 0xb8bcc2, near: 100, far: 1000 };
+export const FOG_RANGE = { min: 0, max: 1e7 } as const;
+
+/** What renders see around the objects, and reflections mirror: the background colour or a sky, fog and the ambient light. */
 export interface Environment {
   readonly background: number;
   readonly ambient: number;
   /** When set, renders show this sky behind the objects instead of the background colour. */
   readonly sky?: Sky;
+  /** When set, Perspective and camera renders show fog, and its colour behind the objects. */
+  readonly fog?: Fog;
   /** Fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
 export const DEFAULT_ENVIRONMENT: Environment = { background: 0x000000, ambient: 0x000000, extra: {} };
 
-/** How Render draws the active viewport: the output size in pixels, shadows and antialiasing. */
+/**
+ * How a render maps light onto the screen's range. None shows colours as set and clips light above white;
+ * Neutral, AgX and Filmic roll bright light off, each with its own look.
+ */
+export const TONE_MAPPINGS = ["none", "neutral", "agx", "filmic"] as const;
+export type ToneMapping = (typeof TONE_MAPPINGS)[number];
+export const TONE_MAPPING_LABELS: Readonly<Record<ToneMapping, string>> = { none: "None", neutral: "Neutral", agx: "AgX", filmic: "Filmic" };
+
+/** How Render draws the active viewport. */
 export interface RenderSettings {
   readonly width: number;
   readonly height: number;
   readonly shadows: boolean;
   readonly antialias: boolean;
+  /** Leaves the background out, transparent, for compositing. */
+  readonly transparent: boolean;
+  readonly toneMapping: ToneMapping;
+  /** In stops: each one doubles or halves the light. */
+  readonly exposure: number;
+  /** Ambient occlusion darkens creases and contacts within a radius in scene units, or one the render works out. */
+  readonly occlusion: boolean;
+  readonly occlusionRadius?: number;
+  /** In percent. */
+  readonly occlusionStrength: number;
   readonly extra: Readonly<Record<string, unknown>>;
 }
-export const DEFAULT_RENDER: RenderSettings = { width: 640, height: 480, shadows: true, antialias: true, extra: {} };
+export const DEFAULT_RENDER: RenderSettings = {
+  width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, occlusion: true, occlusionStrength: 100, extra: {},
+};
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
+export const EXPOSURE_RANGE = { min: -10, max: 10 } as const;
+export const OCCLUSION_RADIUS_RANGE = { min: 1e-3, max: 1e7 } as const;
+export const OCCLUSION_STRENGTH_RANGE = { min: 0, max: 100 } as const;
+const RENDER_KEYS = ["width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "occlusion", "occlusionRadius", "occlusionStrength"] as const;
 
 export interface Scene {
   readonly name: string;
@@ -99,23 +140,33 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
   };
 }
 
-export const sameSky = (a: Sky | undefined, b: Sky | undefined) => a === b || (a !== undefined && b !== undefined && SKY_KEYS.every((key) => a[key] === b[key]));
+export const sameSky = (a: Sky | undefined, b: Sky | undefined) =>
+  a === b || (a !== undefined && b !== undefined && SKY_KEYS.every((key) => a[key] === b[key]) && a.light === b.light);
+export const sameFog = (a: Fog | undefined, b: Fog | undefined) =>
+  a === b || (a !== undefined && b !== undefined && a.type === b.type && a.color === b.color && a.near === b.near && a.far === b.far);
 export const sameEnvironment = (a: Environment, b: Environment) =>
-  a.background === b.background && a.ambient === b.ambient && sameSky(a.sky, b.sky) && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
-export const sameRender = (a: RenderSettings, b: RenderSettings) =>
-  a.width === b.width && a.height === b.height && a.shadows === b.shadows && a.antialias === b.antialias
+  a.background === b.background && a.ambient === b.ambient && sameSky(a.sky, b.sky) && sameFog(a.fog, b.fog)
   && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
+/** Whether two sets of render settings render alike, whatever fields from newer releases they carry. */
+export const sameRenderSettings = (a: Omit<RenderSettings, "extra">, b: Omit<RenderSettings, "extra">) => RENDER_KEYS.every((key) => a[key] === b[key]);
+export const sameRender = (a: RenderSettings, b: RenderSettings) =>
+  sameRenderSettings(a, b) && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
 
 function environmentToJson(environment: Environment): Record<string, unknown> {
-  const { sky } = environment;
+  const { sky, fog } = environment;
   return {
     ...environment.extra, background: toHex(environment.background), ambient: toHex(environment.ambient),
-    ...(sky ? { sky: { zenith: toHex(sky.zenith), horizon: toHex(sky.horizon), ground: toHex(sky.ground) } } : {}),
+    ...(sky ? { sky: { zenith: toHex(sky.zenith), horizon: toHex(sky.horizon), ground: toHex(sky.ground), light: sky.light } } : {}),
+    ...(fog ? { fog: { type: fog.type, color: toHex(fog.color), near: fog.near, far: fog.far } } : {}),
   };
 }
 
 function renderToJson(render: RenderSettings): Record<string, unknown> {
-  return { ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias };
+  return {
+    ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
+    tone_mapping: render.toneMapping, exposure: render.exposure, ambient_occlusion: render.occlusion,
+    ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength,
+  };
 }
 
 /** Read a scene; `meshes` holds the file's MESH records by key and `images` its pictures by digest. */
@@ -175,14 +226,37 @@ function environmentFromJson(value: unknown): Environment {
     if (typeof raw !== "string" || !HEX.test(raw)) throw new SceneError(`The ${what} colour is invalid.`);
     return Number.parseInt(raw.slice(1), 16);
   };
-  const environment = {
+  const environment: Environment = {
     background: colour(item, "background", DEFAULT_ENVIRONMENT.background, "environment's background"),
     ambient: colour(item, "ambient", DEFAULT_ENVIRONMENT.ambient, "environment's ambient"),
-    extra: extraOf(item, ["background", "ambient", "sky"]),
+    extra: extraOf(item, ["background", "ambient", "sky", "fog"]),
   };
-  if (item.sky === undefined) return environment;
-  const sky = record(item.sky, "The sky");
-  return { ...environment, sky: Object.fromEntries(SKY_KEYS.map((key) => [key, colour(sky, key, DEFAULT_SKY[key], `sky's ${key}`)])) as unknown as Sky };
+  const sky = item.sky === undefined ? undefined : record(item.sky, "The sky");
+  const fog = item.fog === undefined ? undefined : record(item.fog, "The fog");
+  return {
+    ...environment,
+    ...(sky ? { sky: {
+      ...Object.fromEntries(SKY_KEYS.map((key) => [key, colour(sky, key, DEFAULT_SKY[key], `sky's ${key}`)])) as Record<(typeof SKY_KEYS)[number], number>,
+      light: number(sky, "light", DEFAULT_SKY.light, SKY_LIGHT_RANGE, "The sky's light"),
+    } } : {}),
+    ...(fog ? { fog: fogFromJson(fog, (key, fallback) => colour(fog, key, fallback, "fog's")) } : {}),
+  };
+}
+
+function fogFromJson(item: Record<string, unknown>, colour: (key: string, fallback: number) => number): Fog {
+  const type = item.type ?? DEFAULT_FOG.type;
+  if (!(FOG_TYPES as readonly unknown[]).includes(type)) throw new SceneError("The fog's type is not one this release knows.");
+  const near = number(item, "near", DEFAULT_FOG.near, FOG_RANGE, "The fog's near distance");
+  const far = number(item, "far", DEFAULT_FOG.far, FOG_RANGE, "The fog's far distance");
+  if (far <= near) throw new SceneError("The fog must end farther away than it starts.");
+  return { type: type as FogType, color: colour("color", DEFAULT_FOG.color), near, far };
+}
+
+/** A finite number within `range`, or `fallback` when the field is missing. */
+function number(item: Record<string, unknown>, key: string, fallback: number, range: { readonly min: number; readonly max: number }, what: string): number {
+  const raw = item[key] ?? fallback;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < range.min || raw > range.max) throw new SceneError(`${what} must be from ${range.min} to ${range.max}.`);
+  return raw;
 }
 
 function renderFromJson(value: unknown): RenderSettings {
@@ -195,12 +269,22 @@ function renderFromJson(value: unknown): RenderSettings {
     }
     return raw as number;
   };
-  const flag = (key: "shadows" | "antialias") => {
-    const raw = item[key] ?? DEFAULT_RENDER[key];
+  const flag = (key: string, fallback: boolean) => {
+    const raw = item[key] ?? fallback;
     if (typeof raw !== "boolean") throw new SceneError(`The render setting ${key} must be true or false.`);
     return raw;
   };
-  return { width: size("width"), height: size("height"), shadows: flag("shadows"), antialias: flag("antialias"), extra: extraOf(item, ["width", "height", "shadows", "antialias"]) };
+  const toneMapping = item.tone_mapping ?? DEFAULT_RENDER.toneMapping;
+  if (!(TONE_MAPPINGS as readonly unknown[]).includes(toneMapping)) throw new SceneError("The render's tone mapping is not one this release knows.");
+  const radius = item.ao_radius === undefined ? undefined : number(item, "ao_radius", 1, OCCLUSION_RADIUS_RANGE, "The ambient occlusion radius");
+  return {
+    width: size("width"), height: size("height"), shadows: flag("shadows", DEFAULT_RENDER.shadows), antialias: flag("antialias", DEFAULT_RENDER.antialias),
+    transparent: flag("transparent", DEFAULT_RENDER.transparent), toneMapping: toneMapping as ToneMapping,
+    exposure: number(item, "exposure", DEFAULT_RENDER.exposure, EXPOSURE_RANGE, "The render's exposure"),
+    occlusion: flag("ambient_occlusion", DEFAULT_RENDER.occlusion), ...(radius === undefined ? {} : { occlusionRadius: radius }),
+    occlusionStrength: number(item, "ao_strength", DEFAULT_RENDER.occlusionStrength, OCCLUSION_STRENGTH_RANGE, "The ambient occlusion strength"),
+    extra: extraOf(item, ["width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "ambient_occlusion", "ao_radius", "ao_strength"]),
+  };
 }
 
 function extraOf(item: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {

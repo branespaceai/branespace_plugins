@@ -5,7 +5,7 @@ import type { Material } from "./materials";
 import {
   fileCoordinate, isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
-import { sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
+import { sameFog, sameRenderSettings, sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
 export function setSettings(scene: Scene, settings: { name: string; units: Units; grid: GridSettings }): Scene {
   const { name, units, grid } = settings;
@@ -67,18 +67,20 @@ export function setMaterialName(scene: Scene, id: string, name: string): Scene {
   return updateMaterial(scene, id, (material) => (material.name === name ? material : { ...material, name }));
 }
 
-/** The environment's colours and its sky; leaving `sky` out takes the sky away. */
+/** The environment's colours, sky and fog; leaving `sky` or `fog` out takes it away. */
 export function setEnvironment(scene: Scene, environment: Omit<Environment, "extra">): Scene {
   const current = scene.environment;
-  if (environment.background === current.background && environment.ambient === current.ambient && sameSky(environment.sky, current.sky)) return scene;
-  const { sky: _, ...rest } = current;
-  return { ...scene, environment: { ...rest, background: environment.background, ambient: environment.ambient, ...(environment.sky ? { sky: environment.sky } : {}) } };
+  const { background, ambient, sky, fog } = environment;
+  if (background === current.background && ambient === current.ambient && sameSky(sky, current.sky) && sameFog(fog, current.fog)) return scene;
+  return { ...scene, environment: { extra: current.extra, background, ambient, ...(sky ? { sky } : {}), ...(fog ? { fog } : {}) } };
 }
 
+/** The render settings; leaving `occlusionRadius` out lets the render work the radius out. */
 export function setRenderSettings(scene: Scene, settings: Omit<RenderSettings, "extra">): Scene {
   const current = scene.render;
-  if ((["width", "height", "shadows", "antialias"] as const).every((key) => settings[key] === current[key])) return scene;
-  return { ...scene, render: { ...current, ...settings } };
+  if (sameRenderSettings(settings, current)) return scene;
+  const { occlusionRadius, ...rest } = settings;
+  return { ...scene, render: { ...rest, ...(occlusionRadius === undefined ? {} : { occlusionRadius }), extra: current.extra } };
 }
 
 /** Replace several objects in one pass; foreign nodes, unknown ids and unchanged objects leave the scene as it is. */

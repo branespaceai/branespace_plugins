@@ -164,11 +164,11 @@ describe("Command Panel", () => {
     const { root, session } = mount("modify");
     session.apply("Create FSpot001", (scene) => addNode(scene, nodeFromJson({ id: "n2", kind: "spot_light", name: "FSpot001" })), ["n2"]);
     const titles = () => [...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""));
-    expect(titles()).toEqual(["Name", "General Parameters", "Transform"]);
+    expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Transform"]);
     expect(root.querySelector('.sb-name-color input[type="color"]')).toBeNull();
     const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
-    // Multiplier, Hotspot and Falloff, then the transform's nine.
-    expect(inputs.length).toBe(12);
+    // Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size and Sample Range, then the transform's nine.
+    expect(inputs.length).toBe(15);
     inputs[1]!.focus();
     inputs[1]!.value = "50";
     inputs[1]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
@@ -184,7 +184,7 @@ describe("Command Panel", () => {
     const { root } = mount("create", "omni");
     const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
     expect(types()).toEqual(["Omni", "Free Spot", "Free Direct"]);
-    expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters"]);
+    expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters", "Attenuation", "Shadow Parameters"]);
     [...root.querySelectorAll<HTMLButtonElement>(".sb-categories button")].find((button) => button.textContent === "Cameras")!.click();
     expect(types()).toEqual(["Free Camera"]);
   });

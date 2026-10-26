@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { Group, LineBasicMaterial, LineSegments, MeshPhongMaterial, OrthographicCamera, PerspectiveCamera, PointLight, SpotLight, Vector3 } from "three";
+import { Group, HemisphereLight, LineBasicMaterial, LineSegments, MeshPhongMaterial, OrthographicCamera, PerspectiveCamera, PointLight, SpotLight, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { assignMaterial, setMaterialParam, setParam } from "../../src/document/edits";
+import { assignMaterial, setEnvironment, setMaterialParam, setParam } from "../../src/document/edits";
 import { MATERIAL_PARAMS } from "../../src/document/materials";
 import { nodeFromJson, type CameraNode, type LightNode } from "../../src/document/nodes";
-import { newScene, type Scene } from "../../src/document/scene";
+import { DEFAULT_SKY, newScene, type Scene } from "../../src/document/scene";
 import { rotationQuaternion } from "../../src/document/transforms";
 import { defaults } from "../../src/geometry/objects/params";
 import { renderCamera } from "../../src/render/render";
@@ -108,6 +108,20 @@ describe("scene lighting", () => {
     expect(lights.sync(scene)).toBe(false);
     const light = lights.root.children.find((child) => child instanceof PointLight) as PointLight;
     expect([light.intensity, light.decay, light.distance]).toEqual([2 * Math.PI, 0, 0]);
+  });
+
+  it("fade by their Decay beyond Decay Start, and give way to a sky that lights the scene", () => {
+    const decaying = nodeFromJson({ id: "l3", kind: "omni_light", name: "Omni002", params: { multiplier: 2, decay: "inverse_square", decay_start: 50 } }) as LightNode;
+    const point = threeLight(decaying) as PointLight;
+    expect([point.decay, point.intensity]).toEqual([2, 2 * Math.PI * 2500]);
+    const spot = threeLight(nodeFromJson({ id: "l4", kind: "spot_light", name: "FSpot002", params: { decay: "inverse", decay_start: 10 } }) as LightNode) as SpotLight;
+    expect([spot.decay, spot.intensity]).toEqual([1, 10 * Math.PI]);
+    const lights = new SceneLights();
+    const lit = setEnvironment(newScene(), { background: 0, ambient: 0, sky: { ...DEFAULT_SKY, light: 50 } });
+    expect([lights.sync(lit), lights.active]).toEqual([true, true]);
+    const hemisphere = lights.root.children.find((child) => child instanceof HemisphereLight) as HemisphereLight;
+    expect([hemisphere.intensity, hemisphere.position.toArray()]).toEqual([0.5 * Math.PI, [0, 0, 1]]);
+    expect([lights.sync(setEnvironment(lit, { background: 0, ambient: 0, sky: { ...DEFAULT_SKY, light: 0 } })), lights.active]).toEqual([true, false]);
   });
 
   it("aim spot lights along their local -Z with the cone the hotspot and falloff give", () => {

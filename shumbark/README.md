@@ -4,13 +4,14 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.9 is an R&D preview: you can build scenes from the standard
+Release 0.0.10 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
 stack, edit them as meshes, give them materials with maps, reflections and
-glass, light them, place cameras, render images, and bring models in from
-and out to other programs. Animation comes in a later release.
+glass, light them with lights and a sky, place cameras, render images with
+soft shadows, ambient occlusion and fog, and bring models in from and out
+to other programs. Animation comes in a later release.
 
-## What works in 0.0.9
+## What works in 0.0.10
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -58,11 +59,14 @@ and out to other programs. Animation comes in a later release.
   tab (or the Model menu). Click in a viewport to place one where you
   click, ten grid squares in front of the construction plane (or halfway
   to the eye, if that is nearer), shining into it. Each has
-  On, Color, Multiplier and Cast Shadows; a spot light also has Hotspot and
-  Falloff, and a selected spot shows its cones. Lights do not fade with
-  distance, and hidden lights still shine. Once the scene has a light, the
-  viewports and renders use the scene's lights instead of the default
-  ones.
+  On, Color, Multiplier and Cast Shadows (General Parameters) and, for
+  renders, Shadow Map Size and Sample Range (Shadow Parameters), which
+  softens shadow edges; a spot light also has Hotspot and Falloff, and a
+  selected spot shows its cones. Omni and spot lights fade with distance
+  only when their Decay (Attenuation) is Inverse or Inverse Square, and then
+  only beyond Decay Start. Hidden lights still shine. Once the scene has a
+  light, or a sky that lights it, the viewports and renders use those
+  instead of the default lights.
 - **Cameras**: Free Camera under Cameras in the Create tab, or Model >
   Create Camera From View (Ctrl+C, ⌘C on a Mac), which matches the
   Perspective view. A camera has a horizontal field of view and a target
@@ -101,11 +105,18 @@ and out to other programs. Animation comes in a later release.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
-  Branespace. Render Setup (F10) sets the output size, shadows and
-  antialiasing, and Environment (8) the background colour or a sky (its
-  zenith, horizon and ground colours), which reflections mirror, and the
-  ambient light. Both are saved with the scene. A render keeps the width the
-  viewport shows, so another output shape shows more or less height.
+  Branespace. Render Setup (F10) sets the output size, shadows,
+  antialiasing (up to four times the pixels each way, as the size allows),
+  a transparent background, tone mapping (None, Neutral, AgX or Filmic)
+  with an exposure in stops, and ambient occlusion, which darkens creases
+  and contacts within a radius (worked out from the scene's size unless
+  you set one) at a strength. Environment (8) sets the background colour
+  or a sky (its zenith, horizon and ground colours), which reflections
+  mirror and which can light the scene at a level, fog for Perspective and
+  camera renders (linear from Near to Far, or exponential towards Far, its
+  colour behind the objects), and the ambient light. Both are saved with
+  the scene. A render keeps the width the viewport shows, so another output
+  shape shows more or less height.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
   (`.glb`, or `.gltf` with its data embedded) and `.3ds` files. Choose the
   file in Branespace's dialog, check what it holds, pick its up axis (Y up
@@ -138,7 +149,8 @@ and out to other programs. Animation comes in a later release.
 - **Shading per viewport**: Smooth + Highlights, Facets + Highlights or
   Wireframe, and Edged Faces. Orthographic views start as wireframes and
   Perspective shaded, with default lights that follow each view until the
-  scene has lights. Objects show their material, or else their colour.
+  scene has lights. Objects show their material, or else their colour, and
+  a sky that lights the scene shows as light from above and the ground.
 - **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
   and Help. Once a menu is open, moving the pointer over another title
   opens that one, and the arrow keys move between menus. Animation is not

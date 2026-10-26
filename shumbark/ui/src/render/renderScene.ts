@@ -1,24 +1,24 @@
 /**
  * The scene as a render sees it: every shown object as a physically based surface from its material (or its
- * wire colour) with its maps, the scene's lights with their shadows, or else the default lights from the
- * camera's side, in front of the environment's background colour or sky. Reflective, refractive and metal
- * surfaces mirror the environment; reflective ones also get the other objects (see reflections.ts).
- * Hidden objects do not render; hidden lights still shine.
+ * wire colour) with its maps, the scene's lights with their shadows and the sky's light, or else the
+ * default lights from the camera's side, in front of the environment's background colour, sky or fog.
+ * Reflective, refractive and metal surfaces mirror the environment; reflective ones also get the other
+ * objects (see reflections.ts). Hidden objects do not render; hidden lights still shine.
  */
 import {
-  AmbientLight, Box3, Color, DirectionalLight, DoubleSide, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera, PointLight,
-  Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
+  AmbientLight, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera,
+  PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
 } from "three";
 import { nodeMesh } from "../document/evaluate";
 import { MATERIAL_PARAMS, physical, type Material } from "../document/materials";
 import { isGeometry, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
-import { bool, defaults, type ParamValues } from "../geometry/objects/params";
+import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
 import { colorCube, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
-import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, sceneLightNodes, threeLight } from "../viewports/lighting";
+import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, sceneLightNodes, skyLight, threeLight } from "../viewports/lighting";
 import { bumpScale, shadedGeometry } from "../viewports/objects";
 
 export const SHADOW_MAP_SIZE = 2048;
@@ -37,7 +37,23 @@ export interface RenderScene {
   /** A sphere around everything that renders, for camera ranges. */
   readonly bounds: Sphere;
   readonly reflective: readonly Reflective[];
+  /** What lies behind the objects, which reflections see even when the render leaves it out. */
+  readonly behind: Color | Texture;
   dispose(): void;
+}
+
+export interface RenderOptions {
+  readonly shadows: boolean;
+  /** The render camera's screen axes, which the default lights follow. */
+  readonly frame: { right: Vec3; up: Vec3; forward: Vec3 };
+  /** Whether the camera sees along one direction only: its sky is then one colour, and it shows no fog. */
+  readonly orthographic?: boolean;
+  /** Leaves the background out, transparent. */
+  readonly transparent?: boolean;
+  /** The largest shadow map the renderer holds, pixels a side. */
+  readonly maxShadowSize?: number;
+  /** The decoded maps. */
+  readonly textures?: MapTextures;
 }
 
 export interface SurfaceOptions {
@@ -84,20 +100,24 @@ export function surfaceFor(material: Material | undefined, wireColor: number, op
   });
 }
 
-/**
- * `frame` is the render camera's screen axes, which the default lights follow, and `orthographic` whether it
- * sees along one direction only; `textures` holds the decoded maps.
- */
-export function buildRenderScene(scene: Scene, options: {
-  shadows: boolean; frame: { right: Vec3; up: Vec3; forward: Vec3 }; orthographic?: boolean; textures?: MapTextures;
-}): RenderScene {
+export function buildRenderScene(scene: Scene, options: RenderOptions): RenderScene {
   const root = new ThreeScene();
   const disposables: { dispose(): void }[] = [];
-  const { sky, background } = scene.environment;
+  const { sky, background, fog } = scene.environment;
   const environment = sky ? skyCube(sky, SKY_SIZE) : colorCube(background);
-  // An orthographic view looks one way, so all of its sky is the colour in that direction.
-  root.background = !sky ? new Color(background) : options.orthographic ? new Color().setRGB(...skyRgb(sky, options.frame.forward[2]), SRGBColorSpace) : environment;
   disposables.push(environment);
+  // As in the classic renderer, fog shows only where there is a viewpoint to measure from, and it hides what lies behind.
+  const fogged = options.orthographic ? undefined : fog;
+  if (fogged) root.fog = fogged.type === "linear" ? new Fog(fogged.color, fogged.near, fogged.far) : new FogExp2(fogged.color, 2 / fogged.far);
+  // An orthographic view looks one way, so all of its sky is the colour in that direction.
+  const behind = fogged ? new Color(fogged.color) : !sky ? new Color(background)
+    : options.orthographic ? new Color().setRGB(...skyRgb(sky, options.frame.forward[2]), SRGBColorSpace) : environment;
+  root.background = options.transparent ? null : behind;
+  const lit = skyLight(scene);
+  if (lit) {
+    root.environment = environment;
+    root.environmentIntensity = lit.light / 100;
+  }
   const materials = new Map(scene.materials.map((material) => [material.id, material]));
   const reflective: Reflective[] = [];
   for (const node of scene.nodes) {
@@ -123,14 +143,15 @@ export function buildRenderScene(scene: Scene, options: {
   const radius = Math.max(bounds.radius, 1e-3);
 
   const lights = sceneLightNodes(scene);
-  if (lights.length > 0) {
+  // A sky that lights the scene counts as one of its lights, so the default lights go.
+  if (lights.length > 0 || lit) {
     root.add(ambientLight(scene));
     for (const node of lights) {
       const light = threeLight(node);
       if (!light) continue;
       root.add(light);
       if (light instanceof SpotLight || light instanceof DirectionalLight) root.add(light.target);
-      if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius);
+      if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius, node.params, options.maxShadowSize);
       disposables.push(light);
     }
   } else {
@@ -139,20 +160,24 @@ export function buildRenderScene(scene: Scene, options: {
     aimDefaultLight(fill, options.frame, "fill");
     root.add(new AmbientLight(0xffffff, DEFAULT_LIGHTING.ambient), key, fill);
   }
-  return { scene: root, bounds: new Sphere(bounds.center, radius), reflective, dispose: () => { for (const item of disposables) item.dispose(); } };
+  return { scene: root, bounds: new Sphere(bounds.center, radius), reflective, behind, dispose: () => { for (const item of disposables) item.dispose(); } };
 }
 
 const skyRgb = (sky: NonNullable<Scene["environment"]["sky"]>, z: number) => skyColor(sky, z).map((channel) => channel / 255) as [number, number, number];
 
-/** Shadow maps that cover the objects from where the light stands, with biases scaled to their size. */
-function castShadows(light: Light, center: Vector3, radius: number): void {
+/**
+ * Shadow maps of the light's Shadow Map Size (within what the renderer holds), softened across its Sample
+ * Range, that cover the objects from where the light stands, with biases scaled to their size.
+ */
+function castShadows(light: Light, center: Vector3, radius: number, params: ParamValues, maxSize = Infinity): void {
   if (!(light instanceof DirectionalLight || light instanceof SpotLight || light instanceof PointLight)) return;
   light.castShadow = true;
   const shadow = light.shadow;
-  shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-  shadow.radius = 2;
+  const size = Math.min(num(params, "shadow_map_size") || SHADOW_MAP_SIZE, maxSize);
+  shadow.mapSize.set(size, size);
+  shadow.radius = num(params, "sample_range");
   shadow.bias = -0.0002;
-  shadow.normalBias = (radius * 2 * 1.5) / SHADOW_MAP_SIZE;
+  shadow.normalBias = (radius * 2 * 1.5) / size;
   if (light instanceof DirectionalLight) {
     // Only its direction matters, so the shadow camera stands back from the objects along it.
     const direction = light.target.position.clone().sub(light.position).normalize();

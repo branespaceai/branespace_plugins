@@ -1,12 +1,12 @@
 import { Button, Tabs } from "@brane-uikit";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
-import { createLabel, createSpecs, type CreateKind } from "../app/editing";
+import { createLabel, type CreateKind } from "../app/editing";
 import { object, setColor, setName, setParam } from "../document/edits";
-import { CAMERA_KIND, CAMERA_PARAMS, isLightKind, isPlaceKind, LIGHT_KINDS, LIGHT_PARAMS } from "../document/lights";
+import { CAMERA_KIND, isLightKind, isPlaceKind, LIGHT_KINDS, placeGroups, type ParamGroup } from "../document/lights";
 import { isGeometry, validName, type GeometryNode, type MeshNode, type ObjectNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import type { ParamValues } from "../geometry/objects/params";
-import { PRIMITIVE_KINDS } from "../geometry/objects/primitives";
+import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import type { SubObjects } from "../app/subobjects";
 import { EditMeshRollouts } from "./EditMesh";
 import { ModifierRollouts } from "./ModifierStack";
@@ -26,7 +26,9 @@ const categoryOf = (kind: CreateKind): Category => (isLightKind(kind) ? "lights"
 /** Whether a node is what the Create panel is making, so it can keep editing it. */
 const makes = (node: ObjectNode, kind: CreateKind) =>
   node.type === "camera" ? kind === CAMERA_KIND : node.type !== "mesh" && node.kind === kind;
-const specsOf = (node: ObjectNode) => (node.type === "camera" ? CAMERA_PARAMS : node.type === "light" ? LIGHT_PARAMS[node.kind] : []);
+/** The parameter rollouts of a kind of object: one for primitives and cameras, the classic ones for lights. */
+const groupsOf = (kind: CreateKind): readonly ParamGroup[] => (isPlaceKind(kind) ? placeGroups(kind) : [{ title: "Parameters", specs: PRIMITIVES[kind].params }]);
+const nodeGroups = (node: ObjectNode): readonly ParamGroup[] => (node.type === "camera" ? placeGroups(CAMERA_KIND) : node.type === "light" ? placeGroups(node.kind) : []);
 
 export interface CommandPanelProps {
   session: DocumentSession;
@@ -90,12 +92,14 @@ export function CommandPanel(props: CommandPanelProps) {
           <Rollout title={isPlaceKind(kind()) ? "Name" : "Name and Color"}>
             <NameAndColor session={session} node={created()} color={!isPlaceKind(kind())} />
           </Rollout>
-          <Rollout title={isLightKind(kind()) ? "General Parameters" : "Parameters"}>
-            <Parameters session={session} specs={createSpecs(kind())} lengthRate={props.lengthRate}
-              values={(created() as Exclude<ObjectNode, MeshNode> | undefined)?.params ?? props.creationParams(kind())}
-              change={created() ? (scene, key, value) => setParam(scene, created()!.id, key, value) : undefined}
-              remember={(key, value) => props.onCreationParams(kind(), { ...props.creationParams(kind()), [key]: value })} />
-          </Rollout>
+          <For each={groupsOf(kind())}>{(group) =>
+            <Rollout title={group.title}>
+              <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
+                values={(created() as Exclude<ObjectNode, MeshNode> | undefined)?.params ?? props.creationParams(kind())}
+                change={created() ? (scene, key, value) => setParam(scene, created()!.id, key, value) : undefined}
+                remember={(key, value) => props.onCreationParams(kind(), { ...props.creationParams(kind()), [key]: value })} />
+            </Rollout>}
+          </For>
         </>}</Show>
       </Tabs.Content>
       <Tabs.Content class="sb-panel-content" value="modify">
@@ -103,10 +107,12 @@ export function CommandPanel(props: CommandPanelProps) {
           <Match when={single()}>{(node) => <>
             <Show when={isGeometry(node()) ? node() as GeometryNode : undefined} fallback={<>
               <Rollout title="Name"><NameAndColor session={session} node={node()} color={false} /></Rollout>
-              <Rollout title={node().type === "light" ? "General Parameters" : "Parameters"}>
-                <Parameters session={session} specs={specsOf(node())} lengthRate={props.lengthRate}
-                  values={(node() as Exclude<ObjectNode, GeometryNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)} />
-              </Rollout>
+              <For each={nodeGroups(node())}>{(group) =>
+                <Rollout title={group.title}>
+                  <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
+                    values={(node() as Exclude<ObjectNode, GeometryNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)} />
+                </Rollout>}
+              </For>
             </>}>{(shape) => <>
               <Rollout title="Name and Color"><NameAndColor session={session} node={shape()} /></Rollout>
               <ModifierRollouts session={session} node={shape()} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
