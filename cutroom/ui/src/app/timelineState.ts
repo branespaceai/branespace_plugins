@@ -5,9 +5,9 @@ import type { ProgramSources } from "../media/timelinePlayer";
 import { TimelineHistory } from "../timeline/history";
 import { sameCut } from "../timeline/storage";
 import { clipDuration, clipEnd, emptyTimeline, frameDuration, timelineDuration, toFrameGrid, trackFlag, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineSettings, type TrackFlag } from "../timeline/model";
-import { addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle, type OperationResult } from "../timeline/operations";
+import { addClip, addEffect, addShape, addTitle, applyClipEdit, moveClip, moveKeyframe, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateShape, updateTitle, type OperationResult } from "../timeline/operations";
 import { PROPERTY_LABELS, keyframesOf, neighbourKeyframe, type AnimatedProperty, type Easing } from "../timeline/keyframes";
-import { DEFAULT_TITLE, type EffectType, type TitleSpec, type TransitionType } from "../timeline/effects";
+import { DEFAULT_SHAPE, DEFAULT_TITLE, SHAPE_LABELS, type EffectType, type ShapeSpec, type ShapeType, type TitleSpec, type TransitionType } from "../timeline/effects";
 import type { ClipEdit } from "../panels/ClipInspector";
 import type { TimelineEdit } from "../panels/Timeline";
 
@@ -173,6 +173,17 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     if (!clip) return;
     applyProperty(updateTitle(document(), clip.media_id, patch), transient);
   }
+  function editShape(patch: Partial<ShapeSpec>, transient: boolean) {
+    const id = selectedClipId(); const clip = document().clips.find((item) => item.id === id);
+    if (!clip) return;
+    applyProperty(updateShape(document(), clip.media_id, patch), transient);
+  }
+  /** Adds a shape on the first video track at the playhead; the inspector's Shape group changes its kind and look. */
+  function newShape(type: ShapeType = "rectangle") {
+    const track = Math.max(0, document().tracks.findIndex((item) => item.kind === "video"));
+    const result = addShape(document(), { ...DEFAULT_SHAPE, type }, track, playhead());
+    if (apply(result)) options.report(`Added a ${SHAPE_LABELS[type].toLowerCase()} on ${document().tracks[track]?.name ?? "the timeline"}.`);
+  }
   function newTitle(text?: string) {
     const track = document().tracks.findIndex((item) => item.kind === "video");
     const result = addTitle(document(), { ...DEFAULT_TITLE, text: text ?? DEFAULT_TITLE.text }, Math.max(0, track), playhead());
@@ -184,7 +195,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
 
   return { document, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
     addSource, load, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
-    editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle,
+    editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle, editShape, newShape,
     selectedClip, selectedMedia, selectedOnVideoTrack };
 }
 export type TimelineState = ReturnType<typeof createTimelineState>;

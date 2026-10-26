@@ -3,7 +3,7 @@ import { Choice } from "./Choice";
 import { StudioIcon } from "./icons";
 import { Field, KeyframeField, type KeyframeAction } from "./KeyframeField";
 import { For, Show, type Accessor } from "solid-js";
-import { EFFECT_CATALOG, EFFECT_TYPES, TRANSITION_LABELS, TRANSITION_TYPES, type EffectType, type TitleSpec, type TransitionType } from "../timeline/effects";
+import { EFFECT_CATALOG, EFFECT_TYPES, MATTE_LABELS, MATTE_MODES, SHAPE_LABELS, SHAPE_TYPES, TRANSITION_LABELS, TRANSITION_TYPES, type EffectType, type MaskShape, type MatteMode, type ShapeSpec, type ShapeType, type TitleSpec, type TransitionType } from "../timeline/effects";
 import type { AnimatedProperty, Easing } from "../timeline/keyframes";
 import { clipDuration, type TimelineClip, type TimelineMedia } from "../timeline/model";
 import type { ClipPatch } from "../timeline/operations";
@@ -24,10 +24,14 @@ export interface ClipInspectorProps {
   onEffectEnabled: (effectId: string, enabled: boolean) => void;
   onRemoveEffect: (effectId: string) => void;
   onTitle: (patch: Partial<TitleSpec>, transient: boolean) => void;
+  onShape: (patch: Partial<ShapeSpec>, transient: boolean) => void;
 }
 const TRANSITION_OPTIONS = [{ value: "none", label: "None" }, ...TRANSITION_TYPES.map((type) => ({ value: type, label: TRANSITION_LABELS[type] }))];
 const ALIGN_OPTIONS = [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }];
 const WEIGHT_OPTIONS = [{ value: "normal", label: "Regular" }, { value: "bold", label: "Bold" }];
+const MASK_OPTIONS = [{ value: "none", label: "None" }, { value: "rectangle", label: "Rectangle" }, { value: "ellipse", label: "Ellipse" }];
+const MATTE_OPTIONS = [{ value: "none", label: "None" }, ...MATTE_MODES.map((mode) => ({ value: mode, label: MATTE_LABELS[mode] }))];
+const SHAPE_OPTIONS = SHAPE_TYPES.map((type) => ({ value: type, label: SHAPE_LABELS[type] }));
 const milli = (value: number) => `${(value / 10).toFixed(0)}%`;
 const seconds = (value: number) => `${(value / 1_000_000).toFixed(2)} s`;
 const degrees = (value: number) => `${(value / 1000).toFixed(1)}°`;
@@ -47,6 +51,29 @@ export function ClipInspector(props: ClipInspectorProps) {
           <KeyframeField property="rotation_millideg" {...animation()} min={-180_000} max={180_000} step={500} format={degrees} onChange={(value, transient) => props.onEdit({ transform: { rotation_millideg: value } }, transient)} />
           <KeyframeField property="opacity_milli" {...animation()} min={0} max={1000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ opacity_milli: value }, transient)} />
           <div class="studio-field-actions"><Button variant="quiet" size="small" onClick={() => props.onEdit({ transform: { x_milli: 0, y_milli: 0, scale_milli: 1000, rotation_millideg: 0 }, opacity_milli: 1000 }, false)}><Icon name="reset" />Reset</Button></div>
+        </div></details>
+      </Show>
+      <Show when={props.isVideoTrack()}>
+        <details class="studio-group" open>
+          <summary class="studio-group-head"><StudioIcon name="mask" />Mask and matte</summary><div class="studio-group-body">
+          <div class="studio-field"><span class="studio-field-label">Mask</span>
+            <Choice label="Mask shape" value={props.clip()!.mask?.shape ?? "none"} options={MASK_OPTIONS} onChange={(shape) => props.onEdit({ mask: shape === "none" ? null : { shape: shape as MaskShape } }, false)} />
+          </div>
+          <Show when={props.clip()!.mask}>{(mask) => <>
+            <KeyframeField property="mask_x_milli" {...animation()} min={-1000} max={1000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ mask: { x_milli: value } }, transient)} />
+            <KeyframeField property="mask_y_milli" {...animation()} min={-1000} max={1000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ mask: { y_milli: value } }, transient)} />
+            <KeyframeField property="mask_width_milli" {...animation()} min={0} max={2000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ mask: { width_milli: value } }, transient)} />
+            <KeyframeField property="mask_height_milli" {...animation()} min={0} max={2000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ mask: { height_milli: value } }, transient)} />
+            <KeyframeField property="mask_feather_milli" {...animation()} min={0} max={1000} step={5} format={milli} onChange={(value, transient) => props.onEdit({ mask: { feather_milli: value } }, transient)} />
+            <Field label="Mask rotation" value={mask().rotation_millideg} min={-180_000} max={180_000} step={500} format={degrees} onChange={(value, transient) => props.onEdit({ mask: { rotation_millideg: value } }, transient)} />
+            <label class="studio-field"><span class="studio-field-label">Invert</span>
+              <input type="checkbox" checked={mask().invert} aria-label="Invert mask" onChange={(event) => props.onEdit({ mask: { invert: event.currentTarget.checked } }, false)} />
+            </label>
+          </>}</Show>
+          <div class="studio-field"><span class="studio-field-label">Matte</span>
+            <Choice label="Track matte" value={props.clip()!.matte ?? "none"} options={MATTE_OPTIONS} onChange={(mode) => props.onEdit({ matte: mode === "none" ? null : mode as MatteMode }, false)} />
+          </div>
+          <Show when={props.clip()!.matte}><p class="br-caption studio-note">The clip directly above, on the next video track up, is the matte; it is not drawn itself.</p></Show>
         </div></details>
       </Show>
       <details class="studio-group" open>
@@ -90,6 +117,30 @@ export function ClipInspector(props: ClipInspectorProps) {
           </div>}</For>
         </div></details>
       </Show>
+      <Show when={props.media()?.kind === "shape" && props.media()?.shape}>{(shape) => <details class="studio-group" open>
+        <summary class="studio-group-head"><StudioIcon name="shape" />Shape</summary><div class="studio-group-body">
+        <div class="studio-field"><span class="studio-field-label">Type</span>
+          <Choice label="Shape type" value={shape().type} options={SHAPE_OPTIONS} onChange={(type) => props.onShape({ type: type as ShapeType }, false)} />
+        </div>
+        <Field label="Width" value={shape().width_milli} min={10} max={2000} step={5} format={milli} onChange={(value, transient) => props.onShape({ width_milli: value }, transient)} />
+        <Field label="Height" value={shape().height_milli} min={10} max={2000} step={5} format={milli} onChange={(value, transient) => props.onShape({ height_milli: value }, transient)} />
+        <Show when={shape().type === "rectangle"}><Field label="Corners" value={shape().radius_milli} min={0} max={500} step={5} format={milli} onChange={(value, transient) => props.onShape({ radius_milli: value }, transient)} /></Show>
+        <Show when={shape().type === "polygon" || shape().type === "star"}><Field label="Points" value={shape().points} min={3} max={12} step={1} onChange={(value, transient) => props.onShape({ points: value }, transient)} /></Show>
+        <Show when={shape().type === "star"}><Field label="Inner" value={shape().inner_milli} min={100} max={900} step={10} format={milli} onChange={(value, transient) => props.onShape({ inner_milli: value }, transient)} /></Show>
+        <label class="studio-field"><span class="studio-field-label">Fill</span>
+          <input type="checkbox" checked={shape().fill !== null} aria-label="Fill" onChange={(event) => props.onShape({ fill: event.currentTarget.checked ? "#4f9cf7" : null }, false)} />
+          <Show when={shape().fill !== null}>
+            <input type="color" class="studio-field-color" aria-label="Fill colour" value={shape().fill ?? "#4f9cf7"} onInput={(event) => props.onShape({ fill: event.currentTarget.value }, true)} onChange={(event) => props.onShape({ fill: event.currentTarget.value }, false)} />
+          </Show>
+        </label>
+        <label class="studio-field"><span class="studio-field-label">Stroke</span>
+          <input type="checkbox" checked={shape().stroke !== null} aria-label="Stroke" onChange={(event) => props.onShape({ stroke: event.currentTarget.checked ? "#ffffff" : null }, false)} />
+          <Show when={shape().stroke !== null}>
+            <input type="color" class="studio-field-color" aria-label="Stroke colour" value={shape().stroke ?? "#ffffff"} onInput={(event) => props.onShape({ stroke: event.currentTarget.value }, true)} onChange={(event) => props.onShape({ stroke: event.currentTarget.value }, false)} />
+          </Show>
+        </label>
+        <Show when={shape().stroke !== null}><Field label="Stroke width" value={shape().stroke_px} min={0} max={200} step={1} unit="px" onChange={(value, transient) => props.onShape({ stroke_px: value }, transient)} /></Show>
+      </div></details>}</Show>
       <Show when={props.media()?.kind === "title" && props.media()?.title}>{(title) => <details class="studio-group" open>
         <summary class="studio-group-head"><StudioIcon name="text" />Title</summary><div class="studio-group-body">
         <label class="studio-field studio-field-block"><span class="studio-field-label">Text</span>

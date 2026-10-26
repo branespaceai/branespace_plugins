@@ -5,8 +5,8 @@ import type { IsoMedia } from "../src/media/iso";
 import { TimelineHistory } from "../src/timeline/history";
 import { MAX_KEYFRAMES, fitKeyframes, interpolate, keyframesOf, neighbourKeyframe, validateAnimation, type Keyframe } from "../src/timeline/keyframes";
 import { clipEnd, emptyTimeline, serializedSize, timelineDuration, validateTimeline, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../src/timeline/model";
-import { addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, nearestFreeStart, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle } from "../src/timeline/operations";
-import { DEFAULT_TITLE, defaultParams } from "../src/timeline/effects";
+import { addShape, updateShape, addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, nearestFreeStart, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle } from "../src/timeline/operations";
+import { DEFAULT_SHAPE, DEFAULT_TITLE, defaultParams } from "../src/timeline/effects";
 import { snapCandidates, snapTime } from "../src/timeline/snapping";
 
 const FRAME = 33_333;
@@ -421,5 +421,31 @@ describe("split at the playhead", () => {
       expect(state.document().clips.filter((clip) => clip.track === 1)).toHaveLength(3);
       dispose();
     });
+  });
+});
+
+describe("shapes and masks", () => {
+  it("adds and updates shapes within their ranges, masks and mattes clips, and validates the document", () => {
+    let document = emptyTimeline();
+    const added = ok(addShape(document, DEFAULT_SHAPE, 1, 0));
+    document = added.document;
+    const mediaId = document.clips[0]!.media_id;
+    expect(document.media[0]).toMatchObject({ kind: "shape", name: "Rectangle", has_video: true, has_audio: false });
+    document = ok(updateShape(document, mediaId, { type: "polygon", points: 40, width_milli: 5, stroke: "#ff0000", stroke_px: 999 })).document;
+    expect(document.media[0]!.shape).toMatchObject({ type: "polygon", points: 12, width_milli: 10, stroke: "#ff0000", stroke_px: 200 });
+    expect(document.media[0]!.name).toBe("Polygon");
+    expect(addShape(document, DEFAULT_SHAPE, 2, 0).ok).toBe(false);
+    expect(updateShape(document, "nope", { points: 3 }).ok).toBe(false);
+    const masked = ok(updateClip(document, added.clipId!, { mask: { shape: "ellipse", x_milli: 5000, feather_milli: -5 }, matte: "luma" })).document;
+    expect(masked.clips[0]!.mask).toEqual({ shape: "ellipse", x_milli: 1000, y_milli: 0, width_milli: 600, height_milli: 600, feather_milli: 0, rotation_millideg: 0, invert: false });
+    expect(masked.clips[0]!.matte).toBe("luma");
+    expect(validateTimeline(masked)).toBeNull();
+    const badMask = { ...masked, clips: [{ ...masked.clips[0]!, mask: { ...masked.clips[0]!.mask!, width_milli: 2001 } }] };
+    expect(validateTimeline(badMask)).toMatch(/invalid mask/);
+    const badShape = { ...masked, media: [{ ...masked.media[0]!, shape: { ...masked.media[0]!.shape!, fill: "red" } }] };
+    expect(validateTimeline(badShape)).toMatch(/Shape .* is invalid/);
+    const unmatted = ok(updateClip(masked, added.clipId!, { matte: null })).document;
+    expect(unmatted.clips[0]!.matte).toBeUndefined();
+    expect(serializedSize(masked)).toBeLessThan(1_500);
   });
 });

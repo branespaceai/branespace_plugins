@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildLayers, clipOpacity, clipsNeededAt, outgoingFor, outgoingOpacity } from "../src/render/layers";
-import { clipHasGain, clipTransformAt, gainAt, gainEnvelope } from "../src/timeline/keyframes";
+import { buildLayers, clipOpacity, clipsNeededAt, matteClipFor, outgoingFor, outgoingOpacity } from "../src/render/layers";
+import { clipHasGain, clipMaskAt, clipTransformAt, gainAt, gainEnvelope } from "../src/timeline/keyframes";
 import { emptyTimeline, type TimelineMedia } from "../src/timeline/model";
-import { addClip, addTitle, applyClipEdit, setAnimated, setKeyframeEase, setTrackFlags, updateClip } from "../src/timeline/operations";
-import { DEFAULT_TITLE } from "../src/timeline/effects";
+import { addClip, addShape, addTitle, applyClipEdit, setAnimated, setKeyframeEase, setTrackFlags, updateClip } from "../src/timeline/operations";
+import { DEFAULT_SHAPE, DEFAULT_TITLE } from "../src/timeline/effects";
 
 function media(id: string, duration_us = 4_000_000): TimelineMedia {
   return { id, name: `${id}.mp4`, size_bytes: 1, fingerprint: "", duration_us, width: 1280, height: 720, has_video: true, has_audio: true };
@@ -112,5 +112,40 @@ describe("layer composition", () => {
     expect(clipHasGain(clip)).toBe(true);
     expect(clipHasGain({ ...clip, animation: { gain_milli: [{ t_us: 0, value: 0, ease: "linear" }] } })).toBe(false);
     expect(clipHasGain({ ...clip, animation: undefined, gain_milli: 0 })).toBe(false);
+  });
+});
+
+describe("shapes, masks and track mattes", () => {
+  it("rasterises shape media into frame-sized layers and carries the clip's mask evaluated at the time", () => {
+    let document = emptyTimeline();
+    const shape = ok(addShape(document, { ...DEFAULT_SHAPE, type: "ellipse" }, 1, 0)); document = shape.document;
+    document = ok(updateClip(document, shape.clipId!, { mask: { shape: "ellipse", width_milli: 400 } })).document;
+    document = ok(setAnimated(document, shape.clipId!, "mask_width_milli", true, 0)).document;
+    document = ok(applyClipEdit(document, shape.clipId!, { mask: { width_milli: 1200 } }, 2_000_000)).document;
+    const start = buildLayers(document, 0, () => null, 640, 360);
+    expect(start).toHaveLength(1);
+    expect(start[0]!.width).toBe(640);
+    expect(start[0]!.mask).toMatchObject({ shape: "ellipse", width_milli: 400, height_milli: 600 });
+    expect(buildLayers(document, 1_000_000, () => null, 640, 360)[0]!.mask!.width_milli).toBe(800);
+    expect(clipMaskAt(document.clips[0]!, 2_000_000)!.width_milli).toBe(1200);
+    const plain = ok(updateClip(document, shape.clipId!, { mask: null })).document;
+    expect(plain.clips[0]!.mask).toBeUndefined();
+    expect(plain.clips[0]!.animation).toBeUndefined();
+  });
+  it("uses the clip above as a track matte and draws it only inside the matte", () => {
+    let document = emptyTimeline();
+    document = ok(addClip(document, media("a"), 1, 0)).document;
+    const star = ok(addShape(document, { ...DEFAULT_SHAPE, type: "star" }, 0, 0)); document = star.document;
+    const fake = { displayWidth: 1280, displayHeight: 720 } as unknown as VideoFrame;
+    expect(buildLayers(document, 1_000_000, () => fake, 640, 360)).toHaveLength(2);
+    document = ok(updateClip(document, document.clips[0]!.id, { matte: "luma_inverted" })).document;
+    expect(matteClipFor(document, document.clips[0]!, 1_000_000)?.id).toBe(star.clipId);
+    const layers = buildLayers(document, 1_000_000, () => fake, 640, 360);
+    expect(layers).toHaveLength(1);
+    expect(layers[0]!.matte?.mode).toBe("luma_inverted");
+    expect(layers[0]!.matte?.layer.width).toBe(640);
+    expect(clipsNeededAt(document, 1_000_000)).toHaveLength(2);
+    const hidden = ok(setTrackFlags(document, 0, { hidden: true })).document;
+    expect(buildLayers(hidden, 1_000_000, () => fake, 640, 360)[0]!.matte).toBeUndefined();
   });
 });

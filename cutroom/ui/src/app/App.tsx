@@ -315,6 +315,7 @@ export function StudioApp(props: { host: StudioHost }) {
         <Button variant="quiet" size="small" class="br-icon-button studio-tool" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!timeline.historyState().canRedo} onClick={() => timeline.redo()}><StudioIcon name="redo" /></Button>
         <span class="studio-toolbar-divider" aria-hidden="true" />
         <Button variant="secondary" size="small" onClick={() => { timeline.newTitle(); setSelection({ kind: "clip" }); setMonitorMode("program"); }}><StudioIcon name="text" />Title</Button>
+        <Button variant="secondary" size="small" onClick={() => { timeline.newShape(); setSelection({ kind: "clip" }); setMonitorMode("program"); }}><StudioIcon name="shape" />Shape</Button>
         <Button variant={host.kind === "editor" ? "secondary" : "primary"} size="small" disabled={timeline.duration() === 0} onClick={() => { setRenderError(null); setRenderOpen(true); }}><Icon name="download" />Render</Button>
         <span class="studio-toolbar-divider" aria-hidden="true" />
         {toolbar}
@@ -343,7 +344,7 @@ export function StudioApp(props: { host: StudioHost }) {
             <ClipInspector clip={timeline.selectedClip} media={timeline.selectedMedia} isVideoTrack={timeline.selectedOnVideoTrack} playhead={timeline.playhead}
               onEdit={timeline.editClip} onAnimate={timeline.animateProperty} onKeyframe={timeline.keyframeAction} onEase={timeline.easeKeyframe}
               onAddEffect={timeline.addClipEffect} onEffectParam={timeline.editEffect} onEffectEnabled={timeline.toggleEffect}
-              onRemoveEffect={timeline.removeClipEffect} onTitle={timeline.editTitle} />
+              onRemoveEffect={timeline.removeClipEffect} onTitle={timeline.editTitle} onShape={timeline.editShape} />
           </Show>
         </Inspector>
       </div>

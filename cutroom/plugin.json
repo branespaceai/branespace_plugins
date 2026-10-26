@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -222,7 +222,8 @@
                         "file",
                         "title",
                         "image",
-                        "audio"
+                        "audio",
+                        "shape"
                       ]
                     },
                     "title": {
@@ -276,6 +277,70 @@
                         "align",
                         "y_milli",
                         "weight"
+                      ]
+                    },
+                    "shape": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "rectangle",
+                            "ellipse",
+                            "polygon",
+                            "star"
+                          ]
+                        },
+                        "fill": {
+                          "type": "string",
+                          "maxLength": 7,
+                          "minLength": 7
+                        },
+                        "stroke": {
+                          "type": "string",
+                          "maxLength": 7,
+                          "minLength": 7
+                        },
+                        "stroke_px": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 200
+                        },
+                        "radius_milli": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 500
+                        },
+                        "points": {
+                          "type": "integer",
+                          "minimum": 3,
+                          "maximum": 12
+                        },
+                        "inner_milli": {
+                          "type": "integer",
+                          "minimum": 100,
+                          "maximum": 900
+                        },
+                        "width_milli": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 2000
+                        },
+                        "height_milli": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 2000
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "stroke_px",
+                        "radius_milli",
+                        "points",
+                        "inner_milli",
+                        "width_milli",
+                        "height_milli"
                       ]
                     }
                   },
@@ -751,9 +816,234 @@
                             ]
                           },
                           "maxItems": 32
+                        },
+                        "mask_x_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": -1000,
+                                "maximum": 1000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "mask_y_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": -1000,
+                                "maximum": 1000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "mask_width_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "mask_height_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
+                        },
+                        "mask_feather_milli": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "t_us": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 86400000000
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "ease": {
+                                "type": "string",
+                                "enum": [
+                                  "linear",
+                                  "ease_in_out"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "t_us",
+                              "value",
+                              "ease"
+                            ]
+                          },
+                          "maxItems": 32
                         }
                       },
                       "required": []
+                    },
+                    "mask": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "shape": {
+                          "type": "string",
+                          "enum": [
+                            "rectangle",
+                            "ellipse"
+                          ]
+                        },
+                        "x_milli": {
+                          "type": "integer",
+                          "minimum": -1000,
+                          "maximum": 1000
+                        },
+                        "y_milli": {
+                          "type": "integer",
+                          "minimum": -1000,
+                          "maximum": 1000
+                        },
+                        "width_milli": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2000
+                        },
+                        "height_milli": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2000
+                        },
+                        "feather_milli": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "rotation_millideg": {
+                          "type": "integer",
+                          "minimum": -3600000,
+                          "maximum": 3600000
+                        },
+                        "invert": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "shape",
+                        "x_milli",
+                        "y_milli",
+                        "width_milli",
+                        "height_milli",
+                        "feather_milli",
+                        "rotation_millideg",
+                        "invert"
+                      ]
+                    },
+                    "matte": {
+                      "type": "string",
+                      "enum": [
+                        "alpha",
+                        "alpha_inverted",
+                        "luma",
+                        "luma_inverted"
+                      ]
                     }
                   },
                   "required": [

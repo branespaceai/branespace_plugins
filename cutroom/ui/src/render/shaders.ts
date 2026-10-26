@@ -35,7 +35,27 @@ uniform float u_vignette;
 uniform float u_vignetteSoft;
 uniform int u_wipe;
 uniform float u_progress;
+uniform int u_mask;
+uniform vec2 u_maskCenter;
+uniform vec2 u_maskHalf;
+uniform float u_maskFeather;
+uniform float u_maskRotation;
+uniform int u_maskInvert;
+uniform int u_matte;
+uniform sampler2D u_matteTex;
+uniform vec2 u_resolution;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+// Signed distance to the mask edge in units of the layer's height, so feather is even on every side.
+float maskDistance(vec2 uv) {
+  float aspect = u_texSize.x / max(u_texSize.y, 1.0);
+  vec2 p = uv - u_maskCenter;
+  p.x *= aspect;
+  float cs = cos(u_maskRotation); float sn = sin(u_maskRotation);
+  p = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+  vec2 hs = max(vec2(u_maskHalf.x * aspect, u_maskHalf.y), vec2(0.0001));
+  if (u_mask == 1) { vec2 q = abs(p) - hs; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+  return (length(p / hs) - 1.0) * min(hs.x, hs.y);
+}
 vec3 hueRotate(vec3 c, float a) {
   float cs = cos(a); float sn = sin(a);
   mat3 toYiq = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312);
@@ -78,6 +98,18 @@ void main() {
     float r = length(v_uv - 0.5) * 1.4142;
     float v = smoothstep(1.0 - u_vignetteSoft, 1.001, r);
     c.rgb *= 1.0 - v * u_vignette;
+  }
+  if (u_mask != 0) {
+    float f = max(u_maskFeather, 0.0005);
+    float coverage = 1.0 - smoothstep(-f * 0.5, f * 0.5, maskDistance(v_uv));
+    if (u_maskInvert == 1) coverage = 1.0 - coverage;
+    alpha *= coverage;
+  }
+  if (u_matte != 0) {
+    vec4 m = texture(u_matteTex, gl_FragCoord.xy / u_resolution);
+    float k = u_matte <= 2 ? m.a : dot(m.rgb, LUMA);
+    if (u_matte == 2 || u_matte == 4) k = 1.0 - k;
+    alpha *= clamp(k, 0.0, 1.0);
   }
   o = vec4(clamp(c.rgb, 0.0, 1.0), clamp(alpha, 0.0, 1.0) * u_opacity);
 }`;

@@ -2,6 +2,20 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.6.0 adds shapes, masks and track mattes. **Shape** in the
+toolbar places a rectangle, ellipse, polygon or star on the first video
+track as generated media, like a title: fill and stroke colours, stroke
+width, corner radius, point count and star depth, width and height as
+a share of the frame, then the usual position, scale, rotation, opacity,
+effects and keyframes. Every clip on a video track can carry a **mask**,
+a rectangle or ellipse in the clip's own frame with offset, size,
+feather, rotation and invert, and the offset, size and feather are
+keyframable, so wipes, irises and reveals come from a few keyframes. A
+clip can also take the clip directly above it as a **track matte** (alpha
+or luma, plain or inverted); the matte clip is drawn only into the
+matte, which is how a title or shape cuts a window into footage, or
+footage fills a title. All of it is stored in the cut and rendered the
+same way in the Program monitor and the MP4.
 Version 0.5.2 adds a custom format: a project's Format may be `custom`
 with a width and height of its own (even numbers, 16 to 8192 pixels) in
 the host form; the Studio, the project card and the Render sheet follow
@@ -102,8 +116,9 @@ Effects tab onto clips.
   path, as marks on media assets already do; the host read and update
   forms never show that field, and a form edit keeps it. The stored cut
   holds integers only: settings, the media list (name, size, fingerprint,
-  length, dimensions, titles), tracks and clips with their effects,
-  transitions, fades and keyframes. It never holds media bytes or paths.
+  length, dimensions, titles, shapes), tracks and clips with their
+  effects, transitions, fades, keyframes, masks and mattes. It never
+  holds media bytes or paths.
 - Media bytes stay in the user's files. The views read them with the
   File API in their own frame only; nothing is uploaded, stored or sent.
 - The media player writes computed facts (container, codecs, duration,

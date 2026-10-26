@@ -20,6 +20,8 @@
   --cut-audio-bar: #246d49;
   --cut-title: #7d57b8;
   --cut-title-bar: #64459a;
+  --cut-shape: #2a9d8f;
+  --cut-shape-bar: #21806f;
   --cut-lane: #121316;
   --cut-lane-audio: #101512;
   --cut-lane-line: #25272c;
@@ -229,6 +231,7 @@
 .studio-clip { position: absolute; top: 3px; bottom: 3px; display: flex; align-items: stretch; box-sizing: border-box; border-radius: 3px; overflow: hidden; background: var(--cut-video); border: 1px solid rgba(0, 0, 0, 0.45); color: #fff; font-size: 11px; cursor: grab; user-select: none; touch-action: none; }
 .studio-clip[data-kind="audio"] { background: var(--cut-audio); }
 .studio-clip[data-kind="title"] { background: var(--cut-title); }
+.studio-clip[data-kind="shape"] { background: var(--cut-shape); }
 .studio-clip-selected { box-shadow: 0 0 0 2px var(--cut-selection); z-index: 1; }
 .studio-clip-drop { box-shadow: 0 0 0 2px var(--cut-accent); }
 .studio-clip-offline { background: repeating-linear-gradient(45deg, rgba(200, 80, 80, 0.5) 0 6px, rgba(120, 40, 40, 0.5) 6px 12px); }
@@ -239,6 +242,7 @@
 .studio-clip[data-kind="video"] .studio-clip-bar { background: var(--cut-video-bar); }
 .studio-clip[data-kind="audio"] .studio-clip-bar { background: var(--cut-audio-bar); }
 .studio-clip[data-kind="title"] .studio-clip-bar { background: var(--cut-title-bar); }
+.studio-clip[data-kind="shape"] .studio-clip-bar { background: var(--cut-shape-bar); }
 .studio-clip-bar .br-icon { width: 11px; height: 11px; flex: 0 0 auto; opacity: 0.85; }
 .studio-clip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 10.5px; }
 .studio-clip-fade { position: absolute; top: 16px; bottom: 0; pointer-events: none; }

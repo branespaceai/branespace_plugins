@@ -44,7 +44,7 @@ const SNAP_PX = 8;
 const MIN_PPS = 4;
 const MAX_PPS = 400;
 const HEAD_WIDTH_PX = 92;
-type ClipKind = "video" | "audio" | "title" | "image";
+type ClipKind = "video" | "audio" | "title" | "image" | "shape";
 
 export function Timeline(props: TimelineProps) {
   const [pps, setPps] = createSignal(40);
@@ -63,7 +63,7 @@ export function Timeline(props: TimelineProps) {
   const mediaName = (clip: TimelineClip) => mediaFor(clip)?.name ?? clip.media_id;
   const clipKind = (clip: TimelineClip): ClipKind => {
     const kind = mediaFor(clip)?.kind;
-    return kind === "title" ? "title" : kind === "image" ? "image" : props.document().tracks[clip.track]?.kind === "audio" ? "audio" : "video";
+    return kind === "title" ? "title" : kind === "shape" ? "shape" : kind === "image" ? "image" : props.document().tracks[clip.track]?.kind === "audio" ? "audio" : "video";
   };
   const tickStep = createMemo(() => pps() >= 160 ? 1 : pps() >= 60 ? 2 : pps() >= 24 ? 5 : pps() >= 10 ? 10 : 30);
   const ticks = createMemo(() => { const step = tickStep(); return Array.from({ length: Math.floor(visibleSeconds() / step) + 1 }, (_, index) => index * step); });
@@ -249,7 +249,7 @@ export function Timeline(props: TimelineProps) {
                 <Show when={clip.transition_in}>{(transition) => <span class="studio-clip-transition" style={{ width: `${toPx(transition().duration_us)}px` }} title={TRANSITION_LABELS[transition().type]}>
                   <span class="studio-clip-transition-label">{TRANSITION_LABELS[transition().type]}</span></span>}</Show>
                 <span class="studio-clip-bar">
-                  <StudioIcon name={kind() === "title" ? "text" : kind() === "audio" ? "music" : kind() === "image" ? "image" : "film"} />
+                  <StudioIcon name={kind() === "title" ? "text" : kind() === "shape" ? "shape" : kind() === "audio" ? "music" : kind() === "image" ? "image" : "film"} />
                   <span class="studio-clip-name">{mediaName(clip)}</span>
                   <Show when={clip.effects.length > 0}><span class="studio-chip studio-chip-fx" title={clip.effects.map((effect) => EFFECT_CATALOG[effect.type].label).join(", ")}>fx</span></Show>
                   <Show when={props.offlineMediaIds().has(clip.media_id) && props.onRelink}><button type="button" class="studio-clip-relink" title="The file is not open in this session; choose it to relink" aria-label={`Relink ${mediaName(clip)}`}
