@@ -1,6 +1,7 @@
 import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { ComputeClient } from "../compute/client";
+import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
 import { MaterialEditor } from "../dialogs/MaterialEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
@@ -11,6 +12,8 @@ import { isObject, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } 
 import { CAMERA_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
+import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
+import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../exchange/model";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { followHostAppearance } from "../host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
@@ -25,6 +28,7 @@ import {
   changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, VIEW_LABELS, viewType, type ViewDisplay, type ViewState, type ViewType,
 } from "../viewports/views";
 import { createCameraSlots } from "./cameraSlots";
+import { copyText } from "./clipboard";
 import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "./MenuBar";
@@ -32,8 +36,11 @@ import { createMaterialSlots } from "./materialSlots";
 import { studioMenus, type MenuActions } from "./menus";
 import { StatusBar, type NavigationTool } from "./StatusBar";
 import { runSystemCheck } from "./systemCheck";
+import { PRODUCT_NAME, VERSION } from "./version";
 
-type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" } | { kind: "discard"; then: () => void };
+type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" | "export" }
+  | { kind: "discard"; then: () => void } | { kind: "import"; name: string; model: ImportedModel };
+const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
 
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
 
@@ -138,6 +145,21 @@ export function App(props: { view?: BraneView }) {
     save: () => { void session.save(); },
     saveAs: () => { void session.saveAs(); },
     exportDescription: () => { void session.exportDescription(); },
+    importModel: () => {
+      editing.interrupt();
+      void (async () => {
+        const file = await session.chooseImport();
+        if (!file) return;
+        // A moment first, so "Reading…" shows before a large file holds the page; a timer, as hidden pages get no frames.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        try {
+          setDialog({ kind: "import", name: file.name, model: readModel(file.name, new Uint8Array(await file.blob.arrayBuffer())) });
+        } catch (error) {
+          setNotice(`Could not import ${file.name}. ${error instanceof ExchangeError ? error.message : "The file could not be read."}`);
+        }
+      })();
+    },
+    exportModel: () => { editing.interrupt(); setDialog({ kind: "export" }); },
     sceneSettings: () => setDialog({ kind: "scene" }),
     // Undo during a creation or a drag only drops it.
     undo: () => { if (!editing.interrupt()) session.undo(); },
@@ -332,6 +354,38 @@ export function App(props: { view?: BraneView }) {
     return runSystemCheck({ view: connected(), compute, renderer, viewport: { width: box?.width ?? 0, height: box?.height ?? 0 }, pixelRatio: window.devicePixelRatio || 1 });
   };
   const closeDialog = () => setDialog(undefined);
+  const importDialog = () => { const value = dialog(); return value?.kind === "import" ? value : undefined; };
+  /** Places a read model in the scene as one undo step, or says why it cannot be. */
+  const importInto = (name: string, model: ImportedModel, options: ImportOptions): string | undefined => {
+    let placed: ReturnType<typeof placeModel>;
+    try {
+      placed = placeModel(session.scene(), model, options);
+    } catch (error) {
+      return error instanceof ExchangeError ? error.message : "The model could not be placed in the scene.";
+    }
+    session.apply(`Import ${name}`, () => placed.scene, placed.ids);
+    closeDialog();
+    actions.zoomExtentsAll();
+    setNotice(`Imported ${placed.ids.length} object${placed.ids.length === 1 ? "" : "s"} from ${name}.`);
+    return undefined;
+  };
+  const exportScene = (selectedOnly: boolean) =>
+    gatherExport(session.scene(), { generator: GENERATOR, ...(selectedOnly ? { only: new Set(session.selection()) } : {}) });
+  const exportModel = (choice: ExportChoice) => {
+    const scene = exportScene(choice.selectedOnly);
+    const info = EXPORT_FORMATS[choice.format];
+    closeDialog();
+    void session.exportFile(session.exportName(info.extension), info.mediaType, () => exportBlob(scene, choice.format, choice.up));
+  };
+  const copyModel = (choice: ExportChoice, container: HTMLElement): string | undefined => {
+    const text = exportText(exportScene(choice.selectedOnly), choice.format, choice.up);
+    if (text === undefined) return "This format is binary; export it as a file instead.";
+    if (text.length > MAX_CLIPBOARD_CHARACTERS) return `The text has ${text.length.toLocaleString("en-US")} characters, too many for the clipboard; export it as a file instead.`;
+    if (!copyText(text, container)) return "This browser did not copy the text; export it as a file instead.";
+    closeDialog();
+    setNotice(`Copied the scene as ${EXPORT_FORMATS[choice.format].label} text (${text.length.toLocaleString("en-US")} characters).`);
+    return undefined;
+  };
   const selectionLabel = () => {
     const count = session.selection().length;
     return count === 0 ? "None Selected" : count === 1 ? "1 Object Selected" : `${count} Objects Selected`;
@@ -387,6 +441,13 @@ export function App(props: { view?: BraneView }) {
       <Match when={dialog()?.kind === "system"}><SystemCheckDialog run={systemCheck} onClose={closeDialog} /></Match>
       <Match when={dialog()?.kind === "shortcuts"}><ShortcutsDialog rows={shortcutRows()} onClose={closeDialog} /></Match>
       <Match when={dialog()?.kind === "about"}><AboutDialog onClose={closeDialog} /></Match>
+      <Match when={importDialog()}>{(value) =>
+        <ImportDialog name={value().name} model={value().model} onClose={closeDialog} onImport={(options) => importInto(value().name, value().model, options)} />}
+      </Match>
+      <Match when={dialog()?.kind === "export"}>
+        <ExportDialog hasSelection={session.selection().length > 0} canExport={connected() !== undefined && session.can("export")}
+          gather={exportScene} onExport={exportModel} onCopy={copyModel} onClose={closeDialog} />
+      </Match>
       <Match when={dialog()?.kind === "render_setup"}>
         <RenderSetupDialog initial={session.scene().render} viewLabel={viewLabel(active())} onClose={closeDialog}
           onApply={(settings, now) => { session.apply("Render Setup", (scene) => setRenderSettings(scene, settings)); closeDialog(); if (now) render(); }} />

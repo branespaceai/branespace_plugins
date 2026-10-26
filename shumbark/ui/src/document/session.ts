@@ -214,6 +214,28 @@ export class DocumentSession {
     }
   }
 
+  /** Asks Branespace for a model file to import; the document, and the file it came from, stay as they are. */
+  async chooseImport(): Promise<{ readonly name: string; readonly blob: Blob } | undefined> {
+    const view = this.#begin("open", "Choose a file to import in the Branespace dialog…");
+    if (!view) return undefined;
+    try {
+      const outcome = await view.files.open();
+      if (outcome.outcome !== "opened") {
+        this.#setStatus(outcome.outcome === "cancelled" ? "Import cancelled." : openMessage(outcome));
+        return undefined;
+      }
+      // An import never writes back, so Branespace may forget the file at once.
+      if (outcome.target) void view.files.release(outcome.target).catch(() => undefined);
+      this.#setStatus(`Reading ${outcome.name}…`);
+      return { name: outcome.name, blob: outcome.blob };
+    } catch (error) {
+      this.#setStatus(`The file could not be opened. ${errorText(error)}`);
+      return undefined;
+    } finally {
+      this.#setBusy(undefined);
+    }
+  }
+
   /** Save to the opened file when the host can write back to it; otherwise this is Save As. */
   save(): Promise<void> { return this.#write(this.#target ? "save" : "save_as"); }
   saveAs(): Promise<void> { return this.#write("save_as"); }
@@ -278,7 +300,7 @@ export class DocumentSession {
     }
   }
 
-  #begin(action: FileAction): BraneView | undefined {
+  #begin(action: FileAction, prompt?: string): BraneView | undefined {
     if (this.busy()) return undefined;
     const needed = action === "save_as" ? "save" : action;
     if (!this.#view || !this.can(needed)) {
@@ -286,7 +308,7 @@ export class DocumentSession {
       return undefined;
     }
     this.#setBusy(action);
-    this.#setStatus(action === "open" ? "Choose a scene in the Branespace dialog…" : "Confirm in the Branespace dialog…");
+    this.#setStatus(prompt ?? (action === "open" ? "Choose a scene in the Branespace dialog…" : "Confirm in the Branespace dialog…"));
     return this.#view;
   }
 

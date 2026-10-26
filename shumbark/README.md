@@ -4,12 +4,13 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.6 is an R&D preview: you can build scenes from the standard
+Release 0.0.7 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
-stack, edit them as meshes, give them materials, light them, place cameras
-and render images. Animation comes in a later release.
+stack, edit them as meshes, give them materials, light them, place cameras,
+render images, and bring models in from and out to other programs.
+Animation comes in a later release.
 
-## What works in 0.0.6
+## What works in 0.0.7
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -74,6 +75,23 @@ and render images. Animation comes in a later release.
   antialiasing, and Environment (8) the background colour and the ambient
   light. Both are saved with the scene. A render keeps the width the
   viewport shows, so another output shape shows more or less height.
+- **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
+  (`.glb`, or `.gltf` with its data embedded) and `.3ds` files. Choose the
+  file in Branespace's dialog, check what it holds, pick its up axis (Y up
+  suits most OBJ and glTF files, Z up most STL and `.3ds` files) and a
+  scale, and its objects join the scene as editable meshes, selected, in
+  one undo step. Polygons stay polygons, smoothing comes from the file's
+  smoothing groups or normals, objects keep the transforms the file gives
+  them, and glTF and `.3ds` materials, lights (`.3ds`) and cameras come
+  along. Textures, animation, data in separate files and compressed glTF
+  geometry are left out, and the dialog says what was.
+- **Export** (File > Export…): glTF binary (`.glb`), glTF text (`.gltf`,
+  data embedded), OBJ or binary STL, of the shown objects or the shown
+  selected ones, through Branespace's export dialog. glTF keeps transforms,
+  materials and cameras, with Y up and one unit as one meter; OBJ writes
+  normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
+  Lights are not exported. Text formats can also be copied to the
+  clipboard.
 - **Transform rollout** (Modify tab): position, rotation and scale of the
   selected object as spinners.
 - **Hold and Fetch** (Edit menu): keep the scene in memory and bring it
@@ -99,6 +117,7 @@ and render images. Animation comes in a later release.
   Rotate buttons for a mouse or trackpad without a middle button.
 - **Scene files**: New, Open, Save, Save As and Export Scene Description
   (JSON). Scene Settings edits the scene name, units and grid spacing.
+  Imported files are read once and never written back.
 - **System Check** (Help menu): measured facts about the browser, the
   graphics and the background worker.
 
