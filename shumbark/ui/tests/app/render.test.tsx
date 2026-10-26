@@ -20,7 +20,7 @@ describe("Render Setup", () => {
   it("applies every setting, leaves an emptied occlusion radius to the render, and refuses what is out of range", () => {
     const applied: [Omit<RenderSettings, "extra">, boolean][] = [];
     const { extra: _, ...initial } = DEFAULT_RENDER;
-    mount(() => <RenderSetupDialog initial={{ ...initial, occlusionRadius: 5 }} viewLabel="Perspective" onApply={(settings, render) => applied.push([settings, render])} onClose={() => undefined} />);
+    mount(() => <RenderSetupDialog initial={{ ...initial, occlusionRadius: 5 }} time={{ start: 0, end: 100 }} viewLabel="Perspective" onApply={(settings, render) => applied.push([settings, render])} onClose={() => undefined} />);
     expect(field("Radius (scene units)").value).toBe("5");
     type(field("Exposure (stops)"), "12");
     button("Apply").click();

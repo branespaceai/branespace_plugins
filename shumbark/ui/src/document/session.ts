@@ -1,15 +1,19 @@
 /**
- * The open document: its undo history, selection and file actions. Every file action goes through the
- * host's trusted file dialog; outcomes are reported exactly (a download is never called a save) and
- * nothing is retried. Every change is one undo step; a gesture (dragging a spinner, creating an object)
- * shows its changes live and records one step when it ends.
+ * The open document: its undo history, selection, current frame and file actions. Every file action goes
+ * through the host's trusted file dialog; outcomes are reported exactly (a download is never called a save)
+ * and nothing is retried. Every change is one undo step; a gesture (dragging a spinner, creating an object)
+ * shows its changes live and records one step when it ends. What the Studio shows and edits is the scene as
+ * it stands at the current frame; edits are written back into the stored scene as keys or as plain changes
+ * (see keying.ts).
  */
 import { createSignal, type Accessor } from "solid-js";
 import type { Compute } from "../compute/client";
 import { decodeSceneFile, describeScene, encodeSceneFile, sceneFileName, SCENE_MEDIA_TYPE } from "../format/sceneFile";
 import type { ContainerChunk } from "../format/chunks";
 import type { BraneView, FileActionOutcome } from "../host/view";
+import { sceneAt } from "./animation";
 import { History } from "./history";
+import { applyAtFrame, type Keying } from "./keying";
 import { libraryImages } from "./materials";
 import { isObject } from "./nodes";
 import { newScene, type Scene } from "./scene";
@@ -33,7 +37,15 @@ export interface Gesture {
 }
 
 export class DocumentSession {
+  /** The scene as it stands at the current frame. */
   readonly scene: Accessor<Scene>;
+  /** The scene as stored, with its keys: what a save writes. */
+  readonly stored: Accessor<Scene>;
+  readonly frame: Accessor<number>;
+  /** Whether edits key the current frame. */
+  readonly autoKey: Accessor<boolean>;
+  readonly #setFrame: (frame: number) => void;
+  readonly #setAutoKey: (on: boolean) => void;
   readonly selection: Accessor<readonly string[]>;
   readonly fileName: Accessor<string | undefined>;
   readonly busy: Accessor<FileAction | undefined>;
@@ -54,7 +66,7 @@ export class DocumentSession {
   readonly #history = new History<DocState>({ scene: newScene(), selection: [] }, 200, UNDO_BYTES);
   /** The history entry that the last save or download wrote. */
   #savedId = this.#history.id;
-  #gesture: { readonly label: string; readonly base: DocState } | undefined;
+  #gesture: { readonly label: string; readonly base: DocState; readonly keying: Keying } | undefined;
   #target: string | undefined;
   #preserved: readonly ContainerChunk[] = [];
   #view: BraneView | undefined;
@@ -64,7 +76,7 @@ export class DocumentSession {
   readonly dirty: Accessor<boolean> = () => {
     this.#version();
     const gesture = this.#gesture;
-    return this.#history.id !== this.#savedId || (gesture !== undefined && this.scene() !== gesture.base.scene);
+    return this.#history.id !== this.#savedId || (gesture !== undefined && this.stored() !== gesture.base.scene);
   };
   /** What Undo would take back; while a gesture is open, Undo cancels it. */
   readonly undoLabel: Accessor<string | undefined> = () => {
@@ -79,7 +91,10 @@ export class DocumentSession {
   /** Pass `view` only once the host is ready; otherwise call `connect` after the host's handshake. */
   constructor(private readonly compute: Compute, view?: BraneView) {
     this.#view = view;
-    [this.scene, this.#setScene] = createSignal<Scene>(this.#history.value.scene);
+    [this.stored, this.#setScene] = createSignal<Scene>(this.#history.value.scene);
+    [this.frame, this.#setFrame] = createSignal(this.#history.value.scene.time.start);
+    [this.autoKey, this.#setAutoKey] = createSignal(false);
+    this.scene = () => sceneAt(this.stored(), this.frame());
     [this.selection, this.#setSelection] = createSignal<readonly string[]>([], { equals: sameIds });
     [this.fileName, this.#setFileName] = createSignal<string | undefined>();
     [this.busy, this.#setBusy] = createSignal<FileAction | undefined>();
@@ -107,19 +122,30 @@ export class DocumentSession {
    */
   apply(label: string, update: (scene: Scene) => Scene, selection?: readonly string[]): boolean {
     this.#closeGesture(true);
-    return this.#record(label, update(this.#history.value.scene), selection ?? this.selection());
+    return this.#record(label, applyAtFrame(this.#history.value.scene, this.#keying(), update), selection ?? this.selection());
   }
+
+  /** Shows the scene at `frame`, within the active time segment; moving in time is not an undo step. */
+  setFrame(frame: number): void {
+    const { start, end } = this.#history.value.scene.time;
+    this.#setFrame(Math.min(end, Math.max(start, Math.round(frame))));
+  }
+
+  setAutoKey(on: boolean): void { this.#setAutoKey(on); }
+
+  #keying(): Keying { return { frame: this.frame(), autoKey: this.autoKey() }; }
 
   /** Starts a gesture, recording any gesture that is still open; `selection` applies while it runs. */
   gesture(label: string, selection?: readonly string[]): Gesture {
     this.#closeGesture(true);
-    const gesture = { label, base: this.#history.value };
+    // The frame and Auto Key hold for the whole gesture.
+    const gesture = { label, base: this.#history.value, keying: this.#keying() };
     this.#gesture = gesture;
     if (selection) this.#setSelection(selection);
     this.#bump();
     const open = () => this.#gesture === gesture;
     return {
-      update: (update) => { if (open()) this.#setScene(update(gesture.base.scene)); },
+      update: (update) => { if (open()) this.#setScene(applyAtFrame(gesture.base.scene, gesture.keying, update)); },
       commit: () => { if (open()) this.#closeGesture(true); },
       cancel: () => { if (open()) this.#closeGesture(false); },
       isOpen: open,
@@ -327,7 +353,7 @@ export class DocumentSession {
     const gesture = this.#gesture;
     if (!gesture) return;
     this.#gesture = undefined;
-    if (keep) this.#record(gesture.label, this.scene(), this.selection());
+    if (keep) this.#record(gesture.label, this.stored(), this.selection());
     else this.#show(gesture.base);
   }
 
@@ -348,6 +374,9 @@ export class DocumentSession {
     this.#setHolding(false);
     this.#history.reset({ scene, selection: [] });
     this.#markSaved(this.#history.id);
+    // A new document starts at the beginning of its time, without Auto Key.
+    this.#setFrame(scene.time.start);
+    this.#setAutoKey(false);
     this.#show(this.#history.value);
   }
 
@@ -358,6 +387,9 @@ export class DocumentSession {
 
   #show(state: DocState): void {
     this.#setScene(state.scene);
+    // The current frame stays within the active time segment, also when undo changes the segment.
+    const { start, end } = state.scene.time;
+    if (this.frame() < start || this.frame() > end) this.#setFrame(Math.min(end, Math.max(start, this.frame())));
     this.#setSelection(state.selection);
     this.#bump();
   }

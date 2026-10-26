@@ -1,4 +1,5 @@
 import { For } from "solid-js";
+import { hasKeyAt } from "../document/animation";
 import { object, setTransform } from "../document/edits";
 import { COORDINATE_LIMIT, SCALE_RANGE, tidy, type ObjectNode, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
@@ -44,7 +45,8 @@ export function TransformRollout(props: { session: DocumentSession; node: Object
         };
         return <Spinner label={`${axis}:`} value={props.node.transform[spec.part][index()]! * spec.shown} min={spec.min} max={spec.max}
           rate={spec.part === "position" ? props.lengthRate : 1} reset={spec.reset}
-          onCommit={(value) => props.session.apply(label(), change(value))} onDrag={onDrag} />;
+          onCommit={(value) => props.session.apply(label(), change(value))} onDrag={onDrag}
+          keyed={hasKeyAt(props.node.animation?.[spec.part], props.session.frame())} />;
       }}</For>
     </>}</For>
   </div>;

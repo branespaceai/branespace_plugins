@@ -8,7 +8,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   --sb-viewport-frame: #2b2b2b;
   --sb-viewport-label: #ffffff;
   --sb-viewport-active: #f5c400;
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr);
   height: 100vh; overflow: hidden; color: var(--br-text); font-family: var(--br-font-ui); font-size: 13px;
   background: var(--br-canvas);
 }
@@ -49,6 +49,33 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-viewport-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .sb-viewport { position: absolute; box-sizing: border-box; border: 1px solid transparent; pointer-events: none; }
 .sb-viewport--active { border-color: var(--sb-viewport-active); }
+/* Auto Key frames the active viewport in red, as the classic Animate button did. */
+.sb-viewports[data-auto-key] .sb-viewport--active { border-color: #e53935; border-width: 2px; }
+
+/* The time slider and track bar: the current frame on a thumb, the selection's keys as marks. */
+.sb-timebar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 3px 6px; border-top: 1px solid var(--br-border); background: var(--br-surface); }
+.sb-time-controls { display: flex; gap: 2px; align-items: center; }
+.sb-time-button.br-button { width: 26px; min-width: 0; padding: 0; justify-content: center; }
+.sb-time-glyph { width: 14px; height: 14px; }
+.sb-auto-key.br-button { padding: 0 8px; font-size: 12px; }
+.sb-auto-key.br-button[data-active] { color: #ffffff; background: #c62828; }
+.sb-frame-field.br-input { width: 64px; height: 24px; min-height: 24px; padding: 0 4px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.sb-time-track {
+  position: relative; height: 34px; overflow: hidden; border: 1px solid var(--br-border); border-radius: 3px; background: var(--sb-viewport-frame);
+  cursor: pointer; touch-action: none; user-select: none;
+}
+.sb-time-track:focus-visible { outline: 2px solid var(--br-accent); outline-offset: 1px; }
+.sb-timebar[data-auto-key] .sb-time-track { background: color-mix(in srgb, #c62828 28%, var(--sb-viewport-frame)); }
+/* Room at both ends for the thumb's label. */
+.sb-time-scale { position: absolute; inset: 0 32px; }
+.sb-time-tick { position: absolute; bottom: 1px; color: var(--br-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; translate: -50% 0; pointer-events: none; }
+.sb-time-tick::before { content: ""; position: absolute; bottom: 13px; left: 50%; width: 1px; height: 4px; background: currentColor; }
+.sb-key-mark { position: absolute; top: 16px; width: 6px; height: 8px; border-radius: 1px; background: #e0473f; translate: -50% 0; cursor: ew-resize; }
+.sb-key-mark[data-current] { background: #ffffff; }
+.sb-time-thumb {
+  position: absolute; top: 1px; height: 14px; padding: 0 6px; border: 1px solid var(--br-border-strong); border-radius: 2px; color: var(--br-text);
+  background: var(--br-highlight); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 14px; white-space: nowrap; translate: -50% 0; pointer-events: none;
+}
 .sb-viewport-label.br-button {
   position: absolute; top: 3px; left: 3px; min-height: 22px; padding: 1px 8px; pointer-events: auto;
   color: var(--sb-viewport-label); background: transparent; border-color: transparent; font-size: 12px;
@@ -127,6 +154,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-spinner-up::after { border-top-width: 0; border-bottom-color: currentColor; }
 .sb-spinner-down::after { border-bottom-width: 0; border-top-color: currentColor; }
 .sb-check { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+/* A value with a key at the current frame is framed in red, as the classic spinners were. */
+.sb-spinner[data-keyed] .sb-spinner-input.br-input, .sb-color-row[data-keyed] .sb-color { border-color: #e53935; box-shadow: inset 0 0 0 1px #e53935; }
+.sb-check[data-keyed] { color: #ff7a72; }
 .sb-color-row { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 6px; align-items: center; font-size: 12px; }
 .sb-color-row > span { text-align: right; }
 .sb-choice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; }
@@ -203,12 +233,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-frame[data-transparent] { background: repeating-conic-gradient(#3c3c3c 0 25%, #5c5c5c 0 50%) 0 0 / 16px 16px; }
 .sb-frame canvas { display: block; width: auto; height: auto; max-width: min(1200px, calc(100vw - 48px)); max-height: calc(100vh - 140px); }
 .sb-frame-note { margin-inline-end: auto; color: var(--br-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sb-frame-pick { display: flex; gap: 6px; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sb-frame-pick input { width: 140px; }
 .sb-size-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .sb-size-presets .br-button { min-width: 0; justify-content: center; font-variant-numeric: tabular-nums; }
 .sb-size-presets .br-button[aria-pressed="true"] { border-color: var(--br-accent); }
 .sb-size-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sb-environment-row { grid-template-columns: minmax(0, 1fr) 48px; font-size: 13px; }
 .sb-environment-choice { display: flex; gap: 16px; }
+.sb-time-output { display: grid; gap: 4px; }
+.sb-range-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .sb-environment-row > span { text-align: left; }
 .sb-exchange-file { margin: 0; overflow-wrap: anywhere; }
 .sb-exchange-summary { margin: 0; color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }

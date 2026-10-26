@@ -2,6 +2,7 @@ import { Button, Tabs } from "@brane-uikit";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { createLabel, type CreateKind } from "../app/editing";
 import { object, setColor, setName, setParam } from "../document/edits";
+import { hasKeyAt } from "../document/animation";
 import { CAMERA_KIND, isLightKind, isPlaceKind, LIGHT_KINDS, placeGroups, type ParamGroup } from "../document/lights";
 import { isGeometry, validName, type GeometryNode, type MeshNode, type ObjectNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
@@ -110,7 +111,8 @@ export function CommandPanel(props: CommandPanelProps) {
               <For each={nodeGroups(node())}>{(group) =>
                 <Rollout title={group.title}>
                   <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
-                    values={(node() as Exclude<ObjectNode, GeometryNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)} />
+                    values={(node() as Exclude<ObjectNode, GeometryNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)}
+                    keyed={(key) => hasKeyAt(node().animation?.params?.[key], session.frame())} />
                 </Rollout>}
               </For>
             </>}>{(shape) => <>

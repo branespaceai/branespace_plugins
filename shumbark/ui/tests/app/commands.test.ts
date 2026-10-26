@@ -9,7 +9,7 @@ const actions = new Proxy({}, { get: () => () => undefined }) as MenuActions;
 const state: MenuState = {
   busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
   activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false,
-  hasCameras: false, materialEditorOpen: false, hasRendering: false, mac: false,
+  hasCameras: false, materialEditorOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
 };
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));
@@ -56,11 +56,13 @@ describe("keyboard", () => {
 });
 
 describe("main menu", () => {
-  it("has the owner's top-level menus with planned areas shown as unavailable", () => {
+  it("has the owner's top-level menus, with what needs a selection or keys unavailable without them", () => {
     const menus = studioMenus(state, actions);
     expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
     const all = items(menus);
-    for (const id of ["animation.none", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
+    for (const id of ["animation.next_key", "animation.delete_keys", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
+    expect([all.get("animation.auto_key")?.checked, all.get("animation.play")?.label, all.get("animation.play")?.shortcut]).toEqual([false, "Play", "/"]);
+    expect(studioMenus({ ...state, playing: true, autoKey: true }, actions).flatMap((menu) => menu.entries).filter((entry) => entry.kind === "item" && entry.id.startsWith("animation.") && (entry.checked || entry.label === "Stop")).length).toBe(2);
     expect([all.get("model.box")?.enabled, all.get("model.box")?.checked, all.get("model.plane")?.label]).toEqual([true, false, "Plane"]);
     expect(all.get("view.perspective")?.checked).toBe(true);
     expect(all.get("view.top")?.checked).toBe(false);

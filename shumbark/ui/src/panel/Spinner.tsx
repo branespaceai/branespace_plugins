@@ -13,6 +13,8 @@ export interface SpinnerProps {
   /** What a right-click on the arrows sets: zero unless given. */
   reset?: number;
   disabled?: boolean;
+  /** Whether the value has a key at the current frame, which the classic spinners marked in red. */
+  keyed?: boolean;
   /** A typed value, an arrow click or a reset: one change. */
   onCommit(value: number): void;
   /** A drag on the arrows: live values, then kept or dropped together. Without it, every value is committed. */
@@ -94,7 +96,7 @@ export function Spinner(props: SpinnerProps) {
     commit(props.value + direction * (props.integer ? 1 : props.rate * speed(event)));
   };
 
-  return <div class="sb-spinner" data-disabled={props.disabled ? "" : undefined}>
+  return <div class="sb-spinner" data-disabled={props.disabled ? "" : undefined} data-keyed={props.keyed ? "" : undefined}>
     <label class="sb-spinner-label">
       <span>{props.label}</span>
       <input class="br-input sb-spinner-input" type="text" inputmode="decimal" role="spinbutton" disabled={props.disabled}

@@ -1,5 +1,10 @@
 import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createPlayback } from "../animation/playback";
+import { frameCanvas, frameFileName, renderSequence, type RenderedFrame } from "../animation/sequence";
+import { zipStored } from "../animation/zip";
+import { TimeBar } from "../animation/TimeBar";
+import { TimeConfigDialog } from "../animation/TimeConfigDialog";
 import { ComputeClient } from "../compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
@@ -8,9 +13,10 @@ import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/Re
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
 import { addNode, setEnvironment, setRenderSettings, setSettings } from "../document/edits";
+import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
 import { isObject, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } from "../document/nodes";
 import { CAMERA_PREFIX, LIGHT_LABELS } from "../document/lights";
-import { formatLength, type Scene } from "../document/scene";
+import { formatLength, renderFrames, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
 import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
 import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../exchange/model";
@@ -19,7 +25,7 @@ import { followHostAppearance } from "../host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
-import { cameraParamsFor, cameraPlacement } from "../viewports/cameraViews";
+import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
 import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
@@ -39,7 +45,7 @@ import { StatusBar, type NavigationTool } from "./StatusBar";
 import { runSystemCheck } from "./systemCheck";
 import { PRODUCT_NAME, VERSION } from "./version";
 
-type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" | "export" }
+type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" | "export" | "time" }
   | { kind: "discard"; then: () => void } | { kind: "import"; name: string; model: ImportedModel };
 const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
 
@@ -81,6 +87,9 @@ export function App(props: { view?: BraneView }) {
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
   const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
   const editing = createEditing(session, setNotice);
+  const playback = createPlayback(session);
+  onCleanup(playback.stop);
+  const selectionKeys = () => keyFramesOf(session.stored(), session.selection());
   const choose = (next: MainTool) => {
     editing.choose(next);
     if (next.kind === "create") setPanelTab("create");
@@ -96,7 +105,11 @@ export function App(props: { view?: BraneView }) {
   const cameras = createCameraSlots(session, views, aspects, (slot, state) => setView(slot, state));
   const materials = createMaterialSlots(session, setNotice);
   const [materialEditor, setMaterialEditor] = createSignal(false);
-  const [rendering, setRendering] = createSignal<{ result: RenderResult; label: string }>();
+  /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
+  const [rendering, setRendering] = createSignal<{
+    result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
+  }>();
+  let stopSequence = false;
   const [frameOpen, setFrameOpen] = createSignal(false);
   const sceneCameras = () => session.scene().nodes.filter((node): node is CameraNode => node.type === "camera");
   const viewLabel = (slot: number) => cameras.cameraOf(slot)?.name ?? VIEW_LABELS[viewType(cameras.shown()[slot]!)];
@@ -113,26 +126,74 @@ export function App(props: { view?: BraneView }) {
   const activeDisplay = () => displays()[active()] ?? homeDisplay(viewType(views()[active()]!));
   /** Another view type for a viewport; one looking through a camera keeps what the camera saw. */
   const changeView = (slot: number, type: ViewType) => setView(slot, changeViewType(cameras.release(slot) ?? views()[slot]!, type));
+  const failed = (error: unknown) => setNotice(error instanceof RenderError ? error.message : "The render did not complete.");
   const render = () => {
     editing.interrupt();
+    playback.stop();
+    if (rendering()?.running) return setNotice("A rendering is in progress; cancel it in the Rendered Frame window first.");
     const slot = active();
     const state = cameras.shown()[slot]!;
     const label = viewLabel(slot);
+    const settings = session.scene().render;
+    if (settings.timeOutput !== "single") return renderRange(slot, state, label);
     setNotice(`Rendering ${label}…`);
     // A frame first, so the status shows before the render holds the page.
     requestAnimationFrame(() => setTimeout(() => {
-      void renderImage(session.scene(), state, aspects()[slot] ?? 1, session.scene().render).then((result) => {
+      void renderImage(session.scene(), state, aspects()[slot] ?? 1, settings).then((result) => {
         setRendering({ result, label });
         setFrameOpen(true);
         setNotice(`Rendered ${label} at ${result.width} × ${result.height} pixels.`);
+      }, failed);
+    }, 0));
+  };
+  /** Renders the frames Render Setup asks for; a viewport looking through a camera follows the camera's keys. */
+  const renderRange = (slot: number, state: ViewState, label: string) => {
+    const stored = session.stored();
+    const frames = renderFrames(stored.render, stored.time, session.frame());
+    const camera = cameras.cameraOf(slot)?.id;
+    const aspect = aspects()[slot] ?? 1;
+    const viewAt = (scene: Scene): ViewState => {
+      const node = camera === undefined ? undefined : scene.nodes.find((item) => item.id === camera);
+      return node?.type === "camera" ? cameraView(node, aspect) : state;
+    };
+    stopSequence = false;
+    setNotice(`Rendering ${frames.length} frames of ${label}…`);
+    const drawn: RenderedFrame[] = [];
+    requestAnimationFrame(() => setTimeout(() => {
+      void renderSequence({
+        stored, frames, viewAt, viewportAspect: aspect, settings: stored.render, cancelled: () => stopSequence,
+        onFrame: (frame, result, index) => {
+          drawn.push(frame);
+          setRendering({ result, label, frames: [...drawn], total: frames.length, running: index + 1 < frames.length && !stopSequence, shown: drawn.length - 1 });
+          setFrameOpen(true);
+        },
+      }).then((done) => {
+        setRendering((current) => current && { ...current, running: false });
+        setNotice(stopSequence && done.length < frames.length ? `Rendering stopped after ${done.length} of ${frames.length} frames.` : `Rendered ${done.length} frames of ${label}.`);
       }, (error: unknown) => {
-        setNotice(error instanceof RenderError ? error.message : "The render did not complete.");
+        setRendering((current) => current && { ...current, running: false });
+        failed(error);
       });
     }, 0));
   };
+  const showFrame = (index: number) => {
+    const shown = rendering();
+    const frame = shown?.frames?.[index];
+    if (!shown || !frame || shown.running) return;
+    void frameCanvas(frame.png).then((canvas) => setRendering((current) => (current === shown ? { ...current, result: { ...current.result, canvas }, shown: index } : current)));
+  };
   const saveImage = () => {
     const shown = rendering();
-    if (shown) void session.exportFile(session.exportName(".png"), "image/png", () => pngOf(shown.result.canvas));
+    if (!shown) return;
+    const frame = shown.frames?.[shown.shown ?? 0];
+    if (frame) void session.exportFile(frameFileName(session.exportName(""), frame.frame), "image/png", () => frame.png);
+    else void session.exportFile(session.exportName(".png"), "image/png", () => pngOf(shown.result.canvas));
+  };
+  const saveFrames = () => {
+    const frames = rendering()?.frames;
+    if (!frames?.length) return;
+    const base = session.exportName("");
+    void session.exportFile(`${base}_frames.zip`, "application/zip", () => zipStored(frames.map((frame) => ({ name: frameFileName(base, frame.frame), data: frame.png }))));
   };
   const guard = (next: () => void) => {
     editing.interrupt();
@@ -223,6 +284,19 @@ export function App(props: { view?: BraneView }) {
     shortcuts: () => setDialog({ kind: "shortcuts" }),
     systemCheck: () => setDialog({ kind: "system" }),
     about: () => setDialog({ kind: "about" }),
+    toggleAutoKey: () => session.setAutoKey(!session.autoKey()),
+    play: () => { editing.interrupt(); playback.toggle(); },
+    goToStart: playback.goToStart,
+    previousFrame: playback.previousFrame,
+    nextFrame: playback.nextFrame,
+    goToEnd: playback.goToEnd,
+    previousKey: () => { if (!playback.previousKey()) setNotice("The selection has no key before this frame."); },
+    nextKey: () => { if (!playback.nextKey()) setNotice("The selection has no key after this frame."); },
+    deleteKeysNow: () => {
+      const frame = session.frame();
+      session.apply(`Delete Keys at Frame ${frame}`, (scene) => deleteKeys(scene, session.selection(), new Set([frame]), frame));
+    },
+    timeConfig: () => { editing.interrupt(); playback.stop(); setDialog({ kind: "time" }); },
   };
 
   const runCommand = (command: Command) => {
@@ -262,6 +336,12 @@ export function App(props: { view?: BraneView }) {
       case "render": return actions.render();
       case "render_setup": return actions.renderSetup();
       case "environment": return actions.environment();
+      case "toggle_auto_key": return actions.toggleAutoKey();
+      case "play": return actions.play();
+      case "previous_frame": return actions.previousFrame();
+      case "next_frame": return actions.nextFrame();
+      case "go_to_start": return actions.goToStart();
+      case "go_to_end": return actions.goToEnd();
       case "cancel_tool":
         if (editing.interrupt()) return;
         if (tool() !== "select") return setTool("select");
@@ -279,7 +359,8 @@ export function App(props: { view?: BraneView }) {
     const command = commandFor(event, mac);
     if (!command) return;
     event.preventDefault();
-    if (!event.repeat) runCommand(command);
+    // Holding , or . steps on through the frames.
+    if (!event.repeat || command === "previous_frame" || command === "next_frame") runCommand(command);
   };
 
   onMount(() => {
@@ -323,6 +404,10 @@ export function App(props: { view?: BraneView }) {
     hasCameras: sceneCameras().length > 0,
     materialEditorOpen: materialEditor(),
     hasRendering: rendering() !== undefined,
+    autoKey: session.autoKey(),
+    playing: playback.playing(),
+    selectionKeyed: selectionKeys().length > 0,
+    keyedNow: selectionKeys().includes(session.frame()),
     mac,
   }, actions));
 
@@ -418,12 +503,13 @@ export function App(props: { view?: BraneView }) {
         onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
-        onRenderer={(info) => { renderer = info; }} onStatus={setNotice} />
+        onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()} />
       <CommandPanel session={session} tab={panelTab()} onTab={setPanelTab} creating={editing.creating()} lastCreated={editing.lastCreated()}
         onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
         subs={editing.subs} onCollapse={editing.collapseStack} />
     </main>
+    <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} />
     <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
       gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} tool={tool()}
       maximized={maximized() !== undefined} onTool={setTool} onZoomExtentsAll={actions.zoomExtentsAll} onToggleMaximize={actions.toggleMaximize} />
@@ -449,8 +535,12 @@ export function App(props: { view?: BraneView }) {
           gather={exportScene} onExport={exportModel} onCopy={copyModel} onClose={closeDialog} />
       </Match>
       <Match when={dialog()?.kind === "render_setup"}>
-        <RenderSetupDialog initial={session.scene().render} viewLabel={viewLabel(active())} onClose={closeDialog}
+        <RenderSetupDialog initial={session.scene().render} time={session.scene().time} viewLabel={viewLabel(active())} onClose={closeDialog}
           onApply={(settings, now) => { session.apply("Render Setup", (scene) => setRenderSettings(scene, settings)); closeDialog(); if (now) render(); }} />
+      </Match>
+      <Match when={dialog()?.kind === "time"}>
+        <TimeConfigDialog initial={session.scene().time} onClose={closeDialog}
+          onApply={(time) => { session.apply("Time Configuration", (scene) => setTime(scene, time)); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "environment"}>
         <EnvironmentDialog initial={session.scene().environment} onClose={closeDialog}
@@ -464,7 +554,12 @@ export function App(props: { view?: BraneView }) {
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
-        onSave={saveImage} onClose={() => setFrameOpen(false)} />}
+        onSave={saveImage} onClose={() => setFrameOpen(false)}
+        sequence={shown().frames ? {
+          count: shown().frames!.length, total: shown().total ?? shown().frames!.length, running: shown().running === true,
+          shown: shown().shown ?? 0, frame: shown().frames![shown().shown ?? 0]?.frame ?? 0,
+          onShow: showFrame, onCancel: () => { stopSequence = true; }, onSaveFrames: saveFrames,
+        } : undefined} />}
     </Show>
   </div>;
 }

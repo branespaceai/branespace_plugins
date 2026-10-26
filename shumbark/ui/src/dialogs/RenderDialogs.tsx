@@ -1,8 +1,9 @@
 import { Button, DialogWindow } from "@brane-uikit";
 import { createEffect, createSignal, For, Show } from "solid-js";
+import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
-  DEFAULT_FOG, DEFAULT_SKY, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, SKY_LIGHT_RANGE,
-  TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType, type RenderSettings, type Sky, type ToneMapping,
+  DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, SKY_LIGHT_RANGE,
+  TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
 import type { RenderResult } from "../render/render";
 import { Choice } from "./Choice";
@@ -34,9 +35,18 @@ function Check(props: { label: string; checked: boolean; onChange(checked: boole
   return <label class="sb-check"><input type="checkbox" checked={props.checked} onChange={(event) => props.onChange(event.currentTarget.checked)} /><span>{props.label}</span></label>;
 }
 
-/** Output size, shadows, antialiasing, transparency, tone mapping and ambient occlusion; Render applies them and renders the active viewport. */
-export function RenderSetupDialog(props: { initial: Settings; viewLabel: string; onApply(settings: Settings, render: boolean): void; onClose(): void }) {
+/**
+ * The frames to render, output size, shadows, antialiasing, transparency, tone mapping and ambient occlusion;
+ * Render applies them and renders the active viewport.
+ */
+export function RenderSetupDialog(props: {
+  initial: Settings; time: Pick<TimeSettings, "start" | "end">; viewLabel: string; onApply(settings: Settings, render: boolean): void; onClose(): void;
+}) {
   const initial = props.initial;
+  const [timeOutput, setTimeOutput] = createSignal<TimeOutput>(initial.timeOutput);
+  const [rangeStart, setRangeStart] = createSignal(String(initial.rangeStart));
+  const [rangeEnd, setRangeEnd] = createSignal(String(initial.rangeEnd));
+  const [everyNth, setEveryNth] = createSignal(String(initial.everyNth));
   const [width, setWidth] = createSignal(String(initial.width));
   const [height, setHeight] = createSignal(String(initial.height));
   const [shadows, setShadows] = createSignal(initial.shadows);
@@ -59,11 +69,20 @@ export function RenderSetupDialog(props: { initial: Settings; viewLabel: string;
     if (radius().trim() !== "" && reach === undefined) return setError("The occlusion radius must be a positive distance, or empty to let the render choose.");
     const share = within(strength(), OCCLUSION_STRENGTH_RANGE);
     if (share === undefined) return setError(`The occlusion strength must be from ${OCCLUSION_STRENGTH_RANGE.min} to ${OCCLUSION_STRENGTH_RANGE.max} percent.`);
+    const frames = { min: -FRAME_LIMIT, max: FRAME_LIMIT };
+    const from = within(rangeStart(), frames), to = within(rangeEnd(), frames), nth = within(everyNth(), EVERY_NTH_RANGE);
+    if (from === undefined || to === undefined || !Number.isInteger(from) || !Number.isInteger(to) || to < from) {
+      return setError("The range must run from a whole frame to the same or a later one.");
+    }
+    if (nth === undefined || !Number.isInteger(nth)) return setError(`Every Nth frame must be a whole number from ${EVERY_NTH_RANGE.min} to ${EVERY_NTH_RANGE.max}.`);
     props.onApply({
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
       occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share,
+      timeOutput: timeOutput(), rangeStart: from, rangeEnd: to, everyNth: nth,
     }, render);
   };
+  const output = (value: TimeOutput, label: string) =>
+    <label class="sb-check"><input type="radio" name="sb-time-output" checked={timeOutput() === value} onChange={() => setTimeOutput(value)} /><span>{label}</span></label>;
   return <DialogWindow title="Render Setup" size="small" onClose={props.onClose}
     footer={<>
       <Button variant="secondary" onClick={() => props.onClose()}>Cancel</Button>
@@ -71,6 +90,23 @@ export function RenderSetupDialog(props: { initial: Settings; viewLabel: string;
       <Button variant="primary" onClick={() => apply(true)}>Render</Button>
     </>}>
     <form class="sb-form" onSubmit={(event) => { event.preventDefault(); apply(true); }}>
+      <div class="sb-field">
+        <span class="br-label">Time output</span>
+        <div class="sb-time-output" role="radiogroup" aria-label="Time output">
+          {output("single", "Single (the current frame)")}
+          {output("segment", `Active time segment (${props.time.start} to ${props.time.end})`)}
+          {output("range", "Range")}
+        </div>
+      </div>
+      <Show when={timeOutput() !== "single"}>
+        <div class="sb-range-row">
+          <Show when={timeOutput() === "range"}>
+            <NumberField label="From frame" value={rangeStart()} onInput={setRangeStart} range={{ min: -FRAME_LIMIT, max: FRAME_LIMIT }} step="1" />
+            <NumberField label="To frame" value={rangeEnd()} onInput={setRangeEnd} range={{ min: -FRAME_LIMIT, max: FRAME_LIMIT }} step="1" />
+          </Show>
+          <NumberField label="Every Nth frame" value={everyNth()} onInput={setEveryNth} range={EVERY_NTH_RANGE} step="1" />
+        </div>
+      </Show>
       <div class="sb-field">
         <span class="br-label">Output size</span>
         <div class="sb-size-presets" role="group" aria-label="Output size presets">
@@ -186,14 +222,44 @@ export function EnvironmentDialog(props: { initial: Environment; onApply(environ
   </DialogWindow>;
 }
 
-/** The last rendering, at its own size or scaled down to fit, with Save Image; transparent renders show over a checker. */
-export function FrameBuffer(props: { result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void }) {
+/** A rendered range of frames, as the Rendered Frame window shows it. */
+export interface FrameSequence {
+  /** How many frames are drawn so far, and of how many. */
+  readonly count: number;
+  readonly total: number;
+  readonly running: boolean;
+  /** Which drawn frame shows, by its place among them, and its frame number. */
+  readonly shown: number;
+  readonly frame: number;
+  onShow(index: number): void;
+  onCancel(): void;
+  onSaveFrames(): void;
+}
+
+/**
+ * The last rendering, at its own size or scaled down to fit, with Save Image; transparent renders show over a
+ * checker. A rendered range shows its progress and Cancel while it draws, then a frame slider and Save Frames.
+ */
+export function FrameBuffer(props: { result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void; sequence?: FrameSequence }) {
   let frame!: HTMLDivElement;
   createEffect(() => frame.replaceChildren(props.result.canvas));
   const note = () => `${props.result.width} × ${props.result.height} pixels in ${Math.max(1, Math.round(props.result.milliseconds))} ms${props.result.supersample > 1 ? `, antialiased ${props.result.supersample}×` : ""}`;
   return <FloatingWindow title={`Rendered Frame: ${props.viewLabel}`} initial={{ x: 140, y: 88 }} class="sb-frame-buffer" onClose={props.onClose}
     footer={<>
       <span class="sb-frame-note">{note()}</span>
+      <Show when={props.sequence}>{(sequence) =>
+        <Show when={!sequence().running} fallback={<>
+          <span class="sb-frame-note" role="status">{`Rendering frame ${sequence().count} of ${sequence().total}…`}</span>
+          <Button variant="secondary" size="small" onClick={() => sequence().onCancel()}>Cancel</Button>
+        </>}>
+          <label class="sb-frame-pick">
+            <span>{`Frame ${sequence().frame}`}</span>
+            <input type="range" min="0" max={Math.max(0, sequence().count - 1)} step="1" value={sequence().shown} aria-label="Rendered frame"
+              onInput={(event) => sequence().onShow(Number(event.currentTarget.value))} />
+          </label>
+          <Button variant="secondary" size="small" disabled={!props.canSave} onClick={() => sequence().onSaveFrames()}>Save Frames…</Button>
+        </Show>}
+      </Show>
       <Button variant="primary" size="small" disabled={!props.canSave} onClick={() => props.onSave()}>Save Image…</Button>
     </>}>
     <div class="sb-frame" ref={frame} role="img" aria-label={`Rendering of the ${props.viewLabel} view`} data-transparent={props.result.transparent ? "" : undefined} />

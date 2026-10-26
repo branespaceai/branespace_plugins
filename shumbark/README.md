@@ -4,14 +4,14 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.10 is an R&D preview: you can build scenes from the standard
+Release 0.0.11 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
 stack, edit them as meshes, give them materials with maps, reflections and
-glass, light them with lights and a sky, place cameras, render images with
-soft shadows, ambient occlusion and fog, and bring models in from and out
-to other programs. Animation comes in a later release.
+glass, light them with lights and a sky, place cameras, animate them with
+keys, render images and frame sequences with soft shadows, ambient
+occlusion and fog, and bring models in from and out to other programs.
 
-## What works in 0.0.10
+## What works in 0.0.11
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -102,10 +102,32 @@ to other programs. Animation comes in a later release.
   environment. Viewports show reflections of the sky, or of a neutral
   studio gradient when the scene has none, and show refractive objects
   see-through.
+- **Animation**: the time slider under the viewports spans the active time
+  segment and carries the current frame. Drag along it, type a frame, or
+  use Go to Start (Home), Previous and Next Frame (, and .), Go to End (End)
+  and Play (/), which loops in real time at the scene's frame rate. With
+  Auto Key on (N), the active viewport is framed in red and every change to
+  an object's position, rotation, scale, parameters or modifier parameters
+  becomes a key at the current frame; at any frame but 0, a value's first
+  key also keys frame 0 with the value it had. With Auto Key off, changing
+  a value that has keys moves all of them by the change. Between keys,
+  values follow a smooth curve that eases in and out, a straight line, or
+  hold, as each key says; switches and choices hold. The track bar marks the
+  selection's keys: drag a mark to move those keys, or right-click it to
+  delete them or to set how they go on to the next ones. Values with a key
+  at the current frame show in red in the Command Panel. Animation > Time
+  Configuration sets the frame rate (NTSC, PAL, Film or a custom rate) and
+  the active time segment. Keys and the time settings are saved with the
+  scene.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
-  Branespace. Render Setup (F10) sets the output size, shadows,
+  Branespace. Render Setup's Time Output renders the current frame, the
+  active time segment or a range, every Nth frame; a sequence draws frame by
+  frame with its progress and Cancel in the window, which then shows any of
+  its frames on a slider and saves them all as PNG images in one ZIP
+  archive (Save Frames). A viewport looking through a camera follows the
+  camera's keys. Render Setup (F10) also sets the output size, shadows,
   antialiasing (up to four times the pixels each way, as the size allows),
   a transparent background, tone mapping (None, Neutral, AgX or Filmic)
   with an exposure in stops, and ambient occlusion, which darkens creases
@@ -153,8 +175,7 @@ to other programs. Animation comes in a later release.
   a sky that lights the scene shows as light from above and the ground.
 - **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
   and Help. Once a menu is open, moving the pointer over another title
-  opens that one, and the arrow keys move between menus. Animation is not
-  built yet and is shown as not available.
+  opens that one, and the arrow keys move between menus.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
   with a maximize toggle and Zoom Extents All.
@@ -218,6 +239,10 @@ bar shows when there are some.
 | Create Camera From View | Ctrl+C (⌘C on a Mac) |
 | Material Editor | M |
 | Render, Render Setup, Environment | Shift+Q or F9, F10, 8 |
+| Auto Key | N |
+| Play or Stop | / |
+| Previous Frame, Next Frame (hold to keep going) | , and . |
+| Go to Start, Go to End | Home, End |
 | Show or hide the home grid | G |
 | Zoom Extents All | Z |
 | Zoom | Mouse wheel |

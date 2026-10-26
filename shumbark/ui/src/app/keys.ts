@@ -11,7 +11,8 @@ export type Command =
   | "clone" | `sub_${SubLevel}`
   | "delete" | "select_all" | "select_none" | "select_invert" | "select_by_name"
   | `view_${ViewType}` | "view_camera" | "camera_from_view"
-  | "material_editor" | "render" | "render_setup" | "environment";
+  | "material_editor" | "render" | "render_setup" | "environment"
+  | "toggle_auto_key" | "play" | "previous_frame" | "next_frame" | "go_to_start" | "go_to_end";
 
 export interface KeyLike {
   readonly key: string;
@@ -81,6 +82,12 @@ export function commandFor(event: KeyLike, mac: boolean): Command | undefined {
   const constraint = CONSTRAINT_KEYS[code];
   if (constraint) return `constrain_${constraint}`;
   if (code === "F8") return "cycle_plane";
+  if (code === "KeyN") return "toggle_auto_key";
+  if (code === "Slash") return "play";
+  if (code === "Comma") return "previous_frame";
+  if (code === "Period") return "next_frame";
+  if (code === "Home") return "go_to_start";
+  if (code === "End") return "go_to_end";
   if (code === "KeyH") return "select_by_name";
   if (code === "KeyG") return "toggle_grid";
   if (code === "KeyZ") return "zoom_extents_all";
@@ -134,6 +141,12 @@ export function shortcutLabel(command: Command, mac: boolean): string | undefine
     case "render": return mac ? "⇧Q" : "Shift+Q";
     case "render_setup": return "F10";
     case "environment": return "8";
+    case "toggle_auto_key": return "N";
+    case "play": return "/";
+    case "previous_frame": return ",";
+    case "next_frame": return ".";
+    case "go_to_start": return "Home";
+    case "go_to_end": return "End";
     default: return undefined;
   }
 }

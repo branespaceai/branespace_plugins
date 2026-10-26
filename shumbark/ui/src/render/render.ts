@@ -65,77 +65,101 @@ export function supersampling(width: number, height: number, limit: number): num
 export const occlusionRadius = (settings: Pick<RenderSettings, "occlusionRadius">, built: Pick<RenderScene, "bounds">): number =>
   settings.occlusionRadius ?? Math.max(1e-3, built.bounds.radius * 2 * AUTOMATIC_OCCLUSION);
 
-export async function renderImage(scene: Scene, view: ViewState, viewportAspect: number, settings: Omit<RenderSettings, "extra">): Promise<RenderResult> {
-  const start = performance.now();
-  const { width, height } = settings;
-  const surface = document.createElement("canvas");
-  let renderer: WebGLRenderer;
-  try {
-    renderer = new WebGLRenderer({ canvas: surface, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
-  } catch {
-    throw new RenderError("This browser could not create a WebGL2 context to render with.");
+/** One WebGL context with its map textures, kept for every frame of a sequence; a single render makes and drops one. */
+export class FrameRenderer {
+  readonly #surface = document.createElement("canvas");
+  readonly #renderer: WebGLRenderer;
+  readonly #textures: MapTextures;
+  readonly #limit: number;
+  readonly #maxTexture: number;
+
+  /** Throws a RenderError when the browser cannot create a WebGL2 context. */
+  constructor() {
+    try {
+      this.#renderer = new WebGLRenderer({ canvas: this.#surface, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+    } catch {
+      throw new RenderError("This browser could not create a WebGL2 context to render with.");
+    }
+    const gl = this.#renderer.getContext();
+    const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number>;
+    this.#maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    this.#limit = Math.min(Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)), this.#maxTexture, dims[0]!, dims[1]!);
+    this.#textures = new MapTextures({ size: RENDER_MAP_SIZE, anisotropy: Math.min(8, this.#renderer.capabilities.getMaxAnisotropy()) });
   }
-  const textures = new MapTextures({ size: RENDER_MAP_SIZE, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
-  const disposables: { dispose(): void }[] = [];
-  try {
+
+  async render(scene: Scene, view: ViewState, viewportAspect: number, settings: Omit<RenderSettings, "extra">): Promise<RenderResult> {
+    const start = performance.now();
+    const { width, height } = settings;
+    const renderer = this.#renderer, textures = this.#textures;
+    if (width > this.#limit || height > this.#limit) throw new RenderError(`This browser renders at most ${this.#limit} pixels on a side.`);
     for (const material of scene.materials) for (const slot of MAP_SLOTS) textures.channel(material, slot);
     await textures.ready();
-    const gl = renderer.getContext();
-    const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number>;
-    const maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
-    const limit = Math.min(Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)), maxTexture, dims[0]!, dims[1]!);
-    if (width > limit || height > limit) throw new RenderError(`This browser renders at most ${limit} pixels on a side.`);
-    const factor = settings.antialias ? supersampling(width, height, limit) : 1;
-    const [drawWidth, drawHeight] = [width * factor, height * factor];
-    renderer.setPixelRatio(1);
-    renderer.setSize(drawWidth, drawHeight, false);
-    renderer.shadowMap.enabled = settings.shadows;
-    renderer.shadowMap.type = PCFShadowMap;
-    renderer.toneMapping = TONE_MAPPERS[settings.toneMapping];
-    renderer.toneMappingExposure = 2 ** settings.exposure;
-    renderer.setClearColor(0x000000, settings.transparent ? 0 : 1);
-    const built = buildRenderScene(scene, {
-      shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: maxTexture, textures,
-    });
-    disposables.push(built, captureReflections(renderer, built));
-    const camera = renderCamera(view, viewportAspect, width / height, built.bounds.center.length() + built.bounds.radius);
-    // The scene renders into a buffer that keeps light above white; ambient occlusion darkens it, and the
-    // output pass maps it to the screen's range with the tone mapping and exposure.
-    const composer = new EffectComposer(renderer);
-    disposables.push(composer);
-    composer.setPixelRatio(1);
-    composer.setSize(drawWidth, drawHeight);
-    composer.addPass(new RenderPass(built.scene, camera));
-    if (settings.occlusion && settings.occlusionStrength > 0) {
-      const occlusion = new GTAOPass(built.scene, camera, drawWidth, drawHeight);
-      disposables.push(occlusion);
-      // Surfaces seen from behind occlude too, as every surface renders from both sides.
-      occlusion.normalMaterial.side = DoubleSide;
-      const radius = occlusionRadius(settings, built);
-      occlusion.updateGtaoMaterial({ radius, thickness: radius, distanceExponent: 1, distanceFallOff: 1, scale: 1, samples: 16, screenSpaceRadius: false });
-      // Supersampled renders denoise over as many of their pixels as one output pixel covers.
-      occlusion.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4 * factor, rings: 2, samples: 16 });
-      occlusion.blendIntensity = settings.occlusionStrength / 100;
-      composer.addPass(occlusion);
+    const disposables: { dispose(): void }[] = [];
+    try {
+      const factor = settings.antialias ? supersampling(width, height, this.#limit) : 1;
+      const [drawWidth, drawHeight] = [width * factor, height * factor];
+      renderer.setPixelRatio(1);
+      renderer.setSize(drawWidth, drawHeight, false);
+      renderer.shadowMap.enabled = settings.shadows;
+      renderer.shadowMap.type = PCFShadowMap;
+      renderer.toneMapping = TONE_MAPPERS[settings.toneMapping];
+      renderer.toneMappingExposure = 2 ** settings.exposure;
+      renderer.setClearColor(0x000000, settings.transparent ? 0 : 1);
+      const built = buildRenderScene(scene, {
+        shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture, textures,
+      });
+      disposables.push(built, captureReflections(renderer, built));
+      const camera = renderCamera(view, viewportAspect, width / height, built.bounds.center.length() + built.bounds.radius);
+      // The scene renders into a buffer that keeps light above white; ambient occlusion darkens it, and the
+      // output pass maps it to the screen's range with the tone mapping and exposure.
+      const composer = new EffectComposer(renderer);
+      disposables.push(composer);
+      composer.setPixelRatio(1);
+      composer.setSize(drawWidth, drawHeight);
+      composer.addPass(new RenderPass(built.scene, camera));
+      if (settings.occlusion && settings.occlusionStrength > 0) {
+        const occlusion = new GTAOPass(built.scene, camera, drawWidth, drawHeight);
+        disposables.push(occlusion);
+        // Surfaces seen from behind occlude too, as every surface renders from both sides.
+        occlusion.normalMaterial.side = DoubleSide;
+        const radius = occlusionRadius(settings, built);
+        occlusion.updateGtaoMaterial({ radius, thickness: radius, distanceExponent: 1, distanceFallOff: 1, scale: 1, samples: 16, screenSpaceRadius: false });
+        // Supersampled renders denoise over as many of their pixels as one output pixel covers.
+        occlusion.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4 * factor, rings: 2, samples: 16 });
+        occlusion.blendIntensity = settings.occlusionStrength / 100;
+        composer.addPass(occlusion);
+      }
+      const output = new OutputPass();
+      disposables.push(output);
+      composer.addPass(output);
+      composer.render();
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new RenderError("This browser could not hold the rendered image.");
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(this.#surface, 0, 0, width, height);
+      return { canvas, width, height, milliseconds: performance.now() - start, supersample: factor, transparent: settings.transparent };
+    } finally {
+      for (const item of disposables.reverse()) item.dispose();
     }
-    const output = new OutputPass();
-    disposables.push(output);
-    composer.addPass(output);
-    composer.render();
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new RenderError("This browser could not hold the rendered image.");
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(surface, 0, 0, width, height);
-    return { canvas, width, height, milliseconds: performance.now() - start, supersample: factor, transparent: settings.transparent };
+  }
+
+  dispose(): void {
+    this.#textures.dispose();
+    this.#renderer.dispose();
+    this.#renderer.forceContextLoss();
+  }
+}
+
+export async function renderImage(scene: Scene, view: ViewState, viewportAspect: number, settings: Omit<RenderSettings, "extra">): Promise<RenderResult> {
+  const renderer = new FrameRenderer();
+  try {
+    return await renderer.render(scene, view, viewportAspect, settings);
   } finally {
-    for (const item of disposables.reverse()) item.dispose();
-    textures.dispose();
     renderer.dispose();
-    renderer.forceContextLoss();
   }
 }
 
