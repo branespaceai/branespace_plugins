@@ -1,29 +1,68 @@
 import { Button, DialogWindow } from "@brane-uikit";
 import { createEffect, createSignal, For, Show } from "solid-js";
-import { DEFAULT_SKY, RENDER_SIZE_RANGE, type Environment, type RenderSettings, type Sky } from "../document/scene";
+import {
+  DEFAULT_FOG, DEFAULT_SKY, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, SKY_LIGHT_RANGE,
+  TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType, type RenderSettings, type Sky, type ToneMapping,
+} from "../document/scene";
 import type { RenderResult } from "../render/render";
+import { Choice } from "./Choice";
 import { FloatingWindow } from "./FloatingWindow";
 
 const SIZES: readonly (readonly [number, number])[] = [[320, 240], [640, 480], [800, 600], [1024, 768], [1280, 720], [1920, 1080]];
 type Settings = Omit<RenderSettings, "extra">;
+type Range = { readonly min: number; readonly max: number };
 const hexText = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 const hexValue = (text: string) => Number.parseInt(text.slice(1), 16);
-const SKY_LABELS: Readonly<Record<keyof Sky, string>> = { zenith: "Zenith", horizon: "Horizon", ground: "Ground" };
+const SKY_LABELS: Readonly<Record<"zenith" | "horizon" | "ground", string>> = { zenith: "Zenith", horizon: "Horizon", ground: "Ground" };
+const TONE_OPTIONS = TONE_MAPPINGS.map((value) => ({ value, label: TONE_MAPPING_LABELS[value] }));
+const FOG_OPTIONS = [{ value: "linear", label: "Linear" }, { value: "exponential", label: "Exponential" }];
+/** A typed number within `range`, or undefined. */
+const within = (text: string, range: Range): number | undefined => {
+  const value = Number(text);
+  return text.trim() !== "" && Number.isFinite(value) && value >= range.min && value <= range.max ? value : undefined;
+};
 
-/** Output size, shadows and antialiasing; Render applies them and renders the active viewport. */
+function NumberField(props: { label: string; value: string; onInput(value: string): void; range: Range; step: string; placeholder?: string }) {
+  return <label class="sb-field">
+    <span class="br-label">{props.label}</span>
+    <input class="br-input" type="number" min={props.range.min} max={props.range.max} step={props.step} placeholder={props.placeholder}
+      value={props.value} onInput={(event) => props.onInput(event.currentTarget.value)} />
+  </label>;
+}
+
+function Check(props: { label: string; checked: boolean; onChange(checked: boolean): void }) {
+  return <label class="sb-check"><input type="checkbox" checked={props.checked} onChange={(event) => props.onChange(event.currentTarget.checked)} /><span>{props.label}</span></label>;
+}
+
+/** Output size, shadows, antialiasing, transparency, tone mapping and ambient occlusion; Render applies them and renders the active viewport. */
 export function RenderSetupDialog(props: { initial: Settings; viewLabel: string; onApply(settings: Settings, render: boolean): void; onClose(): void }) {
-  const [width, setWidth] = createSignal(String(props.initial.width));
-  const [height, setHeight] = createSignal(String(props.initial.height));
-  const [shadows, setShadows] = createSignal(props.initial.shadows);
-  const [antialias, setAntialias] = createSignal(props.initial.antialias);
+  const initial = props.initial;
+  const [width, setWidth] = createSignal(String(initial.width));
+  const [height, setHeight] = createSignal(String(initial.height));
+  const [shadows, setShadows] = createSignal(initial.shadows);
+  const [antialias, setAntialias] = createSignal(initial.antialias);
+  const [transparent, setTransparent] = createSignal(initial.transparent);
+  const [toneMapping, setToneMapping] = createSignal<ToneMapping>(initial.toneMapping);
+  const [exposure, setExposure] = createSignal(String(initial.exposure));
+  const [occlusion, setOcclusion] = createSignal(initial.occlusion);
+  const [radius, setRadius] = createSignal(initial.occlusionRadius === undefined ? "" : String(initial.occlusionRadius));
+  const [strength, setStrength] = createSignal(String(initial.occlusionStrength));
   const [error, setError] = createSignal<string>();
   const apply = (render: boolean) => {
     const size = [Number(width()), Number(height())];
     if (!size.every((value) => Number.isSafeInteger(value) && value >= RENDER_SIZE_RANGE.min && value <= RENDER_SIZE_RANGE.max)) {
-      setError(`Width and height must be whole numbers of pixels from ${RENDER_SIZE_RANGE.min} to ${RENDER_SIZE_RANGE.max}.`);
-      return;
+      return setError(`Width and height must be whole numbers of pixels from ${RENDER_SIZE_RANGE.min} to ${RENDER_SIZE_RANGE.max}.`);
     }
-    props.onApply({ width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias() }, render);
+    const stops = within(exposure(), EXPOSURE_RANGE);
+    if (stops === undefined) return setError(`Exposure must be from ${EXPOSURE_RANGE.min} to ${EXPOSURE_RANGE.max} stops.`);
+    const reach = radius().trim() === "" ? undefined : within(radius(), OCCLUSION_RADIUS_RANGE);
+    if (radius().trim() !== "" && reach === undefined) return setError("The occlusion radius must be a positive distance, or empty to let the render choose.");
+    const share = within(strength(), OCCLUSION_STRENGTH_RANGE);
+    if (share === undefined) return setError(`The occlusion strength must be from ${OCCLUSION_STRENGTH_RANGE.min} to ${OCCLUSION_STRENGTH_RANGE.max} percent.`);
+    props.onApply({
+      width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
+      occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share,
+    }, render);
   };
   return <DialogWindow title="Render Setup" size="small" onClose={props.onClose}
     footer={<>
@@ -42,19 +81,26 @@ export function RenderSetupDialog(props: { initial: Settings; viewLabel: string;
         </div>
       </div>
       <div class="sb-size-row">
-        <label class="sb-field">
-          <span class="br-label">Width (pixels)</span>
-          <input class="br-input" type="number" inputmode="numeric" min={RENDER_SIZE_RANGE.min} max={RENDER_SIZE_RANGE.max} step="1"
-            value={width()} onInput={(event) => setWidth(event.currentTarget.value)} />
-        </label>
-        <label class="sb-field">
-          <span class="br-label">Height (pixels)</span>
-          <input class="br-input" type="number" inputmode="numeric" min={RENDER_SIZE_RANGE.min} max={RENDER_SIZE_RANGE.max} step="1"
-            value={height()} onInput={(event) => setHeight(event.currentTarget.value)} />
-        </label>
+        <NumberField label="Width (pixels)" value={width()} onInput={setWidth} range={RENDER_SIZE_RANGE} step="1" />
+        <NumberField label="Height (pixels)" value={height()} onInput={setHeight} range={RENDER_SIZE_RANGE} step="1" />
       </div>
-      <label class="sb-check"><input type="checkbox" checked={shadows()} onChange={(event) => setShadows(event.currentTarget.checked)} /><span>Shadows (lights with Cast Shadows on)</span></label>
-      <label class="sb-check"><input type="checkbox" checked={antialias()} onChange={(event) => setAntialias(event.currentTarget.checked)} /><span>Antialiasing</span></label>
+      <Check label="Shadows (lights with Cast Shadows on)" checked={shadows()} onChange={setShadows} />
+      <Check label="Antialiasing" checked={antialias()} onChange={setAntialias} />
+      <Check label="Transparent background" checked={transparent()} onChange={setTransparent} />
+      <div class="sb-size-row">
+        <label class="sb-field">
+          <span class="br-label">Tone mapping</span>
+          <Choice label="Tone mapping" options={TONE_OPTIONS} value={toneMapping()} onChange={(value) => setToneMapping(value as ToneMapping)} />
+        </label>
+        <NumberField label="Exposure (stops)" value={exposure()} onInput={setExposure} range={EXPOSURE_RANGE} step="0.1" />
+      </div>
+      <Check label="Ambient occlusion" checked={occlusion()} onChange={setOcclusion} />
+      <Show when={occlusion()}>
+        <div class="sb-size-row">
+          <NumberField label="Radius (scene units)" value={radius()} onInput={setRadius} range={OCCLUSION_RADIUS_RANGE} step="any" placeholder="Automatic" />
+          <NumberField label="Strength (%)" value={strength()} onInput={setStrength} range={OCCLUSION_STRENGTH_RANGE} step="1" />
+        </div>
+      </Show>
       <p class="sb-dialog-note">Render draws the active viewport ({props.viewLabel}) as wide as it shows it.</p>
       <Show when={error()}><p class="sb-form-error" role="alert">{error()}</p></Show>
       <button type="submit" hidden />
@@ -62,16 +108,44 @@ export function RenderSetupDialog(props: { initial: Settings; viewLabel: string;
   </DialogWindow>;
 }
 
-/** What renders show behind the objects, a colour or a sky that reflections mirror, and the ambient light that lit scenes add everywhere. */
+/**
+ * What renders show behind the objects, a colour or a sky that reflections mirror and that can light the
+ * scene, fog, and the ambient light that lit scenes add everywhere.
+ */
 export function EnvironmentDialog(props: { initial: Environment; onApply(environment: Omit<Environment, "extra">): void; onClose(): void }) {
+  const initialSky = props.initial.sky ?? DEFAULT_SKY;
+  const initialFog = props.initial.fog ?? DEFAULT_FOG;
   const [background, setBackground] = createSignal(hexText(props.initial.background));
   const [ambient, setAmbient] = createSignal(hexText(props.initial.ambient));
   const [useSky, setUseSky] = createSignal(props.initial.sky !== undefined);
-  const [sky, setSky] = createSignal<Record<keyof Sky, string>>(Object.fromEntries(Object.entries(props.initial.sky ?? DEFAULT_SKY).map(([key, value]) => [key, hexText(value)])) as Record<keyof Sky, string>);
-  const apply = () => props.onApply({
-    background: hexValue(background()), ambient: hexValue(ambient()),
-    ...(useSky() ? { sky: { zenith: hexValue(sky().zenith), horizon: hexValue(sky().horizon), ground: hexValue(sky().ground) } } : {}),
-  });
+  const [sky, setSky] = createSignal<Record<keyof typeof SKY_LABELS, string>>({ zenith: hexText(initialSky.zenith), horizon: hexText(initialSky.horizon), ground: hexText(initialSky.ground) });
+  const [skyLit, setSkyLit] = createSignal(initialSky.light > 0);
+  const [skyLevel, setSkyLevel] = createSignal(String(initialSky.light > 0 ? initialSky.light : DEFAULT_SKY.light));
+  const [useFog, setUseFog] = createSignal(props.initial.fog !== undefined);
+  const [fogType, setFogType] = createSignal<FogType>(initialFog.type);
+  const [fogColor, setFogColor] = createSignal(hexText(initialFog.color));
+  const [near, setNear] = createSignal(String(initialFog.near));
+  const [far, setFar] = createSignal(String(initialFog.far));
+  const [error, setError] = createSignal<string>();
+  const apply = () => {
+    let skyOut: Sky | undefined;
+    if (useSky()) {
+      const level = skyLit() ? within(skyLevel(), SKY_LIGHT_RANGE) : 0;
+      if (level === undefined) return setError(`The sky's light must be from ${SKY_LIGHT_RANGE.min} to ${SKY_LIGHT_RANGE.max} percent.`);
+      skyOut = { zenith: hexValue(sky().zenith), horizon: hexValue(sky().horizon), ground: hexValue(sky().ground), light: level };
+    }
+    const start = within(near(), FOG_RANGE), end = within(far(), FOG_RANGE);
+    if (useFog() && (start === undefined || end === undefined || end <= start)) return setError("The fog must start at a distance of 0 or more and end farther away.");
+    props.onApply({
+      background: hexValue(background()), ambient: hexValue(ambient()), ...(skyOut ? { sky: skyOut } : {}),
+      ...(useFog() ? { fog: { type: fogType(), color: hexValue(fogColor()), near: start!, far: end! } } : {}),
+    });
+  };
+  const colorRow = (label: string, value: () => string, set: (value: string) => void) =>
+    <label class="sb-color-row sb-environment-row">
+      <span>{label}:</span>
+      <input class="sb-color" type="color" value={value()} onInput={(event) => set(event.currentTarget.value.toLowerCase())} />
+    </label>;
   return <DialogWindow title="Environment" size="small" onClose={props.onClose}
     footer={<>
       <Button variant="secondary" onClick={() => props.onClose()}>Cancel</Button>
@@ -82,35 +156,46 @@ export function EnvironmentDialog(props: { initial: Environment; onApply(environ
         <label class="sb-check"><input type="radio" name="sb-background" checked={!useSky()} onChange={() => setUseSky(false)} /><span>Background color</span></label>
         <label class="sb-check"><input type="radio" name="sb-background" checked={useSky()} onChange={() => setUseSky(true)} /><span>Sky</span></label>
       </div>
-      <Show when={!useSky()} fallback={<For each={Object.keys(SKY_LABELS) as (keyof Sky)[]}>{(key) =>
-        <label class="sb-color-row sb-environment-row">
-          <span>{SKY_LABELS[key]}:</span>
-          <input class="sb-color" type="color" value={sky()[key]} onInput={(event) => { const value = event.currentTarget.value.toLowerCase(); setSky((colors) => ({ ...colors, [key]: value })); }} />
-        </label>}</For>}>
-        <label class="sb-color-row sb-environment-row">
-          <span>Background color:</span>
-          <input class="sb-color" type="color" value={background()} onInput={(event) => setBackground(event.currentTarget.value.toLowerCase())} />
-        </label>
+      <Show when={useSky()} fallback={colorRow("Background color", background, setBackground)}>
+        <For each={Object.keys(SKY_LABELS) as (keyof typeof SKY_LABELS)[]}>{(key) =>
+          colorRow(SKY_LABELS[key], () => sky()[key], (value) => setSky((colors) => ({ ...colors, [key]: value })))}
+        </For>
+        <div class="sb-size-row">
+          <Check label="Sky lights the scene" checked={skyLit()} onChange={setSkyLit} />
+          <Show when={skyLit()}><NumberField label="Level (%)" value={skyLevel()} onInput={setSkyLevel} range={SKY_LIGHT_RANGE} step="1" /></Show>
+        </div>
       </Show>
-      <label class="sb-color-row sb-environment-row">
-        <span>Ambient light:</span>
-        <input class="sb-color" type="color" value={ambient()} onInput={(event) => setAmbient(event.currentTarget.value.toLowerCase())} />
-      </label>
-      <p class="sb-dialog-note">Renders show the background color or the sky behind the objects, and reflective, refractive and metal materials mirror it. Ambient light reaches every surface once the scene has lights of its own.</p>
+      {colorRow("Ambient light", ambient, setAmbient)}
+      <Check label="Fog (Perspective and camera views)" checked={useFog()} onChange={setUseFog} />
+      <Show when={useFog()}>
+        <div class="sb-size-row">
+          <label class="sb-field">
+            <span class="br-label">Fog type</span>
+            <Choice label="Fog type" options={FOG_OPTIONS} value={fogType()} onChange={(value) => setFogType(value as FogType)} />
+          </label>
+          {colorRow("Fog color", fogColor, setFogColor)}
+        </div>
+        <div class="sb-size-row">
+          <NumberField label="Near (scene units)" value={near()} onInput={setNear} range={FOG_RANGE} step="any" />
+          <NumberField label="Far (scene units)" value={far()} onInput={setFar} range={FOG_RANGE} step="any" />
+        </div>
+      </Show>
+      <p class="sb-dialog-note">Renders show the background color, the sky or the fog behind the objects, and reflective, refractive and metal materials mirror it. A sky that lights the scene replaces the default lights, as lights of the scene's own do. Ambient light reaches every surface once the scene has lights.</p>
+      <Show when={error()}><p class="sb-form-error" role="alert">{error()}</p></Show>
     </div>
   </DialogWindow>;
 }
 
-/** The last rendering, at its own size or scaled down to fit, with Save Image. */
+/** The last rendering, at its own size or scaled down to fit, with Save Image; transparent renders show over a checker. */
 export function FrameBuffer(props: { result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void }) {
   let frame!: HTMLDivElement;
   createEffect(() => frame.replaceChildren(props.result.canvas));
-  const note = () => `${props.result.width} × ${props.result.height} pixels in ${Math.max(1, Math.round(props.result.milliseconds))} ms${props.result.supersampled ? ", antialiased" : ""}`;
+  const note = () => `${props.result.width} × ${props.result.height} pixels in ${Math.max(1, Math.round(props.result.milliseconds))} ms${props.result.supersample > 1 ? `, antialiased ${props.result.supersample}×` : ""}`;
   return <FloatingWindow title={`Rendered Frame: ${props.viewLabel}`} initial={{ x: 140, y: 88 }} class="sb-frame-buffer" onClose={props.onClose}
     footer={<>
       <span class="sb-frame-note">{note()}</span>
       <Button variant="primary" size="small" disabled={!props.canSave} onClick={() => props.onSave()}>Save Image…</Button>
     </>}>
-    <div class="sb-frame" ref={frame} role="img" aria-label={`Rendering of the ${props.viewLabel} view`} />
+    <div class="sb-frame" ref={frame} role="img" aria-label={`Rendering of the ${props.viewLabel} view`} data-transparent={props.result.transparent ? "" : undefined} />
   </FloatingWindow>;
 }

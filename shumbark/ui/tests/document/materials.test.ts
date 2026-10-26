@@ -19,7 +19,9 @@ describe("lights and cameras in scene files", () => {
   it("read and write each kind with defaults, keeping newer fields", () => {
     const spot = nodeFromJson({ id: "n1", kind: "spot_light", name: "FSpot001", params: { multiplier: 2, barn_doors: true }, transform: { position: [0, 0, 100] }, gobo: "x" }) as LightNode;
     expect(spot).toMatchObject({ type: "light", kind: "spot", hidden: false, frozen: false, extraParams: { barn_doors: true }, extra: { gobo: "x" } });
-    expect(spot.params).toEqual({ on: true, color: "#ffffff", multiplier: 2, shadows: false, hotspot: 43, falloff: 45 });
+    expect(spot.params).toEqual({
+      on: true, color: "#ffffff", multiplier: 2, shadows: false, hotspot: 43, falloff: 45, decay: "none", decay_start: 40, shadow_map_size: 2048, sample_range: 4,
+    });
     expect(nodeToJson(spot)).toMatchObject({ kind: "spot_light", gobo: "x", params: { barn_doors: true, multiplier: 2 } });
     expect(nodeFromJson(nodeToJson(spot))).toEqual(spot);
     const camera = nodeFromJson({ id: "n2", kind: "camera", name: "Camera001", params: { fov: 60 } });
@@ -34,7 +36,8 @@ describe("lights and cameras in scene files", () => {
     let scene: Scene = { ...newScene(), nodes: [box("n1"), nodeFromJson({ id: "n2", kind: "omni_light", name: "Omni001" }), nodeFromJson({ id: "n3", kind: "camera", name: "Camera001" })] };
     scene = assignMaterial(scene, ["n1"], red);
     scene = setEnvironment(scene, { background: 0x1e2a44, ambient: 0x202020 });
-    scene = setRenderSettings(scene, { width: 320, height: 240, shadows: false, antialias: true });
+    const { extra: _, ...defaults } = DEFAULT_RENDER;
+    scene = setRenderSettings(scene, { ...defaults, width: 320, height: 240, shadows: false, antialias: true });
     const json = sceneToJson(scene);
     expect(json).toMatchObject({ environment: { background: "#1e2a44", ambient: "#202020" }, render: { width: 320, height: 240, shadows: false, antialias: true } });
     expect((json.materials as unknown[]).length).toBe(1);
@@ -120,16 +123,46 @@ describe("material maps", () => {
 
 describe("the environment's sky", () => {
   it("is saved with the environment and can be taken away again", () => {
-    const sky = { zenith: 0x112233, horizon: 0x445566, ground: 0x778899 };
+    const sky = { zenith: 0x112233, horizon: 0x445566, ground: 0x778899, light: 50 };
     const scene = setEnvironment(newScene(), { background: 0, ambient: 0, sky });
     const json = sceneToJson(scene);
-    expect(json.environment).toEqual({ background: "#000000", ambient: "#000000", sky: { zenith: "#112233", horizon: "#445566", ground: "#778899" } });
+    expect(json.environment).toEqual({ background: "#000000", ambient: "#000000", sky: { zenith: "#112233", horizon: "#445566", ground: "#778899", light: 50 } });
     expect(sceneFromJson(json).environment).toEqual(scene.environment);
     expect(setEnvironment(scene, { background: 0, ambient: 0, sky: { ...sky } })).toBe(scene);
     const cleared = setEnvironment(scene, { background: 0, ambient: 0 });
     expect(["sky" in cleared.environment, sameEnvironment(cleared.environment, DEFAULT_ENVIRONMENT)]).toEqual([false, true]);
     expect(sceneFromJson({ ...json, environment: { sky: {} } }).environment.sky).toEqual(DEFAULT_SKY);
     expect(() => sceneFromJson({ ...json, environment: { sky: { zenith: "blue" } } })).toThrow(/sky's zenith colour/);
+  });
+});
+
+describe("render settings and fog in scene files", () => {
+  it("read and write every render setting, an unset occlusion radius staying automatic", () => {
+    const { extra: _, ...defaults } = DEFAULT_RENDER;
+    const settings = { ...defaults, transparent: true, toneMapping: "agx" as const, exposure: -1.5, occlusion: false, occlusionStrength: 60 };
+    const scene = setRenderSettings(newScene(), { ...settings, occlusionRadius: 12 });
+    const json = sceneToJson(scene);
+    expect(json.render).toEqual({
+      width: 640, height: 480, shadows: true, antialias: true, transparent: true, tone_mapping: "agx", exposure: -1.5, ambient_occlusion: false, ao_radius: 12, ao_strength: 60,
+    });
+    expect(sceneFromJson(json).render).toEqual(scene.render);
+    expect("occlusionRadius" in setRenderSettings(scene, settings).render).toBe(false);
+    expect(setRenderSettings(scene, { ...settings, occlusionRadius: 12 })).toBe(scene);
+    const base = sceneToJson(newScene());
+    expect(() => sceneFromJson({ ...base, render: { tone_mapping: "hdr10" } })).toThrow(/tone mapping/);
+    expect(() => sceneFromJson({ ...base, render: { exposure: 11 } })).toThrow(/exposure must be from -10 to 10/);
+    expect(() => sceneFromJson({ ...base, render: { ao_radius: 0 } })).toThrow(/occlusion radius/);
+  });
+
+  it("keep fog with the environment, and refuse fog that ends before it starts", () => {
+    const fog = { type: "exponential" as const, color: 0x445566, near: 5, far: 250 };
+    const scene = setEnvironment(newScene(), { background: 0, ambient: 0, fog });
+    const json = sceneToJson(scene);
+    expect(json.environment).toEqual({ background: "#000000", ambient: "#000000", fog: { type: "exponential", color: "#445566", near: 5, far: 250 } });
+    expect(sceneFromJson(json).environment).toEqual(scene.environment);
+    expect("fog" in setEnvironment(scene, { background: 0, ambient: 0 }).environment).toBe(false);
+    expect(() => sceneFromJson({ ...json, environment: { fog: { near: 300, far: 200 } } })).toThrow(/farther away than it starts/);
+    expect(() => sceneFromJson({ ...json, environment: { fog: { type: "volumetric" } } })).toThrow(/fog's type/);
   });
 });
 

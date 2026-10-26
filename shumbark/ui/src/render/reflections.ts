@@ -14,6 +14,9 @@ export const REFLECTION_SIZE = 512;
 export function captureReflections(renderer: WebGLRenderer, built: RenderScene): { dispose(): void } {
   const targets: WebGLCubeRenderTarget[] = [];
   const reach = built.bounds.center.length() + built.bounds.radius;
+  // Reflections see what lies behind the objects even when the render leaves it out.
+  const background = built.scene.background;
+  built.scene.background = built.behind;
   for (const { mesh, box } of built.reflective) {
     const target = new WebGLCubeRenderTarget(REFLECTION_SIZE, { type: HalfFloatType });
     targets.push(target);
@@ -29,5 +32,6 @@ export function captureReflections(renderer: WebGLRenderer, built: RenderScene):
     mesh.material.envMap = target.texture;
     mesh.material.needsUpdate = true;
   }
+  built.scene.background = background;
   return { dispose: () => { for (const target of targets) target.dispose(); } };
 }

@@ -1,13 +1,14 @@
 /**
- * Scene lights as three.js lights, for the viewports and for renders. Classic lights do not fade with
- * distance and a multiplier of 1 lights a white surface facing the light fully, so lights have no decay and
- * an intensity of π times the multiplier (three.js divides diffuse light by π); the ambient light likewise.
+ * Scene lights as three.js lights, for the viewports and for renders. A multiplier of 1 lights a white
+ * surface facing the light fully, so lights have an intensity of π times the multiplier (three.js divides
+ * diffuse light by π); the ambient light likewise. Classic lights do not fade unless their Decay says so,
+ * and then only beyond Decay Start. A sky that lights the scene shows in viewports as a hemisphere light.
  */
-import { AmbientLight, DirectionalLight, Group, Object3D, PointLight, SpotLight, Vector3, type Light } from "three";
+import { AmbientLight, Color, DirectionalLight, Group, HemisphereLight, Object3D, PointLight, SpotLight, Vector3, type Light } from "three";
 import type { LightNode, Vec3 } from "../document/nodes";
-import type { Scene } from "../document/scene";
+import { sameSky, type Scene, type Sky } from "../document/scene";
 import { rotationQuaternion } from "../document/transforms";
-import { bool, hex, num } from "../geometry/objects/params";
+import { bool, hex, num, text } from "../geometry/objects/params";
 
 export const sceneLightNodes = (scene: Scene): LightNode[] => scene.nodes.filter((node): node is LightNode => node.type === "light");
 
@@ -29,17 +30,25 @@ export function aimDefaultLight(light: DirectionalLight, frame: { right: Vec3; u
   light.intensity = at.intensity;
 }
 
+/** The power of the distance a light's brightness falls with: 0 for none, 1 for Inverse, 2 for Inverse Square. */
+export function decayExponent(node: LightNode): number {
+  const decay = text(node.params, "decay");
+  return decay === "inverse_square" ? 2 : decay === "inverse" ? 1 : 0;
+}
+
 /** One three.js light for a light that is on, aimed along its local -Z axis; undefined for a light that is off. */
 export function threeLight(node: LightNode): Light | undefined {
   if (!bool(node.params, "on")) return undefined;
   const color = hex(node.params, "color");
-  const intensity = num(node.params, "multiplier") * Math.PI;
+  const exponent = decayExponent(node);
+  // three.js divides by the distance to this power, so Decay Start to the same power keeps the full multiplier there.
+  const intensity = num(node.params, "multiplier") * Math.PI * (exponent === 0 ? 1 : num(node.params, "decay_start") ** exponent);
   const position = new Vector3(...node.transform.position);
   let light: Light;
   if (node.kind === "omni") {
-    light = new PointLight(color, intensity, 0, 0);
+    light = new PointLight(color, intensity, 0, exponent);
   } else {
-    const aimed = node.kind === "spot" ? spotLight(node, color, intensity) : new DirectionalLight(color, intensity);
+    const aimed = node.kind === "spot" ? spotLight(node, color, intensity, exponent) : new DirectionalLight(color, intensity);
     // A target one unit ahead; it joins the light, so its matrix follows the light's group.
     aimed.target = new Object3D();
     aimed.target.position.copy(position).add(new Vector3(0, 0, -1).applyQuaternion(rotationQuaternion(node.transform.rotation)));
@@ -50,11 +59,11 @@ export function threeLight(node: LightNode): Light | undefined {
   return light;
 }
 
-function spotLight(node: LightNode, color: number, intensity: number): SpotLight {
+function spotLight(node: LightNode, color: number, intensity: number, exponent: number): SpotLight {
   const falloff = num(node.params, "falloff");
   const hotspot = Math.min(num(node.params, "hotspot"), falloff);
   // three.js takes the half-angle of the falloff cone and the share of it that fades, outside the hotspot.
-  return new SpotLight(color, intensity, 0, (falloff * Math.PI) / 360, 1 - hotspot / falloff, 0);
+  return new SpotLight(color, intensity, 0, (falloff * Math.PI) / 360, 1 - hotspot / falloff, exponent);
 }
 
 /** The ambient light renders and lit viewports use: the environment's colour at full strength. */
@@ -62,24 +71,43 @@ export function ambientLight(scene: Scene): AmbientLight {
   return new AmbientLight(scene.environment.ambient, Math.PI);
 }
 
+/** The scene's sky when it lights the scene, which then counts as one of the scene's lights. */
+export const skyLight = (scene: Scene): Sky | undefined => (scene.environment.sky && scene.environment.sky.light > 0 ? scene.environment.sky : undefined);
+
+/**
+ * The sky's light as viewports show it: the sky's colour from above and the ground's from below, at the
+ * sky's light level. Renders light with the sky itself instead.
+ */
+export function hemisphereLight(sky: Sky): HemisphereLight {
+  const above = new Color(sky.horizon).lerp(new Color(sky.zenith), 0.6);
+  const light = new HemisphereLight(above, new Color(sky.ground).lerp(new Color(sky.horizon), 0.1), (sky.light / 100) * Math.PI);
+  light.position.set(0, 0, 1);
+  return light;
+}
+
 /** A group holding the scene's lights and the ambient light; the viewports swap it in while the scene has lights. */
 export class SceneLights {
   readonly root = new Group();
   #lights: readonly LightNode[] = [];
   #ambient = -1;
+  #sky: Sky | undefined;
 
-  /** Whether the scene has lights of its own, which then replace the default lighting. */
-  get active(): boolean { return this.#lights.length > 0; }
+  /** Whether the scene has lights of its own, a sky that lights it among them, which then replace the default lighting. */
+  get active(): boolean { return this.#lights.length > 0 || this.#sky !== undefined; }
 
-  /** Rebuilds the lights when any of them or the ambient colour changed; says whether anything did. */
+  /** Rebuilds the lights when any of them, the sky's light or the ambient colour changed; says whether anything did. */
   sync(scene: Scene): boolean {
     const lights = sceneLightNodes(scene);
-    if (lights.length === this.#lights.length && lights.every((node, index) => node === this.#lights[index]) && scene.environment.ambient === this.#ambient) return false;
+    const sky = skyLight(scene);
+    if (lights.length === this.#lights.length && lights.every((node, index) => node === this.#lights[index])
+      && scene.environment.ambient === this.#ambient && sameSky(sky, this.#sky)) return false;
     this.#lights = lights;
     this.#ambient = scene.environment.ambient;
+    this.#sky = sky;
     this.#clear();
-    if (lights.length === 0) return true;
+    if (!this.active) return true;
     this.root.add(ambientLight(scene));
+    if (sky) this.root.add(hemisphereLight(sky));
     for (const node of lights) {
       const light = threeLight(node);
       if (!light) continue;
@@ -94,7 +122,7 @@ export class SceneLights {
   #clear(): void {
     for (const child of [...this.root.children]) {
       this.root.remove(child);
-      if (child instanceof PointLight || child instanceof SpotLight || child instanceof DirectionalLight || child instanceof AmbientLight) child.dispose();
+      if (child instanceof PointLight || child instanceof SpotLight || child instanceof DirectionalLight || child instanceof AmbientLight || child instanceof HemisphereLight) child.dispose();
     }
   }
 }
