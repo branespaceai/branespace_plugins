@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.openai",
   "name": "OpenAI Provider",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "type": "provider",
   "entrypoints": {
     "python": "openai_provider:register"
@@ -136,7 +136,8 @@
         "additionalProperties": false,
         "properties": {
           "organization_id": {
-            "type": "string"
+            "type": "string",
+            "title": "Organization ID"
           },
           "web_search_action_budget": {
             "type": "integer",

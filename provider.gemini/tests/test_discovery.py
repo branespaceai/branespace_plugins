@@ -2,8 +2,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import gemini_discovery as discovery
-from gemini_api import BASE_URL, GeminiProviderError
+import gemini_provider.discovery as discovery
+from gemini_provider.api import BASE_URL, GeminiProviderError
 
 
 class GeminiDiscoveryTests(unittest.TestCase):

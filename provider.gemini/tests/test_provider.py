@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from branespace.plugin_api.runtime.provider_failure_v1 import CapabilityProviderFailure
 
-import gemini_provider as provider
+import gemini_provider.runtime as provider
 
 
 def request(model="future-text-2099"):
@@ -62,7 +62,6 @@ class GeminiProviderTests(unittest.TestCase):
                     "responseModalities": ["TEXT"],
                     "maxOutputTokens": 64,
                 },
-                "store": False,
             },
         )
         ctx.require_default_connection.assert_called_once_with(provider.CONNECTION_TYPE)
@@ -136,7 +135,7 @@ class GeminiProviderTests(unittest.TestCase):
         self.assertIsInstance(result, CapabilityProviderFailure)
         ctx.require_default_connection.assert_not_called()
 
-    def test_registration_contains_only_exact_text_and_structured_contracts(self):
+    def test_registration_contains_exact_declared_contracts(self):
         calls = {}
 
         class Registrar:
@@ -147,10 +146,16 @@ class GeminiProviderTests(unittest.TestCase):
                 return capture
 
         provider.register(Registrar())
-        self.assertEqual(len(calls["provide_capability"]), 1)
+        self.assertEqual(len(calls["provide_capability"]), 3)
         self.assertEqual(
             [row["contract_id"] for row in calls["declare_provider_contract"]],
-            ["model.infer.v1", "model.infer.structured.v1"],
+            [
+                "image.generate.v2",
+                "model.embed.v1",
+                "model.infer.v1",
+                "model.infer.structured.v1",
+                "model.infer.contextual.v1",
+            ],
         )
         self.assertNotIn("declare_model_tool_contract_compatibility", calls)
         self.assertEqual(
@@ -158,22 +163,22 @@ class GeminiProviderTests(unittest.TestCase):
             provider.CONNECTION_TYPE,
         )
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.3")
 
 
 class GeminiContextPreparationTests(unittest.TestCase):
     def test_oversized_counter_body_preserves_facts_without_disclosing_context(self):
-        import gemini_context
+        import gemini_provider.context
 
         value = request()
         value.payload["input"] = [{"type": "text", "text": "long context " * 1000}]
         with (
-            patch("gemini_transport._HTTP_TRANSPORT_MAX_INPUT_BYTES", 90000),
+            patch("gemini_provider.transport._HTTP_TRANSPORT_MAX_INPUT_BYTES", 90000),
             patch.object(
-                gemini_context, "request_json", return_value={"inputTokenLimit": 1048576}
+                gemini_provider.context, "request_json", return_value={"inputTokenLimit": 1048576}
             ) as count,
         ):
-            prepared = gemini_context.prepare_model_request(value, context())
+            prepared = gemini_provider.context.prepare_model_request(value, context())
         self.assertEqual(count.call_count, 1)
         self.assertNotIn(":countTokens", count.call_args.kwargs["url"])
         self.assertIsNone(prepared.measurement.input_tokens)
@@ -185,18 +190,18 @@ class GeminiContextPreparationTests(unittest.TestCase):
             NativeModelRequestCustody,
         )
 
-        import gemini_context
+        import gemini_provider.context
 
         ctx = context()
         with patch.object(
-            gemini_context,
+            gemini_provider.context,
             "request_json",
             side_effect=[
                 {"inputTokenLimit": 1048576, "outputTokenLimit": 65536},
                 {"totalTokens": 31},
             ],
         ) as count:
-            prepared = gemini_context.prepare_model_request(request(), ctx)
+            prepared = gemini_provider.context.prepare_model_request(request(), ctx)
         counted = count.call_args.kwargs["payload"]["generateContentRequest"]
         self.assertEqual(counted["contents"], prepared.native_request["contents"])
         self.assertEqual(counted["model"], "models/future-text-2099")

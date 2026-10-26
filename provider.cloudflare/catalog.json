@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.cloudflare",
+  "summary": "Cloudflare Workers AI inference provider.",
+  "description": "Text inference, image understanding, separate image generation and schema-validated text inference through Cloudflare Workers AI. Exact model selection, scoped credentials and model-aware context preparation."
+}

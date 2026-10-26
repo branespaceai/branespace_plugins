@@ -1,0 +1,113 @@
+{
+  "id": "ai.branespace.provider.vertex",
+  "name": "Google Cloud Vertex AI",
+  "version": "0.1.1",
+  "type": "provider",
+  "entrypoints": {
+    "python": "vertex_provider.runtime:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual.v1",
+            "contract_digest": "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
+          }
+        ]
+      },
+      {
+        "name": "image.generate",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "image.generate.v2",
+            "contract_digest": "sha256:1667c849d3ac0ea6fcb2088ebe2fe818fe311e809ca32ddd0b1123d0473653ad"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.provider.vertex.connection.account",
+      "display_name": "Google Cloud Vertex AI",
+      "aliases": [
+        "vertex"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Google Cloud project ID",
+            "minLength": 6
+          },
+          "location": {
+            "type": "string",
+            "title": "Vertex location",
+            "default": "global",
+            "description": "Use global or the region where your model is available."
+          },
+          "image_model_ids": {
+            "type": "string",
+            "title": "Image generation models or deployments",
+            "description": "Optional exact model IDs, separated by commas. Use this for deployments or models missing from discovery. Configure image generation in your Profile and check compatibility before use.",
+            "default": "",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "project_id",
+          "location"
+        ]
+      },
+      "secret_requirements": {
+        "service_account_json": {
+          "kind": "opaque",
+          "required": true,
+          "display_name": "Service account JSON"
+        }
+      },
+      "advertised_roles": [
+        "model.infer",
+        "image.generate"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "vertex_provider/__init__.py",
+    "vertex_provider/api.py",
+    "vertex_provider/auth.py",
+    "vertex_provider/discovery.py",
+    "vertex_provider/protocol.py",
+    "vertex_provider/runtime.py",
+    "vertex_provider/structured.py",
+    "vertex_provider/transport.py",
+    "vertex_provider/images.py"
+  ]
+}

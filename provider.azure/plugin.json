@@ -1,0 +1,122 @@
+{
+  "id": "ai.branespace.provider.azure",
+  "name": "Azure OpenAI / Microsoft Foundry",
+  "version": "0.1.1",
+  "type": "provider",
+  "entrypoints": {
+    "python": "azure_provider.runtime:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual.v1",
+            "contract_digest": "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
+          }
+        ]
+      },
+      {
+        "name": "image.generate",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "image.generate.v2",
+            "contract_digest": "sha256:1667c849d3ac0ea6fcb2088ebe2fe818fe311e809ca32ddd0b1123d0473653ad"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.provider.azure.connection.account",
+      "display_name": "Azure OpenAI / Microsoft Foundry",
+      "aliases": [
+        "azure"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "title": "Azure endpoint",
+            "description": "HTTPS resource endpoint, for example https://your-resource.openai.azure.com. Use your deployment name as the model ID.",
+            "minLength": 1
+          },
+          "image_model_ids": {
+            "type": "string",
+            "title": "Image generation models or deployments",
+            "description": "Optional exact model IDs, separated by commas. Use this for deployments or models missing from discovery. Configure image generation in your Profile and check compatibility before use.",
+            "default": "",
+            "maxLength": 65536
+          },
+          "image_token_estimate": {
+            "type": "integer",
+            "title": "Estimated tokens per image",
+            "description": "Reserve used when no native image token counter is available. This is an estimate, not the model context limit. Increase it for models with higher image token costs.",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "default": 4096
+          },
+          "image_token_estimates": {
+            "type": "string",
+            "title": "Image token estimates by model",
+            "description": "Optional JSON object of exact model or deployment IDs to estimated tokens per image, for example {\"my-vision-model\": 8192}. Overrides the default estimate.",
+            "default": "{}",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "endpoint"
+        ]
+      },
+      "secret_requirements": {
+        "api_key": {
+          "kind": "api_key",
+          "required": true,
+          "display_name": "API key"
+        }
+      },
+      "advertised_roles": [
+        "model.infer",
+        "image.generate"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "azure_provider/__init__.py",
+    "azure_provider/api.py",
+    "azure_provider/discovery.py",
+    "azure_provider/protocol.py",
+    "azure_provider/runtime.py",
+    "azure_provider/structured.py",
+    "azure_provider/transport.py",
+    "azure_provider/images.py",
+    "azure_provider/image_accounting.py"
+  ]
+}
