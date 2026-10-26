@@ -1,11 +1,13 @@
 /**
  * The scene as a render sees it: every shown object as a physically based surface from its material (or its
- * wire colour), the scene's lights with their shadows, or else the default lights from the camera's side,
- * in front of the environment's background colour. Hidden objects do not render; hidden lights still shine.
+ * wire colour) with its maps, the scene's lights with their shadows, or else the default lights from the
+ * camera's side, in front of the environment's background colour or sky. Reflective, refractive and metal
+ * surfaces mirror the environment; reflective ones also get the other objects (see reflections.ts).
+ * Hidden objects do not render; hidden lights still shine.
  */
 import {
-  AmbientLight, Color, DirectionalLight, DoubleSide, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera, PointLight,
-  Scene as ThreeScene, Sphere, SpotLight, Vector3, type Light,
+  AmbientLight, Box3, Color, DirectionalLight, DoubleSide, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera, PointLight,
+  Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
 } from "three";
 import { nodeMesh } from "../document/evaluate";
 import { MATERIAL_PARAMS, physical, type Material } from "../document/materials";
@@ -13,46 +15,107 @@ import { isGeometry, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
 import { bool, defaults, type ParamValues } from "../geometry/objects/params";
+import type { MapTextures } from "../textures/cache";
+import { colorCube, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
 import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, sceneLightNodes, threeLight } from "../viewports/lighting";
-import { shadedGeometry } from "../viewports/objects";
+import { bumpScale, shadedGeometry } from "../viewports/objects";
 
 export const SHADOW_MAP_SIZE = 2048;
+/** Sky cube texels a face; a gradient needs few. */
+const SKY_SIZE = 128;
+
+/** An object whose material reflects, which gets a cube map of the others. */
+export interface Reflective {
+  readonly mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  /** Its bounding box in the world, whose middle the reflections are seen from. */
+  readonly box: Box3;
+}
 
 export interface RenderScene {
   readonly scene: ThreeScene;
   /** A sphere around everything that renders, for camera ranges. */
   readonly bounds: Sphere;
+  readonly reflective: readonly Reflective[];
   dispose(): void;
 }
 
-/** The physically based surface for a material; objects without one use the default material in their wire colour. */
-export function surfaceFor(material: Material | undefined, wireColor: number): MeshPhysicalMaterial {
+export interface SurfaceOptions {
+  readonly textures?: MapTextures;
+  /** What reflective, refractive and metal surfaces mirror. */
+  readonly environment?: Texture;
+  /** How thick a refractive object is, in scene units, which sets how far it bends what lies behind. */
+  readonly thickness?: number;
+}
+
+/**
+ * The physically based surface for a material; objects without one use the default material in their wire
+ * colour. Reflection turns the surface into a mirror: its reflectance rises to 1 at full Reflection, sharp at
+ * full Glossiness, while its diffuse colour gives way to what it reflects. Refraction lets light through,
+ * bent by the index of refraction and tinted by the diffuse colour's hue at full brightness, so a grey
+ * material makes clear glass.
+ */
+export function surfaceFor(material: Material | undefined, wireColor: number, options: SurfaceOptions = {}): MeshPhysicalMaterial {
   const params: ParamValues = material?.params ?? { ...defaults(MATERIAL_PARAMS), diffuse: `#${wireColor.toString(16).padStart(6, "0")}` };
   const look = physical(params);
   const transparent = look.opacity < 1;
+  const map = material ? options.textures?.channel(material, "diffuse") : undefined;
+  const bump = material ? options.textures?.channel(material, "bump") : undefined;
+  // A Diffuse Color map already holds the colour under it.
+  const base = new Color(map ? 0xffffff : look.color);
+  const { reflection, refraction } = look;
+  const ior = refraction > 0 ? look.ior : 1.5;
+  const f0 = ((ior - 1) / (ior + 1)) ** 2;
+  const level = look.specularIntensity;
+  const f90 = level + (1 - level) * reflection;
+  const reflectance = f0 * level + (1 - f0 * level) * reflection;
+  const mirrors = reflection > 0 || refraction > 0 || look.metalness > 0;
+  const brightest = Math.max(base.r, base.g, base.b);
+  const tint = brightest > 0 ? base.clone().multiplyScalar(1 / brightest) : new Color(0xffffff);
   return new MeshPhysicalMaterial({
-    color: look.color, roughness: look.roughness, metalness: look.metalness, specularIntensity: look.specularIntensity,
-    emissive: new Color(look.color).multiplyScalar(look.emissive), opacity: look.opacity, transparent, depthWrite: !transparent, side: DoubleSide,
+    // Metals reflect in their own colour already, so only the rest gives way to the mirror.
+    color: base.clone().lerp(tint, refraction).multiplyScalar(1 - reflection * (1 - look.metalness)), roughness: look.roughness, metalness: look.metalness,
+    specularIntensity: f90, specularColor: new Color().setScalar(f90 > 0 ? reflectance / (f0 * f90) : 1),
+    emissive: base.clone().multiplyScalar(look.emissive), ...(map ? { map } : {}), ...(map && look.emissive > 0 ? { emissiveMap: map } : {}),
+    ...(bump && material ? { bumpMap: bump, bumpScale: bumpScale(material) } : {}),
+    ...(mirrors && options.environment ? { envMap: options.environment } : {}),
+    transmission: refraction, ior, thickness: refraction > 0 ? options.thickness ?? 0 : 0,
+    opacity: look.opacity, transparent, depthWrite: !transparent, side: DoubleSide,
   });
 }
 
-/** `frame` is the render camera's screen axes, which the default lights follow. */
-export function buildRenderScene(scene: Scene, options: { shadows: boolean; frame: { right: Vec3; up: Vec3; forward: Vec3 } }): RenderScene {
+/**
+ * `frame` is the render camera's screen axes, which the default lights follow, and `orthographic` whether it
+ * sees along one direction only; `textures` holds the decoded maps.
+ */
+export function buildRenderScene(scene: Scene, options: {
+  shadows: boolean; frame: { right: Vec3; up: Vec3; forward: Vec3 }; orthographic?: boolean; textures?: MapTextures;
+}): RenderScene {
   const root = new ThreeScene();
-  root.background = new Color(scene.environment.background);
-  const materials = new Map(scene.materials.map((material) => [material.id, material]));
   const disposables: { dispose(): void }[] = [];
+  const { sky, background } = scene.environment;
+  const environment = sky ? skyCube(sky, SKY_SIZE) : colorCube(background);
+  // An orthographic view looks one way, so all of its sky is the colour in that direction.
+  root.background = !sky ? new Color(background) : options.orthographic ? new Color().setRGB(...skyRgb(sky, options.frame.forward[2]), SRGBColorSpace) : environment;
+  disposables.push(environment);
+  const materials = new Map(scene.materials.map((material) => [material.id, material]));
+  const reflective: Reflective[] = [];
   for (const node of scene.nodes) {
     if (!isGeometry(node) || node.hidden) continue;
     const geometry = shadedGeometry(nodeMesh(node));
-    const surface = surfaceFor(node.material === undefined ? undefined : materials.get(node.material), node.color);
-    const mesh = new Mesh(geometry, surface);
+    const mesh = new Mesh(geometry);
     mesh.matrixAutoUpdate = false;
     transformMatrix(node.transform, mesh.matrix);
+    const box = new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute).applyMatrix4(mesh.matrix);
+    const material = node.material === undefined ? undefined : materials.get(node.material);
+    // Glass is as thick as half the object's thinnest side, so a flat pane bends nothing and a ball bends like a ball.
+    const size = box.getSize(new Vector3());
+    const surface = surfaceFor(material, node.color, { ...(options.textures ? { textures: options.textures } : {}), environment, thickness: Math.min(size.x, size.y, size.z) / 2 });
+    mesh.material = surface;
     mesh.castShadow = mesh.receiveShadow = options.shadows;
     root.add(mesh);
     disposables.push(geometry, surface);
+    if (material && physical(material.params).reflection > 0) reflective.push({ mesh: mesh as Reflective["mesh"], box });
   }
   const box = sceneBounds({ ...scene, nodes: scene.nodes.filter(isGeometry) });
   const bounds = new Sphere();
@@ -76,8 +139,10 @@ export function buildRenderScene(scene: Scene, options: { shadows: boolean; fram
     aimDefaultLight(fill, options.frame, "fill");
     root.add(new AmbientLight(0xffffff, DEFAULT_LIGHTING.ambient), key, fill);
   }
-  return { scene: root, bounds: new Sphere(bounds.center, radius), dispose: () => { for (const item of disposables) item.dispose(); } };
+  return { scene: root, bounds: new Sphere(bounds.center, radius), reflective, dispose: () => { for (const item of disposables) item.dispose(); } };
 }
+
+const skyRgb = (sky: NonNullable<Scene["environment"]["sky"]>, z: number) => skyColor(sky, z).map((channel) => channel / 255) as [number, number, number];
 
 /** Shadow maps that cover the objects from where the light stands, with biases scaled to their size. */
 function castShadows(light: Light, center: Vector3, radius: number): void {

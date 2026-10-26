@@ -10,6 +10,7 @@ import { decodeSceneFile, describeScene, encodeSceneFile, sceneFileName, SCENE_M
 import type { ContainerChunk } from "../format/chunks";
 import type { BraneView, FileActionOutcome } from "../host/view";
 import { History } from "./history";
+import { libraryImages } from "./materials";
 import { isObject } from "./nodes";
 import { newScene, type Scene } from "./scene";
 
@@ -214,17 +215,20 @@ export class DocumentSession {
     }
   }
 
-  /** Asks Branespace for a model file to import; the document, and the file it came from, stay as they are. */
-  async chooseImport(): Promise<{ readonly name: string; readonly blob: Blob } | undefined> {
-    const view = this.#begin("open", "Choose a file to import in the Branespace dialog…");
+  /**
+   * Asks Branespace for a file to read in, such as a model to import or a picture for a map; the document,
+   * and the file it came from, stay as they are.
+   */
+  async chooseFile(what: { readonly prompt: string; readonly cancelled: string } = IMPORT_PROMPTS): Promise<{ readonly name: string; readonly blob: Blob } | undefined> {
+    const view = this.#begin("open", what.prompt);
     if (!view) return undefined;
     try {
       const outcome = await view.files.open();
       if (outcome.outcome !== "opened") {
-        this.#setStatus(outcome.outcome === "cancelled" ? "Import cancelled." : openMessage(outcome));
+        this.#setStatus(outcome.outcome === "cancelled" ? what.cancelled : openMessage(outcome));
         return undefined;
       }
-      // An import never writes back, so Branespace may forget the file at once.
+      // Reading a file in never writes back, so Branespace may forget the file at once.
       if (outcome.target) void view.files.release(outcome.target).catch(() => undefined);
       this.#setStatus(`Reading ${outcome.name}…`);
       return { name: outcome.name, blob: outcome.blob };
@@ -331,7 +335,7 @@ export class DocumentSession {
   #record(label: string, scene: Scene, selection: readonly string[]): boolean {
     const state = { scene, selection: selectable(scene, selection) };
     const changed = scene !== this.#history.value.scene;
-    if (changed) this.#history.push(label, state, meshCost(this.#history.value.scene, scene));
+    if (changed) this.#history.push(label, state, undoCost(this.#history.value.scene, scene));
     else this.#history.replace(state);
     this.#show(state);
     return changed;
@@ -361,10 +365,22 @@ export class DocumentSession {
   #bump(): void { this.#setVersion((version) => version + 1); }
 }
 
-/** Memory undo steps may hold in edited meshes before the oldest steps go. */
+const IMPORT_PROMPTS = { prompt: "Choose a file to import in the Branespace dialog…", cancelled: "Import cancelled." } as const;
+
+/** Memory undo steps may hold in edited meshes and pictures before the oldest steps go. */
 const UNDO_BYTES = 256 * 1024 * 1024;
 
-/** Bytes of mesh arrays `next` holds that `previous` does not: what one undo step keeps alive. */
+/** Bytes of mesh arrays and pictures `next` holds that `previous` does not: what one undo step keeps alive. */
+function undoCost(previous: Scene, next: Scene): number {
+  return meshCost(previous, next) + imageCost(previous, next);
+}
+
+function imageCost(previous: Scene, next: Scene): number {
+  if (previous.materials === next.materials) return 0;
+  const before = new Set(libraryImages(previous.materials).map((image) => image.bytes));
+  return libraryImages(next.materials).reduce((bytes, image) => bytes + (before.has(image.bytes) ? 0 : image.bytes!.byteLength), 0);
+}
+
 function meshCost(previous: Scene, next: Scene): number {
   const before = new Map(previous.nodes.flatMap((node) => (node.type === "mesh" ? [[node.id, node.mesh] as const] : [])));
   let bytes = 0;

@@ -37,7 +37,8 @@ export class ViewportRenderer {
   readonly #ortho = new OrthographicCamera();
   readonly #perspective = new PerspectiveCamera();
   readonly #dirty = new Set<number>();
-  readonly #objects = new SceneObjects();
+  /** Redraws when a map's picture has decoded. */
+  readonly #objects = new SceneObjects(() => this.invalidate());
   readonly #icons = new SceneIcons();
   readonly #overlay = new SubObjectOverlay();
   readonly #gizmo = new TransformGizmo();

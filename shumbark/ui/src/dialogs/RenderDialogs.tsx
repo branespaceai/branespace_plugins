@@ -1,12 +1,14 @@
 import { Button, DialogWindow } from "@brane-uikit";
 import { createEffect, createSignal, For, Show } from "solid-js";
-import { RENDER_SIZE_RANGE, type Environment, type RenderSettings } from "../document/scene";
+import { DEFAULT_SKY, RENDER_SIZE_RANGE, type Environment, type RenderSettings, type Sky } from "../document/scene";
 import type { RenderResult } from "../render/render";
 import { FloatingWindow } from "./FloatingWindow";
 
 const SIZES: readonly (readonly [number, number])[] = [[320, 240], [640, 480], [800, 600], [1024, 768], [1280, 720], [1920, 1080]];
 type Settings = Omit<RenderSettings, "extra">;
 const hexText = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
+const hexValue = (text: string) => Number.parseInt(text.slice(1), 16);
+const SKY_LABELS: Readonly<Record<keyof Sky, string>> = { zenith: "Zenith", horizon: "Horizon", ground: "Ground" };
 
 /** Output size, shadows and antialiasing; Render applies them and renders the active viewport. */
 export function RenderSetupDialog(props: { initial: Settings; viewLabel: string; onApply(settings: Settings, render: boolean): void; onClose(): void }) {
@@ -60,26 +62,41 @@ export function RenderSetupDialog(props: { initial: Settings; viewLabel: string;
   </DialogWindow>;
 }
 
-/** The background colour renders show and the ambient light that lit scenes add everywhere. */
-export function EnvironmentDialog(props: { initial: Environment; onApply(environment: { background: number; ambient: number }): void; onClose(): void }) {
+/** What renders show behind the objects, a colour or a sky that reflections mirror, and the ambient light that lit scenes add everywhere. */
+export function EnvironmentDialog(props: { initial: Environment; onApply(environment: Omit<Environment, "extra">): void; onClose(): void }) {
   const [background, setBackground] = createSignal(hexText(props.initial.background));
   const [ambient, setAmbient] = createSignal(hexText(props.initial.ambient));
-  const apply = () => props.onApply({ background: Number.parseInt(background().slice(1), 16), ambient: Number.parseInt(ambient().slice(1), 16) });
+  const [useSky, setUseSky] = createSignal(props.initial.sky !== undefined);
+  const [sky, setSky] = createSignal<Record<keyof Sky, string>>(Object.fromEntries(Object.entries(props.initial.sky ?? DEFAULT_SKY).map(([key, value]) => [key, hexText(value)])) as Record<keyof Sky, string>);
+  const apply = () => props.onApply({
+    background: hexValue(background()), ambient: hexValue(ambient()),
+    ...(useSky() ? { sky: { zenith: hexValue(sky().zenith), horizon: hexValue(sky().horizon), ground: hexValue(sky().ground) } } : {}),
+  });
   return <DialogWindow title="Environment" size="small" onClose={props.onClose}
     footer={<>
       <Button variant="secondary" onClick={() => props.onClose()}>Cancel</Button>
       <Button variant="primary" onClick={apply}>Apply</Button>
     </>}>
     <div class="sb-form">
-      <label class="sb-color-row sb-environment-row">
-        <span>Background color:</span>
-        <input class="sb-color" type="color" value={background()} onInput={(event) => setBackground(event.currentTarget.value.toLowerCase())} />
-      </label>
+      <div class="sb-environment-choice" role="radiogroup" aria-label="Behind the objects">
+        <label class="sb-check"><input type="radio" name="sb-background" checked={!useSky()} onChange={() => setUseSky(false)} /><span>Background color</span></label>
+        <label class="sb-check"><input type="radio" name="sb-background" checked={useSky()} onChange={() => setUseSky(true)} /><span>Sky</span></label>
+      </div>
+      <Show when={!useSky()} fallback={<For each={Object.keys(SKY_LABELS) as (keyof Sky)[]}>{(key) =>
+        <label class="sb-color-row sb-environment-row">
+          <span>{SKY_LABELS[key]}:</span>
+          <input class="sb-color" type="color" value={sky()[key]} onInput={(event) => { const value = event.currentTarget.value.toLowerCase(); setSky((colors) => ({ ...colors, [key]: value })); }} />
+        </label>}</For>}>
+        <label class="sb-color-row sb-environment-row">
+          <span>Background color:</span>
+          <input class="sb-color" type="color" value={background()} onInput={(event) => setBackground(event.currentTarget.value.toLowerCase())} />
+        </label>
+      </Show>
       <label class="sb-color-row sb-environment-row">
         <span>Ambient light:</span>
         <input class="sb-color" type="color" value={ambient()} onInput={(event) => setAmbient(event.currentTarget.value.toLowerCase())} />
       </label>
-      <p class="sb-dialog-note">The background shows in renders. Ambient light reaches every surface once the scene has lights of its own.</p>
+      <p class="sb-dialog-note">Renders show the background color or the sky behind the objects, and reflective, refractive and metal materials mirror it. Ambient light reaches every surface once the scene has lights of its own.</p>
     </div>
   </DialogWindow>;
 }

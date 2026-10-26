@@ -4,11 +4,16 @@
  * yet. A slot whose material leaves the scene keeps it as a draft. Slots belong to this window and are not saved.
  */
 import { createEffect, createSignal, untrack } from "solid-js";
-import { assignMaterial, geometry, removeMaterial, setMaterialName, setMaterialParam } from "../document/edits";
-import { MATERIAL_PARAMS, nextMaterialId, nextMaterialName, type Material } from "../document/materials";
+import { assignMaterial, geometry, removeMaterial, setMaterialName, setMaterialParam, updateMaterial } from "../document/edits";
+import { MATERIAL_PARAMS, nextMaterialId, nextMaterialName, withMap, withMapParam, type Material } from "../document/materials";
 import { isGeometry, validName } from "../document/nodes";
+import type { Scene } from "../document/scene";
 import type { DocumentSession } from "../document/session";
 import { defaults, type ParamValue } from "../geometry/objects/params";
+import { ImageError, readImage } from "../textures/images";
+import { MAP_LABELS, newMap, SLOT_LABELS, type MapSlot, type MapType } from "../textures/maps";
+
+const PICTURE_PROMPTS = { prompt: "Choose a picture in the Branespace dialog…", cancelled: "Choosing a picture cancelled." } as const;
 
 export const SLOT_COUNT = 6;
 
@@ -41,6 +46,12 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
 
   const replace = (index: number, slot: MaterialSlot) => setSlots((list) => list.map((item, at) => (at === index ? slot : item)));
   const current = () => slots()[active()]!;
+  /** Changes a slot's material: a scene material through one undoable edit, a draft in place. */
+  const update = (index: number, label: string, change: (material: Material) => Material) => {
+    const slot = slots()[index]!;
+    if (slot.inScene) session.apply(label, (scene) => updateMaterial(scene, slot.material.id, change));
+    else replace(index, { material: change(slot.material), inScene: false });
+  };
   const freshName = () => nextMaterialName([...session.scene().materials, ...slots().map((slot) => slot.material)].map((material) => material.name));
   const selectedGeometry = () => session.selection().filter((id) => geometry(session.scene(), id) !== undefined);
 
@@ -55,6 +66,40 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
     remember: (key: string, value: ParamValue) => {
       const slot = current();
       if (!slot.inScene) replace(active(), { material: { ...slot.material, params: { ...slot.material.params, [key]: value } }, inScene: false });
+    },
+    /** The parameter controls of a channel's map, as `change` and `remember` are for the material's own. */
+    mapChange: (channel: MapSlot) => {
+      const slot = current();
+      return slot.inScene ? (scene: Scene, key: string, value: ParamValue) => updateMaterial(scene, slot.material.id, (material) => withMapParam(material, channel, key, value)) : undefined;
+    },
+    mapRemember: (channel: MapSlot) => (key: string, value: ParamValue) => {
+      const slot = current();
+      if (!slot.inScene) replace(active(), { material: withMapParam(slot.material, channel, key, value), inScene: false });
+    },
+    /** Puts a new map of `type` in a channel, or empties it. */
+    setMap: (channel: MapSlot, type: MapType | undefined) => {
+      const map = current().material.maps?.[channel];
+      if (map?.type === type) return;
+      update(active(), type ? `${SLOT_LABELS[channel]} Map: ${MAP_LABELS[type]}` : `Clear ${SLOT_LABELS[channel]} Map`,
+        (material) => withMap(material, channel, type ? newMap(type) : undefined));
+    },
+    /** Asks for a picture for a channel's bitmap; it goes to the slot it was chosen for. */
+    chooseImage: async (channel: MapSlot) => {
+      const index = active();
+      const file = await session.chooseFile(PICTURE_PROMPTS);
+      if (!file) return;
+      let image;
+      try {
+        image = await readImage(file.name, file.blob);
+      } catch (error) {
+        return notify(`Could not use ${file.name}. ${error instanceof ImageError ? error.message : "The picture could not be read."}`);
+      }
+      if (slots()[index]!.material.maps?.[channel]?.type !== "bitmap") return notify(`The ${SLOT_LABELS[channel]} channel no longer holds a bitmap.`);
+      update(index, `Choose ${image.name}`, (material) => {
+        const map = material.maps?.[channel];
+        return map?.type === "bitmap" ? withMap(material, channel, { ...map, image }) : material;
+      });
+      notify(`The ${SLOT_LABELS[channel]} bitmap shows ${image.name}.`);
     },
     rename: (name: string): boolean => {
       const slot = current();

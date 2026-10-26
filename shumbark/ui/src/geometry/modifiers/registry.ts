@@ -1,10 +1,11 @@
 /** The modifiers this release knows: their labels, parameters with the classic names and defaults, and effects. */
+import { mapMesh, type MappingAxis, type MappingType } from "../mesh/mapping";
 import type { PolyMesh } from "../mesh/polymesh";
-import { amount, angle, bool, choice, count, flag, length, num, type ParamSpec, type ParamValues } from "../objects/params";
+import { amount, angle, bool, choice, count, flag, length, num, text, type ParamSpec, type ParamValues } from "../objects/params";
 import { bend, noise, skew, spherify, stretch, taper, twist } from "./deformers";
 import { MAX_SMOOTH_FACES, meshSmooth } from "./meshsmooth";
 
-export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth"] as const;
+export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth", "uvwmap"] as const;
 export type ModifierKind = (typeof MODIFIER_KINDS)[number];
 
 /** What a modifier made of its input, with a note when it could not do all that was asked. */
@@ -44,6 +45,15 @@ export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
         ? { mesh: result.mesh, note: `Smoothed ${result.applied} of ${asked} times; more would pass ${MAX_SMOOTH_FACES.toLocaleString("en-US")} faces.` }
         : { mesh: result.mesh };
     } },
+  // Mapping coordinates for the modifiers above it, fitted to the object as it reaches the modifier.
+  uvwmap: { label: "UVW Map", params: [
+    choice("mapping", "Mapping", [["planar", "Planar"], ["cylindrical", "Cylindrical"], ["spherical", "Spherical"], ["box", "Box"]], "planar"),
+    flag("cap", "Cap (cylindrical)", true), axis("Alignment"),
+    amount("u_tile", "U Tile", 1, 0.001, 10000), amount("v_tile", "V Tile", 1, 0.001, 10000),
+  ], apply: (mesh, params) => ({ mesh: mapMesh(mesh, {
+    type: text(params, "mapping") as MappingType, axis: ({ x: 0, y: 1, z: 2 } as const)[text(params, "axis") as "x" | "y" | "z"] as MappingAxis,
+    uTile: num(params, "u_tile"), vTile: num(params, "v_tile"), caps: bool(params, "cap"),
+  }) }) },
 };
 
 export function isModifierKind(value: unknown): value is ModifierKind {

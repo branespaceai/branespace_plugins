@@ -1,4 +1,5 @@
 /** The ten standard primitives, in 3ds Max's Object Type order, with Max's parameter names and defaults. */
+import { BOX_MAPPING, type Mapping } from "../mesh/mapping";
 import type { PolyMesh } from "../mesh/polymesh";
 import { buildBox, buildPlane, buildPyramid } from "./flat";
 import { count, flag, length, type ParamSpec, type ParamValues } from "./params";
@@ -71,6 +72,17 @@ const RECENT_BYTES = 64 * 1024 * 1024;
 let recentBytes = 0;
 
 /** The mesh for a kind and parameters; parameters are immutable, so the same object always gives the same mesh. */
+/** How each kind maps a texture before any UVW Map: round shapes about their axis, planes flat, the rest as a box. */
+export function naturalMapping(kind: PrimitiveKind): Mapping {
+  switch (kind) {
+    case "sphere": case "geosphere": return { type: "spherical", axis: 2, uTile: 1, vTile: 1 };
+    case "cylinder": case "cone": case "tube": return { type: "cylindrical", axis: 2, uTile: 1, vTile: 1, caps: true };
+    case "torus": return { type: "cylindrical", axis: 2, uTile: 1, vTile: 1 };
+    case "plane": return { type: "planar", axis: 2, uTile: 1, vTile: 1 };
+    default: return BOX_MAPPING;
+  }
+}
+
 export function primitiveMesh(kind: PrimitiveKind, params: ParamValues): PolyMesh {
   const hit = recent.get(params);
   if (hit?.kind === kind) {

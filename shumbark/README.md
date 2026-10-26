@@ -4,13 +4,13 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.8 is an R&D preview: you can build scenes from the standard
+Release 0.0.9 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
-stack, edit them as meshes, give them materials, light them, place cameras,
-render images, and bring models in from and out to other programs.
-Animation comes in a later release.
+stack, edit them as meshes, give them materials with maps, reflections and
+glass, light them, place cameras, render images, and bring models in from
+and out to other programs. Animation comes in a later release.
 
-## What works in 0.0.8
+## What works in 0.0.9
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -39,7 +39,7 @@ Animation comes in a later release.
   turn or scale along it, which also makes it the constraint. Handles a
   view sees edge-on are left out of it.
 - **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
-  Stretch, Spherify and MeshSmooth, with their classic parameters. A new
+  Stretch, Spherify, MeshSmooth and UVW Map, with their classic parameters. A new
   modifier goes just above the current stack entry; switch modifiers off,
   move them up or down, or remove them, and pick any entry, the object at
   the bottom included, to edit its parameters. Deformers work along an
@@ -69,21 +69,42 @@ Animation comes in a later release.
   distance. Show a camera in a viewport from the viewport's label menu or
   with C; wheel zoom, pan and arc rotate then move the camera, one undo
   step per drag. A selected camera shows its field of view.
-- **Materials**: the Material Editor (M) has six sample slots with
-  Diffuse colour, Specular Level, Glossiness, Self-Illumination, Opacity
-  and Metalness. Assign to Selection puts the active slot's material on
+- **Materials**: the Material Editor (M) has six sample slots and the
+  rollouts Basic Parameters (Diffuse colour, Specular Level, Glossiness,
+  Self-Illumination, Opacity and Metalness), Reflection and Refraction, and
+  Maps. Assign to Selection puts the active slot's material on
   the selected objects; Get from Selection takes an object's material into
   the slot. Slots whose material is in the scene have white corners, and
   editing them changes the objects at once, as an undo step. Materials >
   Remove Material from Selection takes them off again. The scene keeps
   the materials its objects wear; the slots belong to the window and are
   not saved.
+- **Maps**: the Diffuse Color and Bump channels each take a Bitmap or a
+  procedural Checker, Noise, Gradient, Bricks, Marble or Wood map, with its
+  own parameters and U and V tiling, and an amount for how strongly it
+  shows. A bitmap's picture (PNG, JPEG, WebP, GIF, BMP or AVIF) is chosen
+  in Branespace's dialog and kept, as chosen, inside the scene file.
+  Objects come with mapping coordinates: primitives their natural ones and
+  editable meshes a box projection. The UVW Map modifier sets planar,
+  cylindrical (with caps), spherical or box mapping with tiling instead;
+  deformers above it keep its coordinates, and MeshSmooth goes back to box
+  mapping.
+- **Reflection and refraction**: Reflection turns a surface into a mirror,
+  sharp at full Glossiness and blurred below it. In renders, each
+  reflective object mirrors the other objects and the environment, seen
+  from the middle of its bounding box, one bounce deep. Refraction makes
+  glass that bends what lies behind it by the Index of Refraction, tinted
+  by the diffuse colour's hue, so grey gives clear glass. Metals mirror the
+  environment. Viewports show reflections of the sky, or of a neutral
+  studio gradient when the scene has none, and show refractive objects
+  see-through.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
   Branespace. Render Setup (F10) sets the output size, shadows and
-  antialiasing, and Environment (8) the background colour and the ambient
-  light. Both are saved with the scene. A render keeps the width the
+  antialiasing, and Environment (8) the background colour or a sky (its
+  zenith, horizon and ground colours), which reflections mirror, and the
+  ambient light. Both are saved with the scene. A render keeps the width the
   viewport shows, so another output shape shows more or less height.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
   (`.glb`, or `.gltf` with its data embedded) and `.3ds` files. Choose the
@@ -98,7 +119,8 @@ Animation comes in a later release.
 - **Export** (File > Export…): glTF binary (`.glb`), glTF text (`.gltf`,
   data embedded), OBJ or binary STL, of the shown objects or the shown
   selected ones, through Branespace's export dialog. glTF keeps transforms,
-  materials and cameras, with Y up and one unit as one meter; OBJ writes
+  materials (without their maps) and cameras, with Y up and one unit as one
+  meter; OBJ writes
   normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
   Lights are not exported. Text formats can also be copied to the
   clipboard.

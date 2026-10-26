@@ -33,7 +33,8 @@ export function FloatingWindow(props: FloatingWindowProps) {
   };
   const onPointerUp = (event: PointerEvent) => { if (drag?.pointerId === event.pointerId) drag = undefined; };
   return <div class={`sb-floating ${props.class ?? ""}`} role="dialog" aria-modal="false" aria-labelledby={titleId}
-    style={{ left: `${position().x}px`, top: `${position().y}px` }}
+    // A tall window ends above the Studio's bottom edge and scrolls its body instead.
+    style={{ left: `${position().x}px`, top: `${position().y}px`, "max-height": `calc(100vh - ${position().y + 8}px)` }}
     onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); props.onClose(); } }}>
     <header class="sb-floating-header" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <h2 id={titleId} class="sb-floating-title">{props.title}</h2>

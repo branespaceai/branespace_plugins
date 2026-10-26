@@ -2,17 +2,24 @@
  * Scene nodes as three.js objects, updated incrementally. Each shown node is a group holding a smooth and
  * a faceted shaded mesh, its polygon wireframe, darker edges for Edged Faces and selection brackets, each
  * on its own layer, so every viewport draws what its shading mode asks for from one shared scene. Shaded
- * objects show their material, approximated with Phong shading, or else their wire colour.
+ * objects show their material, approximated with Phong shading and its maps, or else their wire colour.
+ * Reflective materials mirror the scene's sky or, without one, a neutral studio gradient; refractive ones
+ * are shown see-through.
  */
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, Vector3,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, MixOperation, Vector3,
+  type CubeTexture, type Texture,
 } from "three";
 import { nodeMesh } from "../document/evaluate";
-import { physical, type Material } from "../document/materials";
+import { MAP_AMOUNTS, physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
-import type { Scene } from "../document/scene";
+import { sameSky, type Scene, type Sky } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
 import { cornerNormals, meshBounds, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
+import { num } from "../geometry/objects/params";
+import { MapTextures } from "../textures/cache";
+import { skyCube, STUDIO_SKY } from "../textures/environment";
+import { MAP_SLOTS } from "../textures/maps";
 import type { ViewDisplay } from "./views";
 
 export const OBJECT_LAYERS = { smooth: 4, facets: 5, wire: 6, edges: 7, brackets: 8 } as const;
@@ -20,11 +27,19 @@ export const OBJECT_LAYERS = { smooth: 4, facets: 5, wire: 6, edges: 7, brackets
 export const SELECTION_COLOR = 0xffffff;
 export const FROZEN_COLOR = 0x585858;
 const EDGE_SHADE = 0.45;
+/** Procedural maps in viewports, pixels a side, as the classic viewports kept their textures small. */
+export const VIEWPORT_MAP_SIZE = 256;
+/** three.js bump scale at a Bump amount of 100. */
+export const BUMP_SCALE = 12;
+/** How much of what lies behind a fully refractive surface shows through it in a viewport. */
+const SEE_THROUGH = 0.75;
 
 interface Entry {
   node: GeometryNode;
   /** The material it wears, or none. */
   material: Material | undefined;
+  /** The map textures its look uses. */
+  textures: string[];
   selected: boolean;
   bounds: Bounds;
   /** Distance from the origin to the far side of the object's bounding sphere. */
@@ -50,7 +65,19 @@ export class SceneObjects {
   readonly root = new Group();
   readonly #entries = new Map<string, Entry>();
   readonly #bracketMaterial = new LineBasicMaterial({ color: SELECTION_COLOR });
+  readonly #textures: MapTextures;
+  /** The scene's sky that #environment shows, or none for the studio gradient. */
+  #sky: Sky | undefined;
+  #environment = skyCube(STUDIO_SKY);
   #reach = 0;
+
+  /** `onChange` runs when something changed by itself, as when a picture has decoded. */
+  constructor(onChange?: () => void) {
+    this.#textures = new MapTextures({ size: VIEWPORT_MAP_SIZE, onReady: () => {
+      for (const entry of this.#entries.values()) this.#setColors(entry);
+      onChange?.();
+    } });
+  }
 
   /** How far from the origin the shown objects extend. */
   get reach(): number { return this.#reach; }
@@ -62,6 +89,13 @@ export class SceneObjects {
     const materials = new Map(scene.materials.map((material) => [material.id, material]));
     const shown = new Set<string>();
     let changed = false;
+    if (!sameSky(scene.environment.sky, this.#sky)) {
+      this.#sky = scene.environment.sky;
+      this.#environment.dispose();
+      this.#environment = skyCube(this.#sky ?? STUDIO_SKY);
+      for (const entry of this.#entries.values()) this.#setColors(entry);
+      changed = true;
+    }
     for (const node of scene.nodes) {
       if (!isGeometry(node) || node.hidden) continue;
       shown.add(node.id);
@@ -92,6 +126,7 @@ export class SceneObjects {
     if (changed) {
       this.#reach = 0;
       for (const entry of this.#entries.values()) this.#reach = Math.max(this.#reach, entry.reach);
+      this.#textures.keep(new Set([...this.#entries.values()].flatMap((entry) => entry.textures)));
     }
     return changed;
   }
@@ -100,11 +135,13 @@ export class SceneObjects {
     for (const entry of this.#entries.values()) this.#dispose(entry);
     this.#entries.clear();
     this.#bracketMaterial.dispose();
+    this.#textures.dispose();
+    this.#environment.dispose();
   }
 
   #create(node: GeometryNode, material: Material | undefined, selected: boolean): Entry {
     const phong = (flatShading: boolean) => new MeshPhongMaterial({
-      side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a,
+      side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a, combine: MixOperation,
       // Pushed back a little, so wire edges drawn over the faces win the depth test.
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     });
@@ -113,7 +150,7 @@ export class SceneObjects {
     const group = new Group();
     group.matrixAutoUpdate = false;
     const entry: Entry = {
-      node, material, selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
+      node, material, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
       smooth: new Mesh(shaded, phong(false)), facets: new Mesh(shaded, phong(true)),
       wire: new LineSegments(lines, new LineBasicMaterial()), edges: new LineSegments(lines, new LineBasicMaterial()),
       brackets: new LineSegments(new BufferGeometry(), this.#bracketMaterial),
@@ -159,9 +196,10 @@ export class SceneObjects {
     const color = node.frozen ? FROZEN_COLOR : node.color;
     const surface = node.frozen ? undefined : entry.material;
     for (const shaded of [entry.smooth.material, entry.facets.material]) {
-      if (surface) phongLook(surface, shaded);
+      if (surface) phongLook(surface, shaded, this.#textures, this.#environment);
       else plainLook(color, shaded);
     }
+    entry.textures = surface ? MAP_SLOTS.flatMap((slot) => this.#textures.key(surface, slot) ?? []) : [];
     entry.wire.material.color.setHex(selected ? SELECTION_COLOR : color);
     if (selected) entry.edges.material.color.setHex(SELECTION_COLOR);
     else entry.edges.material.color.setHex(color).multiplyScalar(EDGE_SHADE);
@@ -192,21 +230,47 @@ function plainLook(color: number, target: MeshPhongMaterial): void {
   target.specular.setHex(PLAIN.specular);
   target.shininess = PLAIN.shininess;
   target.emissive.setHex(0);
+  for (const slot of TEXTURE_SLOTS) setTexture(target, slot, undefined);
   setOpacity(target, 1);
 }
 
 const diffuse = new Color();
+const WHITE = new Color(0xffffff);
+const TEXTURE_SLOTS = ["map", "emissiveMap", "bumpMap", "envMap"] as const;
 
-/** A Phong approximation of a material: metals lose diffuse colour and tint their highlights. */
-export function phongLook(material: Material, target: MeshPhongMaterial): void {
+/** three.js bump scale for a material's Bump amount. */
+export const bumpScale = (material: Material) => (num(material.params, MAP_AMOUNTS.bump.key) / 100) * BUMP_SCALE;
+
+/**
+ * A Phong approximation of a material: metals lose diffuse colour and tint their highlights; maps come from
+ * `textures`, and reflections mirror `environment`.
+ */
+export function phongLook(material: Material, target: MeshPhongMaterial, textures?: MapTextures, environment?: CubeTexture): void {
   const look = physical(material.params);
+  const map = textures?.channel(material, "diffuse");
   diffuse.setHex(look.color);
-  target.color.copy(diffuse).multiplyScalar(1 - look.metalness * 0.8);
+  // A Diffuse Color map already holds the colour under it.
+  const base = map ? WHITE : diffuse;
+  target.color.copy(base).multiplyScalar(1 - look.metalness * 0.8);
   target.specular.setScalar(look.specularIntensity * 0.5).lerp(diffuse.clone().multiplyScalar(look.specularIntensity), look.metalness);
   // The Blinn exponent that matches a GGX roughness, within what Phong shading shows well.
   target.shininess = Math.min(1000, Math.max(1, 2 / look.roughness ** 4 - 2));
-  target.emissive.copy(diffuse).multiplyScalar(look.emissive);
-  setOpacity(target, look.opacity);
+  target.emissive.copy(base).multiplyScalar(look.emissive);
+  setTexture(target, "map", map);
+  setTexture(target, "emissiveMap", look.emissive > 0 ? map : undefined);
+  setTexture(target, "bumpMap", textures?.channel(material, "bump"));
+  target.bumpScale = bumpScale(material);
+  setTexture(target, "envMap", look.reflection > 0 ? environment : undefined);
+  target.reflectivity = look.reflection;
+  setOpacity(target, look.opacity * (1 - SEE_THROUGH * look.refraction));
+}
+
+function setTexture(target: MeshPhongMaterial, slot: (typeof TEXTURE_SLOTS)[number], texture: Texture | undefined): void {
+  const next = texture ?? null;
+  if (target[slot] === next) return;
+  // Gaining or losing a map changes the shader three.js compiles.
+  if ((target[slot] === null) !== (next === null)) target.needsUpdate = true;
+  (target[slot] as Texture | null) = next;
 }
 
 function setOpacity(target: MeshPhongMaterial, opacity: number): void {
@@ -239,6 +303,7 @@ export function shadedGeometry(mesh: PolyMesh): BufferGeometry {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(cornerNormals(mesh), 3));
+  if (mesh.uvs && mesh.uvs.length === corners * 2) geometry.setAttribute("uv", new BufferAttribute(mesh.uvs, 2));
   geometry.setIndex(new BufferAttribute(triangulateCorners(mesh), 1));
   geometry.computeBoundingSphere();
   return geometry;

@@ -14,8 +14,9 @@ export function collapseNodes(scene: Scene, ids: readonly string[]): Scene {
   return updateNodes(scene, ids, (node): MeshNode => {
     if (node.type === "mesh" && node.modifiers.length === 0) return node;
     const { id, name, transform, color, hidden, frozen, material, extra } = node;
-    // The material stays on the object.
-    return { type: "mesh", id, name, mesh: evaluateNode(node).mesh, transform, color, hidden, frozen, modifiers: [], ...(material === undefined ? {} : { material }), extra };
+    // The material stays on the object; stored meshes keep no mapping coordinates (see PolyMesh.uvs).
+    const { uvs: _, ...mesh } = evaluateNode(node).mesh;
+    return { type: "mesh", id, name, mesh, transform, color, hidden, frozen, modifiers: [], ...(material === undefined ? {} : { material }), extra };
   });
 }
 

@@ -5,7 +5,7 @@ import type { Material } from "./materials";
 import {
   fileCoordinate, isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
-import type { Environment, GridSettings, RenderSettings, Scene, Units } from "./scene";
+import { sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
 export function setSettings(scene: Scene, settings: { name: string; units: Units; grid: GridSettings }): Scene {
   const { name, units, grid } = settings;
@@ -67,10 +67,12 @@ export function setMaterialName(scene: Scene, id: string, name: string): Scene {
   return updateMaterial(scene, id, (material) => (material.name === name ? material : { ...material, name }));
 }
 
+/** The environment's colours and its sky; leaving `sky` out takes the sky away. */
 export function setEnvironment(scene: Scene, environment: Omit<Environment, "extra">): Scene {
   const current = scene.environment;
-  if (environment.background === current.background && environment.ambient === current.ambient) return scene;
-  return { ...scene, environment: { ...current, ...environment } };
+  if (environment.background === current.background && environment.ambient === current.ambient && sameSky(environment.sky, current.sky)) return scene;
+  const { sky: _, ...rest } = current;
+  return { ...scene, environment: { ...rest, background: environment.background, ambient: environment.ambient, ...(environment.sky ? { sky: environment.sky } : {}) } };
 }
 
 export function setRenderSettings(scene: Scene, settings: Omit<RenderSettings, "extra">): Scene {

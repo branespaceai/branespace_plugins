@@ -1,20 +1,22 @@
 import { Button } from "@brane-uikit";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { SLOT_COUNT, type MaterialSlots } from "../app/materialSlots";
-import { MATERIAL_PARAMS, type Material } from "../document/materials";
+import { BASIC_PARAMS, OPTICS_PARAMS, type Material } from "../document/materials";
 import { isGeometry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { Parameters } from "../panel/Parameters";
 import { Rollout } from "../panel/Rollout";
 import { MaterialPreview } from "../render/preview";
 import { FloatingWindow } from "./FloatingWindow";
+import { MaterialMaps } from "./MaterialMaps";
 
 /** CSS pixels per sample slot. */
 const SLOT_SIZE = 84;
 
 /**
- * The Material Editor: six sample slots, the active slot's name and Basic Parameters, and the buttons that
- * take materials from objects and put them on objects. Slots showing scene materials are marked in the corners.
+ * The Material Editor: six sample slots, the active slot's name, Basic Parameters, reflection and refraction
+ * and maps, and the buttons that take materials from objects and put them on objects. Slots showing scene
+ * materials are marked in the corners.
  */
 export function MaterialEditor(props: { session: DocumentSession; slots: MaterialSlots; onClose(): void }) {
   const { session, slots } = props;
@@ -22,10 +24,12 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
   const canvases: HTMLCanvasElement[] = [];
   const drawn: (Material | undefined)[] = [];
   const [problem, setProblem] = createSignal<string>();
+  // Bumped when a map's picture has decoded, which every slot showing it must draw again.
+  const [pictures, setPictures] = createSignal(0);
   let preview: MaterialPreview | undefined;
   onMount(() => {
     try {
-      preview = new MaterialPreview(pixels);
+      preview = new MaterialPreview(pixels, () => { drawn.fill(undefined); setPictures((count) => count + 1); });
     } catch {
       setProblem("This browser could not create a WebGL2 context, so the sample slots cannot be drawn.");
     }
@@ -33,12 +37,15 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
   onCleanup(() => preview?.dispose());
   // A slot is drawn again only when its material changed.
   createEffect(() => {
-    slots.slots().forEach((slot, index) => {
+    pictures();
+    const shown = slots.slots();
+    shown.forEach((slot, index) => {
       const canvas = canvases[index];
       if (!preview || !canvas || drawn[index] === slot.material) return;
       preview.draw(slot.material, canvas);
       drawn[index] = slot.material;
     });
+    preview?.keep(shown.map((slot) => slot.material));
   });
 
   const current = () => slots.current();
@@ -79,9 +86,16 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
         ? `In the scene, on ${wearers()} object${wearers() === 1 ? "" : "s"}`
         : "Not in the scene"}</span>
     </div>
-    <Rollout title="Basic Parameters">
-      <Parameters session={session} specs={MATERIAL_PARAMS} values={current().material.params} lengthRate={1}
-        change={slots.change()} remember={slots.remember} />
-    </Rollout>
+    <div class="sb-material-rollouts">
+      <Rollout title="Basic Parameters">
+        <Parameters session={session} specs={BASIC_PARAMS} values={current().material.params} lengthRate={1}
+          change={slots.change()} remember={slots.remember} />
+      </Rollout>
+      <Rollout title="Reflection and Refraction">
+        <Parameters session={session} specs={OPTICS_PARAMS} values={current().material.params} lengthRate={1}
+          change={slots.change()} remember={slots.remember} />
+      </Rollout>
+      <MaterialMaps session={session} slots={slots} />
+    </div>
   </FloatingWindow>;
 }

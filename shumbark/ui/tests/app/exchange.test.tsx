@@ -75,9 +75,9 @@ describe("choosing a file to import", () => {
     const host = fakeView();
     const session = new DocumentSession(new ComputeClient(), host.view);
     host.push({ outcome: "opened", name: "quad.obj", mediaType: "model/obj", blob: new Blob([QUAD]), target: "t9" }, { outcome: "cancelled" });
-    const file = await session.chooseImport();
+    const file = await session.chooseFile();
     expect([file?.name, await file?.blob.text(), session.fileName(), session.status()]).toEqual(["quad.obj", QUAD, undefined, "Reading quad.obj…"]);
     expect(host.calls).toContainEqual({ action: "release", target: "t9" });
-    expect([await session.chooseImport(), session.status()]).toEqual([undefined, "Import cancelled."]);
+    expect([await session.chooseFile(), session.status()]).toEqual([undefined, "Import cancelled."]);
   });
 });
