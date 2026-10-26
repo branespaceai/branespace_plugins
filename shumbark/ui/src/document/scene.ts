@@ -27,10 +27,21 @@ export interface GridSettings {
   readonly majorEvery: number;
 }
 
-/** What renders see around the objects: the background colour and the ambient light. */
+/** A gradient from the ground through the horizon to the zenith, round the world's Z axis. */
+export interface Sky {
+  readonly zenith: number;
+  readonly horizon: number;
+  readonly ground: number;
+}
+export const DEFAULT_SKY: Sky = { zenith: 0x3a6db4, horizon: 0xc6d4e2, ground: 0x6e665c };
+const SKY_KEYS = ["zenith", "horizon", "ground"] as const;
+
+/** What renders see around the objects, and reflections mirror: the background colour or a sky, and the ambient light. */
 export interface Environment {
   readonly background: number;
   readonly ambient: number;
+  /** When set, renders show this sky behind the objects instead of the background colour. */
+  readonly sky?: Sky;
   /** Fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -88,22 +99,27 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
   };
 }
 
+export const sameSky = (a: Sky | undefined, b: Sky | undefined) => a === b || (a !== undefined && b !== undefined && SKY_KEYS.every((key) => a[key] === b[key]));
 export const sameEnvironment = (a: Environment, b: Environment) =>
-  a.background === b.background && a.ambient === b.ambient && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
+  a.background === b.background && a.ambient === b.ambient && sameSky(a.sky, b.sky) && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
 export const sameRender = (a: RenderSettings, b: RenderSettings) =>
   a.width === b.width && a.height === b.height && a.shadows === b.shadows && a.antialias === b.antialias
   && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
 
 function environmentToJson(environment: Environment): Record<string, unknown> {
-  return { ...environment.extra, background: toHex(environment.background), ambient: toHex(environment.ambient) };
+  const { sky } = environment;
+  return {
+    ...environment.extra, background: toHex(environment.background), ambient: toHex(environment.ambient),
+    ...(sky ? { sky: { zenith: toHex(sky.zenith), horizon: toHex(sky.horizon), ground: toHex(sky.ground) } } : {}),
+  };
 }
 
 function renderToJson(render: RenderSettings): Record<string, unknown> {
   return { ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias };
 }
 
-/** Read a scene; `meshes` holds the file's MESH records by key. */
-export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map()): Scene {
+/** Read a scene; `meshes` holds the file's MESH records by key and `images` its pictures by digest. */
+export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): Scene {
   const item = record(value, "The scene document");
   if (item.format !== SCENE_FORMAT) throw new SceneError("The file does not contain a Shumbark scene.");
   if (!Number.isSafeInteger(item.version) || (item.version as number) < 1) throw new SceneError("The scene version is malformed.");
@@ -117,7 +133,7 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
   }
   if (new Set(nodes.map((node) => node.id)).size !== nodes.length) throw new SceneError("Two scene nodes share an id.");
-  const materials = materialsFromJson(item.materials);
+  const materials = materialsFromJson(item.materials, images);
   const known = new Set(materials.map((material) => material.id));
   for (const node of nodes) {
     if (isGeometry(node) && node.material !== undefined && !known.has(node.material)) throw new SceneError(`The material of ${node.name} is missing from the scene.`);
@@ -137,12 +153,12 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
   return scene;
 }
 
-function materialsFromJson(value: unknown): Material[] {
+function materialsFromJson(value: unknown, images: ReadonlyMap<string, Uint8Array>): Material[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_MATERIALS) throw new SceneError("The scene's material library is malformed.");
   let materials: Material[];
   try {
-    materials = value.map(materialFromJson);
+    materials = value.map((item) => materialFromJson(item, images));
   } catch (error) {
     throw new SceneError(error instanceof MaterialError ? error.message : "A material is malformed.");
   }
@@ -153,13 +169,20 @@ function materialsFromJson(value: unknown): Material[] {
 function environmentFromJson(value: unknown): Environment {
   if (value === undefined) return DEFAULT_ENVIRONMENT;
   const item = record(value, "The environment");
-  const colour = (key: "background" | "ambient") => {
-    const raw = item[key];
-    if (raw === undefined) return DEFAULT_ENVIRONMENT[key];
-    if (typeof raw !== "string" || !HEX.test(raw)) throw new SceneError(`The environment's ${key} colour is invalid.`);
+  const colour = (from: Record<string, unknown>, key: string, fallback: number, what: string) => {
+    const raw = from[key];
+    if (raw === undefined) return fallback;
+    if (typeof raw !== "string" || !HEX.test(raw)) throw new SceneError(`The ${what} colour is invalid.`);
     return Number.parseInt(raw.slice(1), 16);
   };
-  return { background: colour("background"), ambient: colour("ambient"), extra: extraOf(item, ["background", "ambient"]) };
+  const environment = {
+    background: colour(item, "background", DEFAULT_ENVIRONMENT.background, "environment's background"),
+    ambient: colour(item, "ambient", DEFAULT_ENVIRONMENT.ambient, "environment's ambient"),
+    extra: extraOf(item, ["background", "ambient", "sky"]),
+  };
+  if (item.sky === undefined) return environment;
+  const sky = record(item.sky, "The sky");
+  return { ...environment, sky: Object.fromEntries(SKY_KEYS.map((key) => [key, colour(sky, key, DEFAULT_SKY[key], `sky's ${key}`)])) as unknown as Sky };
 }
 
 function renderFromJson(value: unknown): RenderSettings {

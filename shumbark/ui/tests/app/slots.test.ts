@@ -6,6 +6,7 @@ import { ComputeClient } from "../../src/compute/client";
 import { addNode, removeNodes } from "../../src/document/edits";
 import { nodeFromJson, type CameraNode, type GeometryNode } from "../../src/document/nodes";
 import { DocumentSession } from "../../src/document/session";
+import { fakeView } from "../support/support";
 import { cameraView } from "../../src/viewports/cameraViews";
 import { orbitView, panView, zoomView } from "../../src/viewports/navigation";
 import { DEFAULT_SLOTS, homeView, type PerspectiveState, type ViewState } from "../../src/viewports/views";
@@ -100,6 +101,35 @@ describe("Material Editor slots", () => {
     expect([session.scene().materials[0]!.name, session.undoLabel()]).toEqual(["Lacquer", "Rename Material #1"]);
     session.undo();
     expect(slots.current().material.name).toBe("Material #1");
+  });
+
+  it("put maps in channels as undo steps, edit their parameters, and refuse files that are not pictures", async () => {
+    const host = fakeView();
+    const session = new DocumentSession(new ComputeClient(), host.view);
+    session.apply("Setup", (scene) => addNode(scene, box("n1")));
+    const notes: string[] = [];
+    const slots = rooted(() => createMaterialSlots(session, (text) => notes.push(text)));
+    const maps = () => slots.current().material.maps;
+    slots.setMap("diffuse", "checker");
+    slots.mapRemember("diffuse")("u_tile", 8);
+    expect([maps()?.diffuse?.type, maps()?.diffuse?.params.u_tile, session.undoLabel()]).toEqual(["checker", 8, "Setup"]);
+    session.select(["n1"]);
+    slots.assign();
+    slots.setMap("bump", "noise");
+    expect(session.undoLabel()).toBe("Bump Map: Noise");
+    const change = slots.mapChange("bump")!;
+    session.apply("Change Size", (scene) => change(scene, "size", 60));
+    expect(session.scene().materials[0]!.maps?.bump?.params.size).toBe(60);
+    slots.setMap("bump", undefined);
+    expect([session.undoLabel(), session.scene().materials[0]!.maps?.bump]).toEqual(["Clear Bump Map", undefined]);
+    session.undo();
+    expect(maps()?.bump?.type).toBe("noise");
+    slots.setMap("diffuse", "bitmap");
+    host.push({ outcome: "opened", name: "notes.txt", mediaType: "text/plain", blob: new Blob(["plain text"]) });
+    await slots.chooseImage("diffuse");
+    expect(notes.at(-1)).toMatch(/^Could not use notes\.txt\. It is not a PNG/);
+    expect(maps()?.diffuse).toMatchObject({ type: "bitmap" });
+    expect(maps()?.diffuse?.image).toBeUndefined();
   });
 
   it("keep a material whose objects lost it as a draft, and pick materials from objects", () => {

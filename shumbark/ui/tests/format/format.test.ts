@@ -4,7 +4,12 @@ import { ComputeClient } from "../../src/compute/client";
 import { newScene, type Scene } from "../../src/document/scene";
 import { CHUNK_HEADER_BYTES, HEADER_BYTES, readContainer, writeContainer, type ContainerChunk } from "../../src/format/chunks";
 import { FLAG_ANCILLARY, FLAG_COPY_SAFE, FLAG_DEFLATE, encodePayload, sha256 } from "../../src/format/payload";
+import { MATERIAL_PARAMS, type Material } from "../../src/document/materials";
+import { nodeFromJson } from "../../src/document/nodes";
 import { decodeSceneFile, encodeSceneFile, SceneFileError } from "../../src/format/sceneFile";
+import { defaults } from "../../src/geometry/objects/params";
+import { hexDigest } from "../../src/textures/images";
+import { newMap } from "../../src/textures/maps";
 
 const compute = new ComputeClient();
 const bytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
@@ -22,6 +27,28 @@ async function chunk(id: string, flags: number, text: string): Promise<Container
 }
 
 describe(".shumbark files", () => {
+  it("carry each picture once, in an IMAG chunk, for every map that shows it", async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    const image = { name: "a.png", mediaType: "image/png" as const, sha256: hexDigest(await sha256(bytes)), bytes };
+    const bitmap = { ...newMap("bitmap"), image };
+    const first: Material = { id: "mat1", name: "A", params: defaults(MATERIAL_PARAMS), maps: { diffuse: bitmap }, extraParams: {}, extra: {} };
+    const second: Material = { ...first, id: "mat2", name: "B", maps: { bump: bitmap } };
+    const wearing = (id: string, material: string) => nodeFromJson({ id, kind: "box", name: `Box ${id}`, color: "#1a9a70", material });
+    const scene: Scene = { ...newScene(), nodes: [wearing("n1", "mat1"), wearing("n2", "mat2")], materials: [first, second] };
+    const file = await encodeSceneFile(scene, [], compute);
+    const container = await readContainer(file);
+    expect(container.chunks.map((item) => [item.id, item.flags & ~FLAG_DEFLATE])).toEqual([["SCNE", 0], ["IMAG", FLAG_ANCILLARY | FLAG_COPY_SAFE]]);
+    expect([container.chunks[1]!.rawLength, bytes.byteLength]).toEqual([8, 8]);
+    const decoded = (await decodeSceneFile(file, compute)).scene;
+    expect(decoded).toEqual(scene);
+    expect(decoded.materials[0]!.maps!.diffuse!.image!.bytes).toBe(decoded.materials[1]!.maps!.bump!.image!.bytes);
+    // Without its chunk a picture is kept by name and digest, and saved again as such.
+    const bare = writeContainer(container.chunks.filter((item) => item.id === "SCNE"));
+    const missing = (await decodeSceneFile(bare, compute)).scene;
+    expect(missing.materials[0]!.maps!.diffuse!.image).toEqual({ name: "a.png", mediaType: "image/png", sha256: image.sha256 });
+    expect((await readContainer(await encodeSceneFile(missing, [], compute))).chunks.map((item) => item.id)).toEqual(["SCNE"]);
+  });
+
   it("round-trips a small scene uncompressed and a large one deflated", async () => {
     for (const scene of [newScene(), bigScene()]) {
       const file = await encodeSceneFile(scene, [], compute);

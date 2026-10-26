@@ -189,6 +189,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-material-name { display: grid; gap: 4px; }
 .sb-material-name .br-input { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
 .sb-material-state { color: var(--br-text-muted); font-size: 11px; }
+.sb-material-rollouts { display: grid; }
+.sb-map-channel { display: grid; gap: 3px; }
+.sb-map-channel + .sb-map-channel { margin-top: 6px; }
+.sb-map-choice { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px; align-items: center; font-size: 12px; }
+.sb-map-choice > span { text-align: right; }
+.sb-map-choice .br-select { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
+.sb-bitmap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; }
+.sb-bitmap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-frame-buffer { min-width: 240px; }
 .sb-frame { display: grid; place-items: center; background: #000000; }
 .sb-frame canvas { display: block; width: auto; height: auto; max-width: min(1200px, calc(100vw - 48px)); max-height: calc(100vh - 140px); }
@@ -198,6 +206,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-size-presets .br-button[aria-pressed="true"] { border-color: var(--br-accent); }
 .sb-size-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sb-environment-row { grid-template-columns: minmax(0, 1fr) 48px; font-size: 13px; }
+.sb-environment-choice { display: flex; gap: 16px; }
 .sb-environment-row > span { text-align: left; }
 .sb-exchange-file { margin: 0; overflow-wrap: anywhere; }
 .sb-exchange-summary { margin: 0; color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }

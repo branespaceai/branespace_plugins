@@ -4,11 +4,12 @@ import { ComputeClient } from "../../src/compute/client";
 import { assignMaterial, cloneNodes, removeMaterial, removeNodes, setEnvironment, setMaterialParam, setParam, setRenderSettings } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
 import { keepSpotCone } from "../../src/document/lights";
-import { MATERIAL_PARAMS, materialFromJson, nextMaterialId, physical, type Material } from "../../src/document/materials";
+import { libraryImages, MATERIAL_PARAMS, materialFromJson, materialToJson, nextMaterialId, physical, withMap, withMapParam, type Material } from "../../src/document/materials";
 import { nodeFromJson, nodeToJson, type GeometryNode, type LightNode } from "../../src/document/nodes";
-import { DEFAULT_RENDER, newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
+import { DEFAULT_ENVIRONMENT, DEFAULT_RENDER, DEFAULT_SKY, newScene, sameEnvironment, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { defaults } from "../../src/geometry/objects/params";
 import { decodeSceneFile, encodeSceneFile } from "../../src/format/sceneFile";
+import { newMap } from "../../src/textures/maps";
 
 const box = (id: string, extra: Record<string, unknown> = {}) => nodeFromJson({ id, kind: "box", name: `Box ${id}`, color: "#1a9a70", ...extra });
 const red: Material = { id: "mat1", name: "Red", params: { ...defaults(MATERIAL_PARAMS), diffuse: "#c83c28" }, extraParams: {}, extra: {} };
@@ -57,8 +58,9 @@ describe("lights and cameras in scene files", () => {
 
 describe("materials", () => {
   it("map the classic controls onto physically based values", () => {
-    expect(physical(red.params)).toEqual({ color: 0xc83c28, roughness: 0.7, metalness: 0, specularIntensity: 0.3, emissive: 0, opacity: 1 });
+    expect(physical(red.params)).toEqual({ color: 0xc83c28, roughness: 0.7, metalness: 0, specularIntensity: 0.3, emissive: 0, opacity: 1, reflection: 0, refraction: 0, ior: 1.5 });
     expect(physical({ ...red.params, glossiness: 100, opacity: 25 })).toMatchObject({ roughness: 0.03, opacity: 0.25 });
+    expect(physical({ ...red.params, reflection: 40, refraction: 100, ior: 2 })).toMatchObject({ reflection: 0.4, refraction: 1, ior: 2 });
     expect(materialFromJson({ id: "mat2", name: "Gold", params: { metalness: 100, anisotropy: 0.5 } })).toMatchObject({ params: { metalness: 100, diffuse: "#969696" }, extraParams: { anisotropy: 0.5 } });
     expect(nextMaterialId([{ id: "mat1" }, { id: "mat7" }, { id: "draft" }])).toBe("mat8");
   });
@@ -84,6 +86,50 @@ describe("materials", () => {
     const cloned = cloneNodes(worn, ["n1"]);
     expect(geometryOf(cloned.scene, cloned.ids[0]!).material).toBe("mat1");
     expect(geometryOf(collapseNodes(worn, ["n1"]), "n1")).toMatchObject({ type: "mesh", material: "mat1" });
+  });
+});
+
+describe("material maps", () => {
+  it("read and write maps, keeping channels and map types from a newer release", () => {
+    const stored = {
+      id: "mat1", name: "Brick", params: { reflection: 20 },
+      maps: { diffuse: { type: "bricks", params: { rows: 12 } }, bump: { type: "cellular", params: {} }, specular: { type: "noise" } },
+    };
+    const read = materialFromJson(stored);
+    expect([Object.keys(read.maps!), read.maps!.diffuse!.params.rows, read.params.reflection]).toEqual([["diffuse"], 12, 20]);
+    expect(read.extraMaps).toEqual({ bump: { type: "cellular", params: {} }, specular: { type: "noise" } });
+    expect(materialToJson(read).maps).toMatchObject({ bump: { type: "cellular" }, specular: { type: "noise" }, diffuse: { type: "bricks" } });
+    expect(materialFromJson(materialToJson(read))).toEqual(read);
+    expect(Object.keys(materialToJson(red))).not.toContain("maps");
+    expect(() => materialFromJson({ ...stored, maps: { diffuse: { type: "bricks", params: { rows: 0 } } } })).toThrow(/rows/);
+    expect(() => materialFromJson({ ...stored, maps: [] })).toThrow(/malformed maps/);
+  });
+
+  it("change one channel's map at a time, and list each picture once", () => {
+    const checker = newMap("checker");
+    const worn = withMap(red, "diffuse", checker);
+    expect([worn.maps, withMap(worn, "diffuse", checker) === worn, "maps" in withMap(worn, "diffuse", undefined)]).toEqual([{ diffuse: checker }, true, false]);
+    expect(withMapParam(worn, "diffuse", "u_tile", 2).maps?.diffuse?.params.u_tile).toBe(2);
+    expect(withMapParam(worn, "bump", "u_tile", 2)).toBe(worn);
+    const image = { name: "a.png", mediaType: "image/png" as const, sha256: "cd".repeat(32), bytes: new Uint8Array([1]) };
+    const bitmap = { ...newMap("bitmap"), image };
+    const pictured = withMap(withMap(red, "diffuse", bitmap), "bump", bitmap);
+    expect(libraryImages([pictured, { ...pictured, id: "mat2" }, withMap(red, "diffuse", { ...bitmap, image: { ...image, bytes: undefined } })])).toEqual([image]);
+  });
+});
+
+describe("the environment's sky", () => {
+  it("is saved with the environment and can be taken away again", () => {
+    const sky = { zenith: 0x112233, horizon: 0x445566, ground: 0x778899 };
+    const scene = setEnvironment(newScene(), { background: 0, ambient: 0, sky });
+    const json = sceneToJson(scene);
+    expect(json.environment).toEqual({ background: "#000000", ambient: "#000000", sky: { zenith: "#112233", horizon: "#445566", ground: "#778899" } });
+    expect(sceneFromJson(json).environment).toEqual(scene.environment);
+    expect(setEnvironment(scene, { background: 0, ambient: 0, sky: { ...sky } })).toBe(scene);
+    const cleared = setEnvironment(scene, { background: 0, ambient: 0 });
+    expect(["sky" in cleared.environment, sameEnvironment(cleared.environment, DEFAULT_ENVIRONMENT)]).toEqual([false, true]);
+    expect(sceneFromJson({ ...json, environment: { sky: {} } }).environment.sky).toEqual(DEFAULT_SKY);
+    expect(() => sceneFromJson({ ...json, environment: { sky: { zenith: "blue" } } })).toThrow(/sky's zenith colour/);
   });
 });
 

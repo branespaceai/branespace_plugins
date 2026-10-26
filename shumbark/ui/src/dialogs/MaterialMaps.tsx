@@ -1,0 +1,50 @@
+import { Button } from "@brane-uikit";
+import { For, Show } from "solid-js";
+import type { MaterialSlots } from "../app/materialSlots";
+import { MAP_AMOUNTS } from "../document/materials";
+import type { DocumentSession } from "../document/session";
+import { Parameters } from "../panel/Parameters";
+import { Rollout } from "../panel/Rollout";
+import { isMapType, MAP_LABELS, MAP_PARAMS, MAP_SLOTS, MAP_TYPES, SLOT_LABELS } from "../textures/maps";
+import { Choice } from "./Choice";
+
+const NONE = "none";
+const TYPE_OPTIONS = [{ value: NONE, label: "None" }, ...MAP_TYPES.map((type) => ({ value: type, label: MAP_LABELS[type] }))];
+
+/**
+ * The Maps rollout: the map in each channel and how strongly it shows, then a rollout of each chosen map's
+ * own parameters. A bitmap names its picture and chooses another through the Branespace file dialog.
+ */
+export function MaterialMaps(props: { session: DocumentSession; slots: MaterialSlots }) {
+  const { session, slots } = props;
+  const material = () => slots.current().material;
+  return <>
+    <Rollout title="Maps">
+      <For each={MAP_SLOTS}>{(slot) => <div class="sb-map-channel">
+        <div class="sb-map-choice">
+          <span>{SLOT_LABELS[slot]}:</span>
+          <Choice label={`${SLOT_LABELS[slot]} map`} options={TYPE_OPTIONS} value={material().maps?.[slot]?.type ?? NONE}
+            onChange={(value) => slots.setMap(slot, isMapType(value) ? value : undefined)} />
+        </div>
+        <Parameters session={session} specs={[MAP_AMOUNTS[slot]]} values={material().params} lengthRate={1} change={slots.change()} remember={slots.remember} />
+      </div>}</For>
+    </Rollout>
+    <For each={MAP_SLOTS}>{(slot) =>
+      <Show when={material().maps?.[slot]}>{(map) => <Rollout title={`${SLOT_LABELS[slot]}: ${MAP_LABELS[map().type]}`}>
+        <Show when={map().type === "bitmap"}>
+          <div class="sb-bitmap">
+            <span class="sb-bitmap-name" title={map().image?.name}>{pictureText(map().image)}</span>
+            <Button variant="secondary" size="small" disabled={!session.can("open")} onClick={() => void slots.chooseImage(slot)}>Choose Picture…</Button>
+          </div>
+        </Show>
+        <Parameters session={session} specs={MAP_PARAMS[map().type]} values={map().params} lengthRate={1}
+          change={slots.mapChange(slot)} remember={slots.mapRemember(slot)} />
+      </Rollout>}</Show>}
+    </For>
+  </>;
+}
+
+function pictureText(image: { readonly name: string; readonly bytes?: Uint8Array } | undefined): string {
+  if (!image) return "No picture yet";
+  return image.bytes ? image.name : `${image.name} (not in the scene file)`;
+}

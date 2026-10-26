@@ -13,6 +13,11 @@ export interface PolyMesh {
   readonly faceVertices: Uint32Array;
   /** Smoothing-group bits per face; faces sharing a bit are smoothed together, 0 is flat. */
   readonly smoothing: Uint32Array;
+  /**
+   * Mapping coordinates, u and v per face corner. Evaluation adds them (see geometry/mesh/mapping.ts); stored
+   * editable meshes never carry them, and changes that alter the faces drop them.
+   */
+  readonly uvs?: Float32Array;
 }
 
 export interface Bounds { readonly min: [number, number, number]; readonly max: [number, number, number] }

@@ -1,17 +1,21 @@
 /**
- * Encode and decode whole .shumbark files: the SCNE scene chunk, MESH chunks for editable meshes, and chunks
- * kept for newer releases. MESH chunks are ancillary and copy-safe, so an older release that cannot draw an
- * editable mesh still keeps it, with its node, when it saves the file again.
+ * Encode and decode whole .shumbark files: the SCNE scene chunk, MESH chunks for editable meshes, IMAG chunks
+ * for the pictures bitmap maps show (one per picture, its bytes as chosen, matched by their SHA-256), and
+ * chunks kept for newer releases. MESH and IMAG chunks are ancillary and copy-safe, so an older release that
+ * cannot show them still keeps them, with what refers to them, when it saves the file again.
  */
 import type { Compute } from "../compute/client";
+import { libraryImages } from "../document/materials";
 import { NodeError } from "../document/nodes";
 import { sceneFromJson, sceneToJson, SceneError, type Scene } from "../document/scene";
 import type { PolyMesh } from "../geometry/mesh/polymesh";
+import { hexDigest, MAX_IMAGE_BYTES } from "../textures/images";
 import { hasUnknownFlags, readContainer, writeContainer, ContainerError, type ContainerChunk } from "./chunks";
 import { decodeMeshRecords, encodeMeshRecords, groupMeshRecords, MAX_MESH_CHUNK_BYTES, MESH_CHUNK, MeshDataError } from "./meshes";
 import { FLAG_ANCILLARY, FLAG_COPY_SAFE, PayloadError } from "./payload";
 
 export const SCENE_CHUNK = "SCNE";
+export const IMAGE_CHUNK = "IMAG";
 export const SCENE_MEDIA_TYPE = "application/vnd.branespace.shumbark";
 export const SCENE_EXTENSION = ".shumbark";
 /** The scene JSON alone; meshes and textures will live in their own chunks. */
@@ -39,14 +43,16 @@ export async function encodeSceneFile(scene: Scene, preserved: readonly Containe
   const keys = meshKeys(scene);
   const raw = new TextEncoder().encode(JSON.stringify(sceneToJson(scene, (mesh) => keys.get(mesh)!)));
   if (raw.byteLength > MAX_SCENE_JSON_BYTES) throw new SceneFileError("The scene is too large to save.");
-  const chunk = async (id: string, bytes: Uint8Array, flags = 0): Promise<ContainerChunk> => {
-    const payload = await compute.run("payload.encode", { raw: bytes, compress: true });
+  const chunk = async (id: string, bytes: Uint8Array, flags = 0, compress = true): Promise<ContainerChunk> => {
+    const payload = await compute.run("payload.encode", { raw: bytes, compress });
     return { id, flags: payload.flags | flags, rawLength: payload.rawLength, sha256: payload.sha256, stored: new Blob([payload.stored as Uint8Array<ArrayBuffer>]) };
   };
   const chunks = [await chunk(SCENE_CHUNK, raw)];
   for (const group of groupMeshRecords([...keys].map(([mesh, key]) => [key, mesh] as const))) {
     chunks.push(await chunk(MESH_CHUNK, encodeMeshRecords(group), FLAG_ANCILLARY | FLAG_COPY_SAFE));
   }
+  // Pictures are compressed already. The kernel may take the bytes it is given, so it gets a copy.
+  for (const image of libraryImages(scene.materials)) chunks.push(await chunk(IMAGE_CHUNK, image.bytes!.slice(), FLAG_ANCILLARY | FLAG_COPY_SAFE, false));
   return writeContainer([...chunks, ...preserved]);
 }
 
@@ -66,11 +72,16 @@ export async function decodeSceneFile(file: Blob, compute: Compute): Promise<Sce
     if (sceneChunks.length !== 1) throw new SceneFileError("The file must contain exactly one scene.");
     const preserved: ContainerChunk[] = [];
     const meshes = new Map<string, PolyMesh>();
+    const images = new Map<string, Uint8Array>();
     let dropped = 0;
     for (const chunk of container.chunks) {
       if (chunk.id === SCENE_CHUNK) continue;
       if (chunk.id === MESH_CHUNK && !hasUnknownFlags(chunk)) {
         decodeMeshRecords(await readPayload(chunk, compute, MAX_MESH_CHUNK_BYTES), meshes);
+        continue;
+      }
+      if (chunk.id === IMAGE_CHUNK && !hasUnknownFlags(chunk)) {
+        images.set(hexDigest(chunk.sha256), await readPayload(chunk, compute, MAX_IMAGE_BYTES));
         continue;
       }
       if (!(chunk.flags & FLAG_ANCILLARY)) {
@@ -88,7 +99,7 @@ export async function decodeSceneFile(file: Blob, compute: Compute): Promise<Sce
     } catch {
       throw new SceneFileError("The scene data is not valid text.");
     }
-    return { scene: sceneFromJson(json, meshes), preserved, dropped };
+    return { scene: sceneFromJson(json, meshes, images), preserved, dropped };
   } catch (error) {
     if (error instanceof SceneFileError) throw error;
     if (error instanceof ContainerError || error instanceof PayloadError || error instanceof SceneError || error instanceof MeshDataError || error instanceof NodeError) {

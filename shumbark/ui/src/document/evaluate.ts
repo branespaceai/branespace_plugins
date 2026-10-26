@@ -2,9 +2,10 @@
  * What a node looks like: its primitive or editable mesh, then each switched-on modifier from the bottom up.
  * Each node's latest evaluation is kept, so changing one modifier re-evaluates only it and those above it.
  */
+import { BOX_MAPPING, mapMesh } from "../geometry/mesh/mapping";
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { MODIFIERS } from "../geometry/modifiers/registry";
-import { primitiveMesh } from "../geometry/objects/primitives";
+import { naturalMapping, primitiveMesh } from "../geometry/objects/primitives";
 import type { GeometryNode, StackEntry } from "./nodes";
 
 export interface Evaluation {
@@ -33,8 +34,23 @@ export const UNKNOWN_MODIFIER_NOTE = "A modifier from a newer release; it is kep
 /** The mesh a node's stack starts from. */
 export const baseMesh = (node: GeometryNode): PolyMesh => (node.type === "mesh" ? node.mesh : primitiveMesh(node.kind, node.params));
 
+const mapped = new WeakMap<PolyMesh, PolyMesh>();
+/** A mesh with mapping coordinates: the base's natural ones (box mapping for editable meshes), kept per mesh. */
+function withMapping(mesh: PolyMesh, node?: GeometryNode): PolyMesh {
+  let out = mapped.get(mesh);
+  if (!out) {
+    out = mapMesh(mesh, node && node.type === "primitive" ? naturalMapping(node.kind) : BOX_MAPPING);
+    mapped.set(mesh, out);
+  }
+  return out;
+}
+
+/**
+ * Every evaluated mesh has mapping coordinates: the base brings its natural ones, deformers carry them, a UVW
+ * Map sets them, and a stack that dropped them (MeshSmooth does) ends with box mapping.
+ */
 export function evaluateNode(node: GeometryNode): Evaluation {
-  const base = baseMesh(node);
+  const base = withMapping(baseMesh(node), node);
   if (node.modifiers.length === 0) return { mesh: base, notes: NO_NOTES };
   const key = node.type === "mesh" ? node.mesh : node.params;
   const previous = chains.get(node.id);
@@ -57,7 +73,7 @@ export function evaluateNode(node: GeometryNode): Evaluation {
   remember(node.id, { base: key, entries: node.modifiers, meshes, notes, bytes: chainSize(base, meshes) });
   const byId = new Map<string, string>();
   node.modifiers.forEach((entry, index) => { if (notes[index]) byId.set(entry.id, notes[index]!); });
-  return { mesh: current, notes: byId };
+  return { mesh: current.uvs ? current : withMapping(current), notes: byId };
 }
 
 export const nodeMesh = (node: GeometryNode): PolyMesh => evaluateNode(node).mesh;

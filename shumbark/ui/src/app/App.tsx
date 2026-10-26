@@ -121,14 +121,13 @@ export function App(props: { view?: BraneView }) {
     setNotice(`Rendering ${label}…`);
     // A frame first, so the status shows before the render holds the page.
     requestAnimationFrame(() => setTimeout(() => {
-      try {
-        const result = renderImage(session.scene(), state, aspects()[slot] ?? 1, session.scene().render);
+      void renderImage(session.scene(), state, aspects()[slot] ?? 1, session.scene().render).then((result) => {
         setRendering({ result, label });
         setFrameOpen(true);
         setNotice(`Rendered ${label} at ${result.width} × ${result.height} pixels.`);
-      } catch (error) {
+      }, (error: unknown) => {
         setNotice(error instanceof RenderError ? error.message : "The render did not complete.");
-      }
+      });
     }, 0));
   };
   const saveImage = () => {
@@ -149,7 +148,7 @@ export function App(props: { view?: BraneView }) {
     importModel: () => {
       editing.interrupt();
       void (async () => {
-        const file = await session.chooseImport();
+        const file = await session.chooseFile();
         if (!file) return;
         // A moment first, so "Reading…" shows before a large file holds the page; a timer, as hidden pages get no frames.
         await new Promise((resolve) => setTimeout(resolve, 20));
