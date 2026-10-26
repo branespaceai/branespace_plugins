@@ -7,8 +7,8 @@ from test_api import endpoint
 from test_http_transport_child import loopback_child_program
 from test_provider import context, request, response
 
-import gemini_api as api
-import gemini_provider as provider
+import gemini_provider.api as api
+import gemini_provider.runtime as provider
 
 
 def structured_request():

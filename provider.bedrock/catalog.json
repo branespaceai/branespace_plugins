@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.bedrock",
+  "summary": "AWS Bedrock inference provider.",
+  "description": "Text inference, image understanding, separate image generation and schema-validated text inference through AWS Bedrock. Exact model selection, scoped credentials and model-aware context preparation."
+}

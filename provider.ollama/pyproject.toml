@@ -11,7 +11,7 @@ max-line-length = 120
 
 [tool.ruff.lint.isort]
 known-first-party = ["branespace"]
-known-third-party = ["branespace_ollama_http_transport"]
+known-third-party = ["ollama_provider.transport"]
 
 [tool.ruff.format]
 quote-style = "double"

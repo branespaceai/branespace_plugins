@@ -12,7 +12,7 @@ from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-import gemini_transport as transport
+import gemini_provider.transport as transport
 
 GEMINI_RESPONSES_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/future-text-2099:generateContent"

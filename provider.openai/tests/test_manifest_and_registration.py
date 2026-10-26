@@ -72,7 +72,7 @@ class ManifestConformanceTests(unittest.TestCase):
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
         self.assertEqual(manifest["id"], OPENAI_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.43")
+        self.assertEqual(manifest["version"], "0.1.44")
         self.assertEqual(
             manifest["capabilities"]["provides"],
             [
@@ -168,7 +168,7 @@ class ManifestConformanceTests(unittest.TestCase):
                         "type": "object",
                         "additionalProperties": False,
                         "properties": {
-                            "organization_id": {"type": "string"},
+                            "organization_id": {"type": "string", "title": "Organization ID"},
                             "web_search_action_budget": {
                                 "type": "integer",
                                 "minimum": 1,

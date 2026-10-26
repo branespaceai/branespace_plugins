@@ -19,7 +19,7 @@ from unittest.mock import Mock, patch
 from test_http_transport_parent import gemini_request, open_file_descriptor_count
 from transport_test_peer import RawHTTPStallServer
 
-import gemini_transport as transport
+import gemini_provider.transport as transport
 
 GEMINI_RESPONSES_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/future-text-2099:generateContent"
@@ -100,6 +100,7 @@ class ResponseServer:
         self.redirect_path = redirect_path
         self.streaming = streaming
         self.requests: list[str] = []
+        self.bodies: list[bytes] = []
         self.peer_disconnected = threading.Event()
         owner = self
 
@@ -108,7 +109,7 @@ class ResponseServer:
                 owner.requests.append(self.path)
                 content_length = int(self.headers.get("Content-Length", "0"))
                 if content_length:
-                    self.rfile.read(content_length)
+                    owner.bodies.append(self.rfile.read(content_length))
                 if owner.redirect_path is not None:
                     self.send_response(302)
                     self.send_header(

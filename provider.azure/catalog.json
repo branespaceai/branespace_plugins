@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.azure",
+  "summary": "Azure OpenAI / Microsoft Foundry inference provider.",
+  "description": "Text inference, image understanding, separate image generation and schema-validated text inference through Azure OpenAI / Microsoft Foundry. Exact model selection, scoped credentials and model-aware context preparation."
+}

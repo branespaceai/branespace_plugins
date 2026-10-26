@@ -9,6 +9,41 @@ explicit plugin source root. This checkout has no public release coordinate
 until it has an origin, an immutable commit, its own CI, and a
 qualified registry publication.
 
+## Reviewed runtime setup
+
+Version 0.1.25 adds separate `ollama.runtime.inspect.v1` and
+`ollama.runtime.setup.v1` capabilities. The onboarding dialog can review the
+computer running Core, the exact official release download and SHA-256 digest,
+the per-user destination, and the selected inference and embedding models.
+Only explicit approval of that review starts installation or model acquisition.
+Plugin discovery, activation, ordinary inference and page refresh never install
+anything. These capabilities require the direct local-operator setup workflow;
+an ordinary plugin permission grant cannot substitute for its reviewed operation.
+
+Existing installations are reused. Missing runtimes use the official macOS app
+(macOS 14+), Windows per-user installer (Windows 10 22H2+), or Linux archive, on
+supported arm64/amd64 hosts. The Windows installer can change the user's PATH,
+register the Ollama URL handler and start the app. macOS and Windows also verify
+the native signature; all downloads verify the reviewed digest and size. Linux
+uses a per-user directory without sudo or a system service. Setup does not replace
+an existing package-manager installation. Model downloads use the running local
+daemon's model storage; a CLI daemon started by setup preserves `OLLAMA_MODELS`.
+The loopback daemon intentionally remains available after Core exits.
+
+Core records a one-use operation before effects. Progress and cancellation are
+available after reopening the dialog. Cancellation does not undo installed files
+or downloaded models, and a native installer helper or daemon-side pull can
+outlive cancellation. A lost result remains uncertain and is never automatically
+replayed. Inspect the computer, then request a fresh review to continue. Setup
+reports ready only after the daemon and both selected model capabilities have
+been verified. It does not grant inference or embedding permissions.
+
+Focused tests use synthetic installation effects, real Core activation/Jobs/HTTP,
+loopback transport peers and POSIX child-custody checks. No native installation or
+live model download is claimed by that evidence. Source installation packages and
+registry publication remain separate release-qualification work. Activate 0.1.25
+through the ordinary plugin lifecycle to use these changes.
+
 ## Windows HTTP transport under development
 
 Source version 0.1.19 adds an explicit Windows custody-handle handoff for the
@@ -45,7 +80,7 @@ Native token accounting remains available.
 The selected model still needs ordinary text-generation support and may fail to
 produce a valid result; native schema APIs are not a prerequisite. Ollama Cloud
 and image embeddings remain outside this adapter's support. Activate source
-version 0.1.24 and review current exact bindings/permissions through the normal
+version 0.1.26 and review current exact bindings/permissions through the normal
 plugin lifecycle; editing source or restarting Core does not update an activated
 release. Focused fixtures establish protocol behavior, not model-quality or
 release qualification.
@@ -214,3 +249,18 @@ which executes a privately materialized locked checkout. This standalone lane
 does not claim continuous custody against a malicious same-user process that
 mutates, uses, and restores candidate bytes during execution. There is
 deliberately no sibling-checkout fallback or embedded Core pin.
+
+## Image token estimates
+
+Version 0.1.26 corrects image accounting for existing vision and contextual tool
+requests. Ollama image base64 is no longer counted as ordinary prompt text.
+
+For image token accounting, `image_token_estimate` defaults to 4,096 tokens per image.
+This is an exposed estimate, not a capacity fact or a guarantee that a request fits.
+Models with higher image costs need a larger value. `image_token_estimates` accepts
+an exact-model/deployment JSON mapping, for example `{"my-vision-model": 32768}`.
+The estimate ignores base64 transport size and never removes images from dispatch.
+Context-window limits remain separate model facts or explicit compaction settings.
+
+Ollama vision remains model-dependent. This change adds no native image-generation
+capability to the Ollama inference API.

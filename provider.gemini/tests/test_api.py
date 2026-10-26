@@ -9,10 +9,10 @@ from unittest.mock import Mock, patch
 from test_http_transport_child import loopback_child_program
 from test_provider import context, request, response
 
-import gemini_api as api
-import gemini_discovery as discovery
-import gemini_provider as provider
-import gemini_transport as transport
+import gemini_provider.api as api
+import gemini_provider.discovery as discovery
+import gemini_provider.runtime as provider
+import gemini_provider.transport as transport
 
 
 @contextmanager
@@ -64,7 +64,7 @@ class GeminiWireTests(unittest.TestCase):
         method, path, headers, body = calls[0]
         self.assertEqual((method, path), ("POST", "/fixture"))
         self.assertEqual(headers["X-Goog-Api-Key"], "synthetic-test-key")
-        self.assertFalse(json.loads(body)["store"])
+        self.assertNotIn("store", json.loads(body))
         self.assertNotIn("synthetic-test-key", body.decode())
 
     def test_live_catalog_round_trip_through_actual_child(self):
