@@ -228,6 +228,48 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-bitmap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; }
 .sb-bitmap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-frame-buffer { min-width: 240px; }
+/* Track View: tracks on the left, a dope sheet or function curves under a time ruler on the right. */
+.sb-track-view { width: min(980px, calc(100vw - 32px)); }
+.sb-track-view .sb-floating-body { grid-template-rows: auto minmax(0, 1fr) auto; height: min(420px, calc(100vh - 140px)); }
+.sb-track-content { display: contents; }
+.sb-track-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sb-track-toolbar .sb-choice-button { padding: 0 6px; }
+.sb-track-main {
+  display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 0; overflow: auto; border: 1px solid var(--br-border); border-radius: 3px;
+  background: var(--sb-viewport-frame); outline: none;
+}
+.sb-track-tree { border-right: 1px solid var(--br-border); background: var(--br-surface); font-size: 12px; }
+.sb-track-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; padding: 0 8px; color: var(--br-text-muted); background: var(--br-surface); border-bottom: 1px solid var(--br-border); }
+.sb-track-row { display: flex; gap: 4px; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap; cursor: default; }
+.sb-track-row[data-object] { font-weight: 600; }
+.sb-track-row[aria-selected="true"] { background: color-mix(in srgb, var(--br-accent) 26%, transparent); }
+.sb-track-toggle { width: 16px; padding: 0; border: 0; color: var(--br-text-muted); background: none; cursor: pointer; }
+.sb-track-indent { display: inline-block; width: 22px; }
+.sb-track-label { overflow: hidden; text-overflow: ellipsis; }
+.sb-track-edit { position: relative; min-width: 0; }
+.sb-track-ruler { position: sticky; top: 0; z-index: 1; display: block; background: var(--br-surface); border-bottom: 1px solid var(--br-border); cursor: ew-resize; }
+.sb-track-tick line { stroke: var(--br-text-muted); }
+.sb-track-tick text { fill: var(--br-text-muted); font-size: 10px; }
+.sb-track-ruler-now { fill: #e53935; }
+.sb-dope-sheet, .sb-curve-editor { display: block; touch-action: none; user-select: none; }
+.sb-dope-lane { fill: transparent; stroke: rgb(255 255 255 / 5%); }
+.sb-dope-lane[data-object] { fill: rgb(255 255 255 / 4%); }
+.sb-dope-key { fill: #b9b9b9; stroke: #1c1c1c; cursor: ew-resize; }
+.sb-dope-key[data-summary] { fill: #808080; }
+.sb-dope-key[data-selected] { fill: #ffffff; stroke: #e53935; }
+.sb-track-now { stroke: #e53935; stroke-width: 1; pointer-events: none; }
+.sb-track-region { fill: rgb(255 255 255 / 8%); stroke: rgb(255 255 255 / 60%); stroke-dasharray: 4 3; pointer-events: none; }
+.sb-curve-grid line, line.sb-curve-grid { stroke: rgb(255 255 255 / 7%); }
+.sb-curve-grid text { fill: var(--br-text-muted); font-size: 10px; }
+.sb-curve path { stroke-width: 1.5; }
+.sb-curve-key { fill: #1c1c1c; stroke: #d6d6d6; cursor: move; }
+.sb-curve-key[data-selected] { fill: #ffffff; stroke: #e53935; }
+.sb-curve-handles line { stroke: #d6d6d6; stroke-width: 1; }
+.sb-curve-handles circle { fill: #d6d6d6; cursor: crosshair; }
+.sb-track-status { margin: 0; color: var(--br-text-muted); font-size: 12px; }
+.sb-key-info { width: 280px; }
+.sb-key-info-track { margin: 0; font-size: 12px; font-weight: 600; }
+.sb-key-info-nav { display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .sb-frame { display: grid; place-items: center; background: #000000; }
 /* A render without its background shows over a checker, as alpha shows in the classic frame buffer. */
 .sb-frame[data-transparent] { background: repeating-conic-gradient(#3c3c3c 0 25%, #5c5c5c 0 50%) 0 0 / 16px 16px; }

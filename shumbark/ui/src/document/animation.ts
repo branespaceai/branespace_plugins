@@ -1,11 +1,13 @@
 /**
  * Animation, keyed as the classic modeller keyed it: keys at whole frames on an object's position, rotation
- * and scale, on its parameters and on its modifiers' parameters. Between two keys a value follows a smooth
- * curve, a straight line or holds, as the earlier key's interpolation says; the smooth curve runs flat at the
- * first and last keys, so motion eases in and out. Before the first key and after the last, values hold.
- * Numbers interpolate (whole numbers round, and every value stays within its parameter's range), colours
- * blend per channel, and switches and choices hold. The scene at a frame is the scene with every animated
- * value as it stands then; files store the keys.
+ * and scale, on its parameters and on its modifiers' parameters. Each key has an In and an Out tangent, as
+ * the classic Bezier keys had: Smooth runs on through the key (flat at the first and last keys, so motion
+ * eases in and out), Linear heads straight for the neighbouring key, Fast speeds up at the key, Slow slows
+ * to a stop there, Step holds the value until the next key, and Custom keeps a slope of its own. Between
+ * two keys the value follows the cubic curve those tangents give; before the first key and after the last,
+ * it holds. Numbers interpolate (whole numbers round, and every value stays within its parameter's range),
+ * colours blend per channel, and switches and choices hold. The scene at a frame is the scene with every
+ * animated value as it stands then; files store the keys.
  */
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
@@ -14,15 +16,19 @@ import { CAMERA_PARAMS, LIGHT_PARAMS } from "./lights";
 import type { ObjectNode, StackEntry, Transform, Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
-export const INTERPOLATIONS = ["smooth", "linear", "step"] as const;
-export type Interpolation = (typeof INTERPOLATIONS)[number];
-export const INTERPOLATION_LABELS: Readonly<Record<Interpolation, string>> = { smooth: "Smooth", linear: "Linear", step: "Step" };
+export const TANGENTS = ["smooth", "linear", "step", "fast", "slow", "custom"] as const;
+export type Tangent = (typeof TANGENTS)[number];
+export const TANGENT_LABELS: Readonly<Record<Tangent, string>> = { smooth: "Smooth", linear: "Linear", step: "Step", fast: "Fast", slow: "Slow", custom: "Custom" };
 
 export interface Key<V> {
   readonly frame: number;
   readonly value: V;
-  /** How the value goes on to the next key. */
-  readonly interpolation: Interpolation;
+  /** How the curve comes into the key, and how it goes on to the next one. */
+  readonly inTangent: Tangent;
+  readonly outTangent: Tangent;
+  /** A Custom tangent's slope: for each number the value holds, the change per frame. */
+  readonly inSlope?: readonly number[];
+  readonly outSlope?: readonly number[];
 }
 /** Keys in frame order, one per frame. */
 export type Track<V> = readonly Key<V>[];
@@ -87,14 +93,42 @@ function fromScalars<V>(template: V, out: readonly number[]): V {
   return `#${channel(0)}${channel(1)}${channel(2)}` as V;
 }
 
-/** The slope at a key, per frame: from its neighbours for an inner key, flat at the first and last. */
-function slope<V>(track: Track<V>, index: number): readonly number[] {
-  const key = scalars(track[index]!.value)!;
-  if (index === 0 || index === track.length - 1) return key.map(() => 0);
-  const before = track[index - 1]!, after = track[index + 1]!;
-  const a = scalars(before.value), b = scalars(after.value);
-  if (!a || !b) return key.map(() => 0);
-  return key.map((_, c) => (b[c]! - a[c]!) / (after.frame - before.frame));
+/** How many numbers a value interpolates as: 1, 3 for vectors and colours, or 0 for values that hold. */
+export const valueSize = (value: unknown): number => scalars(value)?.length ?? 0;
+/** A value's numbers, which the curve editor draws; undefined for switches and choices. */
+export const valueNumbers = (value: unknown): readonly number[] | undefined => scalars(value);
+/** A value with one of its numbers changed: a coordinate, a channel, or the number itself. */
+export function withNumber<V>(value: V, component: number, number: number): V {
+  const numbers = scalars(value);
+  if (!numbers) return value;
+  return fromScalars(value, numbers.map((item, index) => (index === component ? number : item)));
+}
+
+/**
+ * The slopes into and out of a key, per frame, for each number of its value: Smooth from the keys either
+ * side (flat at the first and last key), Linear towards the neighbouring key, Fast twice that, Slow and Step
+ * flat, and Custom its own.
+ */
+export function keySlopes<V>(track: Track<V>, index: number): { readonly in: readonly number[]; readonly out: readonly number[] } {
+  const key = track[index]!;
+  const own = scalars(key.value);
+  if (!own) return { in: [], out: [] };
+  const flat = own.map(() => 0);
+  const before = track[index - 1], after = track[index + 1];
+  const left = before && scalars(before.value), right = after && scalars(after.value);
+  const towardsBefore = before && left ? own.map((x, c) => (x - left[c]!) / (key.frame - before.frame)) : flat;
+  const towardsAfter = after && right ? own.map((x, c) => (right[c]! - x) / (after.frame - key.frame)) : flat;
+  const smooth = before && after && left && right ? own.map((_, c) => (right[c]! - left[c]!) / (after.frame - before.frame)) : flat;
+  const side = (tangent: Tangent, linear: readonly number[], custom: readonly number[] | undefined): readonly number[] => {
+    switch (tangent) {
+      case "linear": return linear;
+      case "fast": return linear.map((x) => 2 * x);
+      case "slow": case "step": return flat;
+      case "custom": return custom && custom.length === own.length ? custom : smooth;
+      default: return smooth;
+    }
+  };
+  return { in: side(key.inTangent, towardsBefore, key.inSlope), out: side(key.outTangent, towardsAfter, key.outSlope) };
 }
 
 /** The track's value at a frame. */
@@ -109,12 +143,11 @@ export function trackValue<V>(track: Track<V>, frame: number): V {
   }
   const a = track[low]!, b = track[high]!;
   const va = scalars(a.value), vb = scalars(b.value);
-  if (a.interpolation === "step" || !va || !vb) return a.value;
+  if (a.outTangent === "step" || b.inTangent === "step" || !va || !vb) return a.value;
   const span = b.frame - a.frame;
   const s = (frame - a.frame) / span;
-  if (a.interpolation === "linear") return fromScalars(a.value, va.map((x, c) => x + (vb[c]! - x) * s));
-  // A cubic Hermite curve through both keys, with the slopes the keys around them give.
-  const ma = slope(track, low), mb = slope(track, high);
+  // A cubic Hermite curve through both keys, leaving one and reaching the other at their tangents' slopes.
+  const ma = keySlopes(track, low).out, mb = keySlopes(track, high).in;
   const s2 = s * s, s3 = s2 * s;
   const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
   return fromScalars(a.value, va.map((x, c) => h00 * x + h10 * span * ma[c]! + h01 * vb[c]! + h11 * span * mb[c]!));
@@ -224,13 +257,12 @@ export function keyFrames(node: ObjectNode): number[] {
 
 // Track edits: each returns a new track and leaves the old one as it is.
 
-/** The track with `value` keyed at `frame`: a key there keeps its interpolation, a new one takes the one before it's. */
+/** The track with `value` keyed at `frame`: a key there keeps its tangents, a new one is Smooth. */
 export function setKey<V>(track: Track<V> | undefined, frame: number, value: V): Track<V> {
   const keys = track ?? [];
   const at = keys.findIndex((key) => key.frame >= frame);
   if (at >= 0 && keys[at]!.frame === frame) return keys.map((key, index) => (index === at ? { ...key, value } : key));
-  const before = at < 0 ? keys[keys.length - 1] : keys[at - 1];
-  const key: Key<V> = { frame, value, interpolation: before?.interpolation ?? "smooth" };
+  const key: Key<V> = { frame, value, inTangent: "smooth", outTangent: "smooth" };
   return at < 0 ? [...keys, key] : [...keys.slice(0, at), key, ...keys.slice(at)];
 }
 
@@ -247,9 +279,35 @@ export function moveKey<V>(track: Track<V>, from: number, to: number): Track<V> 
   return [...track.filter((key) => key.frame !== from && key.frame !== to), { ...moving, frame: to }].sort((a, b) => a.frame - b.frame);
 }
 
-/** The track with its key at `frame` going on to the next one by `interpolation`. */
-export const withInterpolation = <V>(track: Track<V>, frame: number, interpolation: Interpolation): Track<V> =>
-  track.map((key) => (key.frame === frame && key.interpolation !== interpolation ? { ...key, interpolation } : key));
+/**
+ * The track with the tangents of its keys at `frames` set on one side or both. A tangent made Custom starts
+ * from the slope it had, so the curve keeps its shape until a handle moves.
+ */
+export function withTangents<V>(track: Track<V>, frames: ReadonlySet<number>, tangent: Tangent, side: "in" | "out" | "both" = "both"): Track<V> {
+  let changed = false;
+  const keys = track.map((key, index) => {
+    if (!frames.has(key.frame)) return key;
+    const slopes = tangent === "custom" ? keySlopes(track, index) : undefined;
+    let next: Key<V> = key;
+    if (side !== "out" && key.inTangent !== tangent) next = { ...next, inTangent: tangent, ...(slopes ? { inSlope: slopes.in } : {}) };
+    if (side !== "in" && key.outTangent !== tangent) next = { ...next, outTangent: tangent, ...(slopes ? { outSlope: slopes.out } : {}) };
+    if (next !== key) changed = true;
+    return next;
+  });
+  return changed ? keys : track;
+}
+
+/** The track with Custom slopes into and out of its key at `frame`; a side left out keeps the slope it has. */
+export function withSlopes<V>(track: Track<V>, frame: number, slopes: { readonly in?: readonly number[]; readonly out?: readonly number[] }): Track<V> {
+  const index = track.findIndex((key) => key.frame === frame);
+  if (index < 0) return track;
+  const current = keySlopes(track, index);
+  const key = track[index]!;
+  const next: Key<V> = {
+    ...key, inTangent: "custom", outTangent: "custom", inSlope: slopes.in ?? current.in, outSlope: slopes.out ?? current.out,
+  };
+  return track.map((item, at) => (at === index ? next : item));
+}
 
 /** Applies `edit` to every track of an animation, dropping tracks it empties; no tracks left means no animation. */
 export function mapAnimation(animation: NodeAnimation, edit: <V>(track: Track<V>) => Track<V>): NodeAnimation | undefined {
@@ -282,7 +340,9 @@ function mapTracks(tracks: ParamTracks | undefined, edit: <V>(track: Track<V>) =
   return Object.keys(out).length ? out : undefined;
 }
 
-// Scene files store a key as [frame, value], or [frame, value, interpolation] when it is not smooth.
+// Scene files store a key as [frame, value], or [frame, value, tangents] when it is not Smooth both ways:
+// {"in": ..., "out": ..., "in_slope": [...], "out_slope": [...]}, the slopes for Custom tangents only.
+// Release 0.0.11 wrote one word instead, how the value went on to the next key; it still reads that way.
 
 export class AnimationError extends Error {}
 export const MAX_KEYS = 100_000;
@@ -325,22 +385,60 @@ function paramTracksFromJson(value: unknown, what: string, specs: readonly Param
   }));
 }
 
+const LEGACY = ["smooth", "linear", "step"] as const;
+const SLOPE_LIMIT = 1e9;
+
 function trackFromJson<V>(value: unknown, what: string, valid: (value: unknown) => boolean): Track<V> {
   if (!Array.isArray(value) || value.length > MAX_KEYS) throw new AnimationError(`${what} are malformed.`);
   let last = -Infinity;
-  return value.map((raw): Key<V> => {
+  const legacy: (string | undefined)[] = [];
+  const keys = value.map((raw, index): Key<V> => {
     if (!Array.isArray(raw) || raw.length < 2 || raw.length > 3) throw new AnimationError(`${what} are malformed.`);
-    const [frame, item, interpolation = "smooth"] = raw as [unknown, unknown, unknown];
+    const [frame, item, tangents] = raw as [unknown, unknown, unknown];
     if (!Number.isSafeInteger(frame) || Math.abs(frame as number) > FRAME_LIMIT || (frame as number) <= last) throw new AnimationError(`${what} need whole frames in order.`);
     if (!valid(item)) throw new AnimationError(`${what} hold a value out of range.`);
-    if (!(INTERPOLATIONS as readonly unknown[]).includes(interpolation)) throw new AnimationError(`${what} name an unknown interpolation.`);
     last = frame as number;
-    return { frame: frame as number, value: (Array.isArray(item) ? [item[0], item[1], item[2]] : item) as V, interpolation: interpolation as Interpolation };
+    const key: Key<V> = { frame: frame as number, value: (Array.isArray(item) ? [item[0], item[1], item[2]] : item) as V, inTangent: "smooth", outTangent: "smooth" };
+    if (tangents === undefined) return key;
+    if (typeof tangents === "string") {
+      if (!(LEGACY as readonly string[]).includes(tangents)) throw new AnimationError(`${what} name an unknown tangent.`);
+      legacy[index] = tangents;
+      return { ...key, outTangent: tangents as Tangent };
+    }
+    if (!isRecord(tangents)) throw new AnimationError(`${what} name their tangents in a malformed way.`);
+    const tangent = (side: unknown): Tangent => {
+      if (side === undefined) return "smooth";
+      if (!(TANGENTS as readonly unknown[]).includes(side)) throw new AnimationError(`${what} name an unknown tangent.`);
+      return side as Tangent;
+    };
+    const slope = (raw: unknown): readonly number[] | undefined => {
+      if (raw === undefined) return undefined;
+      if (!Array.isArray(raw) || raw.length !== valueSize(item) || !raw.every((number) => typeof number === "number" && Number.isFinite(number) && Math.abs(number) <= SLOPE_LIMIT)) {
+        throw new AnimationError(`${what} hold a malformed slope.`);
+      }
+      return raw as number[];
+    };
+    const inSlope = slope(tangents.in_slope), outSlope = slope(tangents.out_slope);
+    return { ...key, inTangent: tangent(tangents.in), outTangent: tangent(tangents.out), ...(inSlope ? { inSlope } : {}), ...(outSlope ? { outSlope } : {}) };
+  });
+  // A 0.0.11 key's word was how the value went on to the next key, which that key's In tangent now says too.
+  return keys.map((key, index) => {
+    const before = legacy[index - 1];
+    return before && before !== "smooth" && key.inTangent === "smooth" ? { ...key, inTangent: before as Tangent } : key;
   });
 }
 
+function tangentsToJson(key: Key<unknown>): Record<string, unknown>[] {
+  const out: Record<string, unknown> = {};
+  if (key.inTangent !== "smooth") out.in = key.inTangent;
+  if (key.outTangent !== "smooth") out.out = key.outTangent;
+  if (key.inTangent === "custom" && key.inSlope) out.in_slope = [...key.inSlope];
+  if (key.outTangent === "custom" && key.outSlope) out.out_slope = [...key.outSlope];
+  return Object.keys(out).length ? [out] : [];
+}
+
 export function animationToJson(animation: NodeAnimation): Record<string, unknown> {
-  const track = (keys: Track<unknown>) => keys.map((key) => [key.frame, Array.isArray(key.value) ? [...key.value] : key.value, ...(key.interpolation === "smooth" ? [] : [key.interpolation])]);
+  const track = (keys: Track<unknown>) => keys.map((key) => [key.frame, Array.isArray(key.value) ? [...key.value] : key.value, ...tangentsToJson(key)]);
   const tracks = (all: ParamTracks) => Object.fromEntries(Object.entries(all).map(([key, keys]) => [key, track(keys)]));
   return {
     ...animation.extra,

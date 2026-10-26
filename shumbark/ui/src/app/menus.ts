@@ -42,6 +42,7 @@ export interface MenuState {
   readonly activeCamera?: string;
   readonly hasCameras: boolean;
   readonly materialEditorOpen: boolean;
+  readonly trackViewOpen: boolean;
   readonly hasRendering: boolean;
   readonly autoKey: boolean;
   readonly playing: boolean;
@@ -104,6 +105,7 @@ export interface MenuActions {
   nextKey(): void;
   deleteKeysNow(): void;
   timeConfig(): void;
+  trackView(): void;
 }
 
 const separator: MenuSeparator = { kind: "separator" };
@@ -182,6 +184,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("animation.next_key", "Next Key", state.selectionKeyed, actions.nextKey),
       separator,
       item("animation.delete_keys", "Delete Selection's Keys at This Frame", state.keyedNow, actions.deleteKeysNow),
+      item("animation.track_view", "Track View", true, actions.trackView, undefined, state.trackViewOpen),
       item("animation.time", "Time Configuration…", true, actions.timeConfig),
     ] },
     { id: "materials", label: "Materials", entries: [

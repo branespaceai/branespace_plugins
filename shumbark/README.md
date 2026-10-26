@@ -4,14 +4,15 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.11 is an R&D preview: you can build scenes from the standard
+Release 0.0.12 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
 stack, edit them as meshes, give them materials with maps, reflections and
 glass, light them with lights and a sky, place cameras, animate them with
-keys, render images and frame sequences with soft shadows, ambient
-occlusion and fog, and bring models in from and out to other programs.
+keys and shape the animation in Track View, render images and frame
+sequences with soft shadows, ambient occlusion and fog, and bring models
+in from and out to other programs.
 
-## What works in 0.0.11
+## What works in 0.0.12
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -111,14 +112,37 @@ occlusion and fog, and bring models in from and out to other programs.
   becomes a key at the current frame; at any frame but 0, a value's first
   key also keys frame 0 with the value it had. With Auto Key off, changing
   a value that has keys moves all of them by the change. Between keys,
-  values follow a smooth curve that eases in and out, a straight line, or
-  hold, as each key says; switches and choices hold. The track bar marks the
-  selection's keys: drag a mark to move those keys, or right-click it to
-  delete them or to set how they go on to the next ones. Values with a key
+  values follow the keys' tangents (see Track View); switches and choices
+  hold. The track bar marks the selection's keys: drag a mark to move those
+  keys, or right-click it to delete them or to give them Smooth, Linear,
+  Step, Fast or Slow tangents. Values with a key
   at the current frame show in red in the Command Panel. Animation > Time
   Configuration sets the frame rate (NTSC, PAL, Film or a custom rate) and
   the active time segment. Keys and the time settings are saved with the
   scene.
+- **Track View** (Animation > Track View, or the button beside Time
+  Configuration): the animated objects and their tracks in a tree, beside a
+  dope sheet of their keys or their function curves, under a time ruler you
+  drag to change the current frame. In the dope sheet, click a key to
+  select it (Ctrl or ⌘ adds or takes away) or drag across the lanes to
+  select the keys inside; an object's row stands for all its keys at a
+  frame. Drag keys to move them in time, with Shift to copy them, or with
+  Scale Keys to scale their times about the current frame. Function Curves
+  draws the chosen tracks' numbers over time, X, Y and Z in red, green and
+  blue: drag keys in time and value (Shift keeps to one of the two), and
+  drag a selected key's tangent handles to shape the curve, both sides
+  together unless you hold Shift. Each key has an In and an Out tangent,
+  set for the selected keys from the toolbar: Smooth runs on through the
+  key (level at the first and last), Linear heads straight for the
+  neighbouring key, Step holds the value until the next key, Fast leaves
+  and arrives quickly, Slow eases out and in, and Custom keeps the slopes
+  you give it. Key Info shows one key in full: its place in its track with
+  arrows to the previous and next key, its time, its value number by
+  number, its tangents and the slopes of Custom ones. The wheel zooms (in
+  Function Curves, with Shift in value only) and Zoom Extents fits the
+  keys. Undo, Redo and Delete work inside the window, every edit is an undo
+  step of its own, and tangents are saved with the keys. Scenes saved by
+  0.0.11 open with their keys as they were.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in

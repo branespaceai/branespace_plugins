@@ -1,7 +1,7 @@
 import { Button, ContextMenu } from "@brane-uikit";
 import { For, Show, type JSX } from "solid-js";
-import { INTERPOLATION_LABELS, INTERPOLATIONS } from "../document/animation";
-import { deleteKeys, keyFramesOf, moveKeys, setKeyInterpolation } from "../document/keying";
+import { TANGENT_LABELS, TANGENTS } from "../document/animation";
+import { deleteKeys, keyFramesOf, moveKeys, setKeyTangents } from "../document/keying";
 import type { DocumentSession, Gesture } from "../document/session";
 import type { Playback } from "./playback";
 
@@ -16,6 +16,7 @@ const glyph = (path: string): JSX.Element =>
 const GLYPHS = {
   start: "M3 3h2v10H3zM13 3v10L6 8z", previous: "M11 3v10L4 8z", play: "M5 3v10l8-5z", stop: "M4 4h8v8H4z", next: "M5 3v10l7-5z", end: "M11 3h2v10h-2zM3 3v10l7-5z",
   clock: "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm0 1.5a5 5 0 1 1 0 10A5 5 0 0 1 8 3zm-.75 1.5v4.1l3 1.8.75-1.25-2.25-1.35V4.5z",
+  curves: "M2 13h12v1.5H2zM2.5 11.5C5 4 7 3 8.5 7.5S12 10 13.5 3l1.3.4C13 11.5 10.5 12 7 8.5 6 6 5 6 3.9 12z",
 } as const;
 
 /**
@@ -24,7 +25,7 @@ const GLYPHS = {
  * have keys at. Drag along it to move in time; drag a key mark to move those keys, or right-click it to delete
  * them or change how they go on to the next ones.
  */
-export function TimeBar(props: { session: DocumentSession; playback: Playback; onTimeConfig(): void }) {
+export function TimeBar(props: { session: DocumentSession; playback: Playback; onTimeConfig(): void; onTrackView?(): void }) {
   const { session, playback } = props;
   const time = () => session.stored().time;
   const span = () => Math.max(1, time().end - time().start);
@@ -103,6 +104,7 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
       <input class="br-input sb-frame-field" type="number" step="1" aria-label="Current frame" value={session.frame()}
         onChange={(event) => { const frame = Number(event.currentTarget.value); if (Number.isFinite(frame)) playback.go(frame); event.currentTarget.value = String(session.frame()); }} />
       {control("Time Configuration", "Time Configuration", GLYPHS.clock, props.onTimeConfig)}
+      <Show when={props.onTrackView}>{(open) => control("Track View", "Track View: keys and curves", GLYPHS.curves, () => open()())}</Show>
     </div>
     <div class="sb-time-track" ref={track} role="slider" tabindex="0" aria-label="Time slider" aria-valuemin={time().start} aria-valuemax={time().end}
       aria-valuenow={session.frame()} aria-valuetext={`Frame ${session.frame()} of ${time().end}`}
@@ -131,10 +133,10 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
                 <span class="sb-menu-check" aria-hidden="true" /><span class="sb-menu-label">Delete Keys</span>
               </ContextMenu.Item>
               <ContextMenu.Separator class="br-menu-separator" />
-              <For each={INTERPOLATIONS}>{(interpolation) =>
-                <ContextMenu.Item class="br-menu-item sb-menu-item" textValue={INTERPOLATION_LABELS[interpolation]}
-                  onSelect={() => keysAt(frame, `${INTERPOLATION_LABELS[interpolation]} Keys at Frame ${frame}`, (ids) => (scene) => setKeyInterpolation(scene, ids, frame, interpolation))}>
-                  <span class="sb-menu-check" aria-hidden="true" /><span class="sb-menu-label">{`${INTERPOLATION_LABELS[interpolation]} to the Next Key`}</span>
+              <For each={TANGENTS.filter((tangent) => tangent !== "custom")}>{(tangent) =>
+                <ContextMenu.Item class="br-menu-item sb-menu-item" textValue={TANGENT_LABELS[tangent]}
+                  onSelect={() => keysAt(frame, `${TANGENT_LABELS[tangent]} Tangents at Frame ${frame}`, (ids) => (scene) => setKeyTangents(scene, ids, frame, tangent))}>
+                  <span class="sb-menu-check" aria-hidden="true" /><span class="sb-menu-label">{`${TANGENT_LABELS[tangent]} Tangents`}</span>
                 </ContextMenu.Item>}
               </For>
             </ContextMenu.Content>

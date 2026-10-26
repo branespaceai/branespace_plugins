@@ -7,8 +7,8 @@
  */
 import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import {
-  mapAnimation, mapTrack, modifierSpecs, moveKey, nodeAt, paramSpecs, sameValue, sceneAt, setKey, TRANSFORM_CHANNELS, withInterpolation,
-  withoutKeys, keyFrames, type Interpolation, type NodeAnimation, type ParamTracks, type TimeSettings, type Track, type TransformChannel,
+  mapAnimation, mapTrack, modifierSpecs, moveKey, nodeAt, paramSpecs, sameValue, sceneAt, setKey, TRANSFORM_CHANNELS, withTangents,
+  withoutKeys, keyFrames, type NodeAnimation, type ParamTracks, type Tangent, type TimeSettings, type Track, type TransformChannel,
 } from "./animation";
 import { fileCoordinate, fileScale, isObject, tidy, type ObjectNode, type StackEntry, type Transform, type Vec3 } from "./nodes";
 import type { Scene } from "./scene";
@@ -160,10 +160,10 @@ export function moveKeys(scene: Scene, ids: readonly string[], from: number, to:
   });
 }
 
-/** How the objects' keys at `frame` go on to the next ones. */
-export function setKeyInterpolation(scene: Scene, ids: readonly string[], frame: number, interpolation: Interpolation): Scene {
+/** The In and Out tangents of the objects' keys at `frame`. */
+export function setKeyTangents(scene: Scene, ids: readonly string[], frame: number, tangent: Tangent): Scene {
   return updateAnimated(scene, ids, (node) => {
-    const animation = mapAnimation(node.animation, (track) => withInterpolation(track, frame, interpolation));
+    const animation = mapAnimation(node.animation, (track) => withTangents(track, new Set([frame]), tangent));
     return sameAnimation(node.animation, animation) ? node : withKeys(node, animation);
   });
 }
