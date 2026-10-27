@@ -4,12 +4,14 @@
  * shown selected ones, with their evaluated meshes, materials and cameras.
  */
 import { nodeMesh } from "../document/evaluate";
-import { isGeometry } from "../document/nodes";
+import { isGeometry, isObject } from "../document/nodes";
 import type { Scene } from "../document/scene";
+import { matrixTransform, transformMatrix } from "../document/transforms";
 import { num } from "../geometry/objects/params";
+import { ancestorsOf, geometryMatrix, treeOrder, worldMatrix } from "../hierarchy/links";
 import { isGlb, readGltf } from "./gltf";
 import { gltfText, writeGltf } from "./gltfWrite";
-import { ExchangeError, type ExportScene, type ImportedModel, type UpAxis } from "./model";
+import { ExchangeError, type ExportCamera, type ExportMesh, type ExportNode, type ExportScene, type ImportedModel, type UpAxis } from "./model";
 import { readObj, writeObj } from "./obj";
 import { isBinaryStl, readStl, writeStl } from "./stl";
 import { is3ds, read3ds } from "./tds";
@@ -64,7 +66,7 @@ export interface ExportFormatInfo {
 export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = {
   glb: {
     label: "glTF binary (.glb)", extension: ".glb", mediaType: "model/gltf-binary", text: false,
-    note: "Objects keep their transforms, materials and cameras; one scene unit becomes one meter, and Y is up.",
+    note: "Objects keep their transforms, links, materials and cameras; one scene unit becomes one meter, and Y is up.",
   },
   gltf: {
     label: "glTF text (.gltf)", extension: ".gltf", mediaType: "model/gltf+json", text: true,
@@ -80,17 +82,33 @@ export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
   },
 };
 
-/** What an export holds: the shown objects, or the shown ones among `only`. */
+/**
+ * What an export holds: the shown objects, or the shown ones among `only`, with the tree they hang in. An
+ * object whose parent is left out hangs from the nearest exported object above it, or from the world.
+ */
 export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>; generator: string }): ExportScene {
   const materials = new Map(scene.materials.map((material) => [material.id, material]));
-  const shown = scene.nodes.filter((node) => node.type !== "foreign" && !node.hidden && (!options.only || options.only.has(node.id)));
-  const meshes = shown.filter(isGeometry).map((node) => {
-    const material = node.material === undefined ? undefined : materials.get(node.material);
-    return { name: node.name, mesh: nodeMesh(node), transform: node.transform, color: node.color, ...(material ? { material } : {}) };
-  });
-  const cameras = shown.flatMap((node) => node.type === "camera"
-    ? [{ name: node.name, transform: node.transform, fov: num(node.params, "fov"), targetDistance: num(node.params, "target_distance") }] : []);
-  return { name: scene.name, meshes, cameras, aspect: scene.render.width / scene.render.height, generator: options.generator };
+  const meshes: ExportMesh[] = [], cameras: ExportCamera[] = [], nodes: ExportNode[] = [];
+  const exported = new Map<string, number>();
+  for (const { node } of treeOrder(scene)) {
+    // Lights stay out: glTF lights fade with distance and Studio lights do not.
+    if (!isObject(node) || node.hidden || node.type === "light" || (options.only && !options.only.has(node.id))) continue;
+    const above = ancestorsOf(scene, node.id).find((id) => exported.has(id));
+    const world = worldMatrix(scene, node.id);
+    const transform = matrixTransform(above === undefined ? world : worldMatrix(scene, above).clone().invert().multiply(world), node.transform.rotation);
+    let entry: ExportNode = { name: node.name, transform, ...(above === undefined ? {} : { parent: exported.get(above)! }) };
+    if (isGeometry(node)) {
+      const material = node.material === undefined ? undefined : materials.get(node.material);
+      meshes.push({ name: node.name, mesh: nodeMesh(node), matrix: geometryMatrix(scene, node.id), color: node.color, ...(material ? { material } : {}) });
+      entry = { ...entry, mesh: meshes.length - 1, ...(node.offset ? { offset: transformMatrix(node.offset) } : {}) };
+    } else if (node.type === "camera") {
+      cameras.push({ name: node.name, fov: num(node.params, "fov"), targetDistance: num(node.params, "target_distance") });
+      entry = { ...entry, camera: cameras.length - 1 };
+    }
+    exported.set(node.id, nodes.length);
+    nodes.push(entry);
+  }
+  return { name: scene.name, meshes, cameras, nodes, aspect: scene.render.width / scene.render.height, generator: options.generator };
 }
 
 export function exportBlob(scene: ExportScene, format: ExportFormat, up: UpAxis): Blob {

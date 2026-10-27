@@ -3,33 +3,38 @@ import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-
 import { createLabel, type CreateKind } from "../app/editing";
 import { object, setColor, setName, setParam } from "../document/edits";
 import { hasKeyAt } from "../document/animation";
-import { CAMERA_KIND, isLightKind, isPlaceKind, LIGHT_KINDS, placeGroups, type ParamGroup } from "../document/lights";
-import { isGeometry, validName, type GeometryNode, type MeshNode, type ObjectNode } from "../document/nodes";
+import { CAMERA_KIND, DUMMY_KIND, isLightKind, isPlaceKind, LIGHT_KINDS, placeGroups, type ParamGroup } from "../document/lights";
+import { isGeometry, validName, type GeometryNode, type GroupNode, type MeshNode, type ObjectNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
+import { selectionUnits } from "../hierarchy/groups";
+import type { PivotMode } from "../interaction/tools";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import type { SubObjects } from "../app/subobjects";
 import { EditMeshRollouts } from "./EditMesh";
+import { HierarchyPanel, type PivotCommands } from "./HierarchyPanel";
 import { ModifierRollouts } from "./ModifierStack";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 import { TransformRollout } from "./TransformRollout";
 
-export type PanelTab = "create" | "modify";
+export type PanelTab = "create" | "modify" | "hierarchy";
 
-type Category = "geometry" | "lights" | "cameras";
+type Category = "geometry" | "lights" | "cameras" | "helpers";
 const CATEGORIES: readonly { readonly id: Category; readonly label: string; readonly kinds: readonly CreateKind[] }[] = [
   { id: "geometry", label: "Geometry", kinds: PRIMITIVE_KINDS },
   { id: "lights", label: "Lights", kinds: LIGHT_KINDS },
   { id: "cameras", label: "Cameras", kinds: [CAMERA_KIND] },
+  { id: "helpers", label: "Helpers", kinds: [DUMMY_KIND] },
 ];
-const categoryOf = (kind: CreateKind): Category => (isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : "geometry");
+const categoryOf = (kind: CreateKind): Category => (isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : kind === DUMMY_KIND ? "helpers" : "geometry");
 /** Whether a node is what the Create panel is making, so it can keep editing it. */
 const makes = (node: ObjectNode, kind: CreateKind) =>
-  node.type === "camera" ? kind === CAMERA_KIND : node.type !== "mesh" && node.kind === kind;
+  node.type === "camera" ? kind === CAMERA_KIND : node.type === "dummy" ? kind === DUMMY_KIND : node.type !== "mesh" && node.type !== "group" && node.kind === kind;
 /** The parameter rollouts of a kind of object: one for primitives and cameras, the classic ones for lights. */
 const groupsOf = (kind: CreateKind): readonly ParamGroup[] => (isPlaceKind(kind) ? placeGroups(kind) : [{ title: "Parameters", specs: PRIMITIVES[kind].params }]);
-const nodeGroups = (node: ObjectNode): readonly ParamGroup[] => (node.type === "camera" ? placeGroups(CAMERA_KIND) : node.type === "light" ? placeGroups(node.kind) : []);
+const nodeGroups = (node: ObjectNode): readonly ParamGroup[] =>
+  (node.type === "camera" ? placeGroups(CAMERA_KIND) : node.type === "dummy" ? placeGroups(DUMMY_KIND) : node.type === "light" ? placeGroups(node.kind) : []);
 
 export interface CommandPanelProps {
   session: DocumentSession;
@@ -48,15 +53,18 @@ export interface CommandPanelProps {
   subs: SubObjects;
   /** Collapse an object's stack into an editable mesh. */
   onCollapse(id: string): void;
+  /** What transforms change, as the Hierarchy tab's Adjust Pivot sets it, and its commands. */
+  pivotMode: PivotMode;
+  onPivotMode(mode: PivotMode): void;
+  pivotCommands: PivotCommands;
 }
 
-/** The Command Panel's Create and Modify tabs, with the classic rollouts. */
+/** The Command Panel's Create, Modify and Hierarchy tabs, with the classic rollouts. */
 export function CommandPanel(props: CommandPanelProps) {
   const { session } = props;
-  const single = () => {
-    const selection = session.selection();
-    return selection.length === 1 ? object(session.scene(), selection[0]) : undefined;
-  };
+  // A closed group counts as one object: its head.
+  const units = () => selectionUnits(session.scene(), session.selection());
+  const single = () => (units().length === 1 ? object(session.scene(), units()[0]) : undefined);
   const created = () => {
     const node = single();
     const kind = props.creating;
@@ -70,6 +78,7 @@ export function CommandPanel(props: CommandPanelProps) {
       <Tabs.List class="br-tab-list sb-panel-tab-list">
         <Tabs.Trigger class="br-tab" value="create">Create</Tabs.Trigger>
         <Tabs.Trigger class="br-tab" value="modify">Modify</Tabs.Trigger>
+        <Tabs.Trigger class="br-tab" value="hierarchy">Hierarchy</Tabs.Trigger>
         <Tabs.Indicator class="br-tab-indicator" />
       </Tabs.List>
       <Tabs.Content class="sb-panel-content" value="create">
@@ -96,7 +105,7 @@ export function CommandPanel(props: CommandPanelProps) {
           <For each={groupsOf(kind())}>{(group) =>
             <Rollout title={group.title}>
               <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
-                values={(created() as Exclude<ObjectNode, MeshNode> | undefined)?.params ?? props.creationParams(kind())}
+                values={(created() as Exclude<ObjectNode, MeshNode | GroupNode> | undefined)?.params ?? props.creationParams(kind())}
                 change={created() ? (scene, key, value) => setParam(scene, created()!.id, key, value) : undefined}
                 remember={(key, value) => props.onCreationParams(kind(), { ...props.creationParams(kind()), [key]: value })} />
             </Rollout>}
@@ -108,10 +117,14 @@ export function CommandPanel(props: CommandPanelProps) {
           <Match when={single()}>{(node) => <>
             <Show when={isGeometry(node()) ? node() as GeometryNode : undefined} fallback={<>
               <Rollout title="Name"><NameAndColor session={session} node={node()} color={false} /></Rollout>
+              <Show when={node().type === "group"}>
+                <p class="sb-panel-note">{(node() as GroupNode).open ? "An open group: its members are picked one by one; Group > Close makes it one object again."
+                  : "A closed group: a click on any member selects it all. Group > Open picks its members one by one."}</p>
+              </Show>
               <For each={nodeGroups(node())}>{(group) =>
                 <Rollout title={group.title}>
                   <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
-                    values={(node() as Exclude<ObjectNode, GeometryNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)}
+                    values={(node() as Exclude<ObjectNode, GeometryNode | GroupNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)}
                     keyed={(key) => hasKeyAt(node().animation?.params?.[key], session.frame())} />
                 </Rollout>}
               </For>
@@ -123,10 +136,13 @@ export function CommandPanel(props: CommandPanelProps) {
             </>}</Show>
             <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>
           </>}</Match>
-          <Match when={session.selection().length > 1}>
-            <p class="sb-panel-note">{session.selection().length} Objects Selected</p>
+          <Match when={units().length > 1}>
+            <p class="sb-panel-note">{units().length} Objects Selected</p>
           </Match>
         </Switch>
+      </Tabs.Content>
+      <Tabs.Content class="sb-panel-content" value="hierarchy">
+        <HierarchyPanel session={session} mode={props.pivotMode} onMode={props.onPivotMode} commands={props.pivotCommands} />
       </Tabs.Content>
     </Tabs>
   </aside>;

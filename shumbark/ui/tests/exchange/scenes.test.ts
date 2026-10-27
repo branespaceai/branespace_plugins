@@ -3,7 +3,8 @@ import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { assignMaterial } from "../../src/document/edits";
 import { MATERIAL_PARAMS } from "../../src/document/materials";
-import { nodeFromJson, type CameraNode, type LightNode, type MeshNode } from "../../src/document/nodes";
+import { nodeMesh } from "../../src/document/evaluate";
+import { nodeFromJson, type CameraNode, type DummyNode, type GeometryNode, type LightNode, type MeshNode, type SceneNode } from "../../src/document/nodes";
 import { newScene, type Scene } from "../../src/document/scene";
 import { rotationQuaternion } from "../../src/document/transforms";
 import { detectFormat, exportBlob, exportText, gatherExport, readModel } from "../../src/exchange/formats";
@@ -11,7 +12,8 @@ import { readGltf } from "../../src/exchange/gltf";
 import { placeModel, type ImportedMesh } from "../../src/exchange/model";
 import { read3ds } from "../../src/exchange/tds";
 import { defaults } from "../../src/geometry/objects/params";
-import { faceCount, vertexCount } from "../../src/geometry/mesh/polymesh";
+import { faceCount, meshBounds, vertexCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
+import { geometryMatrix } from "../../src/hierarchy/links";
 
 const red = { id: "mat1", name: "Red Lacquer", params: { ...defaults(MATERIAL_PARAMS), diffuse: "#c83c28", glossiness: 60, metalness: 20, opacity: 50 }, extraParams: {}, extra: {} };
 const studio = (): Scene => {
@@ -59,6 +61,50 @@ describe("glTF", () => {
     const back = readGltf(new TextEncoder().encode(text), "file");
     expect(back.objects.length).toBe(3);
     expect(exportText(gatherExport(studio(), { generator: "x" }), "glb", "y")).toBeUndefined();
+  });
+
+  it("keeps the tree: links, dummies, groups and pivots apart from their geometry come back where they stood", () => {
+    const nodes: SceneNode[] = [
+      nodeFromJson({ id: "n1", kind: "dummy", name: "Rig", params: { size: 10 }, transform: { position: [0, 0, 20], rotation: [0, 0, 45] } }),
+      nodeFromJson({ id: "n2", kind: "box", name: "Arm", color: "#1a9a70", params: { length: 4, width: 30, height: 4 }, parent: "n1",
+        transform: { position: [10, 0, 0], scale: [2, 1, 1] }, offset: { position: [0, 0, 5] } }),
+      nodeFromJson({ id: "n3", kind: "group", name: "Group001", parent: "n2", transform: { position: [0, 15, 0] } }),
+      nodeFromJson({ id: "n4", kind: "sphere", name: "Hand", color: "#3c73c8", params: { radius: 3 }, parent: "n3" }),
+    ];
+    const scene: Scene = { ...newScene(), nodes };
+    const json = JSON.parse(exportText(gatherExport(scene, { generator: "Shumbark test" }), "gltf", "y")!);
+    expect(json.nodes.map((node: { name: string; children?: number[] }) => [node.name, node.children ?? []])).toEqual([
+      ["Untitled", [1]], ["Rig", [2]], ["Arm", [3]], ["Group001", [4]], ["Hand", []],
+    ]);
+    const model = readGltf(new TextEncoder().encode(JSON.stringify(json)), "file");
+    expect(model.objects.map((object) => [object.kind, object.name, object.parent])).toEqual([
+      ["dummy", "Rig", undefined], ["mesh", "Arm", 0], ["dummy", "Group001", 1], ["mesh", "Hand", 2],
+    ]);
+    const placed = placeModel(newScene(), model, { up: model.up, scale: 1 }).scene;
+    const [rig, arm, group, hand] = placed.nodes as [DummyNode, MeshNode, DummyNode, MeshNode];
+    expect([arm.parent, group.parent, hand.parent]).toEqual([rig.id, arm.id, group.id]);
+    // Each mesh's geometry stands where it stood, the moved pivot's offset written into its vertices.
+    const middle = (target: Scene, id: string, mesh: PolyMesh) => {
+      const { min, max } = meshBounds(mesh);
+      return new Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2).applyMatrix4(geometryMatrix(target, id)).toArray();
+    };
+    close(middle(placed, arm.id, arm.mesh), middle(scene, "n2", nodeMesh(scene.nodes[1] as GeometryNode)));
+    close(middle(placed, hand.id, hand.mesh), middle(scene, "n4", nodeMesh(scene.nodes[3] as GeometryNode)));
+    // Exporting a child without its parent puts it where it stands in the world.
+    const alone = gatherExport(scene, { generator: "x", only: new Set(["n4"]) });
+    expect(alone.nodes.map((node) => [node.name, node.parent])).toEqual([["Hand", undefined]]);
+  });
+
+  it("reads a glTF node with several primitives as a dummy holding one object for each", () => {
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const uri = `data:application/octet-stream;base64,${Buffer.from(positions.buffer).toString("base64")}`;
+    const model = readGltf(new TextEncoder().encode(JSON.stringify({
+      asset: { version: "2.0" }, buffers: [{ byteLength: 36, uri }], bufferViews: [{ buffer: 0, byteLength: 36 }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }],
+      meshes: [{ name: "Chair", primitives: [{ attributes: { POSITION: 0 } }, { attributes: { POSITION: 0 } }] }],
+      nodes: [{ name: "Chair", mesh: 0 }], scenes: [{ nodes: [0] }],
+    })), "file");
+    expect(model.objects.map((object) => [object.kind, object.name, object.parent])).toEqual([["dummy", "Chair", undefined], ["mesh", "Chair 1", 0], ["mesh", "Chair 2", 0]]);
   });
 
   it("shares one mesh between instances, reads strips and fans, and refuses what it cannot reach", () => {

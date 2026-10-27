@@ -13,7 +13,7 @@ import { nodeMesh } from "../document/evaluate";
 import { MATERIAL_PARAMS, physical, type Material } from "../document/materials";
 import { isGeometry, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import { transformMatrix } from "../document/transforms";
+import { geometryMatrix } from "../hierarchy/links";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
 import { colorCube, skyColor, skyCube } from "../textures/environment";
@@ -125,7 +125,7 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
     const geometry = shadedGeometry(nodeMesh(node));
     const mesh = new Mesh(geometry);
     mesh.matrixAutoUpdate = false;
-    transformMatrix(node.transform, mesh.matrix);
+    mesh.matrix.copy(geometryMatrix(scene, node.id));
     const box = new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute).applyMatrix4(mesh.matrix);
     const material = node.material === undefined ? undefined : materials.get(node.material);
     // Glass is as thick as half the object's thinnest side, so a flat pane bends nothing and a ball bends like a ball.
@@ -137,7 +137,7 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
     disposables.push(geometry, surface);
     if (material && physical(material.params).reflection > 0) reflective.push({ mesh: mesh as Reflective["mesh"], box });
   }
-  const box = sceneBounds({ ...scene, nodes: scene.nodes.filter(isGeometry) });
+  const box = sceneBounds(scene, new Set(scene.nodes.filter(isGeometry).map((node) => node.id)));
   const bounds = new Sphere();
   if (box) bounds.set(new Vector3(...box.min).add(new Vector3(...box.max)).multiplyScalar(0.5), new Vector3(...box.max).sub(new Vector3(...box.min)).length() / 2);
   const radius = Math.max(bounds.radius, 1e-3);

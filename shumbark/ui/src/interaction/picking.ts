@@ -8,8 +8,9 @@ import type { Scene } from "../document/scene";
 import { meshBounds, triangulateCorners, uniqueEdges, type PolyMesh } from "../geometry/mesh/polymesh";
 import { nodeMesh } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
-import { transformMatrix } from "../document/transforms";
+import { geometryMatrix, inWorld } from "../hierarchy/links";
 import { toScreen, type ViewCamera } from "../viewports/camera";
+import { groupBox } from "../viewports/groupBoxes";
 import { iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
 
 export interface Pickable {
@@ -34,16 +35,26 @@ const cached = <T>(map: WeakMap<PolyMesh, T>, mesh: PolyMesh, make: (mesh: PolyM
   return value;
 };
 
-/** Objects that can be picked: shown, not frozen, of a kind this release knows. */
+/**
+ * Objects that can be picked, where the scene's links put them: shown, not frozen, of a kind this release
+ * knows. An open group's head is picked by its box.
+ */
 export function pickables(scene: Scene): Pickable[] {
   const size = iconSize(scene.grid.spacing);
+  const lineItem = (id: string, positions: Float32Array, matrix: Matrix4): Pickable => ({
+    id, matrix, mesh: { positions, faceStarts: new Uint32Array(1), faceVertices: new Uint32Array(0), smoothing: new Uint32Array(0) },
+    lines: Uint32Array.from({ length: positions.length / 3 }, (_, index) => index),
+  });
   return scene.nodes.flatMap((node): Pickable[] => {
     if (node.type === "foreign" || node.hidden || node.frozen) return [];
-    if (isGeometry(node)) return [{ id: node.id, mesh: nodeMesh(node), matrix: transformMatrix(node.transform) }];
+    if (isGeometry(node)) return [{ id: node.id, mesh: nodeMesh(node), matrix: geometryMatrix(scene, node.id) }];
+    if (node.type === "group") {
+      const box = node.open ? groupBox(scene, node) : undefined;
+      return box ? [lineItem(node.id, box.lines, box.matrix)] : [];
+    }
     if (!isIcon(node)) return [];
-    const positions = iconLines(node, size);
-    const mesh: PolyMesh = { positions, faceStarts: new Uint32Array(1), faceVertices: new Uint32Array(0), smoothing: new Uint32Array(0) };
-    return [{ id: node.id, mesh, matrix: iconMatrix(node), lines: Uint32Array.from({ length: positions.length / 3 }, (_, index) => index) }];
+    const placed = inWorld(scene, node);
+    return [lineItem(node.id, iconLines(placed, size), iconMatrix(placed))];
   });
 }
 

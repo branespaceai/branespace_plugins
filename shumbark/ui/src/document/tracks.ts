@@ -10,6 +10,7 @@ import {
   FRAME_LIMIT, keyFrames, modifierSpecs, nodeAt, paramSpecs, TRANSFORM_CHANNELS, valueNumbers, withNumber, withSlopes, withTangents,
   type Key, type NodeAnimation, type ParamTracks, type Tangent, type Track, type TransformChannel,
 } from "./animation";
+import { ancestorsOf, treeOrder } from "../hierarchy/links";
 import { fileCoordinate, fileScale, isObject, tidy, type ObjectNode, type Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -84,17 +85,25 @@ export interface TrackRow {
   /** Set for a track; an object's own row sums up its tracks. */
   readonly path?: TrackPath;
   readonly frames: readonly number[];
+  /** The listed objects the row's object hangs from, the outermost first: collapsing any of them hides the row. */
+  readonly within: readonly string[];
 }
 
-/** The rows of Track View: each animated object (only those among `only`, when given), then its tracks. */
+/**
+ * The rows of Track View: each animated object (only those among `only`, when given), then its tracks. Objects
+ * come as they hang, each under the listed objects it hangs from.
+ */
 export function trackRows(scene: Scene, only?: ReadonlySet<string>): TrackRow[] {
   const rows: TrackRow[] = [];
-  for (const node of scene.nodes) {
+  const listed = new Set<string>();
+  for (const { node } of treeOrder(scene)) {
     if (!isObject(node) || (only && !only.has(node.id))) continue;
     const paths = objectTracks(node);
     if (paths.length === 0) continue;
-    rows.push({ id: node.id, label: node.name, node: node.id, frames: keyFrames(node) });
-    for (const path of paths) rows.push({ id: pathId(path), label: trackLabel(node, path), node: node.id, path, frames: (trackOf(node, path) ?? []).map((key) => key.frame) });
+    const within = ancestorsOf(scene, node.id).filter((id) => listed.has(id)).reverse();
+    listed.add(node.id);
+    rows.push({ id: node.id, label: node.name, node: node.id, frames: keyFrames(node), within });
+    for (const path of paths) rows.push({ id: pathId(path), label: trackLabel(node, path), node: node.id, path, frames: (trackOf(node, path) ?? []).map((key) => key.frame), within });
   }
   return rows;
 }

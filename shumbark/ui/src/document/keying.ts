@@ -3,14 +3,15 @@
  * back into the stored scene. With Auto Key on, a changed value becomes a key at that frame; at any frame but
  * 0, a value's first key also keys frame 0 with the value it had, as the classic Animate button did. With
  * Auto Key off, a value that has keys moves all of them by the change (scale by its ratio), and one without
- * keys simply changes. New and deleted objects, modifiers and everything else apply as they are.
+ * keys simply changes. New and deleted objects, modifiers and everything else apply as they are. Links and
+ * pivots hold at every frame, so an edit that links, unlinks or moves a pivot apart from its geometry never keys.
  */
 import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import {
   mapAnimation, mapTrack, modifierSpecs, moveKey, nodeAt, paramSpecs, sameValue, sceneAt, setKey, TRANSFORM_CHANNELS, withTangents,
   withoutKeys, keyFrames, type NodeAnimation, type ParamTracks, type Tangent, type TimeSettings, type Track, type TransformChannel,
 } from "./animation";
-import { fileCoordinate, fileScale, isObject, tidy, type ObjectNode, type StackEntry, type Transform, type Vec3 } from "./nodes";
+import { fileCoordinate, fileScale, isGeometry, isObject, tidy, type ObjectNode, type SceneNode, type StackEntry, type Transform, type Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
 /** Where edits land: the current frame, and whether Auto Key is on. */
@@ -20,10 +21,11 @@ export interface Keying {
 }
 
 /** The stored scene after `update` changed the scene as it stands at the keying's frame. */
-export function applyAtFrame(stored: Scene, keying: Keying, update: (scene: Scene) => Scene): Scene {
-  const shown = sceneAt(stored, keying.frame);
+export function applyAtFrame(stored: Scene, given: Keying, update: (scene: Scene) => Scene): Scene {
+  const shown = sceneAt(stored, given.frame);
   const edited = update(shown);
   if (edited === shown) return stored;
+  const keying = given.autoKey && restructures(shown, edited) ? { ...given, autoKey: false } : given;
   // Nothing is animated and nothing will be: the edit is the result.
   if (shown === stored && !(keying.autoKey && keying.frame !== 0)) return edited;
   const kept = new Map(stored.nodes.map((node) => [node.id, node]));
@@ -34,6 +36,18 @@ export function applyAtFrame(stored: Scene, keying: Keying, update: (scene: Scen
     return node === was ? own : writeBack(own, was, node, keying);
   });
   return { ...edited, nodes };
+}
+
+const parentId = (node: SceneNode) => (node.type === "foreign" ? undefined : node.parent);
+const offsetOf = (node: SceneNode) => (isGeometry(node) ? node.offset : undefined);
+
+/** Whether an edit linked, unlinked or moved a pivot apart from its geometry. */
+function restructures(before: Scene, after: Scene): boolean {
+  const was = new Map(before.nodes.map((node) => [node.id, node]));
+  return after.nodes.some((node) => {
+    const old = was.get(node.id);
+    return old !== undefined && old !== node && (parentId(old) !== parentId(node) || offsetOf(old) !== offsetOf(node));
+  });
 }
 
 type Shift<V> = (value: V, old: V, now: V) => V;

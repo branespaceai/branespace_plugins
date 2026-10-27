@@ -132,7 +132,7 @@ describe(".shumbark files", () => {
     expect(opened.scene.extra).toEqual({ lights: [{ kind: "sky" }] });
     const again = await decodeSceneFile(await encodeSceneFile(opened.scene, [], compute), compute);
     expect(again.scene).toEqual(opened.scene);
-    await expect(decodeSceneFile(await encode({ ...future, version: 2 }), compute)).rejects.toThrow(/newer release/);
+    await expect(decodeSceneFile(await encode({ ...future, version: 3 }), compute)).rejects.toThrow(/newer release/);
     await expect(decodeSceneFile(await encode({ ...future, units: "parsecs" }), compute)).rejects.toThrow(/units/);
   });
 });

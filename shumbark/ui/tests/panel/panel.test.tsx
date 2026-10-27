@@ -10,6 +10,7 @@ import { createSpecs, type CreateKind } from "../../src/app/editing";
 import { createSubObjects } from "../../src/app/subobjects";
 import { collapseNodes } from "../../src/document/editmesh";
 import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
+import type { PivotCommands } from "../../src/panel/HierarchyPanel";
 
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });
@@ -25,7 +26,8 @@ function mount(tab: PanelTab, creating?: CreateKind) {
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
-    subs={subs} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))} />, root);
+    subs={subs} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
+    pivotMode="objects" onPivotMode={() => undefined} pivotCommands={new Proxy({}, { get: () => () => undefined }) as PivotCommands} />, root);
   return { root, session, params, subs };
 }
 

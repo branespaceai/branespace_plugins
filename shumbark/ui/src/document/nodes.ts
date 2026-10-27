@@ -1,14 +1,15 @@
 /**
  * Scene nodes, as stored in the SCNE chunk: parametric objects and editable meshes (with modifier stacks and an
- * optional material), lights and cameras, each with a transform. An editable mesh's arrays live in a MESH chunk;
- * the node names them by a key.
+ * optional material), lights, cameras, dummies and group heads, each with a transform. A node may hang from a
+ * parent, and its transform is then relative to the parent's (see hierarchy/links.ts). An editable mesh's arrays
+ * live in a MESH chunk; the node names them by a key.
  */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { isModifierKind, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { AnimationError, animationFromJson, animationToJson, modifierSpecs, type NodeAnimation, type TransformChannel } from "./animation";
-import { CAMERA_KIND, CAMERA_PARAMS, LIGHT_FILE_KINDS, LIGHT_KINDS, LIGHT_PARAMS, type LightKind } from "./lights";
+import { CAMERA_KIND, CAMERA_PARAMS, DUMMY_KIND, DUMMY_PARAMS, GROUP_KIND, LIGHT_FILE_KINDS, LIGHT_KINDS, LIGHT_PARAMS, type LightKind } from "./lights";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -31,6 +32,10 @@ export interface PrimitiveNode {
   readonly modifiers: readonly StackEntry[];
   /** The scene material it wears, by id; without one it renders in its wire colour. */
   readonly material?: string;
+  /** The node it hangs from, by id; its transform is then relative to the parent's. */
+  readonly parent?: string;
+  /** Where the geometry sits relative to the pivot (the transform), once the pivot was moved apart from it. */
+  readonly offset?: Transform;
   /** Its keys; the transform, parameters and modifiers above hold the values it has where it has none. */
   readonly animation?: NodeAnimation;
   /** Parameters and fields from a newer release, written back unchanged. */
@@ -66,6 +71,8 @@ export interface MeshNode {
   readonly frozen: boolean;
   readonly modifiers: readonly StackEntry[];
   readonly material?: string;
+  readonly parent?: string;
+  readonly offset?: Transform;
   readonly animation?: NodeAnimation;
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -81,6 +88,7 @@ export interface LightNode {
   readonly transform: Transform;
   readonly hidden: boolean;
   readonly frozen: boolean;
+  readonly parent?: string;
   readonly animation?: NodeAnimation;
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
@@ -95,8 +103,38 @@ export interface CameraNode {
   readonly transform: Transform;
   readonly hidden: boolean;
   readonly frozen: boolean;
+  readonly parent?: string;
   readonly animation?: NodeAnimation;
   readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/** A Dummy: a box that never renders, for other objects to hang from. */
+export interface DummyNode {
+  readonly type: "dummy";
+  readonly id: string;
+  readonly name: string;
+  readonly params: ParamValues;
+  readonly transform: Transform;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly parent?: string;
+  readonly animation?: NodeAnimation;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/** A group's head: its members hang from it. While the group is closed, a click on any member takes the whole group. */
+export interface GroupNode {
+  readonly type: "group";
+  readonly id: string;
+  readonly name: string;
+  readonly open: boolean;
+  readonly transform: Transform;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly parent?: string;
+  readonly animation?: NodeAnimation;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 
@@ -105,8 +143,8 @@ export interface ForeignNode { readonly type: "foreign"; readonly id: string; re
 
 /** Everything that has geometry: drawn as surfaces, modified and given materials alike. */
 export type GeometryNode = PrimitiveNode | MeshNode;
-/** Everything this release knows: selected, transformed, hidden, frozen, cloned and deleted alike. */
-export type ObjectNode = GeometryNode | LightNode | CameraNode;
+/** Everything this release knows: selected, transformed, linked, hidden, frozen, cloned and deleted alike. */
+export type ObjectNode = GeometryNode | LightNode | CameraNode | DummyNode | GroupNode;
 export type SceneNode = ObjectNode | ForeignNode;
 export const isGeometry = (node: SceneNode): node is GeometryNode => node.type === "primitive" || node.type === "mesh";
 export const isObject = (node: SceneNode): node is ObjectNode => node.type !== "foreign";
@@ -116,9 +154,10 @@ export class NodeError extends Error {}
 export const MAX_NODES = 100000;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
-const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers", "material", "animation"]);
-const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers", "material", "animation"]);
-const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen", "animation"]);
+const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation"]);
+const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation"]);
+const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen", "parent", "animation"]);
+const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden", "frozen", "parent", "animation"]);
 const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
 const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params"]);
 /** The largest coordinate a scene file accepts, in scene units. */
@@ -156,20 +195,30 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   if (!id) throw new NodeError("A scene node has no valid id.");
   const isMesh = item.kind === MESH_KIND;
   const light = LIGHT_BY_FILE_KIND.get(String(item.kind));
-  const isCamera = item.kind === CAMERA_KIND;
-  if (!isMesh && !light && !isCamera && !isPrimitiveKind(item.kind)) return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
+  const isCamera = item.kind === CAMERA_KIND, isDummy = item.kind === DUMMY_KIND, isGroup = item.kind === GROUP_KIND;
+  if (!isMesh && !light && !isCamera && !isDummy && !isGroup && !isPrimitiveKind(item.kind)) {
+    return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
+  }
   if (!validName(name)) throw new NodeError(`Node ${id} has an invalid name.`);
   for (const flag of ["hidden", "frozen"]) {
     if (item[flag] !== undefined && typeof item[flag] !== "boolean") throw new NodeError(`Node ${name} has an invalid ${flag} flag.`);
   }
-  const placed = { id, name, transform: transformFromJson(item.transform, name), hidden: item.hidden === true, frozen: item.frozen === true };
-  if (light || isCamera) {
-    const specs = light ? LIGHT_PARAMS[light] : CAMERA_PARAMS;
+  if (item.parent !== undefined && (typeof item.parent !== "string" || !ID.test(item.parent) || item.parent === id)) throw new NodeError(`Node ${name} names an invalid parent.`);
+  const placed = {
+    id, name, transform: transformFromJson(item.transform, name), hidden: item.hidden === true, frozen: item.frozen === true,
+    ...(typeof item.parent === "string" ? { parent: item.parent } : {}),
+  };
+  if (isGroup) {
+    if (item.open !== undefined && typeof item.open !== "boolean") throw new NodeError(`Group ${name} has an invalid open flag.`);
+    const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !GROUP_KNOWN.has(key)));
+    return { type: "group", ...placed, ...readAnimation(item.animation, name, [], []), open: item.open === true, extra };
+  }
+  if (light || isCamera || isDummy) {
+    const specs = light ? LIGHT_PARAMS[light] : isCamera ? CAMERA_PARAMS : DUMMY_PARAMS;
     const read = readStoredParams(specs, item.params, name);
     const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !PLAIN_KNOWN.has(key)));
-    const keyed = { ...placed, ...readAnimation(item.animation, name, specs, []) };
-    return light ? { type: "light", ...keyed, kind: light, params: read.params, extraParams: read.extra, extra }
-      : { type: "camera", ...keyed, params: read.params, extraParams: read.extra, extra };
+    const keyed = { ...placed, ...readAnimation(item.animation, name, specs, []), params: read.params, extraParams: read.extra, extra };
+    return light ? { type: "light", ...keyed, kind: light } : isCamera ? { type: "camera", ...keyed } : { type: "dummy", ...keyed };
   }
   if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
   if (item.material !== undefined && (typeof item.material !== "string" || !ID.test(item.material))) throw new NodeError(`Node ${name} names an invalid material.`);
@@ -177,6 +226,7 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   const common = {
     ...placed, color: Number.parseInt(item.color.slice(1), 16), modifiers,
     ...(typeof item.material === "string" ? { material: item.material } : {}),
+    ...(item.offset === undefined ? {} : { offset: transformFromJson(item.offset, name, "pivot offset") }),
   };
   if (isMesh) {
     const mesh = typeof item.mesh === "string" ? meshes.get(item.mesh) : undefined;
@@ -257,17 +307,21 @@ export function nextModifierId(entries: readonly StackEntry[]): string {
 /** Write a node; `meshKey` names an editable mesh's MESH record. */
 export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string): Record<string, unknown> {
   if (node.type === "foreign") return { ...node.raw };
-  const transform = { position: [...node.transform.position], rotation: [...node.transform.rotation], scale: [...node.transform.scale] };
-  // Files without keys, modifiers or materials stay as they were before those existed.
+  const transform = transformToJson(node.transform);
+  // Files without keys, modifiers, materials or links stay as they were before those existed.
   const keys = node.animation ? { animation: animationToJson(node.animation) } : {};
-  if (node.type === "light" || node.type === "camera") {
-    const kind = node.type === "light" ? LIGHT_FILE_KINDS[node.kind] : CAMERA_KIND;
-    return { ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, transform, hidden: node.hidden, frozen: node.frozen, ...keys };
+  const placed = { transform, hidden: node.hidden, frozen: node.frozen, ...(node.parent ? { parent: node.parent } : {}) };
+  if (node.type === "group") return { ...node.extra, id: node.id, name: node.name, kind: GROUP_KIND, open: node.open, ...placed, ...keys };
+  if (node.type === "light" || node.type === "camera" || node.type === "dummy") {
+    const kind = node.type === "light" ? LIGHT_FILE_KINDS[node.kind] : node.type === "camera" ? CAMERA_KIND : DUMMY_KIND;
+    return { ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, ...placed, ...keys };
   }
   const common = {
     transform, color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
     ...(node.modifiers.length ? { modifiers: node.modifiers.map(modifierToJson) } : {}),
     ...(node.material ? { material: node.material } : {}),
+    ...(node.parent ? { parent: node.parent } : {}),
+    ...(node.offset ? { offset: transformToJson(node.offset) } : {}),
     ...keys,
   };
   if (node.type === "mesh") {
@@ -281,15 +335,26 @@ export function validName(name: string): boolean {
   return name.trim() !== "" && name.length <= 120 && !/[\u0000-\u001f\u007f]/.test(name);
 }
 
-function transformFromJson(value: unknown, name: string): Transform {
+const transformToJson = (transform: Transform) => ({ position: [...transform.position], rotation: [...transform.rotation], scale: [...transform.scale] });
+
+/** A foreign node's transform as far as it can be read, so what hangs from it stands where it should; else none. */
+export function foreignTransform(node: ForeignNode): Transform {
+  try {
+    return transformFromJson(node.raw.transform, node.name);
+  } catch {
+    return IDENTITY;
+  }
+}
+
+function transformFromJson(value: unknown, name: string, what = "transform"): Transform {
   if (value === undefined) return IDENTITY;
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NodeError(`Node ${name} has a malformed transform.`);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NodeError(`Node ${name} has a malformed ${what}.`);
   const item = value as Record<string, unknown>;
   const vector = (key: string, fallback: Vec3, check: (v: number) => boolean): Vec3 => {
     const raw = item[key];
     if (raw === undefined) return fallback;
     if (!Array.isArray(raw) || raw.length !== 3 || !raw.every((v) => typeof v === "number" && Number.isFinite(v) && check(v))) {
-      throw new NodeError(`Node ${name} has an invalid ${key}.`);
+      throw new NodeError(`Node ${name} has an invalid ${what === "transform" ? key : `${what} ${key}`}.`);
     }
     return [raw[0], raw[1], raw[2]] as Vec3;
   };

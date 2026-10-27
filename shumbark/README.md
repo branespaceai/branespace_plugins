@@ -4,15 +4,15 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.12 is an R&D preview: you can build scenes from the standard
+Release 0.0.13 is an R&D preview: you can build scenes from the standard
 primitives, move, rotate, scale and copy them, shape them with a modifier
 stack, edit them as meshes, give them materials with maps, reflections and
-glass, light them with lights and a sky, place cameras, animate them with
-keys and shape the animation in Track View, render images and frame
-sequences with soft shadows, ambient occlusion and fog, and bring models
-in from and out to other programs.
+glass, light them with lights and a sky, place cameras, link objects into
+hierarchies and groups, animate them with keys and shape the animation in
+Track View, render images and frame sequences with soft shadows, ambient
+occlusion and fog, and bring models in from and out to other programs.
 
-## What works in 0.0.12
+## What works in 0.0.13
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -20,7 +20,7 @@ in from and out to other programs.
   base or radius, and each further click sets the height or second radius.
   Objects build on the plane each view faces, or on the home grid in
   Perspective.
-- **Command Panel**: Create and Modify tabs with Name and Color and the
+- **Command Panel**: Create, Modify and Hierarchy tabs with Name and Color and the
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
   value. The Create tab keeps your values for the next object.
@@ -68,6 +68,10 @@ in from and out to other programs.
   only beyond Decay Start. Hidden lights still shine. Once the scene has a
   light, or a sky that lights it, the viewports and renders use those
   instead of the default lights.
+- **Dummies**: Dummy under Helpers in the Create tab (or the Model menu).
+  Click in a viewport to place one on the construction plane, a box as
+  wide as its Size every way. A dummy never renders; it is there for other
+  objects to hang from, to move, turn or animate them together.
 - **Cameras**: Free Camera under Cameras in the Create tab, or Model >
   Create Camera From View (Ctrl+C, ⌘C on a Mac), which matches the
   Perspective view. A camera has a horizontal field of view and a target
@@ -143,6 +147,46 @@ in from and out to other programs.
   keys. Undo, Redo and Delete work inside the window, every edit is an undo
   step of its own, and tangents are saved with the keys. Scenes saved by
   0.0.11 open with their keys as they were.
+- **Hierarchies**: Select and Link (the Link button, or Edit > Select and
+  Link): press on an object, or on the selection, drag to the object it
+  should hang from and let go there; a line follows the pointer and the
+  status line names the parent under it. Unlink Selection lets the selected
+  objects hang from nothing again. An object that hangs from another
+  follows it wherever it moves, turns, scales or is animated to, in the
+  viewports, renders and exports. Linking and unlinking keep each object
+  where it stands, keys included: its keys are carried into the new
+  parent's space, so while the parents keep still the object moves exactly
+  as before, and a spin stays a spin. Links never become keys, whatever
+  Auto Key says, and a link that would loop is refused. Moving, turning or
+  scaling a selection moves the objects whose parents are not selected, and
+  the rest follow. Deleting an object lets what hung from it hang from the
+  next object above, where it stands; copies hang where their originals
+  hang, or from the copy of a parent copied with them. The Transform
+  rollout's values are relative to the parent, and says so. Select by Name
+  (Display Subtree) and Track View list objects under the objects they
+  hang from.
+- **Pivots** (Hierarchy tab, Adjust Pivot): Affect Pivot Only makes Move
+  and Rotate change only the selection's pivots, leaving the geometry and
+  what hangs from it where they stand; Affect Object Only makes Move, Rotate
+  and Scale change only the geometry, about its pivot, which stays, as do
+  the children. Alignment centres the pivot on the geometry (Center to
+  Object), or the geometry on the pivot (Center to Pivot), and turns either
+  to the other's axes or to the world's; Reset Pivot puts the pivot back at
+  the geometry's own centre and axes. Pivot changes never key: an animated
+  pivot's keys move with it. Leaving the Hierarchy tab turns both modes
+  off. Link Info says what the selected object hangs from and how many
+  objects hang from it.
+- **Groups** (Group menu): Group… gathers the selection under a new closed
+  group head, named in a dialog, at the middle of its geometry and turned
+  with the world. A click on any member then selects the whole group,
+  which moves, turns, scales, hides, copies and deletes as one; the status
+  line counts it as one group. Open lets its members be picked one by one
+  and shows the group as a pink box, which a click selects; Close makes it
+  one object again. Attach waits for a click on the group the selection
+  should join, Detach takes selected members out of an open group, Ungroup
+  takes the head away and Explode takes away every group inside as well,
+  each object staying where it stands. A group whose members all leave
+  goes too.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
@@ -171,18 +215,23 @@ in from and out to other programs.
   one undo step. Polygons stay polygons, smoothing comes from the file's
   smoothing groups or normals, objects keep the transforms the file gives
   them, and glTF and `.3ds` materials, lights (`.3ds`) and cameras come
-  along. Textures, animation, data in separate files and compressed glTF
+  along. glTF objects keep the tree they hang in; a node with nothing of
+  its own to show but something hanging from it, or with several parts,
+  becomes a dummy. Textures, animation, data in separate files and compressed glTF
   geometry are left out, and the dialog says what was.
 - **Export** (File > Export…): glTF binary (`.glb`), glTF text (`.gltf`,
   data embedded), OBJ or binary STL, of the shown objects or the shown
   selected ones, through Branespace's export dialog. glTF keeps transforms,
-  materials (without their maps) and cameras, with Y up and one unit as one
-  meter; OBJ writes
+  links (dummies and group heads become nodes of their own; geometry apart
+  from its pivot is written where it sits), materials (without their maps)
+  and cameras, with Y up and one unit as one meter; an object exported
+  without its parent stands where it stands in the world. OBJ writes
   normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
   Lights are not exported. Text formats can also be copied to the
   clipboard.
 - **Transform rollout** (Modify tab): position, rotation and scale of the
-  selected object as spinners.
+  selected object as spinners, relative to its parent when it hangs from
+  one.
 - **Hold and Fetch** (Edit menu): keep the scene in memory and bring it
   back later, as one undo step.
 - **Hide and Freeze** (View menu): hide the selection or everything else,
@@ -197,8 +246,8 @@ in from and out to other programs.
   Perspective shaded, with default lights that follow each view until the
   scene has lights. Objects show their material, or else their colour, and
   a sky that lights the scene shows as light from above and the ground.
-- **Main menu**: File, Edit, View, Model, Animation, Materials, Rendering
-  and Help. Once a menu is open, moving the pointer over another title
+- **Main menu**: File, Edit, Group, View, Model, Animation, Materials,
+  Rendering and Help. Once a menu is open, moving the pointer over another title
   opens that one, and the arrow keys move between menus.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
@@ -208,7 +257,10 @@ in from and out to other programs.
   Rotate buttons for a mouse or trackpad without a middle button.
 - **Scene files**: New, Open, Save, Save As and Export Scene Description
   (JSON). Scene Settings edits the scene name, units and grid spacing.
-  Imported files are read once and never written back.
+  Imported files are read once and never written back. A scene with links
+  or pivots apart from their geometry is saved as scene version 2, which
+  0.0.12 and earlier refuse to open rather than show its objects in the
+  wrong place; other scenes stay version 1.
 - **System Check** (Help menu): measured facts about the browser, the
   graphics and the background worker.
 

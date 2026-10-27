@@ -7,6 +7,7 @@ import { viewCamera, type ViewCamera } from "./camera";
 import type { Scene as SceneDocument, GridSettings } from "../document/scene";
 import { GRID_PLANES, gridLines, gridPlaneFor, MIN_MINOR_SPACING_PX, type GridPlane } from "./grid";
 import { GIZMO_LAYER, TransformGizmo, type GizmoState } from "./gizmo";
+import { GroupBoxes } from "./groupBoxes";
 import { ICON_LAYER, SceneIcons } from "./icons";
 import type { SlotRect } from "./layout";
 import { aimDefaultLight, DEFAULT_LIGHTING, SceneLights } from "./lighting";
@@ -40,6 +41,7 @@ export class ViewportRenderer {
   /** Redraws when a map's picture has decoded. */
   readonly #objects = new SceneObjects(() => this.invalidate());
   readonly #icons = new SceneIcons();
+  readonly #groups = new GroupBoxes();
   readonly #overlay = new SubObjectOverlay();
   readonly #gizmo = new TransformGizmo();
   readonly #lights = new SceneLights();
@@ -62,7 +64,7 @@ export class ViewportRenderer {
     this.#renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     this.#renderer.autoClear = false;
     this.#defaultLights.add(new AmbientLight(0xffffff, DEFAULT_LIGHTING.ambient), this.#key, this.#fill);
-    this.#scene.add(this.#objects.root, this.#icons.root, this.#overlay.root, this.#gizmo.root, this.#lights.root, this.#defaultLights);
+    this.#scene.add(this.#objects.root, this.#icons.root, this.#groups.root, this.#overlay.root, this.#gizmo.root, this.#lights.root, this.#defaultLights);
     canvas.addEventListener("webglcontextlost", this.#onLost);
     canvas.addEventListener("webglcontextrestored", this.#onRestored);
   }
@@ -112,9 +114,10 @@ export class ViewportRenderer {
   setObjects(scene: SceneDocument, selection: readonly string[]): void {
     const objects = this.#objects.sync(scene, selection);
     const icons = this.#icons.sync(scene, selection);
+    const groups = this.#groups.sync(scene, selection);
     const lights = this.#lights.sync(scene);
     this.#defaultLights.visible = !this.#lights.active;
-    if (objects || icons || lights) this.invalidate();
+    if (objects || icons || groups || lights) this.invalidate();
   }
 
   /** The sub-object overlay of the editable mesh being edited, or none. */
@@ -166,6 +169,7 @@ export class ViewportRenderer {
     this.#disposeGrids();
     this.#objects.dispose();
     this.#icons.dispose();
+    this.#groups.dispose();
     this.#lights.dispose();
     this.#overlay.dispose();
     this.#gizmo.dispose();

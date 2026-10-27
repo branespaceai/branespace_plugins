@@ -1,22 +1,25 @@
 /**
- * Lights and cameras drawn as line icons in every viewport, as in the classic modeller: yellow lights, blue
- * cameras, white while selected. Icons are sized from the home grid and drawn in the object's own space with
- * its scale applied; a selected spot light also shows its hotspot and falloff cones, a directional light its
- * beam and a camera its field of view out to the target distance, none of which is picked.
+ * Lights, cameras and dummies drawn as line icons in every viewport, as in the classic modeller: yellow lights,
+ * blue cameras, cyan dummies, white while selected. Light and camera icons are sized from the home grid, a
+ * dummy by its own Size, and each is drawn in the object's own space with its scale (its parents' included)
+ * applied; a selected spot light also shows its hotspot and falloff cones, a directional light its beam and a
+ * camera its field of view out to the target distance, none of which is picked.
  */
 import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4 } from "three";
-import type { CameraNode, LightNode, ObjectNode, SceneNode } from "../document/nodes";
+import type { CameraNode, DummyNode, LightNode, ObjectNode, SceneNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
+import { inWorld } from "../hierarchy/links";
 import { num } from "../geometry/objects/params";
 import { FROZEN_COLOR, SELECTION_COLOR } from "./objects";
 
-export type IconNode = LightNode | CameraNode;
-export const isIcon = (node: SceneNode): node is IconNode => node.type === "light" || node.type === "camera";
+export type IconNode = LightNode | CameraNode | DummyNode;
+export const isIcon = (node: SceneNode): node is IconNode => node.type === "light" || node.type === "camera" || node.type === "dummy";
 
 export const ICON_LAYER = 10;
 export const LIGHT_ICON_COLOR = 0xffe15a;
 export const CAMERA_ICON_COLOR = 0x6ab0ff;
+export const DUMMY_ICON_COLOR = 0x3ec8c0;
 const CONE_COLOR = 0x9fd4ff;
 /** Spot cones and directional beams reach this many icon sizes. */
 const BEAM = 6;
@@ -25,15 +28,28 @@ const RING = 16;
 /** The icon size for a grid spacing: one grid square, so icons keep their size against the grid. */
 export const iconSize = (spacing: number) => spacing;
 
-/** The icon's object-to-world matrix: the transform without its scale, which the icon's lines carry instead. */
+/**
+ * The icon's object-to-world matrix: the transform without its scale, which the icon's lines carry instead.
+ * Pass the node as it stands in the world (see `inWorld`).
+ */
 export function iconMatrix(node: IconNode, target = new Matrix4()): Matrix4 {
   return transformMatrix({ ...node.transform, scale: [1, 1, 1] }, target);
+}
+
+/** A dummy's box: twelve edges, as wide as its Size every way round the pivot. */
+function dummyBox(out: number[], size: number): void {
+  const h = size / 2;
+  for (const [a, b] of [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]] as const) {
+    const corner = (index: number) => [index & 1 ? h : -h, index & 2 ? h : -h, index & 4 ? h : -h];
+    out.push(...corner(a), ...corner(b));
+  }
 }
 
 /** The icon's lines as point pairs (x, y, z each) in the icon's space; the part that picking uses. */
 export function iconLines(node: IconNode, size: number): Float32Array {
   const out: number[] = [];
   if (node.type === "camera") cameraBody(out, size);
+  else if (node.type === "dummy") dummyBox(out, num(node.params, "size"));
   else if (node.kind === "omni") octahedron(out, size * 0.5);
   else if (node.kind === "spot") { octahedron(out, size * 0.3); cone(out, size * 1.2, size * 0.45, 8, true); }
   else { octahedron(out, size * 0.3); tube(out, size * 0.35, 0, -size * 1.4, 8); arrow(out, size * 1.4, size); }
@@ -54,6 +70,8 @@ export function coneLines(node: IconNode, size: number): Float32Array {
       const [nx, ny] = corners[(index + 1) % 4]!;
       out.push(0, 0, 0, x, y, -distance, x, y, -distance, nx, ny, -distance);
     });
+  } else if (node.type === "dummy") {
+    return new Float32Array(0);
   } else if (node.kind === "spot") {
     const length = size * BEAM;
     const falloff = num(node.params, "falloff");
@@ -148,8 +166,10 @@ export class SceneIcons {
     const size = iconSize(scene.grid.spacing);
     const shown = new Set<string>();
     let changed = false;
-    for (const node of scene.nodes) {
-      if (!isIcon(node) || node.hidden) continue;
+    for (const stored of scene.nodes) {
+      if (!isIcon(stored) || stored.hidden) continue;
+      // Each icon stands where the scene's links put it; a node that hangs from nothing stands as it is.
+      const node = inWorld(scene, stored);
       shown.add(node.id);
       const isSelected = selected.has(node.id);
       const entry = this.#entries.get(node.id);
@@ -179,7 +199,7 @@ export class SceneIcons {
     if (changed) {
       this.#reach = 0;
       for (const { node, size: drawn } of this.#entries.values()) {
-        const reach = node.type === "camera" ? num(node.params, "target_distance") : drawn * BEAM;
+        const reach = node.type === "camera" ? num(node.params, "target_distance") : node.type === "dummy" ? num(node.params, "size") : drawn * BEAM;
         this.#reach = Math.max(this.#reach, Math.hypot(...node.transform.position) + reach);
       }
     }
@@ -230,4 +250,4 @@ export class SceneIcons {
   }
 }
 
-export const iconColor = (node: ObjectNode) => (node.type === "camera" ? CAMERA_ICON_COLOR : LIGHT_ICON_COLOR);
+export const iconColor = (node: ObjectNode) => (node.type === "camera" ? CAMERA_ICON_COLOR : node.type === "dummy" ? DUMMY_ICON_COLOR : LIGHT_ICON_COLOR);

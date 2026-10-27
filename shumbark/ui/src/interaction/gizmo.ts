@@ -3,7 +3,8 @@ import { Matrix4, Vector2, Vector3 } from "three";
 import { object } from "../document/edits";
 import type { Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import { transformMatrix } from "../document/transforms";
+import { selectionUnits } from "../hierarchy/groups";
+import { worldMatrix } from "../hierarchy/links";
 import { selectedVertices } from "../geometry/mesh/editing";
 import { toScreen } from "../viewports/camera";
 import { sceneBounds } from "../viewports/extents";
@@ -56,21 +57,26 @@ function inside(point: Vector2, corners: readonly Vector2[]): boolean {
 }
 
 /**
- * Where a transform works about: the selected sub-objects' middle, one object's pivot, or the middle of the
- * selected objects' extent; undefined when nothing is selected.
+ * Where a transform works about: the selected sub-objects' middle, one object's pivot (a closed group counts as
+ * one object), or the middle of the selected objects' extent; undefined when nothing is selected.
  */
 export function transformCenter(scene: Scene, selection: readonly string[], sub?: SubContext): Vec3 | undefined {
   if (sub) {
     const vertices = selectedVertices(sub.node.mesh, sub.level, sub.items);
     if (vertices.length === 0) return undefined;
-    const matrix: Matrix4 = transformMatrix(sub.node.transform);
+    const matrix: Matrix4 = sub.matrix;
     const sum = new Vector3(), point = new Vector3();
     for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
     sum.divideScalar(vertices.length);
     return [sum.x, sum.y, sum.z];
   }
-  if (selection.length === 1) return object(scene, selection[0])?.transform.position;
-  if (selection.length === 0) return undefined;
+  const units = selectionUnits(scene, selection);
+  if (units.length === 1) {
+    if (!object(scene, units[0])) return undefined;
+    const pivot = new Vector3().setFromMatrixPosition(worldMatrix(scene, units[0]!));
+    return [pivot.x, pivot.y, pivot.z];
+  }
+  if (units.length === 0) return undefined;
   const bounds = sceneBounds(scene, new Set(selection));
   return bounds && [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2];
 }

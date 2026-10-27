@@ -5,6 +5,7 @@
  */
 import { createEffect, createSignal } from "solid-js";
 import { geometry } from "../document/edits";
+import { geometryMatrix } from "../hierarchy/links";
 import { collapseNodes, detachFaces, editMesh } from "../document/editmesh";
 import type { MeshNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
@@ -60,7 +61,7 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
     const current = state(), node = target();
     if (!current || !node || current.node !== node.id) return undefined;
     return {
-      node, level: current.level, items: valid(node.mesh, current.level, current.items),
+      node, matrix: geometryMatrix(session.scene(), node.id), level: current.level, items: valid(node.mesh, current.level, current.items),
       select: (items) => setState({ node: node.id, level: current.level, items: new Set(items) }),
     };
   };
@@ -75,7 +76,7 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
   /** What a click at the pointer would pick, for the overlay to highlight; nothing without a pointer. */
   const hover = (pointer: ViewportPointer | undefined) => {
     const sub = context();
-    const hits = sub && pointer ? pickSubObjects(sub.node, sub.level, { ...pointer, ortho: pointer.state.kind === "ortho" }) : [];
+    const hits = sub && pointer ? pickSubObjects(sub.node, sub.level, { ...pointer, ortho: pointer.state.kind === "ortho" }, sub.matrix) : [];
     const current = hovered();
     if (hits.length !== current.size || !hits.every((hit) => current.has(hit))) setHovered(hits.length ? new Set(hits) : NONE);
   };
@@ -114,7 +115,7 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
     /** What the viewports draw over the mesh being edited. */
     overlay: (): Overlay | undefined => {
       const sub = context();
-      return sub && { node: sub.node, level: sub.level, items: sub.items, hovered: hovered() };
+      return sub && { node: sub.node, matrix: sub.matrix, level: sub.level, items: sub.items, hovered: hovered() };
     },
     toggleLevel: editLevel,
     selectAll: () => { const sub = context(); if (sub) sub.select(allSubObjects(sub.node.mesh, sub.level)); },

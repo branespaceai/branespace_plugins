@@ -5,7 +5,7 @@
  */
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
-  Points, PointsMaterial, type Material, type Object3D,
+  Points, PointsMaterial, type Material, type Matrix4, type Object3D,
 } from "three";
 import type { MeshNode } from "../document/nodes";
 import { transformMatrix } from "../document/transforms";
@@ -20,6 +20,8 @@ const EDGE = 0xc8c8c8;
 
 export interface Overlay {
   readonly node: MeshNode;
+  /** Where the mesh stands in the world; without it, where its own transform puts it. */
+  readonly matrix?: Matrix4;
   readonly level: SubLevel;
   readonly items: ReadonlySet<number>;
   /** What a click would pick under the pointer. */
@@ -37,14 +39,14 @@ export class SubObjectOverlay {
   /** Show `overlay`, or nothing; says whether the picture changed. */
   sync(overlay: Overlay | undefined): boolean {
     const shown = this.#shown;
-    const sameBase = shown?.node === overlay?.node && shown?.level === overlay?.level && shown?.items === overlay?.items;
+    const sameBase = shown?.node === overlay?.node && shown?.matrix === overlay?.matrix && shown?.level === overlay?.level && shown?.items === overlay?.items;
     if (sameBase && shown?.hovered === overlay?.hovered) return false;
     this.#shown = overlay;
     if (!sameBase) {
       this.#clear();
       if (!overlay) return true;
       const { node, level, items } = overlay;
-      transformMatrix(node.transform, this.root.matrix);
+      if (overlay.matrix) this.root.matrix.copy(overlay.matrix); else transformMatrix(node.transform, this.root.matrix);
       this.root.matrixWorldNeedsUpdate = true;
       if (level === "vertex") this.#add(ticks(node.mesh, items));
       else if (level === "edge") this.#add(...edges(node.mesh, items));

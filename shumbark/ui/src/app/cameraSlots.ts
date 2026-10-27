@@ -7,7 +7,8 @@ import { createEffect, createMemo, createSignal, type Accessor } from "solid-js"
 import { updateObject } from "../document/edits";
 import type { CameraNode } from "../document/nodes";
 import type { DocumentSession, Gesture } from "../document/session";
-import { cameraView, viewedCamera } from "../viewports/cameraViews";
+import { inWorld } from "../hierarchy/links";
+import { cameraView, viewedCameraIn } from "../viewports/cameraViews";
 import type { PerspectiveState, ViewState } from "../viewports/views";
 
 /** How long after the last wheel turn a camera move is recorded. */
@@ -26,8 +27,10 @@ export function createCameraSlots(
     return node?.type === "camera" ? node : undefined;
   };
   const shown = createMemo(() => views().map((state, slot): ViewState => {
-    const node = cameraNode(slots()[slot]);
-    if (!node) return state;
+    const stored = cameraNode(slots()[slot]);
+    if (!stored) return state;
+    // A linked camera follows its parents, so the view is worked out from where it stands in the world.
+    const node = inWorld(session.scene(), stored);
     const aspect = aspects()[slot] ?? 1;
     const last = cache[slot];
     if (last && last.node === node && last.aspect === aspect) return last.state;
@@ -77,7 +80,7 @@ export function createCameraSlots(
         navigation = { slot, id: node.id, gesture: session.gesture(`Move ${node.name}`) };
       }
       const { id } = navigation;
-      navigation.gesture.update((scene) => updateObject(scene, id, (current) => (current.type === "camera" ? viewedCamera(current, state) : current)));
+      navigation.gesture.update((scene) => updateObject(scene, id, (current) => (current.type === "camera" ? viewedCameraIn(scene, current, state) : current)));
       clearTimeout(navigation.timer);
       if (settle) navigation.timer = setTimeout(finish, WHEEL_SETTLE_MS);
       return true;

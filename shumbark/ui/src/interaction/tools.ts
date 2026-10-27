@@ -3,12 +3,15 @@
  * objects. A tool works in world terms on a viewport pointer and changes the document only through the session.
  */
 import { Matrix4, Vector3, type Ray, type Vector2 } from "three";
-import { addNode, cloneNodes, translateNodes } from "../document/edits";
+import { addNode, cloneNodes } from "../document/edits";
 import { editMesh } from "../document/editmesh";
 import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type Vec3 } from "../document/nodes";
 import type { GridSettings, Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
-import { rotateNodes, scaleNodes, transformMatrix } from "../document/transforms";
+import { selectionUnits, unitOf } from "../hierarchy/groups";
+import { worldMatrix } from "../hierarchy/links";
+import { rotateNodes, scaleNodes, translateNodes } from "../hierarchy/moves";
+import { moveObjects, movePivots, rotateObjects, rotatePivots, scaleObjects } from "../hierarchy/pivots";
 import { selectedVertices, transformVertices, type SubLevel } from "../geometry/mesh/editing";
 import type { PlaceKind } from "../document/lights";
 import type { ParamValues } from "../geometry/objects/params";
@@ -44,6 +47,24 @@ const ROTATE_RATE = 0.5;
 export const ANGLE_SNAP = 5;
 const SCALE_RATE = 0.01;
 const VERBS: Readonly<Record<TransformMode, string>> = { move: "Move", rotate: "Rotate", scale: "Scale" };
+
+/**
+ * What Move, Rotate and Scale change, as the Hierarchy panel's Adjust Pivot sets it: the objects, only their
+ * pivots (geometry and children stay), or only their geometry (pivots and children stay).
+ */
+export type PivotMode = "objects" | "pivot" | "geometry";
+export const PIVOT_PROMPTS: Readonly<Record<Exclude<PivotMode, "objects">, Readonly<Record<TransformMode, string>>>> = {
+  pivot: {
+    move: "Drag the pivot to move it; the object and what hangs from it stay.",
+    rotate: "Drag up or down to turn the pivot; the object and what hangs from it stay.",
+    scale: "A pivot cannot be scaled; choose Move or Rotate, or turn Affect Pivot Only off.",
+  },
+  geometry: {
+    move: "Drag to move the object against its pivot; the pivot and what hangs from it stay.",
+    rotate: "Drag up or down to turn the object about its pivot; the pivot stays.",
+    scale: "Drag up or down to scale the object about its pivot; the pivot stays.",
+  },
+};
 
 export interface ViewportPointer {
   readonly slot: number;
@@ -81,8 +102,8 @@ export interface ToolContext {
   /** The Create panel's parameters for new objects of a kind. */
   readonly creationParams: (kind: PrimitiveKind | PlaceKind) => ParamValues;
   readonly prompt: (text: string) => void;
-  /** Show or clear the selection rectangle. */
-  readonly region: (region: { slot: number; region: Region } | undefined) => void;
+  /** Show or clear the selection rectangle, or with `line` the line Select and Link draws from corner to corner. */
+  readonly region: (region: { slot: number; region: Region; line?: boolean } | undefined) => void;
   /** Told about each object the creation tool completes. */
   readonly created?: (id: string) => void;
   /** Sub-object editing of an editable mesh, while a level is chosen: tools then pick and transform its parts. */
@@ -91,10 +112,14 @@ export interface ToolContext {
   readonly gizmo?: () => GizmoState | undefined;
   /** Grabbing a gizmo handle makes its axis or plane the constraint. */
   readonly setConstraint?: (constraint: Constraint) => void;
+  /** Whether transforms change the objects, only their pivots, or only their geometry. */
+  readonly pivotMode?: () => PivotMode;
 }
 
 export interface SubContext {
   readonly node: MeshNode;
+  /** Where the mesh stands in the world: its parents and its pivot offset included. */
+  readonly matrix: Matrix4;
   readonly level: SubLevel;
   readonly items: ReadonlySet<number>;
   select(items: Iterable<number>): void;
@@ -110,16 +135,22 @@ export const ndc = (pointer: ViewportPointer) => ({ x: (pointer.point.x / pointe
 export const isOrtho = (pointer: ViewportPointer) => pointer.state.kind === "ortho";
 
 /**
- * The object under the pointer: the first surface in shaded viewports, the nearest wire in wireframe ones.
- * Light and camera icons are lines everywhere; in a shaded viewport one wins when it lies in front of the surface.
+ * What a click on the object under the pointer selects: the object, or the closed group it is in. The object is
+ * the first surface in shaded viewports, the nearest wire in wireframe ones. Icons and open groups' boxes are
+ * lines everywhere; in a shaded viewport one wins when it lies in front of the surface.
  */
 export function pickAt(session: DocumentSession, pointer: ViewportPointer): string | undefined {
-  const items = pickables(session.scene());
-  if (pointer.display.wireframe) return pickWire(items, pointer.camera, pointer.size, pointer.point);
-  const ray = viewRay(pointer.camera, ndc(pointer));
-  const icon = pickIcon(items, pointer.camera, pointer.size, pointer.point, ray);
-  const surface = pickSurfaceHit(items, ray, isOrtho(pointer));
-  return icon && (!surface || icon.t < surface.t) ? icon.id : surface?.id;
+  const scene = session.scene();
+  const items = pickables(scene);
+  let hit: string | undefined;
+  if (pointer.display.wireframe) hit = pickWire(items, pointer.camera, pointer.size, pointer.point);
+  else {
+    const ray = viewRay(pointer.camera, ndc(pointer));
+    const icon = pickIcon(items, pointer.camera, pointer.size, pointer.point, ray);
+    const surface = pickSurfaceHit(items, ray, isOrtho(pointer));
+    hit = icon && (!surface || icon.t < surface.t) ? icon.id : surface?.id;
+  }
+  return hit === undefined ? undefined : unitOf(scene, hit);
 }
 
 /** The selection after a click or region: replace it, add to it (a click toggles), or take away from it. */
@@ -152,18 +183,21 @@ export function selectTool(context: ToolContext): PointerTool {
       const sub = context.subObject?.();
       if (sub) {
         const hits = start.dragging
-          ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point))
-          : pickSubObjects(sub.node, sub.level, { ...start.pointer, ortho: isOrtho(start.pointer) });
+          ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point), sub.matrix)
+          : pickSubObjects(sub.node, sub.level, { ...start.pointer, ortho: isOrtho(start.pointer) }, sub.matrix);
         sub.select(combine([...sub.items], hits, start.pointer, !start.dragging));
         return;
       }
       const { session } = context;
+      const scene = session.scene();
+      // A closed group comes and goes as one, so the selection is combined as the groups and objects it is made of.
+      const current = selectionUnits(scene, session.selection());
       if (start.dragging) {
-        const hits = pickRegion(pickables(session.scene()), pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point));
-        session.select(combine(session.selection(), hits, start.pointer, false));
+        const hits = selectionUnits(scene, pickRegion(pickables(scene), pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point)));
+        session.select(combine(current, hits, start.pointer, false));
       } else {
         const hit = pickAt(session, start.pointer);
-        session.select(combine(session.selection(), hit ? [hit] : [], start.pointer, true));
+        session.select(combine(current, hit ? [hit] : [], start.pointer, true));
       }
     },
     cancel() {
@@ -197,6 +231,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     readonly ids: readonly string[];
     readonly clone: boolean;
     readonly center: Vec3 | undefined;
+    readonly pivots?: PivotMode;
     readonly gesture: Gesture;
     /** Sub-object editing: the mesh node, the vertices that move, and its matrix and inverse. */
     readonly sub?: { readonly id: string; readonly vertices: Uint32Array; readonly matrix: Matrix4; readonly inverse: Matrix4 };
@@ -218,7 +253,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
   const startSub = (pointer: ViewportPointer, sub: SubContext, items: ReadonlySet<number>, constraint: Constraint): boolean => {
     const vertices = selectedVertices(sub.node.mesh, sub.level, items);
     if (vertices.length === 0) return false;
-    const matrix = transformMatrix(sub.node.transform);
+    const matrix = sub.matrix.clone();
     const sum = new Vector3();
     const point = new Vector3();
     for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
@@ -232,29 +267,36 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     return true;
   };
 
-  /** Starts transforming the selected objects, or copies of them. */
+  /** Starts transforming the selected objects, copies of them, or only their pivots or geometry. */
   const startObjects = (pointer: ViewportPointer, constraint: Constraint): boolean => {
     const { session } = context;
     const scene = session.scene();
     const sources = session.selection();
     if (sources.length === 0) return false;
-    const ids = pointer.clone ? cloneNodes(scene, sources).ids : sources;
-    const bounds = sources.length > 1 ? sceneBounds(scene, new Set(sources)) : undefined;
+    const pivots = context.pivotMode?.() ?? "objects";
+    if (pivots === "pivot" && mode === "scale") { context.prompt(PIVOT_PROMPTS.pivot.scale); return false; }
+    const clone = pointer.clone && pivots === "objects";
+    const ids = clone ? cloneNodes(scene, sources).ids : sources;
+    const units = selectionUnits(scene, sources);
+    // Several objects turn and scale about their middle; one (a closed group counts as one) about its pivot.
+    const bounds = units.length > 1 && pivots === "objects" ? sceneBounds(scene, new Set(sources)) : undefined;
     const center: Vec3 | undefined = bounds && [(bounds.min[0] + bounds.max[0]) / 2, (bounds.min[1] + bounds.max[1]) / 2, (bounds.min[2] + bounds.max[2]) / 2];
-    const pivot = scene.nodes.find((node) => node.id === sources[0]);
-    const anchor: Vec3 = center ?? (pivot && pivot.type !== "foreign" ? pivot.transform.position : [0, 0, 0]);
-    const what = sources.length === 1 ? nameOf(session, sources[0]!) : `${sources.length} Objects`;
+    const pivot = new Vector3().setFromMatrixPosition(worldMatrix(scene, units[0]!));
+    const anchor: Vec3 = center ?? [pivot.x, pivot.y, pivot.z];
+    const what = units.length === 1 ? nameOf(session, units[0]!) : `${units.length} Objects`;
+    const label = pivots === "pivot" ? `${VERBS[mode]} Pivot of ${what}` : pivots === "geometry" ? `${VERBS[mode]} ${what} (Object Only)` : `${clone ? "Clone" : VERBS[mode]} ${what}`;
     drag = {
       start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor,
-      sources, ids, clone: pointer.clone, center,
-      gesture: session.gesture(`${pointer.clone ? "Clone" : VERBS[mode]} ${what}`, pointer.clone ? ids : undefined), moving: false,
+      sources, ids: pivots === "objects" ? ids : units, clone, center, pivots,
+      // A pivot holds at every frame, so moving one never keys.
+      gesture: session.gesture(label, clone ? ids : undefined, pivots === "objects" ? undefined : { autoKey: false }), moving: false,
     };
     return true;
   };
 
   /** Press on a sub-object: it joins (or becomes) the selection, and the selection's vertices follow the drag. */
   const downOnSub = (pointer: ViewportPointer, sub: SubContext): boolean => {
-    const hits = pickSubObjects(sub.node, sub.level, { ...pointer, ortho: isOrtho(pointer) });
+    const hits = pickSubObjects(sub.node, sub.level, { ...pointer, ortho: isOrtho(pointer) }, sub.matrix);
     if (hits.length === 0) {
       selecting = true;
       return select.down(pointer);
@@ -286,8 +328,8 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
         return select.down(pointer);
       }
       if (session.selection().includes(hit)) {
-        // Ctrl-clicking a selected object takes it out of the selection instead of transforming it.
-        if (pointer.add) { session.select(session.selection().filter((id) => id !== hit)); return false; }
+        // Ctrl-clicking a selected object (or group) takes it out of the selection instead of transforming it.
+        if (pointer.add) { session.select(selectionUnits(session.scene(), session.selection()).filter((id) => id !== hit)); return false; }
       } else {
         session.select(pointer.add ? [...session.selection(), hit] : [hit]);
       }
@@ -300,6 +342,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       if (!drag.moving && drag.start.point.distanceTo(pointer.point) < DRAG_PIXELS) return;
       drag.moving = true;
       const { frame, constraint, sources, ids, clone, center, start, gesture, sub } = drag;
+      const pivots = drag.pivots ?? "objects";
       const prepare = (base: Scene) => (clone ? cloneNodes(base, sources).scene : base);
       // Sub-objects take the same world-space change, carried into the object's own space.
       const onVertices = (world: Matrix4) => {
@@ -312,20 +355,23 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       };
       if (mode === "move") {
         const offset = moveOffset(pointer);
-        gesture.update(sub ? onVertices(new Matrix4().makeTranslation(...offset)) : (base) => translateNodes(prepare(base), ids, offset));
+        const move = pivots === "pivot" ? movePivots : pivots === "geometry" ? moveObjects : translateNodes;
+        gesture.update(sub ? onVertices(new Matrix4().makeTranslation(...offset)) : (base) => move(prepare(base), ids, offset));
         context.prompt(`Move X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
       } else if (mode === "rotate") {
         let degrees = (start.point.y - pointer.point.y) * ROTATE_RATE;
         if (context.angleSnapping()) degrees = Math.round(degrees / ANGLE_SNAP) * ANGLE_SNAP;
         const turnAbout = ROTATION_AXIS[constraint];
         const axis = frameAxis(frame, turnAbout);
-        gesture.update(sub
-          ? onVertices(aroundCenter(new Matrix4().makeRotationAxis(new Vector3(...axis), (degrees * Math.PI) / 180)))
+        gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeRotationAxis(new Vector3(...axis), (degrees * Math.PI) / 180)))
+          : pivots === "pivot" ? (base) => rotatePivots(base, ids, axis, degrees)
+          : pivots === "geometry" ? (base) => rotateObjects(base, ids, axis, degrees)
           : (base) => rotateNodes(prepare(base), ids, axis, degrees, center));
         context.prompt(`Rotate ${readout(degrees)}° about ${AXIS_LABELS[turnAbout]}`);
       } else {
         const factor = Math.exp((start.point.y - pointer.point.y) * SCALE_RATE);
-        gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeScale(factor, factor, factor))) : (base) => scaleNodes(prepare(base), ids, factor, center));
+        gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeScale(factor, factor, factor)))
+          : pivots === "geometry" ? (base) => scaleObjects(base, ids, factor) : (base) => scaleNodes(prepare(base), ids, factor, center));
         context.prompt(`Scale ${readout(factor * 100)}%`);
       }
     },

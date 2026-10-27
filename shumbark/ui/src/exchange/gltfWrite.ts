@@ -1,19 +1,23 @@
 /**
  * glTF 2.0 output, as .glb or as .gltf with its data embedded. Each exported object is a node with its own
- * transform under one root node that turns the scene's Z up into glTF's Y up; scene units count as meters.
+ * transform, under the exported object it hangs from or else under one root node that turns the scene's Z up
+ * into glTF's Y up; dummies and group heads are nodes without a mesh, and scene units count as meters.
  * Meshes carry positions, normals from the smoothing groups, and their triangles; materials become
  * metallic-roughness materials (objects without one get one in their wire colour); cameras become
  * perspective cameras. Lights are left out, as glTF lights fade with distance and Studio lights do not.
  */
-import { Color } from "three";
+import { Color, type Matrix4 } from "three";
 import { MATERIAL_PARAMS, physical, type Material } from "../document/materials";
 import type { Transform } from "../document/nodes";
 import { rotationQuaternion } from "../document/transforms";
 import { cornerNormals, triangulateCorners, type PolyMesh } from "../geometry/mesh/polymesh";
 import { defaults } from "../geometry/objects/params";
-import type { ExportScene } from "./model";
+import { transformMesh, type ExportScene } from "./model";
 
 type Json = Record<string, unknown>;
+
+/** Marks the root node that only turns the scene's axes, so reading the file back does not make it a dummy. */
+export const AXES_MARK = "shumbark_axes";
 
 /** Positions and normals per distinct (vertex, normal) pair, and the triangles over them. */
 function meshData(mesh: PolyMesh): { positions: Float32Array; normals: Float32Array; indices: Uint32Array; min: number[]; max: number[] } {
@@ -89,16 +93,18 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
 
   const meshes: Json[] = [];
   const meshSlots = new Map<PolyMesh, Map<number, number>>();
-  const nodes: Json[] = [{}];
-  const children: number[] = [];
-  for (const object of scene.meshes) {
+  /** The glTF mesh of an exported mesh, shared by objects with the same polygons and material; undefined without triangles. */
+  const meshFor = (index: number, offset: Matrix4 | undefined): number | undefined => {
+    const object = scene.meshes[index]!;
+    // Geometry apart from its pivot is written where it sits, so the node stays the pivot.
+    const polygons = offset ? transformMesh(object.mesh, offset) : object.mesh;
     const material = materialFor(object.material, object.color);
-    let byMaterial = meshSlots.get(object.mesh);
-    if (!byMaterial) { byMaterial = new Map(); meshSlots.set(object.mesh, byMaterial); }
+    let byMaterial = meshSlots.get(polygons);
+    if (!byMaterial) { byMaterial = new Map(); meshSlots.set(polygons, byMaterial); }
     let mesh = byMaterial.get(material);
     if (mesh === undefined) {
-      const data = meshData(object.mesh);
-      if (data.indices.length === 0) continue;
+      const data = meshData(polygons);
+      if (data.indices.length === 0) return undefined;
       const vertices = data.positions.length / 3;
       const wide = vertices > 65535;
       accessors.push({ bufferView: append(bytesOf(data.positions), 34962), componentType: 5126, count: vertices, type: "VEC3", min: data.min, max: data.max });
@@ -108,19 +114,32 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
       meshes.push({ name: object.name, primitives: [{ attributes: { POSITION: accessors.length - 3, NORMAL: accessors.length - 2 }, indices: accessors.length - 1, material, mode: 4 }] });
       byMaterial.set(material, mesh);
     }
-    children.push(nodes.length);
-    nodes.push({ name: object.name, mesh, ...trs(object.transform) });
-  }
+    return mesh;
+  };
   const cameras: Json[] = [];
-  for (const camera of scene.cameras) {
-    // Studio cameras keep a horizontal field of view; glTF wants the vertical one.
-    const yfov = 2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) / scene.aspect);
-    cameras.push({ name: camera.name, type: "perspective", perspective: { yfov, aspectRatio: scene.aspect, znear: Math.max(1e-4, camera.targetDistance * 1e-3) } });
-    children.push(nodes.length);
-    nodes.push({ name: camera.name, camera: cameras.length - 1, ...trs({ ...camera.transform, scale: [1, 1, 1] }) });
+  const nodes: Json[] = [{}];
+  const roots: number[] = [];
+  const children = new Map<number, number[]>();
+  for (const entry of scene.nodes) {
+    const at = nodes.length;
+    const node: Json = { name: entry.name, ...trs(entry.camera === undefined ? entry.transform : { ...entry.transform, scale: [1, 1, 1] }) };
+    const mesh = entry.mesh === undefined ? undefined : meshFor(entry.mesh, entry.offset);
+    if (mesh !== undefined) node.mesh = mesh;
+    const camera = entry.camera === undefined ? undefined : scene.cameras[entry.camera];
+    if (camera) {
+      // Studio cameras keep a horizontal field of view; glTF wants the vertical one.
+      const yfov = 2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) / scene.aspect);
+      cameras.push({ name: camera.name, type: "perspective", perspective: { yfov, aspectRatio: scene.aspect, znear: Math.max(1e-4, camera.targetDistance * 1e-3) } });
+      node.camera = cameras.length - 1;
+    }
+    nodes.push(node);
+    // Exported nodes come parents first, so a parent is already in place: node 0 is the root, so it is one along.
+    if (entry.parent === undefined) roots.push(at);
+    else children.set(entry.parent + 1, [...(children.get(entry.parent + 1) ?? []), at]);
   }
-  // A quarter turn about X takes the scene's Z up to glTF's Y up.
-  nodes[0] = { name: scene.name, rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], ...(children.length ? { children } : {}) };
+  for (const [parent, list] of children) nodes[parent] = { ...nodes[parent], children: list };
+  // A quarter turn about X takes the scene's Z up to glTF's Y up; the mark tells imports that the node holds nothing else.
+  nodes[0] = { name: scene.name, rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], ...(roots.length ? { children: roots } : {}), extras: { [AXES_MARK]: true } };
   const pad = (4 - (length % 4)) % 4;
   if (pad) { chunks.push(new Uint8Array(pad)); length += pad; }
   const bin = new Uint8Array(length);

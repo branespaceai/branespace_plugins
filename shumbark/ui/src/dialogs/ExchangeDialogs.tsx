@@ -15,6 +15,7 @@ export function ImportDialog(props: { name: string; model: ImportedModel; onImpo
   const parts = [
     `${count(summary.meshes, "object")} (${count(summary.polygons, "polygon")})`,
     ...(summary.lights ? [count(summary.lights, "light")] : []), ...(summary.cameras ? [count(summary.cameras, "camera")] : []),
+    ...(summary.dummies ? [count(summary.dummies, "dummy", "dummies")] : []),
     ...(summary.materials ? [count(summary.materials, "material")] : []),
   ];
   const apply = () => {

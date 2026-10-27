@@ -1,16 +1,16 @@
 /**
  * What the importers read, and how it joins a scene. A reader turns a file into an ImportedModel in the
  * file's own axes and units; placing it turns the axes and scale into the scene's, gives each object an
- * id, a name, a wire colour and its material, and keeps each object's transform where the file has one.
- * Imported files are untrusted: readers check every count and index, and placed meshes pass the same
- * checks a scene file's meshes do.
+ * id, a name, a wire colour and its material, and keeps each object's transform where the file has one,
+ * and its link to the object it hangs from where the file keeps a tree. Imported files are untrusted:
+ * readers check every count and index, and placed meshes pass the same checks a scene file's meshes do.
  */
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
-import { CAMERA_PARAMS, keepSpotCone, LIGHT_PARAMS, type LightKind } from "../document/lights";
+import { CAMERA_PARAMS, DUMMY_PARAMS, keepSpotCone, LIGHT_PARAMS, type LightKind } from "../document/lights";
 import { MAX_MATERIALS, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, type Material } from "../document/materials";
 import {
   COORDINATE_LIMIT, fileCoordinate, fileScale, IDENTITY, MAX_NODES, nextNodeId, nextNodeName, SCALE_RANGE, tidy, WIRE_COLORS,
-  type CameraNode, type LightNode, type MeshNode, type SceneNode, type Transform,
+  type CameraNode, type DummyNode, type LightNode, type MeshNode, type Transform,
 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { rotationDegrees, transformMatrix } from "../document/transforms";
@@ -30,11 +30,15 @@ export interface ImportedMesh {
   readonly matrix?: Matrix4;
   /** Into the model's materials. */
   readonly material?: number;
+  /** The earlier object it hangs from, by index, where the file keeps a tree. */
+  readonly parent?: number;
 }
 /** A light shines, and a camera looks, along the local -Z axis of its matrix. */
-export interface ImportedLight { readonly kind: "light"; readonly name: string; readonly light: LightKind; readonly params: ParamValues; readonly matrix: Matrix4 }
-export interface ImportedCamera { readonly kind: "camera"; readonly name: string; readonly params: ParamValues; readonly matrix: Matrix4 }
-export type ImportedObject = ImportedMesh | ImportedLight | ImportedCamera;
+export interface ImportedLight { readonly kind: "light"; readonly name: string; readonly light: LightKind; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number }
+export interface ImportedCamera { readonly kind: "camera"; readonly name: string; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number }
+/** A node of the file's tree with nothing of its own to show, which others hang from: it becomes a dummy. */
+export interface ImportedDummy { readonly kind: "dummy"; readonly name: string; readonly matrix: Matrix4; readonly parent?: number }
+export type ImportedObject = ImportedMesh | ImportedLight | ImportedCamera | ImportedDummy;
 export interface ImportedMaterial {
   readonly name: string;
   readonly params: ParamValues;
@@ -84,11 +88,23 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
     }
     return id;
   };
-  const cameras: { node: Omit<CameraNode, "params">; params: ParamValues }[] = [];
-  for (const object of model.objects) {
+  const cameras: { node: Omit<CameraNode, "params">; params: ParamValues; world: Matrix4 }[] = [];
+  // Each placed object's world matrix, for what hangs from it.
+  const worlds: Matrix4[] = [];
+  const meshes: { mesh: PolyMesh; world: Matrix4 }[] = [];
+  for (const [at, object] of model.objects.entries()) {
     const id = nextNodeId(nodes);
+    if (object.parent !== undefined && !(Number.isSafeInteger(object.parent) && object.parent >= 0 && object.parent < at)) throw new ExchangeError("The file's objects hang from each other out of order.");
+    const above = object.parent === undefined ? undefined : { id: ids[object.parent]!, world: worlds[object.parent]! };
+    const link = above ? { parent: above.id } : {};
+    // What the object's transform must be under its parent to stand where the file puts it.
+    const under = (matrix: Matrix4) => {
+      const world = convert.clone().multiply(matrix);
+      return above ? above.world.clone().invert().multiply(world) : world;
+    };
+    const placedAt = (transform: Transform) => (above ? above.world.clone() : new Matrix4()).multiply(transformMatrix(transform));
     if (object.kind === "mesh") {
-      const placed = placeMesh(object.mesh, object.matrix, convert);
+      const placed = placeMesh(object.mesh, object.matrix && under(object.matrix), object.matrix ? undefined : convert);
       try {
         checkMesh(placed.mesh, object.name);
       } catch (error) {
@@ -98,13 +114,23 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       const material = object.material === undefined || wire !== undefined ? undefined : materialFor(object.material);
       const node: MeshNode = {
         type: "mesh", id, name: cleanName(object.name) ?? nextNodeName(nodes, "Object"), mesh: placed.mesh, transform: placed.transform,
-        color: wire ?? WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, hidden: false, frozen: false, modifiers: [], ...(material ? { material } : {}), extra: {},
+        color: wire ?? WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, hidden: false, frozen: false, modifiers: [], ...(material ? { material } : {}), ...link, extra: {},
       };
       nodes.push(node);
+      worlds[at] = placedAt(node.transform);
+      meshes.push({ mesh: node.mesh, world: worlds[at]! });
+    } else if (object.kind === "dummy") {
+      const local = under(object.matrix);
+      const node: DummyNode = {
+        type: "dummy", id, name: cleanName(object.name) ?? nextNodeName(nodes, "Dummy"), params: fitAll(DUMMY_PARAMS, {}), transform: decompose(local) ?? placement(local),
+        hidden: false, frozen: false, ...link, extraParams: {}, extra: {},
+      };
+      nodes.push(node);
+      worlds[at] = placedAt(node.transform);
     } else {
-      const world = convert.clone().multiply(object.matrix);
-      const transform = placement(world);
-      const common = { id, transform, hidden: false, frozen: false, extraParams: {}, extra: {} };
+      const transform = placement(under(object.matrix));
+      const common = { id, transform, hidden: false, frozen: false, ...link, extraParams: {}, extra: {} };
+      worlds[at] = placedAt(transform);
       if (object.kind === "light") {
         const fitted = fitAll(LIGHT_PARAMS[object.light], object.params);
         const node: LightNode = { type: "light", ...common, kind: object.light, name: cleanName(object.name) ?? nextNodeName(nodes, "Light"),
@@ -112,17 +138,17 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
         nodes.push(node);
       } else {
         const node = { type: "camera" as const, ...common, name: cleanName(object.name) ?? nextNodeName(nodes, "Camera") };
-        cameras.push({ node, params: { ...object.params, ...(typeof object.params.target_distance === "number" ? { target_distance: object.params.target_distance * options.scale } : {}) } });
+        cameras.push({ node, world: worlds[at]!, params: { ...object.params, ...(typeof object.params.target_distance === "number" ? { target_distance: object.params.target_distance * options.scale } : {}) } });
         nodes.push({ ...node, params: {} });
       }
     }
     ids.push(id);
   }
   // A camera that came without a target distance looks at the middle of the imported geometry.
-  const middle = importedMiddle(nodes.slice(scene.nodes.length));
-  for (const { node, params } of cameras) {
+  const middle = importedMiddle(meshes);
+  for (const { node, params, world } of cameras) {
     const distance = typeof params.target_distance === "number" ? params.target_distance
-      : middle ? Math.max(1, new Vector3(...node.transform.position).distanceTo(middle)) : undefined;
+      : middle ? Math.max(1, new Vector3().setFromMatrixPosition(world).distanceTo(middle)) : undefined;
     const fitted = fitAll(CAMERA_PARAMS, distance === undefined ? params : { ...params, target_distance: distance });
     const at = nodes.findIndex((item) => item.id === node.id);
     nodes[at] = { ...node, params: fitted };
@@ -131,8 +157,8 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
 }
 
 /** How the Import dialog sums a model up. */
-export function describeModel(model: ImportedModel): { meshes: number; polygons: number; lights: number; cameras: number; materials: number } {
-  let meshes = 0, polygons = 0, lights = 0, cameras = 0;
+export function describeModel(model: ImportedModel): { meshes: number; polygons: number; lights: number; cameras: number; dummies: number; materials: number } {
+  let meshes = 0, polygons = 0, lights = 0, cameras = 0, dummies = 0;
   const worn = new Set<number>();
   for (const object of model.objects) {
     if (object.kind === "mesh") {
@@ -140,9 +166,10 @@ export function describeModel(model: ImportedModel): { meshes: number; polygons:
       polygons += faceCount(object.mesh);
       if (object.material !== undefined && model.materials[object.material]?.wireColor === undefined) worn.add(object.material);
     } else if (object.kind === "light") lights += 1;
+    else if (object.kind === "dummy") dummies += 1;
     else cameras += 1;
   }
-  return { meshes, polygons, lights, cameras, materials: worn.size };
+  return { meshes, polygons, lights, cameras, dummies, materials: worn.size };
 }
 
 /** A name from a file as the scene accepts it, or undefined when nothing printable is left. */
@@ -155,12 +182,14 @@ function fitAll(specs: readonly ParamSpec[], values: ParamValues): ParamValues {
   return Object.fromEntries(specs.map((spec) => [spec.key, fitParam(spec, values[spec.key] ?? spec.default)]));
 }
 
-function placeMesh(mesh: PolyMesh, matrix: Matrix4 | undefined, convert: Matrix4): { mesh: PolyMesh; transform: Transform } {
-  // Files without transforms get the conversion in their vertices, so their objects stand upright, unturned.
-  if (!matrix) return { mesh: transformMesh(mesh, convert), transform: IDENTITY };
-  const world = convert.clone().multiply(matrix);
-  const transform = decompose(world);
-  return transform ? { mesh, transform } : { mesh: transformMesh(mesh, world), transform: IDENTITY };
+/**
+ * `local` places the mesh under its parent; files without transforms give none and get the conversion in their
+ * vertices instead, so their objects stand upright, unturned.
+ */
+function placeMesh(mesh: PolyMesh, local: Matrix4 | undefined, convert: Matrix4 | undefined): { mesh: PolyMesh; transform: Transform } {
+  if (!local) return { mesh: transformMesh(mesh, convert ?? new Matrix4()), transform: IDENTITY };
+  const transform = decompose(local);
+  return transform ? { mesh, transform } : { mesh: transformMesh(mesh, local), transform: IDENTITY };
 }
 
 /** The transform a matrix stands for; undefined when it shears or its scale or position is out of a scene file's range. */
@@ -214,13 +243,12 @@ export function transformMesh(mesh: PolyMesh, matrix: Matrix4): PolyMesh {
 
 const isIdentity = (matrix: Matrix4) => matrix.elements.every((value, index) => value === (index % 5 === 0 ? 1 : 0));
 
-function importedMiddle(nodes: readonly SceneNode[]): Vector3 | undefined {
+function importedMiddle(meshes: readonly { mesh: PolyMesh; world: Matrix4 }[]): Vector3 | undefined {
   const low = new Vector3(Infinity, Infinity, Infinity), high = new Vector3(-Infinity, -Infinity, -Infinity);
   const corner = new Vector3();
-  for (const node of nodes) {
-    if (node.type !== "mesh" || faceCount(node.mesh) === 0) continue;
-    const { min, max } = meshBounds(node.mesh);
-    const matrix = transformMatrix(node.transform);
+  for (const { mesh, world: matrix } of meshes) {
+    if (faceCount(mesh) === 0) continue;
+    const { min, max } = meshBounds(mesh);
     for (let index = 0; index < 8; index += 1) {
       corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(matrix);
       low.min(corner);
@@ -358,13 +386,28 @@ export function follows(fx: number, fy: number, fz: number, nx: number, ny: numb
   return face === 0 || normal === 0 || (fx * nx + fy * ny + fz * nz) / (face * normal) >= 0.9999;
 }
 
-/** What the writers write: each shown object's evaluated mesh in its own space, where it stands and what it wears. */
-export interface ExportMesh { readonly name: string; readonly mesh: PolyMesh; readonly transform: Transform; readonly material?: Material; readonly color: number }
-export interface ExportCamera { readonly name: string; readonly transform: Transform; readonly fov: number; readonly targetDistance: number }
+/** What the writers write: each shown object's evaluated mesh in its own space, where it stands in the world and what it wears. */
+export interface ExportMesh { readonly name: string; readonly mesh: PolyMesh; readonly matrix: Matrix4; readonly material?: Material; readonly color: number }
+export interface ExportCamera { readonly name: string; readonly fov: number; readonly targetDistance: number }
+/**
+ * The exported objects as the tree they hang in, parents first, for formats that keep one: each with its
+ * transform under the nearest exported node above it (or the world), and its mesh or camera, if any, by
+ * index. Dummies and group heads are nodes of their own.
+ */
+export interface ExportNode {
+  readonly name: string;
+  readonly transform: Transform;
+  readonly parent?: number;
+  readonly mesh?: number;
+  /** Geometry to the node's own space, for a mesh whose pivot was moved apart from it. */
+  readonly offset?: Matrix4;
+  readonly camera?: number;
+}
 export interface ExportScene {
   readonly name: string;
   readonly meshes: readonly ExportMesh[];
   readonly cameras: readonly ExportCamera[];
+  readonly nodes: readonly ExportNode[];
   /** Width over height of the scene's render size, for exported cameras. */
   readonly aspect: number;
   /** The application and release that wrote the file. */

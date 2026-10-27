@@ -1,5 +1,5 @@
 /** The main menu as plain data, so its contents and enabled states are testable without a DOM. */
-import { CAMERA_KIND, LIGHT_KINDS, placeLabel } from "../document/lights";
+import { CAMERA_KIND, DUMMY_KIND, LIGHT_KINDS, placeLabel } from "../document/lights";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import type { CreateKind } from "./editing";
 import { VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
@@ -36,6 +36,15 @@ export interface MenuState {
   /** Whether Hold has kept a scene that Fetch can bring back. */
   readonly canFetch: boolean;
   readonly hasFrozen: boolean;
+  /** Whether Select and Link is the tool, and whether anything selected hangs from another object. */
+  readonly linking: boolean;
+  readonly canUnlink: boolean;
+  /** For the Group menu: whether the selection holds a group (a closed one), lies in an open group or holds a member of one, and whether the scene has groups. */
+  readonly groupSelected: boolean;
+  readonly closedGroupSelected: boolean;
+  readonly inOpenGroup: boolean;
+  readonly openMemberSelected: boolean;
+  readonly hasGroups: boolean;
   /** The kind the creation tool makes while it is on. */
   readonly creating?: CreateKind;
   /** The camera the active viewport looks through, if any. */
@@ -76,6 +85,15 @@ export interface MenuActions {
   selectNone(): void;
   selectInvert(): void;
   selectByName(): void;
+  selectAndLink(): void;
+  unlinkSelection(): void;
+  group(): void;
+  ungroup(): void;
+  openGroup(): void;
+  closeGroup(): void;
+  attach(): void;
+  detach(): void;
+  explode(): void;
   create(kind: CreateKind): void;
   convertToMesh(): void;
   viewCamera(): void;
@@ -140,10 +158,22 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("edit.delete", "Delete", state.hasSelection, actions.deleteSelection, key("delete")),
       item("edit.clone", "Clone", state.hasSelection, actions.cloneSelection, key("clone")),
       separator,
+      item("edit.link", "Select and Link", true, actions.selectAndLink, undefined, state.linking),
+      item("edit.unlink", "Unlink Selection", state.canUnlink, actions.unlinkSelection),
+      separator,
       item("edit.select_all", "Select All", state.hasObjects, actions.selectAll, key("select_all")),
       item("edit.select_none", "Select None", state.hasSelection, actions.selectNone, key("select_none")),
       item("edit.select_invert", "Select Invert", state.hasObjects, actions.selectInvert, key("select_invert")),
       item("edit.select_by_name", "Select by Name…", state.hasObjects, actions.selectByName, key("select_by_name")),
+    ] },
+    { id: "group", label: "Group", entries: [
+      item("group.group", "Group…", state.hasSelection, actions.group),
+      item("group.ungroup", "Ungroup", state.groupSelected, actions.ungroup),
+      item("group.open", "Open", state.closedGroupSelected, actions.openGroup),
+      item("group.close", "Close", state.inOpenGroup, actions.closeGroup),
+      item("group.attach", "Attach", state.hasSelection && state.hasGroups, actions.attach),
+      item("group.detach", "Detach", state.openMemberSelected, actions.detach),
+      item("group.explode", "Explode", state.groupSelected, actions.explode),
     ] },
     { id: "view", label: "View", entries: [
       ...views.map((type) => item(`view.${type}`, VIEW_LABELS[type], true, () => actions.setActiveView(type),
@@ -169,6 +199,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       ...LIGHT_KINDS.map((kind) => item(`model.${kind}`, `${placeLabel(kind)} Light`, true, () => actions.create(kind), undefined, state.creating === kind)),
       item("model.camera", placeLabel(CAMERA_KIND), true, () => actions.create(CAMERA_KIND), undefined, state.creating === CAMERA_KIND),
       item("model.camera_from_view", "Create Camera From View", state.activeView === "perspective", actions.cameraFromView, key("camera_from_view")),
+      item("model.dummy", placeLabel(DUMMY_KIND), true, () => actions.create(DUMMY_KIND), undefined, state.creating === DUMMY_KIND),
       separator,
       item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
     ] },

@@ -6,7 +6,6 @@
  * as OBJ keeps them in a separate .mtl file.
  */
 import { Matrix3, Matrix4, Vector3 } from "three";
-import { transformMatrix } from "../document/transforms";
 import { cornerNormals, faceCount, vertexCount } from "../geometry/mesh/polymesh";
 import { decimal, ExchangeError, follows, MeshAssembler, type ExportScene, type ImportedMesh, type ImportedModel, type UpAxis } from "./model";
 
@@ -157,7 +156,7 @@ export function writeObj(scene: ExportScene, up: UpAxis): string[] {
   const point = new Vector3(), normal = new Vector3();
   for (const object of scene.meshes) {
     const { mesh } = object;
-    const world = axis.clone().multiply(transformMatrix(object.transform));
+    const world = axis.clone().multiply(object.matrix);
     const turn = new Matrix3().getNormalMatrix(world);
     const mirrored = new Matrix3().setFromMatrix4(world).determinant() < 0;
     const lines: string[] = [`o ${object.name}`];
