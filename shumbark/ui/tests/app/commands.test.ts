@@ -10,6 +10,7 @@ const state: MenuState = {
   busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
   activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false,
   hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
+  linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
 };
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));
@@ -58,7 +59,7 @@ describe("keyboard", () => {
 describe("main menu", () => {
   it("has the owner's top-level menus, with what needs a selection or keys unavailable without them", () => {
     const menus = studioMenus(state, actions);
-    expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
+    expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "Group", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
     const all = items(menus);
     for (const id of ["animation.next_key", "animation.delete_keys", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
     expect([all.get("animation.auto_key")?.checked, all.get("animation.play")?.label, all.get("animation.play")?.shortcut]).toEqual([false, "Play", "/"]);

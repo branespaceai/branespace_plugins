@@ -1,9 +1,11 @@
 /** Pure scene edits; each returns a new scene and shares every node it does not change. */
 import type { ParamValue } from "../geometry/objects/params";
+import { dropEmptyGroups, relink } from "../hierarchy/linking";
+import { ancestorsOf, parentOf } from "../hierarchy/links";
 import { keepSpotCone } from "./lights";
 import type { Material } from "./materials";
 import {
-  fileCoordinate, isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
+  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
 import { sameFog, sameRenderSettings, sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
@@ -17,9 +19,27 @@ export function addNode(scene: Scene, node: SceneNode): Scene {
   return { ...scene, nodes: [...scene.nodes, node] };
 }
 
+/**
+ * Deletes the nodes among `ids`. What hung from a deleted node hangs from the nearest node above it that stays,
+ * where it stands, and a group whose members all went goes too.
+ */
 export function removeNodes(scene: Scene, ids: ReadonlySet<string>): Scene {
   if (!scene.nodes.some((node) => ids.has(node.id))) return scene;
-  return pruneMaterials({ ...scene, nodes: scene.nodes.filter((node) => !ids.has(node.id)) });
+  const orphans = new Map<string, string | undefined>();
+  const left = new Set<string>();
+  for (const node of scene.nodes) {
+    const parent = parentOf(node);
+    if (parent === undefined || !ids.has(parent)) continue;
+    if (ids.has(node.id)) continue;
+    orphans.set(node.id, ancestorsOf(scene, node.id).find((above) => !ids.has(above)));
+  }
+  for (const id of ids) {
+    const node = scene.nodes.find((item) => item.id === id);
+    const parent = node && parentOf(node);
+    if (parent !== undefined && !ids.has(parent)) left.add(parent);
+  }
+  const relinked = relink(scene, orphans);
+  return pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left));
 }
 
 /**
@@ -112,7 +132,7 @@ export function updatePrimitive(scene: Scene, id: string, update: (node: Primiti
 /** Change a parameter of a parametric object, a light or a camera. */
 export function setParam(scene: Scene, id: string, key: string, value: ParamValue): Scene {
   return updateObject(scene, id, (node) => {
-    if (node.type === "mesh" || node.params[key] === value) return node;
+    if (node.type === "mesh" || node.type === "group" || node.params[key] === value) return node;
     const params = { ...node.params, [key]: value };
     return { ...node, params: node.type === "light" && node.kind === "spot" ? keepSpotCone(params, key) : params };
   });
@@ -135,33 +155,38 @@ export function updateNodes(scene: Scene, ids: readonly string[], update: (node:
   return updateObjects(scene, ids, (node) => (isGeometry(node) ? update(node) : node));
 }
 
-/** Move objects by a world-space offset, within the coordinate range a scene file accepts. */
-export function translateNodes(scene: Scene, ids: readonly string[], offset: readonly [number, number, number]): Scene {
-  if (offset.every((value) => value === 0)) return scene;
-  return updateObjects(scene, ids, (node) => {
-    const [x, y, z] = node.transform.position;
-    const position = [fileCoordinate(x + offset[0]), fileCoordinate(y + offset[1]), fileCoordinate(z + offset[2])] as const;
-    return { ...node, transform: { ...node.transform, position } };
-  });
-}
-
 /** Hide or show, freeze or unfreeze objects. */
 export function setFlag(scene: Scene, ids: readonly string[], flag: "hidden" | "frozen", value: boolean): Scene {
   return updateObjects(scene, ids, (node) => (node[flag] === value ? node : { ...node, [flag]: value }));
 }
 
-/** Copies with fresh ids and the next free names (Box001 gives Box002), added after the existing nodes. */
+/**
+ * Copies with fresh ids and the next free names (Box001 gives Box002), added after the existing nodes. A copy
+ * hangs from the copy of its parent when both are copied, and else from the original's parent.
+ */
 export function cloneNodes(scene: Scene, ids: readonly string[]): { scene: Scene; ids: string[] } {
   const chosen = new Set(ids);
   const nodes = [...scene.nodes];
   const copies: string[] = [];
+  const copyOf = new Map<string, string>();
+  const originals: ObjectNode[] = [];
   for (const node of scene.nodes) {
     if (!isObject(node) || !chosen.has(node.id)) continue;
     const id = nextNodeId(nodes);
+    // Each copy keeps its original's parent until every copy has an id; then copied parents' copies take over.
     nodes.push({ ...node, id, name: nextNodeName(nodes, node.name.replace(/\d+$/, "")) });
+    copyOf.set(node.id, id);
+    originals.push(node);
     copies.push(id);
   }
-  return copies.length ? { scene: { ...scene, nodes }, ids: copies } : { scene, ids: [] };
+  if (copies.length === 0) return { scene, ids: [] };
+  const start = scene.nodes.length;
+  originals.forEach((node, index) => {
+    const copy = nodes[start + index] as ObjectNode;
+    const parent = node.parent === undefined ? undefined : copyOf.get(node.parent);
+    if (parent !== undefined) nodes[start + index] = { ...copy, parent };
+  });
+  return { scene: { ...scene, nodes }, ids: copies };
 }
 
 export function object(scene: Scene, id: string | undefined): ObjectNode | undefined {

@@ -13,10 +13,13 @@ import type { Scene } from "./scene";
 export function collapseNodes(scene: Scene, ids: readonly string[]): Scene {
   return updateNodes(scene, ids, (node): MeshNode => {
     if (node.type === "mesh" && node.modifiers.length === 0) return node;
-    const { id, name, transform, color, hidden, frozen, material, extra } = node;
-    // The material stays on the object; stored meshes keep no mapping coordinates (see PolyMesh.uvs).
+    const { id, name, transform, color, hidden, frozen, material, parent, offset, extra } = node;
+    // The material, the link and the pivot stay with the object; stored meshes keep no mapping coordinates (see PolyMesh.uvs).
     const { uvs: _, ...mesh } = evaluateNode(node).mesh;
-    return { type: "mesh", id, name, mesh, transform, color, hidden, frozen, modifiers: [], ...(material === undefined ? {} : { material }), extra };
+    return {
+      type: "mesh", id, name, mesh, transform, color, hidden, frozen, modifiers: [], extra,
+      ...(material === undefined ? {} : { material }), ...(parent === undefined ? {} : { parent }), ...(offset === undefined ? {} : { offset }),
+    };
   });
 }
 

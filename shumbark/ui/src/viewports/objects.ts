@@ -8,13 +8,13 @@
  */
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, MixOperation, Vector3,
-  type CubeTexture, type Texture,
+  type CubeTexture, type Matrix4, type Texture,
 } from "three";
 import { nodeMesh } from "../document/evaluate";
 import { MAP_AMOUNTS, physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
 import { sameSky, type Scene, type Sky } from "../document/scene";
-import { transformMatrix } from "../document/transforms";
+import { geometryMatrix } from "../hierarchy/links";
 import { cornerNormals, meshBounds, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
 import { num } from "../geometry/objects/params";
 import { MapTextures } from "../textures/cache";
@@ -36,6 +36,8 @@ const SEE_THROUGH = 0.75;
 
 interface Entry {
   node: GeometryNode;
+  /** Where its geometry stands in the world, as the scene's links place it; shared, so never changed here. */
+  matrix: Matrix4;
   /** The material it wears, or none. */
   material: Material | undefined;
   /** The map textures its look uses. */
@@ -101,19 +103,24 @@ export class SceneObjects {
       shown.add(node.id);
       const isSelected = selected.has(node.id);
       const material = node.material === undefined ? undefined : materials.get(node.material);
+      // An object whose parent moved keeps its node but not its matrix.
+      const matrix = geometryMatrix(scene, node.id);
       const entry = this.#entries.get(node.id);
       if (!entry) {
-        this.#entries.set(node.id, this.#create(node, material, isSelected));
+        this.#entries.set(node.id, this.#create(node, matrix, material, isSelected));
         changed = true;
         continue;
       }
-      if (entry.node === node && entry.selected === isSelected && entry.material === material) continue;
+      if (entry.node === node && entry.matrix === matrix && entry.selected === isSelected && entry.material === material) continue;
       const previous = entry.node;
       entry.node = node;
       entry.selected = isSelected;
       entry.material = material;
       if (!sameBase(previous, node) || previous.modifiers !== node.modifiers) this.#setGeometry(entry);
-      if (previous.transform !== node.transform) this.#setMatrix(entry);
+      if (entry.matrix !== matrix) {
+        entry.matrix = matrix;
+        this.#setMatrix(entry);
+      }
       this.#setColors(entry);
       changed = true;
     }
@@ -139,7 +146,7 @@ export class SceneObjects {
     this.#environment.dispose();
   }
 
-  #create(node: GeometryNode, material: Material | undefined, selected: boolean): Entry {
+  #create(node: GeometryNode, matrix: Matrix4, material: Material | undefined, selected: boolean): Entry {
     const phong = (flatShading: boolean) => new MeshPhongMaterial({
       side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a, combine: MixOperation,
       // Pushed back a little, so wire edges drawn over the faces win the depth test.
@@ -150,7 +157,7 @@ export class SceneObjects {
     const group = new Group();
     group.matrixAutoUpdate = false;
     const entry: Entry = {
-      node, material, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
+      node, matrix, material, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
       smooth: new Mesh(shaded, phong(false)), facets: new Mesh(shaded, phong(true)),
       wire: new LineSegments(lines, new LineBasicMaterial()), edges: new LineSegments(lines, new LineBasicMaterial()),
       brackets: new LineSegments(new BufferGeometry(), this.#bracketMaterial),
@@ -186,7 +193,7 @@ export class SceneObjects {
   }
 
   #setMatrix(entry: Entry): void {
-    transformMatrix(entry.node.transform, entry.group.matrix);
+    entry.group.matrix.copy(entry.matrix);
     entry.group.matrixWorldNeedsUpdate = true;
     this.#measure(entry);
   }

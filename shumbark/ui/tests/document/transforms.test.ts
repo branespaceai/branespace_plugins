@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { cloneNodes, setFlag } from "../../src/document/edits";
 import { nodeFromJson, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
 import { newScene, type Scene } from "../../src/document/scene";
-import { rotateNodes, rotationDegrees, rotationQuaternion, scaleNodes } from "../../src/document/transforms";
+import { rotationDegrees, rotationQuaternion } from "../../src/document/transforms";
+import { rotateNodes, scaleNodes } from "../../src/hierarchy/moves";
 
 const box = (id: string, position: Vec3 = [0, 0, 0], extra: Record<string, unknown> = {}) =>
   nodeFromJson({ id, kind: "box", name: `Box${id.slice(1).padStart(3, "0")}`, color: "#1a9a70", transform: { position }, ...extra }) as PrimitiveNode;

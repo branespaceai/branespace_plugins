@@ -12,7 +12,7 @@
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES } from "../geometry/objects/primitives";
-import { CAMERA_PARAMS, LIGHT_PARAMS } from "./lights";
+import { CAMERA_PARAMS, DUMMY_PARAMS, LIGHT_PARAMS } from "./lights";
 import type { ObjectNode, StackEntry, Transform, Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -68,6 +68,7 @@ export function paramSpecs(node: ObjectNode): readonly ParamSpec[] {
     case "primitive": return PRIMITIVES[node.kind].params;
     case "light": return LIGHT_PARAMS[node.kind];
     case "camera": return CAMERA_PARAMS;
+    case "dummy": return DUMMY_PARAMS;
     default: return [];
   }
 }

@@ -8,6 +8,7 @@ import { TimeConfigDialog } from "../animation/TimeConfigDialog";
 import { TrackView } from "../animation/TrackView";
 import { ComputeClient } from "../compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
+import { GroupDialog } from "../dialogs/GroupDialog";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
 import { MaterialEditor } from "../dialogs/MaterialEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
@@ -16,7 +17,7 @@ import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
 import { addNode, setEnvironment, setRenderSettings, setSettings } from "../document/edits";
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
 import { isObject, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } from "../document/nodes";
-import { CAMERA_PREFIX, LIGHT_LABELS } from "../document/lights";
+import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, renderFrames, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
 import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
@@ -27,6 +28,8 @@ import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "..
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
 import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
+import { isGroupHead, openMembers, selectionUnits, unitOf } from "../hierarchy/groups";
+import { ancestorsOf, inWorld, nodeById, parentOf, treeOrder } from "../hierarchy/links";
 import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
@@ -46,7 +49,7 @@ import { StatusBar, type NavigationTool } from "./StatusBar";
 import { runSystemCheck } from "./systemCheck";
 import { PRODUCT_NAME, VERSION } from "./version";
 
-type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" | "export" | "time" }
+type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" | "export" | "time" | "group" }
   | { kind: "discard"; then: () => void } | { kind: "import"; name: string; model: ImportedModel };
 const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
 
@@ -57,6 +60,8 @@ function kindLabel(node: ObjectNode): string {
   if (node.type === "mesh") return "Editable Mesh";
   if (node.type === "light") return LIGHT_LABELS[node.kind];
   if (node.type === "camera") return "Camera";
+  if (node.type === "dummy") return "Dummy";
+  if (node.type === "group") return "Group";
   return PRIMITIVES[node.kind].label;
 }
 
@@ -156,7 +161,7 @@ export function App(props: { view?: BraneView }) {
     const aspect = aspects()[slot] ?? 1;
     const viewAt = (scene: Scene): ViewState => {
       const node = camera === undefined ? undefined : scene.nodes.find((item) => item.id === camera);
-      return node?.type === "camera" ? cameraView(node, aspect) : state;
+      return node?.type === "camera" ? cameraView(inWorld(scene, node), aspect) : state;
     };
     stopSequence = false;
     setNotice(`Rendering ${frames.length} frames of ${label}…`);
@@ -234,6 +239,15 @@ export function App(props: { view?: BraneView }) {
     selectNone: editing.selectNone,
     selectInvert: editing.selectInvert,
     selectByName: () => { editing.interrupt(); setDialog({ kind: "names" }); },
+    selectAndLink: () => choose(editing.mainTool().kind === "link" ? { kind: "select" } : { kind: "link" }),
+    unlinkSelection: editing.unlinkSelection,
+    group: () => { editing.interrupt(); if (session.selection().length > 0) setDialog({ kind: "group" }); },
+    ungroup: editing.ungroupSelection,
+    openGroup: editing.openSelection,
+    closeGroup: editing.closeSelection,
+    attach: editing.attachSelection,
+    detach: editing.detachSelection,
+    explode: editing.explodeSelection,
     cloneSelection: editing.cloneSelection,
     hideSelection: editing.hideSelection,
     hideUnselected: editing.hideUnselected,
@@ -348,7 +362,7 @@ export function App(props: { view?: BraneView }) {
       case "cancel_tool":
         if (editing.interrupt()) return;
         if (tool() !== "select") return setTool("select");
-        if (editing.creating()) choose({ kind: "select" });
+        if (editing.creating() || editing.mainTool().kind === "attach") choose({ kind: "select" });
         return;
       default: return actions.setActiveView(command.slice("view_".length) as ViewType);
     }
@@ -386,6 +400,20 @@ export function App(props: { view?: BraneView }) {
     });
   });
 
+  /** What the Edit and Group menus can do with the selection. */
+  const groupState = () => {
+    const scene = session.scene();
+    const units = selectionUnits(scene, session.selection());
+    const heads = units.flatMap((id) => { const node = nodeById(scene, id); return isGroupHead(node) ? [node] : []; });
+    const withinOpen = (id: string) => [id, ...ancestorsOf(scene, id)].some((above) => { const node = nodeById(scene, above); return isGroupHead(node) && node.open; });
+    return {
+      linking: editing.mainTool().kind === "link",
+      canUnlink: units.some((id) => { const node = nodeById(scene, id); return node !== undefined && parentOf(node) !== undefined; }),
+      groupSelected: heads.length > 0, closedGroupSelected: heads.some((head) => !head.open),
+      inOpenGroup: session.selection().some(withinOpen), openMemberSelected: openMembers(scene, session.selection()).length > 0,
+      hasGroups: scene.nodes.some((node) => node.type === "group"),
+    };
+  };
   const menus = createMemo(() => studioMenus({
     busy: session.busy() !== undefined,
     canOpen: connected() !== undefined && session.can("open"),
@@ -402,6 +430,7 @@ export function App(props: { view?: BraneView }) {
     hasHidden: session.scene().nodes.some((node) => isObject(node) && node.hidden),
     canFetch: session.holding(),
     hasFrozen: session.scene().nodes.some((node) => isObject(node) && node.frozen),
+    ...groupState(),
     creating: editing.creating(),
     activeCamera: cameras.cameraOf(active())?.name,
     hasCameras: sceneCameras().length > 0,
@@ -475,13 +504,22 @@ export function App(props: { view?: BraneView }) {
     return undefined;
   };
   const selectionLabel = () => {
-    const count = session.selection().length;
+    // A closed group counts as one, as the classic status line counted it.
+    const units = selectionUnits(session.scene(), session.selection());
+    const count = units.length;
+    if (count === 1 && isGroupHead(nodeById(session.scene(), units[0]!))) return "1 Group Selected";
     return count === 0 ? "None Selected" : count === 1 ? "1 Object Selected" : `${count} Objects Selected`;
   };
+  /** Select by Name lists objects as they hang; a closed group's members are its group, shown as [Name]. */
+  const nameEntries = () => treeOrder(session.scene()).flatMap(({ node, depth }) => isObject(node) && !node.hidden && !node.frozen && unitOf(session.scene(), node.id) === node.id
+    ? [{ id: node.id, name: node.type === "group" ? `[${node.name}]` : node.name, kind: kindLabel(node), depth }] : []);
   const toolButton = (label: string, title: string, pressed: () => boolean, run: () => void) =>
     <Button variant="quiet" size="small" class="sb-tool-button" title={title} aria-pressed={pressed()}
       data-active={pressed() ? "" : undefined} onClick={run}>{label}</Button>;
   const tools = <div class="sb-tools" role="toolbar" aria-label="Main toolbar">
+    {toolButton("Link", "Select and Link: drag from an object to its new parent", () => editing.mainTool().kind === "link", actions.selectAndLink)}
+    {toolButton("Unlink", "Unlink Selection", () => false, () => actions.unlinkSelection())}
+    <span class="sb-tools-gap" aria-hidden="true" />
     {toolButton("Select", "Select Object (Q)", () => editing.mainTool().kind === "select", () => choose({ kind: "select" }))}
     {toolButton("Move", "Select and Move (W)", () => editing.mainTool().kind === "move", () => choose({ kind: "move" }))}
     {toolButton("Rotate", "Select and Rotate (E)", () => editing.mainTool().kind === "rotate", () => choose({ kind: "rotate" }))}
@@ -508,7 +546,13 @@ export function App(props: { view?: BraneView }) {
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
         onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()} />
-      <CommandPanel session={session} tab={panelTab()} onTab={setPanelTab} creating={editing.creating()} lastCreated={editing.lastCreated()}
+      <CommandPanel session={session} tab={panelTab()} creating={editing.creating()} lastCreated={editing.lastCreated()}
+        onTab={(tab) => {
+          setPanelTab(tab);
+          // Adjust Pivot belongs to the Hierarchy tab, as in the classic panel: leaving the tab ends it.
+          if (tab !== "hierarchy" && editing.pivotMode() !== "objects") editing.setPivotMode("objects");
+        }}
+        pivotMode={editing.pivotMode()} onPivotMode={editing.setPivotMode} pivotCommands={editing}
         onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
         subs={editing.subs} onCollapse={editing.collapseStack} />
@@ -523,10 +567,12 @@ export function App(props: { view?: BraneView }) {
           onClose={closeDialog} onApply={(settings) => { session.apply("Scene Settings", (scene) => setSettings(scene, settings)); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "names"}>
-        <SelectByNameDialog selected={session.selection()} onClose={closeDialog}
-          entries={session.scene().nodes.flatMap((node) => isObject(node) && !node.hidden && !node.frozen
-            ? [{ id: node.id, name: node.name, kind: kindLabel(node) }] : [])}
+        <SelectByNameDialog selected={selectionUnits(session.scene(), session.selection())} onClose={closeDialog} entries={nameEntries()}
           onSelect={(ids) => { session.select(ids); closeDialog(); }} />
+      </Match>
+      <Match when={dialog()?.kind === "group"}>
+        <GroupDialog initial={nextNodeName(session.scene().nodes, GROUP_PREFIX)} members={selectionUnits(session.scene(), session.selection()).length}
+          onClose={closeDialog} onGroup={(name) => { closeDialog(); editing.groupSelection(name); }} />
       </Match>
       <Match when={dialog()?.kind === "system"}><SystemCheckDialog run={systemCheck} onClose={closeDialog} /></Match>
       <Match when={dialog()?.kind === "shortcuts"}><ShortcutsDialog rows={shortcutRows()} onClose={closeDialog} /></Match>

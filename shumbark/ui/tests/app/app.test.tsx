@@ -23,7 +23,7 @@ describe("Studio", () => {
   it("connects to the host and shows the main menu, viewports and status", async () => {
     const { root } = mount();
     expect([...root.querySelectorAll(".sb-menubar-trigger")].map((item) => item.textContent)).toEqual(
-      ["File", "Edit", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
+      ["File", "Edit", "Group", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
     expect(root.querySelector(".sb-viewport-problem")?.textContent).toMatch(/could not create a WebGL2 context/);
     await vi.waitFor(() => expect(root.querySelector(".sb-prompt")?.textContent).toBe("Ready."));
     expect(root.querySelector(".sb-document")?.textContent).toBe("Untitled (not saved yet)");

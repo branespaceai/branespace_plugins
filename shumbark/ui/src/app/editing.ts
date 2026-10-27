@@ -1,6 +1,7 @@
 /**
- * Editing state around the viewports: the main tool, axis constraint, grid and angle snap, the selection
- * rectangle and the Create panel's values, with the commands that act on the selection.
+ * Editing state around the viewports: the main tool, axis constraint, grid and angle snap, what transforms
+ * change (the objects, or only their pivots or geometry), the selection rectangle and the Create panel's values,
+ * with the commands that act on the selection: linking, grouping and pivots among them.
  */
 import { createMemo, createSignal } from "solid-js";
 import { cloneNodes, removeNodes, setFlag } from "../document/edits";
@@ -8,6 +9,11 @@ import { collapseNodes } from "../document/editmesh";
 import { isPlaceKind, placeLabel, placeSpecs, type PlaceKind } from "../document/lights";
 import { isObject } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
+import { closeGroups, detachNodes, explodeNodes, groupNodes, isGroupHead, openGroups, selectionUnits, ungroupNodes } from "../hierarchy/groups";
+import { linkNodes } from "../hierarchy/linking";
+import { nodeById, parentOf } from "../hierarchy/links";
+import { alignObjects, alignPivots, centerObjects, centerPivots, resetPivots } from "../hierarchy/pivots";
+import { ATTACH_PROMPT, attachTool, LINK_PROMPT, linkTool } from "../interaction/linking";
 import { defaults, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { AXIS_LABELS, CONSTRAINT_LABELS, nextPlane, ROTATION_AXIS } from "../interaction/constraints";
@@ -15,8 +21,8 @@ import { gizmoHandleAt, transformCenter } from "../interaction/gizmo";
 import type { Region } from "../interaction/picking";
 import { placePrompt, placeTool } from "../interaction/placing";
 import {
-  ANGLE_SNAP, createTool, SELECT_PROMPT, selectTool, TRANSFORM_PROMPTS, transformTool,
-  type Constraint, type PointerTool, type ToolContext, type TransformMode, type ViewportPointer,
+  ANGLE_SNAP, createTool, PIVOT_PROMPTS, SELECT_PROMPT, selectTool, TRANSFORM_PROMPTS, transformTool,
+  type Constraint, type PivotMode, type PointerTool, type ToolContext, type TransformMode, type ViewportPointer,
 } from "../interaction/tools";
 import type { GizmoHandle, GizmoState } from "../viewports/gizmo";
 import { createSubObjects } from "./subobjects";
@@ -26,12 +32,22 @@ export type CreateKind = PrimitiveKind | PlaceKind;
 export const createSpecs = (kind: CreateKind): readonly ParamSpec[] => (isPlaceKind(kind) ? placeSpecs(kind) : PRIMITIVES[kind].params);
 export const createLabel = (kind: CreateKind): string => (isPlaceKind(kind) ? placeLabel(kind) : PRIMITIVES[kind].label);
 
-export type MainTool = { readonly kind: "select" | TransformMode } | { readonly kind: "create"; readonly object: CreateKind };
+export type MainTool = { readonly kind: "select" | "link" | "attach" | TransformMode } | { readonly kind: "create"; readonly object: CreateKind };
 
-export function toolPrompt(tool: MainTool): string {
+export function toolPrompt(tool: MainTool, pivots: PivotMode = "objects"): string {
   if (tool.kind === "create") return isPlaceKind(tool.object) ? placePrompt(tool.object) : `Drag in a viewport to create a ${PRIMITIVES[tool.object].label}.`;
-  return tool.kind === "select" ? SELECT_PROMPT : TRANSFORM_PROMPTS[tool.kind];
+  if (tool.kind === "link") return LINK_PROMPT;
+  if (tool.kind === "attach") return ATTACH_PROMPT;
+  if (tool.kind === "select") return SELECT_PROMPT;
+  return pivots === "objects" ? TRANSFORM_PROMPTS[tool.kind] : PIVOT_PROMPTS[pivots][tool.kind];
 }
+
+/** What the status line says when Adjust Pivot changes what transforms change. */
+const PIVOT_MODE_PROMPTS: Readonly<Record<PivotMode, string>> = {
+  objects: "Transforms move, turn and scale the selected objects again.",
+  pivot: "Affect Pivot Only: Move and Rotate change the selection's pivots; the objects stay.",
+  geometry: "Affect Object Only: Move, Rotate and Scale change the selection's geometry; the pivots stay.",
+};
 
 export { CONSTRAINT_LABELS };
 
@@ -48,7 +64,8 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const [snapping, setSnapping] = createSignal(false);
   const [angleSnapping, setAngleSnapping] = createSignal(false);
   const [constraint, setConstraint] = createSignal<Constraint>("xy");
-  const [region, setRegion] = createSignal<{ slot: number; region: Region }>();
+  const [pivotMode, setPivotMode] = createSignal<PivotMode>("objects");
+  const [region, setRegion] = createSignal<{ slot: number; region: Region; line?: boolean }>();
   const [params, setAllParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const [lastCreated, setLastCreated] = createSignal<string>();
   const paramsFor = (kind: CreateKind) => params()[kind] ?? defaults(createSpecs(kind));
@@ -65,7 +82,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   });
   const context: ToolContext = {
     session, snapping, angleSnapping, constraint, grid: () => session.scene().grid, creationParams: paramsFor, prompt,
-    region: setRegion, created: setLastCreated, subObject: subs.context, gizmo, setConstraint,
+    region: setRegion, created: setLastCreated, subObject: subs.context, gizmo, setConstraint, pivotMode,
   };
   const [pointerTool, setPointerTool] = createSignal<PointerTool>(selectTool(context));
 
@@ -74,17 +91,22 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     // Creating objects ends sub-object editing, as in the classic modeller.
     if (next.kind === "create" && subs.level()) subs.setLevel(undefined);
     setMainTool(next);
-    const tool = next.kind === "select" ? selectTool(context) : next.kind !== "create" ? transformTool(context, next.kind)
+    const tool = next.kind === "select" ? selectTool(context) : next.kind === "link" ? linkTool(context)
+      : next.kind === "attach" ? attachTool(context, () => choose({ kind: "select" }))
+      : next.kind !== "create" ? transformTool(context, next.kind)
       : isPlaceKind(next.object) ? placeTool(context, next.object) : createTool(context, next.object);
     setPointerTool(tool);
-    prompt(toolPrompt(next));
+    prompt(toolPrompt(next, pivotMode()));
   };
   const creating = () => {
     const tool = mainTool();
     return tool.kind === "create" ? tool.object : undefined;
   };
-  const describe = (ids: readonly string[]) =>
-    ids.length === 1 ? session.scene().nodes.find((node) => node.id === ids[0])?.name ?? "Object" : `${ids.length} Objects`;
+  /** How undo steps name objects: a closed group counts as one, by its name. */
+  const describe = (ids: readonly string[]) => {
+    const units = selectionUnits(session.scene(), ids);
+    return units.length === 1 ? nodeById(session.scene(), units[0]!)?.name ?? "Object" : `${units.length} Objects`;
+  };
   /** A command on the selection; while something is in progress it only drops that. */
   const onSelection = (run: (ids: readonly string[]) => void) => () => {
     if (interrupt()) return;
@@ -94,9 +116,57 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const deleteObjects = onSelection((ids) => { session.apply(`Delete ${describe(ids)}`, (scene) => removeNodes(scene, new Set(ids)), []); });
   const flagged = (flag: "hidden" | "frozen") => session.scene().nodes.filter((node) => isObject(node) && node[flag]).map((node) => node.id);
 
+  /** The selected units (a closed group counts as one) that are group heads. */
+  const selectedHeads = () => selectionUnits(session.scene(), session.selection()).filter((id) => isGroupHead(nodeById(session.scene(), id)));
+  /** A pivot command on the selection; pivots hold at every frame, so these never key. */
+  const onPivots = (label: string, edit: typeof centerPivots) => onSelection((ids) => {
+    const units = selectionUnits(session.scene(), ids);
+    if (!session.apply(`${label} ${describe(ids)}`, (scene) => edit(scene, units), undefined, { autoKey: false })) prompt(`${label}: nothing to change.`);
+  });
+
   return {
     mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs,
-    snapping, angleSnapping, constraint, gizmo,
+    snapping, angleSnapping, constraint, gizmo, pivotMode,
+    /** Affect Pivot Only or Affect Object Only, or neither (the objects themselves). */
+    setPivotMode: (next: PivotMode) => {
+      interrupt();
+      setPivotMode(next);
+      const tool = mainTool();
+      prompt(tool.kind === "move" || tool.kind === "rotate" || tool.kind === "scale" ? toolPrompt(tool, next) : PIVOT_MODE_PROMPTS[next]);
+    },
+    centerPivots: onPivots("Center Pivot of", centerPivots),
+    alignPivotsToObject: onPivots("Align Pivot of", (scene, ids) => alignPivots(scene, ids, "object")),
+    alignPivotsToWorld: onPivots("Align Pivot of", (scene, ids) => alignPivots(scene, ids, "world")),
+    resetPivots: onPivots("Reset Pivot of", resetPivots),
+    centerObjects: onPivots("Center", centerObjects),
+    alignObjectsToPivot: onPivots("Align", (scene, ids) => alignObjects(scene, ids, "pivot")),
+    alignObjectsToWorld: onPivots("Align", (scene, ids) => alignObjects(scene, ids, "world")),
+    /** Unlink Selection: the selected objects hang from nothing, where they stand. */
+    unlinkSelection: onSelection((ids) => {
+      const scene = session.scene();
+      const linked = selectionUnits(scene, ids).filter((id) => { const node = nodeById(scene, id); return node !== undefined && parentOf(node) !== undefined; });
+      if (linked.length === 0) return prompt("Nothing selected hangs from another object.");
+      session.apply(`Unlink ${describe(linked)}`, (current) => linkNodes(current, linked, undefined).scene);
+      prompt(`Unlinked ${describe(linked)}.`);
+    }),
+    /** Group > Group…: a new closed group of the selection, named `name`. */
+    groupSelection: (name: string) => {
+      interrupt();
+      const ids = session.selection();
+      const id = groupNodes(session.scene(), ids, name).id;
+      if (id) session.apply(`Group ${name}`, (scene) => groupNodes(scene, ids, name).scene, [id]);
+    },
+    ungroupSelection: onSelection((ids) => { session.apply(`Ungroup ${describe(ids)}`, (scene) => ungroupNodes(scene, ids)); }),
+    explodeSelection: onSelection((ids) => { session.apply(`Explode ${describe(ids)}`, (scene) => explodeNodes(scene, ids)); }),
+    openSelection: onSelection((ids) => {
+      const heads = selectedHeads();
+      // An open group's head stays selected; its members are picked one by one now.
+      session.apply(`Open ${describe(ids)}`, (scene) => openGroups(scene, ids), heads);
+    }),
+    closeSelection: onSelection((ids) => { session.apply(`Close ${describe(ids)}`, (scene) => closeGroups(scene, ids)); }),
+    detachSelection: onSelection((ids) => { session.apply(`Detach ${describe(ids)}`, (scene) => detachNodes(scene, ids)); }),
+    /** Group > Attach: waits for a click on the group the selection should join. */
+    attachSelection: onSelection(() => choose({ kind: "attach" })),
     /** The pointer over a viewport with no button held: what sub-object or gizmo handle a press would take. */
     hover: (pointer: ViewportPointer | undefined) => {
       subs.hover(pointer);

@@ -2,9 +2,9 @@
 import { Box3, Matrix4, Vector3 } from "three";
 import type { Scene } from "../document/scene";
 import { meshBounds, type Bounds } from "../geometry/mesh/polymesh";
-import { transformMatrix } from "../document/transforms";
 import { nodeMesh } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
+import { geometryMatrix, inWorld } from "../hierarchy/links";
 import { iconLines, iconMatrix, iconSize, isIcon } from "./icons";
 import { cameraFrame, type Vec3, type ViewState } from "./views";
 
@@ -19,14 +19,15 @@ export function sceneBounds(scene: Scene, ids?: ReadonlySet<string>): Bounds | u
   for (const node of scene.nodes) {
     if (node.type === "foreign" || node.hidden || (ids && !ids.has(node.id))) continue;
     if (isIcon(node)) {
-      const lines = iconLines(node, iconSize(scene.grid.spacing));
-      iconMatrix(node, matrix);
+      const placed = inWorld(scene, node);
+      const lines = iconLines(placed, iconSize(scene.grid.spacing));
+      iconMatrix(placed, matrix);
       for (let index = 0; index < lines.length; index += 3) box.expandByPoint(corner.fromArray(lines, index).applyMatrix4(matrix));
       continue;
     }
     if (!isGeometry(node)) continue;
     const { min, max } = meshBounds(nodeMesh(node));
-    transformMatrix(node.transform, matrix);
+    matrix.copy(geometryMatrix(scene, node.id));
     for (let index = 0; index < 8; index += 1) {
       box.expandByPoint(corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(matrix));
     }

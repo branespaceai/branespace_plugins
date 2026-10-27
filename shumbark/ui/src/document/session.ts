@@ -13,6 +13,7 @@ import type { ContainerChunk } from "../format/chunks";
 import type { BraneView, FileActionOutcome } from "../host/view";
 import { sceneAt } from "./animation";
 import { History } from "./history";
+import { expandUnits } from "../hierarchy/groups";
 import { applyAtFrame, type Keying } from "./keying";
 import { libraryImages } from "./materials";
 import { isObject } from "./nodes";
@@ -20,6 +21,9 @@ import { newScene, type Scene } from "./scene";
 
 export type FileAction = "open" | "save" | "save_as" | "export";
 export interface LastWrite { readonly kind: "saved" | "downloaded"; readonly name: string }
+
+/** `autoKey: false` makes an edit that holds at every frame (a pivot moving) never key, whatever Auto Key says. */
+export interface EditOptions { readonly autoKey?: false }
 
 /** What an undo step restores: the scene and the selection that went with it (the selection is never saved). */
 interface DocState { readonly scene: Scene; readonly selection: readonly string[] }
@@ -120,9 +124,9 @@ export class DocumentSession {
    * Applies an edit as one undo step and says whether it changed the scene; `selection` replaces the
    * selection. A gesture that is still open is recorded first.
    */
-  apply(label: string, update: (scene: Scene) => Scene, selection?: readonly string[]): boolean {
+  apply(label: string, update: (scene: Scene) => Scene, selection?: readonly string[], options?: EditOptions): boolean {
     this.#closeGesture(true);
-    return this.#record(label, applyAtFrame(this.#history.value.scene, this.#keying(), update), selection ?? this.selection());
+    return this.#record(label, applyAtFrame(this.#history.value.scene, this.#keying(options), update), selection ?? this.selection());
   }
 
   /** Shows the scene at `frame`, within the active time segment; moving in time is not an undo step. */
@@ -133,13 +137,13 @@ export class DocumentSession {
 
   setAutoKey(on: boolean): void { this.#setAutoKey(on); }
 
-  #keying(): Keying { return { frame: this.frame(), autoKey: this.autoKey() }; }
+  #keying(options?: EditOptions): Keying { return { frame: this.frame(), autoKey: this.autoKey() && options?.autoKey !== false }; }
 
   /** Starts a gesture, recording any gesture that is still open; `selection` applies while it runs. */
-  gesture(label: string, selection?: readonly string[]): Gesture {
+  gesture(label: string, selection?: readonly string[], options?: EditOptions): Gesture {
     this.#closeGesture(true);
     // The frame and Auto Key hold for the whole gesture.
-    const gesture = { label, base: this.#history.value, keying: this.#keying() };
+    const gesture = { label, base: this.#history.value, keying: this.#keying(options) };
     this.#gesture = gesture;
     if (selection) this.#setSelection(selection);
     this.#bump();
@@ -426,12 +430,15 @@ function meshCost(previous: Scene, next: Scene): number {
   return bytes;
 }
 
-/** Only visible, unfrozen objects of known kinds can be selected; each id is kept once, in order. */
+/**
+ * Only visible, unfrozen objects of known kinds can be selected; each id is kept once, in order. Selecting any
+ * part of a closed group selects the whole group: its head and every member.
+ */
 function selectable(scene: Scene, ids: readonly string[]): readonly string[] {
   if (ids.length === 0) return ids;
   const open = new Set<string>();
   for (const node of scene.nodes) if (isObject(node) && !node.hidden && !node.frozen) open.add(node.id);
-  return ids.filter((id) => open.delete(id));
+  return expandUnits(scene, ids).filter((id) => open.delete(id));
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {

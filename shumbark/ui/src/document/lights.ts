@@ -1,4 +1,7 @@
-/** Lights and cameras: their kinds and parameters, with the classic names and defaults. Both look along local -Z. */
+/**
+ * Lights, cameras and dummies: their kinds and parameters, with the classic names and defaults. Lights and cameras
+ * look along local -Z; a dummy is a box for other objects to hang from. Group heads are named here too.
+ */
 import { amount, choice, color, count, flag, length, num, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 
 export const LIGHT_KINDS = ["omni", "spot", "directional"] as const;
@@ -58,13 +61,19 @@ export const CAMERA_PARAMS: readonly ParamSpec[] = [
   amount("fov", "FOV (degrees)", 45, 1, 175), { ...length("target_distance", "Target Distance", 160), min: 1e-3 },
 ];
 
+export const DUMMY_KIND = "dummy";
+/** A dummy's box is as wide as its Size every way, round its pivot. */
+export const DUMMY_PARAMS: readonly ParamSpec[] = [{ ...length("size", "Size", 20), min: 1e-3 }];
+export const GROUP_KIND = "group";
+export const GROUP_PREFIX = "Group";
+
 export const isLightKind = (value: string): value is LightKind => (LIGHT_KINDS as readonly string[]).includes(value);
 
-/** What a click places: a light of some kind or a free camera. */
-export type PlaceKind = LightKind | typeof CAMERA_KIND;
-export const isPlaceKind = (value: string): value is PlaceKind => value === CAMERA_KIND || isLightKind(value);
-export const placeSpecs = (kind: PlaceKind): readonly ParamSpec[] => (kind === CAMERA_KIND ? CAMERA_PARAMS : LIGHT_PARAMS[kind]);
+/** What a click places: a light of some kind, a free camera or a dummy. */
+export type PlaceKind = LightKind | typeof CAMERA_KIND | typeof DUMMY_KIND;
+export const isPlaceKind = (value: string): value is PlaceKind => value === CAMERA_KIND || value === DUMMY_KIND || isLightKind(value);
+export const placeSpecs = (kind: PlaceKind): readonly ParamSpec[] => (kind === CAMERA_KIND ? CAMERA_PARAMS : kind === DUMMY_KIND ? DUMMY_PARAMS : LIGHT_PARAMS[kind]);
 /** The rollouts of what a click places. */
-export const placeGroups = (kind: PlaceKind): readonly ParamGroup[] => (kind === CAMERA_KIND ? [{ title: "Parameters", specs: CAMERA_PARAMS }] : LIGHT_GROUPS[kind]);
-export const placeLabel = (kind: PlaceKind): string => (kind === CAMERA_KIND ? "Free Camera" : LIGHT_LABELS[kind]);
-export const placePrefix = (kind: PlaceKind): string => (kind === CAMERA_KIND ? CAMERA_PREFIX : LIGHT_PREFIXES[kind]);
+export const placeGroups = (kind: PlaceKind): readonly ParamGroup[] => (isLightKind(kind) ? LIGHT_GROUPS[kind] : [{ title: "Parameters", specs: placeSpecs(kind) }]);
+export const placeLabel = (kind: PlaceKind): string => (kind === CAMERA_KIND ? "Free Camera" : kind === DUMMY_KIND ? "Dummy" : LIGHT_LABELS[kind]);
+export const placePrefix = (kind: PlaceKind): string => (kind === CAMERA_KIND ? CAMERA_PREFIX : kind === DUMMY_KIND ? "Dummy" : LIGHT_PREFIXES[kind]);

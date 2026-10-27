@@ -1,5 +1,5 @@
 /** Picking an editable mesh's sub-objects: vertices and edges near the pointer, polygons under it, and regions. */
-import type { Vector2 } from "three";
+import type { Matrix4, Vector2 } from "three";
 import type { MeshNode } from "../document/nodes";
 import { transformMatrix } from "../document/transforms";
 import { edgeKey, elementFaces, type SubLevel } from "../geometry/mesh/editing";
@@ -19,11 +19,12 @@ export interface SubPointer {
   readonly ortho: boolean;
 }
 
-const asItem = (node: MeshNode) => ({ id: node.id, mesh: node.mesh, matrix: transformMatrix(node.transform) });
+/** `matrix` places the mesh in the world; without one it stands where its own transform puts it. */
+const asItem = (node: MeshNode, matrix = transformMatrix(node.transform)) => ({ id: node.id, mesh: node.mesh, matrix });
 
 /** What a click names: the nearest vertex or edge, or the polygon under the pointer (with its element). */
-export function pickSubObjects(node: MeshNode, level: SubLevel, pointer: SubPointer): number[] {
-  const item = asItem(node);
+export function pickSubObjects(node: MeshNode, level: SubLevel, pointer: SubPointer, matrix?: Matrix4): number[] {
+  const item = asItem(node, matrix);
   if (level === "vertex" || level === "edge") {
     const screen = projectVertices(item, pointer.camera, pointer.size);
     let best: { key: number; distance: number; depth: number } | undefined;
@@ -51,9 +52,9 @@ export function pickSubObjects(node: MeshNode, level: SubLevel, pointer: SubPoin
 }
 
 /** What a region takes in: vertices inside it, edges crossing it, and polygons with a vertex or an edge inside. */
-export function regionSubObjects(node: MeshNode, level: SubLevel, camera: ViewCamera, size: Vector2, region: Region): number[] {
+export function regionSubObjects(node: MeshNode, level: SubLevel, camera: ViewCamera, size: Vector2, region: Region, matrix?: Matrix4): number[] {
   const box = { x0: Math.min(region.x0, region.x1), y0: Math.min(region.y0, region.y1), x1: Math.max(region.x0, region.x1), y1: Math.max(region.y0, region.y1) };
-  const screen = projectVertices(asItem(node), camera, size);
+  const screen = projectVertices(asItem(node, matrix), camera, size);
   const inside = (vertex: number) => {
     const at = screen[vertex];
     return at !== undefined && at.x >= box.x0 && at.x <= box.x1 && at.y >= box.y0 && at.y <= box.y1;

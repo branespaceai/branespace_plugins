@@ -1,12 +1,10 @@
 /**
- * Object transforms as scene files store them, and the edits that turn and scale objects. Rotations are XYZ
- * Euler degrees applied X first, then Y, then Z about the world axes (three.js order "ZYX"). Saved files
- * depend on that, so the convention lives here and nowhere else.
+ * Object transforms as scene files store them. Rotations are XYZ Euler degrees applied X first, then Y, then
+ * Z about the world axes (three.js order "ZYX"). Saved files depend on that, so the convention lives here and
+ * nowhere else. The edits that move, turn and scale objects are in hierarchy/moves.ts.
  */
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
-import { updateObjects } from "./edits";
 import { fileCoordinate, fileScale, tidy, type Transform, type Vec3 } from "./nodes";
-import type { Scene } from "./scene";
 
 export const EULER_ORDER = "ZYX";
 const DEGREES = Math.PI / 180;
@@ -25,36 +23,34 @@ export function rotationDegrees(rotation: Quaternion): Vec3 {
   return [tidy(euler.x / DEGREES), tidy(euler.y / DEGREES), tidy(euler.z / DEGREES)];
 }
 
-/** An object's object-to-world matrix. */
+/**
+ * Degrees for a rotation, as near `near` as they can be: the same turn has two sets of angles, each good for
+ * any number of whole turns, and the one closest to `near` keeps keyed rotations turning the way they did.
+ */
+export function nearestDegrees(rotation: Quaternion, near: Vec3): Vec3 {
+  const [x, y, z] = rotationDegrees(rotation);
+  const closest = (angles: Vec3): Vec3 => angles.map((angle, axis) => tidy(angle + 360 * Math.round((near[axis]! - angle) / 360))) as unknown as Vec3;
+  const distance = (angles: Vec3) => angles.reduce((sum, angle, axis) => sum + Math.abs(angle - near[axis]!), 0);
+  const one = closest([x, y, z]), other = closest([x + 180, 180 - y, z + 180]);
+  return distance(other) < distance(one) ? other : one;
+}
+
+/** An object's object-to-parent matrix: object-to-world for objects that hang from nothing. */
 export function transformMatrix(transform: Transform, target = new Matrix4()): Matrix4 {
   return target.compose(positionBuffer.set(...transform.position), rotationQuaternion(transform.rotation, turnBuffer), scaleBuffer.set(...transform.scale));
 }
 
-/** Turn objects by `degrees` about a world-space unit `axis` through `center`, or else through each object's pivot. */
-export function rotateNodes(scene: Scene, ids: readonly string[], axis: Vec3, degrees: number, center?: Vec3): Scene {
-  if (degrees === 0) return scene;
-  const turn = new Quaternion().setFromAxisAngle(new Vector3(...axis), degrees * DEGREES);
-  return updateObjects(scene, ids, (node) => {
-    const { transform } = node;
-    const rotation = rotationDegrees(turn.clone().multiply(rotationQuaternion(transform.rotation)));
-    const position = center ? around(transform.position, center, (offset) => offset.applyQuaternion(turn)) : transform.position;
-    return { ...node, transform: { ...transform, rotation, position } };
-  });
+/** The position, rotation and scale a matrix stands for, as a scene file accepts them; any shear is dropped. */
+export function matrixTransform(matrix: Matrix4, near?: Vec3): Transform {
+  const position = new Vector3(), rotation = new Quaternion(), scale = new Vector3();
+  matrix.decompose(position, rotation, scale);
+  return {
+    position: [fileCoordinate(position.x), fileCoordinate(position.y), fileCoordinate(position.z)],
+    rotation: near ? nearestDegrees(rotation, near) : rotationDegrees(rotation),
+    scale: [tidy(fileScale(scale.x)), tidy(fileScale(scale.y)), tidy(fileScale(scale.z))],
+  };
 }
 
-/** Scale objects uniformly by `factor` about `center`, or else about each object's pivot. */
-export function scaleNodes(scene: Scene, ids: readonly string[], factor: number, center?: Vec3): Scene {
-  if (factor === 1 || !(factor > 0)) return scene;
-  return updateObjects(scene, ids, (node) => {
-    const { transform } = node;
-    const [x, y, z] = transform.scale;
-    const scale: Vec3 = [tidy(fileScale(x * factor)), tidy(fileScale(y * factor)), tidy(fileScale(z * factor))];
-    const position = center ? around(transform.position, center, (offset) => offset.multiplyScalar(factor)) : transform.position;
-    return { ...node, transform: { ...transform, scale, position } };
-  });
-}
-
-function around(position: Vec3, center: Vec3, change: (offset: Vector3) => Vector3): Vec3 {
-  const point = change(new Vector3(...position).sub(new Vector3(...center))).add(new Vector3(...center));
-  return [fileCoordinate(point.x), fileCoordinate(point.y), fileCoordinate(point.z)];
-}
+/** Whether a transform changes nothing. */
+export const isIdentityTransform = (transform: Transform) =>
+  transform.position.every((value) => value === 0) && transform.rotation.every((value) => value === 0) && transform.scale.every((value) => value === 1);

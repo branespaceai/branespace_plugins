@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Vector2 } from "three";
+import { Matrix4, Vector2 } from "three";
 import { createSpecs } from "../../src/app/editing";
 import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/compute/client";
@@ -59,7 +59,7 @@ describe("sub-object tools", () => {
     session.apply("Setup", (scene) => addNode(scene, cubeNode()), ["n1"]);
     let items: ReadonlySet<number> = new Set();
     const level: SubLevel = "polygon";
-    const sub = (): SubContext => ({ node: session.scene().nodes[0] as MeshNode, level, items, select: (next) => { items = new Set(next); } });
+    const sub = (): SubContext => ({ node: session.scene().nodes[0] as MeshNode, matrix: new Matrix4(), level, items, select: (next) => { items = new Set(next); } });
     const context: ToolContext = {
       session, snapping: () => false, angleSnapping: () => false, constraint: () => constraint, grid: () => grid,
       creationParams: (kind) => defaults(createSpecs(kind)), prompt: () => undefined, region: () => undefined, subObject: sub,

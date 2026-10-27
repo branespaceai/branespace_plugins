@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/compute/client";
-import { setParam, setTransform, translateNodes } from "../../src/document/edits";
+import { setParam, setTransform } from "../../src/document/edits";
+import { translateNodes } from "../../src/hierarchy/moves";
 import { collapseNodes } from "../../src/document/editmesh";
 import {
   DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, sceneAt, trackValue, withSlopes, withTangents, type Tangent, type Track,

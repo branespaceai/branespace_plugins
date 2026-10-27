@@ -30,8 +30,9 @@ export interface ViewportAreaProps {
   /** The selection or creation tool that a primary-button press reaches when no navigation tool is on. */
   editTool?: PointerTool;
   /** "create" shows a crosshair. */
-  editMode?: "select" | "move" | "rotate" | "scale" | "create";
-  region?: { slot: number; region: Region } | undefined;
+  editMode?: "select" | "link" | "attach" | "move" | "rotate" | "scale" | "create";
+  /** The selection rectangle, or with `line` the line Select and Link draws from corner to corner. */
+  region?: { slot: number; region: Region; line?: boolean } | undefined;
   /** Sub-object editing's overlay of the editable mesh being edited. */
   overlay?: Overlay | undefined;
   /** The transform gizmo, while one shows. */
@@ -276,11 +277,14 @@ export function ViewportArea(props: ViewportAreaProps) {
       return <section class="sb-viewport" classList={{ "sb-viewport--active": props.active === rect.slot }}
         style={{ left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` }}
         data-slot={rect.slot} data-view={camera() ? "camera" : type()} aria-label={`${label()} viewport`}>
-        <Show when={props.region?.slot === rect.slot ? props.region.region : undefined}>{(region) =>
+        <Show when={props.region?.slot === rect.slot && !props.region.line ? props.region.region : undefined}>{(region) =>
           <div class="sb-region" aria-hidden="true" style={{
             left: `${Math.min(region().x0, region().x1)}px`, top: `${Math.min(region().y0, region().y1)}px`,
             width: `${Math.abs(region().x1 - region().x0)}px`, height: `${Math.abs(region().y1 - region().y0)}px`,
           }} />}
+        </Show>
+        <Show when={props.region?.slot === rect.slot && props.region.line ? props.region.region : undefined}>{(line) =>
+          <svg class="sb-link-line" aria-hidden="true"><line x1={line().x0} y1={line().y0} x2={line().x1} y2={line().y1} /></svg>}
         </Show>
         <DropdownMenu placement="bottom-start" gutter={2}>
           <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="sb-viewport-label" aria-label={`${label()} viewport options`}>

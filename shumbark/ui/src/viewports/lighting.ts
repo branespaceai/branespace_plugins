@@ -8,9 +8,12 @@ import { AmbientLight, Color, DirectionalLight, Group, HemisphereLight, Object3D
 import type { LightNode, Vec3 } from "../document/nodes";
 import { sameSky, type Scene, type Sky } from "../document/scene";
 import { rotationQuaternion } from "../document/transforms";
+import { inWorld } from "../hierarchy/links";
 import { bool, hex, num, text } from "../geometry/objects/params";
 
-export const sceneLightNodes = (scene: Scene): LightNode[] => scene.nodes.filter((node): node is LightNode => node.type === "light");
+/** The scene's lights, each where the scene's links put it. */
+export const sceneLightNodes = (scene: Scene): LightNode[] =>
+  scene.nodes.flatMap((node) => (node.type === "light" ? [inWorld(scene, node)] : []));
 
 /**
  * Default lighting follows the camera: a key light from the upper left in front and a dimmer fill from the

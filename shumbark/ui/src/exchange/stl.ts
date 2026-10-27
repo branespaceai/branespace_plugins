@@ -5,7 +5,6 @@
  * file, Z up, as 3D printing expects.
  */
 import { Vector3 } from "three";
-import { transformMatrix } from "../document/transforms";
 import { triangulateCorners } from "../geometry/mesh/polymesh";
 import { ExchangeError, MeshAssembler, VertexWelder, type ExportScene, type ImportedMesh, type ImportedModel } from "./model";
 
@@ -96,7 +95,7 @@ export function writeStl(scene: ExportScene): Blob {
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), normal = new Vector3(), edge = new Vector3();
   scene.meshes.forEach((object, index) => {
     const { mesh } = object;
-    const world = transformMatrix(object.transform);
+    const world = object.matrix;
     const mirrored = world.determinant() < 0;
     const list = triangles[index]!;
     for (let triangle = 0; triangle < list.length; triangle += 3) {

@@ -6,7 +6,9 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { CAMERA_PARAMS } from "../document/lights";
 import { fileCoordinate, type CameraNode, type Transform } from "../document/nodes";
-import { rotationDegrees, rotationQuaternion } from "../document/transforms";
+import type { Scene } from "../document/scene";
+import { rotationDegrees, rotationQuaternion, transformMatrix } from "../document/transforms";
+import { inWorld, localTransform, parentMatrix } from "../hierarchy/links";
 import { fitParam, num, type ParamValues } from "../geometry/objects/params";
 import { cameraFrame, type PerspectiveState } from "./views";
 
@@ -18,7 +20,7 @@ const [FOV, TARGET_DISTANCE] = CAMERA_PARAMS as [typeof CAMERA_PARAMS[number], t
 export const verticalFov = (horizontal: number, aspect: number) => (2 * Math.atan(Math.tan((horizontal * DEGREES) / 2) / aspect)) / DEGREES;
 export const horizontalFov = (vertical: number, aspect: number) => (2 * Math.atan(Math.tan((vertical * DEGREES) / 2) * aspect)) / DEGREES;
 
-/** The camera's view in a viewport of `aspect`, its roll included. */
+/** The camera's view in a viewport of `aspect`, its roll included; pass a linked camera as it stands in the world (see `inWorld`). */
 export function cameraView(node: CameraNode, aspect: number): PerspectiveState {
   const turn = rotationQuaternion(node.transform.rotation);
   const forward = new Vector3(0, 0, -1).applyQuaternion(turn);
@@ -50,6 +52,13 @@ export function cameraPlacement(state: PerspectiveState, scale: Transform["scale
 export function viewedCamera(node: CameraNode, state: PerspectiveState): CameraNode {
   const params: ParamValues = { ...node.params, target_distance: fitParam(TARGET_DISTANCE, state.distance) };
   return { ...node, transform: cameraPlacement(state, node.transform.scale), params };
+}
+
+/** The camera moved to see `state`, wherever it hangs: its transform under its parent puts it there. */
+export function viewedCameraIn(scene: Scene, node: CameraNode, state: PerspectiveState): CameraNode {
+  const moved = viewedCamera(node, state);
+  if (!parentMatrix(scene, node)) return moved;
+  return { ...moved, transform: localTransform(scene, node, transformMatrix({ ...moved.transform, scale: inWorld(scene, node).transform.scale })) };
 }
 
 /** A new camera's parameters for a view of `aspect`: its field of view made horizontal, its target distance the view's. */

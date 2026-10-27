@@ -2,11 +2,16 @@
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { AnimationError, DEFAULT_TIME, FRAME_LIMIT, sameTime, timeFromJson, timeToJson, type TimeSettings } from "./animation";
 import { MAX_MATERIALS, MaterialError, materialFromJson, materialToJson, type Material } from "./materials";
+import { linkProblem } from "../hierarchy/links";
 import { isGeometry, MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
 
 export const SCENE_FORMAT = "shumbark.scene";
-/** Bumped only for incompatible changes; new optional fields keep the version and survive as `extra`. */
-export const SCENE_VERSION = 1;
+/**
+ * The newest scene version this release reads. Bumped only for incompatible changes; new optional fields keep
+ * the version and survive as `extra`. Version 2 adds links and pivot offsets, which older releases would ignore
+ * and so show objects in the wrong place: a scene is written as version 2 only when it has either.
+ */
+export const SCENE_VERSION = 2;
 export const UNITS = ["generic", "millimeters", "centimeters", "meters", "inches", "feet"] as const;
 export type Units = (typeof UNITS)[number];
 export const UNIT_LABELS: Record<Units, string> = {
@@ -154,7 +159,7 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
   return {
     ...scene.extra,
     format: SCENE_FORMAT,
-    version: SCENE_VERSION,
+    version: sceneVersion(scene),
     name: scene.name,
     units: scene.units,
     grid: { spacing: scene.grid.spacing, major_every: scene.grid.majorEvery },
@@ -166,6 +171,10 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
     ...(sameTime(scene.time, DEFAULT_TIME) ? {} : { time: timeToJson(scene.time) }),
   };
 }
+
+/** The version a scene is written as: 2 once anything is linked or has its pivot apart from its geometry, else 1. */
+const sceneVersion = (scene: Scene): number =>
+  scene.nodes.some((node) => node.type !== "foreign" && (node.parent !== undefined || (isGeometry(node) && node.offset !== undefined))) ? 2 : 1;
 
 export const sameSky = (a: Sky | undefined, b: Sky | undefined) =>
   a === b || (a !== undefined && b !== undefined && SKY_KEYS.every((key) => a[key] === b[key]) && a.light === b.light);
@@ -212,6 +221,8 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
   }
   if (new Set(nodes.map((node) => node.id)).size !== nodes.length) throw new SceneError("Two scene nodes share an id.");
+  const links = linkProblem(nodes);
+  if (links) throw new SceneError(links);
   const materials = materialsFromJson(item.materials, images);
   const known = new Set(materials.map((material) => material.id));
   for (const node of nodes) {

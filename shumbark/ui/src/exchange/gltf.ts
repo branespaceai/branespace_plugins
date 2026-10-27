@@ -7,6 +7,7 @@
 import { Color, LinearSRGBColorSpace, Matrix4, Quaternion, Vector3 } from "three";
 import { MAX_NODES } from "../document/nodes";
 import type { PolyMesh } from "../geometry/mesh/polymesh";
+import { AXES_MARK } from "./gltfWrite";
 import { cleanName, ExchangeError, follows, MeshAssembler, VertexWelder, type ImportedMaterial, type ImportedModel, type ImportedObject } from "./model";
 
 const GLB_MAGIC = 0x46546c67;
@@ -80,7 +81,7 @@ class GltfReader {
       roots = nodes.map((_, index) => index).filter((index) => !children.has(index));
     }
     for (const root of roots) this.#visit(integer(root, "A node index", nodes.length - 1), new Matrix4(), 0, new Set());
-    if (this.#objects.length === 0) throw new ExchangeError("The file has no meshes to import.");
+    if (!this.#objects.some((object) => object.kind !== "dummy")) throw new ExchangeError("The file has no meshes to import.");
     const materials = list(this.json.materials, "The material list").map((value) => this.#material(record(value, "A material")));
     if (list(this.json.textures, "The texture list").length > 0 || list(this.json.images, "The image list").length > 0) {
       this.#notes.add("Textures were left out; materials keep their colours.");
@@ -90,7 +91,8 @@ class GltfReader {
     return { format, objects: this.#objects, materials, up: "y", notes: [...this.#notes] };
   }
 
-  #visit(index: number, parent: Matrix4, depth: number, path: ReadonlySet<number>): void {
+  /** Reads a node and what hangs from it; `anchor` is the object its parent became, which its own objects hang from. */
+  #visit(index: number, parent: Matrix4, depth: number, path: ReadonlySet<number>, anchor?: number): void {
     if (depth > MAX_DEPTH) throw new ExchangeError("The nodes are nested too deeply.");
     if (path.has(index)) throw new ExchangeError("The nodes contain each other in a loop.");
     if (++this.#visited > MAX_NODES) throw new ExchangeError(`The file has more than ${MAX_NODES} nodes.`);
@@ -99,6 +101,8 @@ class GltfReader {
     const world = parent.clone().multiply(nodeMatrix(node));
     const meshes = list(this.json.meshes, "The mesh list");
     let name = cleanName(typeof node.name === "string" ? node.name : undefined);
+    // What the node shows, its mesh's primitives and its camera, gathered first: how many there are decides its place.
+    const parts: ImportedObject[] = [];
     if (node.mesh !== undefined) {
       const meshIndex = integer(node.mesh, "A mesh index", meshes.length - 1);
       const mesh = record(meshes[meshIndex], "A mesh");
@@ -112,7 +116,7 @@ class GltfReader {
         if (!built) return;
         const material = primitive.material === undefined ? undefined
           : integer(primitive.material, "A material index", list(this.json.materials, "The material list").length - 1);
-        this.#objects.push({ kind: "mesh", name: primitives.length > 1 ? `${name} ${at + 1}` : name!, mesh: built, matrix: world, ...(material === undefined ? {} : { material }) });
+        parts.push({ kind: "mesh", name: primitives.length > 1 ? `${name} ${at + 1}` : name!, mesh: built, matrix: world, ...(material === undefined ? {} : { material }) });
       });
       if (node.skin !== undefined) this.#notes.add("Skins were left out; skinned meshes arrive in their rest pose.");
     }
@@ -126,15 +130,28 @@ class GltfReader {
         if (yfov > 0 && yfov < Math.PI && aspect > 0) {
           // Studio cameras keep a horizontal field of view.
           const fov = (2 * Math.atan(Math.tan(yfov / 2) * aspect) * 180) / Math.PI;
-          this.#objects.push({ kind: "camera", name: name ?? cleanName(typeof camera.name === "string" ? camera.name : undefined) ?? "Camera", params: { fov }, matrix: world });
+          parts.push({ kind: "camera", name: name ?? cleanName(typeof camera.name === "string" ? camera.name : undefined) ?? "Camera", params: { fov }, matrix: world });
         }
       } else {
         this.#notes.add("Orthographic cameras were left out.");
       }
     }
     const children = list(node.children, "A node's children");
+    const hang = (object: ImportedObject, from: number | undefined) => {
+      this.#objects.push(from === undefined ? object : { ...object, parent: from });
+      return this.#objects.length - 1;
+    };
+    // One part stands for the node. Several, or none with children below, hang from a dummy that does, as the node held them;
+    // the root a Studio export adds to turn its axes holds nothing of its own.
+    const axes = depth === 0 && parts.length === 0 && node.extras !== null && typeof node.extras === "object" && (node.extras as Json)[AXES_MARK] === true;
+    let own = anchor;
+    if (parts.length === 1) own = hang(parts[0]!, anchor);
+    else if (!axes && (parts.length > 1 || children.length > 0)) {
+      own = hang({ kind: "dummy", name: name ?? "", matrix: world }, anchor);
+      for (const part of parts) hang(part, own);
+    }
     const inner = new Set(path).add(index);
-    for (const child of children) this.#visit(integer(child, "A node index", nodes.length - 1), world, depth + 1, inner);
+    for (const child of children) this.#visit(integer(child, "A node index", nodes.length - 1), world, depth + 1, inner, own);
   }
 
   /** One primitive as a welded polygon mesh; undefined for points and lines. */

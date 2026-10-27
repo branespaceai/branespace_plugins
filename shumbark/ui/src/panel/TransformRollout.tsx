@@ -1,9 +1,10 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { hasKeyAt } from "../document/animation";
 import { object, setTransform } from "../document/edits";
 import { COORDINATE_LIMIT, SCALE_RANGE, tidy, type ObjectNode, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
+import { nodeById } from "../hierarchy/links";
 import { Spinner, type SpinnerDrag } from "./Spinner";
 
 type Part = "position" | "rotation" | "scale";
@@ -17,9 +18,14 @@ const PARTS: readonly PartSpec[] = [
 ];
 const AXES = ["X", "Y", "Z"] as const;
 
-/** One object's position, rotation and scale; a typed value, a click or a drag is one undo step. */
+/**
+ * One object's position, rotation and scale, relative to its parent when it hangs from one; a typed value, a
+ * click or a drag is one undo step.
+ */
 export function TransformRollout(props: { session: DocumentSession; node: ObjectNode; lengthRate: number }) {
+  const parent = () => (props.node.parent === undefined ? undefined : nodeById(props.session.scene(), props.node.parent)?.name);
   return <div class="sb-transform">
+    <Show when={parent()}>{(name) => <p class="sb-panel-note sb-transform-parent">Relative to its parent, {name()}.</p>}</Show>
     <For each={PARTS}>{(spec) => <>
       <p class="sb-transform-title">{spec.title}</p>
       <For each={AXES}>{(axis, index) => {

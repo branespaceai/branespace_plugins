@@ -57,7 +57,7 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
   });
 
   const rows = () => trackRows(session.scene(), selectedOnly() ? new Set(session.selection()) : undefined);
-  const visible = () => rows().filter((row) => !row.path || !collapsed().has(row.node));
+  const visible = () => rows().filter((row) => !row.within.some((id) => collapsed().has(id)) && (!row.path || !collapsed().has(row.node)));
   /** The selection, without keys that undo or an edit took away. */
   const live = () => keys().filter((ref) => keyAt(session.scene(), ref));
   const shownPaths = () => {
@@ -170,7 +170,7 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
           <div class="sb-track-head" style={{ height: `${RULER}px` }}>Tracks</div>
           <Show when={visible().length > 0} fallback={<p class="sb-panel-note">No keys yet. Turn on Auto Key (N), go to a frame and change something to key it.</p>}>
             <For each={visible()}>{(row) =>
-              <div class="sb-track-row" role="treeitem" style={{ height: `${ROW}px` }} data-object={row.path ? undefined : ""}
+              <div class="sb-track-row" role="treeitem" style={{ height: `${ROW}px`, "padding-inline-start": `${6 + row.within.length * 12}px` }} data-object={row.path ? undefined : ""}
                 aria-selected={chosen().has(row.id)} aria-expanded={row.path ? undefined : !collapsed().has(row.node)} onClick={(event) => toggleRow(row, event)}>
                 <Show when={!row.path} fallback={<span class="sb-track-indent" />}>
                   <button type="button" class="sb-track-toggle" aria-label={collapsed().has(row.node) ? `Expand ${row.label}` : `Collapse ${row.label}`}
