@@ -4,10 +4,9 @@
  * click picks to select an open group's head.
  */
 import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, Vector3 } from "three";
-import { nodeMesh } from "../document/evaluate";
+import { nodeBounds } from "../document/evaluate";
 import { isGeometry, type GroupNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import { meshBounds } from "../geometry/mesh/polymesh";
 import { descendantsOf, geometryMatrix, nodeById, worldMatrix } from "../hierarchy/links";
 import { ICON_LAYER } from "./icons";
 import { SELECTION_COLOR } from "./objects";
@@ -26,7 +25,9 @@ export function groupBox(scene: Scene, head: GroupNode): { lines: Float32Array; 
   for (const id of descendantsOf(scene, head.id)) {
     const node = nodeById(scene, id);
     if (!node || !isGeometry(node) || node.hidden) continue;
-    const { min, max } = meshBounds(nodeMesh(node));
+    const bounds = nodeBounds(node);
+    if (!bounds) continue;
+    const { min, max } = bounds;
     const toHead = inverse.clone().multiply(geometryMatrix(scene, id));
     for (let index = 0; index < 8; index += 1) {
       corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(toHead);

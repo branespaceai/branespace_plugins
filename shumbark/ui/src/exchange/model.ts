@@ -10,13 +10,15 @@ import { CAMERA_PARAMS, DUMMY_PARAMS, keepSpotCone, LIGHT_PARAMS, type LightKind
 import { MAX_MATERIALS, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, type Material } from "../document/materials";
 import {
   COORDINATE_LIMIT, fileCoordinate, fileScale, IDENTITY, MAX_NODES, nextNodeId, nextNodeName, SCALE_RANGE, tidy, WIRE_COLORS,
-  type CameraNode, type DummyNode, type LightNode, type MeshNode, type Transform,
+  MAX_SPLINE_KNOTS, type CameraNode, type DummyNode, type LightNode, type MeshNode, type SplineNode, type Transform,
 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { rotationDegrees, transformMatrix } from "../document/transforms";
 import { checkMesh, MAX_MESH_CORNERS, MAX_MESH_VERTICES, MeshDataError } from "../format/meshes";
-import { fitParam, type ParamSpec, type ParamValues } from "../geometry/objects/params";
+import { defaults, fitParam, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { faceCount, meshBounds, type PolyMesh } from "../geometry/mesh/polymesh";
+import { SHAPE_PARAMS } from "../geometry/shapes/parametric";
+import { knotCount, linesBounds, shapePolylines, transformShape, type Shape } from "../geometry/shapes/spline";
 
 export class ExchangeError extends Error {}
 
@@ -38,7 +40,9 @@ export interface ImportedLight { readonly kind: "light"; readonly name: string; 
 export interface ImportedCamera { readonly kind: "camera"; readonly name: string; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number }
 /** A node of the file's tree with nothing of its own to show, which others hang from: it becomes a dummy. */
 export interface ImportedDummy { readonly kind: "dummy"; readonly name: string; readonly matrix: Matrix4; readonly parent?: number }
-export type ImportedObject = ImportedMesh | ImportedLight | ImportedCamera | ImportedDummy;
+/** A drawing's shape, its knots in file space: it becomes an editable spline. */
+export interface ImportedShape { readonly kind: "shape"; readonly name: string; readonly shape: Shape; readonly parent?: number }
+export type ImportedObject = ImportedMesh | ImportedLight | ImportedCamera | ImportedDummy | ImportedShape;
 export interface ImportedMaterial {
   readonly name: string;
   readonly params: ParamValues;
@@ -119,6 +123,10 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       nodes.push(node);
       worlds[at] = placedAt(node.transform);
       meshes.push({ mesh: node.mesh, world: worlds[at]! });
+    } else if (object.kind === "shape") {
+      const node = placeShape(object.shape, convert, { id, name: cleanName(object.name) ?? nextNodeName(nodes, "Shape"), color: WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, link });
+      nodes.push(node);
+      worlds[at] = placedAt(node.transform);
     } else if (object.kind === "dummy") {
       const local = under(object.matrix);
       const node: DummyNode = {
@@ -157,8 +165,8 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
 }
 
 /** How the Import dialog sums a model up. */
-export function describeModel(model: ImportedModel): { meshes: number; polygons: number; lights: number; cameras: number; dummies: number; materials: number } {
-  let meshes = 0, polygons = 0, lights = 0, cameras = 0, dummies = 0;
+export function describeModel(model: ImportedModel): { meshes: number; polygons: number; lights: number; cameras: number; dummies: number; shapes: number; materials: number } {
+  let meshes = 0, polygons = 0, lights = 0, cameras = 0, dummies = 0, shapes = 0;
   const worn = new Set<number>();
   for (const object of model.objects) {
     if (object.kind === "mesh") {
@@ -167,9 +175,29 @@ export function describeModel(model: ImportedModel): { meshes: number; polygons:
       if (object.material !== undefined && model.materials[object.material]?.wireColor === undefined) worn.add(object.material);
     } else if (object.kind === "light") lights += 1;
     else if (object.kind === "dummy") dummies += 1;
+    else if (object.kind === "shape") shapes += 1;
     else cameras += 1;
   }
-  return { meshes, polygons, lights, cameras, dummies, materials: worn.size };
+  return { meshes, polygons, lights, cameras, dummies, shapes, materials: worn.size };
+}
+
+/**
+ * A drawing's shape as an editable spline: its knots turned into the scene's axes and scale, with the pivot in
+ * the middle of its box, as the classic importer placed shapes.
+ */
+function placeShape(shape: Shape, convert: Matrix4, node: { id: string; name: string; color: number; link: { parent?: string } }): SplineNode {
+  if (knotCount(shape) > MAX_SPLINE_KNOTS) throw new ExchangeError(`${node.name} has more than ${MAX_SPLINE_KNOTS.toLocaleString("en-US")} knots.`);
+  const turned = transformShape(shape, convert);
+  const box = linesBounds(shapePolylines(turned, { steps: 0, optimize: true, adaptive: false }));
+  const middle = box ? box.min.map((value, axis) => (value + box.max[axis]!) / 2) as [number, number, number] : [0, 0, 0] as [number, number, number];
+  const centred = transformShape(turned, new Matrix4().makeTranslation(-middle[0], -middle[1], -middle[2]));
+  const reach = centred.splines.flatMap((spline) => spline.knots.flatMap((knot) => [...knot.point, ...knot.in, ...knot.out].map(Math.abs)));
+  if (reach.some((value) => !(value <= COORDINATE_LIMIT)) || middle.some((value) => !(Math.abs(value) <= COORDINATE_LIMIT))) throw new ExchangeError(`${node.name} reaches beyond the scene's coordinate range.`);
+  return {
+    type: "spline", id: node.id, name: node.name, shape: centred, params: defaults(SHAPE_PARAMS), color: node.color,
+    transform: { ...IDENTITY, position: [fileCoordinate(middle[0]), fileCoordinate(middle[1]), fileCoordinate(middle[2])] },
+    hidden: false, frozen: false, modifiers: [], ...node.link, extraParams: {}, extra: {},
+  };
 }
 
 /** A name from a file as the scene accepts it, or undefined when nothing printable is left. */

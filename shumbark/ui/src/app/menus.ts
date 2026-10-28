@@ -96,6 +96,7 @@ export interface MenuActions {
   explode(): void;
   create(kind: CreateKind): void;
   convertToMesh(): void;
+  convertToSpline(): void;
   viewCamera(): void;
   cameraFromView(): void;
   materialEditor(): void;
@@ -202,6 +203,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("model.dummy", placeLabel(DUMMY_KIND), true, () => actions.create(DUMMY_KIND), undefined, state.creating === DUMMY_KIND),
       separator,
       item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
+      item("model.convert_spline", "Convert to Editable Spline", state.hasSelection, actions.convertToSpline),
     ] },
     { id: "animation", label: "Animation", entries: [
       item("animation.auto_key", "Auto Key", true, actions.toggleAutoKey, key("toggle_auto_key"), state.autoKey),

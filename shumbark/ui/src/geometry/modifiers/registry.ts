@@ -2,41 +2,83 @@
 import { mapMesh, type MappingAxis, type MappingType } from "../mesh/mapping";
 import type { PolyMesh } from "../mesh/polymesh";
 import { amount, angle, bool, choice, count, flag, length, num, text, type ParamSpec, type ParamValues } from "../objects/params";
+import { makeKnot, type Polyline, type Shape, type Vec3 } from "../shapes/spline";
+import { bevelLines, extrudeLines, latheLines, type Axis } from "../shapes/sweeps";
 import { bend, noise, skew, spherify, stretch, taper, twist } from "./deformers";
 import { MAX_SMOOTH_FACES, meshSmooth } from "./meshsmooth";
 
-export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth", "uvwmap"] as const;
+export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth", "uvwmap", "extrude", "lathe", "bevel"] as const;
 export type ModifierKind = (typeof MODIFIER_KINDS)[number];
 
 /** What a modifier made of its input, with a note when it could not do all that was asked. */
 export interface ModifierResult { readonly mesh: PolyMesh; readonly note?: string }
+/** A shape on its way up a stack: its splines, and the polylines its Interpolation makes of them. */
+export interface ShapeInput { readonly shape: Shape; readonly lines: readonly Polyline[] }
+/** What a modifier made of a shape: a shape again, or a mesh. */
+export type ShapeResult = { readonly shape: Shape; readonly note?: string } | ModifierResult;
 
 export interface ModifierType {
   readonly label: string;
   readonly params: readonly ParamSpec[];
   readonly apply: (mesh: PolyMesh, params: ParamValues) => ModifierResult;
+  /** What it does to a shape: deformers move its knots and handles, Extrude, Lathe and Bevel make meshes. Without it, a shape is filled flat first. */
+  readonly shape?: (input: ShapeInput, params: ParamValues) => ShapeResult;
+  /** Whether it works on shapes alone, so the Modifiers rollout offers it only above a shape. */
+  readonly shapesOnly?: boolean;
 }
 
 const axis = (label: string) => choice("axis", label, [["x", "X"], ["y", "Y"], ["z", "Z"]], "z");
 const limits: readonly ParamSpec[] = [flag("limit", "Limit Effect", false), length("upper", "Upper Limit", 0), length("lower", "Lower Limit", 0, true)];
-const deformer = (apply: (mesh: PolyMesh, params: ParamValues) => PolyMesh) => (mesh: PolyMesh, params: ParamValues) => ({ mesh: apply(mesh, params) });
+
+/**
+ * A deformer works on meshes and on shapes alike: a shape's knots and the ends of its Bezier handles move as
+ * vertices would, so a bent shape is a shape still, and smooth knots stay smooth through their new places.
+ */
+function deformer(apply: (mesh: PolyMesh, params: ParamValues) => PolyMesh): Pick<ModifierType, "apply" | "shape"> {
+  return {
+    apply: (mesh, params) => ({ mesh: apply(mesh, params) }),
+    shape: ({ shape }, params) => {
+      const points: number[] = [];
+      for (const spline of shape.splines) {
+        for (const knot of spline.knots) {
+          points.push(...knot.point);
+          if (knot.type === "bezier" || knot.type === "bezier_corner") points.push(...knot.point.map((value, index) => value + knot.in[index]!), ...knot.point.map((value, index) => value + knot.out[index]!));
+        }
+      }
+      const moved = apply({ positions: new Float32Array(points), faceStarts: new Uint32Array(1), faceVertices: new Uint32Array(0), smoothing: new Uint32Array(0) }, params).positions;
+      let at = 0;
+      const next = (): Vec3 => { const point: Vec3 = [moved[at]!, moved[at + 1]!, moved[at + 2]!]; at += 3; return point; };
+      const offset = (from: Vec3) => { const to = next(); return [to[0] - from[0], to[1] - from[1], to[2] - from[2]] as Vec3; };
+      return { shape: { splines: shape.splines.map((spline) => ({ closed: spline.closed, knots: spline.knots.map((knot) => {
+        const point = next();
+        return knot.type === "bezier" || knot.type === "bezier_corner" ? makeKnot(knot.type, point, offset(point), offset(point)) : makeKnot(knot.type, point);
+      }) })) } };
+    },
+  };
+}
+
+/** For the shape modifiers on a mesh, which they leave as it is. */
+const shapesOnly = (label: string) => ({
+  shapesOnly: true, apply: (mesh: PolyMesh): ModifierResult => ({ mesh, note: `${label} works on shapes; below it the object is a mesh already, so it changes nothing.` }),
+});
+const caps: readonly ParamSpec[] = [flag("cap_start", "Cap Start", true), flag("cap_end", "Cap End", true)];
 
 export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
-  bend: { label: "Bend", apply: deformer(bend), params: [angle("angle", "Angle", 0), angle("direction", "Direction", 0), axis("Bend Axis"), ...limits] },
-  taper: { label: "Taper", apply: deformer(taper), params: [
+  bend: { label: "Bend", ...deformer(bend), params: [angle("angle", "Angle", 0), angle("direction", "Direction", 0), axis("Bend Axis"), ...limits] },
+  taper: { label: "Taper", ...deformer(taper), params: [
     amount("amount", "Amount", 0, -10, 10), amount("curve", "Curve", 0, -10, 10), axis("Primary Axis"), flag("symmetry", "Symmetry", false), ...limits,
   ] },
-  twist: { label: "Twist", apply: deformer(twist), params: [angle("angle", "Angle", 0), amount("bias", "Bias", 0, -100, 100), axis("Twist Axis"), ...limits] },
-  noise: { label: "Noise", apply: deformer(noise), params: [
+  twist: { label: "Twist", ...deformer(twist), params: [angle("angle", "Angle", 0), amount("bias", "Bias", 0, -100, 100), axis("Twist Axis"), ...limits] },
+  noise: { label: "Noise", ...deformer(noise), params: [
     count("seed", "Seed", 0, 0, 99999), length("scale", "Scale", 100), flag("fractal", "Fractal", false),
     amount("roughness", "Roughness", 0, 0, 1), count("iterations", "Iterations", 6, 1, 10),
     length("strength_x", "Strength X", 0, true), length("strength_y", "Strength Y", 0, true), length("strength_z", "Strength Z", 0, true),
   ] },
-  skew: { label: "Skew", apply: deformer(skew), params: [length("amount", "Amount", 0, true), angle("direction", "Direction", 0), axis("Skew Axis"), ...limits] },
-  stretch: { label: "Stretch", apply: deformer(stretch), params: [
+  skew: { label: "Skew", ...deformer(skew), params: [length("amount", "Amount", 0, true), angle("direction", "Direction", 0), axis("Skew Axis"), ...limits] },
+  stretch: { label: "Stretch", ...deformer(stretch), params: [
     amount("stretch", "Stretch", 0, -10, 10), amount("amplify", "Amplify", 0, -10, 10), axis("Stretch Axis"), ...limits,
   ] },
-  spherify: { label: "Spherify", apply: deformer(spherify), params: [amount("percent", "Percent", 100, 0, 100)] },
+  spherify: { label: "Spherify", ...deformer(spherify), params: [amount("percent", "Percent", 100, 0, 100)] },
   meshsmooth: { label: "MeshSmooth", params: [count("iterations", "Iterations", 1, 0, 4), flag("smooth", "Smooth Result", true)],
     apply: (mesh, params) => {
       const asked = num(params, "iterations");
@@ -53,6 +95,30 @@ export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
   ], apply: (mesh, params) => ({ mesh: mapMesh(mesh, {
     type: text(params, "mapping") as MappingType, axis: ({ x: 0, y: 1, z: 2 } as const)[text(params, "axis") as "x" | "y" | "z"] as MappingAxis,
     uTile: num(params, "u_tile"), vTile: num(params, "v_tile"), caps: bool(params, "cap"),
+  }) }) },
+  extrude: { label: "Extrude", ...shapesOnly("Extrude"), params: [
+    length("amount", "Amount", 0, true), count("segments", "Segments", 1, 1, 1000), ...caps, flag("smooth", "Smooth", true),
+  ], shape: ({ lines }, params) => ({ mesh: extrudeLines(lines, {
+    amount: num(params, "amount"), segments: num(params, "segments"), capStart: bool(params, "cap_start"), capEnd: bool(params, "cap_end"), smooth: bool(params, "smooth"),
+  }) }) },
+  lathe: { label: "Lathe", ...shapesOnly("Lathe"), params: [
+    { ...angle("degrees", "Degrees", 360), min: -360, max: 360 }, flag("weld_core", "Weld Core", false), flag("flip", "Flip Normals", false),
+    count("segments", "Segments", 16, 3, 1000), ...caps,
+    choice("direction", "Direction", [["x", "X"], ["y", "Y"], ["z", "Z"]], "y"), choice("align", "Align", [["min", "Min"], ["center", "Center"], ["max", "Max"]], "center"),
+    flag("smooth", "Smooth", true),
+  ], shape: ({ lines }, params) => ({ mesh: latheLines(lines, {
+    degrees: num(params, "degrees"), segments: num(params, "segments"), axis: text(params, "direction") as Axis, align: text(params, "align") as "min" | "center" | "max",
+    weldCore: bool(params, "weld_core"), flip: bool(params, "flip"), capStart: bool(params, "cap_start"), capEnd: bool(params, "cap_end"), smooth: bool(params, "smooth"),
+  }) }) },
+  bevel: { label: "Bevel", ...shapesOnly("Bevel"), params: [
+    length("start_outline", "Start Outline", 0, true), length("height1", "Level 1 Height", 0, true), length("outline1", "Level 1 Outline", 0, true),
+    flag("level2", "Level 2", false), length("height2", "Level 2 Height", 0, true), length("outline2", "Level 2 Outline", 0, true),
+    flag("level3", "Level 3", false), length("height3", "Level 3 Height", 0, true), length("outline3", "Level 3 Outline", 0, true),
+    count("segments", "Segments", 1, 1, 100), flag("smooth_across", "Smooth Across Levels", false), ...caps,
+  ], shape: ({ lines }, params) => ({ mesh: bevelLines(lines, {
+    startOutline: num(params, "start_outline"), segments: num(params, "segments"), smoothAcross: bool(params, "smooth_across"),
+    capStart: bool(params, "cap_start"), capEnd: bool(params, "cap_end"),
+    levels: [1, 2, 3].filter((level) => level === 1 || bool(params, `level${level}`)).map((level) => ({ height: num(params, `height${level}`), outline: num(params, `outline${level}`) })),
   }) }) },
 };
 

@@ -1,8 +1,8 @@
 /** World-space extents of objects, lights and cameras, and Zoom Extents for any view. */
 import { Box3, Matrix4, Vector3 } from "three";
 import type { Scene } from "../document/scene";
-import { meshBounds, type Bounds } from "../geometry/mesh/polymesh";
-import { nodeMesh } from "../document/evaluate";
+import type { Bounds } from "../geometry/mesh/polymesh";
+import { nodeBounds } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
 import { geometryMatrix, inWorld } from "../hierarchy/links";
 import { iconLines, iconMatrix, iconSize, isIcon } from "./icons";
@@ -26,7 +26,9 @@ export function sceneBounds(scene: Scene, ids?: ReadonlySet<string>): Bounds | u
       continue;
     }
     if (!isGeometry(node)) continue;
-    const { min, max } = meshBounds(nodeMesh(node));
+    const bounds = nodeBounds(node);
+    if (!bounds) continue;
+    const { min, max } = bounds;
     matrix.copy(geometryMatrix(scene, node.id));
     for (let index = 0; index < 8; index += 1) {
       box.expandByPoint(corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(matrix));

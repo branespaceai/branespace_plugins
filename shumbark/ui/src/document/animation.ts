@@ -12,6 +12,7 @@
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES } from "../geometry/objects/primitives";
+import { SHAPE_PARAMS, SHAPES } from "../geometry/shapes/parametric";
 import { CAMERA_PARAMS, DUMMY_PARAMS, LIGHT_PARAMS } from "./lights";
 import type { ObjectNode, StackEntry, Transform, Vec3 } from "./nodes";
 import type { Scene } from "./scene";
@@ -66,6 +67,8 @@ export const FRAME_RATES = [["NTSC", 30], ["PAL", 25], ["Film", 24]] as const;
 export function paramSpecs(node: ObjectNode): readonly ParamSpec[] {
   switch (node.type) {
     case "primitive": return PRIMITIVES[node.kind].params;
+    case "shape": return SHAPES[node.kind].params;
+    case "spline": return SHAPE_PARAMS;
     case "light": return LIGHT_PARAMS[node.kind];
     case "camera": return CAMERA_PARAMS;
     case "dummy": return DUMMY_PARAMS;

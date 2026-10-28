@@ -14,7 +14,7 @@ import {
 } from "../geometry/mesh/editing";
 import { faceCount, uniqueEdges, vertexCount, type PolyMesh } from "../geometry/mesh/polymesh";
 import { pickSubObjects } from "../interaction/subobjects";
-import { subObjects, type SubContext, type ViewportPointer } from "../interaction/tools";
+import { subObjects, type MeshSubContext, type ViewportPointer } from "../interaction/tools";
 import type { Overlay } from "../viewports/overlay";
 
 const NONE: ReadonlySet<number> = new Set();
@@ -57,7 +57,7 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
     const node = ids.length === 1 ? geometry(session.scene(), ids[0]) : undefined;
     return node?.type === "mesh" ? node : undefined;
   };
-  const context = (): SubContext | undefined => {
+  const context = (): MeshSubContext | undefined => {
     const current = state(), node = target();
     if (!current || !node || current.node !== node.id) return undefined;
     return {
@@ -88,12 +88,12 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
     prompt(next && node ? `Editing ${SUB_LABELS[next].toLowerCase()} sub-objects of ${node.name}; choose the level again to stop.` : "Editing whole objects.");
   };
   /** A command on the selected sub-objects; while something is in progress it only drops that. */
-  const onItems = (run: (sub: SubContext) => void) => () => {
+  const onItems = (run: (sub: MeshSubContext) => void) => () => {
     if (interrupt()) return;
     const sub = context();
     if (sub && sub.items.size > 0) run(sub);
   };
-  const clear = (sub: SubContext) => sub.select([]);
+  const clear = (sub: MeshSubContext) => sub.select([]);
 
   /**
    * The level keys (1, 2, 4, 5) and level buttons: choose a level, or stop when it is already chosen. A

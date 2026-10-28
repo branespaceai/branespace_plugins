@@ -4,15 +4,16 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.13 is an R&D preview: you can build scenes from the standard
-primitives, move, rotate, scale and copy them, shape them with a modifier
+Release 0.0.14 is an R&D preview: you can build scenes from the standard
+primitives, draw shapes and splines and extrude, lathe or bevel them into
+objects, move, rotate, scale and copy them, shape them with a modifier
 stack, edit them as meshes, give them materials with maps, reflections and
 glass, light them with lights and a sky, place cameras, link objects into
 hierarchies and groups, animate them with keys and shape the animation in
 Track View, render images and frame sequences with soft shadows, ambient
 occlusion and fog, and bring models in from and out to other programs.
 
-## What works in 0.0.13
+## What works in 0.0.14
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -41,7 +42,8 @@ occlusion and fog, and bring models in from and out to other programs.
   turn or scale along it, which also makes it the constraint. Handles a
   view sees edge-on are left out of it.
 - **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
-  Stretch, Spherify, MeshSmooth and UVW Map, with their classic parameters. A new
+  Stretch, Spherify, MeshSmooth and UVW Map, and Extrude, Lathe and Bevel
+  for shapes, with their classic parameters. A new
   modifier goes just above the current stack entry; switch modifiers off,
   move them up or down, or remove them, and pick any entry, the object at
   the bottom included, to edit its parameters. Deformers work along an
@@ -56,6 +58,36 @@ occlusion and fog, and bring models in from and out to other programs.
   Scale then work on the selected sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
   Inset spinners (drag them and watch), Bevel, Weld Selected and Collapse.
   Editable meshes are saved in the scene file as binary mesh data.
+- **Shapes**: Line, Rectangle, Circle, Ellipse, Arc, Donut, NGon, Star and
+  Helix under Shapes in the Create tab. Drag in a viewport as for objects:
+  a rectangle or ellipse from corner to corner, a circle or polygon from its
+  centre, an arc from one end to the other and then out to its middle, and
+  a donut, star or helix with a further click for each further size. Line
+  places a knot at each click (Initial Type) or pulls a curve's handles out
+  as you drag (Drag Type); a click on the first knot closes the line, and
+  right-click or Esc ends it. Shapes draw as lines in every viewport, white
+  while selected. Every shape has Rendering (Renderable, Thickness, Sides,
+  Angle) and Interpolation (Steps, Optimize, Adaptive) rollouts.
+- **Editable splines**: choose Vertex, Segment or Spline (1, 2, 3, or the
+  Selection rollout) and a shape becomes an editable spline, its modifiers
+  kept; Convert to Editable Spline (Modifier Stack or Model menu) does the
+  same. Knots are Corner, Smooth, Bezier or Bezier Corner. Move, Rotate and
+  Scale work on the selected sub-objects, and a selected Bezier knot shows
+  green handles to drag (a Bezier knot keeps its two in line and as long as
+  each other). Geometry: Attach (click shapes to join their splines to this
+  one), Refine (click a segment to add a vertex without moving the curve),
+  Weld, Break, Make First and Delete for vertices, Divide and Delete for
+  segments, and Outline (with Center), Close, Reverse, Detach and Delete for
+  splines. Editable splines are saved in the scene file, knot by knot.
+- **Shape modifiers**: Extrude (Amount, Segments, Cap Start and Cap End,
+  Smooth), Lathe (Degrees, Segments, Weld Core, Flip Normals, Direction X,
+  Y or Z, Align Min, Center or Max, and caps when it turns less than all
+  the way) and Bevel (Start Outline and up to three levels of Height and
+  Outline) make meshes of shapes. Closed splines fill the classic way: a
+  spline inside an odd number of others is a hole. Deformers bend shapes
+  as shapes, and a mesh modifier above a shape fills it flat first.
+- **Renderable shapes**: with Renderable on, a shape renders and exports as
+  a tube Thickness across, with Sides sides turned by Angle.
 - **Lights**: Omni, Free Spot and Free Direct under Lights in the Create
   tab (or the Model menu). Click in a viewport to place one where you
   click, ten grid squares in front of the construction plane (or halfway
@@ -208,7 +240,7 @@ occlusion and fog, and bring models in from and out to other programs.
   the scene. A render keeps the width the viewport shows, so another output
   shape shows more or less height.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
-  (`.glb`, or `.gltf` with its data embedded) and `.3ds` files. Choose the
+  (`.glb`, or `.gltf` with its data embedded), `.3ds` and SVG files. Choose the
   file in Branespace's dialog, check what it holds, pick its up axis (Y up
   suits most OBJ and glTF files, Z up most STL and `.3ds` files) and a
   scale, and its objects join the scene as editable meshes, selected, in
@@ -218,7 +250,11 @@ occlusion and fog, and bring models in from and out to other programs.
   along. glTF objects keep the tree they hang in; a node with nothing of
   its own to show but something hanging from it, or with several parts,
   becomes a dummy. Textures, animation, data in separate files and compressed glTF
-  geometry are left out, and the dialog says what was.
+  geometry are left out, and the dialog says what was. An SVG drawing's
+  paths, rectangles, circles, ellipses, lines and polygons become editable
+  splines, lying on the ground (Z up) or standing up (Y up), one SVG unit to
+  one scene unit at a scale of 1; text, pictures and `<use>` copies are
+  left out.
 - **Export** (File > Export…): glTF binary (`.glb`), glTF text (`.gltf`,
   data embedded), OBJ or binary STL, of the shown objects or the shown
   selected ones, through Branespace's export dialog. glTF keeps transforms,
@@ -227,8 +263,9 @@ occlusion and fog, and bring models in from and out to other programs.
   and cameras, with Y up and one unit as one meter; an object exported
   without its parent stands where it stands in the world. OBJ writes
   normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
-  Lights are not exported. Text formats can also be copied to the
-  clipboard.
+  Lights are not exported. A shape exports as a mesh once a modifier made
+  one of it, or as its tubes with Renderable on. Text formats can also be
+  copied to the clipboard.
 - **Transform rollout** (Modify tab): position, rotation and scale of the
   selected object as spinners, relative to its parent when it hangs from
   one.
@@ -301,6 +338,7 @@ bar shows when there are some.
 | Move, rotate or scale a copy | Shift + drag |
 | Clone the selection | Ctrl+V (⌘V on a Mac) |
 | Vertex, Edge, Polygon, Element (editable meshes) | 1, 2, 4, 5 |
+| Vertex, Segment, Spline (shapes) | 1, 2, 3 |
 | Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
 | Select by Name | H |
 | Delete the selection | Delete |

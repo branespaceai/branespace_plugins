@@ -59,10 +59,20 @@ describe("viewport objects", () => {
     expect(hex(selected!.edges.material)).toBe(darker);
   });
 
-  it("draw each shading mode from its own layers", () => {
-    expect(objectLayers(homeDisplay("top"))).toEqual([OBJECT_LAYERS.wire]);
-    expect(objectLayers(homeDisplay("perspective"))).toEqual([OBJECT_LAYERS.smooth, OBJECT_LAYERS.brackets]);
-    expect(objectLayers({ wireframe: false, shaded: "facets", edgedFaces: true })).toEqual([OBJECT_LAYERS.facets, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges]);
+  it("draw shapes as lines in every shading mode, white while selected and without brackets", () => {
+    const objects = new SceneObjects();
+    objects.sync(sceneOf(nodeFromJson({ id: "n1", kind: "circle", name: "Circle001", color: "#3c73c8", params: { radius: 10 } })), ["n1"]);
+    const group = objects.root.children[0] as Group;
+    const lines = group.children[5] as LineSegments;
+    const { brackets, smooth } = parts(group);
+    expect([lines.layers.isEnabled(OBJECT_LAYERS.lines), lines.geometry.getAttribute("position").count, hex(lines.material), brackets.visible, smooth.geometry.getIndex()?.count ?? 0])
+      .toEqual([true, 28 * 2, SELECTION_COLOR, false, 0]);
+  });
+
+  it("draw each shading mode from its own layers, and shapes' lines in all of them", () => {
+    expect(objectLayers(homeDisplay("top"))).toEqual([OBJECT_LAYERS.wire, OBJECT_LAYERS.lines]);
+    expect(objectLayers(homeDisplay("perspective"))).toEqual([OBJECT_LAYERS.smooth, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines]);
+    expect(objectLayers({ wireframe: false, shaded: "facets", edgedFaces: true })).toEqual([OBJECT_LAYERS.facets, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines]);
   });
 
   it("turn about X first, then Y, then Z, in world axes", () => {
