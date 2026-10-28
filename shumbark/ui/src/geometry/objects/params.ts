@@ -12,6 +12,8 @@ export interface ParamSpec {
   readonly default: ParamValue;
   readonly min?: number;
   readonly max?: number;
+  /** For numbers: the change per pixel a spinner drag makes, where a share of the range would be too coarse. */
+  readonly step?: number;
   /** For choices: each option's stored value and its label. */
   readonly options?: readonly (readonly [value: string, label: string])[];
 }

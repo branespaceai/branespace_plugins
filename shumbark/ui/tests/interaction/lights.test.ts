@@ -4,13 +4,14 @@ import { describe, expect, it } from "vitest";
 import { createSpecs } from "../../src/app/editing";
 import { ComputeClient } from "../../src/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type CameraNode, type LightNode } from "../../src/document/nodes";
+import { nodeFromJson, type BoneNode, type CameraNode, type LightNode, type TargetNode } from "../../src/document/nodes";
+import { worldMatrix } from "../../src/hierarchy/links";
 import { newScene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/document/session";
 import { defaults } from "../../src/geometry/objects/params";
 import { pickables, pickRegion } from "../../src/interaction/picking";
-import { placePrompt, placeTool } from "../../src/interaction/placing";
-import { pickAt, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
+import { aimPrompt, aimTool, boneTool, placePrompt, placeTool } from "../../src/interaction/placing";
+import { pickAt, transformTool, type ToolContext, type ViewportPointer } from "../../src/interaction/tools";
 import { viewCamera, viewRay } from "../../src/viewports/camera";
 import { homeDisplay, homeView, type ViewState } from "../../src/viewports/views";
 
@@ -64,6 +65,74 @@ describe("placing lights and cameras", () => {
     const { session, context } = setup(true);
     placeTool(context, "omni").down(pointer(top, 113, 86));
     expect((session.scene().nodes[0] as LightNode).transform.position).toEqual([10, 10, 100]);
+  });
+  it("make a target camera and its target in one drag: the camera where the press was, the target where the button came up", () => {
+    const { session, context, created } = setup();
+    const tool = aimTool(context, "target_camera");
+    expect(tool.down(pointer(top, 100, 100))).toBe(true);
+    tool.move(pointer(top, 150, 100));
+    tool.up(pointer(top, 160, 100));
+    const [target, camera] = session.scene().nodes as [TargetNode, CameraNode];
+    expect(target).toMatchObject({ type: "target", id: "n2", name: "Camera001.Target", transform: { position: [60, 0, 0] } });
+    expect(camera).toMatchObject({
+      type: "camera", id: "n1", name: "Camera001", transform: { position: [0, 0, 100] }, params: { fov: 45, target_distance: 160 },
+      motion: { rotation: { node: "n2", params: { roll: 0, axis: "z", flip: true } } },
+    });
+    expect([session.selection(), session.undoLabel(), created]).toEqual([["n1"], "Create Camera001", ["n1"]]);
+    // It looks along its -Z, straight at the target.
+    const forward = new Vector3(0, 0, -1).transformDirection(worldMatrix(session.scene(), "n1"));
+    expect(forward.distanceTo(new Vector3(60, 0, -100).normalize())).toBeCloseTo(0, 9);
+    session.undo();
+    expect(session.scene().nodes).toEqual([]);
+    const spot = aimTool(context, "target_spot");
+    spot.down(pointer(top, 100, 100));
+    spot.up(pointer(top, 100, 140));
+    expect(session.scene().nodes.map((node) => [node.type, node.name])).toEqual([["target", "Spot001.Target"], ["light", "Spot001"]]);
+    expect(aimPrompt("target_spot")).toBe("Drag in a viewport from where a Target Spot stands to its target.");
+    // Right-click while dragging drops the pair.
+    const dropped = aimTool(context, "target_direct");
+    dropped.down(pointer(top, 120, 120));
+    expect([dropped.cancel(), session.scene().nodes.length]).toEqual([true, 2]);
+  });
+});
+
+describe("bones", () => {
+  it("make a chain a joint per click, each bone linked to the one before and turned along it, ended by a right-click", () => {
+    const { session, context, created } = setup();
+    const tool = boneTool(context);
+    tool.down(pointer(top, 100, 100));
+    tool.move(pointer(top, 130, 100));
+    tool.down(pointer(top, 120, 100));
+    tool.down(pointer(top, 120, 80));
+    expect(tool.cancel()).toBe(true);
+    const bones = session.scene().nodes as BoneNode[];
+    expect(bones.map((bone) => [bone.name, bone.parent, bone.params.length])).toEqual([["Bone001", undefined, 20], ["Bone002", "n1", 20], ["Bone003", "n2", 4]]);
+    expect([session.undoLabel(), session.selection(), created]).toEqual(["Create Bones", ["n1", "n2", "n3"], ["n1"]]);
+    // The second bone runs up the Top view: its X along world Y, its parent's along world X.
+    const x = (id: string) => new Vector3(1, 0, 0).transformDirection(worldMatrix(session.scene(), id)).toArray().map((value) => Math.round(value * 1e6) / 1e6 || 0);
+    expect([x("n1"), x("n2"), new Vector3().setFromMatrixPosition(worldMatrix(session.scene(), "n3")).toArray().map(Math.round)]).toEqual([[1, 0, 0], [0, 1, 0], [20, 20, 0]]);
+    // One joint makes no bones.
+    tool.down(pointer(top, 50, 50));
+    expect([tool.cancel(), session.scene().nodes.length]).toEqual([true, 3]);
+  });
+
+  it("drag the end of a chain with IK on, its joints turning after it", () => {
+    const { session, context } = setup();
+    // A wide nub, to press on it clear of the bone before it, whose fin ends where the nub starts.
+    const wide: ToolContext = { ...context, creationParams: (kind) => (kind === "bone" ? { length: 10, width: 10 } : defaults(createSpecs(kind))) };
+    const tool = boneTool(wide);
+    for (const [x, y] of [[100, 100], [120, 100], [140, 100]] as const) tool.down(pointer(top, x, y));
+    tool.cancel();
+    session.select(["n3"]);
+    const move = transformTool({ ...wide, ik: () => true }, "move");
+    // The end joint stands at (40, 0), out of reach once dragged 20 up the Top view: the arm points at the goal.
+    expect(move.down(pointer(top, 147, 100))).toBe(true);
+    move.move(pointer(top, 147, 90));
+    move.move(pointer(top, 147, 80));
+    move.up(pointer(top, 147, 80));
+    const end = new Vector3().setFromMatrixPosition(worldMatrix(session.scene(), "n3"));
+    expect(end.distanceTo(new Vector3(40, 20, 0).setLength(40))).toBeLessThan(0.5);
+    expect([session.undoLabel(), (session.scene().nodes[2] as BoneNode).transform.position]).toEqual(["Move Bone003", [20, 0, 0]]);
   });
 });
 

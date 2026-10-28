@@ -4,16 +4,18 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.14 is an R&D preview: you can build scenes from the standard
-primitives, draw shapes and splines and extrude, lathe or bevel them into
-objects, move, rotate, scale and copy them, shape them with a modifier
-stack, edit them as meshes, give them materials with maps, reflections and
-glass, light them with lights and a sky, place cameras, link objects into
-hierarchies and groups, animate them with keys and shape the animation in
-Track View, render images and frame sequences with soft shadows, ambient
-occlusion and fog, and bring models in from and out to other programs.
+Release 0.0.15 is an R&D preview: you can build scenes from the standard
+primitives, draw shapes and splines and extrude, lathe, bevel or loft them
+into objects, move, rotate, scale, copy, instance, mirror and array them,
+shape them with a modifier stack, edit them as meshes, give them materials
+with maps, reflections and glass, light them with lights and a sky, place
+cameras and aim them at targets, link objects into hierarchies, groups and
+bone chains you pose with IK, send objects along paths, animate them with
+keys and shape the animation in Track View, render images and frame
+sequences with soft shadows, ambient occlusion and fog, and bring models in
+from and out to other programs.
 
-## What works in 0.0.14
+## What works in 0.0.15
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -21,7 +23,7 @@ occlusion and fog, and bring models in from and out to other programs.
   base or radius, and each further click sets the height or second radius.
   Objects build on the plane each view faces, or on the home grid in
   Perspective.
-- **Command Panel**: Create, Modify and Hierarchy tabs with Name and Color and the
+- **Command Panel**: Create, Modify, Hierarchy and Motion tabs with Name and Color and the
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
   value. The Create tab keeps your values for the next object.
@@ -33,8 +35,10 @@ occlusion and fog, and bring models in from and out to other programs.
   the pointer up or down. Restrict moves and rotations to the view's X, Y
   or Z axis or its XY, YZ or ZX plane (F8 goes round the planes), and turn
   in 5° steps with Angle Snap. A single object turns and scales about its
-  pivot, several about their shared centre. Shift-drag transforms a copy;
-  Edit > Clone copies in place.
+  pivot, several about their shared centre. Shift-drag transforms clones:
+  on release, Clone Options asks whether they are copies, instances or
+  references, and how many, each set a step further. Edit > Clone clones in
+  place, asking the same.
 - **Transform gizmo**: with Move, Rotate or Scale on, the selection shows
   a gizmo at its pivot in every viewport: arrows and plane squares for
   Move, rings for Rotate, a triangle for Scale. The chosen constraint shows
@@ -88,10 +92,20 @@ occlusion and fog, and bring models in from and out to other programs.
   as shapes, and a mesh modifier above a shape fills it flat first.
 - **Renderable shapes**: with Renderable on, a shape renders and exports as
   a tube Thickness across, with Sides sides turned by Angle.
-- **Lights**: Omni, Free Spot and Free Direct under Lights in the Create
-  tab (or the Model menu). Click in a viewport to place one where you
-  click, ten grid squares in front of the construction plane (or halfway
-  to the eye, if that is nearer), shining into it. Each has
+- **Lofts** (Create > Compound > Loft): select a shape for the path, choose
+  Loft, then Get Shape and click the section shapes (or the other way round
+  with Get Path). Each shape stands at Path per cent along the path, the
+  skin blending from one to the next; Move, Copy or Instance says whether
+  the loft takes the shapes away, copies them, or copies them and follows
+  their later edits. Skin Parameters set the steps, caps, contour, banking
+  and smoothing; the Shapes rollout moves or deletes each section; Scale
+  and Twist deformations follow curves you edit in their own windows.
+- **Lights**: Target Spot, Free Spot, Target Direct, Free Direct and Omni
+  under Lights in the Create tab (or the Model menu). Click in a viewport to
+  place a free one where you click, ten grid squares in front of the
+  construction plane (or halfway to the eye, if that is nearer), shining
+  into it; drag for a target one, from where it stands to the target on the
+  plane that it then always shines at. Each has
   On, Color, Multiplier and Cast Shadows (General Parameters) and, for
   renders, Shadow Map Size and Sample Range (Shadow Parameters), which
   softens shadow edges; a spot light also has Hotspot and Falloff, and a
@@ -104,10 +118,12 @@ occlusion and fog, and bring models in from and out to other programs.
   Click in a viewport to place one on the construction plane, a box as
   wide as its Size every way. A dummy never renders; it is there for other
   objects to hang from, to move, turn or animate them together.
-- **Cameras**: Free Camera under Cameras in the Create tab, or Model >
+- **Cameras**: Target and Free under Cameras in the Create tab, or Model >
   Create Camera From View (Ctrl+C, ⌘C on a Mac), which matches the
   Perspective view. A camera has a horizontal field of view and a target
-  distance. Show a camera in a viewport from the viewport's label menu or
+  distance; a target camera, made by a drag like a target light, looks at
+  its target wherever either moves and sees out to it. A target goes with
+  its light or camera: deleting or cloning either takes both. Show a camera in a viewport from the viewport's label menu or
   with C; wheel zoom, pan and arc rotate then move the camera, one undo
   step per drag. A selected camera shows its field of view.
 - **Materials**: the Material Editor (M) has six sample slots and the
@@ -219,6 +235,39 @@ occlusion and fog, and bring models in from and out to other programs.
   takes the head away and Explode takes away every group inside as well,
   each object staying where it stands. A group whose members all leave
   goes too.
+- **Motion** (Motion tab): Assign Controller gives the selected object a
+  Path controller for its position or Look At for its rotation instead of
+  its own keys, which wait until the controller goes. Path stands the
+  object % Along Path of a shape (keyed 0 to 100 over the active time
+  segment when assigned), segment by segment or at Constant Velocity, and
+  with Follow turns it along the path and with Bank leans it into the turns.
+  Look At turns the chosen axis towards a target, with Roll. Pick Path and
+  Pick Target choose another object; a controller that would loop is
+  refused, and deleting what it places by leaves the object where it stood.
+  Track View lists % Along Path and Roll with the other tracks.
+- **Instances and references**: an instance shares its object and its
+  modifiers with the objects it was cloned with, a reference only its
+  object: change the parameters (or the modifiers) of any of them and the
+  others follow, each keeping its own transform, name, colour and material.
+  Make Unique (Modify tab) ends the sharing.
+- **Tools** (Tools menu): Mirror flips the selection, or clones of it,
+  through its centre along an axis or a plane, with an offset; Array clones
+  it in one, two or three dimensions, each copy moved, turned and scaled
+  from the one before; Align lines it up with an object you click, by
+  minimum, centre, pivot or maximum on the axes you choose, and can turn
+  and scale it to match; Snapshot leaves still copies (or editable meshes)
+  where it stands at this frame or over a range; the Spacing Tool stands
+  copies evenly along a path you click. Mirror, Array, Align and the
+  Spacing Tool show the result while their dialog is open, as one undo
+  step. Named Selection Sets keeps selections under names, saved in the
+  scene.
+- **Bones and IK**: Bones under Systems in the Create tab (or the Model
+  menu) makes a chain a click at a time, each bone linked to the one before;
+  a right-click ends it. With IK on (the toolbar's IK button), moving the
+  end of a chain turns its joints after it, rigid parts that never stretch.
+  The Hierarchy tab sets each joint's active and limited axes, marks
+  terminators where chains end, binds a chain's end to an object to follow,
+  and Apply IK keys the chain at every frame of a range as it follows.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
@@ -283,8 +332,8 @@ occlusion and fog, and bring models in from and out to other programs.
   Perspective shaded, with default lights that follow each view until the
   scene has lights. Objects show their material, or else their colour, and
   a sky that lights the scene shows as light from above and the ground.
-- **Main menu**: File, Edit, Group, View, Model, Animation, Materials,
-  Rendering and Help. Once a menu is open, moving the pointer over another title
+- **Main menu**: File, Edit, Tools, Group, View, Model, Animation,
+  Materials, Rendering and Help. Once a menu is open, moving the pointer over another title
   opens that one, and the arrow keys move between menus.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
@@ -297,7 +346,8 @@ occlusion and fog, and bring models in from and out to other programs.
   Imported files are read once and never written back. A scene with links
   or pivots apart from their geometry is saved as scene version 2, which
   0.0.12 and earlier refuse to open rather than show its objects in the
-  wrong place; other scenes stay version 1.
+  wrong place; one with controllers or targets as version 3, which 0.0.14
+  and earlier refuse for the same reason; other scenes stay version 1.
 - **System Check** (Help menu): measured facts about the browser, the
   graphics and the background worker.
 

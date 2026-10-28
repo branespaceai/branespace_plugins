@@ -46,7 +46,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-viewports[data-tool="orbit"] { cursor: crosshair; }
 .sb-viewports[data-tool="select"][data-edit="create"],
 .sb-viewports[data-tool="select"][data-edit="refine"],
-.sb-viewports[data-tool="select"][data-edit="attach_shape"] { cursor: crosshair; }
+.sb-viewports[data-tool="select"][data-edit="attach_shape"],
+.sb-viewports[data-tool="select"][data-edit="pick"] { cursor: crosshair; }
 .sb-region { position: absolute; box-sizing: border-box; border: 1px dashed #ffffff; pointer-events: none; }
 .sb-link-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .sb-link-line line { stroke: #ffffff; stroke-width: 1; stroke-dasharray: 4 3; }
@@ -120,7 +121,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 /* The Command Panel: tabs over rollouts, spinners in the classic label-field-arrows layout. */
 .sb-command-panel { display: flex; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--br-border); background: var(--br-surface); }
 .sb-panel-tabs { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
-.sb-panel-tab-list { flex: none; padding-inline: 4px; }
+.sb-panel-tab-list { flex: none; gap: 2px; padding-inline: 4px; }
+/* Four tabs share the panel's width, as the classic panel's icons did. */
+.sb-panel-tab-list .br-tab { padding-inline: 4px; }
 .sb-panel-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px; }
 .sb-panel-note { margin: 8px 4px; color: var(--br-text-muted); font-size: 12px; }
 .sb-rollout + .sb-rollout { margin-top: 6px; }
@@ -297,3 +300,32 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-exchange-file { margin: 0; overflow-wrap: anywhere; }
 .sb-exchange-summary { margin: 0; color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }
 .sb-exchange-notes { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--br-text-secondary); font-size: 12px; }
+/* Loft: the shapes along the path, the deformation switches, and the curve window. */
+.sb-loft-shapes { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sb-loft-shape { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; font-size: 12px; }
+.sb-loft-shape .sb-spinner { grid-column: 1; }
+.sb-loft-shape-name { grid-column: 1 / -1; overflow: hidden; color: var(--br-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.sb-deformation { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sb-joint { display: grid; grid-template-columns: auto auto; gap: 2px 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--br-border); font-size: 12px; }
+.sb-joint .sb-spinner, .sb-joint-axis { grid-column: 1 / -1; }
+.sb-joint-axis { color: var(--br-text-secondary); font-weight: 600; }
+.sb-instance-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sb-instance-row .sb-panel-note { margin: 4px 0; }
+.sb-dialog-choices { flex-wrap: wrap; justify-self: start; }
+.sb-vector { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; border: 0; }
+.sb-vector > legend { grid-column: 1 / -1; padding: 0 0 4px; }
+.sb-vector .sb-check { align-self: center; }
+.sb-array-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sb-named-sets { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
+.sb-named-set { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+.sb-named-create { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: end; }
+.sb-motion-slot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; font-size: 12px; }
+.sb-motion-slot .sb-choice-button { padding: 0 8px; }
+.sb-motion-source { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; font-size: 12px; }
+.sb-motion-source > span { overflow: hidden; color: var(--br-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.sb-curve-window { width: 352px; }
+.sb-curve-plot { display: block; margin: 0 auto 6px; border: 1px solid var(--br-border); border-radius: 3px; background: var(--br-canvas); touch-action: none; }
+.sb-curve-axis { stroke: var(--br-border); stroke-dasharray: 3 3; }
+.sb-curve-line { fill: none; stroke: var(--br-accent); stroke-width: 1.5; }
+.sb-curve-point { fill: var(--br-surface); stroke: var(--br-text-secondary); cursor: grab; }
+.sb-curve-point[data-selected] { fill: var(--br-accent); stroke: var(--br-text); }

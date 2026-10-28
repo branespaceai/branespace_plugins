@@ -12,7 +12,7 @@ import { geometryMatrix, inWorld } from "../hierarchy/links";
 import { linePairs, type Polyline } from "../geometry/shapes/spline";
 import { toScreen, type ViewCamera } from "../viewports/camera";
 import { groupBox } from "../viewports/groupBoxes";
-import { iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
+import { boneEnd, iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
 
 export interface Pickable {
   readonly id: string;
@@ -62,7 +62,7 @@ export function pickables(scene: Scene): Pickable[] {
     }
     if (!isIcon(node)) return [];
     const placed = inWorld(scene, node);
-    return [lineItem(node.id, iconLines(placed, size), iconMatrix(placed))];
+    return [lineItem(node.id, iconLines(placed, size, node.type === "bone" ? boneEnd(scene, node) : undefined), iconMatrix(placed))];
   });
 }
 

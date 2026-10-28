@@ -7,13 +7,15 @@
  * two keys the value follows the cubic curve those tangents give; before the first key and after the last,
  * it holds. Numbers interpolate (whole numbers round, and every value stays within its parameter's range),
  * colours blend per channel, and switches and choices hold. The scene at a frame is the scene with every
- * animated value as it stands then; files store the keys.
+ * animated value as it stands then; files store the keys. The parameters of the Motion panel's controllers
+ * (a path's % Along Path, a Look At's Roll) key the same way.
  */
 import { MODIFIERS } from "../geometry/modifiers/registry";
-import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
+import { amount, angle, choice, fitParam, flag, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES } from "../geometry/objects/primitives";
+import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { SHAPE_PARAMS, SHAPES } from "../geometry/shapes/parametric";
-import { CAMERA_PARAMS, DUMMY_PARAMS, LIGHT_PARAMS } from "./lights";
+import { BONE_PARAMS, CAMERA_PARAMS, DUMMY_PARAMS, LIGHT_PARAMS } from "./lights";
 import type { ObjectNode, StackEntry, Transform, Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -46,6 +48,8 @@ export interface NodeAnimation {
   readonly params?: ParamTracks;
   /** By modifier id, then parameter key. */
   readonly modifiers?: Readonly<Record<string, ParamTracks>>;
+  /** The controllers' parameters, by slot, then parameter key. */
+  readonly motion?: Readonly<Partial<Record<MotionSlot, ParamTracks>>>;
   /** Tracks from a newer release, written back unchanged. */
   readonly extra?: Readonly<Record<string, unknown>>;
 }
@@ -69,14 +73,46 @@ export function paramSpecs(node: ObjectNode): readonly ParamSpec[] {
     case "primitive": return PRIMITIVES[node.kind].params;
     case "shape": return SHAPES[node.kind].params;
     case "spline": return SHAPE_PARAMS;
+    case "loft": return LOFT_PARAMS;
     case "light": return LIGHT_PARAMS[node.kind];
     case "camera": return CAMERA_PARAMS;
     case "dummy": return DUMMY_PARAMS;
+    case "bone": return BONE_PARAMS;
     default: return [];
   }
 }
 
 export const modifierSpecs = (entry: StackEntry | undefined): readonly ParamSpec[] => (entry?.type === "modifier" ? MODIFIERS[entry.kind].params : []);
+
+/**
+ * Controllers the Motion panel assigns besides keys. The Path controller stands an object % Along Path of a
+ * shape's first spline; Follow turns its chosen axis along the path and Bank leans it into the path's turns.
+ * Look At turns its chosen axis towards a target, as target cameras and spots are aimed, and Roll turns it
+ * about that line. Each reads the object it places by as that stands at the frame.
+ */
+export const MOTION_SLOTS = ["position", "rotation"] as const;
+export type MotionSlot = (typeof MOTION_SLOTS)[number];
+/** The controller each slot takes, as scene files name it. */
+export const MOTION_KINDS: Readonly<Record<MotionSlot, string>> = { position: "path", rotation: "look_at" };
+export const MOTION_LABELS: Readonly<Record<MotionSlot, string>> = { position: "Path", rotation: "Look At" };
+const AXES = [["x", "X"], ["y", "Y"], ["z", "Z"]] as const;
+export const MOTION_PARAMS: Readonly<Record<MotionSlot, readonly ParamSpec[]>> = {
+  position: [
+    { ...amount("percent", "% Along Path", 0, -1000, 1000), step: 0.5 }, flag("follow", "Follow", false), flag("bank", "Bank", false),
+    { ...amount("bank_amount", "Bank Amount", 0.5, -100, 100), step: 0.01 }, { ...amount("smoothness", "Smoothness", 0.5, 0, 10), step: 0.01 },
+    flag("constant_velocity", "Constant Velocity", false), choice("axis", "Axis", AXES, "x"), flag("flip", "Flip", false),
+  ],
+  rotation: [angle("roll", "Roll", 0), choice("axis", "Axis", AXES, "x"), flag("flip", "Flip", false)],
+};
+
+/** A controller: the object it places by (the path, the target), by id, and its parameters. */
+export interface Controller {
+  readonly node: string;
+  readonly params: ParamValues;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+export type Motion = Readonly<Partial<Record<MotionSlot, Controller>>>;
 
 // Values as numbers to interpolate: a number, a vector, or a colour's channels; switches and choices hold.
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -208,11 +244,25 @@ export function nodeAt<N extends ObjectNode>(node: N, frame: number): N {
     });
     if (next.some((entry, index) => entry !== modifiers![index])) modifiers = next;
   }
-  const same = transform === node.transform && params === ("params" in node ? node.params : undefined) && modifiers === ("modifiers" in node ? node.modifiers : undefined);
+  let motion = node.motion;
+  if (motion && animation.motion) {
+    const before = previous?.motion;
+    for (const slot of MOTION_SLOTS) {
+      const controller: Controller | undefined = motion[slot], tracks = animation.motion[slot];
+      if (!controller || !tracks) continue;
+      const values = tracked(controller.params, tracks, MOTION_PARAMS[slot], frame);
+      if (values === controller.params) continue;
+      const old = before?.[slot];
+      motion = { ...motion, [slot]: old && old.node === controller.node && sameValues(old.params, values) ? old : { ...controller, params: values } };
+    }
+    if (before && motion !== node.motion && MOTION_SLOTS.every((slot) => motion![slot] === before[slot])) motion = before;
+  }
+  const same = transform === node.transform && params === ("params" in node ? node.params : undefined) && modifiers === ("modifiers" in node ? node.modifiers : undefined)
+    && motion === node.motion;
   if (same) return node;
   if (previous && previous.transform === transform && ("params" in previous ? previous.params : undefined) === params
-    && ("modifiers" in previous ? previous.modifiers : undefined) === modifiers) return previous;
-  const result = { ...node, transform, ...(params ? { params } : {}), ...(modifiers ? { modifiers } : {}) } as N;
+    && ("modifiers" in previous ? previous.modifiers : undefined) === modifiers && previous.motion === motion) return previous;
+  const result = { ...node, transform, ...(params ? { params } : {}), ...(modifiers ? { modifiers } : {}), ...(motion ? { motion } : {}) } as N;
   settled.set(node, result);
   return result;
 }
@@ -244,7 +294,7 @@ export function isAnimated(node: ObjectNode): boolean {
   if (!animation) return false;
   if (TRANSFORM_CHANNELS.some((channel) => (animation[channel]?.length ?? 0) > 0)) return true;
   if (Object.values(animation.params ?? {}).some((track) => track.length > 0)) return true;
-  return Object.values(animation.modifiers ?? {}).some((tracks) => Object.values(tracks).some((track) => track.length > 0));
+  return [...Object.values(animation.modifiers ?? {}), ...Object.values(animation.motion ?? {})].some((tracks) => Object.values(tracks!).some((track) => track.length > 0));
 }
 
 /** Every frame an object has a key at, in order. */
@@ -255,7 +305,7 @@ export function keyFrames(node: ObjectNode): number[] {
   const add = (track: Track<unknown> | undefined) => { for (const key of track ?? []) frames.add(key.frame); };
   for (const channel of TRANSFORM_CHANNELS) add(animation[channel]);
   for (const track of Object.values(animation.params ?? {})) add(track);
-  for (const tracks of Object.values(animation.modifiers ?? {})) for (const track of Object.values(tracks)) add(track);
+  for (const tracks of [...Object.values(animation.modifiers ?? {}), ...Object.values(animation.motion ?? {})]) for (const track of Object.values(tracks!)) add(track);
   return [...frames].sort((a, b) => a - b);
 }
 
@@ -330,6 +380,12 @@ export function mapAnimation(animation: NodeAnimation, edit: <V>(track: Track<V>
     if (next) modifiers[id] = next;
   }
   if (Object.keys(modifiers).length) out.modifiers = modifiers;
+  const motion: Partial<Record<MotionSlot, ParamTracks>> = {};
+  for (const slot of MOTION_SLOTS) {
+    const next = mapTracks(animation.motion?.[slot], edit);
+    if (next) motion[slot] = next;
+  }
+  if (Object.keys(motion).length) out.motion = motion;
   if (animation.extra && Object.keys(animation.extra).length) out.extra = animation.extra;
   return Object.keys(out).length ? (out as NodeAnimation) : undefined;
 }
@@ -357,6 +413,8 @@ export interface AnimationChecks {
   readonly params: readonly ParamSpec[];
   /** The parameters of the node's modifier with this id. */
   readonly modifier: (id: string) => readonly ParamSpec[];
+  /** The slots the node has controllers in: only those may hold keys. */
+  readonly motion: ReadonlySet<MotionSlot>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -376,7 +434,14 @@ export function animationFromJson(value: unknown, what: string, checks: Animatio
     if (!isRecord(value.modifiers)) throw new AnimationError(`The modifier keys of ${what} are malformed.`);
     out.modifiers = Object.fromEntries(Object.entries(value.modifiers).map(([id, tracks]) => [id, paramTracksFromJson(tracks, `${what} (${id})`, checks.modifier(id))]));
   }
-  const extra = Object.fromEntries(Object.entries(value).filter(([key]) => !(TRANSFORM_CHANNELS as readonly string[]).includes(key) && key !== "params" && key !== "modifiers"));
+  if (value.motion !== undefined) {
+    if (!isRecord(value.motion)) throw new AnimationError(`The controller keys of ${what} are malformed.`);
+    out.motion = Object.fromEntries(Object.entries(value.motion).map(([slot, tracks]) => {
+      if (!checks.motion.has(slot as MotionSlot)) throw new AnimationError(`${what} has keys for a controller it does not have.`);
+      return [slot, paramTracksFromJson(tracks, `${what} (${MOTION_LABELS[slot as MotionSlot]})`, MOTION_PARAMS[slot as MotionSlot])];
+    }));
+  }
+  const extra = Object.fromEntries(Object.entries(value).filter(([key]) => !(TRANSFORM_CHANNELS as readonly string[]).includes(key) && !["params", "modifiers", "motion"].includes(key)));
   if (Object.keys(extra).length) out.extra = extra;
   return out as NodeAnimation;
 }
@@ -449,6 +514,7 @@ export function animationToJson(animation: NodeAnimation): Record<string, unknow
     ...Object.fromEntries(TRANSFORM_CHANNELS.flatMap((channel) => (animation[channel] ? [[channel, track(animation[channel]!)]] : []))),
     ...(animation.params ? { params: tracks(animation.params) } : {}),
     ...(animation.modifiers ? { modifiers: Object.fromEntries(Object.entries(animation.modifiers).map(([id, all]) => [id, tracks(all)])) } : {}),
+    ...(animation.motion ? { motion: Object.fromEntries(Object.entries(animation.motion).map(([slot, all]) => [slot, tracks(all!)])) } : {}),
   };
 }
 

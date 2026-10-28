@@ -59,7 +59,7 @@ describe("keyboard", () => {
 describe("main menu", () => {
   it("has the owner's top-level menus, with what needs a selection or keys unavailable without them", () => {
     const menus = studioMenus(state, actions);
-    expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "Group", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
+    expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "Tools", "Group", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
     const all = items(menus);
     for (const id of ["animation.next_key", "animation.delete_keys", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
     expect([all.get("animation.auto_key")?.checked, all.get("animation.play")?.label, all.get("animation.play")?.shortcut]).toEqual([false, "Play", "/"]);
@@ -69,6 +69,14 @@ describe("main menu", () => {
     expect(all.get("view.top")?.checked).toBe(false);
     expect(all.get("file.save")?.shortcut).toBe("Ctrl+S");
     expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked]).toEqual([false, false]);
+  });
+
+  it("offers the Tools menu for a selection, and target lights and cameras", () => {
+    const all = items(studioMenus(state, actions));
+    expect(["tools.mirror", "tools.array", "tools.align", "tools.snapshot", "tools.spacing", "tools.named_sets"].map((id) => all.get(id)?.enabled))
+      .toEqual([false, false, false, false, false, true]);
+    expect(items(studioMenus({ ...state, hasSelection: true }, actions)).get("tools.array")?.enabled).toBe(true);
+    expect(["model.target_spot", "model.target_direct", "model.target_camera"].map((id) => all.get(id)?.label)).toEqual(["Target Spot Light", "Target Direct Light", "Target Camera"]);
   });
 
   it("offers lights, cameras, materials and rendering", () => {

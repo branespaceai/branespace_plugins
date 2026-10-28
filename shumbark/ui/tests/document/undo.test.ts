@@ -109,7 +109,7 @@ describe("document session edits", () => {
   it("selects only what can be edited and brings the selection back with an undo", () => {
     const session = new DocumentSession(compute);
     const nodes = [box("n1"), box("n2", { hidden: true }), box("n3", { frozen: true }), box("n4"),
-      nodeFromJson({ id: "n5", kind: "loft", name: "Loft" })];
+      nodeFromJson({ id: "n5", kind: "scatter", name: "Scatter" })];
     session.apply("Create", (scene) => ({ ...scene, nodes }));
     session.select(["n4", "n2", "n3", "n5", "n9", "n1", "n4"]);
     expect(session.selection()).toEqual(["n4", "n1"]);

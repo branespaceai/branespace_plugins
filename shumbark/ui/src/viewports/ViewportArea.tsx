@@ -30,7 +30,7 @@ export interface ViewportAreaProps {
   /** The selection or creation tool that a primary-button press reaches when no navigation tool is on. */
   editTool?: PointerTool;
   /** "create" shows a crosshair. */
-  editMode?: "select" | "link" | "attach" | "refine" | "attach_shape" | "move" | "rotate" | "scale" | "create";
+  editMode?: "select" | "link" | "attach" | "refine" | "attach_shape" | "pick" | "move" | "rotate" | "scale" | "create";
   /** The selection rectangle, or with `line` the line Select and Link draws from corner to corner. */
   region?: { slot: number; region: Region; line?: boolean } | undefined;
   /** Sub-object editing's overlay of the editable mesh being edited. */

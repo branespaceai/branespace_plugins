@@ -22,7 +22,7 @@ const hex = (material: unknown) => (material as MeshPhongMaterial | LineBasicMat
 describe("viewport objects", () => {
   it("show visible objects of known kinds and update only what changed", () => {
     const objects = new SceneObjects();
-    const first = sceneOf(box("n1"), box("n2", { hidden: true }), nodeFromJson({ id: "n3", kind: "loft", name: "Loft" }));
+    const first = sceneOf(box("n1"), box("n2", { hidden: true }), nodeFromJson({ id: "n3", kind: "scatter", name: "Scatter" }));
     expect(objects.sync(first, [])).toBe(true);
     expect(objects.size).toBe(1);
     expect(objects.sync(first, [])).toBe(false);

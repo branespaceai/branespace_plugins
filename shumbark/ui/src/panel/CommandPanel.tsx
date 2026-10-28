@@ -3,8 +3,9 @@ import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-
 import { createLabel, type CreateKind } from "../app/editing";
 import { object, setColor, setName, setParam } from "../document/edits";
 import { hasKeyAt } from "../document/animation";
-import { CAMERA_KIND, DUMMY_KIND, isLightKind, isPlaceKind, LIGHT_KINDS, placeGroups, type ParamGroup } from "../document/lights";
-import { isGeometry, validName, type GeometryNode, type GroupNode, type MeshNode, type ObjectNode } from "../document/nodes";
+import { AIMED, BONE_KIND, BONE_PARAMS, CAMERA_KIND, DUMMY_KIND, isAimedKind, isLightKind, isPlaceKind, placeGroups, type ParamGroup } from "../document/lights";
+import { isGeometry, LOFT_KIND, validName, type GeometryNode, type GroupNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode } from "../document/nodes";
+import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { INTERPOLATION_PARAMS, isShapeKind, LINE_KIND, LINE_PARAMS, RENDERING_PARAMS, SHAPE_KINDS, SHAPES, shapeGroups } from "../geometry/shapes/parametric";
 import type { DocumentSession } from "../document/session";
 import { selectionUnits } from "../hierarchy/groups";
@@ -15,31 +16,45 @@ import type { SplineEditing } from "../app/splines";
 import type { SubObjects } from "../app/subobjects";
 import { EditMeshRollouts } from "./EditMesh";
 import { EditSplineRollouts } from "./EditSpline";
-import { HierarchyPanel, type PivotCommands } from "./HierarchyPanel";
+import { HierarchyPanel, type IkCommands, type PivotCommands } from "./HierarchyPanel";
+import { LoftCreation, LoftRollouts, type LoftCommands } from "./LoftPanel";
 import { ModifierRollouts } from "./ModifierStack";
+import { MotionPanel, type MotionCommands } from "./MotionPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 import { TransformRollout } from "./TransformRollout";
 
-export type PanelTab = "create" | "modify" | "hierarchy";
+export type PanelTab = "create" | "modify" | "hierarchy" | "motion";
 
-type Category = "geometry" | "shapes" | "lights" | "cameras" | "helpers";
+type Category = "geometry" | "shapes" | "compound" | "lights" | "cameras" | "helpers" | "systems";
 const CATEGORIES: readonly { readonly id: Category; readonly label: string; readonly kinds: readonly CreateKind[] }[] = [
   { id: "geometry", label: "Geometry", kinds: PRIMITIVE_KINDS },
   { id: "shapes", label: "Shapes", kinds: [LINE_KIND, ...SHAPE_KINDS] },
-  { id: "lights", label: "Lights", kinds: LIGHT_KINDS },
-  { id: "cameras", label: "Cameras", kinds: [CAMERA_KIND] },
+  { id: "compound", label: "Compound", kinds: [LOFT_KIND] },
+  // In the classic order: each target kind before its free one.
+  { id: "lights", label: "Lights", kinds: ["target_spot", "spot", "target_direct", "directional", "omni"] },
+  { id: "cameras", label: "Cameras", kinds: ["target_camera", CAMERA_KIND] },
   { id: "helpers", label: "Helpers", kinds: [DUMMY_KIND] },
+  { id: "systems", label: "Systems", kinds: [BONE_KIND] },
 ];
-const categoryOf = (kind: CreateKind): Category => (isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : kind === DUMMY_KIND ? "helpers"
-  : kind === LINE_KIND || isShapeKind(kind) ? "shapes" : "geometry");
+const categoryOf = (kind: CreateKind): Category => (isAimedKind(kind) ? categoryOf(AIMED[kind].base) : isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : kind === DUMMY_KIND ? "helpers"
+  : kind === BONE_KIND ? "systems"
+  : kind === LINE_KIND || isShapeKind(kind) ? "shapes" : kind === LOFT_KIND ? "compound" : "geometry");
 /** Whether a node is what the Create panel is making, so it can keep editing it. */
 const makes = (node: ObjectNode, kind: CreateKind) => {
-  if (node.type === "camera") return kind === CAMERA_KIND;
+  // A target light or camera is one that looks at a target.
+  const aimed = node.motion?.rotation !== undefined;
+  if (isAimedKind(kind)) return aimed && (node.type === "camera" ? CAMERA_KIND : node.type === "light" ? node.kind : undefined) === AIMED[kind].base;
+  if (node.type === "camera") return kind === CAMERA_KIND && !aimed;
   if (node.type === "dummy") return kind === DUMMY_KIND;
+  if (node.type === "bone") return kind === BONE_KIND;
   if (node.type === "spline") return kind === LINE_KIND;
-  return node.type !== "mesh" && node.type !== "group" && node.kind === kind;
+  if (node.type === "loft") return kind === LOFT_KIND;
+  if (node.type === "light") return node.kind === kind && !aimed;
+  return node.type !== "mesh" && node.type !== "group" && node.type !== "target" && node.kind === kind;
 };
+/** What an Object Type button says: the Cameras category names its two Target and Free, as the classic panel did. */
+const typeLabel = (kind: CreateKind) => (kind === "target_camera" ? "Target" : kind === CAMERA_KIND ? "Free" : createLabel(kind));
 /** A Create panel rollout; Creation Method's values steer the tool and never belong to the object made. */
 type CreateGroup = ParamGroup & { readonly creation?: boolean };
 /** The parameter rollouts of a kind of object: one for primitives and cameras, the classic ones for lights and shapes. */
@@ -49,10 +64,14 @@ const groupsOf = (kind: CreateKind): readonly CreateGroup[] => {
     const shared = new Set([...RENDERING_PARAMS, ...INTERPOLATION_PARAMS].map((spec) => spec.key));
     return [...shapeGroups([]), { title: "Creation Method", specs: LINE_PARAMS.filter((spec) => !shared.has(spec.key)), creation: true }];
   }
+  if (kind === LOFT_KIND) return [{ title: "Skin Parameters", specs: LOFT_PARAMS }];
+  if (kind === BONE_KIND) return BONE_GROUPS;
   return isShapeKind(kind) ? shapeGroups(SHAPES[kind].params) : [{ title: "Parameters", specs: PRIMITIVES[kind].params }];
 };
 const nodeGroups = (node: ObjectNode): readonly ParamGroup[] =>
-  (node.type === "camera" ? placeGroups(CAMERA_KIND) : node.type === "dummy" ? placeGroups(DUMMY_KIND) : node.type === "light" ? placeGroups(node.kind) : []);
+  (node.type === "camera" ? placeGroups(node.motion?.rotation ? "target_camera" : CAMERA_KIND) : node.type === "dummy" ? placeGroups(DUMMY_KIND)
+    : node.type === "light" ? placeGroups(node.kind) : node.type === "bone" ? BONE_GROUPS : []);
+const BONE_GROUPS: readonly ParamGroup[] = [{ title: "Bone Parameters", specs: BONE_PARAMS }];
 
 export interface CommandPanelProps {
   session: DocumentSession;
@@ -73,15 +92,21 @@ export interface CommandPanelProps {
   /** The main tool, which is Refine or Attach while an editable spline waits for clicks, and choosing them. */
   splineTool: string;
   onSplineTool(kind: "refine" | "attach_shape"): void;
+  /** Get Path, Get Shape and the deformation curves of lofts. */
+  loft: LoftCommands;
+  /** Pick Path and Pick Target for the Motion tab's controllers. */
+  motion: MotionCommands;
   /** Collapse an object's stack into an editable mesh. */
   onCollapse(id: string): void;
   /** What transforms change, as the Hierarchy tab's Adjust Pivot sets it, and its commands. */
   pivotMode: PivotMode;
   onPivotMode(mode: PivotMode): void;
   pivotCommands: PivotCommands;
+  /** The Hierarchy tab's Bind Position pick. */
+  ik?: IkCommands;
 }
 
-/** The Command Panel's Create, Modify and Hierarchy tabs, with the classic rollouts. */
+/** The Command Panel's Create, Modify, Hierarchy and Motion tabs, with the classic rollouts. */
 export function CommandPanel(props: CommandPanelProps) {
   const { session } = props;
   // A closed group counts as one object: its head.
@@ -101,6 +126,7 @@ export function CommandPanel(props: CommandPanelProps) {
         <Tabs.Trigger class="br-tab" value="create">Create</Tabs.Trigger>
         <Tabs.Trigger class="br-tab" value="modify">Modify</Tabs.Trigger>
         <Tabs.Trigger class="br-tab" value="hierarchy">Hierarchy</Tabs.Trigger>
+        <Tabs.Trigger class="br-tab" value="motion">Motion</Tabs.Trigger>
         <Tabs.Indicator class="br-tab-indicator" />
       </Tabs.List>
       <Tabs.Content class="sb-panel-content" value="create">
@@ -115,20 +141,25 @@ export function CommandPanel(props: CommandPanelProps) {
             <For each={kinds()}>{(kind) =>
               <Button variant="secondary" size="small" class="sb-object-type" aria-pressed={props.creating === kind}
                 data-active={props.creating === kind ? "" : undefined}
-                onClick={() => props.onCreate(props.creating === kind ? undefined : kind)}>{createLabel(kind)}</Button>}
+                onClick={() => props.onCreate(props.creating === kind ? undefined : kind)}>{typeLabel(kind)}</Button>}
             </For>
           </div>
         </Rollout>
         <Show when={props.creating} fallback={<p class="sb-panel-note">
           {category() === "geometry" ? "Choose an object type, then drag in a viewport."
-            : category() === "shapes" ? "Choose a shape, then drag in a viewport; Line places a knot at each click." : "Choose an object type, then click in a viewport."}</p>}>{(kind) => <>
-          <Rollout title={isPlaceKind(kind()) ? "Name" : "Name and Color"}>
-            <NameAndColor session={session} node={created()} color={!isPlaceKind(kind())} />
+            : category() === "shapes" ? "Choose a shape, then drag in a viewport; Line places a knot at each click."
+            : category() === "compound" ? "Select a shape for the path, then choose Loft and Get Shape."
+            : category() === "helpers" ? "Choose an object type, then click in a viewport."
+            : category() === "systems" ? "Choose Bones, then click a joint at a time; right-click ends the chain."
+            : "Choose an object type, then click in a viewport; a target one drags from where it stands to its target."}</p>}>{(kind) => <>
+          <Rollout title={isPlaceKind(kind()) || kind() === BONE_KIND ? "Name" : "Name and Color"}>
+            <NameAndColor session={session} node={created()} color={!isPlaceKind(kind()) && kind() !== BONE_KIND} />
           </Rollout>
+          <Show when={kind() === LOFT_KIND}><LoftCreation commands={props.loft} /></Show>
           <For each={groupsOf(kind())}>{(group) =>
             <Rollout title={group.title}>
               <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
-                values={(!group.creation ? (created() as Exclude<ObjectNode, MeshNode | GroupNode> | undefined)?.params : undefined) ?? props.creationParams(kind())}
+                values={(!group.creation ? (created() as Exclude<ObjectNode, MeshNode | GroupNode | TargetNode> | undefined)?.params : undefined) ?? props.creationParams(kind())}
                 change={created() && !group.creation ? (scene, key, value) => setParam(scene, created()!.id, key, value) : undefined}
                 remember={(key, value) => props.onCreationParams(kind(), { ...props.creationParams(kind()), [key]: value })} />
             </Rollout>}
@@ -147,7 +178,7 @@ export function CommandPanel(props: CommandPanelProps) {
               <For each={nodeGroups(node())}>{(group) =>
                 <Rollout title={group.title}>
                   <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
-                    values={(node() as Exclude<ObjectNode, GeometryNode | GroupNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)}
+                    values={(node() as Exclude<ObjectNode, GeometryNode | GroupNode | TargetNode>).params} change={(scene, key, value) => setParam(scene, node().id, key, value)}
                     keyed={(key) => hasKeyAt(node().animation?.params?.[key], session.frame())} />
                 </Rollout>}
               </For>
@@ -156,7 +187,8 @@ export function CommandPanel(props: CommandPanelProps) {
               <ModifierRollouts session={session} node={shape()} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
                 onEditLevel={(level) => props.subs.editLevel(level)} onSplineLevel={(level) => props.splines.editLevel(level)}
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />}
-                editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />} />
+                editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />}
+                editLoft={() => <LoftRollouts session={session} node={shape() as LoftNode} commands={props.loft} lengthRate={props.lengthRate} />} />
             </>}</Show>
             <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>
           </>}</Match>
@@ -166,7 +198,10 @@ export function CommandPanel(props: CommandPanelProps) {
         </Switch>
       </Tabs.Content>
       <Tabs.Content class="sb-panel-content" value="hierarchy">
-        <HierarchyPanel session={session} mode={props.pivotMode} onMode={props.onPivotMode} commands={props.pivotCommands} />
+        <HierarchyPanel session={session} mode={props.pivotMode} onMode={props.onPivotMode} commands={props.pivotCommands} ik={props.ik} />
+      </Tabs.Content>
+      <Tabs.Content class="sb-panel-content" value="motion">
+        <MotionPanel session={session} commands={props.motion} lengthRate={props.lengthRate} />
       </Tabs.Content>
     </Tabs>
   </aside>;

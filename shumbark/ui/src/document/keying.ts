@@ -3,13 +3,15 @@
  * back into the stored scene. With Auto Key on, a changed value becomes a key at that frame; at any frame but
  * 0, a value's first key also keys frame 0 with the value it had, as the classic Animate button did. With
  * Auto Key off, a value that has keys moves all of them by the change (scale by its ratio), and one without
- * keys simply changes. New and deleted objects, modifiers and everything else apply as they are. Links and
- * pivots hold at every frame, so an edit that links, unlinks or moves a pivot apart from its geometry never keys.
+ * keys simply changes. New and deleted objects, modifiers and everything else apply as they are. Links,
+ * controllers and pivots hold at every frame, so an edit that links, unlinks, gives an object a controller (or
+ * takes one away, or points it at another object) or moves a pivot apart from its geometry never keys.
  */
 import { fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import {
-  mapAnimation, mapTrack, modifierSpecs, moveKey, nodeAt, paramSpecs, sameValue, sceneAt, setKey, TRANSFORM_CHANNELS, withTangents,
-  withoutKeys, keyFrames, type NodeAnimation, type ParamTracks, type Tangent, type TimeSettings, type Track, type TransformChannel,
+  mapAnimation, mapTrack, modifierSpecs, MOTION_PARAMS, MOTION_SLOTS, moveKey, nodeAt, paramSpecs, sameValue, sceneAt, setKey, TRANSFORM_CHANNELS,
+  withTangents, withoutKeys, keyFrames, type Motion, type MotionSlot, type NodeAnimation, type ParamTracks, type Tangent, type TimeSettings, type Track,
+  type TransformChannel,
 } from "./animation";
 import { fileCoordinate, fileScale, isGeometry, isObject, tidy, type ObjectNode, type SceneNode, type StackEntry, type Transform, type Vec3 } from "./nodes";
 import type { Scene } from "./scene";
@@ -40,13 +42,15 @@ export function applyAtFrame(stored: Scene, given: Keying, update: (scene: Scene
 
 const parentId = (node: SceneNode) => (node.type === "foreign" ? undefined : node.parent);
 const offsetOf = (node: SceneNode) => (isGeometry(node) ? node.offset : undefined);
+/** What a node's controllers place it by, slot by slot. */
+const sourcesOf = (node: SceneNode) => (node.type === "foreign" ? "" : MOTION_SLOTS.map((slot) => node.motion?.[slot]?.node ?? "").join("/"));
 
-/** Whether an edit linked, unlinked or moved a pivot apart from its geometry. */
+/** Whether an edit linked, unlinked, changed what controllers place an object by, or moved a pivot apart from its geometry. */
 function restructures(before: Scene, after: Scene): boolean {
   const was = new Map(before.nodes.map((node) => [node.id, node]));
   return after.nodes.some((node) => {
     const old = was.get(node.id);
-    return old !== undefined && old !== node && (parentId(old) !== parentId(node) || offsetOf(old) !== offsetOf(node));
+    return old !== undefined && old !== node && (parentId(old) !== parentId(node) || offsetOf(old) !== offsetOf(node) || sourcesOf(old) !== sourcesOf(node));
   });
 }
 
@@ -123,6 +127,20 @@ function writeBack(stored: ObjectNode, before: ObjectNode, after: ObjectNode, ke
     if (Object.keys(modifierTracks).length) next.modifiers = modifierTracks;
     else delete next.modifiers;
   }
+  if (after.motion || animation.motion) {
+    const motionTracks: Partial<Record<MotionSlot, ParamTracks>> = {};
+    let motion: Motion | undefined = after.motion;
+    for (const slot of MOTION_SLOTS) {
+      // Keys go with their controller; a controller new to the object comes as it is.
+      const now = after.motion?.[slot], was = before.motion?.[slot], own = stored.motion?.[slot];
+      if (!now || !was || !own) continue;
+      const written = writeParams(own.params, was.params, now.params, animation.motion?.[slot], MOTION_PARAMS[slot], keying);
+      motion = { ...motion, [slot]: { ...now, params: written.values } };
+      if (written.tracks) motionTracks[slot] = written.tracks;
+    }
+    if (motion) out.motion = motion; else delete out.motion;
+    if (Object.keys(motionTracks).length) next.motion = motionTracks; else delete next.motion;
+  }
   const keyed = Object.values(next).some((value) => value !== undefined) ? (next as NodeAnimation) : undefined;
   const { animation: _, ...rest } = out;
   return (keyed ? { ...rest, animation: keyed } : rest) as unknown as ObjectNode;
@@ -189,6 +207,7 @@ function sameAnimation(a: NodeAnimation, b: NodeAnimation | undefined): boolean 
     ...TRANSFORM_CHANNELS.map((channel) => animation[channel]),
     ...Object.values(animation.params ?? {}),
     ...Object.values(animation.modifiers ?? {}).flatMap((all) => Object.values(all)),
+    ...MOTION_SLOTS.flatMap((slot) => Object.values(animation.motion?.[slot] ?? {})),
   ];
   const left = tracks(a), right = tracks(b);
   return left.length === right.length && left.every((track, index) => {

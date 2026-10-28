@@ -3,17 +3,18 @@
  * objects. A tool works in world terms on a viewport pointer and changes the document only through the session.
  */
 import { Matrix4, Vector3, type Ray, type Vector2 } from "three";
-import { addNode, cloneNodes } from "../document/edits";
+import { addNode, cloneNodes, type CloneMode } from "../document/edits";
 import { editMesh, editSpline } from "../document/editmesh";
 import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type ShapeNode, type SplineNode, type Vec3 } from "../document/nodes";
 import type { GridSettings, Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
 import { selectionUnits, unitOf } from "../hierarchy/groups";
+import { ikChain, solveIk } from "../hierarchy/ik";
 import { worldMatrix } from "../hierarchy/links";
 import { rotateNodes, scaleNodes, translateNodes } from "../hierarchy/moves";
 import { moveObjects, movePivots, rotateObjects, rotatePivots, scaleObjects } from "../hierarchy/pivots";
 import { selectedVertices, transformVertices, type SubLevel } from "../geometry/mesh/editing";
-import type { PlaceKind } from "../document/lights";
+import type { BONE_KIND, PlaceKind } from "../document/lights";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { moveHandle, selectedKnots, transformKnots, type SplineLevel } from "../geometry/shapes/editing";
@@ -104,7 +105,7 @@ export interface ToolContext {
   readonly constraint: () => Constraint;
   readonly grid: () => GridSettings;
   /** The Create panel's parameters for new objects of a kind. */
-  readonly creationParams: (kind: PrimitiveKind | PlaceKind | ShapeKind | typeof LINE_KIND) => ParamValues;
+  readonly creationParams: (kind: PrimitiveKind | PlaceKind | ShapeKind | typeof LINE_KIND | typeof BONE_KIND) => ParamValues;
   readonly prompt: (text: string) => void;
   /** Show or clear the selection rectangle, or with `line` the line Select and Link draws from corner to corner. */
   readonly region: (region: { slot: number; region: Region; line?: boolean } | undefined) => void;
@@ -118,6 +119,18 @@ export interface ToolContext {
   readonly setConstraint?: (constraint: Constraint) => void;
   /** Whether transforms change the objects, only their pivots, or only their geometry. */
   readonly pivotMode?: () => PivotMode;
+  /** Interactive IK: whether Move drags the end of a chain, its joints turning after it, instead of moving the object. */
+  readonly ik?: () => boolean;
+  /** Asks how a Shift-drag's clones are made, and how many; without it they are copies, one set of them. */
+  readonly cloneOptions?: (request: CloneRequest) => void;
+}
+
+/** What Clone Options answers: `finish` with how to make the clones (and how many), or `cancel` to drop them. */
+export interface CloneRequest {
+  /** Whether a number of copies can be asked for: a drag sets each a step further than the one before. */
+  readonly copies: boolean;
+  finish(mode: CloneMode, count: number): void;
+  cancel(): void;
 }
 
 export interface MeshSubContext {
@@ -271,6 +284,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     /** A spline knot's handle pulled out: where its end began in the world. */
     readonly handle?: HandleHit & { readonly from: Vector3 };
     moving: boolean;
+    /** The drag's change to the objects among `ids`, taken `times` over, for each further set of clones. */
+    repeat?: (scene: Scene, ids: readonly string[], times: number) => Scene;
+    /** Interactive IK: the chain's end being dragged, and where its pivot stood. */
+    readonly ik?: { readonly id: string; readonly from: Vec3 };
   } | undefined;
 
   const moveOffset = (pointer: ViewportPointer): Vec3 => {
@@ -334,10 +351,13 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     const pivot = new Vector3().setFromMatrixPosition(worldMatrix(scene, units[0]!));
     const anchor: Vec3 = center ?? [pivot.x, pivot.y, pivot.z];
     const what = units.length === 1 ? nameOf(session, units[0]!) : `${units.length} Objects`;
+    // With IK on, moving one object that ends a chain turns the chain instead.
+    const ik = mode === "move" && pivots === "objects" && !clone && context.ik?.() && units.length === 1 && ikChain(scene, units[0]!).length > 0
+      ? { id: units[0]!, from: [pivot.x, pivot.y, pivot.z] as Vec3 } : undefined;
     const label = pivots === "pivot" ? `${VERBS[mode]} Pivot of ${what}` : pivots === "geometry" ? `${VERBS[mode]} ${what} (Object Only)` : `${clone ? "Clone" : VERBS[mode]} ${what}`;
     drag = {
       start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor,
-      sources, ids: pivots === "objects" ? ids : units, clone, center, pivots,
+      sources, ids: pivots === "objects" ? ids : units, clone, center, pivots, ...(ik ? { ik } : {}),
       // A pivot holds at every frame, so moving one never keys.
       gesture: session.gesture(label, clone ? ids : undefined, pivots === "objects" ? undefined : { autoKey: false }), moving: false,
     };
@@ -418,9 +438,14 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
         const [x, y, z] = center ?? [0, 0, 0];
         return new Matrix4().makeTranslation(x, y, z).multiply(change).multiply(new Matrix4().makeTranslation(-x, -y, -z));
       };
-      if (mode === "move") {
+      if (mode === "move" && drag.ik) {
+        const offset = moveOffset(pointer), { id, from } = drag.ik;
+        gesture.update((base) => solveIk(base, id, [from[0] + offset[0], from[1] + offset[1], from[2] + offset[2]]));
+        context.prompt(`IK: X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
+      } else if (mode === "move") {
         const offset = moveOffset(pointer);
         const move = pivots === "pivot" ? movePivots : pivots === "geometry" ? moveObjects : translateNodes;
+        drag.repeat = (scene, copies, times) => translateNodes(scene, copies, offset.map((value) => value * times) as unknown as Vec3);
         gesture.update(sub ? onVertices(new Matrix4().makeTranslation(...offset)) : (base) => move(prepare(base), ids, offset));
         context.prompt(`Move X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
       } else if (mode === "rotate") {
@@ -428,6 +453,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
         if (context.angleSnapping()) degrees = Math.round(degrees / ANGLE_SNAP) * ANGLE_SNAP;
         const turnAbout = ROTATION_AXIS[constraint];
         const axis = frameAxis(frame, turnAbout);
+        drag.repeat = (scene, copies, times) => rotateNodes(scene, copies, axis, degrees * times, center);
         gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeRotationAxis(new Vector3(...axis), (degrees * Math.PI) / 180)))
           : pivots === "pivot" ? (base) => rotatePivots(base, ids, axis, degrees)
           : pivots === "geometry" ? (base) => rotateObjects(base, ids, axis, degrees)
@@ -435,6 +461,7 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
         context.prompt(`Rotate ${readout(degrees)}° about ${AXIS_LABELS[turnAbout]}`);
       } else {
         const factor = Math.exp((start.point.y - pointer.point.y) * SCALE_RATE);
+        drag.repeat = (scene, copies, times) => scaleNodes(scene, copies, factor ** times, center);
         gesture.update(sub ? onVertices(aroundCenter(new Matrix4().makeScale(factor, factor, factor)))
           : pivots === "geometry" ? (base) => scaleObjects(base, ids, factor) : (base) => scaleNodes(prepare(base), ids, factor, center));
         context.prompt(`Scale ${readout(factor * 100)}%`);
@@ -446,9 +473,30 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
         return select.up(pointer);
       }
       if (!drag) return;
-      drag.gesture.commit();
+      const finished = drag;
       drag = undefined;
       context.prompt(TRANSFORM_PROMPTS[mode]);
+      const { repeat, gesture, sources } = finished;
+      if (!finished.clone || !finished.moving || !repeat || !context.cloneOptions) return gesture.commit();
+      // Clone Options says how the clones are made and how many, each set a step further; the drag waits for it.
+      context.cloneOptions({
+        copies: true,
+        finish: (cloneMode, count) => {
+          let last: string[] = [];
+          gesture.update((base) => {
+            let scene = base;
+            for (let times = 1; times <= count; times += 1) {
+              const copies = cloneNodes(scene, sources, cloneMode);
+              scene = repeat(copies.scene, copies.ids, times);
+              last = copies.ids;
+            }
+            return scene;
+          });
+          gesture.commit();
+          context.session.select(last);
+        },
+        cancel: () => gesture.cancel(),
+      });
     },
     cancel() {
       if (selecting) {

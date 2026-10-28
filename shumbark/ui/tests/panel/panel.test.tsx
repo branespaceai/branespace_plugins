@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { render } from "solid-js/web";
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { ComputeClient } from "../../src/compute/client";
 import { addNode } from "../../src/document/edits";
 import { nodeFromJson, type LightNode, type PrimitiveNode } from "../../src/document/nodes";
@@ -12,6 +12,13 @@ import { createSplineEditing } from "../../src/app/splines";
 import { collapseNodes } from "../../src/document/editmesh";
 import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
 import type { PivotCommands } from "../../src/panel/HierarchyPanel";
+import type { LoftCommands } from "../../src/panel/LoftPanel";
+import { Spinner } from "../../src/panel/Spinner";
+
+const LOFT_STUB: LoftCommands = {
+  mode: () => "instance", setMode: () => undefined, at: () => 0, setAt: () => undefined, getPath: () => undefined, getShape: () => undefined,
+  picking: () => undefined, editCurve: () => undefined,
+};
 
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });
@@ -28,7 +35,7 @@ function mount(tab: PanelTab, creating?: CreateKind) {
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
-    subs={subs} splines={splines} splineTool="select" onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
+    subs={subs} splines={splines} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
     pivotMode="objects" onPivotMode={() => undefined} pivotCommands={new Proxy({}, { get: () => () => undefined }) as PivotCommands} />, root);
   return { root, session, params, subs };
 }
@@ -184,13 +191,27 @@ describe("Command Panel", () => {
     expect([spot().params.shadows, session.undoLabel()]).toEqual([true, "Change Cast Shadows"]);
   });
 
+  it("commits nothing from a spinner the panel took away while it was being typed in", () => {
+    const commits: number[] = [];
+    const [shown, setShown] = createSignal(true);
+    const root = document.body.appendChild(document.createElement("div"));
+    dispose = render(() => <Show when={shown()}><Spinner label="Radius:" value={5} min={0} max={100} rate={1} onCommit={(value) => commits.push(value)} /></Show>, root);
+    const input = root.querySelector<HTMLInputElement>(".sb-spinner-input")!;
+    input.focus();
+    input.value = "7";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    setShown(false);
+    input.dispatchEvent(new FocusEvent("blur"));
+    expect([input.isConnected, commits]).toEqual([false, []]);
+  });
+
   it("switches the Create panel between geometry, lights and cameras", () => {
     const { root } = mount("create", "omni");
     const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
-    expect(types()).toEqual(["Omni", "Free Spot", "Free Direct"]);
+    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Omni"]);
     expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters", "Attenuation", "Shadow Parameters"]);
     [...root.querySelectorAll<HTMLButtonElement>(".sb-categories button")].find((button) => button.textContent === "Cameras")!.click();
-    expect(types()).toEqual(["Free Camera"]);
+    expect(types()).toEqual(["Target", "Free"]);
   });
 
   it("lets a parametric object's vertices, edges and polygons be edited from the Modify panel", () => {

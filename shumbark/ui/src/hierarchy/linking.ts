@@ -9,7 +9,7 @@ import type { Key, NodeAnimation, Track } from "../document/animation";
 import { fileCoordinate, fileScale, tidy, type ObjectNode, type SceneNode, type Transform, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { nearestDegrees, rotationQuaternion } from "../document/transforms";
-import { ancestorsOf, childrenOf, heightOf, isWithin, MAX_LINK_DEPTH, nodeById, parentMatrix, parentOf, worldMatrix } from "./links";
+import { ancestorsOf, childrenOf, dependsOn, heightOf, isWithin, MAX_LINK_DEPTH, nodeById, parentMatrix, parentOf, worldMatrix } from "./links";
 
 const isIdentity = (matrix: Matrix4) => matrix.elements.every((value, index) => Math.abs(value - (index % 5 === 0 ? 1 : 0)) < 1e-12);
 
@@ -111,11 +111,12 @@ export function dropEmptyGroups(scene: Scene, heads: Iterable<string>): Scene {
   return gone.size ? { ...scene, nodes: scene.nodes.filter((node) => !gone.has(node.id)) } : scene;
 }
 
-/** What linking `id` to `parent` would break, or undefined when it may: a loop, or links nested too deeply. */
+/** What linking `id` to `parent` would break, or undefined when it may: a loop (through controllers too), or links nested too deeply. */
 function linkRefusal(scene: Scene, id: string, parent: string): string | undefined {
   const node = nodeById(scene, id), target = nodeById(scene, parent);
   if (!node || !target) return "That object is not in the scene.";
   if (isWithin(scene, parent, id)) return parent === id ? `${node.name} cannot hang from itself.` : `${node.name} cannot hang from ${target.name}, which hangs from it.`;
+  if (dependsOn(scene, parent, id)) return `${node.name} cannot hang from ${target.name}, which follows or looks at it.`;
   if (ancestorsOf(scene, parent).length + 1 + heightOf(scene, id) >= MAX_LINK_DEPTH) return `Links nest at most ${MAX_LINK_DEPTH} deep.`;
   return undefined;
 }

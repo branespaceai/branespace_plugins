@@ -1,11 +1,12 @@
 /** Pure scene edits; each returns a new scene and shares every node it does not change. */
 import type { ParamValue } from "../geometry/objects/params";
+import { releaseFor, targetsOf, withTargets } from "../hierarchy/controllers";
 import { dropEmptyGroups, relink } from "../hierarchy/linking";
 import { ancestorsOf, parentOf } from "../hierarchy/links";
-import { keepSpotCone } from "./lights";
+import { keepSpotCone, targetName } from "./lights";
 import type { Material } from "./materials";
 import {
-  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
+  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
 import { sameFog, sameRenderSettings, sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
@@ -20,11 +21,15 @@ export function addNode(scene: Scene, node: SceneNode): Scene {
 }
 
 /**
- * Deletes the nodes among `ids`. What hung from a deleted node hangs from the nearest node above it that stays,
- * where it stands, and a group whose members all went goes too.
+ * Deletes the nodes among `ids`, with the targets of the lights and cameras among them, and the lights and
+ * cameras whose targets are among them. What hung from a deleted node hangs from the nearest node above it that
+ * stays, where it stands; what followed or looked at one loses that controller, where it stands; and a group
+ * whose members all went goes too.
  */
-export function removeNodes(scene: Scene, ids: ReadonlySet<string>): Scene {
-  if (!scene.nodes.some((node) => ids.has(node.id))) return scene;
+export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
+  if (!scene.nodes.some((node) => chosen.has(node.id))) return scene;
+  const ids = withTargets(scene, chosen);
+  const release = releaseFor(scene, ids);
   const orphans = new Map<string, string | undefined>();
   const left = new Set<string>();
   for (const node of scene.nodes) {
@@ -39,7 +44,7 @@ export function removeNodes(scene: Scene, ids: ReadonlySet<string>): Scene {
     if (parent !== undefined && !ids.has(parent)) left.add(parent);
   }
   const relinked = relink(scene, orphans);
-  return pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left));
+  return release(pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left)));
 }
 
 /**
@@ -132,7 +137,7 @@ export function updatePrimitive(scene: Scene, id: string, update: (node: Primiti
 /** Change a parameter of a parametric object, a light or a camera. */
 export function setParam(scene: Scene, id: string, key: string, value: ParamValue): Scene {
   return updateObject(scene, id, (node) => {
-    if (node.type === "mesh" || node.type === "group" || node.params[key] === value) return node;
+    if (node.type === "mesh" || node.type === "group" || node.type === "target" || node.params[key] === value) return node;
     const params = { ...node.params, [key]: value };
     return { ...node, params: node.type === "light" && node.kind === "spot" ? keepSpotCone(params, key) : params };
   });
@@ -162,10 +167,13 @@ export function setFlag(scene: Scene, ids: readonly string[], flag: "hidden" | "
 
 /**
  * Copies with fresh ids and the next free names (Box001 gives Box002), added after the existing nodes. A copy
- * hangs from the copy of its parent when both are copied, and else from the original's parent.
+ * hangs from the copy of its parent when both are copied, and else from the original's parent. A copy shares
+ * nothing; an instance or a reference joins its original's instances (see Instance in nodes.ts), a group of
+ * them starting with the original, and an instance of a reference is a reference too.
  */
-export function cloneNodes(scene: Scene, ids: readonly string[]): { scene: Scene; ids: string[] } {
-  const chosen = new Set(ids);
+export function cloneNodes(scene: Scene, ids: readonly string[], mode: CloneMode = "copy"): { scene: Scene; ids: string[]; originals: string[] } {
+  // A light or camera's target is cloned with it.
+  const chosen = new Set([...ids, ...targetsOf(scene, ids)]);
   const nodes = [...scene.nodes];
   const copies: string[] = [];
   const copyOf = new Map<string, string>();
@@ -174,19 +182,74 @@ export function cloneNodes(scene: Scene, ids: readonly string[]): { scene: Scene
     if (!isObject(node) || !chosen.has(node.id)) continue;
     const id = nextNodeId(nodes);
     // Each copy keeps its original's parent until every copy has an id; then copied parents' copies take over.
-    nodes.push({ ...node, id, name: nextNodeName(nodes, node.name.replace(/\d+$/, "")) });
+    const { instance: _, ...own } = node as ObjectNode & { instance?: Instance };
+    nodes.push({ ...own, id, name: nextNodeName(nodes, node.name.replace(/\d+$/, "")) } as ObjectNode);
     copyOf.set(node.id, id);
     originals.push(node);
     copies.push(id);
   }
-  if (copies.length === 0) return { scene, ids: [] };
+  if (copies.length === 0) return { scene, ids: [], originals: [] };
   const start = scene.nodes.length;
   originals.forEach((node, index) => {
     const copy = nodes[start + index] as ObjectNode;
     const parent = node.parent === undefined ? undefined : copyOf.get(node.parent);
-    if (parent !== undefined) nodes[start + index] = { ...copy, parent };
+    // Controllers follow or look at the copies of what was cloned with them.
+    const motion = node.motion && Object.fromEntries(Object.entries(node.motion).map(([slot, controller]) => [slot, copyOf.has(controller!.node) ? { ...controller!, node: copyOf.get(controller!.node)! } : controller]));
+    nodes[start + index] = { ...copy, ...(parent !== undefined ? { parent } : {}), ...(motion ? { motion } : {}) };
   });
-  return { scene: { ...scene, nodes }, ids: copies };
+  // A cloned target takes the name of its clone's light or camera: Camera002.Target.
+  originals.forEach((node, index) => {
+    const look = node.type === "light" || node.type === "camera" ? node.motion?.rotation?.node : undefined;
+    const target = look === undefined ? undefined : copyOf.get(look);
+    const at = target === undefined ? -1 : nodes.findIndex((item) => item.id === target);
+    if (at >= 0 && nodes[at]!.type === "target") nodes[at] = { ...nodes[at] as ObjectNode, name: targetName(nodes[start + index]!.name) };
+  });
+  if (mode !== "copy") {
+    originals.forEach((node, index) => {
+      if (node.type === "group" || node.type === "target") return;
+      const group = node.instance?.group ?? node.id;
+      const reference = mode === "reference" || node.instance?.reference === true;
+      if (!node.instance) nodes[scene.nodes.indexOf(node)] = { ...node, instance: { group } };
+      nodes[start + index] = { ...nodes[start + index] as ObjectNode, instance: { group, ...(reference ? { reference: true } : {}) } } as ObjectNode;
+    });
+  }
+  return { scene: { ...scene, nodes }, ids: copies, originals: originals.map((node) => node.id) };
+}
+
+/** How Clone makes its copies: copies of their own, instances that share all they are made of, or references that share their base object. */
+export type CloneMode = "copy" | "instance" | "reference";
+
+const instanceOf = (node: SceneNode) => (isObject(node) && node.type !== "group" && node.type !== "target" ? node.instance : undefined);
+const withoutInstance = (node: SceneNode): SceneNode => {
+  const { instance: _, ...rest } = node as ObjectNode & { instance?: Instance };
+  return rest as SceneNode;
+};
+
+/** The other objects `id` shares with: its instances and references. */
+export function instancesOf(scene: Scene, id: string): string[] {
+  const own = instanceOf(scene.nodes.find((node) => node.id === id) ?? { type: "foreign", id, name: "", kind: "", raw: {} });
+  return own ? scene.nodes.filter((node) => node.id !== id && instanceOf(node)?.group === own.group).map((node) => node.id) : [];
+}
+
+/** Make Unique: the objects among `ids` stop sharing with their instances; a group left with one member ends. */
+export function makeUnique(scene: Scene, ids: readonly string[]): Scene {
+  const chosen = new Set(ids);
+  if (!scene.nodes.some((node) => chosen.has(node.id) && instanceOf(node))) return scene;
+  const left = scene.nodes.map((node) => (chosen.has(node.id) && instanceOf(node) ? withoutInstance(node) : node));
+  const members = new Map<string, number>();
+  for (const node of left) { const group = instanceOf(node)?.group; if (group !== undefined) members.set(group, (members.get(group) ?? 0) + 1); }
+  return { ...scene, nodes: left.map((node) => (members.get(instanceOf(node)?.group ?? "") === 1 ? withoutInstance(node) : node)) };
+}
+
+/** A named selection set of `ids`, in place of any set of that name. */
+export function setSelectionSet(scene: Scene, name: string, ids: readonly string[]): Scene {
+  const set = { name, nodes: [...ids] };
+  const at = scene.selectionSets.findIndex((item) => item.name === name);
+  return { ...scene, selectionSets: at < 0 ? [...scene.selectionSets, set] : scene.selectionSets.map((item, index) => (index === at ? set : item)) };
+}
+
+export function removeSelectionSet(scene: Scene, name: string): Scene {
+  return scene.selectionSets.some((set) => set.name === name) ? { ...scene, selectionSets: scene.selectionSets.filter((set) => set.name !== name) } : scene;
 }
 
 export function object(scene: Scene, id: string | undefined): ObjectNode | undefined {

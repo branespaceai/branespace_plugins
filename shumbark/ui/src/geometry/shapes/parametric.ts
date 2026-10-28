@@ -219,15 +219,25 @@ export function isShapeKind(value: unknown): value is ShapeKind {
 /** The interpolation a shape's parameters ask for. */
 export const interpolationOf = (params: ParamValues): Interpolation => ({ steps: num(params, "steps"), optimize: bool(params, "optimize"), adaptive: bool(params, "adaptive") });
 
-/** A shape's parameter rollouts: Rendering and Interpolation first, as the classic panel showed them, then its own. */
-export function shapeGroups(specs: readonly ParamSpec[]): { title: string; specs: readonly ParamSpec[] }[] {
+type ShapeGroup = { readonly title: string; readonly specs: readonly ParamSpec[] };
+const grouped = new WeakMap<readonly ParamSpec[], readonly ShapeGroup[]>();
+
+/**
+ * A shape's parameter rollouts: Rendering and Interpolation first, as the classic panel showed them, then its own.
+ * The same specs always give the same groups, so the panel keeps its rollouts (and the field being typed in) across edits.
+ */
+export function shapeGroups(specs: readonly ParamSpec[]): readonly ShapeGroup[] {
+  const known = grouped.get(specs);
+  if (known) return known;
   const common = new Set(SHAPE_PARAMS.map((spec) => spec.key));
   const own = specs.filter((spec) => !common.has(spec.key));
-  return [
+  const groups = [
     { title: "Rendering", specs: RENDERING_PARAMS },
     { title: "Interpolation", specs: INTERPOLATION_PARAMS },
     ...(own.length ? [{ title: "Parameters", specs: own }] : []),
   ];
+  grouped.set(specs, groups);
+  return groups;
 }
 
 const built = new WeakMap<ParamValues, { readonly kind: ShapeKind; readonly shape: Shape }>();

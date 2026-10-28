@@ -1,20 +1,33 @@
 /**
- * Scene nodes, as stored in the SCNE chunk: parametric objects, shapes, editable meshes and editable splines (with
- * modifier stacks and an optional material), lights, cameras, dummies and group heads, each with a transform. A
- * node may hang from a parent, and its transform is then relative to the parent's (see hierarchy/links.ts). An
- * editable mesh's arrays live in a MESH chunk; the node names them by a key. An editable spline's knots are
- * written in the node itself.
+ * Scene nodes, as stored in the SCNE chunk: parametric objects, shapes, editable meshes, editable splines and lofts
+ * (with modifier stacks and an optional material), lights, cameras, their targets, dummies and group heads, each with
+ * a transform. A node may hang from a parent, and its transform is then relative to the parent's; controllers may
+ * place it by other objects instead (see hierarchy/links.ts). An editable mesh's arrays live in a MESH chunk; the
+ * node names them by a key. An editable spline's knots, and a loft's path and section shapes, are written in the node.
  */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { isModifierKind, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { LOFT_PARAMS, type Curve, type Deformations } from "../geometry/shapes/loft";
 import { isShapeKind, SHAPE_PARAMS, SHAPES, type ShapeKind } from "../geometry/shapes/parametric";
 import { KNOT_TYPES, makeKnot, type Knot, type KnotType, type Shape, type Spline } from "../geometry/shapes/spline";
-import { AnimationError, animationFromJson, animationToJson, modifierSpecs, type NodeAnimation, type TransformChannel } from "./animation";
-import { CAMERA_KIND, CAMERA_PARAMS, DUMMY_KIND, DUMMY_PARAMS, GROUP_KIND, LIGHT_FILE_KINDS, LIGHT_KINDS, LIGHT_PARAMS, type LightKind } from "./lights";
+import {
+  AnimationError, animationFromJson, animationToJson, modifierSpecs, MOTION_KINDS, MOTION_PARAMS, MOTION_SLOTS,
+  type Controller, type Motion, type MotionSlot, type NodeAnimation, type TransformChannel,
+} from "./animation";
+import {
+  BONE_KIND, BONE_PARAMS, CAMERA_KIND, CAMERA_PARAMS, DUMMY_KIND, DUMMY_PARAMS, GROUP_KIND, LIGHT_FILE_KINDS, LIGHT_KINDS, LIGHT_PARAMS, TARGET_KIND, type LightKind,
+} from "./lights";
 
 export type Vec3 = readonly [number, number, number];
+
+/**
+ * Instances and references share what they are made of with the other members of their group: all of them the
+ * base object (its kind and parameters, or its mesh, splines or loft) with the parameters' keys, and those that
+ * are no reference the modifier stack too, with its keys. Each keeps its own transform, name, colour and material.
+ */
+export interface Instance { readonly group: string; readonly reference?: boolean }
 
 /** Position in scene units, rotation as XYZ Euler angles in degrees (as 3ds Max shows them), scale factors. */
 export interface Transform { readonly position: Vec3; readonly rotation: Vec3; readonly scale: Vec3 }
@@ -41,6 +54,12 @@ export interface PrimitiveNode {
   readonly offset?: Transform;
   /** Its keys; the transform, parameters and modifiers above hold the values it has where it has none. */
   readonly animation?: NodeAnimation;
+  /** Its controllers, which place it by other objects (a path, a target) instead of its own position or turn. */
+  readonly motion?: Motion;
+  /** How IK turns it as a joint of a chain, and where a chain ends (see hierarchy/ik.ts). */
+  readonly ik?: IkSettings;
+  /** The objects it shares its base object with (an instance its modifiers too), as Clone made them. */
+  readonly instance?: Instance;
   /** Parameters and fields from a newer release, written back unchanged. */
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
@@ -77,6 +96,9 @@ export interface MeshNode {
   readonly parent?: string;
   readonly offset?: Transform;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 export const MESH_KIND = "editable_mesh";
@@ -97,6 +119,9 @@ export interface ShapeNode {
   readonly parent?: string;
   readonly offset?: Transform;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -117,10 +142,47 @@ export interface SplineNode {
   readonly parent?: string;
   readonly offset?: Transform;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 export const SPLINE_KIND = "editable_spline";
+
+/** A loft's path, or one of its sections: the shape it keeps, and the node it follows while that is there (Instance). */
+export interface LoftPath { readonly node?: string; readonly shape: Shape }
+export interface LoftShape extends LoftPath {
+  /** Where along the path it stands, 0 to 100 per cent of the path's length. */
+  readonly at: number;
+}
+
+/** A loft: section shapes swept along a path (see geometry/shapes/loft.ts), with its Skin Parameters and Deformations. */
+export interface LoftNode {
+  readonly type: "loft";
+  readonly id: string;
+  readonly name: string;
+  readonly params: ParamValues;
+  readonly path: LoftPath;
+  readonly sections: readonly LoftShape[];
+  readonly deformations: Deformations;
+  readonly transform: Transform;
+  readonly color: number;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly modifiers: readonly StackEntry[];
+  readonly material?: string;
+  readonly parent?: string;
+  readonly offset?: Transform;
+  readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+export const LOFT_KIND = "loft";
+export const MAX_LOFT_SECTIONS = 1000;
 /** The most knots an editable spline holds, all its splines together. */
 export const MAX_SPLINE_KNOTS = 1_000_000;
 
@@ -136,6 +198,9 @@ export interface LightNode {
   readonly frozen: boolean;
   readonly parent?: string;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -151,6 +216,9 @@ export interface CameraNode {
   readonly frozen: boolean;
   readonly parent?: string;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
   readonly extraParams: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -166,7 +234,56 @@ export interface DummyNode {
   readonly frozen: boolean;
   readonly parent?: string;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
   readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A bone: a joint of a chain, linked to the bone before it, drawn as a fin from its pivot to its first child bone
+ * (or Length along its X when it has none, as the chain's last bone does).
+ */
+export interface BoneNode {
+  readonly type: "bone";
+  readonly id: string;
+  readonly name: string;
+  readonly params: ParamValues;
+  readonly transform: Transform;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly parent?: string;
+  readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
+  readonly instance?: Instance;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/** One axis of an object's rotational joint: whether IK may turn it, and with Limited only between From and To, in degrees. */
+export interface JointAxis { readonly active: boolean; readonly limited: boolean; readonly from: number; readonly to: number }
+/**
+ * How IK treats an object: Terminator ends the chains that run up through it (it turns as their last joint), its
+ * joint turns about the active axes of its own X, Y and Z, and as a chain's end it follows `follow` when IK is applied.
+ */
+export interface IkSettings { readonly terminator: boolean; readonly joints: readonly [JointAxis, JointAxis, JointAxis]; readonly follow?: string }
+export const FREE_JOINT: JointAxis = { active: true, limited: false, from: 0, to: 0 };
+export const DEFAULT_IK: IkSettings = { terminator: false, joints: [FREE_JOINT, FREE_JOINT, FREE_JOINT] };
+
+/** A target: the point a target camera or light looks at, drawn as a small box. The two go together, made and deleted as one. */
+export interface TargetNode {
+  readonly type: "target";
+  readonly id: string;
+  readonly name: string;
+  readonly transform: Transform;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly parent?: string;
+  readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 
@@ -181,6 +298,8 @@ export interface GroupNode {
   readonly frozen: boolean;
   readonly parent?: string;
   readonly animation?: NodeAnimation;
+  readonly motion?: Motion;
+  readonly ik?: IkSettings;
   readonly extra: Readonly<Record<string, unknown>>;
 }
 
@@ -188,11 +307,12 @@ export interface GroupNode {
 export interface ForeignNode { readonly type: "foreign"; readonly id: string; readonly name: string; readonly kind: string; readonly raw: Readonly<Record<string, unknown>> }
 
 /** Everything that has geometry: drawn as surfaces (or, for shapes, as lines), modified and given materials alike. */
-export type GeometryNode = PrimitiveNode | MeshNode | ShapeNode | SplineNode;
+export type GeometryNode = PrimitiveNode | MeshNode | ShapeNode | SplineNode | LoftNode;
 /** Everything this release knows: selected, transformed, linked, hidden, frozen, cloned and deleted alike. */
-export type ObjectNode = GeometryNode | LightNode | CameraNode | DummyNode | GroupNode;
+export type ObjectNode = GeometryNode | LightNode | CameraNode | DummyNode | BoneNode | TargetNode | GroupNode;
 export type SceneNode = ObjectNode | ForeignNode;
-export const isGeometry = (node: SceneNode): node is GeometryNode => node.type === "primitive" || node.type === "mesh" || node.type === "shape" || node.type === "spline";
+export const isGeometry = (node: SceneNode): node is GeometryNode =>
+  node.type === "primitive" || node.type === "mesh" || node.type === "shape" || node.type === "spline" || node.type === "loft";
 /** Parametric shapes and editable splines, whose stacks start from splines. */
 export const isShapeNode = (node: SceneNode): node is ShapeNode | SplineNode => node.type === "shape" || node.type === "spline";
 export const isObject = (node: SceneNode): node is ObjectNode => node.type !== "foreign";
@@ -202,12 +322,15 @@ export class NodeError extends Error {}
 export const MAX_NODES = 100000;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
-const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation"]);
-const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation"]);
+const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation", "motion", "instance", "ik"]);
+const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation", "motion", "instance", "ik"]);
 const SPLINE_KNOWN = new Set([...KNOWN, "splines"]);
+const LOFT_KNOWN = new Set([...KNOWN, "path", "sections", "deformations"]);
 const MAX_SPLINES = 100000;
-const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen", "parent", "animation"]);
-const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden", "frozen", "parent", "animation"]);
+const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen", "parent", "animation", "motion", "instance", "ik"]);
+const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
+const TARGET_KNOWN = new Set(["id", "name", "kind", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
+const CONTROLLER_KNOWN = new Set(["kind", "node", "params"]);
 const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
 const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params"]);
 /** The largest coordinate a scene file accepts, in scene units. */
@@ -243,10 +366,11 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   const id = typeof item.id === "string" && ID.test(item.id) ? item.id : undefined;
   const name = typeof item.name === "string" ? item.name : "";
   if (!id) throw new NodeError("A scene node has no valid id.");
-  const isMesh = item.kind === MESH_KIND, isSpline = item.kind === SPLINE_KIND;
+  const isMesh = item.kind === MESH_KIND, isSpline = item.kind === SPLINE_KIND, isLoft = item.kind === LOFT_KIND;
   const light = LIGHT_BY_FILE_KIND.get(String(item.kind));
-  const isCamera = item.kind === CAMERA_KIND, isDummy = item.kind === DUMMY_KIND, isGroup = item.kind === GROUP_KIND;
-  if (!isMesh && !isSpline && !light && !isCamera && !isDummy && !isGroup && !isPrimitiveKind(item.kind) && !isShapeKind(item.kind)) {
+  const isCamera = item.kind === CAMERA_KIND, isDummy = item.kind === DUMMY_KIND, isGroup = item.kind === GROUP_KIND, isTarget = item.kind === TARGET_KIND;
+  const isBone = item.kind === BONE_KIND;
+  if (!isMesh && !isSpline && !isLoft && !light && !isCamera && !isDummy && !isBone && !isGroup && !isTarget && !isPrimitiveKind(item.kind) && !isShapeKind(item.kind)) {
     return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
   }
   if (!validName(name)) throw new NodeError(`Node ${id} has an invalid name.`);
@@ -256,52 +380,64 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   if (item.parent !== undefined && (typeof item.parent !== "string" || !ID.test(item.parent) || item.parent === id)) throw new NodeError(`Node ${name} names an invalid parent.`);
   const placed = {
     id, name, transform: transformFromJson(item.transform, name), hidden: item.hidden === true, frozen: item.frozen === true,
-    ...(typeof item.parent === "string" ? { parent: item.parent } : {}),
+    ...(typeof item.parent === "string" ? { parent: item.parent } : {}), ...motionFromJson(item.motion, id, name), ...ikFromJson(item.ik, id, name),
   };
   if (isGroup) {
     if (item.open !== undefined && typeof item.open !== "boolean") throw new NodeError(`Group ${name} has an invalid open flag.`);
     const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !GROUP_KNOWN.has(key)));
-    return { type: "group", ...placed, ...readAnimation(item.animation, name, [], []), open: item.open === true, extra };
+    return { type: "group", ...placed, ...readAnimation(item.animation, name, [], [], placed.motion), open: item.open === true, extra };
   }
-  if (light || isCamera || isDummy) {
-    const specs = light ? LIGHT_PARAMS[light] : isCamera ? CAMERA_PARAMS : DUMMY_PARAMS;
+  if (isTarget) {
+    const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !TARGET_KNOWN.has(key)));
+    return { type: "target", ...placed, ...readAnimation(item.animation, name, [], [], placed.motion), extra };
+  }
+  if (light || isCamera || isDummy || isBone) {
+    const specs = light ? LIGHT_PARAMS[light] : isCamera ? CAMERA_PARAMS : isBone ? BONE_PARAMS : DUMMY_PARAMS;
     const read = readStoredParams(specs, item.params, name);
     const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !PLAIN_KNOWN.has(key)));
-    const keyed = { ...placed, ...readAnimation(item.animation, name, specs, []), params: read.params, extraParams: read.extra, extra };
-    return light ? { type: "light", ...keyed, kind: light } : isCamera ? { type: "camera", ...keyed } : { type: "dummy", ...keyed };
+    const keyed = { ...placed, ...readAnimation(item.animation, name, specs, [], placed.motion), ...instanceFromJson(item.instance, name), params: read.params, extraParams: read.extra, extra };
+    return light ? { type: "light", ...keyed, kind: light } : isCamera ? { type: "camera", ...keyed } : isBone ? { type: "bone", ...keyed } : { type: "dummy", ...keyed };
   }
   if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
   if (item.material !== undefined && (typeof item.material !== "string" || !ID.test(item.material))) throw new NodeError(`Node ${name} names an invalid material.`);
   const modifiers = modifiersFromJson(item.modifiers, name);
   const common = {
-    ...placed, color: Number.parseInt(item.color.slice(1), 16), modifiers,
+    ...placed, color: Number.parseInt(item.color.slice(1), 16), modifiers, ...instanceFromJson(item.instance, name),
     ...(typeof item.material === "string" ? { material: item.material } : {}),
     ...(item.offset === undefined ? {} : { offset: transformFromJson(item.offset, name, "pivot offset") }),
   };
   if (isMesh) {
     const mesh = typeof item.mesh === "string" ? meshes.get(item.mesh) : undefined;
     if (!mesh) throw new NodeError(`The mesh data of ${name} is missing from the file.`);
-    return { type: "mesh", ...common, ...readAnimation(item.animation, name, [], modifiers), mesh, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MESH_KNOWN.has(key))) };
+    return { type: "mesh", ...common, ...readAnimation(item.animation, name, [], modifiers, placed.motion), mesh, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MESH_KNOWN.has(key))) };
   }
   if (isSpline) {
     const read = readStoredParams(SHAPE_PARAMS, item.params, name);
     return {
-      type: "spline", ...common, ...readAnimation(item.animation, name, SHAPE_PARAMS, modifiers), shape: splinesFromJson(item.splines, name), params: read.params,
+      type: "spline", ...common, ...readAnimation(item.animation, name, SHAPE_PARAMS, modifiers, placed.motion), shape: splinesFromJson(item.splines, name), params: read.params,
       extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !SPLINE_KNOWN.has(key))),
+    };
+  }
+  if (isLoft) {
+    const read = readStoredParams(LOFT_PARAMS, item.params, name);
+    return {
+      type: "loft", ...common, ...readAnimation(item.animation, name, LOFT_PARAMS, modifiers, placed.motion), params: read.params, extraParams: read.extra,
+      path: loftPathFromJson(item.path, name), sections: loftShapesFromJson(item.sections, name), deformations: deformationsFromJson(item.deformations, name),
+      extra: Object.fromEntries(Object.entries(item).filter(([key]) => !LOFT_KNOWN.has(key))),
     };
   }
   if (isShapeKind(item.kind)) {
     const kind = item.kind;
     const read = readStoredParams(SHAPES[kind].params, item.params, name);
     return {
-      type: "shape", ...common, ...readAnimation(item.animation, name, SHAPES[kind].params, modifiers), kind, params: read.params,
+      type: "shape", ...common, ...readAnimation(item.animation, name, SHAPES[kind].params, modifiers, placed.motion), kind, params: read.params,
       extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN.has(key))),
     };
   }
   const kind = item.kind as PrimitiveKind;
   const read = readStoredParams(PRIMITIVES[kind].params, item.params, name);
   return {
-    type: "primitive", ...common, ...readAnimation(item.animation, name, PRIMITIVES[kind].params, modifiers), kind, params: read.params,
+    type: "primitive", ...common, ...readAnimation(item.animation, name, PRIMITIVES[kind].params, modifiers, placed.motion), kind, params: read.params,
     extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN.has(key))),
   };
 }
@@ -313,16 +449,75 @@ const VECTOR_CHECKS: Readonly<Record<TransformChannel, (value: number) => boolea
 };
 
 /** An object's keys, checked as strictly as its stored values; none gives no field at all. */
-function readAnimation(value: unknown, name: string, params: readonly ParamSpec[], modifiers: readonly StackEntry[]): { animation?: NodeAnimation } {
+function readAnimation(value: unknown, name: string, params: readonly ParamSpec[], modifiers: readonly StackEntry[], motion: Motion | undefined): { animation?: NodeAnimation } {
   try {
     const animation = animationFromJson(value, name, {
       vector: (channel, vector) => vector.every(VECTOR_CHECKS[channel]), params,
       modifier: (id) => modifierSpecs(modifiers.find((entry) => entry.id === id)),
+      motion: new Set(MOTION_SLOTS.filter((slot) => motion?.[slot])),
     });
     return animation ? { animation } : {};
   } catch (error) {
     throw new NodeError(error instanceof AnimationError ? error.message : `The animation of ${name} is malformed.`);
   }
+}
+
+/** IK settings: {"terminator": bool, "joints": [x, y, z] each {"active", "limited", "from", "to"}, "follow": id}. */
+function ikFromJson(value: unknown, id: string, name: string): { ik?: IkSettings } {
+  if (value === undefined) return {};
+  const record = (raw: unknown) => (raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined);
+  const item = record(value);
+  const angle = (raw: unknown) => typeof raw === "number" && Number.isFinite(raw) && Math.abs(raw) <= 36000;
+  const joints = item && Array.isArray(item.joints) && item.joints.length === 3 ? item.joints.map(record) : undefined;
+  const valid = item && typeof item.terminator === "boolean" && joints?.every((joint) => joint && typeof joint.active === "boolean" && typeof joint.limited === "boolean"
+    && angle(joint.from) && angle(joint.to) && (joint.from as number) <= (joint.to as number))
+    && (item.follow === undefined || (typeof item.follow === "string" && ID.test(item.follow) && item.follow !== id));
+  if (!valid) throw new NodeError(`The IK settings of ${name} are malformed.`);
+  const axis = (joint: Record<string, unknown>): JointAxis => ({ active: joint.active as boolean, limited: joint.limited as boolean, from: joint.from as number, to: joint.to as number });
+  return { ik: { terminator: item.terminator as boolean, joints: [axis(joints![0]!), axis(joints![1]!), axis(joints![2]!)], ...(typeof item.follow === "string" ? { follow: item.follow } : {}) } };
+}
+
+const ikToJson = (ik: IkSettings) => ({
+  terminator: ik.terminator, joints: ik.joints.map((joint) => ({ active: joint.active, limited: joint.limited, from: joint.from, to: joint.to })),
+  ...(ik.follow ? { follow: ik.follow } : {}),
+});
+
+/** Which objects a node shares with: {"group": id}, with "reference": true for a reference. */
+function instanceFromJson(value: unknown, name: string): { instance?: Instance } {
+  if (value === undefined) return {};
+  const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  if (!item || typeof item.group !== "string" || !ID.test(item.group) || (item.reference !== undefined && typeof item.reference !== "boolean")) {
+    throw new NodeError(`${name} names its instances in a malformed way.`);
+  }
+  return { instance: { group: item.group, ...(item.reference ? { reference: true } : {}) } };
+}
+
+const instanceToJson = (node: ObjectNode) => (node.type !== "group" && node.type !== "target" && node.instance
+  ? { instance: { group: node.instance.group, ...(node.instance.reference ? { reference: true } : {}) } } : {});
+
+/**
+ * A node's controllers: {"position": {"kind": "path", "node": id, "params": {...}}, "rotation": {"kind": "look_at", ...}}.
+ * A slot or kind this release does not know refuses the file, since it would place the object elsewhere.
+ */
+function motionFromJson(value: unknown, id: string, name: string): { motion?: Motion } {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NodeError(`The controllers of ${name} are malformed.`);
+  const out: Partial<Record<MotionSlot, Controller>> = {};
+  for (const [slot, raw] of Object.entries(value)) {
+    const item = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+    if (!(MOTION_SLOTS as readonly string[]).includes(slot) || item?.kind !== MOTION_KINDS[slot as MotionSlot]) throw new NodeError(`${name} has a controller this release does not know.`);
+    if (typeof item.node !== "string" || !ID.test(item.node) || item.node === id) throw new NodeError(`A controller of ${name} names an invalid object.`);
+    const read = readStoredParams(MOTION_PARAMS[slot as MotionSlot], item.params, `A controller of ${name}`);
+    out[slot as MotionSlot] = { node: item.node, params: read.params, extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !CONTROLLER_KNOWN.has(key))) };
+  }
+  return Object.keys(out).length ? { motion: out } : {};
+}
+
+function motionToJson(motion: Motion): Record<string, unknown> {
+  return Object.fromEntries(MOTION_SLOTS.flatMap((slot) => {
+    const controller = motion[slot];
+    return controller ? [[slot, { ...controller.extra, kind: MOTION_KINDS[slot], node: controller.node, params: { ...controller.extraParams, ...controller.params } }]] : [];
+  }));
 }
 
 function readStoredParams(specs: readonly ParamSpec[], value: unknown, owner: string) {
@@ -373,13 +568,17 @@ export function nextModifierId(entries: readonly StackEntry[]): string {
 export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string): Record<string, unknown> {
   if (node.type === "foreign") return { ...node.raw };
   const transform = transformToJson(node.transform);
-  // Files without keys, modifiers, materials or links stay as they were before those existed.
-  const keys = node.animation ? { animation: animationToJson(node.animation) } : {};
+  // Files without keys, controllers, modifiers, materials or links stay as they were before those existed.
+  const keys = {
+    ...(node.animation ? { animation: animationToJson(node.animation) } : {}), ...(node.motion ? { motion: motionToJson(node.motion) } : {}),
+    ...(node.ik ? { ik: ikToJson(node.ik) } : {}),
+  };
   const placed = { transform, hidden: node.hidden, frozen: node.frozen, ...(node.parent ? { parent: node.parent } : {}) };
   if (node.type === "group") return { ...node.extra, id: node.id, name: node.name, kind: GROUP_KIND, open: node.open, ...placed, ...keys };
-  if (node.type === "light" || node.type === "camera" || node.type === "dummy") {
-    const kind = node.type === "light" ? LIGHT_FILE_KINDS[node.kind] : node.type === "camera" ? CAMERA_KIND : DUMMY_KIND;
-    return { ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, ...placed, ...keys };
+  if (node.type === "target") return { ...node.extra, id: node.id, name: node.name, kind: TARGET_KIND, ...placed, ...keys };
+  if (node.type === "light" || node.type === "camera" || node.type === "dummy" || node.type === "bone") {
+    const kind = node.type === "light" ? LIGHT_FILE_KINDS[node.kind] : node.type === "camera" ? CAMERA_KIND : node.type === "bone" ? BONE_KIND : DUMMY_KIND;
+    return { ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, ...placed, ...keys, ...instanceToJson(node) };
   }
   const common = {
     transform, color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
@@ -387,7 +586,7 @@ export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string
     ...(node.material ? { material: node.material } : {}),
     ...(node.parent ? { parent: node.parent } : {}),
     ...(node.offset ? { offset: transformToJson(node.offset) } : {}),
-    ...keys,
+    ...keys, ...instanceToJson(node),
   };
   if (node.type === "mesh") {
     if (!meshKey) throw new NodeError(`The mesh of ${node.name} has nowhere to be written.`);
@@ -395,6 +594,17 @@ export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string
   }
   if (node.type === "spline") {
     return { ...node.extra, id: node.id, name: node.name, kind: SPLINE_KIND, splines: splinesToJson(node.shape), params: { ...node.extraParams, ...node.params }, ...common };
+  }
+  if (node.type === "loft") {
+    const source = (item: LoftPath) => ({ ...(item.node ? { node: item.node } : {}), splines: splinesToJson(item.shape) });
+    return {
+      ...node.extra, id: node.id, name: node.name, kind: LOFT_KIND, path: source(node.path), sections: node.sections.map((section) => ({ at: section.at, ...source(section) })),
+      ...(node.deformations.scale || node.deformations.twist ? { deformations: Object.fromEntries((["scale", "twist"] as const).flatMap((kind) => {
+        const curve = node.deformations[kind];
+        return curve ? [[kind, { on: curve.on, points: curve.points.map(([x, y]) => [x, y]) }]] : [];
+      })) } : {}),
+      params: { ...node.extraParams, ...node.params }, ...common,
+    };
   }
   return { ...node.extra, id: node.id, name: node.name, kind: node.kind, params: { ...node.extraParams, ...node.params }, ...common };
 }
@@ -429,6 +639,42 @@ function splinesFromJson(value: unknown, name: string): Shape {
       return { closed: item.closed, knots: item.knots.map(knot) };
     }),
   };
+}
+
+/** A loft's path: the shape it keeps, and the node it follows, which may be gone. */
+function loftPathFromJson(value: unknown, name: string): LoftPath {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NodeError(`The path of ${name} is malformed.`);
+  const item = value as Record<string, unknown>;
+  if (item.node !== undefined && (typeof item.node !== "string" || !ID.test(item.node))) throw new NodeError(`The path of ${name} names an invalid object.`);
+  return { ...(typeof item.node === "string" ? { node: item.node } : {}), shape: splinesFromJson(item.splines, name) };
+}
+
+function loftShapesFromJson(value: unknown, name: string): LoftShape[] {
+  if (!Array.isArray(value) || value.length > MAX_LOFT_SECTIONS) throw new NodeError(`The shapes of ${name} are malformed.`);
+  return value.map((raw) => {
+    const at = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>).at : undefined;
+    if (typeof at !== "number" || !(at >= 0 && at <= 100)) throw new NodeError(`A shape of ${name} stands outside its path.`);
+    return { at, ...loftPathFromJson(raw, name) };
+  });
+}
+
+/** Scale and Twist curves: 2 to 1000 points of (per cent along the path, value), in order along the path. */
+function deformationsFromJson(value: unknown, name: string): Deformations {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new NodeError(`The deformations of ${name} are malformed.`);
+  const out: { scale?: { on: boolean; points: Curve }; twist?: { on: boolean; points: Curve } } = {};
+  for (const kind of ["scale", "twist"] as const) {
+    const raw = (value as Record<string, unknown>)[kind];
+    if (raw === undefined) continue;
+    const item = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+    const points = item?.points;
+    const valid = item && typeof item.on === "boolean" && Array.isArray(points) && points.length >= 2 && points.length <= 1000 && points.every((point, index) =>
+      Array.isArray(point) && point.length === 2 && point.every((v) => typeof v === "number" && Number.isFinite(v)) && point[0] >= 0 && point[0] <= 100
+        && Math.abs(point[1]) <= 1e6 && (index === 0 || point[0] >= (points[index - 1] as number[])[0]!));
+    if (!valid) throw new NodeError(`The ${kind} deformation of ${name} is malformed.`);
+    out[kind] = { on: item.on as boolean, points: (points as [number, number][]).map(([x, y]) => [x, y] as const) };
+  }
+  return out;
 }
 
 const splinesToJson = (shape: Shape) => shape.splines.map((spline) => ({

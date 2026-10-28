@@ -2,16 +2,17 @@
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { AnimationError, DEFAULT_TIME, FRAME_LIMIT, sameTime, timeFromJson, timeToJson, type TimeSettings } from "./animation";
 import { MAX_MATERIALS, MaterialError, materialFromJson, materialToJson, type Material } from "./materials";
-import { linkProblem } from "../hierarchy/links";
-import { isGeometry, MAX_NODES, NodeError, nodeFromJson, nodeToJson, type SceneNode } from "./nodes";
+import { linkProblem, motionProblem } from "../hierarchy/links";
+import { isGeometry, MAX_NODES, NodeError, nodeFromJson, nodeToJson, validName, type SceneNode } from "./nodes";
 
 export const SCENE_FORMAT = "shumbark.scene";
 /**
  * The newest scene version this release reads. Bumped only for incompatible changes; new optional fields keep
  * the version and survive as `extra`. Version 2 adds links and pivot offsets, which older releases would ignore
- * and so show objects in the wrong place: a scene is written as version 2 only when it has either.
+ * and so show objects in the wrong place: a scene is written as version 2 only when it has either. Version 3
+ * adds controllers and the targets of target lights and cameras, for the same reason, and only when it has them.
  */
-export const SCENE_VERSION = 2;
+export const SCENE_VERSION = 3;
 export const UNITS = ["generic", "millimeters", "centimeters", "meters", "inches", "feet"] as const;
 export type Units = (typeof UNITS)[number];
 export const UNIT_LABELS: Record<Units, string> = {
@@ -22,7 +23,7 @@ const UNIT_SUFFIX: Record<Units, string> = { generic: "", millimeters: " mm", ce
 export const MAX_NAME_LENGTH = 120;
 export const GRID_SPACING_RANGE = { min: 0.001, max: 100000 } as const;
 export const MAJOR_EVERY_RANGE = { min: 1, max: 100 } as const;
-const KNOWN_KEYS = new Set(["format", "version", "name", "units", "grid", "nodes", "materials", "environment", "render", "time"]);
+const KNOWN_KEYS = new Set(["format", "version", "name", "units", "grid", "nodes", "materials", "environment", "render", "time", "selection_sets"]);
 const HEX = /^#[0-9a-f]{6}$/i;
 const toHex = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 
@@ -140,16 +141,22 @@ export interface Scene {
   readonly render: RenderSettings;
   /** The frame rate and the active time segment. */
   readonly time: TimeSettings;
+  /** Named selection sets, in the order they were made. */
+  readonly selectionSets: readonly SelectionSet[];
   /** Top-level fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
+
+/** A named selection set: objects kept under a name, by id; what is gone from the scene is left out when it is chosen. */
+export interface SelectionSet { readonly name: string; readonly nodes: readonly string[] }
+export const MAX_SELECTION_SETS = 1000;
 
 export class SceneError extends Error {}
 
 export function newScene(): Scene {
   return {
     name: "Untitled", units: "generic", grid: { spacing: 10, majorEvery: 10 }, nodes: [], materials: [],
-    environment: DEFAULT_ENVIRONMENT, render: DEFAULT_RENDER, time: DEFAULT_TIME, extra: {},
+    environment: DEFAULT_ENVIRONMENT, render: DEFAULT_RENDER, time: DEFAULT_TIME, selectionSets: [], extra: {},
   };
 }
 
@@ -169,12 +176,17 @@ export function sceneToJson(scene: Scene, meshKey?: (mesh: PolyMesh) => string):
     ...(sameEnvironment(scene.environment, DEFAULT_ENVIRONMENT) ? {} : { environment: environmentToJson(scene.environment) }),
     ...(sameRender(scene.render, DEFAULT_RENDER) ? {} : { render: renderToJson(scene.render) }),
     ...(sameTime(scene.time, DEFAULT_TIME) ? {} : { time: timeToJson(scene.time) }),
+    ...(scene.selectionSets.length ? { selection_sets: scene.selectionSets.map((set) => ({ name: set.name, nodes: [...set.nodes] })) } : {}),
   };
 }
 
-/** The version a scene is written as: 2 once anything is linked or has its pivot apart from its geometry, else 1. */
+/**
+ * The version a scene is written as: 3 once anything has a controller or is a target, 2 once anything is linked
+ * or has its pivot apart from its geometry, else 1.
+ */
 const sceneVersion = (scene: Scene): number =>
-  scene.nodes.some((node) => node.type !== "foreign" && (node.parent !== undefined || (isGeometry(node) && node.offset !== undefined))) ? 2 : 1;
+  (scene.nodes.some((node) => node.type !== "foreign" && (node.motion !== undefined || node.type === "target")) ? 3
+    : scene.nodes.some((node) => node.type !== "foreign" && (node.parent !== undefined || (isGeometry(node) && node.offset !== undefined))) ? 2 : 1);
 
 export const sameSky = (a: Sky | undefined, b: Sky | undefined) =>
   a === b || (a !== undefined && b !== undefined && SKY_KEYS.every((key) => a[key] === b[key]) && a.light === b.light);
@@ -221,7 +233,7 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
   }
   if (new Set(nodes.map((node) => node.id)).size !== nodes.length) throw new SceneError("Two scene nodes share an id.");
-  const links = linkProblem(nodes);
+  const links = linkProblem(nodes) ?? motionProblem(nodes);
   if (links) throw new SceneError(links);
   const materials = materialsFromJson(item.materials, images);
   const known = new Set(materials.map((material) => material.id));
@@ -238,10 +250,25 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     environment: environmentFromJson(item.environment),
     render: renderFromJson(item.render),
     time: timeOf(item.time),
+    selectionSets: selectionSetsFromJson(item.selection_sets),
     extra,
   };
   validateSettings(scene);
   return scene;
+}
+
+/** Named selection sets: [{"name": ..., "nodes": [id, ...]}, ...], each name used once. */
+function selectionSetsFromJson(value: unknown): SelectionSet[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_SELECTION_SETS) throw new SceneError("The named selection sets are malformed.");
+  const sets = value.map((raw): SelectionSet => {
+    const item = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+    if (!item || typeof item.name !== "string" || !validName(item.name) || !Array.isArray(item.nodes) || item.nodes.length > MAX_NODES
+      || !item.nodes.every((id) => typeof id === "string" && id.length > 0 && id.length <= 40)) throw new SceneError("A named selection set is malformed.");
+    return { name: item.name, nodes: item.nodes as string[] };
+  });
+  if (new Set(sets.map((set) => set.name)).size !== sets.length) throw new SceneError("Two named selection sets share a name.");
+  return sets;
 }
 
 function materialsFromJson(value: unknown, images: ReadonlyMap<string, Uint8Array>): Material[] {

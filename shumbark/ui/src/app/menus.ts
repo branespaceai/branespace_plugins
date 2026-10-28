@@ -1,5 +1,5 @@
 /** The main menu as plain data, so its contents and enabled states are testable without a DOM. */
-import { CAMERA_KIND, DUMMY_KIND, LIGHT_KINDS, placeLabel } from "../document/lights";
+import { BONE_KIND, CAMERA_KIND, DUMMY_KIND, placeLabel, type PlaceKind } from "../document/lights";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import type { CreateKind } from "./editing";
 import { VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
@@ -76,6 +76,12 @@ export interface MenuActions {
   fetchHeld(): void;
   deleteSelection(): void;
   cloneSelection(): void;
+  mirror(): void;
+  array(): void;
+  align(): void;
+  snapshot(): void;
+  spacing(): void;
+  namedSelections(): void;
   hideSelection(): void;
   hideUnselected(): void;
   unhideAll(): void;
@@ -167,6 +173,15 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("edit.select_invert", "Select Invert", state.hasObjects, actions.selectInvert, key("select_invert")),
       item("edit.select_by_name", "Select by Name…", state.hasObjects, actions.selectByName, key("select_by_name")),
     ] },
+    { id: "tools", label: "Tools", entries: [
+      item("tools.mirror", "Mirror…", state.hasSelection, actions.mirror),
+      item("tools.array", "Array…", state.hasSelection, actions.array),
+      item("tools.align", "Align…", state.hasSelection, actions.align),
+      item("tools.snapshot", "Snapshot…", state.hasSelection, actions.snapshot),
+      item("tools.spacing", "Spacing Tool…", state.hasSelection, actions.spacing),
+      separator,
+      item("tools.named_sets", "Named Selection Sets…", true, actions.namedSelections),
+    ] },
     { id: "group", label: "Group", entries: [
       item("group.group", "Group…", state.hasSelection, actions.group),
       item("group.ungroup", "Ungroup", state.groupSelected, actions.ungroup),
@@ -197,10 +212,11 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
     { id: "model", label: "Model", entries: [
       ...PRIMITIVE_KINDS.map((kind) => item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)),
       separator,
-      ...LIGHT_KINDS.map((kind) => item(`model.${kind}`, `${placeLabel(kind)} Light`, true, () => actions.create(kind), undefined, state.creating === kind)),
-      item("model.camera", placeLabel(CAMERA_KIND), true, () => actions.create(CAMERA_KIND), undefined, state.creating === CAMERA_KIND),
+      ...(["target_spot", "spot", "target_direct", "directional", "omni"] as const).map((kind) => item(`model.${kind}`, `${placeLabel(kind)} Light`, true, () => actions.create(kind), undefined, state.creating === kind)),
+      ...(["target_camera", CAMERA_KIND] as const satisfies readonly PlaceKind[]).map((kind) => item(`model.${kind}`, placeLabel(kind), true, () => actions.create(kind), undefined, state.creating === kind)),
       item("model.camera_from_view", "Create Camera From View", state.activeView === "perspective", actions.cameraFromView, key("camera_from_view")),
       item("model.dummy", placeLabel(DUMMY_KIND), true, () => actions.create(DUMMY_KIND), undefined, state.creating === DUMMY_KIND),
+      item("model.bones", "Bones", true, () => actions.create(BONE_KIND), undefined, state.creating === BONE_KIND),
       separator,
       item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
       item("model.convert_spline", "Convert to Editable Spline", state.hasSelection, actions.convertToSpline),

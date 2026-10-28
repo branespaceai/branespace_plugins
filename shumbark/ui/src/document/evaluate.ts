@@ -1,5 +1,5 @@
 /**
- * What a node looks like: its primitive, shape, editable mesh or editable spline, then each switched-on modifier
+ * What a node looks like: its primitive, shape, editable mesh, editable spline or loft, then each switched-on modifier
  * from the bottom up. A stack carries a shape up until a modifier makes a mesh of it (Extrude, Lathe, Bevel); a
  * mesh modifier above a shape fills the shape flat first. Each node's latest evaluation is kept, so changing one
  * modifier re-evaluates only it and those above it.
@@ -9,10 +9,11 @@ import { faceCount, meshBounds, vertexCount, type Bounds, type PolyMesh } from "
 import { MODIFIERS, type ModifierType } from "../geometry/modifiers/registry";
 import { bool, num, type ParamValues } from "../geometry/objects/params";
 import { naturalMapping, primitiveMesh } from "../geometry/objects/primitives";
+import { loftMesh, loftOptions } from "../geometry/shapes/loft";
 import { interpolationOf, parametricShape } from "../geometry/shapes/parametric";
 import { linesBounds, shapePolylines, type Polyline, type Shape } from "../geometry/shapes/spline";
 import { fillLines, tubeLines } from "../geometry/shapes/sweeps";
-import type { GeometryNode, StackEntry } from "./nodes";
+import type { GeometryNode, LoftNode, StackEntry } from "./nodes";
 
 /** A shape as a stack hands it on: its splines and the polylines its Interpolation makes of them. */
 export interface EvaluatedShape { readonly shape: Shape; readonly lines: readonly Polyline[] }
@@ -26,6 +27,8 @@ export interface Evaluation {
   readonly notes: ReadonlyMap<string, string>;
   /** Whether the stack still carries a shape above each modifier, by index, so the panel offers what fits there. */
   readonly shapes: readonly boolean[];
+  /** What the panel should say about the object at the bottom of the stack, as a loft that has no shape yet. */
+  readonly baseNote?: string;
 }
 
 type Value = { readonly mesh: PolyMesh } | EvaluatedShape;
@@ -55,8 +58,19 @@ export const EMPTY_MESH: PolyMesh = { positions: new Float32Array(0), faceStarts
 export const baseMesh = (node: GeometryNode): PolyMesh => {
   if (node.type === "mesh") return node.mesh;
   if (node.type === "primitive") return primitiveMesh(node.kind, node.params);
+  if (node.type === "loft") return loftBase(node).mesh;
   return fillLines(baseShape(node).lines);
 };
+
+const lofts = new WeakMap<object, { readonly node: Pick<LoftNode, "sections" | "deformations" | "params">; readonly result: { mesh: PolyMesh; note?: string } }>();
+/** A loft's mesh, made once per path, set of sections, deformations and parameters. */
+export function loftBase(node: LoftNode): { readonly mesh: PolyMesh; readonly note?: string } {
+  const hit = lofts.get(node.path);
+  if (hit && hit.node.sections === node.sections && hit.node.deformations === node.deformations && hit.node.params === node.params) return hit.result;
+  const result = loftMesh(node.path.shape, node.sections, loftOptions(node.params, node.deformations));
+  lofts.set(node.path, { node, result });
+  return result;
+}
 
 const lineCache = new WeakMap<Shape, { readonly params: ParamValues; readonly lines: readonly Polyline[] }>();
 /** A shape with its polylines, made once per shape and set of parameters. */
@@ -106,9 +120,10 @@ function applyModifier(type: ModifierType, value: Value, params: ParamValues, no
 export function evaluateNode(node: GeometryNode): Evaluation {
   const shaped = node.type === "shape" || node.type === "spline";
   const base: Value = shaped ? baseShape(node) : { mesh: withMapping(baseMesh(node), node) };
-  const key = node.type === "mesh" ? node.mesh : node.type === "spline" ? node.shape : node.params;
+  const key = node.type === "mesh" ? node.mesh : node.type === "spline" ? node.shape : node.type === "loft" ? baseMesh(node) : node.params;
+  const baseNote = node.type === "loft" ? loftBase(node).note : undefined;
   const params = node.type === "spline" ? node.params : undefined;
-  if (node.modifiers.length === 0) return finish(base, NO_NOTES, []);
+  if (node.modifiers.length === 0) return finish(base, NO_NOTES, [], baseNote);
   const previous = chains.get(node.id);
   // Keep the longest unchanged bottom part of the stack: entries are immutable, so identity means unchanged.
   let reuse = 0;
@@ -129,12 +144,13 @@ export function evaluateNode(node: GeometryNode): Evaluation {
   remember(node.id, { base: key, params, entries: node.modifiers, values, notes, bytes: chainSize(base, values) });
   const byId = new Map<string, string>();
   node.modifiers.forEach((entry, index) => { if (notes[index]) byId.set(entry.id, notes[index]!); });
-  return finish(current, byId, values.map((value) => "shape" in value));
+  return finish(current, byId, values.map((value) => "shape" in value), baseNote);
 }
 
-function finish(value: Value, notes: ReadonlyMap<string, string>, shapes: readonly boolean[]): Evaluation {
-  if ("shape" in value) return { mesh: EMPTY_MESH, shape: value, notes, shapes };
-  return { mesh: value.mesh.uvs ? value.mesh : withMapping(value.mesh), notes, shapes };
+function finish(value: Value, notes: ReadonlyMap<string, string>, shapes: readonly boolean[], baseNote?: string): Evaluation {
+  const note = baseNote ? { baseNote } : {};
+  if ("shape" in value) return { mesh: EMPTY_MESH, shape: value, notes, shapes, ...note };
+  return { mesh: value.mesh.uvs ? value.mesh : withMapping(value.mesh), notes, shapes, ...note };
 }
 
 export const nodeMesh = (node: GeometryNode): PolyMesh => evaluateNode(node).mesh;
