@@ -1,9 +1,10 @@
 /**
  * Import and export by format. A file's format is told by its first bytes where it has a signature (glTF
  * binary, binary STL, .3ds), else by its name, else by its text. Exports gather the shown objects, or the
- * shown selected ones, with their evaluated meshes, materials and cameras.
+ * shown selected ones, with their evaluated meshes, materials and cameras. A shape exports as a mesh once a
+ * modifier made one of it, or as its tubes with Renderable on; otherwise it is an empty node of the tree.
  */
-import { nodeMesh } from "../document/evaluate";
+import { renderMesh } from "../document/evaluate";
 import { isGeometry, isObject } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { matrixTransform, transformMatrix } from "../document/transforms";
@@ -14,6 +15,7 @@ import { gltfText, writeGltf } from "./gltfWrite";
 import { ExchangeError, type ExportCamera, type ExportMesh, type ExportNode, type ExportScene, type ImportedModel, type UpAxis } from "./model";
 import { readObj, writeObj } from "./obj";
 import { isBinaryStl, readStl, writeStl } from "./stl";
+import { isSvgText, readSvg } from "./svg";
 import { is3ds, read3ds } from "./tds";
 
 /** The largest file an import reads; models this big already strain a browser tab. */
@@ -21,18 +23,19 @@ export const MAX_IMPORT_BYTES = 128 * 1024 * 1024;
 /** The most text Copy to Clipboard hands over; more is better exported as a file. */
 export const MAX_CLIPBOARD_CHARACTERS = 16 * 1024 * 1024;
 
-export type ImportFormat = "glb" | "gltf" | "obj" | "stl" | "3ds";
+export type ImportFormat = "glb" | "gltf" | "obj" | "stl" | "3ds" | "svg";
 
 export function detectFormat(name: string, bytes: Uint8Array): ImportFormat | undefined {
   if (isGlb(bytes)) return "glb";
   if (is3ds(bytes) && /\.3ds$/i.test(name)) return "3ds";
   if (isBinaryStl(bytes)) return "stl";
   const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  if (extension === "obj" || extension === "stl" || extension === "gltf") return extension;
+  if (extension === "obj" || extension === "stl" || extension === "gltf" || extension === "svg") return extension;
   if (extension === "glb") return "glb";
   if (extension === "3ds" || is3ds(bytes)) return "3ds";
   const start = new TextDecoder().decode(bytes.subarray(0, 512)).trimStart();
   if (start.startsWith("{")) return "gltf";
+  if (isSvgText(start)) return "svg";
   if (/^solid\b/.test(start)) return "stl";
   if (/^(#|v |vn |vt |o |g |mtllib )/m.test(start)) return "obj";
   return undefined;
@@ -48,7 +51,8 @@ export function readModel(name: string, bytes: Uint8Array): ImportedModel {
     case "obj": return readObj(new TextDecoder().decode(bytes), base);
     case "stl": return readStl(bytes, base);
     case "3ds": return read3ds(bytes, base);
-    default: throw new ExchangeError("The file is not one of the formats this release imports: OBJ, STL, glTF (.gltf or .glb) or .3ds.");
+    case "svg": return readSvg(new TextDecoder().decode(bytes));
+    default: throw new ExchangeError("The file is not one of the formats this release imports: OBJ, STL, glTF (.gltf or .glb), .3ds or SVG.");
   }
 }
 
@@ -97,9 +101,10 @@ export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>
     const world = worldMatrix(scene, node.id);
     const transform = matrixTransform(above === undefined ? world : worldMatrix(scene, above).clone().invert().multiply(world), node.transform.rotation);
     let entry: ExportNode = { name: node.name, transform, ...(above === undefined ? {} : { parent: exported.get(above)! }) };
-    if (isGeometry(node)) {
+    const shown = isGeometry(node) ? renderMesh(node) : undefined;
+    if (isGeometry(node) && shown) {
       const material = node.material === undefined ? undefined : materials.get(node.material);
-      meshes.push({ name: node.name, mesh: nodeMesh(node), matrix: geometryMatrix(scene, node.id), color: node.color, ...(material ? { material } : {}) });
+      meshes.push({ name: node.name, mesh: shown, matrix: geometryMatrix(scene, node.id), color: node.color, ...(material ? { material } : {}) });
       entry = { ...entry, mesh: meshes.length - 1, ...(node.offset ? { offset: transformMatrix(node.offset) } : {}) };
     } else if (node.type === "camera") {
       cameras.push({ name: node.name, fov: num(node.params, "fov"), targetDistance: num(node.params, "target_distance") });

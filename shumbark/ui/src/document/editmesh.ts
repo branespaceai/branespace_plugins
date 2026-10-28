@@ -1,25 +1,44 @@
-/** Editable mesh edits on the scene: converting objects, changing a mesh, and splitting polygons off into an object. */
+/**
+ * Editable mesh and editable spline edits on the scene: converting objects, changing a mesh or a spline's knots,
+ * and splitting polygons off into an object.
+ */
 import { extractFaces } from "../geometry/mesh/editing";
 import { faceCount, type PolyMesh } from "../geometry/mesh/polymesh";
+import { SHAPE_PARAMS } from "../geometry/shapes/parametric";
+import type { Shape } from "../geometry/shapes/spline";
+import { fillLines } from "../geometry/shapes/sweeps";
 import { updateNode, updateNodes } from "./edits";
 import { evaluateNode } from "./evaluate";
-import { nextNodeId, nextNodeName, WIRE_COLORS, type MeshNode } from "./nodes";
+import { nextNodeId, nextNodeName, WIRE_COLORS, type GeometryNode, type MeshNode, type SplineNode } from "./nodes";
 import type { Scene } from "./scene";
 
+/** What a node keeps whatever it becomes: its place, looks, link and pivot. */
+function kept(node: GeometryNode) {
+  const { id, name, transform, color, hidden, frozen, material, parent, offset, extra } = node;
+  return {
+    id, name, transform, color, hidden, frozen, modifiers: [], extra,
+    ...(material === undefined ? {} : { material }), ...(parent === undefined ? {} : { parent }), ...(offset === undefined ? {} : { offset }),
+  };
+}
+
 /**
- * Bake each object's stack into an editable mesh: Collapse, or Convert to Editable Mesh. Modifiers from a newer
- * release are not applied while evaluating, so they are lost here; the panel says so beforehand.
+ * Bake each object's stack into what it ends as: Collapse, or Convert to Editable Mesh or Spline. A stack that
+ * ends in a shape becomes an editable spline, unless `mesh` asks for a mesh, which then is the shape filled
+ * flat. Modifiers from a newer release are not applied while evaluating, so they are lost here; the panel says
+ * so beforehand.
  */
-export function collapseNodes(scene: Scene, ids: readonly string[]): Scene {
-  return updateNodes(scene, ids, (node): MeshNode => {
-    if (node.type === "mesh" && node.modifiers.length === 0) return node;
-    const { id, name, transform, color, hidden, frozen, material, parent, offset, extra } = node;
-    // The material, the link and the pivot stay with the object; stored meshes keep no mapping coordinates (see PolyMesh.uvs).
-    const { uvs: _, ...mesh } = evaluateNode(node).mesh;
-    return {
-      type: "mesh", id, name, mesh, transform, color, hidden, frozen, modifiers: [], extra,
-      ...(material === undefined ? {} : { material }), ...(parent === undefined ? {} : { parent }), ...(offset === undefined ? {} : { offset }),
-    };
+export function collapseNodes(scene: Scene, ids: readonly string[], mesh = false): Scene {
+  return updateNodes(scene, ids, (node): GeometryNode => {
+    if ((node.type === "mesh" || (node.type === "spline" && !mesh)) && node.modifiers.length === 0) return node;
+    const evaluation = evaluateNode(node);
+    if (evaluation.shape && !mesh) {
+      // The shape keeps its Rendering and Interpolation, which an editable spline has too.
+      const params = Object.fromEntries(SHAPE_PARAMS.map((spec) => [spec.key, node.type === "shape" || node.type === "spline" ? node.params[spec.key] ?? spec.default : spec.default]));
+      return { type: "spline", ...kept(node), shape: evaluation.shape.shape, params, extraParams: {} } satisfies SplineNode;
+    }
+    // Stored meshes keep no mapping coordinates (see PolyMesh.uvs).
+    const { uvs: _, ...baked } = evaluation.shape ? fillLines(evaluation.shape.lines) : evaluation.mesh;
+    return { type: "mesh", ...kept(node), mesh: baked } satisfies MeshNode;
   });
 }
 
@@ -29,6 +48,15 @@ export function editMesh(scene: Scene, id: string, change: (mesh: PolyMesh) => P
     if (node.type !== "mesh") return node;
     const mesh = change(node.mesh);
     return mesh === node.mesh ? node : { ...node, mesh };
+  });
+}
+
+/** Change an editable spline's knots with `change`; other nodes are left alone. */
+export function editSpline(scene: Scene, id: string, change: (shape: Shape) => Shape): Scene {
+  return updateNode(scene, id, (node) => {
+    if (node.type !== "spline") return node;
+    const shape = change(node.shape);
+    return shape === node.shape ? node : { ...node, shape };
   });
 }
 

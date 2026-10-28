@@ -4,25 +4,26 @@
  * on its own layer, so every viewport draws what its shading mode asks for from one shared scene. Shaded
  * objects show their material, approximated with Phong shading and its maps, or else their wire colour.
  * Reflective materials mirror the scene's sky or, without one, a neutral studio gradient; refractive ones
- * are shown see-through.
+ * are shown see-through. Shapes are lines in every shading mode, white while selected, without brackets.
  */
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, MixOperation, Vector3,
   type CubeTexture, type Matrix4, type Texture,
 } from "three";
-import { nodeMesh } from "../document/evaluate";
+import { evaluateNode, nodeBounds } from "../document/evaluate";
 import { MAP_AMOUNTS, physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
 import { sameSky, type Scene, type Sky } from "../document/scene";
 import { geometryMatrix } from "../hierarchy/links";
-import { cornerNormals, meshBounds, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
+import { cornerNormals, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
 import { num } from "../geometry/objects/params";
+import { linePairs } from "../geometry/shapes/spline";
 import { MapTextures } from "../textures/cache";
 import { skyCube, STUDIO_SKY } from "../textures/environment";
 import { MAP_SLOTS } from "../textures/maps";
 import type { ViewDisplay } from "./views";
 
-export const OBJECT_LAYERS = { smooth: 4, facets: 5, wire: 6, edges: 7, brackets: 8 } as const;
+export const OBJECT_LAYERS = { smooth: 4, facets: 5, wire: 6, edges: 7, brackets: 8, lines: 12 } as const;
 /** Selected wireframes and brackets are white; frozen objects are drawn in a flat dark grey. */
 export const SELECTION_COLOR = 0xffffff;
 export const FROZEN_COLOR = 0x585858;
@@ -44,6 +45,8 @@ interface Entry {
   textures: string[];
   selected: boolean;
   bounds: Bounds;
+  /** Whether its stack ends in a shape, drawn as lines alone. */
+  shaped: boolean;
   /** Distance from the origin to the far side of the object's bounding sphere. */
   reach: number;
   readonly group: Group;
@@ -52,13 +55,15 @@ interface Entry {
   readonly wire: LineSegments<BufferGeometry, LineBasicMaterial>;
   readonly edges: LineSegments<BufferGeometry, LineBasicMaterial>;
   readonly brackets: LineSegments<BufferGeometry, LineBasicMaterial>;
+  /** A shape's lines, drawn whatever the shading. */
+  readonly lines: LineSegments<BufferGeometry, LineBasicMaterial>;
 }
 
-/** The object layers a viewport draws in its shading mode. */
+/** The object layers a viewport draws in its shading mode; shapes' lines show in all of them. */
 export function objectLayers(display: ViewDisplay): number[] {
-  if (display.wireframe) return [OBJECT_LAYERS.wire];
+  if (display.wireframe) return [OBJECT_LAYERS.wire, OBJECT_LAYERS.lines];
   const shaded = display.shaded === "smooth" ? OBJECT_LAYERS.smooth : OBJECT_LAYERS.facets;
-  return display.edgedFaces ? [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges] : [shaded, OBJECT_LAYERS.brackets];
+  return display.edgedFaces ? [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines] : [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines];
 }
 
 const center = new Vector3();
@@ -157,17 +162,19 @@ export class SceneObjects {
     const group = new Group();
     group.matrixAutoUpdate = false;
     const entry: Entry = {
-      node, matrix, material, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, reach: 0, group,
+      node, matrix, material, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, shaped: false, reach: 0, group,
       smooth: new Mesh(shaded, phong(false)), facets: new Mesh(shaded, phong(true)),
       wire: new LineSegments(lines, new LineBasicMaterial()), edges: new LineSegments(lines, new LineBasicMaterial()),
       brackets: new LineSegments(new BufferGeometry(), this.#bracketMaterial),
+      lines: new LineSegments(new BufferGeometry(), new LineBasicMaterial()),
     };
     entry.smooth.layers.set(OBJECT_LAYERS.smooth);
     entry.facets.layers.set(OBJECT_LAYERS.facets);
     entry.wire.layers.set(OBJECT_LAYERS.wire);
     entry.edges.layers.set(OBJECT_LAYERS.edges);
     entry.brackets.layers.set(OBJECT_LAYERS.brackets);
-    group.add(entry.smooth, entry.facets, entry.wire, entry.edges, entry.brackets);
+    entry.lines.layers.set(OBJECT_LAYERS.lines);
+    group.add(entry.smooth, entry.facets, entry.wire, entry.edges, entry.brackets, entry.lines);
     this.#setGeometry(entry);
     this.#setMatrix(entry);
     this.#setColors(entry);
@@ -177,7 +184,8 @@ export class SceneObjects {
 
   /** New geometries rather than resized attributes, as three.js keeps buffers per attribute object. */
   #setGeometry(entry: Entry): void {
-    const mesh = nodeMesh(entry.node);
+    const evaluation = evaluateNode(entry.node);
+    const mesh = evaluation.mesh;
     const shaded = shadedGeometry(mesh);
     entry.smooth.geometry.dispose();
     entry.smooth.geometry = shaded;
@@ -186,7 +194,12 @@ export class SceneObjects {
     entry.wire.geometry.dispose();
     entry.wire.geometry = lines;
     entry.edges.geometry = lines;
-    entry.bounds = meshBounds(mesh);
+    entry.lines.geometry.dispose();
+    entry.lines.geometry = new BufferGeometry();
+    if (evaluation.shape) entry.lines.geometry.setAttribute("position", new BufferAttribute(linePairs(evaluation.shape.lines), 3));
+    entry.lines.geometry.computeBoundingSphere();
+    entry.shaped = evaluation.shape !== undefined;
+    entry.bounds = nodeBounds(entry.node) ?? { min: [0, 0, 0], max: [0, 0, 0] };
     entry.brackets.geometry.dispose();
     entry.brackets.geometry = bracketGeometry(entry.bounds);
     this.#measure(entry);
@@ -208,9 +221,10 @@ export class SceneObjects {
     }
     entry.textures = surface ? MAP_SLOTS.flatMap((slot) => this.#textures.key(surface, slot) ?? []) : [];
     entry.wire.material.color.setHex(selected ? SELECTION_COLOR : color);
+    entry.lines.material.color.setHex(selected ? SELECTION_COLOR : color);
     if (selected) entry.edges.material.color.setHex(SELECTION_COLOR);
     else entry.edges.material.color.setHex(color).multiplyScalar(EDGE_SHADE);
-    entry.brackets.visible = selected;
+    entry.brackets.visible = selected && !entry.shaped;
   }
 
   #measure(entry: Entry): void {
@@ -225,7 +239,8 @@ export class SceneObjects {
     entry.smooth.geometry.dispose();
     entry.wire.geometry.dispose();
     entry.brackets.geometry.dispose();
-    for (const material of [entry.smooth.material, entry.facets.material, entry.wire.material, entry.edges.material]) material.dispose();
+    entry.lines.geometry.dispose();
+    for (const material of [entry.smooth.material, entry.facets.material, entry.wire.material, entry.edges.material, entry.lines.material]) material.dispose();
   }
 }
 
@@ -294,7 +309,8 @@ function setOpacity(target: MeshPhongMaterial, opacity: number): void {
 /** Whether two versions of a node start their stacks from the same geometry. */
 function sameBase(a: GeometryNode, b: GeometryNode): boolean {
   if (a.type === "mesh") return b.type === "mesh" && a.mesh === b.mesh;
-  return b.type === "primitive" && a.kind === b.kind && a.params === b.params;
+  if (a.type === "spline") return b.type === "spline" && a.shape === b.shape && a.params === b.params;
+  return b.type === a.type && (b.type === "primitive" || b.type === "shape") && a.kind === b.kind && a.params === b.params;
 }
 
 /** One vertex per face corner, so smoothing groups can give a shared position different normals. */

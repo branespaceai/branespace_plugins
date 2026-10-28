@@ -7,7 +7,7 @@
  * out are shared: read them, never change them.
  */
 import { Matrix4 } from "three";
-import { foreignTransform, type ForeignNode, type ObjectNode, type SceneNode, type Transform } from "../document/nodes";
+import { foreignTransform, isGeometry, type ForeignNode, type ObjectNode, type SceneNode, type Transform } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { matrixTransform, transformMatrix } from "../document/transforms";
 
@@ -24,7 +24,7 @@ function transformOf(node: SceneNode): Transform {
   if (!transform) { transform = foreignTransform(node); foreignTransforms.set(node, transform); }
   return transform;
 }
-const offsetOf = (node: SceneNode): Transform | undefined => (node.type === "primitive" || node.type === "mesh" ? node.offset : undefined);
+const offsetOf = (node: SceneNode): Transform | undefined => (isGeometry(node) ? node.offset : undefined);
 
 /** What is wrong with a scene's links, or undefined: every parent is in the scene, and links neither loop nor nest too deeply. */
 export function linkProblem(nodes: readonly SceneNode[]): string | undefined {

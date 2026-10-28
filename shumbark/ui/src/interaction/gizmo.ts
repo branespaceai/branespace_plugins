@@ -5,13 +5,12 @@ import type { Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { selectionUnits } from "../hierarchy/groups";
 import { worldMatrix } from "../hierarchy/links";
-import { selectedVertices } from "../geometry/mesh/editing";
 import { toScreen } from "../viewports/camera";
 import { sceneBounds } from "../viewports/extents";
 import { facingAlong, gizmoMatrix, gizmoScale, handleShapes, handleVisible, viewDirection, type GizmoHandle, type GizmoState } from "../viewports/gizmo";
 import { viewFrame } from "../viewports/views";
 import { segmentDistance } from "./picking";
-import type { SubContext, ViewportPointer } from "./tools";
+import { subObjectPoints, type SubContext, type ViewportPointer } from "./tools";
 
 /** Pixels between the pointer and a handle's stroke that still count as a hit. */
 export const HANDLE_PIXELS = 7;
@@ -62,12 +61,12 @@ function inside(point: Vector2, corners: readonly Vector2[]): boolean {
  */
 export function transformCenter(scene: Scene, selection: readonly string[], sub?: SubContext): Vec3 | undefined {
   if (sub) {
-    const vertices = selectedVertices(sub.node.mesh, sub.level, sub.items);
-    if (vertices.length === 0) return undefined;
+    const { points } = subObjectPoints(sub);
+    if (points.length === 0) return undefined;
     const matrix: Matrix4 = sub.matrix;
-    const sum = new Vector3(), point = new Vector3();
-    for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
-    sum.divideScalar(vertices.length);
+    const sum = new Vector3();
+    for (const point of points) sum.add(point.applyMatrix4(matrix));
+    sum.divideScalar(points.length);
     return [sum.x, sum.y, sum.z];
   }
   const units = selectionUnits(scene, selection);

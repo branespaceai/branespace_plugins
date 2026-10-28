@@ -3,17 +3,22 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import { hasKeyAt } from "../document/animation";
 import { setParam } from "../document/edits";
 import { evaluateNode } from "../document/evaluate";
+import { SPLINE_LABELS, SPLINE_LEVELS } from "../app/splines";
 import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
-import type { GeometryNode, Modifier, StackEntry } from "../document/nodes";
+import { isShapeNode, type GeometryNode, type Modifier, type ShapeNode, type SplineNode, type StackEntry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam } from "../document/stack";
 import type { SubLevel } from "../geometry/mesh/editing";
+import type { SplineLevel } from "../geometry/shapes/editing";
+import { SHAPE_PARAMS, shapeGroups, SHAPES } from "../geometry/shapes/parametric";
 import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 
 const BASE = "base";
+/** A shape's parameters: its kind's own and the Rendering and Interpolation ones; an editable spline has those alone. */
+const shapeSpecs = (node: ShapeNode | SplineNode) => (node.type === "shape" ? SHAPES[node.kind].params : SHAPE_PARAMS);
 const entryLabel = (entry: StackEntry) => (entry.type === "modifier" ? MODIFIERS[entry.kind].label : `Unknown: ${entry.kind}`);
 
 /**
@@ -26,12 +31,22 @@ export function ModifierRollouts(props: {
   lengthRate: number;
   /** What an editable mesh shows when its base entry is current: the Edit Mesh rollouts. */
   editMesh?: () => JSX.Element;
-  /** Collapse bakes the stack into an editable mesh. */
+  /** What an editable spline shows when its base entry is current: the Edit Spline rollouts. */
+  editSpline?: () => JSX.Element;
+  /** Collapse bakes the stack into an editable mesh, or an editable spline where it ends in a shape. */
   onCollapse?: () => void;
   /** Choosing a sub-object level on a parametric object, which turns it into an editable mesh. */
   onEditLevel?: (level: SubLevel) => void;
+  /** Choosing a sub-object level on a parametric shape, which turns it into an editable spline. */
+  onSplineLevel?: (level: SplineLevel) => void;
 }) {
-  const baseLabel = () => (props.node.type === "mesh" ? "Editable Mesh" : PRIMITIVES[props.node.kind].label);
+  const baseLabel = () => {
+    const { node } = props;
+    return node.type === "mesh" ? "Editable Mesh" : node.type === "spline" ? "Editable Spline" : node.type === "shape" ? SHAPES[node.kind].label : PRIMITIVES[node.kind].label;
+  };
+  /** Whether the stack carries a shape where new modifiers go: the shape modifiers fit only there. */
+  const shapeHere = () => (currentId() === BASE ? isShapeNode(props.node) : evaluateNode(props.node).shapes[index()] ?? false);
+  const offered = () => MODIFIER_KINDS.filter((kind) => shapeHere() || !MODIFIERS[kind].shapesOnly);
   const [chosen, setChosen] = createSignal<ReadonlyMap<string, string>>(new Map());
   const currentId = () => {
     const { node } = props;
@@ -70,7 +85,7 @@ export function ModifierRollouts(props: {
   return <>
     <Rollout title="Modifiers">
       <div class="sb-object-types" role="group" aria-label="Add a modifier">
-        <For each={MODIFIER_KINDS}>{(kind) =>
+        <For each={offered()}>{(kind) =>
           <Button variant="secondary" size="small" class="sb-object-type" title={`Add ${MODIFIERS[kind].label} above the current stack entry`}
             onClick={() => add(kind)}>{MODIFIERS[kind].label}</Button>}
         </For>
@@ -96,9 +111,9 @@ export function ModifierRollouts(props: {
         <Button variant="quiet" size="small" disabled={!current() || index() === props.node.modifiers.length - 1} onClick={() => move(1)}>Up</Button>
         <Button variant="quiet" size="small" disabled={!current() || index() === 0} onClick={() => move(-1)}>Down</Button>
         <Button variant="quiet" size="small" disabled={!current()} onClick={remove}>Remove</Button>
-        <Button variant="quiet" size="small" title="Bake the object and its modifiers into an editable mesh"
-          disabled={props.node.type === "mesh" && props.node.modifiers.length === 0} onClick={() => props.onCollapse?.()}>
-          {props.node.type === "primitive" ? "Convert to Editable Mesh" : "Collapse"}
+        <Button variant="quiet" size="small" title="Bake the object and its modifiers into an editable mesh, or an editable spline while it is a shape"
+          disabled={(props.node.type === "mesh" || props.node.type === "spline") && props.node.modifiers.length === 0} onClick={() => props.onCollapse?.()}>
+          {props.node.type === "primitive" ? "Convert to Editable Mesh" : props.node.type === "shape" && props.node.modifiers.length === 0 ? "Convert to Editable Spline" : "Collapse"}
         </Button>
       </div>
       <Show when={note()}><p class="sb-panel-note">{note()}</p></Show>
@@ -114,14 +129,36 @@ export function ModifierRollouts(props: {
         <p class="sb-panel-note">Choosing a level turns the {baseLabel()} into an editable mesh, in one undo step.</p>
       </Rollout>}
     </Show>
-    <Show when={currentModifier()} fallback={
-      <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.editMesh?.()}>{(primitive) =>
+    <Show when={props.node.type === "shape" && props.onSplineLevel}>{(edit) =>
+      <Rollout title="Selection">
+        <div class="sb-choice-buttons sb-levels" role="group" aria-label="Sub-object level">
+          <For each={SPLINE_LEVELS}>{(choice) =>
+            <button type="button" class="sb-choice-button" aria-pressed={false} title={`Edit ${SPLINE_LABELS[choice].toLowerCase()} sub-objects`}
+              onClick={() => edit()(choice)}>{SPLINE_LABELS[choice]}</button>}
+          </For>
+        </div>
+        <p class="sb-panel-note">Choosing a level turns the {baseLabel()} into an editable spline, in one undo step; its modifiers stay.</p>
+      </Rollout>}
+    </Show>
+    <Show when={currentModifier()} fallback={<>
+      <Show when={props.node.type === "spline"}>{props.editSpline?.()}</Show>
+      <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.node.type === "mesh" ? props.editMesh?.() : undefined}>{(primitive) =>
         <Rollout title={`${PRIMITIVES[primitive().kind].label} Parameters`}>
           <Parameters session={props.session} specs={PRIMITIVES[primitive().kind].params} values={primitive().params} lengthRate={props.lengthRate}
             change={(scene, key, value) => setParam(scene, props.node.id, key, value)}
             keyed={(key) => hasKeyAt(primitive().animation?.params?.[key], props.session.frame())} />
         </Rollout>}
-      </Show>}>{(modifier) =>
+      </Show>
+      <Show when={props.node.type === "shape" || props.node.type === "spline" ? props.node : undefined}>{(shape) =>
+        <For each={shapeGroups(shapeSpecs(shape()))}>{(group) =>
+          <Rollout title={group.title}>
+            <Parameters session={props.session} specs={group.specs} values={shape().params} lengthRate={props.lengthRate}
+              change={(scene, key, value) => setParam(scene, props.node.id, key, value)}
+              keyed={(key) => hasKeyAt(shape().animation?.params?.[key], props.session.frame())} />
+          </Rollout>}
+        </For>}
+      </Show>
+    </>}>{(modifier) =>
       <Rollout title={`${MODIFIERS[modifier().kind].label} Parameters`}>
         <Parameters session={props.session} specs={MODIFIERS[modifier().kind].params} values={modifier().params} lengthRate={props.lengthRate}
           change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)}

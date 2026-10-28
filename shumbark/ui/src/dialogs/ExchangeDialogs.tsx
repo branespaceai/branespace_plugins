@@ -13,7 +13,8 @@ export function ImportDialog(props: { name: string; model: ImportedModel; onImpo
   const [error, setError] = createSignal<string>();
   const summary = describeModel(props.model);
   const parts = [
-    `${count(summary.meshes, "object")} (${count(summary.polygons, "polygon")})`,
+    ...(summary.meshes || !summary.shapes ? [`${count(summary.meshes, "object")} (${count(summary.polygons, "polygon")})`] : []),
+    ...(summary.shapes ? [count(summary.shapes, "shape")] : []),
     ...(summary.lights ? [count(summary.lights, "light")] : []), ...(summary.cameras ? [count(summary.cameras, "camera")] : []),
     ...(summary.dummies ? [count(summary.dummies, "dummy", "dummies")] : []),
     ...(summary.materials ? [count(summary.materials, "material")] : []),
@@ -45,14 +46,14 @@ export function ImportDialog(props: { name: string; model: ImportedModel; onImpo
         <input class="br-input" type="number" inputmode="decimal" min={IMPORT_SCALE_RANGE.min} max={IMPORT_SCALE_RANGE.max} step="any"
           value={scale()} onInput={(event) => setScale(event.currentTarget.value)} />
       </label>
-      <p class="sb-dialog-note">Y up suits most OBJ and glTF files, Z up most STL and .3ds files. glTF measures in meters, one meter becoming one scene unit at a scale of 1.</p>
+      <p class="sb-dialog-note">Y up suits most OBJ and glTF files, Z up most STL and .3ds files. glTF measures in meters, one meter becoming one scene unit at a scale of 1. An SVG drawing lies on the ground with Z up, and stands up with Y up; one of its units is one scene unit at a scale of 1.</p>
       <Show when={props.model.notes.length > 0}>
         <div class="sb-field">
           <span class="br-label">Left out</span>
           <ul class="sb-exchange-notes"><For each={props.model.notes}>{(note) => <li>{note}</li>}</For></ul>
         </div>
       </Show>
-      <p class="sb-dialog-note">The objects join the scene as editable meshes, selected, in one undo step.</p>
+      <p class="sb-dialog-note">The objects join the scene as editable meshes (a drawing's shapes as editable splines), selected, in one undo step.</p>
       <Show when={error()}><p class="sb-form-error" role="alert">{error()}</p></Show>
       <button type="submit" hidden />
     </form>

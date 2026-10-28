@@ -3,6 +3,7 @@
  * 3ds Max-style smoothing-group bits. Triangles, visible edges and normals are derived from it, so
  * the wireframe shows polygons rather than the triangulation.
  */
+import { ShapeUtils, Vector2 } from "three";
 
 export interface PolyMesh {
   /** x, y, z per vertex. */
@@ -68,7 +69,12 @@ export function faceNormal(mesh: PolyMesh, face: number): [number, number, numbe
   return [x, y, z];
 }
 
-/** Fan triangulation of every face, as indices into the face-corner list (corner c is faceVertices[c]). */
+/**
+ * Every face as triangles, as indices into the face-corner list (corner c is faceVertices[c]): a fan for convex
+ * faces, ear clipping for the rest (filled outlines, holes joined by a bridge). Each face gives exactly its corner
+ * count less two triangles, padded with empty ones where ear clipping needs fewer, so face f's triangles are
+ * easy to find.
+ */
 export function triangulateCorners(mesh: PolyMesh): Uint32Array {
   const { faceStarts } = mesh;
   let total = 0;
@@ -76,12 +82,52 @@ export function triangulateCorners(mesh: PolyMesh): Uint32Array {
   const triangles = new Uint32Array(total * 3);
   let at = 0;
   for (let face = 0; face < faceCount(mesh); face += 1) {
-    const start = faceStarts[face]!;
-    for (let corner = start + 1; corner < faceStarts[face + 1]! - 1; corner += 1) {
-      triangles[at++] = start; triangles[at++] = corner; triangles[at++] = corner + 1;
+    const start = faceStarts[face]!, end = faceStarts[face + 1]!;
+    const flat = end - start > 3 ? concaveOutline(mesh, face) : undefined;
+    if (!flat) {
+      for (let corner = start + 1; corner < end - 1; corner += 1) {
+        triangles[at++] = start; triangles[at++] = corner; triangles[at++] = corner + 1;
+      }
+      continue;
     }
+    let made = 0;
+    for (const [a, b, c] of ShapeUtils.triangulateShape(flat.points, [])) {
+      if (made === end - start - 2) break;
+      // Ear clipping may wind a triangle either way; each keeps the face's own winding.
+      const [ax, ay] = [flat.points[a!]!.x, flat.points[a!]!.y], [bx, by] = [flat.points[b!]!.x, flat.points[b!]!.y], [cx, cy] = [flat.points[c!]!.x, flat.points[c!]!.y];
+      const turn = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      triangles[at++] = start + a!;
+      triangles[at++] = start + (turn * flat.winding >= 0 ? b! : c!);
+      triangles[at++] = start + (turn * flat.winding >= 0 ? c! : b!);
+      made += 1;
+    }
+    for (; made < end - start - 2; made += 1) { triangles[at++] = start; triangles[at++] = start; triangles[at++] = start; }
   }
   return triangles;
+}
+
+/**
+ * A face that a fan would draw wrongly, flattened onto the plane it mostly faces: one with a corner that turns
+ * against its winding (a filled outline's hollow, or a hole joined by a bridge). Undefined for convex faces.
+ */
+function concaveOutline(mesh: PolyMesh, face: number): { points: Vector2[]; winding: number } | undefined {
+  const { positions: p, faceStarts, faceVertices } = mesh;
+  const start = faceStarts[face]!, end = faceStarts[face + 1]!, count = end - start;
+  const normal = faceNormal(mesh, face);
+  const [ax, ay, az] = normal.map(Math.abs) as [number, number, number];
+  // Drop the axis the face looks along most; that axis's normal component is twice its area in the plane left.
+  const [u, v, along] = az >= ax && az >= ay ? [0, 1, 2] : ax >= ay ? [1, 2, 0] : [2, 0, 1];
+  const winding = normal[along]! >= 0 ? 1 : -1;
+  const tolerance = 1e-12 * Math.abs(normal[along]!);
+  const x = (corner: number) => p[faceVertices[start + (corner % count)]! * 3 + u]!;
+  const y = (corner: number) => p[faceVertices[start + (corner % count)]! * 3 + v]!;
+  let concave = false;
+  for (let index = 0; !concave && index < count; index += 1) {
+    const turn = (x(index + 1) - x(index)) * (y(index + 2) - y(index + 1)) - (y(index + 1) - y(index)) * (x(index + 2) - x(index + 1));
+    concave = turn * winding < -tolerance;
+  }
+  if (!concave) return undefined;
+  return { points: Array.from({ length: count }, (_, index) => new Vector2(x(index), y(index))), winding };
 }
 
 /** Each polygon edge once, as vertex index pairs (lower index first). */

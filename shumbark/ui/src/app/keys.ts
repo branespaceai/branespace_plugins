@@ -8,7 +8,7 @@ export type Command =
   | "toggle_maximize" | "toggle_grid" | "zoom_extents_all" | "cancel_tool"
   | "toggle_wireframe" | "toggle_edged_faces"
   | "tool_select" | "tool_move" | "tool_rotate" | "tool_scale" | "toggle_snap" | "toggle_angle_snap" | `constrain_${Constraint}` | "cycle_plane"
-  | "clone" | `sub_${SubLevel}`
+  | "clone" | `sub_${SubLevel}` | "sub_spline"
   | "delete" | "select_all" | "select_none" | "select_invert" | "select_by_name"
   | `view_${ViewType}` | "view_camera" | "camera_from_view"
   | "material_editor" | "render" | "render_setup" | "environment"
@@ -24,7 +24,7 @@ export interface KeyLike {
 }
 
 const VIEW_KEYS: Record<string, ViewType> = { KeyT: "top", KeyF: "front", KeyL: "left", KeyP: "perspective", KeyB: "bottom" };
-/** Sub-object levels on 1, 2, 4 and 5, as for the classic editable mesh (3 was its triangle level). */
+/** Sub-object levels on 1, 2, 4 and 5, as for the classic editable mesh (3 was its triangle level); splines take 1, 2 and 3. */
 const LEVEL_KEYS: Record<string, SubLevel> = { Digit1: "vertex", Digit2: "edge", Digit4: "polygon", Digit5: "element" };
 /** Axis constraints on F5 to F7, and F8 going round the planes, as in the classic modeller; F5 never reloads the Studio (see App). */
 const CONSTRAINT_KEYS: Record<string, Constraint> = { F5: "x", F6: "y", F7: "z" };
@@ -79,6 +79,7 @@ export function commandFor(event: KeyLike, mac: boolean): Command | undefined {
   if (code === "KeyA") return "toggle_angle_snap";
   const level = LEVEL_KEYS[code];
   if (level) return `sub_${level}`;
+  if (code === "Digit3") return "sub_spline";
   const constraint = CONSTRAINT_KEYS[code];
   if (constraint) return `constrain_${constraint}`;
   if (code === "F8") return "cycle_plane";
@@ -121,6 +122,7 @@ export function shortcutLabel(command: Command, mac: boolean): string | undefine
     case "sub_edge": return "2";
     case "sub_polygon": return "4";
     case "sub_element": return "5";
+    case "sub_spline": return "3";
     case "delete": return "Delete";
     case "select_all": return `${mod}A`;
     case "select_none": return `${mod}D`;

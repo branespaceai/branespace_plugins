@@ -8,6 +8,7 @@ import { DocumentSession } from "../../src/document/session";
 import { defaults, type ParamValues } from "../../src/geometry/objects/params";
 import { createSpecs, type CreateKind } from "../../src/app/editing";
 import { createSubObjects } from "../../src/app/subobjects";
+import { createSplineEditing } from "../../src/app/splines";
 import { collapseNodes } from "../../src/document/editmesh";
 import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
 import type { PivotCommands } from "../../src/panel/HierarchyPanel";
@@ -21,12 +22,13 @@ function mount(tab: PanelTab, creating?: CreateKind) {
   session.apply("Create Box001", (scene) => addNode(scene, nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70" })), ["n1"]);
   const [params, setParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const subs = createSubObjects(session, () => undefined, () => false);
+  const splines = createSplineEditing(session, () => undefined, () => false);
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
-    subs={subs} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
+    subs={subs} splines={splines} splineTool="select" onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
     pivotMode="objects" onPivotMode={() => undefined} pivotCommands={new Proxy({}, { get: () => () => undefined }) as PivotCommands} />, root);
   return { root, session, params, subs };
 }

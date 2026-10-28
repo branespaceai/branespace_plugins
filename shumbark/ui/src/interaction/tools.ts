@@ -4,8 +4,8 @@
  */
 import { Matrix4, Vector3, type Ray, type Vector2 } from "three";
 import { addNode, cloneNodes } from "../document/edits";
-import { editMesh } from "../document/editmesh";
-import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type Vec3 } from "../document/nodes";
+import { editMesh, editSpline } from "../document/editmesh";
+import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type ShapeNode, type SplineNode, type Vec3 } from "../document/nodes";
 import type { GridSettings, Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
 import { selectionUnits, unitOf } from "../hierarchy/groups";
@@ -16,19 +16,23 @@ import { selectedVertices, transformVertices, type SubLevel } from "../geometry/
 import type { PlaceKind } from "../document/lights";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { moveHandle, selectedKnots, transformKnots, type SplineLevel } from "../geometry/shapes/editing";
+import { isShapeKind, SHAPES, type LINE_KIND, type ShapeKind } from "../geometry/shapes/parametric";
+import { locateKnot } from "../geometry/shapes/spline";
 import { viewRay, type ViewCamera } from "../viewports/camera";
 import { sceneBounds } from "../viewports/extents";
 import type { GizmoState } from "../viewports/gizmo";
 import { pixelsPerUnit, type ViewDisplay, type ViewState } from "../viewports/views";
 import {
-  beginCreation, constructionPlane, creationResult, currentStep, isDegenerate, measure, nextStep, planePoint, rayHeight,
-  snap, STEP_PROMPTS, type Creation, type Vec2,
+  beginCreation, constructionPlane, creationResult, currentStep, dragLabel, isDegenerate, measure, nextStep, planePoint, rayHeight,
+  snap, STEP_PROMPTS, type Creation, type DragKind, type Vec2,
 } from "./creation";
 import {
   AXIS_LABELS, CONSTRAINT_AXES, constrainedOffset, frameAxis, ROTATION_AXIS, snapOffset, type Constraint, type Frame,
 } from "./constraints";
 import { gizmoHandleAt } from "./gizmo";
 import { pickables, pickIcon, pickRegion, pickSurfaceHit, pickWire, type Region } from "./picking";
+import { handleAt, pickSplineItems, regionSplineItems, type HandleHit } from "./splines";
 import { pickSubObjects, regionSubObjects } from "./subobjects";
 
 /** Pixels the pointer may wander before a press counts as a drag. */
@@ -100,7 +104,7 @@ export interface ToolContext {
   readonly constraint: () => Constraint;
   readonly grid: () => GridSettings;
   /** The Create panel's parameters for new objects of a kind. */
-  readonly creationParams: (kind: PrimitiveKind | PlaceKind) => ParamValues;
+  readonly creationParams: (kind: PrimitiveKind | PlaceKind | ShapeKind | typeof LINE_KIND) => ParamValues;
   readonly prompt: (text: string) => void;
   /** Show or clear the selection rectangle, or with `line` the line Select and Link draws from corner to corner. */
   readonly region: (region: { slot: number; region: Region; line?: boolean } | undefined) => void;
@@ -116,7 +120,8 @@ export interface ToolContext {
   readonly pivotMode?: () => PivotMode;
 }
 
-export interface SubContext {
+export interface MeshSubContext {
+  readonly kind?: "mesh";
   readonly node: MeshNode;
   /** Where the mesh stands in the world: its parents and its pivot offset included. */
   readonly matrix: Matrix4;
@@ -124,12 +129,42 @@ export interface SubContext {
   readonly items: ReadonlySet<number>;
   select(items: Iterable<number>): void;
 }
+/** Sub-object editing of an editable spline: vertices and segments by knot number, splines by index. */
+export interface SplineSubContext {
+  readonly kind: "spline";
+  readonly node: SplineNode;
+  readonly matrix: Matrix4;
+  readonly level: SplineLevel;
+  readonly items: ReadonlySet<number>;
+  select(items: Iterable<number>): void;
+}
+export type SubContext = MeshSubContext | SplineSubContext;
 
-const SUB_NOUNS: Readonly<Record<SubLevel, readonly [string, string]>> = {
+const SUB_NOUNS: Readonly<Record<SubLevel | SplineLevel, readonly [string, string]>> = {
   vertex: ["Vertex", "Vertices"], edge: ["Edge", "Edges"], polygon: ["Polygon", "Polygons"], element: ["Polygon", "Polygons"],
+  segment: ["Segment", "Segments"], spline: ["Spline", "Splines"],
 };
 /** "Vertex" or "4 Vertices": how undo steps and prompts name sub-objects. */
-export const subObjects = (level: SubLevel, count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
+export const subObjects = (level: SubLevel | SplineLevel, count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
+
+/** What a click at the pointer names among the sub-objects being edited, or what a region takes in. */
+export function subObjectHits(sub: SubContext, pointer: ViewportPointer, region?: Region): number[] {
+  const ortho = isOrtho(pointer);
+  if (sub.kind === "spline") {
+    return region ? regionSplineItems(sub.node, sub.level, pointer.camera, pointer.size, region, sub.matrix) : pickSplineItems(sub.node, sub.level, { ...pointer, ortho }, sub.matrix);
+  }
+  return region ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, region, sub.matrix) : pickSubObjects(sub.node, sub.level, { ...pointer, ortho }, sub.matrix);
+}
+
+/** The points the selected sub-objects move, in the object's own space: mesh vertices, or spline knots. */
+export function subObjectPoints(sub: SubContext, items: ReadonlySet<number> = sub.items): { indices: readonly number[]; points: Vector3[] } {
+  if (sub.kind === "spline") {
+    const knots = selectedKnots(sub.node.shape, sub.level, items);
+    return { indices: knots, points: knots.flatMap((knot) => { const at = locateKnot(sub.node.shape, knot); return at ? [new Vector3(...sub.node.shape.splines[at.spline]!.knots[at.knot]!.point)] : []; }) };
+  }
+  const vertices = selectedVertices(sub.node.mesh, sub.level, items);
+  return { indices: [...vertices], points: [...vertices].map((vertex) => new Vector3().fromArray(sub.node.mesh.positions, vertex * 3)) };
+}
 
 export const ndc = (pointer: ViewportPointer) => ({ x: (pointer.point.x / pointer.size.x) * 2 - 1, y: 1 - (pointer.point.y / pointer.size.y) * 2 });
 export const isOrtho = (pointer: ViewportPointer) => pointer.state.kind === "ortho";
@@ -182,9 +217,7 @@ export function selectTool(context: ToolContext): PointerTool {
       context.region(undefined);
       const sub = context.subObject?.();
       if (sub) {
-        const hits = start.dragging
-          ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, regionOf(start.pointer.point, pointer.point), sub.matrix)
-          : pickSubObjects(sub.node, sub.level, { ...start.pointer, ortho: isOrtho(start.pointer) }, sub.matrix);
+        const hits = start.dragging ? subObjectHits(sub, pointer, regionOf(start.pointer.point, pointer.point)) : subObjectHits(sub, start.pointer);
         sub.select(combine([...sub.items], hits, start.pointer, !start.dragging));
         return;
       }
@@ -233,8 +266,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     readonly center: Vec3 | undefined;
     readonly pivots?: PivotMode;
     readonly gesture: Gesture;
-    /** Sub-object editing: the mesh node, the vertices that move, and its matrix and inverse. */
-    readonly sub?: { readonly id: string; readonly vertices: Uint32Array; readonly matrix: Matrix4; readonly inverse: Matrix4 };
+    /** Sub-object editing: the node, the vertices or knots that move, and its matrix and inverse. */
+    readonly sub?: { readonly id: string; readonly spline: boolean; readonly vertices: readonly number[]; readonly matrix: Matrix4; readonly inverse: Matrix4 };
+    /** A spline knot's handle pulled out: where its end began in the world. */
+    readonly handle?: HandleHit & { readonly from: Vector3 };
     moving: boolean;
   } | undefined;
 
@@ -251,18 +286,33 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
 
   /** Starts transforming the selected sub-objects. */
   const startSub = (pointer: ViewportPointer, sub: SubContext, items: ReadonlySet<number>, constraint: Constraint): boolean => {
-    const vertices = selectedVertices(sub.node.mesh, sub.level, items);
-    if (vertices.length === 0) return false;
+    const { indices, points } = subObjectPoints(sub, items);
+    if (indices.length === 0) return false;
     const matrix = sub.matrix.clone();
     const sum = new Vector3();
-    const point = new Vector3();
-    for (const vertex of vertices) sum.add(point.fromArray(sub.node.mesh.positions, vertex * 3).applyMatrix4(matrix));
-    const center = sum.divideScalar(vertices.length).toArray() as unknown as Vec3;
+    for (const point of points) sum.add(point.applyMatrix4(matrix));
+    const center = sum.divideScalar(points.length).toArray() as unknown as Vec3;
     drag = {
       start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor: center,
       sources: [], ids: [], clone: false, center,
-      gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? vertices.length : items.size)}`),
-      sub: { id: sub.node.id, vertices, matrix, inverse: matrix.clone().invert() }, moving: false,
+      gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? indices.length : items.size)}`),
+      sub: { id: sub.node.id, spline: sub.kind === "spline", vertices: indices, matrix, inverse: matrix.clone().invert() }, moving: false,
+    };
+    return true;
+  };
+
+  /** Starts pulling a spline knot's handle about, in the view's constraint plane. */
+  const startHandle = (pointer: ViewportPointer, sub: SplineSubContext, hit: HandleHit): boolean => {
+    const at = locateKnot(sub.node.shape, hit.knot);
+    if (!at) return false;
+    const knot = sub.node.shape.splines[at.spline]!.knots[at.knot]!;
+    const from = new Vector3(...knot.point).add(new Vector3(...knot[hit.side])).applyMatrix4(sub.matrix);
+    const anchor = from.toArray() as unknown as Vec3;
+    drag = {
+      start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint: context.constraint(), anchor,
+      sources: [], ids: [], clone: false, center: anchor, gesture: context.session.gesture("Move Vertex Handle"),
+      sub: { id: sub.node.id, spline: true, vertices: [], matrix: sub.matrix.clone(), inverse: sub.matrix.clone().invert() },
+      handle: { ...hit, from }, moving: false,
     };
     return true;
   };
@@ -296,7 +346,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
 
   /** Press on a sub-object: it joins (or becomes) the selection, and the selection's vertices follow the drag. */
   const downOnSub = (pointer: ViewportPointer, sub: SubContext): boolean => {
-    const hits = pickSubObjects(sub.node, sub.level, { ...pointer, ortho: isOrtho(pointer) }, sub.matrix);
+    // A selected Bezier knot's handle takes the press first, when moving.
+    const grabbed = sub.kind === "spline" && sub.level === "vertex" && mode === "move" ? handleAt(sub.node, sub.items, { ...pointer, ortho: isOrtho(pointer) }, sub.matrix) : undefined;
+    if (grabbed && sub.kind === "spline") return startHandle(pointer, sub, grabbed);
+    const hits = subObjectHits(sub, pointer);
     if (hits.length === 0) {
       selecting = true;
       return select.down(pointer);
@@ -341,14 +394,26 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       // A press that hardly moves changes nothing, so Shift-clicking never leaves a stray copy.
       if (!drag.moving && drag.start.point.distanceTo(pointer.point) < DRAG_PIXELS) return;
       drag.moving = true;
-      const { frame, constraint, sources, ids, clone, center, start, gesture, sub } = drag;
+      const { frame, constraint, sources, ids, clone, center, start, gesture, sub, handle } = drag;
       const pivots = drag.pivots ?? "objects";
       const prepare = (base: Scene) => (clone ? cloneNodes(base, sources).scene : base);
       // Sub-objects take the same world-space change, carried into the object's own space.
       const onVertices = (world: Matrix4) => {
         const local = sub!.inverse.clone().multiply(world).multiply(sub!.matrix);
-        return (base: Scene) => editMesh(base, sub!.id, (mesh) => transformVertices(mesh, sub!.vertices, local));
+        return sub!.spline ? (base: Scene) => editSpline(base, sub!.id, (shape) => transformKnots(shape, sub!.vertices, local))
+          : (base: Scene) => editMesh(base, sub!.id, (mesh) => transformVertices(mesh, Uint32Array.from(sub!.vertices), local));
       };
+      if (handle && sub) {
+        const offset = moveOffset(pointer);
+        const end = handle.from.clone().add(new Vector3(...offset)).applyMatrix4(sub.inverse);
+        gesture.update((base) => editSpline(base, sub.id, (shape) => {
+          const at = locateKnot(shape, handle.knot);
+          const point = at && shape.splines[at.spline]!.knots[at.knot]!.point;
+          return point ? moveHandle(shape, handle.knot, handle.side, [end.x - point[0], end.y - point[1], end.z - point[2]]) : shape;
+        }));
+        context.prompt(`Handle X ${readout(offset[0])}  Y ${readout(offset[1])}  Z ${readout(offset[2])}`);
+        return;
+      }
       const aroundCenter = (change: Matrix4) => {
         const [x, y, z] = center ?? [0, 0, 0];
         return new Matrix4().makeTranslation(x, y, z).multiply(change).multiply(new Matrix4().makeTranslation(-x, -y, -z));
@@ -402,12 +467,13 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
 
 const readout = (value: number) => String(Number(tidy(value).toPrecision(6)));
 
-/** Creating objects of one kind: drag the first measurement, then click once per further step. */
-export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTool {
+/** Creating objects or shapes of one kind: drag the first measurement, then click once per further step. */
+export function createTool(context: ToolContext, kind: DragKind): PointerTool {
+  const label = dragLabel(kind);
   let active: {
     creation: Creation;
     readonly gesture: Gesture;
-    readonly node: Omit<PrimitiveNode, "params" | "transform">;
+    readonly node: Omit<PrimitiveNode, "params" | "transform"> | Omit<ShapeNode, "params" | "transform">;
     /** Where the current step began, on the plane and on screen, for measuring heights. */
     from: Vec2;
     fromY: number;
@@ -432,7 +498,7 @@ export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTo
   const show = () => {
     const state = active!;
     const { params, transform } = creationResult(state.creation, context.creationParams(kind));
-    const node: PrimitiveNode = { ...state.node, params, transform };
+    const node = { ...state.node, params, transform } as PrimitiveNode | ShapeNode;
     state.gesture.update((base) => addNode(base, node));
   };
   const advance = (pointer: ViewportPointer) => {
@@ -442,7 +508,7 @@ export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTo
       state.gesture.commit();
       active = undefined;
       context.created?.(state.node.id);
-      context.prompt(`Created ${state.node.name}. Drag to create another ${PRIMITIVES[kind].label}.`);
+      context.prompt(`Created ${state.node.name}. Drag to create another ${label}.`);
       return;
     }
     state.creation = next;
@@ -467,12 +533,13 @@ export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTo
       const start: Vec2 = context.snapping() ? [snap(anchor[0], spacing), snap(anchor[1], spacing)] : anchor;
       const scene = context.session.scene();
       const id = nextNodeId(scene.nodes);
-      const name = nextNodeName(scene.nodes, PRIMITIVES[kind].prefix);
+      const name = nextNodeName(scene.nodes, isShapeKind(kind) ? SHAPES[kind].prefix : PRIMITIVES[kind].prefix);
       const color = WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!;
       active = {
         creation: beginCreation(kind, plane, start),
         gesture: context.session.gesture(`Create ${name}`, [id]),
-        node: { type: "primitive", id, name, kind, color, hidden: false, frozen: false, modifiers: [], extraParams: {}, extra: {} },
+        node: isShapeKind(kind) ? { type: "shape", id, name, kind, color, hidden: false, frozen: false, modifiers: [], extraParams: {}, extra: {} }
+          : { type: "primitive", id, name, kind, color, hidden: false, frozen: false, modifiers: [], extraParams: {}, extra: {} },
         from: start, fromY: pointer.point.y, last: start,
       };
       context.prompt(STEP_PROMPTS[currentStep(active.creation)]);
@@ -490,7 +557,7 @@ export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTo
       if (isDegenerate(active.creation)) {
         active.gesture.cancel();
         active = undefined;
-        context.prompt(`Drag to create a ${PRIMITIVES[kind].label}.`);
+        context.prompt(`Drag to create a ${label}.`);
         return;
       }
       show();
@@ -500,7 +567,7 @@ export function createTool(context: ToolContext, kind: PrimitiveKind): PointerTo
       if (!active) return false;
       active.gesture.cancel();
       active = undefined;
-      context.prompt(`Drag to create a ${PRIMITIVES[kind].label}.`);
+      context.prompt(`Drag to create a ${label}.`);
       return true;
     },
     engaged: () => active !== undefined,

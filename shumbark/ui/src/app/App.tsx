@@ -16,13 +16,14 @@ import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
 import { addNode, setEnvironment, setRenderSettings, setSettings } from "../document/edits";
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
-import { isObject, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } from "../document/nodes";
+import { isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } from "../document/nodes";
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, renderFrames, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
 import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
 import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../exchange/model";
 import { PRIMITIVES } from "../geometry/objects/primitives";
+import { SHAPES } from "../geometry/shapes/parametric";
 import { followHostAppearance } from "../host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
@@ -58,6 +59,8 @@ const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => 
 /** How lists name an object's kind. */
 function kindLabel(node: ObjectNode): string {
   if (node.type === "mesh") return "Editable Mesh";
+  if (node.type === "spline") return "Editable Spline";
+  if (node.type === "shape") return SHAPES[node.kind].label;
   if (node.type === "light") return LIGHT_LABELS[node.kind];
   if (node.type === "camera") return "Camera";
   if (node.type === "dummy") return "Dummy";
@@ -256,6 +259,7 @@ export function App(props: { view?: BraneView }) {
     unfreezeAll: editing.unfreezeAll,
     create: (kind) => choose(editing.creating() === kind ? { kind: "select" } : { kind: "create", object: kind }),
     convertToMesh: editing.convertToMesh,
+    convertToSpline: editing.convertToSpline,
     viewCamera: () => {
       const all = sceneCameras();
       const ids = session.selection();
@@ -316,6 +320,11 @@ export function App(props: { view?: BraneView }) {
     trackView: () => setTrackView((open) => !open),
   };
 
+  const shapeSelected = () => {
+    const ids = session.selection();
+    const node = ids.length === 1 ? session.scene().nodes.find((item) => item.id === ids[0]) : undefined;
+    return node !== undefined && isShapeNode(node);
+  };
   const runCommand = (command: Command) => {
     switch (command) {
       case "open": return actions.open();
@@ -338,10 +347,12 @@ export function App(props: { view?: BraneView }) {
         return editing.constrain(command.slice("constrain_".length) as Constraint);
       case "cycle_plane": return editing.cyclePlane();
       case "clone": return actions.cloneSelection();
-      case "sub_vertex": return editing.subs.toggleLevel("vertex");
-      case "sub_edge": return editing.subs.toggleLevel("edge");
-      case "sub_polygon": return editing.subs.toggleLevel("polygon");
-      case "sub_element": return editing.subs.toggleLevel("element");
+      // A selected shape takes 1, 2 and 3 for its vertices, segments and splines.
+      case "sub_vertex": return shapeSelected() ? editing.splines.toggleLevel("vertex") : editing.subs.toggleLevel("vertex");
+      case "sub_edge": return shapeSelected() ? editing.splines.toggleLevel("segment") : editing.subs.toggleLevel("edge");
+      case "sub_spline": return shapeSelected() ? editing.splines.toggleLevel("spline") : undefined;
+      case "sub_polygon": return shapeSelected() ? undefined : editing.subs.toggleLevel("polygon");
+      case "sub_element": return shapeSelected() ? undefined : editing.subs.toggleLevel("element");
       case "delete": return actions.deleteSelection();
       case "select_all": return actions.selectAll();
       case "select_none": return actions.selectNone();
@@ -362,7 +373,7 @@ export function App(props: { view?: BraneView }) {
       case "cancel_tool":
         if (editing.interrupt()) return;
         if (tool() !== "select") return setTool("select");
-        if (editing.creating() || editing.mainTool().kind === "attach") choose({ kind: "select" });
+        if (editing.waiting()) choose({ kind: "select" });
         return;
       default: return actions.setActiveView(command.slice("view_".length) as ViewType);
     }
@@ -455,6 +466,7 @@ export function App(props: { view?: BraneView }) {
     ["Restrict to X, Y or Z; go round the XY, YZ and ZX planes", "F5, F6, F7; F8"], ["Move, rotate or scale a copy", "Shift + drag"],
     ["Clone the selection", shortcutLabel("clone", mac)], ["Delete the selection", "Delete"],
     ["Vertex, Edge, Polygon, Element sub-objects (editable meshes)", "1, 2, 4, 5"],
+    ["Vertex, Segment, Spline sub-objects (shapes)", "1, 2, 3"],
     ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
     ["Select by Name", "H"], ["Add to or take from the selection", `${mac ? "⌘" : "Ctrl"} or Alt + click`],
     ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
@@ -538,10 +550,10 @@ export function App(props: { view?: BraneView }) {
     <main class="sb-main">
       <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay()}
+        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay()}
         onHover={editing.hover} gizmo={editing.gizmo()}
         cameras={sceneCameras()} cameraSlots={cameras.slots()} onCamera={(slot, id) => cameras.show(slot, id)}
-        onEditIdleCancel={() => { if (editing.creating()) choose({ kind: "select" }); }}
+        onEditIdleCancel={() => { if (editing.waiting()) choose({ kind: "select" }); }}
         onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
@@ -555,7 +567,8 @@ export function App(props: { view?: BraneView }) {
         pivotMode={editing.pivotMode()} onPivotMode={editing.setPivotMode} pivotCommands={editing}
         onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
-        subs={editing.subs} onCollapse={editing.collapseStack} />
+        subs={editing.subs} splines={editing.splines} onCollapse={editing.collapseStack}
+        onSplineTool={(kind) => choose(editing.mainTool().kind === kind ? { kind: "select" } : { kind })} splineTool={editing.mainTool().kind} />
     </main>
     <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
     <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}

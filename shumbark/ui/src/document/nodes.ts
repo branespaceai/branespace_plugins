@@ -1,13 +1,16 @@
 /**
- * Scene nodes, as stored in the SCNE chunk: parametric objects and editable meshes (with modifier stacks and an
- * optional material), lights, cameras, dummies and group heads, each with a transform. A node may hang from a
- * parent, and its transform is then relative to the parent's (see hierarchy/links.ts). An editable mesh's arrays
- * live in a MESH chunk; the node names them by a key.
+ * Scene nodes, as stored in the SCNE chunk: parametric objects, shapes, editable meshes and editable splines (with
+ * modifier stacks and an optional material), lights, cameras, dummies and group heads, each with a transform. A
+ * node may hang from a parent, and its transform is then relative to the parent's (see hierarchy/links.ts). An
+ * editable mesh's arrays live in a MESH chunk; the node names them by a key. An editable spline's knots are
+ * written in the node itself.
  */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { isModifierKind, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { isShapeKind, SHAPE_PARAMS, SHAPES, type ShapeKind } from "../geometry/shapes/parametric";
+import { KNOT_TYPES, makeKnot, type Knot, type KnotType, type Shape, type Spline } from "../geometry/shapes/spline";
 import { AnimationError, animationFromJson, animationToJson, modifierSpecs, type NodeAnimation, type TransformChannel } from "./animation";
 import { CAMERA_KIND, CAMERA_PARAMS, DUMMY_KIND, DUMMY_PARAMS, GROUP_KIND, LIGHT_FILE_KINDS, LIGHT_KINDS, LIGHT_PARAMS, type LightKind } from "./lights";
 
@@ -78,6 +81,49 @@ export interface MeshNode {
 }
 export const MESH_KIND = "editable_mesh";
 
+/** A parametric shape: splines built from its parameters, drawn as lines until a modifier such as Extrude makes surfaces of them. */
+export interface ShapeNode {
+  readonly type: "shape";
+  readonly id: string;
+  readonly name: string;
+  readonly kind: ShapeKind;
+  readonly params: ParamValues;
+  readonly transform: Transform;
+  readonly color: number;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly modifiers: readonly StackEntry[];
+  readonly material?: string;
+  readonly parent?: string;
+  readonly offset?: Transform;
+  readonly animation?: NodeAnimation;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+
+/** An editable spline: knots kept as they are, from Line, Convert to Editable Spline or an import, with a shape's Rendering and Interpolation. */
+export interface SplineNode {
+  readonly type: "spline";
+  readonly id: string;
+  readonly name: string;
+  readonly shape: Shape;
+  readonly params: ParamValues;
+  readonly transform: Transform;
+  readonly color: number;
+  readonly hidden: boolean;
+  readonly frozen: boolean;
+  readonly modifiers: readonly StackEntry[];
+  readonly material?: string;
+  readonly parent?: string;
+  readonly offset?: Transform;
+  readonly animation?: NodeAnimation;
+  readonly extraParams: Readonly<Record<string, unknown>>;
+  readonly extra: Readonly<Record<string, unknown>>;
+}
+export const SPLINE_KIND = "editable_spline";
+/** The most knots an editable spline holds, all its splines together. */
+export const MAX_SPLINE_KNOTS = 1_000_000;
+
 /** A light; it shines along its local -Z axis (an omni light shines everywhere). */
 export interface LightNode {
   readonly type: "light";
@@ -141,12 +187,14 @@ export interface GroupNode {
 /** A node of a kind this release does not know; it is shown in lists and saved back verbatim. */
 export interface ForeignNode { readonly type: "foreign"; readonly id: string; readonly name: string; readonly kind: string; readonly raw: Readonly<Record<string, unknown>> }
 
-/** Everything that has geometry: drawn as surfaces, modified and given materials alike. */
-export type GeometryNode = PrimitiveNode | MeshNode;
+/** Everything that has geometry: drawn as surfaces (or, for shapes, as lines), modified and given materials alike. */
+export type GeometryNode = PrimitiveNode | MeshNode | ShapeNode | SplineNode;
 /** Everything this release knows: selected, transformed, linked, hidden, frozen, cloned and deleted alike. */
 export type ObjectNode = GeometryNode | LightNode | CameraNode | DummyNode | GroupNode;
 export type SceneNode = ObjectNode | ForeignNode;
-export const isGeometry = (node: SceneNode): node is GeometryNode => node.type === "primitive" || node.type === "mesh";
+export const isGeometry = (node: SceneNode): node is GeometryNode => node.type === "primitive" || node.type === "mesh" || node.type === "shape" || node.type === "spline";
+/** Parametric shapes and editable splines, whose stacks start from splines. */
+export const isShapeNode = (node: SceneNode): node is ShapeNode | SplineNode => node.type === "shape" || node.type === "spline";
 export const isObject = (node: SceneNode): node is ObjectNode => node.type !== "foreign";
 
 export class NodeError extends Error {}
@@ -156,6 +204,8 @@ const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 const KNOWN = new Set(["id", "name", "kind", "params", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation"]);
 const MESH_KNOWN = new Set(["id", "name", "kind", "mesh", "transform", "color", "hidden", "frozen", "modifiers", "material", "parent", "offset", "animation"]);
+const SPLINE_KNOWN = new Set([...KNOWN, "splines"]);
+const MAX_SPLINES = 100000;
 const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen", "parent", "animation"]);
 const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden", "frozen", "parent", "animation"]);
 const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
@@ -193,10 +243,10 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   const id = typeof item.id === "string" && ID.test(item.id) ? item.id : undefined;
   const name = typeof item.name === "string" ? item.name : "";
   if (!id) throw new NodeError("A scene node has no valid id.");
-  const isMesh = item.kind === MESH_KIND;
+  const isMesh = item.kind === MESH_KIND, isSpline = item.kind === SPLINE_KIND;
   const light = LIGHT_BY_FILE_KIND.get(String(item.kind));
   const isCamera = item.kind === CAMERA_KIND, isDummy = item.kind === DUMMY_KIND, isGroup = item.kind === GROUP_KIND;
-  if (!isMesh && !light && !isCamera && !isDummy && !isGroup && !isPrimitiveKind(item.kind)) {
+  if (!isMesh && !isSpline && !light && !isCamera && !isDummy && !isGroup && !isPrimitiveKind(item.kind) && !isShapeKind(item.kind)) {
     return { type: "foreign", id, name: name || id, kind: String(item.kind ?? "unknown"), raw: item };
   }
   if (!validName(name)) throw new NodeError(`Node ${id} has an invalid name.`);
@@ -232,6 +282,21 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
     const mesh = typeof item.mesh === "string" ? meshes.get(item.mesh) : undefined;
     if (!mesh) throw new NodeError(`The mesh data of ${name} is missing from the file.`);
     return { type: "mesh", ...common, ...readAnimation(item.animation, name, [], modifiers), mesh, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MESH_KNOWN.has(key))) };
+  }
+  if (isSpline) {
+    const read = readStoredParams(SHAPE_PARAMS, item.params, name);
+    return {
+      type: "spline", ...common, ...readAnimation(item.animation, name, SHAPE_PARAMS, modifiers), shape: splinesFromJson(item.splines, name), params: read.params,
+      extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !SPLINE_KNOWN.has(key))),
+    };
+  }
+  if (isShapeKind(item.kind)) {
+    const kind = item.kind;
+    const read = readStoredParams(SHAPES[kind].params, item.params, name);
+    return {
+      type: "shape", ...common, ...readAnimation(item.animation, name, SHAPES[kind].params, modifiers), kind, params: read.params,
+      extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN.has(key))),
+    };
   }
   const kind = item.kind as PrimitiveKind;
   const read = readStoredParams(PRIMITIVES[kind].params, item.params, name);
@@ -328,8 +393,48 @@ export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string
     if (!meshKey) throw new NodeError(`The mesh of ${node.name} has nowhere to be written.`);
     return { ...node.extra, id: node.id, name: node.name, kind: MESH_KIND, mesh: meshKey(node.mesh), ...common };
   }
+  if (node.type === "spline") {
+    return { ...node.extra, id: node.id, name: node.name, kind: SPLINE_KIND, splines: splinesToJson(node.shape), params: { ...node.extraParams, ...node.params }, ...common };
+  }
   return { ...node.extra, id: node.id, name: node.name, kind: node.kind, params: { ...node.extraParams, ...node.params }, ...common };
 }
+
+/**
+ * An editable spline's splines: each closed or open, with two knots or more. A knot is its type and point, and
+ * for Bezier types its handles as offsets from the point: ["corner", [x, y, z]] or ["bezier", point, in, out].
+ */
+function splinesFromJson(value: unknown, name: string): Shape {
+  if (!Array.isArray(value) || value.length > MAX_SPLINES) throw new NodeError(`The splines of ${name} are malformed.`);
+  let knots = 0;
+  const vector = (raw: unknown): Vec3 => {
+    if (!Array.isArray(raw) || raw.length !== 3 || !raw.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= COORDINATE_LIMIT)) {
+      throw new NodeError(`A knot of ${name} has an invalid point or handle.`);
+    }
+    return [raw[0], raw[1], raw[2]] as Vec3;
+  };
+  const knot = (raw: unknown): Knot => {
+    const type = Array.isArray(raw) ? raw[0] : undefined;
+    if (!(KNOT_TYPES as readonly unknown[]).includes(type)) throw new NodeError(`A knot of ${name} is malformed.`);
+    const handles = type === "bezier" || type === "bezier_corner";
+    const item = raw as unknown[];
+    if (item.length !== (handles ? 4 : 2)) throw new NodeError(`A knot of ${name} is malformed.`);
+    return handles ? makeKnot(type as KnotType, vector(item[1]), vector(item[2]), vector(item[3])) : makeKnot(type as KnotType, vector(item[1]));
+  };
+  return {
+    splines: value.map((raw): Spline => {
+      const item = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+      if (!item || typeof item.closed !== "boolean" || !Array.isArray(item.knots) || item.knots.length < 2) throw new NodeError(`A spline of ${name} is malformed.`);
+      knots += item.knots.length;
+      if (knots > MAX_SPLINE_KNOTS) throw new NodeError(`${name} has more than ${MAX_SPLINE_KNOTS.toLocaleString("en-US")} knots.`);
+      return { closed: item.closed, knots: item.knots.map(knot) };
+    }),
+  };
+}
+
+const splinesToJson = (shape: Shape) => shape.splines.map((spline) => ({
+  closed: spline.closed,
+  knots: spline.knots.map((knot) => (knot.type === "bezier" || knot.type === "bezier_corner" ? [knot.type, [...knot.point], [...knot.in], [...knot.out]] : [knot.type, [...knot.point]])),
+}));
 
 export function validName(name: string): boolean {
   return name.trim() !== "" && name.length <= 120 && !/[\u0000-\u001f\u007f]/.test(name);

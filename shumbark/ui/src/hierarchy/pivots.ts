@@ -6,11 +6,10 @@
  * a pivot that moves takes the object's keys along, as edits with Auto Key off do.
  */
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
-import { nodeMesh } from "../document/evaluate";
+import { nodeBounds } from "../document/evaluate";
 import { fileCoordinate, isGeometry, isObject, IDENTITY, type GeometryNode, type ObjectNode, type SceneNode, type Transform, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { isIdentityTransform, matrixTransform, rotationQuaternion, transformMatrix } from "../document/transforms";
-import { meshBounds } from "../geometry/mesh/polymesh";
 import { rebase } from "./linking";
 import { descendantsOf, geometryMatrix, parentMatrix, parentOf, topLevel, worldMatrix } from "./links";
 import { inParentSpace, localTurn, worldPosition } from "./moves";
@@ -99,7 +98,9 @@ export function geometryCenter(scene: Scene, node: ObjectNode): Vector3 | undefi
   }) : [];
   const low = new Vector3(Infinity, Infinity, Infinity), high = new Vector3(-Infinity, -Infinity, -Infinity), corner = new Vector3();
   for (const owner of owners) {
-    const { min, max } = meshBounds(nodeMesh(owner));
+    const bounds = nodeBounds(owner);
+    if (!bounds) continue;
+    const { min, max } = bounds;
     const matrix = geometryMatrix(scene, owner.id);
     for (let index = 0; index < 8; index += 1) {
       corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(matrix);

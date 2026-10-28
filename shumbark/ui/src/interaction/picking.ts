@@ -1,14 +1,15 @@
 /**
  * Which object a click hits and which objects a selection rectangle touches. Shaded viewports hit
  * surfaces; wireframe viewports hit wires within a few pixels, as only the wires are drawn there. Light and
- * camera icons are lines, hit within a few pixels in every viewport.
+ * camera icons, and shapes, are lines, hit within a few pixels in every viewport.
  */
 import { Matrix3, Matrix4, Vector2, Vector3, type Ray } from "three";
 import type { Scene } from "../document/scene";
 import { meshBounds, triangulateCorners, uniqueEdges, type PolyMesh } from "../geometry/mesh/polymesh";
-import { nodeMesh } from "../document/evaluate";
+import { evaluateNode } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
 import { geometryMatrix, inWorld } from "../hierarchy/links";
+import { linePairs, type Polyline } from "../geometry/shapes/spline";
 import { toScreen, type ViewCamera } from "../viewports/camera";
 import { groupBox } from "../viewports/groupBoxes";
 import { iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
@@ -29,6 +30,7 @@ const triangles = new WeakMap<PolyMesh, Uint32Array>();
 const edges = new WeakMap<PolyMesh, Uint32Array>();
 const boxes = new WeakMap<PolyMesh, ReturnType<typeof meshBounds>>();
 const owners = new WeakMap<PolyMesh, Uint32Array>();
+const pairs = new WeakMap<readonly Polyline[], Float32Array>();
 const cached = <T>(map: WeakMap<PolyMesh, T>, mesh: PolyMesh, make: (mesh: PolyMesh) => T): T => {
   let value = map.get(mesh);
   if (value === undefined) { value = make(mesh); map.set(mesh, value); }
@@ -47,7 +49,13 @@ export function pickables(scene: Scene): Pickable[] {
   });
   return scene.nodes.flatMap((node): Pickable[] => {
     if (node.type === "foreign" || node.hidden || node.frozen) return [];
-    if (isGeometry(node)) return [{ id: node.id, mesh: nodeMesh(node), matrix: geometryMatrix(scene, node.id) }];
+    if (isGeometry(node)) {
+      const { mesh, shape } = evaluateNode(node);
+      if (!shape) return [{ id: node.id, mesh, matrix: geometryMatrix(scene, node.id) }];
+      let ends = pairs.get(shape.lines);
+      if (!ends) { ends = linePairs(shape.lines); pairs.set(shape.lines, ends); }
+      return [lineItem(node.id, ends, geometryMatrix(scene, node.id))];
+    }
     if (node.type === "group") {
       const box = node.open ? groupBox(scene, node) : undefined;
       return box ? [lineItem(node.id, box.lines, box.matrix)] : [];

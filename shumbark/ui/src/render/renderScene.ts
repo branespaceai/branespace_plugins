@@ -1,6 +1,7 @@
 /**
  * The scene as a render sees it: every shown object as a physically based surface from its material (or its
- * wire colour) with its maps, the scene's lights with their shadows and the sky's light, or else the
+ * wire colour) with its maps, and every renderable shape as its tubes, the scene's lights with their shadows
+ * and the sky's light, or else the
  * default lights from the camera's side, in front of the environment's background colour, sky or fog.
  * Reflective, refractive and metal surfaces mirror the environment; reflective ones also get the other
  * objects (see reflections.ts). Hidden objects do not render; hidden lights still shine.
@@ -9,7 +10,7 @@ import {
   AmbientLight, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera,
   PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
 } from "three";
-import { nodeMesh } from "../document/evaluate";
+import { renderMesh } from "../document/evaluate";
 import { MATERIAL_PARAMS, physical, type Material } from "../document/materials";
 import { isGeometry, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
@@ -122,7 +123,9 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   const reflective: Reflective[] = [];
   for (const node of scene.nodes) {
     if (!isGeometry(node) || node.hidden) continue;
-    const geometry = shadedGeometry(nodeMesh(node));
+    const shown = renderMesh(node);
+    if (!shown) continue;
+    const geometry = shadedGeometry(shown);
     const mesh = new Mesh(geometry);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(geometryMatrix(scene, node.id));

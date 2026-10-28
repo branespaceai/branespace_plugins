@@ -1,7 +1,7 @@
 /**
  * Editing state around the viewports: the main tool, axis constraint, grid and angle snap, what transforms
  * change (the objects, or only their pivots or geometry), the selection rectangle and the Create panel's values,
- * with the commands that act on the selection: linking, grouping and pivots among them.
+ * with the commands that act on the selection: linking, grouping, pivots and editable splines among them.
  */
 import { createMemo, createSignal } from "solid-js";
 import { cloneNodes, removeNodes, setFlag } from "../document/edits";
@@ -16,28 +16,39 @@ import { alignObjects, alignPivots, centerObjects, centerPivots, resetPivots } f
 import { ATTACH_PROMPT, attachTool, LINK_PROMPT, linkTool } from "../interaction/linking";
 import { defaults, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
+import { isShapeKind, LINE_KIND, LINE_PARAMS, SHAPES, type ShapeKind } from "../geometry/shapes/parametric";
 import { AXIS_LABELS, CONSTRAINT_LABELS, nextPlane, ROTATION_AXIS } from "../interaction/constraints";
 import { gizmoHandleAt, transformCenter } from "../interaction/gizmo";
 import type { Region } from "../interaction/picking";
+import { LINE_PROMPT, lineTool } from "../interaction/lines";
 import { placePrompt, placeTool } from "../interaction/placing";
 import {
   ANGLE_SNAP, createTool, PIVOT_PROMPTS, SELECT_PROMPT, selectTool, TRANSFORM_PROMPTS, transformTool,
   type Constraint, type PivotMode, type PointerTool, type ToolContext, type TransformMode, type ViewportPointer,
 } from "../interaction/tools";
 import type { GizmoHandle, GizmoState } from "../viewports/gizmo";
+import { ATTACH_SHAPE_PROMPT, createSplineEditing, REFINE_PROMPT } from "./splines";
 import { createSubObjects } from "./subobjects";
 
-/** What the Create panel makes: geometry by dragging, lights and cameras by clicking. */
-export type CreateKind = PrimitiveKind | PlaceKind;
-export const createSpecs = (kind: CreateKind): readonly ParamSpec[] => (isPlaceKind(kind) ? placeSpecs(kind) : PRIMITIVES[kind].params);
-export const createLabel = (kind: CreateKind): string => (isPlaceKind(kind) ? placeLabel(kind) : PRIMITIVES[kind].label);
+/** What the Create panel makes: geometry and shapes by dragging, lines knot by knot, lights and cameras by clicking. */
+export type CreateKind = PrimitiveKind | ShapeKind | typeof LINE_KIND | PlaceKind;
+export const createSpecs = (kind: CreateKind): readonly ParamSpec[] =>
+  (isPlaceKind(kind) ? placeSpecs(kind) : kind === LINE_KIND ? LINE_PARAMS : isShapeKind(kind) ? SHAPES[kind].params : PRIMITIVES[kind].params);
+export const createLabel = (kind: CreateKind): string =>
+  (isPlaceKind(kind) ? placeLabel(kind) : kind === LINE_KIND ? "Line" : isShapeKind(kind) ? SHAPES[kind].label : PRIMITIVES[kind].label);
 
-export type MainTool = { readonly kind: "select" | "link" | "attach" | TransformMode } | { readonly kind: "create"; readonly object: CreateKind };
+/** Refine and Attach wait for clicks on an editable spline's segments, or on the shapes to join it. */
+export type MainTool = { readonly kind: "select" | "link" | "attach" | "refine" | "attach_shape" | TransformMode } | { readonly kind: "create"; readonly object: CreateKind };
 
 export function toolPrompt(tool: MainTool, pivots: PivotMode = "objects"): string {
-  if (tool.kind === "create") return isPlaceKind(tool.object) ? placePrompt(tool.object) : `Drag in a viewport to create a ${PRIMITIVES[tool.object].label}.`;
+  if (tool.kind === "create") {
+    if (isPlaceKind(tool.object)) return placePrompt(tool.object);
+    return tool.object === LINE_KIND ? LINE_PROMPT : `Drag in a viewport to create a ${createLabel(tool.object)}.`;
+  }
   if (tool.kind === "link") return LINK_PROMPT;
   if (tool.kind === "attach") return ATTACH_PROMPT;
+  if (tool.kind === "refine") return REFINE_PROMPT;
+  if (tool.kind === "attach_shape") return ATTACH_SHAPE_PROMPT;
   if (tool.kind === "select") return SELECT_PROMPT;
   return pivots === "objects" ? TRANSFORM_PROMPTS[tool.kind] : PIVOT_PROMPTS[pivots][tool.kind];
 }
@@ -72,17 +83,20 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   /** Drops what the tool has in progress (a creation, a transform, a region); true when there was something. */
   const interrupt = () => pointerTool().cancel();
   const subs = createSubObjects(session, prompt, interrupt);
+  const splines = createSplineEditing(session, prompt, interrupt);
+  /** Sub-object editing in progress: of an editable mesh, or of an editable spline. */
+  const subContext = () => subs.context() ?? splines.context();
   const [gizmoHover, setGizmoHover] = createSignal<GizmoHandle>();
   /** The transform gizmo, while Move, Rotate or Scale is on and something is selected. */
   const gizmo = createMemo((): GizmoState | undefined => {
     const tool = mainTool();
     if (tool.kind !== "move" && tool.kind !== "rotate" && tool.kind !== "scale") return undefined;
-    const center = transformCenter(session.scene(), session.selection(), subs.context());
+    const center = transformCenter(session.scene(), session.selection(), subContext());
     return center && { mode: tool.kind, center, constraint: constraint(), hovered: gizmoHover() };
   });
   const context: ToolContext = {
     session, snapping, angleSnapping, constraint, grid: () => session.scene().grid, creationParams: paramsFor, prompt,
-    region: setRegion, created: setLastCreated, subObject: subs.context, gizmo, setConstraint, pivotMode,
+    region: setRegion, created: setLastCreated, subObject: subContext, gizmo, setConstraint, pivotMode,
   };
   const [pointerTool, setPointerTool] = createSignal<PointerTool>(selectTool(context));
 
@@ -90,11 +104,13 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     interrupt();
     // Creating objects ends sub-object editing, as in the classic modeller.
     if (next.kind === "create" && subs.level()) subs.setLevel(undefined);
+    if (next.kind === "create" && splines.level()) splines.setLevel(undefined);
     setMainTool(next);
     const tool = next.kind === "select" ? selectTool(context) : next.kind === "link" ? linkTool(context)
       : next.kind === "attach" ? attachTool(context, () => choose({ kind: "select" }))
+      : next.kind === "refine" ? splines.refineTool() : next.kind === "attach_shape" ? splines.attachTool()
       : next.kind !== "create" ? transformTool(context, next.kind)
-      : isPlaceKind(next.object) ? placeTool(context, next.object) : createTool(context, next.object);
+      : isPlaceKind(next.object) ? placeTool(context, next.object) : next.object === LINE_KIND ? lineTool(context) : createTool(context, next.object);
     setPointerTool(tool);
     prompt(toolPrompt(next, pivotMode()));
   };
@@ -125,7 +141,9 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   });
 
   return {
-    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs,
+    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, subContext,
+    /** Whether Esc or a right-click with nothing in progress should end the main tool: creating, Attach and Refine wait for clicks. */
+    waiting: () => { const kind = mainTool().kind; return kind === "create" || kind === "attach" || kind === "refine" || kind === "attach_shape"; },
     snapping, angleSnapping, constraint, gizmo, pivotMode,
     /** Affect Pivot Only or Affect Object Only, or neither (the objects themselves). */
     setPivotMode: (next: PivotMode) => {
@@ -170,6 +188,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     /** The pointer over a viewport with no button held: what sub-object or gizmo handle a press would take. */
     hover: (pointer: ViewportPointer | undefined) => {
       subs.hover(pointer);
+      splines.hover(pointer);
       const shown = gizmo();
       const handle = shown && pointer ? gizmoHandleAt(shown, pointer) : undefined;
       if (handle !== gizmoHover()) setGizmoHover(handle);
@@ -194,8 +213,9 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     },
     setParams: (kind: CreateKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
     /** Delete takes the selected sub-objects while a sub-object level is chosen, otherwise the selected objects. */
-    deleteSelection: () => (subs.context() ? subs.deleteItems() : deleteObjects()),
-    convertToMesh: onSelection((ids) => { session.apply(`Convert ${describe(ids)} to Editable Mesh`, (scene) => collapseNodes(scene, ids)); }),
+    deleteSelection: () => (subs.context() ? subs.deleteItems() : splines.context() ? splines.deleteItems() : deleteObjects()),
+    convertToMesh: onSelection((ids) => { session.apply(`Convert ${describe(ids)} to Editable Mesh`, (scene) => collapseNodes(scene, ids, true)); }),
+    convertToSpline: () => splines.convert(),
     collapseStack: (id: string) => {
       interrupt();
       session.apply(`Collapse ${describe([id])}`, (scene) => collapseNodes(scene, [id]));
@@ -223,11 +243,12 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       const frozen = flagged("frozen");
       if (frozen.length > 0) session.apply("Unfreeze All", (scene) => setFlag(scene, frozen, "frozen", false));
     },
-    selectAll: () => { interrupt(); if (subs.context()) subs.selectAll(); else session.select(session.scene().nodes.map((node) => node.id)); },
-    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else session.select([]); },
+    selectAll: () => { interrupt(); if (subs.context()) subs.selectAll(); else if (splines.context()) splines.selectAll(); else session.select(session.scene().nodes.map((node) => node.id)); },
+    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else if (splines.context()) splines.selectNone(); else session.select([]); },
     selectInvert: () => {
       interrupt();
       if (subs.context()) return subs.selectInvert();
+      if (splines.context()) return splines.selectInvert();
       const current = new Set(session.selection());
       session.select(session.scene().nodes.filter((node) => !current.has(node.id)).map((node) => node.id));
     },
