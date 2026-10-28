@@ -1,7 +1,7 @@
 import { Button } from "@brane-uikit";
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { hasKeyAt } from "../document/animation";
-import { setParam } from "../document/edits";
+import { instancesOf, makeUnique, setParam } from "../document/edits";
 import { evaluateNode } from "../document/evaluate";
 import { SPLINE_LABELS, SPLINE_LEVELS } from "../app/splines";
 import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
@@ -33,6 +33,8 @@ export function ModifierRollouts(props: {
   editMesh?: () => JSX.Element;
   /** What an editable spline shows when its base entry is current: the Edit Spline rollouts. */
   editSpline?: () => JSX.Element;
+  /** What a loft shows when its base entry is current: its shapes, Skin Parameters and Deformations. */
+  editLoft?: () => JSX.Element;
   /** Collapse bakes the stack into an editable mesh, or an editable spline where it ends in a shape. */
   onCollapse?: () => void;
   /** Choosing a sub-object level on a parametric object, which turns it into an editable mesh. */
@@ -42,7 +44,7 @@ export function ModifierRollouts(props: {
 }) {
   const baseLabel = () => {
     const { node } = props;
-    return node.type === "mesh" ? "Editable Mesh" : node.type === "spline" ? "Editable Spline" : node.type === "shape" ? SHAPES[node.kind].label : PRIMITIVES[node.kind].label;
+    return node.type === "mesh" ? "Editable Mesh" : node.type === "spline" ? "Editable Spline" : node.type === "loft" ? "Loft" : node.type === "shape" ? SHAPES[node.kind].label : PRIMITIVES[node.kind].label;
   };
   /** Whether the stack carries a shape where new modifiers go: the shape modifiers fit only there. */
   const shapeHere = () => (currentId() === BASE ? isShapeNode(props.node) : evaluateNode(props.node).shapes[index()] ?? false);
@@ -117,6 +119,14 @@ export function ModifierRollouts(props: {
         </Button>
       </div>
       <Show when={note()}><p class="sb-panel-note">{note()}</p></Show>
+      <Show when={instancesOf(props.session.scene(), props.node.id).length}>{(others) =>
+        <div class="sb-instance-row">
+          <p class="sb-panel-note">{props.node.instance?.reference ? "A reference: shares its object" : "An instance: shares its object and modifiers"} with {others()} other
+            object{others() === 1 ? "" : "s"}.</p>
+          <Button variant="secondary" size="small" title="Stop sharing with its instances"
+            onClick={() => props.session.apply(`Make ${props.node.name} Unique`, (scene) => makeUnique(scene, [props.node.id]))}>Make Unique</Button>
+        </div>}
+      </Show>
     </Rollout>
     <Show when={props.node.type === "primitive" && props.onEditLevel}>{(edit) =>
       <Rollout title="Selection">
@@ -142,6 +152,7 @@ export function ModifierRollouts(props: {
     </Show>
     <Show when={currentModifier()} fallback={<>
       <Show when={props.node.type === "spline"}>{props.editSpline?.()}</Show>
+      <Show when={props.node.type === "loft"}>{props.editLoft?.()}</Show>
       <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.node.type === "mesh" ? props.editMesh?.() : undefined}>{(primitive) =>
         <Rollout title={`${PRIMITIVES[primitive().kind].label} Parameters`}>
           <Parameters session={props.session} specs={PRIMITIVES[primitive().kind].params} values={primitive().params} lengthRate={props.lengthRate}

@@ -4,7 +4,7 @@
  * and nothing is retried. Every change is one undo step; a gesture (dragging a spinner, creating an object)
  * shows its changes live and records one step when it ends. What the Studio shows and edits is the scene as
  * it stands at the current frame; edits are written back into the stored scene as keys or as plain changes
- * (see keying.ts).
+ * (see keying.ts), and what follows other objects is brought up to date (see compound.ts).
  */
 import { createSignal, type Accessor } from "solid-js";
 import type { Compute } from "../compute/client";
@@ -14,6 +14,7 @@ import type { BraneView, FileActionOutcome } from "../host/view";
 import { sceneAt } from "./animation";
 import { History } from "./history";
 import { expandUnits } from "../hierarchy/groups";
+import { keepDerived } from "./compound";
 import { applyAtFrame, type Keying } from "./keying";
 import { libraryImages } from "./materials";
 import { isObject } from "./nodes";
@@ -126,7 +127,8 @@ export class DocumentSession {
    */
   apply(label: string, update: (scene: Scene) => Scene, selection?: readonly string[], options?: EditOptions): boolean {
     this.#closeGesture(true);
-    return this.#record(label, applyAtFrame(this.#history.value.scene, this.#keying(options), update), selection ?? this.selection());
+    const base = this.#history.value.scene;
+    return this.#record(label, keepDerived(base, applyAtFrame(base, this.#keying(options), update)), selection ?? this.selection());
   }
 
   /** Shows the scene at `frame`, within the active time segment; moving in time is not an undo step. */
@@ -149,7 +151,7 @@ export class DocumentSession {
     this.#bump();
     const open = () => this.#gesture === gesture;
     return {
-      update: (update) => { if (open()) this.#setScene(applyAtFrame(gesture.base.scene, gesture.keying, update)); },
+      update: (update) => { if (open()) this.#setScene(keepDerived(gesture.base.scene, applyAtFrame(gesture.base.scene, gesture.keying, update))); },
       commit: () => { if (open()) this.#closeGesture(true); },
       cancel: () => { if (open()) this.#closeGesture(false); },
       isOpen: open,

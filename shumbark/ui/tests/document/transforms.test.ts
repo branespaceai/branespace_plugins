@@ -37,7 +37,7 @@ describe("object transforms", () => {
   });
 
   it("clone with fresh ids and the next free names, sharing the parameters", () => {
-    const scene = sceneOf(box("n1"), box("n4"), nodeFromJson({ id: "n5", kind: "loft", name: "Loft" }), box("n6", [0, 0, 0], { name: "Desk" }));
+    const scene = sceneOf(box("n1"), box("n4"), nodeFromJson({ id: "n5", kind: "scatter", name: "Scatter" }), box("n6", [0, 0, 0], { name: "Desk" }));
     const { scene: cloned, ids } = cloneNodes(scene, ["n1", "n5", "n6"]);
     expect(ids).toEqual(["n7", "n8"]);
     expect(cloned.nodes.slice(4).map((node) => [node.id, node.name])).toEqual([["n7", "Box005"], ["n8", "Desk001"]]);

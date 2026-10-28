@@ -310,6 +310,7 @@ function setOpacity(target: MeshPhongMaterial, opacity: number): void {
 function sameBase(a: GeometryNode, b: GeometryNode): boolean {
   if (a.type === "mesh") return b.type === "mesh" && a.mesh === b.mesh;
   if (a.type === "spline") return b.type === "spline" && a.shape === b.shape && a.params === b.params;
+  if (a.type === "loft") return b.type === "loft" && a.path === b.path && a.sections === b.sections && a.deformations === b.deformations && a.params === b.params;
   return b.type === a.type && (b.type === "primitive" || b.type === "shape") && a.kind === b.kind && a.params === b.params;
 }
 

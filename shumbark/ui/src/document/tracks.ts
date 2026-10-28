@@ -1,14 +1,14 @@
 /**
  * The tracks of an animated scene, as Track View lists and edits them: each object's position, rotation and
- * scale, its parameters and its modifiers' parameters, each named by a path. Edits of their keys are plain
+ * scale, its parameters, its modifiers' parameters and its controllers', each named by a path. Edits of their keys are plain
  * scene edits for the session to record; a key is named by its track and frame, and one number of its value
  * (a coordinate, a colour channel) by a component as well.
  */
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { fitParam, type ParamSpec, type ParamValue } from "../geometry/objects/params";
 import {
-  FRAME_LIMIT, keyFrames, modifierSpecs, nodeAt, paramSpecs, TRANSFORM_CHANNELS, valueNumbers, withNumber, withSlopes, withTangents,
-  type Key, type NodeAnimation, type ParamTracks, type Tangent, type Track, type TransformChannel,
+  FRAME_LIMIT, keyFrames, modifierSpecs, MOTION_LABELS, MOTION_PARAMS, MOTION_SLOTS, nodeAt, paramSpecs, TRANSFORM_CHANNELS, valueNumbers, withNumber,
+  withSlopes, withTangents, type Key, type MotionSlot, type NodeAnimation, type ParamTracks, type Tangent, type Track, type TransformChannel,
 } from "./animation";
 import { ancestorsOf, treeOrder } from "../hierarchy/links";
 import { fileCoordinate, fileScale, isObject, tidy, type ObjectNode, type Vec3 } from "./nodes";
@@ -17,7 +17,8 @@ import type { Scene } from "./scene";
 export type TrackPath =
   | { readonly node: string; readonly kind: "transform"; readonly channel: TransformChannel }
   | { readonly node: string; readonly kind: "param"; readonly key: string }
-  | { readonly node: string; readonly kind: "modifier"; readonly modifier: string; readonly key: string };
+  | { readonly node: string; readonly kind: "modifier"; readonly modifier: string; readonly key: string }
+  | { readonly node: string; readonly kind: "motion"; readonly slot: MotionSlot; readonly key: string };
 
 /** A key, or with a component one number of its value. */
 export interface KeyRef {
@@ -27,7 +28,8 @@ export interface KeyRef {
 }
 
 export const pathId = (path: TrackPath): string =>
-  path.kind === "transform" ? `${path.node}/${path.channel}` : path.kind === "param" ? `${path.node}/param/${path.key}` : `${path.node}/modifier/${path.modifier}/${path.key}`;
+  path.kind === "transform" ? `${path.node}/${path.channel}` : path.kind === "param" ? `${path.node}/param/${path.key}`
+    : path.kind === "motion" ? `${path.node}/motion/${path.slot}/${path.key}` : `${path.node}/modifier/${path.modifier}/${path.key}`;
 export const keyId = (ref: KeyRef): string => `${pathId(ref.path)}@${ref.frame}${ref.component === undefined ? "" : `#${ref.component}`}`;
 
 const CHANNEL_LABELS: Readonly<Record<TransformChannel, string>> = { position: "Position", rotation: "Rotation", scale: "Scale" };
@@ -40,12 +42,14 @@ export function trackOf(node: ObjectNode, path: TrackPath): Track<unknown> | und
   if (!animation) return undefined;
   if (path.kind === "transform") return animation[path.channel];
   if (path.kind === "param") return animation.params?.[path.key];
+  if (path.kind === "motion") return animation.motion?.[path.slot]?.[path.key];
   return animation.modifiers?.[path.modifier]?.[path.key];
 }
 
 /** The parameter a track keys, for its range and kind; undefined for transform tracks. */
 export function specOf(node: ObjectNode, path: TrackPath): ParamSpec | undefined {
   if (path.kind === "param") return paramSpecs(node).find((spec) => spec.key === path.key);
+  if (path.kind === "motion") return MOTION_PARAMS[path.slot].find((spec) => spec.key === path.key);
   if (path.kind !== "modifier" || !("modifiers" in node)) return undefined;
   return modifierSpecs(node.modifiers.find((entry) => entry.id === path.modifier)).find((spec) => spec.key === path.key);
 }
@@ -55,6 +59,7 @@ export function trackLabel(node: ObjectNode, path: TrackPath): string {
   if (path.kind === "transform") return CHANNEL_LABELS[path.channel];
   const label = specOf(node, path)?.label ?? path.key;
   if (path.kind === "param") return label;
+  if (path.kind === "motion") return `${MOTION_LABELS[path.slot]}: ${label}`;
   const entry = "modifiers" in node ? node.modifiers.find((item) => item.id === path.modifier) : undefined;
   return `${entry?.type === "modifier" ? MODIFIERS[entry.kind].label : "Modifier"}: ${label}`;
 }
@@ -74,6 +79,9 @@ export function objectTracks(node: ObjectNode): TrackPath[] {
   for (const [key, track] of Object.entries(animation.params ?? {})) if (track.length) paths.push({ node: node.id, kind: "param", key });
   for (const [modifier, tracks] of Object.entries(animation.modifiers ?? {})) {
     for (const [key, track] of Object.entries(tracks)) if (track.length) paths.push({ node: node.id, kind: "modifier", modifier, key });
+  }
+  for (const slot of MOTION_SLOTS) {
+    for (const [key, track] of Object.entries(animation.motion?.[slot] ?? {})) if (track.length) paths.push({ node: node.id, kind: "motion", slot, key });
   }
   return paths;
 }
@@ -135,6 +143,7 @@ export function withTrack(node: ObjectNode, path: TrackPath, track: Track<unknow
   let next: NodeAnimation | undefined;
   if (path.kind === "transform") next = set(animation, path.channel, keep);
   else if (path.kind === "param") next = set(animation, "params", set<ParamTracks>(animation.params, path.key, keep));
+  else if (path.kind === "motion") next = set(animation, "motion", set(animation.motion, path.slot, set<ParamTracks>(animation.motion?.[path.slot], path.key, keep)));
   else next = set(animation, "modifiers", set(animation.modifiers, path.modifier, set<ParamTracks>(animation.modifiers?.[path.modifier], path.key, keep)));
   const { animation: _, ...rest } = node;
   let out = (next ? { ...rest, animation: next } : rest) as ObjectNode;
@@ -143,6 +152,10 @@ export function withTrack(node: ObjectNode, path: TrackPath, track: Track<unknow
   const shown = nodeAt(node, frame);
   if (path.kind === "transform") out = { ...out, transform: { ...out.transform, [path.channel]: shown.transform[path.channel] } };
   else if (path.kind === "param" && "params" in out && "params" in shown) out = { ...out, params: { ...out.params, [path.key]: shown.params[path.key]! } } as ObjectNode;
+  else if (path.kind === "motion" && out.motion?.[path.slot] && shown.motion?.[path.slot]) {
+    const own = out.motion[path.slot]!;
+    out = { ...out, motion: { ...out.motion, [path.slot]: { ...own, params: { ...own.params, [path.key]: shown.motion[path.slot]!.params[path.key]! } } } };
+  }
   else if (path.kind === "modifier" && "modifiers" in out && "modifiers" in shown) {
     const value = shown.modifiers.find((entry) => entry.id === path.modifier);
     out = { ...out, modifiers: out.modifiers.map((entry) => (entry.id === path.modifier && entry.type === "modifier" && value?.type === "modifier" ? { ...entry, params: { ...entry.params, [path.key]: value.params[path.key]! } } : entry)) } as ObjectNode;

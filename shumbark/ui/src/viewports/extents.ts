@@ -5,7 +5,7 @@ import type { Bounds } from "../geometry/mesh/polymesh";
 import { nodeBounds } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
 import { geometryMatrix, inWorld } from "../hierarchy/links";
-import { iconLines, iconMatrix, iconSize, isIcon } from "./icons";
+import { boneEnd, iconLines, iconMatrix, iconSize, isIcon } from "./icons";
 import { cameraFrame, type Vec3, type ViewState } from "./views";
 
 /** Room left around the objects, as a factor of their extent. */
@@ -20,7 +20,7 @@ export function sceneBounds(scene: Scene, ids?: ReadonlySet<string>): Bounds | u
     if (node.type === "foreign" || node.hidden || (ids && !ids.has(node.id))) continue;
     if (isIcon(node)) {
       const placed = inWorld(scene, node);
-      const lines = iconLines(placed, iconSize(scene.grid.spacing));
+      const lines = iconLines(placed, iconSize(scene.grid.spacing), node.type === "bone" ? boneEnd(scene, node) : undefined);
       iconMatrix(placed, matrix);
       for (let index = 0; index < lines.length; index += 3) box.expandByPoint(corner.fromArray(lines, index).applyMatrix4(matrix));
       continue;

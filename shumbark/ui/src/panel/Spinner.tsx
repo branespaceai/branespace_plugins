@@ -34,6 +34,8 @@ const speed = (event: { ctrlKey: boolean; altKey: boolean }) => (event.ctrlKey ?
 export function Spinner(props: SpinnerProps) {
   const [text, setText] = createSignal(formatSpinner(props.value, props.integer));
   let editing = false;
+  // A field the panel takes away while it has the focus still gets its blur, with its text out of date: it commits nothing.
+  let gone = false;
   let press: { pointerId: number; y: number; start: number; direction: 1 | -1; dragging: boolean } | undefined;
   createEffect(on(() => props.value, (value) => { if (!editing) setText(formatSpinner(value, props.integer)); }));
 
@@ -58,7 +60,7 @@ export function Spinner(props: SpinnerProps) {
     event.stopPropagation();
     endDrag(false);
   };
-  onCleanup(() => endDrag(false));
+  onCleanup(() => { gone = true; endDrag(false); });
 
   const onPointerDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
     if (props.disabled) return;
@@ -101,7 +103,7 @@ export function Spinner(props: SpinnerProps) {
       <span>{props.label}</span>
       <input class="br-input sb-spinner-input" type="text" inputmode="decimal" role="spinbutton" disabled={props.disabled}
         aria-valuenow={props.value} aria-valuemin={props.min} aria-valuemax={props.max} value={text()}
-        onFocus={() => { editing = true; }} onInput={(event) => setText(event.currentTarget.value)} onBlur={commitText}
+        onFocus={() => { editing = true; }} onInput={(event) => setText(event.currentTarget.value)} onBlur={() => { if (!gone) commitText(); }}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); commitText(); editing = true; }
           else if (event.key === "Escape") { setText(formatSpinner(props.value, props.integer)); event.currentTarget.blur(); }

@@ -9,14 +9,19 @@ import { TrackView } from "../animation/TrackView";
 import { ComputeClient } from "../compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
 import { GroupDialog } from "../dialogs/GroupDialog";
+import { CurveWindow } from "../dialogs/CurveWindow";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
 import { MaterialEditor } from "../dialogs/MaterialEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
-import { addNode, setEnvironment, setRenderSettings, setSettings } from "../document/edits";
+import {
+  AlignDialog, ArrayDialog, CloneOptionsDialog, MirrorDialog, NamedSelectionsDialog, SnapshotDialog, SpacingDialog,
+  type ArraySettings, type MirrorSettings, type SpacingSettings,
+} from "../dialogs/ToolDialogs";
+import { addNode, removeSelectionSet, setEnvironment, setRenderSettings, setSelectionSet, setSettings, type CloneMode } from "../document/edits";
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
-import { isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode } from "../document/nodes";
+import { isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, renderFrames, type Scene } from "../document/scene";
 import { DocumentSession } from "../document/session";
@@ -30,7 +35,8 @@ import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
 import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
 import { isGroupHead, openMembers, selectionUnits, unitOf } from "../hierarchy/groups";
-import { ancestorsOf, inWorld, nodeById, parentOf, treeOrder } from "../hierarchy/links";
+import { alignNodes, arrayNodes, mirrorNodes, snapshotNodes, spaceNodes, transformCenter, type AlignSpec } from "../hierarchy/arrange";
+import { ancestorsOf, descendantsOf, inWorld, nodeById, parentOf, treeOrder } from "../hierarchy/links";
 import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
@@ -41,6 +47,7 @@ import {
 import { createCameraSlots } from "./cameraSlots";
 import { copyText } from "./clipboard";
 import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
+import type { CloneRequest } from "../interaction/tools";
 import type { Constraint } from "../interaction/constraints";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "./MenuBar";
@@ -52,6 +59,16 @@ import { PRODUCT_NAME, VERSION } from "./version";
 
 type Dialog = { kind: "scene" | "names" | "system" | "shortcuts" | "about" | "environment" | "render_setup" | "export" | "time" | "group" }
   | { kind: "discard"; then: () => void } | { kind: "import"; name: string; model: ImportedModel };
+/** A Tools menu dialog's preview: a gesture that OK keeps, the clones it made then selected, and Cancel drops. */
+interface Preview {
+  readonly ids: readonly string[];
+  readonly center: Vec3;
+  show(edit: (scene: Scene) => { scene: Scene; ids?: readonly string[] } | Scene): void;
+  keep(): void;
+  drop(): void;
+}
+type ToolDialog = { kind: "clone"; request: CloneRequest } | { kind: "snapshot" | "named_sets" }
+  | { kind: "mirror" | "array"; preview: Preview } | { kind: "align" | "spacing"; preview: Preview; other: string };
 const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
 
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
@@ -60,10 +77,13 @@ const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => 
 function kindLabel(node: ObjectNode): string {
   if (node.type === "mesh") return "Editable Mesh";
   if (node.type === "spline") return "Editable Spline";
+  if (node.type === "loft") return "Loft";
   if (node.type === "shape") return SHAPES[node.kind].label;
   if (node.type === "light") return LIGHT_LABELS[node.kind];
   if (node.type === "camera") return "Camera";
   if (node.type === "dummy") return "Dummy";
+  if (node.type === "target") return "Target";
+  if (node.type === "bone") return "Bone";
   if (node.type === "group") return "Group";
   return PRIMITIVES[node.kind].label;
 }
@@ -95,7 +115,32 @@ export function App(props: { view?: BraneView }) {
   const [dialog, setDialog] = createSignal<Dialog>();
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
   const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
-  const editing = createEditing(session, setNotice);
+  const [toolDialog, setToolDialog] = createSignal<ToolDialog>();
+  const [cloneMode, setCloneMode] = createSignal<CloneMode>("copy");
+  const editing = createEditing(session, setNotice, { cloneOptions: (request) => setToolDialog({ kind: "clone", request }) });
+  const [mirror, setMirror] = createSignal<MirrorSettings>({ axis: "x", offset: 0, clone: "none" });
+  const [array, setArray] = createSignal<ArraySettings>({ move: [0, 0, 0], rotate: [0, 0, 0], scale: [100, 100, 100], counts: [10, 1, 1], rows: [[0, 0, 0], [0, 0, 0]], mode: "copy" });
+  const [align, setAlign] = createSignal<AlignSpec>({ position: [true, true, true], current: "center", target: "center", orientation: [false, false, false], scale: [false, false, false] });
+  const [spacing, setSpacing] = createSignal<SpacingSettings>({ count: 5, follow: false, mode: "copy" });
+  /** Opens a previewing Tools dialog on the selection; its gesture is the dialog's until OK or Cancel. */
+  const previewing = (label: string): Preview | undefined => {
+    editing.interrupt();
+    const ids = session.selection();
+    if (ids.length === 0) return undefined;
+    const scene = session.scene();
+    const units = selectionUnits(scene, ids);
+    const center = transformCenter(scene, units, sceneBounds(scene, new Set(ids)));
+    const gesture = session.gesture(`${label} ${units.length === 1 ? nodeById(scene, units[0]!)?.name ?? "Object" : `${units.length} Objects`}`, ids);
+    let made: readonly string[] = ids;
+    return {
+      ids, center,
+      show: (edit) => gesture.update((base) => { const result = edit(base); if ("nodes" in result) return result; made = result.ids?.length ? result.ids : ids; return result.scene; }),
+      keep: () => { gesture.commit(); session.select(made); setToolDialog(undefined); },
+      drop: () => { gesture.cancel(); setToolDialog(undefined); },
+    };
+  };
+  /** An object's own bounds (a group's, its members'), for Align. */
+  const boundsOf = (scene: Scene, id: string) => sceneBounds(scene, new Set(isGroupHead(nodeById(scene, id)) ? [id, ...descendantsOf(scene, id)] : [id]));
   const playback = createPlayback(session);
   onCleanup(playback.stop);
   const selectionKeys = () => keyFramesOf(session.stored(), session.selection());
@@ -115,6 +160,8 @@ export function App(props: { view?: BraneView }) {
   const materials = createMaterialSlots(session, setNotice);
   const [materialEditor, setMaterialEditor] = createSignal(false);
   const [trackView, setTrackView] = createSignal(false);
+  /** The loft deformation curve open in its window, if any. */
+  const [curve, setCurve] = createSignal<{ loft: string; kind: "scale" | "twist" }>();
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
     result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
@@ -251,7 +298,16 @@ export function App(props: { view?: BraneView }) {
     attach: editing.attachSelection,
     detach: editing.detachSelection,
     explode: editing.explodeSelection,
-    cloneSelection: editing.cloneSelection,
+    cloneSelection: () => {
+      editing.interrupt();
+      if (session.selection().length > 0) setToolDialog({ kind: "clone", request: { copies: false, finish: (mode) => editing.cloneSelection(mode), cancel: () => undefined } });
+    },
+    mirror: () => { const preview = previewing("Mirror"); if (preview) setToolDialog({ kind: "mirror", preview }); },
+    array: () => { const preview = previewing("Array"); if (preview) setToolDialog({ kind: "array", preview }); },
+    align: () => editing.pickForTool("align", (target) => { const preview = previewing("Align"); if (preview) setToolDialog({ kind: "align", preview, other: target }); }),
+    snapshot: () => { editing.interrupt(); if (session.selection().length > 0) setToolDialog({ kind: "snapshot" }); },
+    spacing: () => editing.pickForTool("spacing", (path) => { const preview = previewing("Spacing Tool"); if (preview) setToolDialog({ kind: "spacing", preview, other: path }); }),
+    namedSelections: () => { editing.interrupt(); setToolDialog({ kind: "named_sets" }); },
     hideSelection: editing.hideSelection,
     hideUnselected: editing.hideUnselected,
     unhideAll: editing.unhideAll,
@@ -383,7 +439,7 @@ export function App(props: { view?: BraneView }) {
     const prevented = event.defaultPrevented;
     // F5 restricts moves to X here; it must never reload the Shell and drop unsaved work, even while typing.
     if (keyCode(event) === "F5" && !event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
-    if (prevented || event.isComposing || dialog() || isTypingTarget(event.target)) return;
+    if (prevented || event.isComposing || dialog() || toolDialog() || isTypingTarget(event.target)) return;
     const command = commandFor(event, mac);
     if (!command) return;
     event.preventDefault();
@@ -531,6 +587,7 @@ export function App(props: { view?: BraneView }) {
   const tools = <div class="sb-tools" role="toolbar" aria-label="Main toolbar">
     {toolButton("Link", "Select and Link: drag from an object to its new parent", () => editing.mainTool().kind === "link", actions.selectAndLink)}
     {toolButton("Unlink", "Unlink Selection", () => false, () => actions.unlinkSelection())}
+    {toolButton("IK", "Interactive IK: moving the end of a chain turns its joints after it", editing.ikMode, () => editing.toggleIk())}
     <span class="sb-tools-gap" aria-hidden="true" />
     {toolButton("Select", "Select Object (Q)", () => editing.mainTool().kind === "select", () => choose({ kind: "select" }))}
     {toolButton("Move", "Select and Move (W)", () => editing.mainTool().kind === "move", () => choose({ kind: "move" }))}
@@ -568,7 +625,10 @@ export function App(props: { view?: BraneView }) {
         onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
         subs={editing.subs} splines={editing.splines} onCollapse={editing.collapseStack}
-        onSplineTool={(kind) => choose(editing.mainTool().kind === kind ? { kind: "select" } : { kind })} splineTool={editing.mainTool().kind} />
+        onSplineTool={(kind) => choose(editing.mainTool().kind === kind ? { kind: "select" } : { kind })} splineTool={editing.mainTool().kind}
+        loft={{ ...editing.loft, picking: () => { const current = editing.mainTool(); return current.kind === "pick" ? current.purpose : undefined; },
+          editCurve: (loft, kind) => setCurve({ loft, kind }) }} motion={editing.motion}
+        ik={{ pickFollow: editing.pickFollow, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_follow"; } }} />
     </main>
     <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
     <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
@@ -614,8 +674,50 @@ export function App(props: { view?: BraneView }) {
           onDiscard={() => { const next = dialog(); closeDialog(); if (next?.kind === "discard") next.then(); }} />
       </Match>
     </Switch>
+    <Switch>
+      <Match when={(() => { const open = toolDialog(); return open?.kind === "clone" ? open : undefined; })()}>{(open) =>
+        <CloneOptionsDialog copies={open().request.copies} mode={cloneMode()}
+          onApply={(mode, count) => { const { request } = open(); setCloneMode(mode); setToolDialog(undefined); request.finish(mode, count); }}
+          onClose={() => { const { request } = open(); setToolDialog(undefined); request.cancel(); }} />}
+      </Match>
+      <Match when={(() => { const open = toolDialog(); return open?.kind === "mirror" ? open.preview : undefined; })()}>{(preview) =>
+        <MirrorDialog initial={mirror()} onClose={() => preview().drop()} onApply={(settings) => { setMirror(settings); preview().keep(); }}
+          onPreview={(settings) => preview().show((base) => mirrorNodes(base, preview().ids, settings.axis, preview().center, settings.offset, settings.clone === "none" ? undefined : settings.clone))} />}
+      </Match>
+      <Match when={(() => { const open = toolDialog(); return open?.kind === "array" ? open.preview : undefined; })()}>{(preview) =>
+        <ArrayDialog initial={array()} onClose={() => preview().drop()} onApply={(settings) => { setArray(settings); preview().keep(); }}
+          onPreview={(settings) => preview().show((base) => arrayNodes(base, preview().ids, settings, preview().center, settings.mode))} />}
+      </Match>
+      <Match when={(() => { const open = toolDialog(); return open?.kind === "align" ? open : undefined; })()}>{(open) =>
+        <AlignDialog target={nodeById(session.scene(), open().other)?.name ?? "Target"} initial={align()} onClose={() => open().preview.drop()}
+          onApply={(spec) => { setAlign(spec); open().preview.keep(); }}
+          onPreview={(spec) => open().preview.show((base) => alignNodes(base, open().preview.ids, open().other, spec, boundsOf))} />}
+      </Match>
+      <Match when={(() => { const open = toolDialog(); return open?.kind === "spacing" ? open : undefined; })()}>{(open) =>
+        <SpacingDialog path={nodeById(session.scene(), open().other)?.name ?? "Path"} initial={spacing()} onClose={() => open().preview.drop()}
+          onApply={(settings) => { setSpacing(settings); open().preview.keep(); }}
+          onPreview={(settings) => open().preview.show((base) => spaceNodes(base, open().preview.ids, open().other, settings.count, settings.follow, settings.mode))} />}
+      </Match>
+      <Match when={toolDialog()?.kind === "snapshot"}>
+        <SnapshotDialog frame={session.frame()} start={session.scene().time.start} end={session.scene().time.end} onClose={() => setToolDialog(undefined)}
+          onApply={(frames, mode) => {
+            setToolDialog(undefined);
+            const ids = session.selection();
+            const made = snapshotNodes(session.scene(), ids, frames, mode).ids;
+            session.apply("Snapshot", (scene) => snapshotNodes(scene, ids, frames, mode).scene, made);
+          }} />
+      </Match>
+      <Match when={toolDialog()?.kind === "named_sets"}>
+        <NamedSelectionsDialog sets={session.scene().selectionSets} selected={session.selection().length} onClose={() => setToolDialog(undefined)}
+          present={(set) => set.nodes.filter((id) => nodeById(session.scene(), id)).length}
+          onCreate={(name) => session.apply(`Named Selection Set ${name}`, (scene) => setSelectionSet(scene, name, session.selection()))}
+          onChoose={(name) => session.select(session.scene().selectionSets.find((set) => set.name === name)?.nodes.filter((id) => nodeById(session.scene(), id)) ?? [])}
+          onRemove={(name) => session.apply(`Delete Named Selection Set ${name}`, (scene) => removeSelectionSet(scene, name))} />
+      </Match>
+    </Switch>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
     <Show when={trackView()}><TrackView session={session} onClose={() => setTrackView(false)} /></Show>
+    <Show when={curve()}>{(open) => <CurveWindow session={session} loft={open().loft} kind={open().kind} onClose={() => setCurve(undefined)} />}</Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
         onSave={saveImage} onClose={() => setFrameOpen(false)}

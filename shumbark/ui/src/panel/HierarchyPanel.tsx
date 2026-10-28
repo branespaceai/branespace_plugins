@@ -1,11 +1,20 @@
 import { Button } from "@brane-uikit";
-import { Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { object } from "../document/edits";
+import type { IkSettings, JointAxis, ObjectNode } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { selectionUnits } from "../hierarchy/groups";
+import { applyIk, ikChain, ikOf, setIk } from "../hierarchy/ik";
 import { childrenOf, nodeById, parentOf } from "../hierarchy/links";
 import type { PivotMode } from "../interaction/tools";
 import { Rollout } from "./Rollout";
+import { Spinner } from "./Spinner";
+
+/** Bind Position's pick, and whether it waits for a click. */
+export interface IkCommands {
+  pickFollow(): void;
+  picking(): boolean;
+}
 
 /** The pivot commands the Hierarchy tab offers. */
 export interface PivotCommands {
@@ -21,9 +30,10 @@ export interface PivotCommands {
 /**
  * The Command Panel's Hierarchy tab, as the classic panel had it: Adjust Pivot, whose two buttons make Move,
  * Rotate and Scale change only the selection's pivots or only their geometry, with the alignments for each,
- * and Reset Pivot; and Link Info, which says what the selected object hangs from and what hangs from it.
+ * and Reset Pivot; Link Info, which says what the selected object hangs from and what hangs from it; and IK,
+ * where the object's joint, whether it ends chains, and what it follows when IK is applied are set.
  */
-export function HierarchyPanel(props: { session: DocumentSession; mode: PivotMode; onMode(mode: PivotMode): void; commands: PivotCommands }) {
+export function HierarchyPanel(props: { session: DocumentSession; mode: PivotMode; onMode(mode: PivotMode): void; commands: PivotCommands; ik?: IkCommands }) {
   const { session } = props;
   const units = () => selectionUnits(session.scene(), session.selection());
   const single = () => (units().length === 1 ? object(session.scene(), units()[0]) : undefined);
@@ -64,6 +74,59 @@ export function HierarchyPanel(props: { session: DocumentSession; mode: PivotMod
           {hanging(node().id) === 0 ? "Nothing hangs from it." : hanging(node().id) === 1 ? "1 object hangs from it." : `${hanging(node().id)} objects hang from it.`}
         </p>}
       </Show>
+    </Rollout>
+    <Show when={single()}>{(node) => <IkRollouts session={session} node={node()} commands={props.ik} />}</Show>
+  </>;
+}
+
+const AXES = ["X", "Y", "Z"] as const;
+
+/** The selected object's IK: Object Parameters (Terminator, Bind Position, Apply IK) and Rotational Joints. */
+function IkRollouts(props: { session: DocumentSession; node: ObjectNode; commands: IkCommands | undefined }) {
+  const { session } = props;
+  const ik = () => ikOf(props.node);
+  const chain = () => ikChain(session.scene(), props.node.id);
+  const name = (id: string) => nodeById(session.scene(), id)?.name ?? "(gone)";
+  const change = (label: string, next: (settings: IkSettings) => IkSettings) => session.apply(`${label} of ${props.node.name}`, (scene) => setIk(scene, props.node.id, next));
+  const joint = (axis: number, next: Partial<JointAxis>) => change(`${AXES[axis]} Joint`, (settings) => ({
+    ...settings, joints: settings.joints.map((item, at) => (at === axis ? { ...item, ...next } : item)) as unknown as IkSettings["joints"],
+  }));
+  const [start, setStart] = createSignal(session.scene().time.start);
+  const [end, setEnd] = createSignal(session.scene().time.end);
+  const follow = () => ik().follow;
+  return <>
+    <Rollout title="IK: Object Parameters">
+      <label class="sb-check"><input type="checkbox" checked={ik().terminator}
+        onChange={(event) => { const on = event.currentTarget.checked; change("Terminator", (settings) => ({ ...settings, terminator: on })); }} /><span>Terminator</span></label>
+      <p class="sb-panel-note">{chain().length ? `IK turns ${chain().map(name).join(", ")}.` : "Nothing above it for IK to turn: link it under the joints of a chain."}</p>
+      <div class="sb-motion-source">
+        <span>Bind Position: {follow() === undefined ? "none" : name(follow()!)}</span>
+        <Show when={props.commands}>{(commands) =>
+          <Button variant="secondary" size="small" aria-pressed={commands().picking()} onClick={() => commands().pickFollow()}>Pick</Button>}
+        </Show>
+        <Button variant="quiet" size="small" disabled={follow() === undefined}
+          onClick={() => change("Unbind", (settings) => { const { follow: _, ...rest } = settings; return rest; })}>None</Button>
+      </div>
+      <Spinner label="Start:" value={start()} min={-1e6} max={1e6} integer rate={1} onCommit={setStart} />
+      <Spinner label="End:" value={end()} min={-1e6} max={1e6} integer rate={1} onCommit={setEnd} />
+      <Button variant="secondary" size="small" disabled={follow() === undefined || chain().length === 0}
+        title="Key the chain at every frame from Start to End, its end reaching for what it is bound to"
+        onClick={() => session.apply(`Apply IK to ${props.node.name}`, (scene) => applyIk(scene, props.node.id, start(), end()) ?? scene)}>Apply IK</Button>
+    </Rollout>
+    <Rollout title="IK: Rotational Joints">
+      <For each={AXES}>{(axis, index) =>
+        <div class="sb-joint">
+          <span class="sb-joint-axis">{axis} Axis</span>
+          <label class="sb-check"><input type="checkbox" checked={ik().joints[index()]!.active}
+            onChange={(event) => joint(index(), { active: event.currentTarget.checked })} /><span>Active</span></label>
+          <label class="sb-check"><input type="checkbox" checked={ik().joints[index()]!.limited}
+            onChange={(event) => joint(index(), { limited: event.currentTarget.checked })} /><span>Limited</span></label>
+          <Spinner label="From:" value={ik().joints[index()]!.from} min={-36000} max={ik().joints[index()]!.to} rate={1} disabled={!ik().joints[index()]!.limited}
+            onCommit={(from) => joint(index(), { from })} />
+          <Spinner label="To:" value={ik().joints[index()]!.to} min={ik().joints[index()]!.from} max={36000} rate={1} disabled={!ik().joints[index()]!.limited}
+            onCommit={(to) => joint(index(), { to })} />
+        </div>}
+      </For>
     </Rollout>
   </>;
 }

@@ -60,20 +60,45 @@ export const CAMERA_PREFIX = "Camera";
 export const CAMERA_PARAMS: readonly ParamSpec[] = [
   amount("fov", "FOV (degrees)", 45, 1, 175), { ...length("target_distance", "Target Distance", 160), min: 1e-3 },
 ];
+/** A target camera sees out to its target, so it shows no Target Distance of its own. */
+export const TARGET_CAMERA_PARAMS: readonly ParamSpec[] = CAMERA_PARAMS.filter((spec) => spec.key !== "target_distance");
+
+export const BONE_KIND = "bone";
+export const BONE_PREFIX = "Bone";
+/** A bone's fin is Width across; Length is how far the last bone of a chain reaches, which has no bone after it. */
+export const BONE_PARAMS: readonly ParamSpec[] = [{ ...length("length", "Length", 10), min: 1e-3 }, { ...length("width", "Width", 4), min: 1e-3 }];
 
 export const DUMMY_KIND = "dummy";
 /** A dummy's box is as wide as its Size every way, round its pivot. */
 export const DUMMY_PARAMS: readonly ParamSpec[] = [{ ...length("size", "Size", 20), min: 1e-3 }];
 export const GROUP_KIND = "group";
 export const GROUP_PREFIX = "Group";
+export const TARGET_KIND = "target";
+/** A target is named after what looks at it, as Camera001.Target. */
+export const targetName = (owner: string) => `${owner.slice(0, 113)}.Target`;
 
 export const isLightKind = (value: string): value is LightKind => (LIGHT_KINDS as readonly string[]).includes(value);
 
-/** What a click places: a light of some kind, a free camera or a dummy. */
-export type PlaceKind = LightKind | typeof CAMERA_KIND | typeof DUMMY_KIND;
-export const isPlaceKind = (value: string): value is PlaceKind => value === CAMERA_KIND || value === DUMMY_KIND || isLightKind(value);
-export const placeSpecs = (kind: PlaceKind): readonly ParamSpec[] => (kind === CAMERA_KIND ? CAMERA_PARAMS : kind === DUMMY_KIND ? DUMMY_PARAMS : LIGHT_PARAMS[kind]);
+/** Target lights and cameras: a drag runs from where one stands to the target it looks at, made with it. */
+export const AIMED_KINDS = ["target_spot", "target_direct", "target_camera"] as const;
+export type AimedKind = (typeof AIMED_KINDS)[number];
+export const isAimedKind = (value: string): value is AimedKind => (AIMED_KINDS as readonly string[]).includes(value);
+/** What each makes besides its target, and its name prefix: Spot001, Direct001, Camera001. */
+export const AIMED: Readonly<Record<AimedKind, { readonly base: LightKind | typeof CAMERA_KIND; readonly label: string; readonly prefix: string }>> = {
+  target_spot: { base: "spot", label: "Target Spot", prefix: "Spot" },
+  target_direct: { base: "directional", label: "Target Direct", prefix: "Direct" },
+  target_camera: { base: CAMERA_KIND, label: "Target Camera", prefix: CAMERA_PREFIX },
+};
+
+/** What a click places (a light of some kind, a free camera or a dummy), or a drag aims. */
+export type PlaceKind = LightKind | typeof CAMERA_KIND | typeof DUMMY_KIND | AimedKind;
+export const isPlaceKind = (value: string): value is PlaceKind => value === CAMERA_KIND || value === DUMMY_KIND || isLightKind(value) || isAimedKind(value);
+export const placeSpecs = (kind: PlaceKind): readonly ParamSpec[] => (kind === "target_camera" ? TARGET_CAMERA_PARAMS : isAimedKind(kind) ? placeSpecs(AIMED[kind].base)
+  : kind === CAMERA_KIND ? CAMERA_PARAMS : kind === DUMMY_KIND ? DUMMY_PARAMS : LIGHT_PARAMS[kind]);
 /** The rollouts of what a click places. */
-export const placeGroups = (kind: PlaceKind): readonly ParamGroup[] => (isLightKind(kind) ? LIGHT_GROUPS[kind] : [{ title: "Parameters", specs: placeSpecs(kind) }]);
-export const placeLabel = (kind: PlaceKind): string => (kind === CAMERA_KIND ? "Free Camera" : kind === DUMMY_KIND ? "Dummy" : LIGHT_LABELS[kind]);
-export const placePrefix = (kind: PlaceKind): string => (kind === CAMERA_KIND ? CAMERA_PREFIX : kind === DUMMY_KIND ? "Dummy" : LIGHT_PREFIXES[kind]);
+export const placeGroups = (kind: PlaceKind): readonly ParamGroup[] => {
+  const base = isAimedKind(kind) ? AIMED[kind].base : kind;
+  return isLightKind(base) ? LIGHT_GROUPS[base] : [{ title: "Parameters", specs: placeSpecs(kind) }];
+};
+export const placeLabel = (kind: PlaceKind): string => (isAimedKind(kind) ? AIMED[kind].label : kind === CAMERA_KIND ? "Free Camera" : kind === DUMMY_KIND ? "Dummy" : LIGHT_LABELS[kind]);
+export const placePrefix = (kind: PlaceKind): string => (isAimedKind(kind) ? AIMED[kind].prefix : kind === CAMERA_KIND ? CAMERA_PREFIX : kind === DUMMY_KIND ? "Dummy" : LIGHT_PREFIXES[kind]);

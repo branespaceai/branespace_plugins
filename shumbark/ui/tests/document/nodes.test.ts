@@ -33,8 +33,8 @@ describe("scene nodes", () => {
   });
 
   it("keep nodes of unknown kinds verbatim and refuse duplicate ids in a scene", () => {
-    const foreign = { id: "n7", kind: "loft", name: "Loft001", path: [1, 2] };
-    expect(nodeFromJson(foreign)).toEqual({ type: "foreign", id: "n7", name: "Loft001", kind: "loft", raw: foreign });
+    const foreign = { id: "n7", kind: "scatter", name: "Scatter001", source: [1, 2] };
+    expect(nodeFromJson(foreign)).toEqual({ type: "foreign", id: "n7", name: "Scatter001", kind: "scatter", raw: foreign });
     const json = { ...sceneToJson(newScene()), nodes: [box(), box()] };
     expect(() => sceneFromJson(json)).toThrow(/share an id/);
   });

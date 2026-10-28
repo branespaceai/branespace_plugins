@@ -18,9 +18,10 @@ export interface ParametersProps {
   keyed?: (key: string) => boolean;
 }
 
-/** Change per pixel dragged: lengths follow the grid, angles a degree, plain numbers 1/200 of their range. */
+/** Change per pixel dragged: lengths follow the grid, angles a degree, plain numbers their step or 1/200 of their range. */
 function rate(spec: ParamSpec, lengthRate: number): number {
   if (spec.type === "length") return lengthRate;
+  if (spec.step !== undefined) return spec.step;
   if (spec.type === "angle") return 1;
   return ((spec.max ?? 1) - (spec.min ?? 0)) / 200;
 }

@@ -1,25 +1,29 @@
 /**
- * Lights, cameras and dummies drawn as line icons in every viewport, as in the classic modeller: yellow lights,
- * blue cameras, cyan dummies, white while selected. Light and camera icons are sized from the home grid, a
- * dummy by its own Size, and each is drawn in the object's own space with its scale (its parents' included)
- * applied; a selected spot light also shows its hotspot and falloff cones, a directional light its beam and a
- * camera its field of view out to the target distance, none of which is picked.
+ * Lights, cameras, their targets and dummies drawn as line icons in every viewport, as in the classic modeller:
+ * yellow lights, blue cameras, cyan dummies, white while selected; a target is a small box in the colour of what
+ * looks at it, and a line runs from a target light or camera to its target. A bone is a diamond fin from its
+ * pivot to its first child bone, or Length along its X when it has none. Light and camera icons are sized from
+ * the home grid, a dummy by its own Size, and each is drawn in the object's own space with its scale (its
+ * parents' included) applied; a selected spot light also shows its hotspot and falloff cones, a directional light
+ * its beam and a camera its field of view out to the target distance. Only the icons themselves are picked.
  */
-import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4 } from "three";
-import type { CameraNode, DummyNode, LightNode, ObjectNode, SceneNode } from "../document/nodes";
+import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, Vector3 } from "three";
+import type { BoneNode, CameraNode, DummyNode, LightNode, ObjectNode, SceneNode, TargetNode, Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
-import { inWorld } from "../hierarchy/links";
+import { childrenOf, inWorld, nodeById, worldMatrix } from "../hierarchy/links";
 import { num } from "../geometry/objects/params";
 import { FROZEN_COLOR, SELECTION_COLOR } from "./objects";
 
-export type IconNode = LightNode | CameraNode | DummyNode;
-export const isIcon = (node: SceneNode): node is IconNode => node.type === "light" || node.type === "camera" || node.type === "dummy";
+export type IconNode = LightNode | CameraNode | DummyNode | TargetNode | BoneNode;
+export const isIcon = (node: SceneNode): node is IconNode =>
+  node.type === "light" || node.type === "camera" || node.type === "dummy" || node.type === "target" || node.type === "bone";
 
 export const ICON_LAYER = 10;
 export const LIGHT_ICON_COLOR = 0xffe15a;
 export const CAMERA_ICON_COLOR = 0x6ab0ff;
 export const DUMMY_ICON_COLOR = 0x3ec8c0;
+export const BONE_ICON_COLOR = 0xe0b46a;
 const CONE_COLOR = 0x9fd4ff;
 /** Spot cones and directional beams reach this many icon sizes. */
 const BEAM = 6;
@@ -45,11 +49,35 @@ function dummyBox(out: number[], size: number): void {
   }
 }
 
-/** The icon's lines as point pairs (x, y, z each) in the icon's space; the part that picking uses. */
-export function iconLines(node: IconNode, size: number): Float32Array {
+/** Where a bone's fin ends in its own space: at its first child bone, or Length along its X. */
+export function boneEnd(scene: Scene, node: BoneNode): Vec3 {
+  const child = childrenOf(scene, node.id).map((id) => nodeById(scene, id)).find((item) => item?.type === "bone") as BoneNode | undefined;
+  return child ? child.transform.position : [num(node.params, "length"), 0, 0];
+}
+
+/** A diamond from the pivot to `end`, Width across a little way along it. */
+function boneFin(out: number[], end: Vec3, width: number): void {
+  const axis = new Vector3(...end);
+  const length = axis.length();
+  if (length < 1e-9) return;
+  const along = axis.clone().normalize();
+  const side = new Vector3(...(Math.abs(along.z) < 0.9 ? [0, 0, 1] : [0, 1, 0]) as Vec3).cross(along).normalize().multiplyScalar(width / 2);
+  const other = along.clone().cross(side);
+  const middle = along.clone().multiplyScalar(Math.min(length * 0.2, width));
+  const corners = [middle.clone().add(side), middle.clone().add(other), middle.clone().sub(side), middle.clone().sub(other)];
+  corners.forEach((corner, index) => {
+    const next = corners[(index + 1) % 4]!;
+    out.push(0, 0, 0, corner.x, corner.y, corner.z, corner.x, corner.y, corner.z, next.x, next.y, next.z, corner.x, corner.y, corner.z, ...end);
+  });
+}
+
+/** The icon's lines as point pairs (x, y, z each) in the icon's space; the part that picking uses. A bone's fin runs to `end` (see boneEnd). */
+export function iconLines(node: IconNode, size: number, end?: Vec3): Float32Array {
   const out: number[] = [];
-  if (node.type === "camera") cameraBody(out, size);
+  if (node.type === "bone") boneFin(out, end ?? [num(node.params, "length"), 0, 0], num(node.params, "width"));
+  else if (node.type === "camera") cameraBody(out, size);
   else if (node.type === "dummy") dummyBox(out, num(node.params, "size"));
+  else if (node.type === "target") dummyBox(out, size * 0.4);
   else if (node.kind === "omni") octahedron(out, size * 0.5);
   else if (node.kind === "spot") { octahedron(out, size * 0.3); cone(out, size * 1.2, size * 0.45, 8, true); }
   else { octahedron(out, size * 0.3); tube(out, size * 0.35, 0, -size * 1.4, 8); arrow(out, size * 1.4, size); }
@@ -70,7 +98,7 @@ export function coneLines(node: IconNode, size: number): Float32Array {
       const [nx, ny] = corners[(index + 1) % 4]!;
       out.push(0, 0, 0, x, y, -distance, x, y, -distance, nx, ny, -distance);
     });
-  } else if (node.type === "dummy") {
+  } else if (node.type === "dummy" || node.type === "target" || node.type === "bone") {
     return new Float32Array(0);
   } else if (node.kind === "spot") {
     const length = size * BEAM;
@@ -146,12 +174,23 @@ interface Entry {
   node: IconNode;
   selected: boolean;
   size: number;
+  /** The icon's own colour: a target's is that of what looks at it. */
+  color: number;
+  /** Where the target of a target light or camera stands, in the world. */
+  aimAt: Vector3 | undefined;
+  /** Where a bone's fin ends (see boneEnd). */
+  end: Vec3 | undefined;
   readonly group: Group;
   readonly body: LineSegments<BufferGeometry, LineBasicMaterial>;
   readonly cone: LineSegments<BufferGeometry, LineBasicMaterial>;
+  /** The line to the target, in the body's colour. */
+  readonly aim: LineSegments<BufferGeometry, LineBasicMaterial>;
 }
 
-/** The scene's lights and cameras as icons, updated incrementally like the objects. */
+const paramsOf = (node: IconNode) => ("params" in node ? node.params : undefined);
+const sameAim = (a: Vector3 | undefined, b: Vector3 | undefined) => (a === undefined ? b === undefined : b !== undefined && a.equals(b));
+
+/** The scene's lights, cameras, targets and dummies as icons, updated incrementally like the objects. */
 export class SceneIcons {
   readonly root = new Group();
   readonly #entries = new Map<string, Entry>();
@@ -165,21 +204,31 @@ export class SceneIcons {
     const selected = new Set(selection);
     const size = iconSize(scene.grid.spacing);
     const shown = new Set<string>();
+    // What each target's colour comes from: the light or camera that looks at it.
+    const owners = new Map<string, number>();
+    for (const node of scene.nodes) {
+      const look = node.type === "light" || node.type === "camera" ? node.motion?.rotation?.node : undefined;
+      if (look !== undefined && !owners.has(look)) owners.set(look, iconColor(node as ObjectNode));
+    }
     let changed = false;
     for (const stored of scene.nodes) {
       if (!isIcon(stored) || stored.hidden) continue;
-      // Each icon stands where the scene's links put it; a node that hangs from nothing stands as it is.
+      // Each icon stands where the scene's links and controllers put it; a node with neither stands as it is.
       const node = inWorld(scene, stored);
       shown.add(node.id);
       const isSelected = selected.has(node.id);
+      const color = stored.type === "target" ? owners.get(stored.id) ?? DUMMY_ICON_COLOR : iconColor(stored);
+      const look = stored.type === "light" || stored.type === "camera" ? stored.motion?.rotation?.node : undefined;
+      const aimAt = look !== undefined && nodeById(scene, look) ? new Vector3().setFromMatrixPosition(worldMatrix(scene, look)) : undefined;
+      const end = stored.type === "bone" ? boneEnd(scene, stored) : undefined;
       const entry = this.#entries.get(node.id);
       if (!entry) {
-        this.#entries.set(node.id, this.#create(node, isSelected, size));
+        this.#entries.set(node.id, this.#create(node, isSelected, size, color, aimAt, end));
         changed = true;
-      } else if (entry.node !== node || entry.selected !== isSelected || entry.size !== size) {
-        const previous = entry.node;
-        Object.assign(entry, { node, selected: isSelected });
-        if (previous.params !== node.params || previous.transform.scale !== node.transform.scale || entry.size !== size) {
+      } else if (entry.node !== node || entry.selected !== isSelected || entry.size !== size || entry.color !== color || !sameAim(entry.aimAt, aimAt) || entry.end !== end) {
+        const previous = entry.node, ended = entry.end;
+        Object.assign(entry, { node, selected: isSelected, color, aimAt, end });
+        if (paramsOf(previous) !== paramsOf(node) || previous.transform.scale !== node.transform.scale || entry.size !== size || ended !== end) {
           entry.size = size;
           this.#setLines(entry);
         }
@@ -190,16 +239,15 @@ export class SceneIcons {
     for (const [id, entry] of this.#entries) {
       if (shown.has(id)) continue;
       this.root.remove(entry.group);
-      entry.body.geometry.dispose();
-      entry.cone.geometry.dispose();
-      entry.body.material.dispose();
+      this.#disposeEntry(entry);
       this.#entries.delete(id);
       changed = true;
     }
     if (changed) {
       this.#reach = 0;
       for (const { node, size: drawn } of this.#entries.values()) {
-        const reach = node.type === "camera" ? num(node.params, "target_distance") : node.type === "dummy" ? num(node.params, "size") : drawn * BEAM;
+        const reach = node.type === "camera" ? num(node.params, "target_distance") : node.type === "dummy" ? num(node.params, "size") : node.type === "target" ? drawn
+          : node.type === "bone" ? num(node.params, "length") + num(node.params, "width") : drawn * BEAM;
         this.#reach = Math.max(this.#reach, Math.hypot(...node.transform.position) + reach);
       }
     }
@@ -207,21 +255,29 @@ export class SceneIcons {
   }
 
   dispose(): void {
-    for (const entry of this.#entries.values()) { entry.body.geometry.dispose(); entry.cone.geometry.dispose(); entry.body.material.dispose(); }
+    for (const entry of this.#entries.values()) this.#disposeEntry(entry);
     this.#entries.clear();
     this.#coneMaterial.dispose();
   }
 
-  #create(node: IconNode, selected: boolean, size: number): Entry {
+  #disposeEntry(entry: Entry): void {
+    entry.body.geometry.dispose();
+    entry.cone.geometry.dispose();
+    entry.aim.geometry.dispose();
+    entry.body.material.dispose();
+  }
+
+  #create(node: IconNode, selected: boolean, size: number, color: number, aimAt: Vector3 | undefined, end: Vec3 | undefined): Entry {
     const group = new Group();
     group.matrixAutoUpdate = false;
+    const material = new LineBasicMaterial();
     const entry: Entry = {
-      node, selected, size, group,
-      body: new LineSegments(new BufferGeometry(), new LineBasicMaterial()), cone: new LineSegments(new BufferGeometry(), this.#coneMaterial),
+      node, selected, size, color, aimAt, end, group,
+      body: new LineSegments(new BufferGeometry(), material), cone: new LineSegments(new BufferGeometry(), this.#coneMaterial),
+      aim: new LineSegments(new BufferGeometry(), material),
     };
-    entry.body.layers.set(ICON_LAYER);
-    entry.cone.layers.set(ICON_LAYER);
-    group.add(entry.body, entry.cone);
+    for (const part of [entry.body, entry.cone, entry.aim]) part.layers.set(ICON_LAYER);
+    group.add(entry.body, entry.cone, entry.aim);
     this.#setLines(entry);
     this.#update(entry);
     this.root.add(group);
@@ -236,7 +292,7 @@ export class SceneIcons {
       return geometry;
     };
     entry.body.geometry.dispose();
-    entry.body.geometry = lines(iconLines(entry.node, entry.size));
+    entry.body.geometry = lines(iconLines(entry.node, entry.size, entry.end));
     entry.cone.geometry.dispose();
     entry.cone.geometry = lines(coneLines(entry.node, entry.size));
   }
@@ -245,9 +301,19 @@ export class SceneIcons {
     const { node, selected } = entry;
     iconMatrix(node, entry.group.matrix);
     entry.group.matrixWorldNeedsUpdate = true;
-    entry.body.material.color.setHex(node.frozen ? FROZEN_COLOR : selected ? SELECTION_COLOR : iconColor(node as ObjectNode));
+    entry.body.material.color.setHex(node.frozen ? FROZEN_COLOR : selected ? SELECTION_COLOR : entry.color);
     entry.cone.visible = selected;
+    entry.aim.visible = entry.aimAt !== undefined;
+    if (entry.aimAt) {
+      // The line runs in the icon's space, from its pivot to the target.
+      const end = entry.aimAt.clone().applyMatrix4(entry.group.matrix.clone().invert());
+      entry.aim.geometry.dispose();
+      entry.aim.geometry = new BufferGeometry();
+      entry.aim.geometry.setAttribute("position", new BufferAttribute(new Float32Array([0, 0, 0, end.x, end.y, end.z]), 3));
+      entry.aim.geometry.computeBoundingSphere();
+    }
   }
 }
 
-export const iconColor = (node: ObjectNode) => (node.type === "camera" ? CAMERA_ICON_COLOR : node.type === "dummy" ? DUMMY_ICON_COLOR : LIGHT_ICON_COLOR);
+export const iconColor = (node: ObjectNode) => (node.type === "camera" ? CAMERA_ICON_COLOR : node.type === "dummy" || node.type === "target" ? DUMMY_ICON_COLOR
+  : node.type === "bone" ? BONE_ICON_COLOR : LIGHT_ICON_COLOR);
