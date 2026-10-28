@@ -50,7 +50,8 @@ remain in place. Third-party code and assets retain their own licenses; this
 repository-wide declaration does not relicense them. Distributable plugin packages
 must carry the applicable license text and third-party notices.
 
-The approved repository layout intentionally retains these 47 cohesive plugin
-folders at the monorepo root despite the usual 15-entry structure limit;
-README.md, .gitignore and LICENSE are standard repository metadata. This bounded root
-layout choice does not exempt plugin internals from their structural rules.
+The approved source layout allows 62 tracked top-level entries: 59 plugin
+folders and the README.md, .gitignore and LICENSE metadata files. This includes
+provider.vllm under the owner's corrected 62-entry approval of 2026-10-26.
+This bounded root layout choice does not exempt plugin internals from their
+structural rules.

@@ -261,12 +261,68 @@ class OpenAIHTTPTransportParentTests(unittest.TestCase):
             )
 
         self.assertEqual(response, b"firstsecond")
-        self.assertEqual(
-            observed,
-            [(invoking_thread, b"first"), (invoking_thread, b"second")],
-        )
+        self.assertEqual(b"".join(chunk for _, chunk in observed), b"firstsecond")
+        self.assertTrue(all(owner == invoking_thread for owner, _ in observed))
         self.assertEqual(process.wait_calls, 1)
         self.assertEqual(process.kill_calls, 0)
+
+    def test_already_received_frames_are_coalesced_under_existing_read_bound(self) -> None:
+        header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        chunks = (b"a" * 32768, b"b" * 32768, b"c")
+        process = StreamingOutputProcess(
+            b"".join(
+                header.pack(transport._HTTP_TRANSPORT_CHUNK, len(chunk)) + chunk for chunk in chunks
+            )
+            + header.pack(transport._HTTP_TRANSPORT_SUCCESS, 0)
+        )
+        observed = []
+
+        # Preload the framed backlog deterministically; this is not a network wait.
+        thread_factory = threading.Thread
+
+        def reader(**kwargs):
+            if kwargs.get("name") == "branespace-openai-http-stream-reader":
+                return SimpleNamespace(start=kwargs["target"], join=lambda **_: None)
+            return thread_factory(**kwargs)
+
+        with (
+            patch.object(transport.subprocess, "Popen", return_value=process),
+            patch.object(transport.threading, "Thread", side_effect=reader),
+        ):
+            result = transport.run_openai_http_transport_process(
+                openai_request(), timeout=1, on_chunk=observed.append
+            )
+        self.assertEqual(result, b"".join(chunks))
+        self.assertEqual(observed, [chunks[0] + chunks[1], chunks[2]])
+
+    def test_first_chunk_is_released_before_waiting_for_more_input(self) -> None:
+        header = transport._HTTP_TRANSPORT_FRAME_HEADER
+        first = header.pack(transport._HTTP_TRANSPORT_CHUNK, 5) + b"first"
+        release = threading.Event()
+
+        class GatedOutput(io.BytesIO):
+            def read(self, size=-1):
+                if self.tell() >= len(first) and not release.wait(1):
+                    raise TimeoutError("first chunk was not released")
+                return super().read(size)
+
+        process = StreamingOutputProcess(b"")
+        process.stdout = GatedOutput(first + header.pack(transport._HTTP_TRANSPORT_SUCCESS, 0))
+        observed = []
+
+        def receive(chunk):
+            observed.append(chunk)
+            release.set()
+
+        try:
+            with patch.object(transport.subprocess, "Popen", return_value=process):
+                result = transport.run_openai_http_transport_process(
+                    openai_request(), timeout=2, on_chunk=receive
+                )
+        finally:
+            release.set()
+        self.assertEqual(result, b"first")
+        self.assertEqual(observed, [b"first"])
 
     def test_streaming_aggregate_limit_accepts_exact_and_rejects_plus_one(self) -> None:
         frame_header = transport._HTTP_TRANSPORT_FRAME_HEADER
@@ -292,7 +348,7 @@ class OpenAIHTTPTransportParentTests(unittest.TestCase):
                         ),
                         b"".join(chunks),
                     )
-                    self.assertEqual(observed, list(chunks))
+                    self.assertEqual(b"".join(observed), b"".join(chunks))
                 else:
                     with self.assertRaises(transport.OpenAIHttpTransportError) as raised:
                         transport.run_openai_http_transport_process(

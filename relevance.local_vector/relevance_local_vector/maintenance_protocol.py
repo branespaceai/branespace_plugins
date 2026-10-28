@@ -11,6 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    projection_request_digest,
+)
+
 from .constants import (
     HOST_PROJECTION_PROVIDER_RECEIPT_SCHEMA_ID,
     HOST_PROJECTION_PROVIDER_RECOVERY_OUTCOME_SCHEMA_ID,
@@ -274,7 +278,7 @@ def _parse_request(request: Any) -> _MaintenanceRequest:
                 failure()
     return _MaintenanceRequest(
         payload=payload,
-        request_digest=canonical_digest(payload),
+        request_digest=projection_request_digest(payload),
         operation_id=operation_id,
         operation_digest=operation_digest,
         phase=phase,
@@ -499,6 +503,17 @@ def _validate_provider_receipt(
         failure()
     indexed_through = require_revision(receipt["indexed_through_revision"])
     if indexed_through > request.canonical_corpus_revision:
+        failure()
+    if request.operation_kind == "apply" and indexed_through != request.indexed_through_revision:
+        failure()
+    if (
+        request.operation_kind == "finalize"
+        and indexed_through != request.canonical_corpus_revision
+    ):
+        failure()
+    if request.operation_kind != "finalize" and receipt["coverage"] != (
+        "complete" if indexed_through == request.canonical_corpus_revision else "lagging"
+    ):
         failure()
     if request.operation_kind == "seed" and (
         request.base_generation is None

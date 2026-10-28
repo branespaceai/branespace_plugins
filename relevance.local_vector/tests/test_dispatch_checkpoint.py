@@ -1,602 +1,594 @@
-"""Recover nondispatched work only when every prior model effect has exact proof."""
+"""Provider receipt recovery through the current typed selected-storage boundary.
 
-import tempfile
+This transactional in-memory port double tests provider decisions, not database
+adapters. Core's integration/relevance/storage tests own real adapter custody.
+No private SQL schema, model server or live instance is used here.
+"""
+
+import copy
+import json
 import unittest
-from pathlib import Path
+from dataclasses import replace
+from types import SimpleNamespace
 
+from branespace.app.services.relevance.maintenance.worker_protocol import (
+    RelevanceHostProjectionWorkerRequest,
+)
+from branespace.kernel.domain.relevance.host_projection_jobs import (
+    RelevanceHostProjectionBaseGeneration,
+    RelevanceHostProjectionOperation,
+)
+from branespace.kernel.domain.substrate.objects import ObjectId
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    ProjectionOperationState as Operation,
+)
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    ProjectionPublicationState as Publication,
+)
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    ProjectionSeedPage,
+    ProjectionStorageBinding,
+    ProjectionStorageUnavailable,
+    RecordVectorReference,
+)
 from support import (
     HostEmbeddingUnavailable,
-    ProviderDatabase,
-    RecoveryContext,
-    WorkerContext,
     base_generation_from_worker,
+    embedding_response,
+    identifier_uuid,
     projection_item,
     run_worker,
+    vector_space,
     worker_request,
 )
 
+from relevance_local_vector.maintenance import maintain_host_projection
 from relevance_local_vector.validation import LocalVectorRelevanceError
 
 
+class SelectedState:
+    """Shared durable-state stand-in; contexts are replaced between attempts."""
+
+    def __init__(self):
+        self.operations = {}
+        self.generations = {}
+        self.vectors = {}
+        self.in_transaction = False
+        self.fail_publication = False
+        self.fail_receipt = False
+
+
+class SelectedView:
+    def __init__(self, owner, *, writable):
+        self.owner, self.writable, self.active = owner, writable, True
+
+    def _check(self, *, write=False):
+        if not self.active or (write and not self.writable):
+            raise ProjectionStorageUnavailable("Fixture view unavailable.")
+
+    def operation(self):
+        self._check()
+        return self.owner.state.operations.get(self.owner.binding.operation.operation_id)
+
+    def operation_page(self, *, after_operation_id=None, limit=64):
+        self._check()
+        return tuple(
+            record
+            for key, record in sorted(self.owner.state.operations.items())
+            if record.job_id == self.owner.binding.job_id
+            and (after_operation_id is None or key > after_operation_id)
+        )[:limit]
+
+    def generation(self):
+        self._check()
+        return self.owner.state.generations.get(self.owner.binding.job_id)
+
+    def vector_count(self):
+        self._check()
+        return len(self.owner.state.vectors.get(self.owner.binding.job_id, ()))
+
+    def save_operation(self, record, *, previous):
+        self._check(write=True)
+        if record.job_id != self.owner.binding.job_id or self.operation() != previous:
+            raise ProjectionStorageUnavailable("Fixture operation conflict.")
+        if record.state is Operation.COMPLETED and self.owner.state.fail_receipt:
+            raise ProjectionStorageUnavailable("Fixture receipt publication failed.")
+        self.owner.state.operations[record.operation.operation_id] = record
+        return record
+
+    def save_generation(self, record, *, previous):
+        self._check(write=True)
+        if record.job_id != self.owner.binding.job_id or self.generation() != previous:
+            raise ProjectionStorageUnavailable("Fixture generation conflict.")
+        self.owner.state.generations[record.job_id] = record
+        return record
+
+    def publish_vectors(self, vectors):
+        self._check(write=True)
+        if self.owner.state.fail_publication:
+            raise ProjectionStorageUnavailable("Fixture vector publication failed.")
+        if not 1 <= len(vectors) <= 32:
+            raise AssertionError("provider exceeded publication batch")
+        expected = set(self.owner.binding.record_sources)
+        if any(value.source not in expected for value in vectors):
+            raise AssertionError("provider published outside captured batch")
+        self.owner.state.vectors.setdefault(self.owner.binding.job_id, []).extend(vectors)
+
+    def seed_vectors(self, *, after_message_id=None, after_record=None):
+        self._check(write=True)
+        assert after_message_id is None
+        base_id = self.owner.request.payload["base_generation"]["job_id"]
+        base = sorted(self.owner.state.vectors.get(base_id, ()), key=lambda item: item.source.key)
+        page = [item for item in base if after_record is None or item.source.key > after_record][
+            :32
+        ]
+        self.owner.state.vectors.setdefault(self.owner.binding.job_id, []).extend(page)
+        return ProjectionSeedPage(
+            None, len(page), len(page) < 32, None if not page else page[-1].source.key
+        )
+
+
+class SelectedStorage:
+    def __init__(self, state, request, binding):
+        self.state, self.request, self.binding = state, request, binding
+
+    def with_snapshot(self, work):
+        view = SelectedView(self, writable=False)
+        try:
+            return work(view)
+        finally:
+            view.active = False
+
+    def with_transaction(self, work):
+        if self.state.in_transaction:
+            raise AssertionError("nested selected-storage transaction")
+        backup = copy.deepcopy((self.state.operations, self.state.generations, self.state.vectors))
+        self.state.in_transaction = True
+        view = SelectedView(self, writable=True)
+        try:
+            return work(view)
+        except BaseException:
+            self.state.operations, self.state.generations, self.state.vectors = backup
+            raise
+        finally:
+            self.state.in_transaction = False
+            view.active = False
+
+
+class WorkerContext:
+    def __init__(self, state, *, mode="normal", vectors=None):
+        self.state, self.mode = state, mode
+        self.document_vectors = vectors or {"one": (1.0, 0.0, 0.0), "two": (0.0, 1.0, 0.0)}
+        self.embedding_calls = []
+        self.before_model = None
+
+    @property
+    def operation_binding_context(self):
+        return self._operation_binding_context
+
+    @operation_binding_context.setter
+    def operation_binding_context(self, value):
+        if value.base_generation is not None:
+            value.base_generation = RelevanceHostProjectionBaseGeneration.from_payload(
+                value.base_generation
+            )
+        self._operation_binding_context = value
+
+    @property
+    def vector_space(self):
+        if self.mode == "recovery":
+            raise AssertionError("recovery accessed vector-space binding")
+        return vector_space()
+
+    def embed_documents(self, *, text_inputs, before_dispatch):
+        if self.mode in {"recovery", "denied"}:
+            raise HostEmbeddingUnavailable("Fixture pre-dispatch admission denied.")
+        if self.before_model is not None:
+            self.before_model()
+        before_dispatch()
+        if self.state.in_transaction:
+            raise AssertionError("model call inside storage transaction")
+        self.embedding_calls.append(text_inputs)
+        if self.mode == "failed":
+            raise HostEmbeddingUnavailable("Fixture post-dispatch failure.")
+        if self.mode == "malformed":
+            return SimpleNamespace(
+                payload={"vector_space": dict(self.vector_space.payload), "vectors": []}
+            )
+        return embedding_response(
+            tuple(self.document_vectors[text] for text in text_inputs), space=self.vector_space
+        )
+
+
+def execute(request, context):
+    """Capture one exact host operation, then invoke the real provider worker."""
+    payload = request.payload
+    kind = payload["operation_kind"]
+    through = (
+        payload["base_generation"]["indexed_through_revision"]
+        if kind == "seed"
+        else payload.get("indexed_through_revision", payload["canonical_corpus_revision"])
+    )
+    operation = RelevanceHostProjectionOperation(
+        operation_id=payload["operation_id"],
+        operation_kind=kind,
+        opening_acquisition_generation=1,
+        opening_checkpoint_revision=0,
+        opening_target_revision=0,
+        target_generation_digest=payload["target_generation_digest"],
+        base_generation_digest=payload["base_generation_digest"],
+        target_corpus_revision=payload["canonical_corpus_revision"],
+        from_revision=0 if kind == "seed" else 1 if kind == "apply" else through,
+        through_revision=through,
+        batch_digest=payload.get("batch_digest"),
+        opened_at="2026-10-26T00:00:00Z",
+    )
+    payload["operation_digest"] = operation.digest
+    sealed = RelevanceHostProjectionWorkerRequest(payload)
+    sources = tuple(
+        RecordVectorReference(
+            item["target"]["brane_id"],
+            item["target"]["version_brane_id"],
+            ObjectId.from_bytes(item["document_text"].encode()),
+            item["facet"]["facet_id"],
+            item["facet"]["facet_declaration_digest"],
+        )
+        for item in payload.get("items", ())
+    )
+    binding = ProjectionStorageBinding(
+        identifier_uuid(10000 + payload["target_generation"]["generation"]),
+        operation,
+        sealed.digest,
+        payload["phase"],
+        (),
+        sources,
+        "record",
+    )
+    context.projection_storage = SelectedStorage(context.state, sealed, binding)
+    return run_worker(sealed, context)
+
+
+def request_for(
+    operation=700, *, phase="execute", items=None, target=1, through=None, generation=1
+):
+    return worker_request(
+        operation=operation,
+        operation_kind="apply",
+        items=items,
+        target_corpus_revision=target,
+        indexed_through_revision=target if through is None else through,
+        index_generation=generation,
+        phase=phase,
+    )
+
+
+def item_for(index=700, text="one"):
+    return projection_item(stable=index, version=index + 1, text=text)
+
+
 class DispatchCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.state = SelectedState()
+        self.request = request_for(items=[item_for()])
+        self.recovery = request_for(phase="recover_receipt")
+
+    def recover(self):
+        context = WorkerContext(self.state, mode="recovery")
+        result = execute(self.recovery, context)
+        self.assertEqual(context.embedding_calls, [])
+        return result
+
     def test_pre_dispatch_failure_aborts_without_freezing_or_calling_model(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = ProviderDatabase(Path(directory) / "provider.sqlite3")
-            try:
-
-                class UnavailableContext(WorkerContext):
-                    def embed_documents(self, *, text_inputs, before_dispatch=None):
-                        raise HostEmbeddingUnavailable("Core admission unavailable")
-
-                context = UnavailableContext(database, document_vectors={})
-                request = worker_request(
-                    operation=700,
-                    operation_kind="apply",
-                    items=[projection_item(stable=700, version=701, text="private")],
-                )
-                with self.assertRaises(HostEmbeddingUnavailable):
-                    run_worker(request, context)
-                self.assertEqual(context.embedding_calls, [])
-                self.assertEqual(
-                    database.scalar(
-                        "SELECT embedding_was_dispatched FROM relevance_local_vector_operations "
-                        "WHERE operation_id = ?",
-                        (request.payload["operation_id"],),
-                    ),
-                    0,
-                )
-                recovery = run_worker(
-                    worker_request(operation=700, operation_kind="apply", phase="recover_receipt"),
-                    context,
-                )
-                self.assertEqual(recovery["outcome"], "not_committed")
-                self.assertEqual(recovery["operation_state"], "aborted")
-                self.assertEqual(context.embedding_calls, [])
-            finally:
-                database.close()
+        context = WorkerContext(self.state, mode="denied")
+        with self.assertRaises(HostEmbeddingUnavailable):
+            execute(self.request, context)
+        operation = self.state.operations[self.request.payload["operation_id"]]
+        self.assertIs(operation.state, Operation.RESERVED)
+        self.assertFalse(operation.embedding_was_dispatched)
+        self.assertEqual(context.embedding_calls, [])
+        self.assertEqual(self.recover()["outcome"], "not_committed")
+        self.assertIs(self.state.generations[identifier_uuid(10001)].state, Publication.ABANDONED)
 
     def test_post_dispatch_failure_keeps_uncertainty_and_never_replays(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = ProviderDatabase(Path(directory) / "provider.sqlite3")
-            try:
-                context = WorkerContext(database, document_vectors={}, fail_embedding=True)
-                request = worker_request(
-                    operation=701,
-                    operation_kind="apply",
-                    items=[projection_item(stable=702, version=703, text="private")],
-                )
-                with self.assertRaises(HostEmbeddingUnavailable):
-                    run_worker(request, context)
-                recovery = worker_request(
-                    operation=701, operation_kind="apply", phase="recover_receipt"
-                )
-                first = run_worker(recovery, context)
-                self.assertEqual(first["outcome"], "outcome_unknown")
-                self.assertEqual(run_worker(recovery, context), first)
-                self.assertEqual(context.embedding_calls, [("private",)])
-            finally:
-                database.close()
-
-
-class CoalescedTargetTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.db = ProviderDatabase(Path(self.temp.name) / "provider.sqlite3")
-        self.context = WorkerContext(
-            self.db, document_vectors={"one": (1.0, 0.0, 0.0), "two": (0.0, 1.0, 0.0)}
-        )
-
-    def tearDown(self):
-        self.db.close()
-        self.temp.cleanup()
-
-    def test_target_can_advance_after_a_settled_batch(self):
-        first = worker_request(
-            operation=801,
-            operation_kind="apply",
-            target_corpus_revision=1,
-            items=[projection_item(stable=810, version=811, text="one")],
-        )
-        first_receipt = run_worker(first, self.context)
-        second = worker_request(
-            operation=802,
-            operation_kind="apply",
-            target_corpus_revision=2,
-            batch=101,
-            items=[projection_item(stable=812, version=813, text="two")],
-        )
-        self.assertEqual(run_worker(second, self.context)["indexed_through_revision"], 2)
-        recovered = worker_request(
-            operation=801, operation_kind="apply", target_corpus_revision=1, phase="recover_receipt"
-        )
-        self.assertEqual(run_worker(recovered, RecoveryContext(self.db)), first_receipt)
-        self.assertEqual(len(self.context.embedding_calls), 2)
-        final = worker_request(operation=803, operation_kind="finalize", target_corpus_revision=2)
-        self.assertEqual(run_worker(final, self.context)["readiness"], "ready")
-
-    def test_pre_dispatch_recovery_accepts_a_coalesced_target_without_calling_model(self):
-        run_worker(
-            worker_request(
-                operation=801, operation_kind="apply", target_corpus_revision=1, items=[]
-            ),
-            self.context,
-        )
-        recovery = worker_request(
-            operation=802, operation_kind="apply", target_corpus_revision=2, phase="recover_receipt"
-        )
-        self.assertEqual(run_worker(recovery, RecoveryContext(self.db))["outcome"], "not_committed")
-        self.assertEqual(self.context.embedding_calls, [])
-
-    def test_coalescing_cannot_rewind_or_change_the_sealed_scope(self):
-        first = worker_request(
-            operation=820, operation_kind="apply", target_corpus_revision=2, items=[]
-        )
-        run_worker(first, self.context)
-        before = self.db.connection.total_changes
-        for change in (
-            {"target_corpus_revision": 1},
-            {"target_corpus_revision": 3, "privacy_scope_digest": "sha256:" + "9" * 64},
-        ):
-            with self.subTest(change=change), self.assertRaises(LocalVectorRelevanceError):
-                run_worker(
-                    worker_request(operation=821, operation_kind="apply", items=[], **change),
-                    self.context,
-                )
-        self.assertEqual(self.context.embedding_calls, [])
-        self.assertEqual(self.db.connection.total_changes, before)
-
-    def test_unsettled_dispatch_blocks_a_new_target(self):
-        from support import HostEmbeddingUnavailable
-
-        self.context.fail_embedding = True
-        first = worker_request(
-            operation=830,
-            operation_kind="apply",
-            target_corpus_revision=1,
-            items=[projection_item(stable=840, version=841, text="one")],
-        )
+        context = WorkerContext(self.state, mode="failed")
         with self.assertRaises(HostEmbeddingUnavailable):
-            run_worker(first, self.context)
-        self.context.fail_embedding = False
+            execute(self.request, context)
+        outcome = self.recover()
+        self.assertEqual(outcome["outcome"], "outcome_unknown")
+        self.assertEqual(outcome["operation_state"], "effect_unresolved")
+        self.assertEqual(self.recover(), outcome)
         with self.assertRaises(LocalVectorRelevanceError):
-            run_worker(
-                worker_request(
-                    operation=831,
-                    operation_kind="apply",
-                    target_corpus_revision=2,
-                    batch=102,
-                    items=[],
-                ),
-                self.context,
-            )
-        self.assertEqual(len(self.context.embedding_calls), 1)
+            execute(self.request, context)
+        self.assertEqual(context.embedding_calls, [("one",)])
 
-    def test_seeded_successor_accepts_more_messages_before_apply(self):
-        first = worker_request(
-            operation=850,
-            operation_kind="apply",
-            items=[projection_item(stable=860, version=861, text="one")],
+    def test_vector_publication_failure_after_embedding_preserves_unknown(self):
+        self.state.fail_publication = True
+        context = WorkerContext(self.state)
+        with self.assertRaises(ProjectionStorageUnavailable):
+            execute(self.request, context)
+        self.assertEqual(context.embedding_calls, [("one",)])
+        self.assertEqual(self.state.vectors, {})
+        self.assertIs(
+            self.state.operations[self.request.payload["operation_id"]].state,
+            Operation.EMBEDDING_DISPATCHED,
         )
-        run_worker(first, self.context)
-        ready = run_worker(worker_request(operation=851, operation_kind="finalize"), self.context)
-        base = base_generation_from_worker(ready)
-        seed = worker_request(
-            operation=852,
-            operation_kind="seed",
-            index_generation=2,
-            target_corpus_revision=2,
-            base_generation=base,
+        self.assertEqual(self.recover()["outcome"], "outcome_unknown")
+
+    def test_receipt_failure_rolls_back_vectors_and_keeps_dispatch(self):
+        self.state.fail_receipt = True
+        context = WorkerContext(self.state)
+        with self.assertRaises(ProjectionStorageUnavailable):
+            execute(self.request, context)
+        self.assertEqual(self.state.vectors, {})
+        self.assertEqual(self.recover()["outcome"], "outcome_unknown")
+        self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_completed_receipt_recovers_without_binding_or_model_call(self):
+        context = WorkerContext(self.state)
+        completed = execute(self.request, context)
+        self.assertEqual(self.recover(), completed)
+        self.assertEqual(self.recover(), completed)
+        self.assertEqual(context.embedding_calls, [("one",)])
+        self.assertEqual(len(self.state.vectors[identifier_uuid(10001)]), 1)
+
+    def test_core_sealed_control_text_preserves_exact_embedding_inputs(self):
+        texts = ("line one\nline two", "tab\treturn\rback\bform\f", r"literal \n \t", "é 🦉")
+        for text in texts:
+            with self.subTest(text=text):
+                state = SelectedState()
+                context = WorkerContext(state, vectors={text: (1.0, 0.0, 0.0)})
+                request = request_for(items=[item_for(text=text)])
+                receipt = execute(request, context)
+                self.assertEqual(receipt["indexed_through_revision"], 1)
+                self.assertEqual(context.embedding_calls, [(text,)])
+                recovered = execute(
+                    request_for(phase="recover_receipt"), WorkerContext(state, mode="recovery")
+                )
+                self.assertEqual(recovered, receipt)
+
+    def test_completed_apply_receipt_requires_exact_watermark_and_coverage(self):
+        context = WorkerContext(self.state)
+        receipt = execute(self.request, context)
+        key = self.request.payload["operation_id"]
+        original = self.state.operations[key]
+        for change in (
+            {"indexed_through_revision": 0, "coverage": "lagging"},
+            {"coverage": "lagging"},
+        ):
+            with self.subTest(change=change):
+                self.state.operations[key] = replace(
+                    original, response_utf8=json.dumps({**receipt, **change}).encode()
+                )
+                with self.assertRaises(LocalVectorRelevanceError):
+                    self.recover()
+        self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_finalize_receipt_requires_complete_target_watermark(self):
+        context = WorkerContext(self.state)
+        execute(self.request, context)
+        final = worker_request(operation=701, operation_kind="finalize")
+        receipt = execute(final, context)
+        key = final.payload["operation_id"]
+        self.state.operations[key] = replace(
+            self.state.operations[key],
+            response_utf8=json.dumps({**receipt, "indexed_through_revision": 0}).encode(),
         )
-        run_worker(seed, self.context)
-        apply = worker_request(
-            operation=853,
-            operation_kind="apply",
-            index_generation=2,
-            target_corpus_revision=3,
-            base_generation=base,
-            batch=103,
-            items=[projection_item(stable=862, version=863, text="two")],
+        recovery = worker_request(operation=701, operation_kind="finalize", phase="recover_receipt")
+        with self.assertRaises(LocalVectorRelevanceError):
+            execute(recovery, WorkerContext(self.state, mode="recovery"))
+
+    def test_exact_completed_execute_replay_returns_receipt_without_embedding(self):
+        context = WorkerContext(self.state)
+        completed = execute(self.request, context)
+        self.assertEqual(execute(self.request, context), completed)
+        self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_detached_no_effect_recovery_tombstones_late_execution(self):
+        outcome = self.recover()
+        self.assertEqual(outcome["outcome"], "not_committed")
+        self.assertEqual(self.state.generations, {})
+        context = WorkerContext(self.state)
+        with self.assertRaises(LocalVectorRelevanceError):
+            execute(self.request, context)
+        self.assertEqual(context.embedding_calls, [])
+
+    def test_recovery_before_dispatch_excludes_late_model_entry(self):
+        context = WorkerContext(self.state)
+        context.before_model = self.recover
+        with self.assertRaises(LocalVectorRelevanceError):
+            execute(self.request, context)
+        self.assertEqual(context.embedding_calls, [])
+        self.assertEqual(self.recover()["outcome"], "not_committed")
+
+    def test_request_context_scope_mismatch_rejects_before_receipt_replay(self):
+        context = WorkerContext(self.state)
+        execute(self.request, context)
+        before = copy.deepcopy((self.state.operations, self.state.generations, self.state.vectors))
+        context.operation_binding_context.privacy_scope_digest = "sha256:" + "a" * 64
+        with self.assertRaises(LocalVectorRelevanceError):
+            maintain_host_projection(self.request, context)
+        self.assertEqual(
+            (self.state.operations, self.state.generations, self.state.vectors), before
         )
-        self.assertEqual(run_worker(apply, self.context)["indexed_through_revision"], 3)
-        self.assertEqual(len(self.context.embedding_calls), 2)
+        self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_changed_text_cannot_reuse_the_host_captured_request_digest(self):
+        context = WorkerContext(self.state)
+        execute(self.request, context)
+        before = copy.deepcopy((self.state.operations, self.state.generations, self.state.vectors))
+        self.request.payload["items"][0]["document_text"] = "changed\ntext"
+        with self.assertRaises(LocalVectorRelevanceError):
+            maintain_host_projection(self.request, context)
+        self.assertEqual(
+            (self.state.operations, self.state.generations, self.state.vectors), before
+        )
+        self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_full_host_batch_publishes_within_typed_storage_page_limit(self):
+        context = WorkerContext(self.state)
+        request = request_for(items=[item_for(1000 + index * 2) for index in range(64)])
+        self.assertEqual(execute(request, context)["coverage"], "complete")
+        self.assertEqual(len(context.embedding_calls), 1)
+        self.assertEqual(len(self.state.vectors[identifier_uuid(10001)]), 64)
+        self.assertEqual(len(self.state.operations), 1)
+
+    def test_failure_after_response_validation_cannot_replay_embedding(self):
+        context = WorkerContext(self.state, mode="malformed")
+        with self.assertRaises(LocalVectorRelevanceError):
+            execute(self.request, context)
+        self.assertEqual(self.recover()["outcome"], "outcome_unknown")
+        self.assertEqual(context.embedding_calls, [("one",)])
 
 
 class ConfirmedPriorDispatchRecoveryTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.path = Path(self.temp.name) / "provider.sqlite3"
-        self.db = ProviderDatabase(self.path)
-        self.addCleanup(lambda: self.db.close())
-        self.first = worker_request(
-            operation=901,
-            operation_kind="apply",
-            target_corpus_revision=2,
-            indexed_through_revision=1,
-            items=[projection_item(stable=910, version=911, text="one")],
-        )
-        self.context = WorkerContext(self.db, document_vectors={"one": (1.0, 0.0, 0.0)})
-        self.first_receipt = run_worker(self.first, self.context)
-        self.next = worker_request(
-            operation=902,
-            operation_kind="apply",
-            target_corpus_revision=2,
-            indexed_through_revision=2,
-            batch=102,
-            items=[projection_item(stable=912, version=913, text="two")],
-        )
-        self.recovery = worker_request(
-            operation=902,
-            operation_kind="apply",
-            target_corpus_revision=2,
-            indexed_through_revision=2,
-            batch=102,
-            phase="recover_receipt",
-        )
+        self.state = SelectedState()
+        self.first = request_for(901, items=[item_for(910)], target=2, through=1)
+        self.context = WorkerContext(self.state)
+        self.receipt = execute(self.first, self.context)
+        self.next = request_for(902, items=[item_for(912, "two")], target=2)
+        self.recovery = request_for(902, phase="recover_receipt", target=2)
+
+    def recover(self):
+        return execute(self.recovery, WorkerContext(self.state, mode="recovery"))
 
     def test_absent_next_operation_aborts_after_exact_prior_receipt(self):
-        result = run_worker(self.recovery, RecoveryContext(self.db))
-        self.assertEqual(result["outcome"], "not_committed")
-        self.assertEqual(result["operation_state"], "aborted")
-        self.assertEqual(len(self.context.embedding_calls), 1)
+        outcome = self.recover()
+        self.assertEqual(outcome["outcome"], "not_committed")
+        self.assertEqual(self.recover(), outcome)
+        old_recovery = request_for(901, phase="recover_receipt", target=2, through=1)
         self.assertEqual(
-            self.db.scalar(
-                "SELECT state FROM relevance_local_vector_generations WHERE index_generation = 1"
-            ),
-            "abandoned",
+            execute(old_recovery, WorkerContext(self.state, mode="recovery")), self.receipt
         )
-        with self.assertRaises(LocalVectorRelevanceError):
-            run_worker(self.next, WorkerContext(self.db, document_vectors={}))
-        self.db.close()
-        self.db = ProviderDatabase(self.path)
-        self.assertEqual(run_worker(self.recovery, RecoveryContext(self.db)), result)
-        self.assertEqual(
-            run_worker(
-                worker_request(
-                    operation=901,
-                    operation_kind="apply",
-                    target_corpus_revision=2,
-                    indexed_through_revision=1,
-                    phase="recover_receipt",
-                ),
-                RecoveryContext(self.db),
-            ),
-            self.first_receipt,
-        )
+        self.assertEqual(self.context.embedding_calls, [("one",)])
 
     def test_reserved_next_operation_aborts_without_replaying_confirmed_dispatch(self):
-        class DeniedBeforeDispatch(WorkerContext):
-            def embed_documents(self, *, text_inputs, before_dispatch=None):
-                raise HostEmbeddingUnavailable("fixture admission denied")
-
-        denied = DeniedBeforeDispatch(self.db, document_vectors={})
+        context = WorkerContext(self.state, mode="denied")
         with self.assertRaises(HostEmbeddingUnavailable):
-            run_worker(self.next, denied)
-        self.assertEqual(denied.embedding_calls, [])
-        result = run_worker(self.recovery, RecoveryContext(self.db))
-        self.assertEqual(result["outcome"], "not_committed")
-        self.assertEqual(result["operation_state"], "aborted")
-        successor = worker_request(
-            operation=903,
-            operation_kind="apply",
-            index_generation=2,
-            target_corpus_revision=2,
-            batch=103,
-            items=self.first.payload["items"] + self.next.payload["items"],
-        )
-        context = WorkerContext(
-            self.db,
-            document_vectors={
-                "one": (1.0, 0.0, 0.0),
-                "two": (0.0, 1.0, 0.0),
-            },
-        )
-        self.assertEqual(run_worker(successor, context)["indexed_through_revision"], 2)
-        final = run_worker(
-            worker_request(
-                operation=904,
-                operation_kind="finalize",
-                index_generation=2,
-                target_corpus_revision=2,
-            ),
-            context,
-        )
-        self.assertEqual(final["readiness"], "ready")
+            execute(self.next, context)
+        self.assertEqual(self.recover()["outcome"], "not_committed")
+        self.assertEqual(context.embedding_calls, [])
 
-    def _assert_damaged_evidence_stays_fenced(self, mutate, *, unavailable=False):
-        with tempfile.TemporaryDirectory() as directory:
-            copy = ProviderDatabase(Path(directory) / "copy.sqlite3")
-            try:
-                self.db.connection.backup(copy.connection)
-                mutate(copy.connection)
-                if unavailable:
-                    with self.assertRaises(LocalVectorRelevanceError):
-                        run_worker(self.recovery, RecoveryContext(copy))
-                else:
-                    result = run_worker(self.recovery, RecoveryContext(copy))
-                    self.assertEqual(result["outcome"], "outcome_unknown")
-                    self.assertEqual(run_worker(self.recovery, RecoveryContext(copy)), result)
-                self.assertEqual(
-                    copy.scalar(
-                        "SELECT state FROM relevance_local_vector_generations WHERE index_generation = 1"
-                    ),
-                    "building",
-                )
-                self.assertEqual(
-                    copy.scalar(
-                        "SELECT COUNT(*) FROM relevance_local_vector_operations WHERE state = 'aborted'"
-                    ),
-                    0,
-                )
-            finally:
-                copy.close()
+    def test_prior_receipt_from_earlier_coalesced_target_remains_valid(self):
+        self.state = SelectedState()
+        first = request_for(901, items=[item_for(910)], target=1)
+        context = WorkerContext(self.state)
+        execute(first, context)
+        self.assertEqual(self.recover()["outcome"], "not_committed")
+        self.assertEqual(context.embedding_calls, [("one",)])
 
-    def test_prior_receipt_corruption_never_supplies_abort_proof(self):
-        import json
-
-        from relevance_local_vector.validation import canonical_json
-
-        prior_id = self.first.payload["operation_id"]
-        corruptions = {
-            "invalid_json": "invalid-json",
-            "missing_fields": "{}",
-            "noncanonical_json": json.dumps(self.first_receipt),
-        }
+    def test_prior_receipt_identity_corruption_cannot_supply_abort_proof(self):
+        key = self.first.payload["operation_id"]
+        original = self.state.operations[key]
+        before = copy.deepcopy((self.state.operations, self.state.generations, self.state.vectors))
         for field, value in (
             ("operation_id", self.next.payload["operation_id"]),
             ("operation_kind", "finalize"),
             ("batch_digest", "sha256:" + "e" * 64),
-            ("target_generation_digest", "sha256:" + "e" * 64),
-            ("canonical_corpus_revision", 3),
-            ("indexed_through_revision", 2),
             ("coverage", "complete"),
             ("readiness", "ready"),
+            ("target_generation_digest", "sha256:" + "e" * 64),
+            ("canonical_corpus_revision", 3),
             ("ranking_descriptor", {}),
         ):
-            corruptions[field] = canonical_json({**self.first_receipt, field: value})
-        for label, raw in corruptions.items():
-            with self.subTest(case=label):
-                self._assert_damaged_evidence_stays_fenced(
-                    lambda connection, raw=raw: connection.execute(
-                        "UPDATE relevance_local_vector_operations SET response_payload = ? "
-                        "WHERE operation_id = ?",
-                        (raw, prior_id),
-                    )
+            with self.subTest(field=field):
+                self.state.operations, self.state.generations, self.state.vectors = copy.deepcopy(
+                    before
                 )
+                self.state.operations[key] = replace(
+                    original, response_utf8=json.dumps({**self.receipt, field: value}).encode()
+                )
+                with self.assertRaises(LocalVectorRelevanceError):
+                    self.recover()
+                self.assertNotIn(self.next.payload["operation_id"], self.state.operations)
+        self.state.operations[key] = original
 
-    def test_missing_batch_or_mismatched_identity_never_supplies_abort_proof(self):
-        prior_id = self.first.payload["operation_id"]
-        mutations = (
-            ("DELETE FROM relevance_local_vector_batches WHERE operation_id = ?", (prior_id,)),
-            (
-                "UPDATE relevance_local_vector_operations SET request_digest = ? WHERE operation_id = ?",
-                ("sha256:" + "d" * 64, prior_id),
-            ),
-            (
-                "UPDATE relevance_local_vector_operations SET operation_digest = ? WHERE operation_id = ?",
-                ("not-a-digest", prior_id),
-            ),
-            (
-                "UPDATE relevance_local_vector_batches SET indexed_through_revision = 2 WHERE operation_id = ?",
-                (prior_id,),
-            ),
-            (
-                "UPDATE relevance_local_vector_batches SET response_payload = '{}' WHERE operation_id = ?",
-                (prior_id,),
-            ),
+    def test_prior_receipt_wrong_watermark_cannot_supply_abort_proof(self):
+        key = self.first.payload["operation_id"]
+        self.state.operations[key] = replace(
+            self.state.operations[key],
+            response_utf8=json.dumps({**self.receipt, "indexed_through_revision": 2}).encode(),
         )
-        for statement, parameters in mutations:
-            with self.subTest(statement=statement):
-                self._assert_damaged_evidence_stays_fenced(
-                    lambda connection, statement=statement, parameters=parameters: (
-                        connection.execute(statement, parameters)
-                    )
-                )
-
-    def test_invalid_prior_dispatch_flag_and_missing_receipt_fail_closed(self):
-        for column, value in (("embedding_was_dispatched", 2), ("response_payload", None)):
-            with self.subTest(column=column):
-
-                def damage(connection, column=column, value=value):
-                    connection.execute("PRAGMA ignore_check_constraints = ON")
-                    connection.execute(
-                        f"UPDATE relevance_local_vector_operations SET {column} = ? "
-                        "WHERE operation_id = ?",
-                        (value, self.first.payload["operation_id"]),
-                    )
-
-                self._assert_damaged_evidence_stays_fenced(damage)
-
-    def test_orphan_batch_and_lost_creation_witness_fail_closed(self):
-        def orphan(connection):
-            connection.execute("PRAGMA foreign_keys = OFF")
-            connection.execute("DELETE FROM relevance_local_vector_operations")
-
-        self._assert_damaged_evidence_stays_fenced(orphan, unavailable=True)
-
-        def lost_creation(connection):
-            connection.execute("DELETE FROM relevance_local_vector_batches")
-            connection.execute("DELETE FROM relevance_local_vector_operations")
-
-        self._assert_damaged_evidence_stays_fenced(lost_creation)
+        with self.assertRaises(LocalVectorRelevanceError):
+            self.recover()
+        self.assertNotIn(self.next.payload["operation_id"], self.state.operations)
 
     def test_another_unfinished_operation_keeps_generation_quarantined(self):
-        from support import identifier_uuid
-
-        def reserve_other(connection):
-            connection.execute(
-                "INSERT INTO relevance_local_vector_operations "
-                "(operation_id, operation_digest, request_digest, operation_kind, batch_digest, "
-                "projection_key, index_generation, state) "
-                "SELECT ?, operation_digest, request_digest, operation_kind, ?, projection_key, "
-                "index_generation, 'reserved' FROM relevance_local_vector_operations LIMIT 1",
-                (identifier_uuid(950), "sha256:" + "e" * 64),
-            )
-
-        self._assert_damaged_evidence_stays_fenced(reserve_other)
+        denied = WorkerContext(self.state, mode="denied")
+        with self.assertRaises(HostEmbeddingUnavailable):
+            execute(request_for(950, items=[item_for(952)], target=2), denied)
+        self.assertEqual(self.recover()["outcome"], "outcome_unknown")
+        self.assertIs(self.state.generations[identifier_uuid(10001)].state, Publication.BUILDING)
 
     def test_recovery_scan_overflow_stays_unknown(self):
-        from relevance_local_vector.recovery import MAX_RECOVERY_PROOF_OPERATIONS
-
-        for index in range(MAX_RECOVERY_PROOF_OPERATIONS):
-            run_worker(
-                worker_request(
-                    operation=1000 + index,
-                    operation_kind="apply",
-                    batch=1000 + index,
-                    target_corpus_revision=2,
-                    indexed_through_revision=1,
-                    items=[],
-                ),
-                self.context,
+        original = self.state.operations[self.first.payload["operation_id"]]
+        for index in range(4096):
+            operation = replace(original.operation, operation_id=identifier_uuid(20000 + index))
+            receipt = {**self.receipt, "operation_id": operation.operation_id}
+            self.state.operations[operation.operation_id] = replace(
+                original, operation=operation, response_utf8=json.dumps(receipt).encode()
             )
-        result = run_worker(self.recovery, RecoveryContext(self.db))
-        self.assertEqual(result["outcome"], "outcome_unknown")
-        self.assertEqual(len(self.context.embedding_calls), 1)
+        self.assertEqual(self.recover()["outcome"], "outcome_unknown")
+        self.assertEqual(self.context.embedding_calls, [("one",)])
 
-    def test_recovery_before_dispatch_excludes_the_late_worker(self):
-        test = self
+    def test_unrelated_job_operations_do_not_consume_recovery_budget(self):
+        original = self.state.operations[self.first.payload["operation_id"]]
+        for index in range(4096):
+            operation = replace(original.operation, operation_id=identifier_uuid(20000 + index))
+            self.state.operations[operation.operation_id] = replace(
+                original, job_id=identifier_uuid(10002), operation=operation
+            )
+        self.assertEqual(self.recover()["outcome"], "not_committed")
 
-        class RecoverBeforeDispatch(WorkerContext):
-            def embed_documents(self, *, text_inputs, before_dispatch=None):
-                other = ProviderDatabase(test.path)
-                try:
-                    self.recovery = run_worker(test.recovery, RecoveryContext(other))
-                finally:
-                    other.close()
-                return super().embed_documents(
-                    text_inputs=text_inputs, before_dispatch=before_dispatch
-                )
-
-        late = RecoverBeforeDispatch(self.db, document_vectors={"two": (0.0, 1.0, 0.0)})
-        with self.assertRaises(LocalVectorRelevanceError):
-            run_worker(self.next, late)
-        self.assertEqual(late.recovery["outcome"], "not_committed")
-        self.assertEqual(late.embedding_calls, [])
-
-    def test_dispatch_before_recovery_keeps_unknown_and_prevents_replay(self):
-        failed = WorkerContext(self.db, document_vectors={}, fail_embedding=True)
-        with self.assertRaises(HostEmbeddingUnavailable):
-            run_worker(self.next, failed)
-        result = run_worker(self.recovery, RecoveryContext(self.db))
-        self.assertEqual(result["outcome"], "outcome_unknown")
-        with self.assertRaises(LocalVectorRelevanceError):
-            run_worker(self.next, failed)
-        self.assertEqual(failed.embedding_calls, [("two",)])
-
-    def test_prior_receipt_from_an_earlier_coalesced_target_remains_valid(self):
-        self.db.close()
-        self.path = Path(self.temp.name) / "coalesced.sqlite3"
-        self.db = ProviderDatabase(self.path)
-        context = WorkerContext(self.db, document_vectors={"one": (1.0, 0.0, 0.0)})
-        run_worker(
-            worker_request(
-                operation=901,
-                operation_kind="apply",
-                target_corpus_revision=1,
-                items=self.first.payload["items"],
-            ),
-            context,
-        )
-        result = run_worker(self.recovery, RecoveryContext(self.db))
-        self.assertEqual(result["outcome"], "not_committed")
-        self.assertEqual(len(context.embedding_calls), 1)
-
-    def test_recovery_journal_index_migration_preserves_existing_receipt(self):
-        from support import ROOT
-
-        connection = self.db.connection
-        connection.execute("DROP INDEX relevance_local_vector_operations_generation")
-        connection.execute("DROP INDEX relevance_local_vector_batches_operation")
-        tables = (
-            "relevance_local_vector_generations",
-            "relevance_local_vector_operations",
-            "relevance_local_vector_batches",
-        )
-        before = {
-            table: connection.execute(f"SELECT * FROM {table}").fetchall() for table in tables
-        }
-        migration = ROOT / "migrations" / "003_recovery_journal_indexes.sql"
-        connection.executescript(migration.read_text())
+    def test_settled_apply_then_finalize_retains_completed_receipts(self):
+        execute(self.next, self.context)
+        final = worker_request(operation=903, operation_kind="finalize", target_corpus_revision=2)
+        self.assertEqual(execute(final, self.context)["readiness"], "ready")
         self.assertEqual(
-            {table: connection.execute(f"SELECT * FROM {table}").fetchall() for table in tables},
-            before,
+            execute(self.recovery, WorkerContext(self.state, mode="recovery"))[
+                "indexed_through_revision"
+            ],
+            2,
         )
-        self.db.close()
-        self.db = ProviderDatabase(self.path)
-        result = run_worker(self.recovery, RecoveryContext(self.db))
-        self.assertEqual(result["outcome"], "not_committed")
+        self.assertEqual(self.context.embedding_calls, [("one",), ("two",)])
 
-    def test_large_unrelated_journal_does_not_consume_recovery_work_budget(self):
-        from support import identifier_uuid
-
-        connection = self.db.connection
-        columns = [
-            row[1]
-            for row in connection.execute("PRAGMA table_info(relevance_local_vector_generations)")
-        ]
-        generation = dict(
-            zip(
-                columns,
-                connection.execute("SELECT * FROM relevance_local_vector_generations").fetchone(),
-                strict=True,
-            )
+    def test_seeded_successor_preserves_vectors_without_embedding(self):
+        final = worker_request(operation=903, operation_kind="finalize", target_corpus_revision=2)
+        execute(self.next, self.context)
+        receipt = execute(final, self.context)
+        base = base_generation_from_worker(receipt, job=10001)
+        successor = worker_request(
+            operation=904,
+            operation_kind="seed",
+            index_generation=2,
+            target_corpus_revision=3,
+            base_generation=base,
         )
-        generation.update(index_generation=99, state="abandoned")
-        connection.execute(
-            "INSERT INTO relevance_local_vector_generations ("
-            + ",".join(columns)
-            + ") VALUES ("
-            + ",".join("?" for _ in columns)
-            + ")",
-            tuple(generation[column] for column in columns),
+        text = "A new message.\nA second line with a literal \\n."
+        fresh = WorkerContext(self.state, vectors={text: (1.0, 0.0, 0.0)})
+        self.assertEqual(execute(successor, fresh)["coverage"], "lagging")
+        self.assertEqual(fresh.embedding_calls, [])
+        self.assertEqual(len(self.state.vectors[identifier_uuid(10002)]), 2)
+        later = worker_request(
+            operation=905,
+            operation_kind="apply",
+            index_generation=2,
+            target_corpus_revision=3,
+            items=[item_for(920, text)],
+            base_generation=base,
         )
-        rows = [
-            (identifier_uuid(10_000 + index), "sha256:" + f"{index:064x}")
-            for index in range(20_000)
-        ]
-        connection.execute("BEGIN IMMEDIATE")
-        connection.executemany(
-            "INSERT INTO relevance_local_vector_operations "
-            "(operation_id, operation_digest, request_digest, operation_kind, batch_digest, "
-            "projection_key, index_generation, state, response_payload) "
-            "SELECT ?, operation_digest, request_digest, operation_kind, ?, projection_key, "
-            "99, 'completed', '{}' FROM relevance_local_vector_operations WHERE operation_id = ?",
-            ((*row, self.first.payload["operation_id"]) for row in rows),
-        )
-        connection.executemany(
-            "INSERT INTO relevance_local_vector_batches "
-            "(operation_id, batch_digest, request_digest, projection_key, index_generation, "
-            "indexed_through_revision, response_payload) SELECT ?, ?, request_digest, "
-            "projection_key, 99, 0, '{}' FROM relevance_local_vector_batches WHERE operation_id = ?",
-            ((*row, self.first.payload["operation_id"]) for row in rows),
-        )
-        connection.execute("COMMIT")
-        callbacks = 0
+        self.assertEqual(execute(later, fresh)["indexed_through_revision"], 3)
+        self.assertEqual(fresh.embedding_calls, [(text,)])
+        self.assertEqual(len(self.state.vectors[identifier_uuid(10002)]), 3)
 
-        def bounded_work():
-            nonlocal callbacks
-            callbacks += 1
-            return callbacks > 50
+    def test_target_can_advance_after_a_settled_batch(self):
+        self.state = SelectedState()
+        context = WorkerContext(self.state)
+        first = request_for(901, items=[item_for(910)], target=1)
+        self.assertEqual(execute(first, context)["indexed_through_revision"], 1)
+        self.assertEqual(execute(self.next, context)["indexed_through_revision"], 2)
+        self.assertEqual(context.embedding_calls, [("one",), ("two",)])
 
-        # Limit only recovery statements; the fixture's full foreign-key audit
-        # deliberately scans retained history and is outside the proof budget.
-        original_transaction = self.db.with_transaction
 
-        def bounded_transaction(work):
-            def bounded(database):
-                connection.set_progress_handler(bounded_work, 1000)
-                try:
-                    return work(database)
-                finally:
-                    connection.set_progress_handler(None, 0)
-
-            return original_transaction(bounded)
-
-        self.db.with_transaction = bounded_transaction
-        try:
-            result = run_worker(self.recovery, RecoveryContext(self.db))
-        finally:
-            self.db.with_transaction = original_transaction
-        self.assertEqual(result["outcome"], "not_committed")
-        self.assertLessEqual(callbacks, 50)
+if __name__ == "__main__":
+    unittest.main()

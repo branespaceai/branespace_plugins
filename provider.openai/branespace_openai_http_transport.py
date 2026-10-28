@@ -434,14 +434,18 @@ def _read_streaming_output(
         reader.start()
         collected: list[bytes] = []
         total_bytes = 0
+        pending_frame = None
         while True:
             remaining = deadline - monotonic()
             if remaining <= 0.0:
                 raise subprocess.TimeoutExpired(process.args, timeout_seconds)
-            try:
-                frame = frames.get(timeout=remaining)
-            except queue.Empty as exc:
-                raise subprocess.TimeoutExpired(process.args, timeout_seconds) from exc
+            if pending_frame is None:
+                try:
+                    frame = frames.get(timeout=remaining)
+                except queue.Empty as exc:
+                    raise subprocess.TimeoutExpired(process.args, timeout_seconds) from exc
+            else:
+                frame, pending_frame = pending_frame, None
             if isinstance(frame, BaseException):
                 raise frame
             status, body = frame
@@ -451,6 +455,28 @@ def _read_streaming_output(
                 total_bytes += len(body)
                 if total_bytes > max_response_bytes:
                     raise OpenAIHttpTransportError("provider response exceeded size limit")
+                batch = [body]
+                batch_bytes = len(body)
+                # Combine only bytes already received while the previous callback
+                # ran. Never wait to fill a batch or move callbacks off their owner.
+                while batch_bytes < _HTTP_RESPONSE_READ_CHUNK_BYTES:
+                    try:
+                        candidate = frames.get_nowait()
+                    except queue.Empty:
+                        break
+                    if (
+                        isinstance(candidate, BaseException)
+                        or candidate[0] != _HTTP_TRANSPORT_CHUNK
+                        or not candidate[1]
+                        or batch_bytes + len(candidate[1]) > _HTTP_RESPONSE_READ_CHUNK_BYTES
+                        or total_bytes + len(candidate[1]) > max_response_bytes
+                    ):
+                        pending_frame = candidate
+                        break
+                    batch.append(candidate[1])
+                    batch_bytes += len(candidate[1])
+                    total_bytes += len(candidate[1])
+                body = b"".join(batch)
                 collected.append(body)
                 try:
                     on_chunk(body)

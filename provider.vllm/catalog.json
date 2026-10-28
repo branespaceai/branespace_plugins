@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.vllm",
+  "summary": "Local vLLM inference and explicit embedding deployments.",
+  "description": "Text, structured responses and image understanding through an existing local vLLM server. Scoped optional authentication, live model capacity and compaction preparation; configured exact embedding identity."
+}

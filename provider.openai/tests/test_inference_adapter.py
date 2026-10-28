@@ -78,10 +78,46 @@ class OpenAIResponsesStreamParserTests(unittest.TestCase):
             context.activity,
             [
                 ("output_text_delta", {"text": "Hello"}),
-                ("output_text_delta", {"text": " "}),
-                ("output_text_delta", {"text": "world"}),
+                ("output_text_delta", {"text": " world"}),
             ],
         )
+
+    def test_received_delta_burst_has_one_authority_checked_release(self) -> None:
+        context = RecordingActivityContext()
+        parser = openai_provider._OpenAIResponsesStreamParser(context)
+        parser.feed(
+            b"".join(
+                stream_event({"type": "response.output_text.delta", "delta": "x"})
+                for _ in range(100)
+            )
+        )
+        self.assertEqual(context.activity, [("output_text_delta", {"text": "x" * 100})])
+        # A partial next event never delays the already complete first delta.
+        parser.feed(
+            stream_event({"type": "response.output_text.delta", "delta": "now"}) + b"data: {"
+        )
+        self.assertEqual(context.activity[-1], ("output_text_delta", {"text": "now"}))
+
+    def test_revocation_between_bounded_batches_stops_later_text_without_retry(self) -> None:
+        delivered, checks = [], []
+
+        def emit(kind, payload):
+            checks.append(kind)
+            if len(checks) == 2:
+                raise RuntimeError("authority revoked")
+            delivered.append(payload["text"])
+
+        parser = openai_provider._OpenAIResponsesStreamParser(SimpleNamespace(emit_activity=emit))
+        piece = "é" * 3000
+        with self.assertRaisesRegex(RuntimeError, "authority revoked"):
+            parser.feed(
+                b"".join(
+                    stream_event({"type": "response.output_text.delta", "delta": piece})
+                    for _ in range(3)
+                )
+            )
+        self.assertEqual(checks, ["output_text_delta", "output_text_delta"])
+        self.assertEqual(delivered, [piece])
 
     def test_returns_incomplete_terminal_response(self) -> None:
         terminal = {

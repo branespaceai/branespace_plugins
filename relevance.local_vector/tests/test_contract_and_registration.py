@@ -266,7 +266,7 @@ class ContractAndRegistrationTests(unittest.TestCase):
             "relevance_local_vector/maintenance_protocol.py",
             raw["provider_runtime_artifacts"][0]["artifact_paths"],
         )
-        self.assertEqual(raw["version"], "0.1.9")
+        self.assertEqual(raw["version"], "0.1.10")
         for artifacts in (
             raw["runtime_artifacts"],
             raw["provider_runtime_artifacts"][0]["artifact_paths"],

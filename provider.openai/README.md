@@ -29,6 +29,14 @@ not cached. The catalog GET retains its 10-second/4-MiB limits. It does not run
 paid capability probes across models. Changes require a provider runtime reload;
 no existing saved permission or native compatibility fact is upgraded by caching.
 
+Source version 0.1.45 combines already received streaming frames within the
+existing 64 KiB read bound and adjacent text deltas within the existing 8 KiB
+activity bound. It does not wait to fill a batch. Each released batch still
+passes Core's current authority and secret checks; terminal and failure events
+retain their order. Install and activate this source update through
+**System → Settings → Plugins** before testing it. Restarting Core alone does
+not replace an immutable installed provider release.
+
 Every Responses API request explicitly disables provider-side response storage.
 Source version 0.1.42 adds **Web search action budget** to OpenAI connection
 settings: optional `web_search_action_budget`, default **8**, integer range **1–32**.
@@ -164,8 +172,9 @@ multiple calls reject as a whole, before any tool execution.
 
 Tests use offline fixtures and disposable loopback peers through the actual
 transport process. No account or live-model conformance is claimed yet. The
-provider-owned tests remain separate from release qualification. The frozen
-verifier's 139-test inventory predates this slice and must be updated during separately authorized qualification.
+provider-owned tests remain separate from release qualification. The verifier's
+187-test inventory includes the current source tests; that count does not claim
+release qualification.
 
 The transport uses an inherited pipe descriptor on POSIX and an explicit native
 handle list with CRT descriptor adoption on Windows. Both paths retain the
@@ -199,7 +208,7 @@ clean provider HEAD, but may ignore only material beneath Core's exact lexical
 `.venv/` directory so the selected interpreter can live there. Provider ignored
 material and every other ignored Core path remain forbidden. Installed mode
 rejects Core source-path environment and requires `branespace` to resolve
-beneath the selected Python's prefix. Both modes require the exact 139-test
+beneath the selected Python's prefix. Both modes require the exact 187-test
 provider-owned suite with zero skips, expected failures, unexpected successes,
 failures, or errors; run Ruff without a cache; and recheck repository
 currentness after the gate.

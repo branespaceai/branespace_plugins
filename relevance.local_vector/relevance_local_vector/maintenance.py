@@ -353,6 +353,7 @@ def _earlier_receipts_complete(state, request):
                 operation_kind=record.operation.operation_kind.value,
                 batch_digest=record.operation.batch_digest,
                 canonical_corpus_revision=record.operation.target_corpus_revision,
+                indexed_through_revision=record.operation.through_revision,
             )
             _validate_provider_receipt(value, request=previous_request)
             if value["indexed_through_revision"] != record.operation.through_revision:

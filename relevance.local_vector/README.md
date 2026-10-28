@@ -8,8 +8,12 @@ typed, scoped interfaces. The plugin receives no SQL executor, native connection
 or DDL authority and has no private SQLite schema or migrations.
 
 This branch is an R&D integration checkpoint, not a qualified release. Source
-version `0.1.9` is unchanged. Updating source files does not activate them; use
-Core's ordinary plugin lifecycle after the remaining integration gates pass.
+version `0.1.10` shares Core's canonical worker-request digest encoding, including
+multiline text, and rejects inconsistent retained receipt coverage or watermarks
+before they can supply recovery proof. Updating source files does not activate
+them; use Core's ordinary plugin lifecycle after the remaining integration gates pass.
+This source version requires Core's current `projection_storage_v1` SDK, including
+the shared `projection_request_digest` helper.
 
 ## Current supported slice
 
@@ -76,8 +80,10 @@ whole engine. The PostgreSQL R&D profile is version 17 with preinstalled pgvecto
 It preserves full precision; larger native widths are not silently converted. SQL Server execution remains unverified.
 Generated-image facets, native record indexing, other native database profiles
 and whole-instance storage cutover remain unfinished. The older private-SQLite
-test harness also still needs conversion to the selected-storage interfaces;
-its broad legacy suite is not claimed passing. There is no legacy private-database
+test harness still needs broader conversion to the selected-storage interfaces.
+Dispatch checkpoint and receipt recovery tests now use the typed selected-storage
+port with an in-memory transactional fixture; this does not exercise Oracle.
+The broad legacy suite is not claimed passing. There is no legacy private-database
 fallback.
 
 The pure planner receives validated native index capabilities for supported text

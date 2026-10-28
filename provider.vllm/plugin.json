@@ -1,0 +1,150 @@
+{
+  "id": "ai.branespace.provider.vllm",
+  "name": "vLLM Provider",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "vllm_provider.runtime:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual.v1",
+            "contract_digest": "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          }
+        ]
+      },
+      {
+        "name": "model.embed",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.embed.v1",
+            "contract_digest": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.provider.vllm.connection.runtime",
+      "display_name": "Local vLLM",
+      "aliases": [
+        "vllm"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "title": "vLLM server URL",
+            "description": "Existing vLLM server on this computer. HTTP localhost, 127.0.0.1 or [::1] only; optional /v1 suffix.",
+            "default": "http://127.0.0.1:8000",
+            "minLength": 1
+          },
+          "image_token_estimate": {
+            "type": "integer",
+            "title": "Estimated tokens per image",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "default": 4096,
+            "description": "Explicit reserve for multimodal accounting. Increase for models with higher image costs; this is not a context limit or a guarantee."
+          },
+          "image_token_estimates": {
+            "type": "string",
+            "title": "Image token estimates by model",
+            "default": "{}",
+            "maxLength": 65536,
+            "description": "Optional JSON object mapping exact served model IDs to per-image token estimates; overrides the default."
+          },
+          "embedding_models": {
+            "type": "string",
+            "title": "Embedding deployment identities",
+            "default": "{}",
+            "maxLength": 65536,
+            "description": "Optional JSON mapping of exact served embedding model IDs to revision and dimensions, for example {\"my-embedding-model\":{\"revision\":\"deployment-1\",\"dimensions\":768}}. Change revision whenever weights, tokenizer or pooling change. The server does not report this identity; use a pooling deployment. No inference calls are made to guess it."
+          },
+          "authentication_required": {
+            "type": "boolean",
+            "title": "Authenticate with API key",
+            "default": false,
+            "description": "Enable when the server requires a bearer key, then enter it in the separate API key field. Missing or revoked keys never fall back to anonymous access."
+          },
+          "native_token_counting": {
+            "type": "boolean",
+            "title": "Use server tokenizer",
+            "default": true,
+            "description": "Enabled uses the vLLM tokenizer and fails if it is unavailable. Disabled explicitly estimates UTF-8 text size plus image reserves. Multimodal and structured requests remain estimated; this never supplies a context limit."
+          },
+          "embedding_base_url": {
+            "type": "string",
+            "title": "Embedding server URL",
+            "description": "Separate local vLLM pooling deployment; never inherits the inference endpoint or credential. HTTP localhost, 127.0.0.1 or [::1] only.",
+            "default": "http://127.0.0.1:8001",
+            "minLength": 1
+          },
+          "embedding_authentication_required": {
+            "type": "boolean",
+            "title": "Authenticate embedding server",
+            "description": "Enable only when the pooling server requires its separate Embedding API key. The inference API key is never reused.",
+            "default": false
+          }
+        }
+      },
+      "secret_requirements": {
+        "api_key": {
+          "kind": "api_key",
+          "required": false,
+          "display_name": "API key"
+        },
+        "embedding_api_key": {
+          "kind": "api_key",
+          "required": false,
+          "display_name": "Embedding API key"
+        }
+      },
+      "advertised_roles": [
+        "model.infer",
+        "model.embed"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "vllm_provider/__init__.py",
+    "vllm_provider/api.py",
+    "vllm_provider/context.py",
+    "vllm_provider/discovery.py",
+    "vllm_provider/embedding.py",
+    "vllm_provider/protocol.py",
+    "vllm_provider/runtime.py",
+    "vllm_provider/structured.py",
+    "vllm_provider/transport.py"
+  ]
+}
