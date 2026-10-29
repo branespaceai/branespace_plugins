@@ -2,7 +2,7 @@
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/platform/compute/client";
-import { cloneNodes, removeNodes } from "../../src/document/edits";
+import { addNode, cloneNodes, removeNodes, setSelectionSet } from "../../src/document/edits";
 import { type GroupNode, type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
 import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
@@ -72,5 +72,13 @@ describe("groups", () => {
     const copies = cloneNodes(outer.scene, whole);
     const copyOf = (id: string) => copies.ids[outer.scene.nodes.findIndex((item) => item.id === id)]!;
     expect(node(copies.scene, copyOf("n1")).parent).toBe(copyOf(inner.id!));
+  });
+
+  it("let go of a group head its last member's deletion left empty, in named selection sets too", () => {
+    let scene = addNode(addNode(newScene(), nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70" })), nodeFromJson({ id: "n2", kind: "sphere", name: "Sphere001", color: "#1a9a70" }));
+    const grouped = groupNodes(scene, ["n1"], "Group001");
+    scene = setSelectionSet(grouped.scene, "Set A", [grouped.id!, "n1", "n2"]);
+    const after = removeNodes(scene, new Set(["n1"]));
+    expect([after.nodes.some((node) => node.id === grouped.id), after.selectionSets.find((set) => set.name === "Set A")!.nodes]).toEqual([false, ["n2"]]);
   });
 });

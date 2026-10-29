@@ -75,9 +75,12 @@ export function detachFaces(scene: Scene, id: string, faces: ReadonlySet<number>
   const { rest, part } = extractFaces(node.mesh, faces);
   if (faceCount(part) === 0) return { scene, id: undefined };
   const detachedId = nextNodeId(scene.nodes);
+  // It has no modifiers, so it keeps only the keys of where it stands: the next modifier given an id would inherit others.
+  const { animation: _, ...base } = node;
+  const keys = placementKeys(node.animation, node.motion);
   const detached: MeshNode = {
-    ...node, id: detachedId, name: nextNodeName(scene.nodes, "Object"), mesh: part, modifiers: [], extra: {},
-    color: WIRE_COLORS[Number(detachedId.slice(1)) % WIRE_COLORS.length]!,
+    ...base, id: detachedId, name: nextNodeName(scene.nodes, "Object"), mesh: part, modifiers: [], extra: {},
+    color: WIRE_COLORS[Number(detachedId.slice(1)) % WIRE_COLORS.length]!, ...(keys ? { animation: keys } : {}),
   };
   const nodes = scene.nodes.map((item) => (item.id === id ? { ...node, mesh: rest } : item));
   return { scene: { ...scene, nodes: [...nodes, detached] }, id: detachedId };

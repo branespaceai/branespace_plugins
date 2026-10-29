@@ -283,6 +283,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-loft-shape-name { grid-column: 1 / -1; overflow: hidden; color: var(--br-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .sb-deformation { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sb-skin-bone { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.sb-morph-channel { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
 .sb-joint { display: grid; grid-template-columns: auto auto; gap: 2px 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--br-border); font-size: 12px; }
 .sb-joint .sb-spinner, .sb-joint-axis { grid-column: 1 / -1; }
 .sb-joint-axis { color: var(--br-text-secondary); font-weight: 600; }
@@ -314,9 +315,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 /* Edit UVWs: the view on the left, the tools in a column beside it, so the window stays as low as the view. */
 .sb-unwrap-editor { width: 736px; }
 .sb-unwrap-body { display: flex; gap: 10px; align-items: flex-start; }
+.sb-unwrap-viewer { display: grid; gap: 4px; flex: none; }
+.sb-stretch-legend { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--br-text-secondary); }
+.sb-stretch-ramp { flex: 1; height: 8px; border-radius: 2px; background: linear-gradient(to right, hsl(240 85% 50%), hsl(180 85% 50%), hsl(120 85% 50%), hsl(60 85% 50%), hsl(0 85% 50%)); }
 .sb-unwrap-view { display: block; flex: none; border: 1px solid var(--br-border); border-radius: 3px; touch-action: none; cursor: crosshair; }
 .sb-unwrap-tools { display: grid; gap: 6px; min-width: 0; flex: 1 1 auto; }
-.sb-unwrap-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.sb-unwrap-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
 .sb-unwrap-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .sb-unwrap-tools .br-button { min-width: 0; padding-inline: 4px; white-space: nowrap; }
 .sb-unwrap-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: center; margin: 0; padding: 4px 6px 6px; border: 1px solid var(--br-border); border-radius: 3px; }

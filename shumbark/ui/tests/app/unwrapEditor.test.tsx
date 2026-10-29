@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
 import { DocumentSession } from "../../src/app/session";
-import { UnwrapEditor } from "../../src/dialogs/UnwrapEditor";
+import { drawTemplate, UnwrapEditor } from "../../src/dialogs/UnwrapEditor";
 import { addNode, removeNodes } from "../../src/document/edits";
 import { stackInput } from "../../src/document/evaluate";
 import { nodeFromJson } from "../../src/document/nodeJson";
@@ -104,5 +104,46 @@ describe("Edit UVWs", () => {
     session.apply("Delete Box001", (scene) => removeNodes(scene, new Set(["n1"])), []);
     const reset = [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === "Reset UVWs")!;
     expect([root.querySelector(".sb-panel-note")?.textContent, reset.disabled]).toEqual(["The Unwrap UVW modifier is gone.", true]);
+  });
+
+  it("pin and unpin the selection as undo steps, show the stretch, and save the 0-1 square as a picture", () => {
+    const { session, root, fire, screen, middle, status } = setup();
+    const button = (label: string, within: ParentNode = root) => [...within.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === label)!;
+    expect(button("Pin Selected").disabled).toBe(true);
+    fire("pointerdown", screen(...middle(0)));
+    fire("pointerup", screen(...middle(0)));
+    button("Pin Selected").click();
+    // The face is an island of its own: its four vertices are pinned.
+    expect([session.undoLabel(), status()]).toEqual(["Pin UVWs (Box001)", "1 of 6 faces selected, 4 pinned"]);
+    button("Pin Selected").click();
+    expect([session.undoLabel(), status()]).toEqual(["Pin UVWs (Box001)", "The selected vertices are pinned already."]);
+    button("Unpin Selected").click();
+    expect([session.undoLabel(), status()]).toEqual(["Unpin UVWs (Box001)", "1 of 6 faces selected"]);
+    button("Stretch").click();
+    expect(root.querySelector(".sb-stretch-legend")?.textContent).toBe("EvenTwice over");
+    const exports: [string, string][] = [];
+    session.exportFile = async (name: string, mediaType: string) => { exports.push([name, mediaType]); };
+    button("Save Template…").click();
+    button("Save…", document).click();
+    expect(exports).toEqual([[`${session.exportName("")}_Box001_uvw.png`, "image/png"]]);
+  });
+
+  it("draw the template with v up, each edge once, the seams twice as thick and the faces filled as asked", () => {
+    const plane = stackInput(nodeFromJson({ id: "n2", kind: "plane", name: "Plane001", color: "#1a9a70",
+      params: { length: 40, width: 40, length_segments: 4, width_segments: 4 }, modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
+    const strokes: { width: number; style: string; points: number[] }[] = [], fills: string[] = [], calls: string[] = [];
+    let path: number[] = [];
+    const context = {
+      fillStyle: "", strokeStyle: "", lineWidth: 1,
+      clearRect: () => { calls.push("clear"); }, fillRect: () => { calls.push("fill"); },
+      beginPath: () => { path = []; }, moveTo: (x: number, y: number) => { path.push(x, y); }, lineTo: (x: number, y: number) => { path.push(x, y); }, closePath: () => undefined,
+      fill: () => { fills.push(context.fillStyle); }, stroke: () => { strokes.push({ width: context.lineWidth, style: context.strokeStyle, points: path }); },
+    };
+    drawTemplate(context as unknown as Parameters<typeof drawTemplate>[0], plane, plane.uvs!, { width: 200, height: 100, fill: "stretch", lines: "black", background: "transparent" });
+    // 24 shared edges and 16 open ones round the border; (0, 0) at the bottom left, (1, 1) at the top right.
+    expect(strokes.map((stroke) => [stroke.width, stroke.style, stroke.points.length / 4])).toEqual([[1, "#000000", 24], [2, "#000000", 16]]);
+    const seam = strokes[1]!.points;
+    const has = (x: number, y: number) => seam.some((_, at) => at % 2 === 0 && Math.abs(seam[at]! - x) < 1e-3 && Math.abs(seam[at + 1]! - y) < 1e-3);
+    expect([has(0, 100), has(200, 0), calls, new Set(fills)]).toEqual([true, true, ["clear"], new Set(["hsla(240, 85%, 50%, 0.85)"])]);
   });
 });

@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { evaluateNode, stackInput } from "../../src/document/evaluate";
-import { type GeometryNode } from "../../src/document/nodes";
+import { type GeometryNode, type Modifier } from "../../src/document/nodes";
 import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
-import { setUnwrapUvs } from "../../src/document/stack";
+import { setUnwrapPins, setUnwrapUvs } from "../../src/document/stack";
+import { Matrix4 } from "three";
+import { booleanMesh } from "../../src/geometry/mesh/csg";
 import { faceCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
+import { primitiveMesh, PRIMITIVES } from "../../src/geometry/objects/primitives";
 import {
   aboutBox, charts, faceAt, facesBox, facesIn, flattenMapping, planarMap, transformCorners, transformFaces, UNWRAP_CHANGED_NOTE, uvsFromText, uvsToText,
 } from "../../src/geometry/uv/unwrap";
@@ -13,6 +16,7 @@ import { defaults } from "../../src/geometry/objects/params";
 import { MODIFIERS } from "../../src/geometry/modifiers/registry";
 import { relaxVertices } from "../../src/geometry/uv/relax";
 import { breakEdges, stitchEdges, weldVertices } from "../../src/geometry/uv/sewing";
+import { faceStretch, stretchColor } from "../../src/geometry/uv/stretch";
 import { unfoldIslands } from "../../src/geometry/uv/unfold";
 import {
   cornersOf, edgeAt, edgesIn, isOpen, islandFaces, uvTopology, vertexAt, vertexPoint, verticesIn, verticesOf,
@@ -194,6 +198,8 @@ describe("Unwrap UVW sub-objects", () => {
     const [ru, rv] = at(relaxed, inner);
     expect(Math.hypot(ru! - u, rv! - v)).toBeLessThan(0.01);
     for (const vertex of border) expect(at(relaxed, vertex)).toEqual(at(flat.uvs!, vertex));
+    // A pinned vertex stays where it was dragged.
+    expect(at(relaxVertices(flat, pulled, { iterations: 200, amount: 0.5, keepBoundary: true, fixed: [inner] }), inner)).toEqual(at(pulled, inner));
   });
 
   it("find the vertex or edge under the pointer, and those in a region", () => {
@@ -254,7 +260,7 @@ describe("Unwrap UVW sub-objects", () => {
     const sphere = stackInput(nodeFromJson({ id: "n2", kind: "sphere", name: "Sphere001", color: "#1a9a70", modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
     const charted = flattenMapping(sphere, 10);
     const whole = stitchEdges(sphere, charted, Array.from({ length: sphere.faceVertices.length }, (_, side) => side))!;
-    expect(unfoldIslands(sphere, whole)).toEqual({ closed: 1, folded: 0 });
+    expect(unfoldIslands(sphere, whole)).toEqual({ closed: 1, folded: 0, large: 0 });
     // Cut from pole to pole along one meridian: the model's vertices with x = 0 and y > 0.
     const topology = uvTopology(sphere, whole);
     const on = (vertex: number) => { const at = topology.modelVertex[vertex]! * 3; return Math.abs(sphere.positions[at]!) < 1e-4 && sphere.positions[at + 1]! > -1e-4; };
@@ -273,5 +279,101 @@ describe("Unwrap UVW sub-objects", () => {
     }
     // One island still, open along both sides of the cut, every triangle wound as the model winds it.
     expect([opened.closed, opened.folded, after.islands, after.edges.filter(isOpen).length, flipped, triangles]).toEqual([0, 0, 1, 2 * meridian.length, 0, 960]);
+  });
+
+  it("unfold around pins: two hold an island where they are and set its size, one keeps its vertex where it was", () => {
+    const flat = plane();
+    const squashed = transformCorners(flat.uvs!, Array.from({ length: flat.faceVertices.length }, (_, corner) => corner), [1, 0, 0.3, 0.2, 0.1, 0.1]);
+    const topology = uvTopology(flat, squashed);
+    const at = (x: number, y: number) => topology.corners.findIndex((_, vertex) => {
+      const point = topology.modelVertex[vertex]! * 3;
+      return Math.abs(flat.positions[point]! - x) < 1e-6 && Math.abs(flat.positions[point + 1]! - y) < 1e-6;
+    });
+    const [a, b, c, d] = [at(-20, -20), at(20, -20), at(-20, 20), at(20, 20)] as [number, number, number, number];
+    const point = (uvs: Float32Array, vertex: number) => { const corner = topology.corners[vertex]![0]!; return [uvs[corner * 2]!, uvs[corner * 2 + 1]!]; };
+    const put = (uvs: Float32Array, vertex: number, u: number, v: number) => {
+      const out = uvs.slice();
+      for (const corner of topology.corners[vertex]!) { out[corner * 2] = u; out[corner * 2 + 1] = v; }
+      return out;
+    };
+    // Two corners of the plane pinned half a unit apart: it comes out a square half a unit wide, standing on them.
+    const held = unfoldIslands(flat, put(put(squashed, a, 0, 0), b, 0.5, 0), undefined, new Set(cornersOf(topology, [a, b]))).uvs!;
+    expect([a, b, c, d].map((vertex) => point(held, vertex).map((value) => Math.round(value * 1e4) / 1e4 + 0))).toEqual([[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]);
+    // One pin: the plane takes the model's shape, as without pins, with that vertex where it was.
+    const one = unfoldIslands(flat, squashed, undefined, new Set(cornersOf(topology, [a]))).uvs!;
+    expect(point(one, a)).toEqual(point(squashed, a));
+    for (let face = 0; face < faceCount(flat); face += 1) {
+      const ratios = sides(flat, one, face).map((length, index) => length / sides(flat, flat.uvs!, face)[index]!);
+      expect(Math.max(...ratios) - Math.min(...ratios)).toBeLessThan(1e-3);
+    }
+  });
+
+  it("measure how far the mapping stretches each face against the mesh's own scale, red where it turns over", () => {
+    const flat = plane();
+    const every = Array.from({ length: flat.faceVertices.length }, (_, corner) => corner);
+    expect(Math.max(...faceStretch(flat, flat.uvs!))).toBeCloseTo(1, 5);
+    // Twice as wide as tall: against the mesh's average, every face is drawn out one way and squeezed the other by the root of two.
+    const wide = transformCorners(flat.uvs!, every, [2, 0, 0, 1, 0, 0]);
+    for (const stretch of faceStretch(flat, wide)) expect(stretch).toBeCloseTo(Math.SQRT2, 5);
+    const corners = Array.from({ length: flat.faceStarts[1]! - flat.faceStarts[0]! }, (_, at) => flat.faceStarts[0]! + at);
+    const turned = transformCorners(wide, corners, [-1, 0, 0, 1, 1, 0]);
+    expect(faceStretch(flat, turned)[0]).toBe(Infinity);
+    expect([stretchColor(1), stretchColor(2), stretchColor(Infinity, 0.5)]).toEqual(["hsla(240, 85%, 50%, 1)", "hsla(0, 85%, 50%, 1)", "hsla(0, 85%, 50%, 0.5)"]);
+  });
+
+  it("keep pins with the coordinates through files and edits for the same faces, and drop them with Reset UVWs or when they name no corner", () => {
+    const node = box(), input = stackInput(node, "m1"), uvs = flattenMapping(input);
+    let scene: Scene = { ...newScene(), nodes: [node] };
+    const modifier = (from: Scene = scene) => (from.nodes[0] as GeometryNode).modifiers[0] as Modifier;
+    scene = setUnwrapPins(scene, "n1", "m1", uvs, input, [5, 3, 3]);
+    expect([modifier().pins, modifier().uvs]).toEqual([[3, 5], uvs]);
+    expect(((nodeFromJson(nodeToJson(scene.nodes[0]!)) as GeometryNode).modifiers[0] as Modifier).pins).toEqual([3, 5]);
+    scene = setUnwrapUvs(scene, "n1", "m1", transformCorners(uvs, [0], [1, 0, 0, 1, 0.1, 0]), input);
+    expect(modifier().pins).toEqual([3, 5]);
+    expect(modifier(setUnwrapUvs(scene, "n1", "m1", undefined))).not.toHaveProperty("pins");
+    const json = nodeToJson(scene.nodes[0]!) as { modifiers: Record<string, unknown>[] };
+    expect((nodeFromJson({ ...json, modifiers: [{ ...json.modifiers[0], pins: [3, 1e6] }] }) as GeometryNode).modifiers[0]).not.toHaveProperty("pins");
+  });
+
+  /** How far a face's mapping is from a scaled copy of its shape on the model: the spread of its sides' ratios. */
+  const misshapen = (mesh: PolyMesh, uvs: Float32Array) => Math.max(...Array.from({ length: faceCount(mesh) }, (_, face) => {
+    const ratios: number[] = [];
+    for (let corner = mesh.faceStarts[face]!, end = mesh.faceStarts[face + 1]!; corner < end; corner += 1) {
+      const next = corner + 1 < end ? corner + 1 : mesh.faceStarts[face]!, a = mesh.faceVertices[corner]! * 3, b = mesh.faceVertices[next]! * 3;
+      const model = Math.hypot(mesh.positions[a]! - mesh.positions[b]!, mesh.positions[a + 1]! - mesh.positions[b + 1]!, mesh.positions[a + 2]! - mesh.positions[b + 2]!);
+      ratios.push(Math.hypot(uvs[corner * 2]! - uvs[next * 2]!, uvs[corner * 2 + 1]! - uvs[next * 2 + 1]!) / model);
+    }
+    return (Math.max(...ratios) - Math.min(...ratios)) / Math.max(...ratios);
+  }));
+  const total = (mesh: PolyMesh, uvs: Float32Array) => Array.from({ length: faceCount(mesh) }, (_, face) => area(mesh, uvs, face)).reduce((sum, value) => sum + value, 0);
+
+  it("unfold an island laid over itself, mirrored or wound round, at the area it had", () => {
+    const flat = plane(), every = Array.from({ length: flat.faceVertices.length }, (_, corner) => corner);
+    const mirrored = transformCorners(flat.uvs!, every, [-1, 0, 0, 1, 1, 0]);
+    expect(total(flat, unfoldIslands(flat, mirrored).uvs!)).toBeCloseTo(total(flat, mirrored), 4);
+    const torus = stackInput(nodeFromJson({ id: "n2", kind: "torus", name: "Torus001", color: "#1a9a70", modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
+    const opened = unfoldIslands(torus, torus.uvs!).uvs!;
+    expect([total(torus, opened) / total(torus, torus.uvs!), uvTopology(torus, opened).edges.filter(isOpen).length]).toEqual([expect.closeTo(1, 4), uvTopology(torus, torus.uvs!).edges.filter(isOpen).length]);
+  });
+
+  it("unfold each island alone, and faces with corners along an edge keep their shape", () => {
+    // A box's own mapping: its sides are islands that meet at corners.
+    const box = stackInput(nodeFromJson({ id: "n2", kind: "box", name: "Box001", color: "#1a9a70", modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
+    expect(misshapen(box, unfoldIslands(box, box.uvs!).uvs!)).toBeLessThan(1e-4);
+    // A box less a post through it: its pieces have corners along their edges, triangles with no area in their fans.
+    const cube = primitiveMesh("box", { ...PRIMITIVES.box.params.reduce((all, spec) => ({ ...all, [spec.key]: spec.default }), {}), width: 40, length: 40, height: 40 });
+    const post = primitiveMesh("box", { ...PRIMITIVES.box.params.reduce((all, spec) => ({ ...all, [spec.key]: spec.default }), {}), width: 10, length: 10, height: 80 });
+    const holed = booleanMesh([{ mesh: cube, matrix: new Matrix4().elements }, { mesh: post, matrix: new Matrix4().makeTranslation(0, 0, -20).elements }], "subtraction_ab").mesh!;
+    const result = unfoldIslands(holed, flattenMapping(holed));
+    expect([misshapen(holed, result.uvs!) < 1e-4, result.folded]).toEqual([true, 0]);
+  });
+
+  it("leave an island as it was when the work runs out, and break a seam across a layout folded over itself", () => {
+    const flat = plane();
+    const squashed = transformCorners(flat.uvs!, Array.from({ length: flat.faceVertices.length }, (_, corner) => corner), [1, 0, 0.3, 0.2, 0.1, 0.1]);
+    expect(unfoldIslands(flat, squashed, undefined, undefined, 1000)).toEqual({ closed: 0, folded: 0, large: 1 });
+    const mirrored = transformCorners(flat.uvs!, Array.from({ length: flat.faceVertices.length }, (_, corner) => corner), [-1, 0, 0, 1, 1, 0]);
+    const parted = breakEdges(flat, mirrored, middleColumn(flat, mirrored))!;
+    expect([uvTopology(flat, parted).islands, uvTopology(flat, parted).edges.filter(isOpen).length]).toEqual([2, 16 + 8]);
   });
 });

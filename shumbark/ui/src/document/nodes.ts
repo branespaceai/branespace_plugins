@@ -6,6 +6,7 @@
  * node names them by a key. An editable spline's knots, and a loft's path and section shapes, are written in the node.
  * nodeJson.ts reads and writes them.
  */
+import type { MorphChannel } from "../geometry/modifiers/morph";
 import { type PolyMesh } from "../geometry/mesh/polymesh";
 import { type ModifierKind } from "../geometry/modifiers/registry";
 import { type ParamValues } from "../geometry/objects/params";
@@ -79,6 +80,10 @@ export interface Modifier {
   readonly uvs?: Float32Array;
   /** The faces they were made for (topologyKey of that mesh); files from 0.0.21 lack it and are checked by corner count alone. */
   readonly uvsTopology?: number;
+  /** Corners of `uvs` whose UV vertices Unfold and Relax keep where they are, ascending; only with `uvs`. */
+  readonly pins?: readonly number[];
+  /** A Morph's channels, by slot. */
+  readonly channels?: readonly MorphChannel[];
 }
 
 /** A modifier of a kind this release does not know: kept verbatim and skipped when the stack is evaluated. */

@@ -6,6 +6,7 @@
  */
 import { BOX_MAPPING, mapMesh } from "../geometry/mesh/mapping";
 import { unwrapResult } from "../geometry/uv/unwrap";
+import { morphMesh } from "../geometry/modifiers/morph";
 import { faceCount, meshBounds, vertexCount, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
 import { MODIFIERS, type ModifierType } from "../geometry/modifiers/registry";
 import { bool, num, text, type ParamValues } from "../geometry/objects/params";
@@ -167,6 +168,12 @@ export function evaluateNode(node: GeometryNode): Evaluation {
     else if (entry.enabled && entry.kind === "unwrap") {
       // Unwrap UVW keeps its coordinates in its entry, which the registry's modifiers never see.
       const result = unwrapResult(meshOf(current), entry.uvs, entry.uvsTopology);
+      current = { mesh: result.mesh };
+      note = result.note;
+    }
+    else if (entry.enabled && entry.kind === "morph") {
+      // Morph keeps its channels in its entry too.
+      const result = morphMesh("shape" in current ? fillLines(current.lines) : current.mesh, entry.channels, entry.params);
       current = { mesh: result.mesh };
       note = result.note;
     }

@@ -4,6 +4,7 @@
  * live in a MESH chunk, which the node names by a key.
  */
 import { MAX_MATERIAL_ID, type PolyMesh } from "../geometry/mesh/polymesh";
+import { MORPH_CHANNELS, type MorphChannel } from "../geometry/modifiers/morph";
 import { isModifierKind, MODIFIERS } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
@@ -44,7 +45,7 @@ const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden"
 const TARGET_KNOWN = new Set(["id", "name", "kind", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
 const CONTROLLER_KNOWN = new Set(["kind", "node", "params"]);
 const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
-const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params", "uvs", "uvs_topology", "uvs_checksum"]);
+const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params", "uvs", "uvs_topology", "uvs_checksum", "pins", "channels"]);
 
 /** Read a node; `meshes` holds the file's MESH records by key, for editable meshes. */
 export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map(), depth = 0): SceneNode {
@@ -176,6 +177,26 @@ function readAnimation(value: unknown, name: string, params: readonly ParamSpec[
 const toBase64 = (bytes: Uint8Array) => { let text = ""; for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000)); return btoa(text); };
 const fromBase64 = (value: unknown) => (typeof value === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(value) ? Uint8Array.from(atob(value), (character) => character.charCodeAt(0)) : undefined);
 
+/** A Morph's channels from a file: each a slot, a name and its moves (base64 of little-endian 32-bit floats, three a vertex). */
+function channelsFromJson(value: unknown): MorphChannel[] | undefined {
+  if (!Array.isArray(value) || value.length > MORPH_CHANNELS) return undefined;
+  const out: MorphChannel[] = [];
+  for (const raw of value) {
+    const item = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const { slot, name } = item;
+    if (!Number.isInteger(slot) || (slot as number) < 1 || (slot as number) > MORPH_CHANNELS || out.some((channel) => channel.slot === slot)) return undefined;
+    if (typeof name !== "string" || name.length > 200 || [...name].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) return undefined;
+    let bytes: Uint8Array | undefined;
+    try { bytes = fromBase64(item.deltas); } catch { return undefined; }
+    if (!bytes || bytes.length % 12 !== 0) return undefined;
+    const view = new DataView(bytes.buffer);
+    const deltas = Float32Array.from({ length: bytes.length / 4 }, (_, at) => view.getFloat32(at * 4, true));
+    if (!deltas.every((delta) => Number.isFinite(delta) && Math.abs(delta) <= COORDINATE_LIMIT)) return undefined;
+    out.push({ slot: slot as number, name, deltas });
+  }
+  return out.sort((a, b) => a.slot - b.slot);
+}
+
 /** A file's skin weights: {"bones": base64 of 16-bit numbers, "amounts": base64 of 32-bit floats}, four a vertex, little-endian. */
 function skinWeightsFromJson(value: unknown, bones: number): SkinWeights | undefined {
   const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -183,7 +204,13 @@ function skinWeightsFromJson(value: unknown, bones: number): SkinWeights | undef
   if (!which || !shares || which.length % 8 !== 0 || shares.length !== which.length * 2) return undefined;
   const at = new DataView(which.buffer), of = new DataView(shares.buffer);
   const out = { bones: Uint16Array.from({ length: which.length / 2 }, (_, slot) => at.getUint16(slot * 2, true)), amounts: Float32Array.from({ length: shares.length / 4 }, (_, slot) => of.getFloat32(slot * 4, true)) };
-  return out.bones.every((bone) => bone < bones) && out.amounts.every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= 1.0001) ? out : undefined;
+  if (!out.bones.every((bone) => bone < bones) || !out.amounts.every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= 1.0001)) return undefined;
+  // Each vertex's shares add up to 1 (or are all nothing, for the envelopes to weigh it).
+  for (let slot = 0; slot < out.amounts.length; slot += 4) {
+    const sum = out.amounts[slot]! + out.amounts[slot + 1]! + out.amounts[slot + 2]! + out.amounts[slot + 3]!;
+    if (sum > 0) for (let part = slot; part < slot + 4; part += 1) out.amounts[part]! /= sum;
+  }
+  return out;
 }
 
 function skinWeightsToJson(weights: SkinWeights): Record<string, string> {
@@ -342,8 +369,14 @@ function modifiersFromJson(value: unknown, name: string): StackEntry[] {
     // Coordinates that no longer match their checksum were edited by a release that kept the faces' fingerprint
     // as it was (0.0.21): the fingerprint is then not theirs, and only their corner count is checked.
     const fingerprint = topology !== undefined && (checksum === undefined || checksum === uvsChecksum(uvs!)) ? topology as number : undefined;
+    // Pins name corners of the coordinates; ones that do not (left by a release that remapped them) are dropped.
+    const pins = uvs && Array.isArray(item.pins) && item.pins.length > 0 && item.pins.every((corner) => Number.isInteger(corner) && corner >= 0 && corner < uvs.length / 2)
+      ? [...new Set(item.pins as number[])].sort((a, b) => a - b) : undefined;
+    const channels = item.channels === undefined ? undefined : channelsFromJson(item.channels);
+    if (item.channels !== undefined && !channels) throw new NodeError(`The Morph channels of a modifier on ${name} are malformed.`);
     return {
-      ...(uvs ? { uvs, ...(fingerprint === undefined ? {} : { uvsTopology: fingerprint }) } : {}),
+      ...(channels?.length ? { channels } : {}),
+      ...(uvs ? { uvs, ...(fingerprint === undefined ? {} : { uvsTopology: fingerprint }), ...(pins ? { pins } : {}) } : {}),
       type: "modifier", id: item.id, kind: item.kind, enabled: item.enabled !== false, params: read.params, extraParams: read.extra,
       extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key))),
     };
@@ -358,7 +391,11 @@ function modifierToJson(entry: StackEntry): Record<string, unknown> {
     ...entry.extra, id: entry.id, kind: entry.kind, enabled: entry.enabled, params: { ...entry.extraParams, ...entry.params },
     ...(entry.uvs ? {
       uvs: uvsToText(entry.uvs), ...(entry.uvsTopology === undefined ? {} : { uvs_topology: entry.uvsTopology, uvs_checksum: uvsChecksum(entry.uvs) }),
+      ...(entry.pins?.length ? { pins: [...entry.pins] } : {}),
     } : {}),
+    ...(entry.channels?.length ? { channels: entry.channels.map((channel) => ({
+      slot: channel.slot, name: channel.name, deltas: uvsToText(channel.deltas),
+    })) } : {}),
   };
 }
 

@@ -9,9 +9,11 @@ import { cloneNodes, geometry, removeNodes, setFlag, type CloneMode } from "../d
 import type { MotionSlot } from "../document/animation";
 import { collapseNodes } from "../document/editmesh";
 import { BONE_KIND, BONE_PARAMS, isAimedKind, isPlaceKind, placeLabel, placeSpecs, type PlaceKind } from "../document/lights";
-import { BOOLEAN_KIND, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH, type GeometryNode } from "../document/nodes";
-import { addModifierAbove, currentEntry, offeredModifiers } from "../document/stack";
+import { evaluateNode, stackInput } from "../document/evaluate";
+import { BOOLEAN_KIND, isGeometry, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH, type GeometryNode } from "../document/nodes";
+import { addModifierAbove, currentEntry, offeredModifiers, setMorphChannel } from "../document/stack";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
+import { freeSlot, MORPH_CHANNELS } from "../geometry/modifiers/morph";
 import { MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import type { DocumentSession } from "./session";
 import { closeGroups, detachNodes, explodeNodes, groupNodes, isGroupHead, openGroups, selectionUnits, ungroupNodes } from "../hierarchy/groups";
@@ -375,6 +377,35 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
           if (skin.bones.some((bone) => bone.node === id)) return { done: false, problem: `${picked.name} is in the skin already.` };
           session.apply(`Add ${picked.name} to ${owner.name}`, (edited) => addSkinBone(edited, owner.id, id), [owner.id], { autoKey: false });
           return { done: false, problem: `Added ${picked.name}; click more bones, or right-click to stop.` };
+        },
+      } });
+    },
+    /**
+     * Pick Object: waits for a click on the object a new channel of the selected object's Morph blends towards. The
+     * channel keeps how far it moves each vertex, each mesh in its object's own space, so it needs as many vertices.
+     */
+    pickMorphTarget: (modifierId: string) => {
+      interrupt();
+      const current = mainTool();
+      if (current.kind === "pick" && current.purpose === "pick_morph") return choose(current.then);
+      const units = selectionUnits(session.scene(), session.selection());
+      const owner = units.length === 1 ? geometry(session.scene(), units[0]) : undefined;
+      if (!owner?.modifiers.some((entry) => entry.id === modifierId && entry.type === "modifier" && entry.kind === "morph")) return prompt("Select the object with the Morph first.");
+      choose({ kind: "pick", purpose: "pick_morph", then: current.kind === "pick" ? current.then : current, request: {
+        prompt: `Pick Object: click the object for ${owner.name} to morph towards, one with as many vertices; right-click or Esc stops.`,
+        take: (id) => {
+          const scene = session.scene();
+          const self = geometry(scene, owner.id), picked = nodeById(scene, id);
+          const entry = self?.modifiers.find((item) => item.id === modifierId);
+          if (!self || entry?.type !== "modifier") return { done: true, problem: "The Morph is gone." };
+          if (!picked || !isGeometry(picked) || id === owner.id) return { done: false, problem: "Click another object with a mesh." };
+          const base = stackInput(self, modifierId).positions, target = evaluateNode(picked).mesh.positions;
+          if (target.length !== base.length) return { done: false, problem: `${picked.name} has ${target.length / 3} vertices; ${owner.name} has ${base.length / 3} where its Morph takes them.` };
+          const slot = freeSlot(entry.channels);
+          if (slot === undefined) return { done: true, problem: `The Morph has all ${MORPH_CHANNELS} channels in use.` };
+          const deltas = Float32Array.from(target, (value, at) => value - base[at]!);
+          session.apply(`Pick ${picked.name} for ${owner.name}`, (edited) => setMorphChannel(edited, owner.id, modifierId, { slot, name: picked.name, deltas }), [owner.id], { autoKey: false });
+          return { done: true, problem: `Channel ${slot} blends ${owner.name} towards ${picked.name}: set how much of it in the Morph rollout.` };
         },
       } });
     },

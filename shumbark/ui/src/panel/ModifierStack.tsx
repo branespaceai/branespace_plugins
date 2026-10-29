@@ -16,6 +16,7 @@ import { SHAPE_PARAMS, shapeGroups, SHAPES } from "../geometry/shapes/parametric
 import { MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { PARTICLE_TYPES } from "../geometry/particles/systems";
+import { MorphRollout, type MorphCommands } from "./MorphPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 
@@ -41,6 +42,8 @@ export function ModifierRollouts(props: {
   editLoft?: () => JSX.Element;
   /** Opens Edit UVWs for an Unwrap UVW modifier of this object. */
   onEditUvws?: (modifierId: string) => void;
+  /** A Morph's Pick Object. */
+  morph?: MorphCommands;
   /** What a boolean shows when its base entry is current: its operands and operation. */
   editBoolean?: () => JSX.Element;
   /** Collapse bakes the stack into an editable mesh, or an editable spline where it ends in a shape. */
@@ -184,9 +187,12 @@ export function ModifierRollouts(props: {
           </div>
           <p class="sb-panel-note">{modifier().uvs ? "Mapping coordinates edited here; Edit UVWs moves them over the map." : "Passes on the mapping below until you edit or flatten it."}</p>
         </Show>
-        <Parameters session={props.session} specs={MODIFIERS[modifier().kind].params} values={modifier().params} lengthRate={props.lengthRate}
-          change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)}
-          keyed={(key) => hasKeyAt(props.node.animation?.modifiers?.[modifier().id]?.[key], props.session.frame())} />
+        <Show when={modifier().kind === "morph"} fallback={
+          <Parameters session={props.session} specs={MODIFIERS[modifier().kind].params} values={modifier().params} lengthRate={props.lengthRate}
+            change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)}
+            keyed={(key) => hasKeyAt(props.node.animation?.modifiers?.[modifier().id]?.[key], props.session.frame())} />}>
+          <MorphRollout session={props.session} node={props.node} modifier={modifier()} commands={props.morph} lengthRate={props.lengthRate} />
+        </Show>
       </Rollout>}
     </Show>
   </>;

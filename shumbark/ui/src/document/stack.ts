@@ -1,5 +1,6 @@
 /** Modifier stack edits: pure like every other edit, so each is one undo step. */
 import { topologyKey, type PolyMesh } from "../geometry/mesh/polymesh";
+import { channelKey, type MorphChannel } from "../geometry/modifiers/morph";
 import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { defaults, type ParamValue } from "../geometry/objects/params";
 import { updateNode } from "./edits";
@@ -58,13 +59,49 @@ export const setModifierParam = (scene: Scene, id: string, modifierId: string, k
 export const setModifierEnabled = (scene: Scene, id: string, modifierId: string, enabled: boolean): Scene =>
   updateModifier(scene, id, modifierId, (modifier) => (modifier.enabled === enabled ? modifier : { ...modifier, enabled }));
 
-/** An Unwrap UVW's coordinates set, or cleared (Reset UVWs) so it passes on what it receives. */
-/** An Unwrap UVW's own coordinates, made for the faces of `made` (the mesh it receives), or none again. */
+/**
+ * An Unwrap UVW's own coordinates, made for the faces of `made` (the mesh it receives), or none again (Reset UVWs).
+ * Its pins name corners, so they stay while the new coordinates are for the same faces.
+ */
 export const setUnwrapUvs = (scene: Scene, id: string, modifierId: string, uvs: Float32Array | undefined, made?: PolyMesh): Scene =>
   updateModifier(scene, id, modifierId, (modifier) => {
-    const { uvs: _, uvsTopology: __, ...rest } = modifier;
-    return uvs ? { ...rest, uvs, ...(made ? { uvsTopology: topologyKey(made) } : {}) } : rest;
+    const { uvs: old, uvsTopology: was, pins, ...rest } = modifier;
+    if (!uvs) return rest;
+    const topology = made ? topologyKey(made) : undefined;
+    const same = old !== undefined && old.length === uvs.length && (topology === undefined || was === undefined || was === topology);
+    return { ...rest, uvs, ...(topology === undefined ? {} : { uvsTopology: topology }), ...(pins && same ? { pins } : {}) };
   });
+
+/** An Unwrap UVW's pins, as corners of `uvs` (the coordinates shown, which become its own) on the faces of `made`. */
+export const setUnwrapPins = (scene: Scene, id: string, modifierId: string, uvs: Float32Array, made: PolyMesh, pins: readonly number[]): Scene =>
+  updateModifier(scene, id, modifierId, (modifier) => {
+    const { uvs: _, uvsTopology: __, pins: ___, ...rest } = modifier;
+    return { ...rest, uvs, uvsTopology: topologyKey(made), ...(pins.length ? { pins: [...new Set(pins)].sort((a, b) => a - b) } : {}) };
+  });
+
+/** A Morph's channel set into its slot (replacing the one there), its amount as it was. */
+export const setMorphChannel = (scene: Scene, id: string, modifierId: string, channel: MorphChannel): Scene =>
+  updateModifier(scene, id, modifierId, (modifier) => ({ ...modifier, channels: [...(modifier.channels ?? []).filter((own) => own.slot !== channel.slot), channel].sort((a, b) => a.slot - b.slot) }));
+
+/** A Morph's channel taken out, its amount back to 0 and its keys gone, so a channel picked into its slot later starts afresh. */
+export function removeMorphChannel(scene: Scene, id: string, modifierId: string, slot: number): Scene {
+  const key = channelKey(slot);
+  return updateNode(scene, id, (node) => {
+    const entry = node.modifiers.find((item) => item.id === modifierId);
+    if (entry?.type !== "modifier" || !entry.channels?.some((channel) => channel.slot === slot)) return node;
+    const { channels: _, ...rest } = entry;
+    const left = entry.channels.filter((channel) => channel.slot !== slot);
+    const modifiers = node.modifiers.map((item) => (item === entry ? { ...rest, ...(left.length ? { channels: left } : {}), params: { ...entry.params, [key]: 0 } } : item));
+    const { animation, ...bare } = node;
+    const tracks = animation?.modifiers?.[modifierId];
+    if (!animation || !tracks?.[key]) return { ...node, modifiers };
+    const { [key]: __, ...kept } = tracks;
+    const { [modifierId]: ___, ...others } = animation.modifiers!;
+    const { modifiers: ____, ...still } = animation;
+    const next = { ...still, ...(Object.keys(kept).length || Object.keys(others).length ? { modifiers: { ...others, ...(Object.keys(kept).length ? { [modifierId]: kept } : {}) } } : {}) };
+    return { ...bare, modifiers, ...(Object.keys(next).length ? { animation: next } : {}) } as GeometryNode;
+  });
+}
 
 /** The stack entry that stands for the object itself, below every modifier. */
 export const STACK_BASE = "base";

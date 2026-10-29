@@ -433,8 +433,9 @@ export function App(props: { view?: BraneView }) {
     toggleIk: () => editing.toggleIk(),
     navigate: (next) => setTool((current) => (current === next ? "select" : next)),
     addModifier: (kind) => {
-      // A creation step under way stops first, taking the object it was making with it.
-      editing.interrupt();
+      // A creation step under way stops first, taking the object it was making with it; the modifier waits for an
+      // object chosen on purpose, rather than going to the one selected before.
+      if (editing.interrupt()) return setNotice("The object being made was dropped: select the object for the modifier, then add it.");
       const node = modifiable();
       if (!node) return setNotice("Select one object to add a modifier to.");
       if (editing.stack.add(node, kind)) setPanelTab("modify");
@@ -693,7 +694,8 @@ export function App(props: { view?: BraneView }) {
         ik={{ pickFollow: editing.pickFollow, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_follow"; } }}
         booleans={editing.booleans} onEditUvws={(node, modifier) => setUnwrap({ node, modifier })}
         warps={{ pickWarp: editing.pickWarp, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_warp"; } }}
-        skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }} />
+        skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }}
+        morph={{ pickTarget: editing.pickMorphTarget, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_morph"; } }} />
     </main>
     <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
     <StatusBar selectionLabel={selectionLabel()} status={help() ?? notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}

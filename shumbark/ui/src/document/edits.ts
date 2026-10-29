@@ -30,7 +30,6 @@ export function addNode(scene: Scene, node: SceneNode): Scene {
 export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
   if (!scene.nodes.some((node) => chosen.has(node.id))) return scene;
   const ids = withTargets(scene, chosen);
-  const release = releaseFor(scene, ids);
   const orphans = new Map<string, string | undefined>();
   const left = new Set<string>();
   for (const node of scene.nodes) {
@@ -45,8 +44,12 @@ export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
     if (parent !== undefined && !ids.has(parent)) left.add(parent);
   }
   const relinked = relink(scene, orphans);
-  const selectionSets = relinked.selectionSets.map((set) => (set.nodes.some((id) => ids.has(id)) ? { ...set, nodes: set.nodes.filter((id) => !ids.has(id)) } : set));
-  return release(pruneMaterials(dropEmptyGroups({ ...relinked, selectionSets, nodes: relinked.nodes.filter((node) => !ids.has(node.id)).map((node) => forget(node, ids)) }, left)));
+  // Group heads the deletion leaves empty go too, so references are let go of against everything that went.
+  const remaining = dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left);
+  const kept = new Set(remaining.nodes.map((node) => node.id));
+  const gone = new Set(scene.nodes.map((node) => node.id).filter((id) => !kept.has(id)));
+  const selectionSets = remaining.selectionSets.map((set) => (set.nodes.some((id) => gone.has(id)) ? { ...set, nodes: set.nodes.filter((id) => !gone.has(id)) } : set));
+  return releaseFor(scene, gone)(pruneMaterials({ ...remaining, selectionSets, nodes: remaining.nodes.map((node) => forget(node, gone)) }));
 }
 
 /**

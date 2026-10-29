@@ -24,6 +24,7 @@ import { BooleanCreation, BooleanRollouts, type BooleanCommands } from "./Boolea
 import { LoftCreation, LoftRollouts, type LoftCommands } from "./LoftPanel";
 import { ModifierRollouts } from "./ModifierStack";
 import { MotionPanel, type MotionCommands } from "./MotionPanel";
+import type { MorphCommands } from "./MorphPanel";
 import { SkinRollout, type SkinCommands } from "./SkinPanel";
 import { WarpRollout, type WarpCommands } from "./WarpPanel";
 import { Parameters } from "./Parameters";
@@ -122,6 +123,8 @@ export interface CommandPanelProps {
   ik?: IkCommands;
   /** The Skin rollout's Add Bone pick. */
   skin?: SkinCommands;
+  /** A Morph's Pick Object. */
+  morph?: MorphCommands;
 }
 
 /** The Command Panel's Create, Modify, Hierarchy and Motion tabs, with the classic rollouts. */
@@ -210,7 +213,7 @@ export function CommandPanel(props: CommandPanelProps) {
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />}
                 editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />}
                 editLoft={() => <LoftRollouts session={session} node={shape() as LoftNode} commands={props.loft} lengthRate={props.lengthRate} />}
-                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined}
+                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined} morph={props.morph}
                 editBoolean={() => <BooleanRollouts session={session} node={shape() as BooleanNode} commands={props.booleans} lengthRate={props.lengthRate} />} />
               <Show when={shape().type !== "shape" && shape().type !== "spline" && shape().type !== "particles"}>
                 <SkinRollout session={session} node={shape()} commands={props.skin} lengthRate={props.lengthRate} />

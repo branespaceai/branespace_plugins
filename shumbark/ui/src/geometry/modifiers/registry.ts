@@ -6,8 +6,9 @@ import { makeKnot, type Polyline, type Shape, type Vec3 } from "../shapes/spline
 import { bevelLines, extrudeLines, latheLines, type Axis } from "../shapes/sweeps";
 import { bend, noise, skew, spherify, stretch, taper, twist } from "./deformers";
 import { MAX_SMOOTH_FACES, meshSmooth } from "./meshsmooth";
+import { MORPH_PARAMS } from "./morph";
 
-export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth", "uvwmap", "unwrap", "material", "extrude", "lathe", "bevel"] as const;
+export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "morph", "meshsmooth", "uvwmap", "unwrap", "material", "extrude", "lathe", "bevel"] as const;
 export type ModifierKind = (typeof MODIFIER_KINDS)[number];
 
 /** What a modifier made of its input, with a note when it could not do all that was asked. */
@@ -79,6 +80,8 @@ export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
     amount("stretch", "Stretch", 0, -10, 10), amount("amplify", "Amplify", 0, -10, 10), axis("Stretch Axis"), ...limits,
   ] },
   spherify: { label: "Spherify", ...deformer(spherify), params: [amount("percent", "Percent", 100, 0, 100)] },
+  // Its channels live in the entry (see document/evaluate.ts and morph.ts); alone it changes nothing.
+  morph: { label: "Morph", params: MORPH_PARAMS, apply: (mesh) => ({ mesh }) },
   meshsmooth: { label: "MeshSmooth", params: [count("iterations", "Iterations", 1, 0, 4), flag("smooth", "Smooth Result", true)],
     apply: (mesh, params) => {
       const asked = num(params, "iterations");

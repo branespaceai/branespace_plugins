@@ -45,7 +45,15 @@ function roving(orientation: "horizontal" | "vertical", buttons: () => readonly 
  * Pressing a bar's button, handle or tab with the pointer leaves the keyboard focus where it was (in a viewport,
  * say), so the Studio's keys go on working; the keyboard reaches the bars with Tab.
  */
-const keepFocus = (event: MouseEvent) => event.preventDefault();
+/**
+ * Pressing a bar button with the pointer leaves the keyboard focus where it was, so the time slider's keys keep
+ * working; a field being typed in is left first, so it commits its text before the button acts.
+ */
+const keepFocus = (event: MouseEvent) => {
+  const typing = document.activeElement;
+  if (typing instanceof HTMLInputElement || typing instanceof HTMLTextAreaElement || (typing instanceof HTMLElement && typing.isContentEditable)) typing.blur();
+  event.preventDefault();
+};
 /** Whether `element` has the focus from the keyboard (a browser without :focus-visible counts every focus). */
 const keyboardFocus = (element: Element) => { try { return element.matches(":focus-visible"); } catch { return true; } };
 

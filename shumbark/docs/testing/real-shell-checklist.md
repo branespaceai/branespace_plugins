@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.28)
+# Shumbark Studio 3D: real-Shell checklist (0.0.32)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.28.
+   0.0.32.
 
 ## A. What only the Shell shows
 
@@ -75,8 +75,9 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   the drops bounce, then rest on the deflector.
 - **0.0.19 Multi/Sub-Object.** Material Editor > Multi/Sub-Object, 6
   sub-materials, assign it to a box: its sides differ.
-- **0.0.20 Text.** Shapes shelf > Text, type "Žluťoučký kůň", then Extrude:
-  solid letters with their accents.
+- **0.0.20 and 0.0.30 Text.** Shapes shelf > Text, type "Žluťoučký kůň
+  Çęşţ", then Extrude: solid letters with their accents, the cedillas and
+  ogoneks of one piece with their letters (no seam or wall where they meet).
 - **0.0.21 and 0.0.24 Unwrap UVW.** Modifiers shelf > Unwrap UVW on a sphere,
   then Edit UVWs in its rollout: Checker shows the sphere checkered;
   Flatten Mapping; Edge level, select seam edges and Stitch Selected; Relax.
@@ -92,6 +93,20 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   bone chain of 0.0.15 with the skinned cylinder of 0.0.16. File > Export...
   as glb, open the file in another glTF viewer: the box moves and the
   cylinder bends. Import it back: the keys and the skin come along.
+- **0.0.29 Typing, then a button.** Type a value into a spinner, then press
+  Save on the status line before leaving the field: the file holds the
+  typed value.
+- **0.0.31 Painting textures.** On the sphere of 0.0.27: Stretch shows the
+  faces blue where even, warmer where stretched; select two vertices, Pin
+  Selected (yellow), drag one of them, Unfold: both stay where they are.
+  Save Template... at 1024 by 1024, Fill faces Stretch: Branespace asks
+  where to save a PNG of the layout.
+- **0.0.32 Morph.** Clone a box as a copy, convert the copy to an editable
+  mesh and move some of its vertices. Add Morph to the box, Pick Object,
+  click the copy: a channel named after it. Set its amount to 50 and then
+  100, the box going halfway and all the way. Key the amount with Auto Key,
+  export as glb: another glTF viewer plays the shape changing. Import it
+  back: a Morph with that channel and its keys.
 
 ## C. What to send back
 

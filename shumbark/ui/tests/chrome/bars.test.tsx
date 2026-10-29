@@ -131,4 +131,16 @@ describe("the bars on screen", () => {
     key(bar, "ArrowDown");
     expect((document.activeElement as HTMLElement).dataset.id).toBe("tool.select");
   });
+
+  it("leave a field being typed in when a button is pressed, so what was typed commits before the button acts", () => {
+    const { root } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
+    const field = document.body.appendChild(document.createElement("input"));
+    let blurred = false;
+    field.addEventListener("blur", () => { blurred = true; });
+    field.focus();
+    const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+    root.querySelector('[data-id="snap.grid"]')!.dispatchEvent(event);
+    expect([blurred, document.activeElement === field, event.defaultPrevented]).toEqual([true, false, true]);
+    field.remove();
+  });
 });

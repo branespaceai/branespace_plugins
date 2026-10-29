@@ -5,19 +5,20 @@
  * and its link to the object it hangs from where the file keeps a tree. Imported files are untrusted:
  * readers check every count and index, and placed meshes pass the same checks a scene file's meshes do.
  */
-import { Matrix4, Quaternion, Vector3 } from "three";
+import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { CAMERA_PARAMS, DUMMY_PARAMS, keepSpotCone, LIGHT_PARAMS, type LightKind } from "../../document/lights";
 import { MAX_MATERIALS, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, type Material } from "../../document/materials";
 import {
   COORDINATE_LIMIT, fileCoordinate, fileScale, IDENTITY, MAX_NODES, nextNodeId, nextNodeName, SCALE_RANGE, tidy, WIRE_COLORS,
-  MAX_SPLINE_KNOTS, isObject, type CameraNode, type DummyNode, type LightNode, type MeshNode, type SceneNode, type SplineNode, type Transform, type Vec3,
+  MAX_SPLINE_KNOTS, isObject, type CameraNode, type DummyNode, type LightNode, type MeshNode, type Modifier, type SceneNode, type SplineNode, type Transform, type Vec3,
 } from "../../document/nodes";
 import type { NodeAnimation, Track } from "../../document/animation";
+import { channelKey, MORPH_PARAMS } from "../../geometry/modifiers/morph";
 import type { Scene } from "../../document/scene";
 import { matrixTransform, rotationDegrees, transformMatrix } from "../../document/transforms";
 import { DEFAULT_ENVELOPE, MAX_SKIN_BONES } from "../../hierarchy/skin";
 import { checkMesh, MAX_MESH_CORNERS, MAX_MESH_VERTICES, MeshDataError } from "../scene/meshes";
-import { defaults, fitParam, type ParamSpec, type ParamValues } from "../../geometry/objects/params";
+import { defaults, fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../../geometry/objects/params";
 import { faceCount, meshBounds, transformMesh, type PolyMesh } from "../../geometry/mesh/polymesh";
 import { SHAPE_PARAMS } from "../../geometry/shapes/parametric";
 import { knotCount, linesBounds, shapePolylines, transformShape, type Shape } from "../../geometry/shapes/spline";
@@ -33,6 +34,16 @@ export type MovingMatrix = (seconds: number) => Matrix4;
  * to the bone's own space where the mesh was bound), and for each vertex four bones (by their place) and their shares.
  */
 export interface ImportedSkin { readonly joints: readonly number[]; readonly inverse: readonly Matrix4[]; readonly bones: Uint16Array; readonly amounts: Float32Array }
+/**
+ * A mesh's morph targets: each one's name, how far it moves each vertex at full weight (in the mesh's own space), its
+ * weight, and how the file's animation moves the weights (all of them, at a moment in seconds).
+ */
+export interface ImportedMorph {
+  readonly names: readonly string[];
+  readonly deltas: readonly Float32Array[];
+  readonly weights: readonly number[];
+  readonly weightsAt?: (seconds: number) => number[];
+}
 export interface ImportedMesh {
   readonly kind: "mesh";
   readonly name: string;
@@ -45,6 +56,7 @@ export interface ImportedMesh {
   readonly parent?: number;
   readonly worldAt?: MovingMatrix;
   readonly skin?: ImportedSkin;
+  readonly morph?: ImportedMorph;
 }
 /** A light shines, and a camera looks, along the local -Z axis of its matrix. */
 export interface ImportedLight { readonly kind: "light"; readonly name: string; readonly light: LightKind; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number; readonly worldAt?: MovingMatrix }
@@ -132,7 +144,8 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       const material = object.material === undefined || wire !== undefined ? undefined : materialFor(object.material);
       const node: MeshNode = {
         type: "mesh", id, name: cleanName(object.name) ?? nextNodeName(nodes, "Object"), mesh: placed.mesh, transform: placed.transform,
-        color: wire ?? WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, hidden: false, frozen: false, modifiers: [], ...(material ? { material } : {}), ...link, extra: {},
+        color: wire ?? WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, hidden: false, frozen: false,
+        modifiers: object.morph ? [morphModifier(object.morph, placed.baked)] : [], ...(material ? { material } : {}), ...link, extra: {},
       };
       nodes.push(node);
       worlds[at] = placedAt(node.transform);
@@ -177,68 +190,146 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
     nodes[at] = { ...node, params: fitted };
   }
   const placedNode = (at: number) => nodes.findIndex((item) => item.id === ids[at]);
-  // Skins: bones by the objects their joints became, each bound where the inverse of its bind matrix stood, and the file's weights.
+  // Skins: bones by the objects their joints became, each bound where the inverse of its bind matrix stood, and the
+  // file's weights; the envelopes, for vertices those leave without a bone, reach in step with the model's size.
   for (const [at, object] of model.objects.entries()) {
     if (object.kind !== "mesh" || !object.skin || baked.has(at)) continue;
     const index = placedNode(at), node = nodes[index] as MeshNode, { joints, inverse, bones, amounts } = object.skin;
     if (bones.length !== (node.mesh.positions.length / 3) * 4 || joints.length > MAX_SKIN_BONES) continue;
+    const size = worldSize(node.mesh, worlds[at]!);
     nodes[index] = { ...node, skin: {
       bones: joints.map((joint, bone) => ({ node: ids[joint]!, bind: [...convert.clone().multiply(inverse[bone]!.clone().invert()).elements] })),
-      bind: [...worlds[at]!.elements], ...DEFAULT_ENVELOPE, weights: { bones, amounts },
+      bind: [...worlds[at]!.elements], ...(size > 0 ? { inner: size / 50, outer: size / 12 } : DEFAULT_ENVELOPE), weights: { bones, amounts },
     } };
   }
-  // Animation: each moving object keyed at every frame of the scene's rate, under its parent as that stands then.
+  // Animation, keyed from the time segment's start at every frame of the scene's rate (every few frames for a clip
+  // of more than MAX_IMPORT_FRAMES), each object under its parent as that is placed at the frame: what holds still
+  // throughout is set rather than keyed. Morph weights become keys of their channels' amounts.
   let end = scene.time.end;
-  if (model.duration !== undefined && model.duration > 0) {
-    const fps = scene.time.fps, frames = Math.min(MAX_IMPORT_FRAMES, Math.round(model.duration * fps));
-    const worldAt = (at: number, frame: number): Matrix4 => {
-      const moving = model.objects[at]!;
-      return "worldAt" in moving && moving.worldAt ? convert.clone().multiply(moving.worldAt(frame / fps)) : worlds[at]!;
-    };
-    for (const [at, object] of model.objects.entries()) {
-      if (!("worldAt" in object) || !object.worldAt || baked.has(at)) continue;
-      const index = placedNode(at), node = nodes[index]!;
-      if (!isObject(node)) continue;
-      const series: Transform[] = [];
-      for (let frame = 0; frame <= frames; frame += 1) {
-        const world = worldAt(at, frame);
-        const local = object.parent === undefined ? world : worldAt(object.parent, frame).clone().invert().multiply(world);
-        const transform = matrixTransform(local, series.at(-1)?.rotation ?? node.transform.rotation);
-        series.push(object.kind === "camera" || object.kind === "light" ? { ...transform, scale: [1, 1, 1] } : transform);
-      }
-      const animation = keysOf(series);
-      if (animation) nodes[index] = { ...node, animation } as SceneNode;
+  if (model.duration !== undefined) {
+    const { fps, start } = scene.time;
+    const length = Math.round(model.duration * fps), step = Math.max(1, Math.ceil(length / MAX_IMPORT_FRAMES));
+    const frames = Array.from({ length: Math.floor(length / step) + 1 }, (_, at) => at * step);
+    if (frames.at(-1) !== length) frames.push(length);
+    const indexOf = model.objects.map((_, at) => placedNode(at));
+    const moving = model.objects.map((object, at) => !baked.has(at) && "worldAt" in object && object.worldAt !== undefined && isObject(nodes[indexOf[at]!]!));
+    const weighing = model.objects.map((object, at) => !baked.has(at) && object.kind === "mesh" && object.morph?.weightsAt !== undefined);
+    const series = model.objects.map((): Transform[] => []), weights = model.objects.map((): number[][] => []);
+    const placedWorlds: Matrix4[] = [];
+    for (const frame of moving.some(Boolean) || weighing.some(Boolean) ? frames : []) {
+      const t = frame / fps;
+      model.objects.forEach((object, at) => {
+        const node = nodes[indexOf[at]!]!;
+        const above = object.parent === undefined ? new Matrix4() : placedWorlds[object.parent]!;
+        let transform = isObject(node) ? node.transform : IDENTITY;
+        if (moving[at]) {
+          const local = above.clone().invert().multiply(convert.clone().multiply((object as { worldAt: MovingMatrix }).worldAt(t)));
+          const made = matrixTransform(local, series[at]!.at(-1)?.rotation ?? transform.rotation);
+          transform = object.kind === "camera" || object.kind === "light" ? { ...made, scale: [1, 1, 1] } : made;
+          series[at]!.push(transform);
+        }
+        placedWorlds[at] = above.clone().multiply(transformMatrix(transform));
+        if (weighing[at]) weights[at]!.push((object as ImportedMesh).morph!.weightsAt!(t));
+      });
     }
-    end = Math.max(end, frames);
+    model.objects.forEach((_, at) => {
+      const index = indexOf[at]!;
+      let node = nodes[index]!;
+      if (moving[at] && isObject(node)) {
+        const { animation, held } = keysOf(series[at]!, frames, start);
+        node = { ...node, transform: { ...node.transform, ...held }, ...(animation ? { animation } : {}) } as SceneNode;
+      }
+      if (weighing[at] && node.type === "mesh") node = withWeightKeys(node, weights[at]!, frames, start);
+      nodes[index] = node;
+    });
+    if (moving.some(Boolean) || weighing.some(Boolean)) end = Math.max(end, start + length);
   }
   return { scene: { ...scene, nodes, materials, ...(end === scene.time.end ? {} : { time: { ...scene.time, end } }) }, ids };
+}
+
+/** The diagonal of the box round a mesh as it stands in the world. */
+function worldSize(mesh: PolyMesh, world: Matrix4): number {
+  if (faceCount(mesh) === 0) return 0;
+  const { min, max } = meshBounds(mesh);
+  const low = new Vector3(Infinity, Infinity, Infinity), high = new Vector3(-Infinity, -Infinity, -Infinity), corner = new Vector3();
+  for (let index = 0; index < 8; index += 1) {
+    corner.set(index & 1 ? max[0] : min[0], index & 2 ? max[1] : min[1], index & 4 ? max[2] : min[2]).applyMatrix4(world);
+    low.min(corner);
+    high.max(corner);
+  }
+  return high.distanceTo(low);
+}
+
+const percent = (weight: number) => Math.min(200, Math.max(-100, weight * 100));
+
+/** A Morph holding a mesh's targets as its channels at the file's weights; `baked`, a matrix put into the mesh's vertices, turns their moves too. */
+function morphModifier(morph: ImportedMorph, baked: Matrix4 | undefined): Modifier {
+  const linear = baked && new Matrix3().setFromMatrix4(baked);
+  const turned = (deltas: Float32Array) => {
+    if (!linear) return deltas;
+    const out = new Float32Array(deltas.length), move = new Vector3();
+    for (let at = 0; at < deltas.length; at += 3) move.fromArray(deltas, at).applyMatrix3(linear).toArray(out, at);
+    return out;
+  };
+  return {
+    type: "modifier", id: "m1", kind: "morph", enabled: true, extraParams: {}, extra: {},
+    params: { ...defaults(MORPH_PARAMS), ...Object.fromEntries(morph.weights.map((weight, at) => [channelKey(at + 1), percent(weight)])) },
+    channels: morph.deltas.map((deltas, at) => ({ slot: at + 1, name: morph.names[at]!, deltas: turned(deltas) })),
+  };
+}
+
+/** A Morph's channel amounts from the file's weights at the sampled frames: keyed where they move, set where they hold. */
+function withWeightKeys(node: MeshNode, samples: readonly number[][], frames: readonly number[], start: number): MeshNode {
+  const morph = node.modifiers[0];
+  if (morph?.type !== "modifier" || morph.kind !== "morph" || !morph.channels) return node;
+  const tracks: Record<string, Track<ParamValue>> = {};
+  let params = morph.params;
+  morph.channels.forEach((channel, target) => {
+    const values = samples.map((weights) => [percent(weights[target] ?? 0)]);
+    const kept = thinned(values, frames);
+    if (!kept) params = { ...params, [channelKey(channel.slot)]: values[0]![0]! };
+    else tracks[channelKey(channel.slot)] = kept.map((at) => ({ frame: start + frames[at]!, value: values[at]![0]!, inTangent: "linear", outTangent: "linear" }));
+  });
+  const modifiers = [{ ...morph, params }, ...node.modifiers.slice(1)];
+  if (Object.keys(tracks).length === 0) return { ...node, modifiers };
+  return { ...node, modifiers, animation: { ...node.animation, modifiers: { ...node.animation?.modifiers, [morph.id]: tracks } } };
 }
 
 /** The most frames an import keys a file's animation at. */
 export const MAX_IMPORT_FRAMES = 10000;
 
 /** Transforms at every frame as keys: for each part that changes, linear keys where a straight line would miss by more than a ten-thousandth. */
-function keysOf(series: readonly Transform[]): NodeAnimation | undefined {
-  const out: Record<string, Track<Vec3>> = {};
+/** Keys of each channel that moves, at `start` plus the sampled frames; a channel that holds still throughout is `held` at its value instead. */
+function keysOf(series: readonly Transform[], frames: readonly number[], start: number): { animation?: NodeAnimation; held: Partial<Record<"position" | "rotation" | "scale", Vec3>> } {
+  const out: Record<string, Track<Vec3>> = {}, held: Partial<Record<"position" | "rotation" | "scale", Vec3>> = {};
   for (const channel of ["position", "rotation", "scale"] as const) {
     const values = series.map((transform) => transform[channel]);
-    const close = (value: number, line: number) => Math.abs(value - line) <= 1e-4 * Math.max(1, Math.abs(value));
-    if (values.every((value) => value.every((item, axis) => close(item, values[0]![axis]!)))) continue;
-    const kept = [0];
-    for (let frame = 1; frame < values.length - 1; frame += 1) {
-      // Kept unless a line from the last key to the next frame passes every frame between, for at most a thousand frames.
-      const from = kept[kept.length - 1]!, a = values[from]!, b = values[frame + 1]!;
-      let fits = frame + 1 - from <= 1000;
-      for (let between = from + 1; fits && between <= frame; between += 1) {
-        const t = (between - from) / (frame + 1 - from);
-        fits = values[between]!.every((item, axis) => close(item, a[axis]! + (b[axis]! - a[axis]!) * t));
-      }
-      if (!fits) kept.push(frame);
-    }
-    kept.push(values.length - 1);
-    out[channel] = kept.map((frame) => ({ frame, value: values[frame]!, inTangent: "linear", outTangent: "linear" }));
+    const kept = thinned(values, frames);
+    if (!kept) held[channel] = values[0]!;
+    else out[channel] = kept.map((at) => ({ frame: start + frames[at]!, value: values[at]!, inTangent: "linear", outTangent: "linear" }));
   }
-  return Object.keys(out).length ? (out as NodeAnimation) : undefined;
+  return { ...(Object.keys(out).length ? { animation: out as NodeAnimation } : {}), held };
+}
+
+/**
+ * The samples worth a key: undefined when all stay within a ten-thousandth of the first, else each one a straight
+ * line from the last kept sample to the next misses, a key at least every thousand frames.
+ */
+function thinned(values: readonly (readonly number[])[], frames: readonly number[]): number[] | undefined {
+  const close = (value: number, line: number) => Math.abs(value - line) <= 1e-4 * Math.max(1, Math.abs(value));
+  if (values.every((value) => value.every((item, axis) => close(item, values[0]![axis]!)))) return undefined;
+  const kept = [0];
+  for (let at = 1; at < values.length - 1; at += 1) {
+    const from = kept[kept.length - 1]!, a = values[from]!, b = values[at + 1]!;
+    let fits = frames[at + 1]! - frames[from]! <= 1000;
+    for (let between = from + 1; fits && between <= at; between += 1) {
+      const t = (frames[between]! - frames[from]!) / (frames[at + 1]! - frames[from]!);
+      fits = values[between]!.every((item, axis) => close(item, a[axis]! + (b[axis]! - a[axis]!) * t));
+    }
+    if (!fits) kept.push(at);
+  }
+  kept.push(values.length - 1);
+  return kept;
 }
 
 /** How the Import dialog sums a model up. */
@@ -291,10 +382,11 @@ function fitAll(specs: readonly ParamSpec[], values: ParamValues): ParamValues {
  * `local` places the mesh under its parent; files without transforms give none and get the conversion in their
  * vertices instead, so their objects stand upright, unturned.
  */
-function placeMesh(mesh: PolyMesh, local: Matrix4 | undefined, convert: Matrix4 | undefined): { mesh: PolyMesh; transform: Transform } {
-  if (!local) return { mesh: transformMesh(mesh, convert ?? new Matrix4()), transform: IDENTITY };
+/** A mesh placed: under a transform where its matrix makes one, else with the matrix put into its vertices (`baked`). */
+function placeMesh(mesh: PolyMesh, local: Matrix4 | undefined, convert: Matrix4 | undefined): { mesh: PolyMesh; transform: Transform; baked?: Matrix4 } {
+  if (!local) { const baked = convert ?? new Matrix4(); return { mesh: transformMesh(mesh, baked), transform: IDENTITY, baked }; }
   const transform = decompose(local);
-  return transform ? { mesh, transform } : { mesh: transformMesh(mesh, local), transform: IDENTITY };
+  return transform ? { mesh, transform } : { mesh: transformMesh(mesh, local), transform: IDENTITY, baked: local };
 }
 
 /** The transform a matrix stands for; undefined when it shears or its scale or position is out of a scene file's range. */
@@ -471,8 +563,13 @@ export function follows(fx: number, fy: number, fz: number, nx: number, ny: numb
   return face === 0 || normal === 0 || (fx * nx + fy * ny + fz * nz) / (face * normal) >= 0.9999;
 }
 
-/** What the writers write: each shown object's evaluated mesh in its own space, where it stands in the world and what it wears. */
-export interface ExportMesh { readonly name: string; readonly mesh: PolyMesh; readonly matrix: Matrix4; readonly material?: Material; readonly color: number }
+/**
+ * What the writers write: each shown object's evaluated mesh in its own space, where it stands in the world and what
+ * it wears; with a Morph at the top of its stack, for formats that keep morph targets, also the mesh the Morph
+ * receives and its channels (names, moves per vertex of that mesh, weights from 0 to 1).
+ */
+export interface ExportMesh { readonly name: string; readonly mesh: PolyMesh; readonly matrix: Matrix4; readonly material?: Material; readonly color: number; readonly morph?: ExportMorph }
+export interface ExportMorph { readonly base: PolyMesh; readonly names: readonly string[]; readonly deltas: readonly Float32Array[]; readonly weights: readonly number[] }
 export interface ExportCamera { readonly name: string; readonly fov: number; readonly targetDistance: number }
 /**
  * The exported objects as the tree they hang in, parents first, for formats that keep one: each with its
@@ -488,8 +585,15 @@ export interface ExportNode {
   readonly offset?: Matrix4;
   readonly camera?: number;
 }
-/** Each node that moves, by index, with its transform at each frame of the time segment (`times` in seconds). */
-export interface ExportAnimation { readonly times: readonly number[]; readonly tracks: readonly { readonly node: number; readonly transforms: readonly Transform[] }[] }
+/**
+ * Each node that moves, by index, with its transform at each sampled frame of the time segment (`times` in seconds),
+ * and each node whose morph weights move, with its weights at each (one a target, frame after frame).
+ */
+export interface ExportAnimation {
+  readonly times: readonly number[];
+  readonly tracks: readonly { readonly node: number; readonly transforms: readonly Transform[] }[];
+  readonly weights?: readonly { readonly node: number; readonly values: Float32Array }[];
+}
 /**
  * A skinned object as glTF keeps one, by node: its mesh as the stack makes it (before the bones bend it) and where
  * the skin bound that, its bones as exported nodes with where each stood when bound, and for each vertex the four

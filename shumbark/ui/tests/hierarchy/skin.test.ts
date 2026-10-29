@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { collapseNodes } from "../../src/document/editmesh";
 import { removeNodes, setParam } from "../../src/document/edits";
 import { evaluateNode } from "../../src/document/evaluate";
-import { type GeometryNode, type MeshNode, type SceneNode } from "../../src/document/nodes";
+import { type BoneNode, type GeometryNode, type MeshNode, type SceneNode } from "../../src/document/nodes";
 import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
-import { addSkin, addSkinBone, removeSkin, removeSkinBone, setEnvelope, skinMesh, skinWeights, useEnvelopes } from "../../src/hierarchy/skin";
+import { addSkin, addSkinBone, removeSkin, removeSkinBone, setEnvelope, skinMesh, skinWeights, skinWithout, useEnvelopes } from "../../src/hierarchy/skin";
 
 /** A bar 40 long along X, 10 across, on the grid; two bones of 20 along its middle, the second turnable. */
 const bar = () => nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", params: { width: 40, length: 10, height: 10 } });
@@ -96,5 +96,40 @@ describe("skin", () => {
     const baked = collapseNodes(turned, ["n1"], true).nodes[0] as MeshNode;
     expect([baked.type, baked.skin]).toEqual(["mesh", undefined]);
     expect(Array.from(baked.mesh.positions)).toEqual(Array.from(mesh(turned).positions));
+  });
+
+  it("keep a file's weights when a bone goes, the envelopes weighing only the vertices it moved alone", () => {
+    let scene = skinned();
+    const node = () => scene.nodes[0] as GeometryNode;
+    const count = evaluateNode(node()).mesh.positions.length / 3;
+    // Vertex 0 follows bone 1 alone, vertex 1 both bones in halves, the rest bone 0 alone.
+    const bones = new Uint16Array(count * 4), amounts = new Float32Array(count * 4);
+    for (let vertex = 0; vertex < count; vertex += 1) amounts[vertex * 4] = 1;
+    bones[0] = 1;
+    [bones[4], bones[5], amounts[4], amounts[5]] = [0, 1, 0.5, 0.5];
+    scene = { ...scene, nodes: [{ ...node(), skin: { ...node().skin!, weights: { bones, amounts } } }, ...scene.nodes.slice(1)] };
+    const left = skinWithout(node().skin!, (bone) => bone.node !== "n3");
+    expect([Array.from(left.weights!.amounts.subarray(0, 8)), left.weights!.amounts[8]]).toEqual([[0, 0, 0, 0, 1, 0, 0, 0], 1]);
+    // Bone 0 alone is left: every vertex follows it fully, the one it did not move by its envelope.
+    const kept = { ...scene, nodes: [{ ...node(), skin: left }, ...scene.nodes.slice(1)] };
+    expect(Array.from(skinWeights(kept, evaluateNode(node()).mesh, left).subarray(0, 3))).toEqual([1, 1, 1]);
+    // Shares a file adds up to more or less than 1 are brought to 1, each vertex on its own.
+    const uneven = { ...node().skin!, weights: { bones, amounts: amounts.map((amount, slot) => (slot === 4 ? 0.25 : amount)) } };
+    const read = (sceneFromJson(sceneToJson({ ...scene, nodes: [{ ...node(), skin: uneven }, ...scene.nodes.slice(1)] })).nodes[0] as GeometryNode).skin!.weights!;
+    expect([read.amounts[4], read.amounts[5]].map((value) => Math.round(value * 1e6) / 1e6)).toEqual([0.333333, 0.666667]);
+  });
+
+  it("weigh the vertices again when a skin bone's end moves with a child bone that is not in the skin", () => {
+    const wide = nodeFromJson({ ...nodeToJson(bar()), params: { width: 40, length: 10, height: 10, width_segments: 8 } });
+    const first = nodeFromJson({ id: "n2", kind: "bone", name: "Bone001", params: { length: 20 }, transform: { position: [-20, 0, 5] } });
+    const child = nodeFromJson({ id: "n3", kind: "bone", name: "Bone002", params: { length: 20 }, parent: "n2", transform: { position: [20, 0, 0] } }) as BoneNode;
+    const other = nodeFromJson({ id: "n4", kind: "bone", name: "Bone003", params: { length: 20 }, transform: { position: [20, 0, 5] } }) as BoneNode;
+    let scene: Scene = { ...newScene(), nodes: [wide, first, child, other] };
+    scene = setEnvelope(addSkinBone(addSkinBone(addSkin(scene, "n1"), "n1", "n2"), "n1", "n4"), "n1", 2, 12);
+    const owner = scene.nodes[0] as GeometryNode, turned = { ...other, transform: { ...other.transform, rotation: [0, 0, 60] as const } } as SceneNode;
+    const own = evaluateNode(owner).mesh;
+    skinMesh({ ...scene, nodes: [owner, first, child, turned] }, owner, own);
+    const shorter: Scene = { ...scene, nodes: [owner, first, { ...child, transform: { ...child.transform, position: [2, 0, 0] } }, turned] };
+    expect(Array.from(skinMesh(shorter, owner, own).positions)).toEqual(Array.from(skinMesh(shorter, owner, { ...own }).positions));
   });
 });

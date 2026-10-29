@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/platform/compute/client";
 import { setParam, setTransform } from "../../src/document/edits";
 import { translateNodes } from "../../src/hierarchy/moves";
-import { collapseNodes } from "../../src/document/editmesh";
+import { collapseNodes, detachFaces } from "../../src/document/editmesh";
 import {
   DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, rangedValue, sceneAt, trackValue, withSlopes, withTangents, type RangeType, type Tangent, type Track,
 } from "../../src/document/animation";
@@ -230,5 +230,14 @@ describe("the session's frame", () => {
     expect(first(session.stored()).animation).toBeUndefined();
     session.apply("Time", (scene) => setTime(scene, { fps: 30, start: 0, end: 10 }));
     expect(session.frame()).toBe(10);
+  });
+
+  it("give a detached part the keys of where its mesh stands, not those of modifiers it does not have", () => {
+    let scene = applyAtFrame(sceneWith(box({ animation: { position: [[0, [0, 0, 0]], [20, [100, 0, 0]]] } })), at(0, false), (shown) => collapseNodes(shown, ["n1"]));
+    scene = addModifier(scene, "n1", "skew").scene;
+    scene = applyAtFrame(scene, at(20, true), (shown) => setModifierParam(shown, "n1", "m1", "amount", 50));
+    const { scene: parted, id } = detachFaces(scene, "n1", new Set([0, 1]));
+    const detached = parted.nodes.find((node) => node.id === id) as MeshNode;
+    expect([Object.keys(detached.animation ?? {}), detached.animation?.position]).toEqual([["position"], first(scene).animation?.position]);
   });
 });

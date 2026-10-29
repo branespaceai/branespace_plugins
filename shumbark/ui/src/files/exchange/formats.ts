@@ -6,13 +6,14 @@
  */
 import { Matrix4 } from "three";
 import { sceneAt } from "../../document/animation";
-import { evaluateNode } from "../../document/evaluate";
+import { evaluateNode, stackInput } from "../../document/evaluate";
 import { lookSlot, materialLooks, type Material } from "../../document/materials";
-import { isGeometry, isObject, type GeometryNode, type Transform, type Vec3 } from "../../document/nodes";
+import { isGeometry, isObject, type GeometryNode, type Modifier, type Transform, type Vec3 } from "../../document/nodes";
 import type { Scene } from "../../document/scene";
 import { matrixTransform, transformMatrix } from "../../document/transforms";
 import { compact } from "../../geometry/mesh/editing";
 import { faceCount, materialId, type PolyMesh } from "../../geometry/mesh/polymesh";
+import { channelKey, type MorphChannel } from "../../geometry/modifiers/morph";
 import { num } from "../../geometry/objects/params";
 import { ancestorsOf, geometryMatrix, treeOrder, worldMatrix } from "../../hierarchy/links";
 import { skinWeights } from "../../hierarchy/skin";
@@ -20,7 +21,8 @@ import { shownMesh } from "../../hierarchy/world";
 import { isGlb, readGltf } from "./gltf";
 import { gltfText, writeGltf } from "./gltfWrite";
 import {
-  ExchangeError, type ExportAnimation, type ExportCamera, type ExportMesh, type ExportNode, type ExportScene, type ExportSkin, type ImportedModel, type UpAxis,
+  ExchangeError, type ExportAnimation, type ExportCamera, type ExportMesh, type ExportMorph, type ExportNode, type ExportScene, type ExportSkin, type ImportedModel,
+  type UpAxis,
 } from "./model";
 import { readObj, writeObj } from "./obj";
 import { isBinaryStl, readStl, writeStl } from "./stl";
@@ -79,7 +81,7 @@ export interface ExportFormatInfo {
 export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = {
   glb: {
     label: "glTF binary (.glb)", extension: ".glb", mediaType: "model/gltf-binary", text: false,
-    note: "Objects keep their transforms, links, materials and cameras, how they move over the time segment and their skins; one scene unit becomes one meter, and Y is up.",
+    note: "Objects keep their transforms, links, materials and cameras, how they move over the time segment, their skins and their Morph targets; one scene unit becomes one meter, and Y is up.",
   },
   gltf: {
     label: "glTF text (.gltf)", extension: ".gltf", mediaType: "model/gltf+json", text: true,
@@ -95,8 +97,28 @@ export const EXPORT_FORMATS: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
   },
 };
 
-/** The most frames an export samples the time segment at. */
+/** The most frames an export samples the time segment at; a longer segment is sampled every few frames. */
 export const MAX_EXPORT_FRAMES = 10000;
+
+/** A Morph at the top of an object's stack: the mesh it receives and its channels that fit that mesh. */
+interface Morphed { readonly entry: Modifier; readonly base: PolyMesh; readonly channels: readonly MorphChannel[] }
+
+/**
+ * The Morph glTF can keep as morph targets: one at the top of the stack, on and with channels, of an object no space
+ * warp bends after its stack.
+ */
+function morphOf(node: GeometryNode): Morphed | undefined {
+  const entry = node.modifiers.at(-1);
+  if (node.type === "particles" || node.warps?.length || entry?.type !== "modifier" || entry.kind !== "morph" || !entry.enabled) return undefined;
+  const base = stackInput(node, entry.id);
+  const channels = (entry.channels ?? []).filter((channel) => channel.deltas.length === base.positions.length);
+  return channels.length ? { entry, base, channels } : undefined;
+}
+
+const morphExport = ({ entry, base, channels }: Morphed): ExportMorph => ({
+  base, names: channels.map((channel) => channel.name), deltas: channels.map((channel) => channel.deltas),
+  weights: channels.map((channel) => num(entry.params, channelKey(channel.slot)) / 100),
+});
 
 /**
  * What an export holds: the shown objects, or the shown ones among `only`, with the tree they hang in. An
@@ -109,7 +131,7 @@ export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>
   const meshes: ExportMesh[] = [], cameras: ExportCamera[] = [], nodes: ExportNode[] = [];
   const exported = new Map<string, number>();
   const placed: Placed[] = [];
-  const skinned: { node: GeometryNode; index: number }[] = [];
+  const skinned: { node: GeometryNode; index: number; morph?: Morphed }[] = [];
   for (const { node } of treeOrder(scene)) {
     // Lights stay out: glTF lights fade with distance and Studio lights do not.
     if (!isObject(node) || node.hidden || node.type === "light" || (options.only && !options.only.has(node.id))) continue;
@@ -127,12 +149,15 @@ export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>
           .filter((part) => faceCount(part.mesh) > 0);
     }
     const offset = isGeometry(node) && node.offset ? { offset: transformMatrix(node.offset) } : {};
-    const partOf = (part: (typeof parts)[number], name: string) => {
-      meshes.push({ name, mesh: part.mesh, matrix: geometryMatrix(scene, node.id), color: isGeometry(node) ? node.color : 0, ...(part.material ? { material: part.material } : {}) });
+    // An object split by its Multi/Sub-Object material leaves as the mesh its Morph makes now.
+    const morph = isGeometry(node) && parts.length === 1 ? morphOf(node) : undefined;
+    const partOf = (part: (typeof parts)[number], name: string, morphed?: Morphed) => {
+      meshes.push({ name, mesh: part.mesh, matrix: geometryMatrix(scene, node.id), color: isGeometry(node) ? node.color : 0,
+        ...(part.material ? { material: part.material } : {}), ...(morphed ? { morph: morphExport(morphed) } : {}) });
       return meshes.length - 1;
     };
     if (isGeometry(node) && parts.length) {
-      entry = { ...entry, mesh: partOf(parts[0]!, node.name), ...offset };
+      entry = { ...entry, mesh: partOf(parts[0]!, node.name, morph), ...offset };
     } else if (node.type === "camera") {
       cameras.push({ name: node.name, fov: num(node.params, "fov"), targetDistance: num(node.params, "target_distance") });
       entry = { ...entry, camera: cameras.length - 1 };
@@ -140,9 +165,10 @@ export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>
     exported.set(node.id, nodes.length);
     nodes.push(entry);
     const at = nodes.length - 1;
-    placed.push({ id: node.id, ...(above === undefined ? {} : { above }), index: at, rotation: transform.rotation });
+    placed.push({ id: node.id, ...(above === undefined ? {} : { above }), index: at, rotation: transform.rotation,
+      ...(morph ? { morph: { modifier: morph.entry.id, slots: morph.channels.map((channel) => channel.slot) } } : {}) });
     // A skin goes as one; an object split by its Multi/Sub-Object material leaves as the mesh its bones bend now.
-    if (isGeometry(node) && node.type !== "particles" && node.skin?.bones.length && parts.length === 1) skinned.push({ node, index: at });
+    if (isGeometry(node) && node.type !== "particles" && node.skin?.bones.length && parts.length === 1) skinned.push({ node, index: at, ...(morph ? { morph } : {}) });
     parts.slice(1).forEach((part, index) => nodes.push({
       name: `${node.name} ${index + 2}`, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, parent: at, mesh: partOf(part, `${node.name} ${index + 2}`), ...offset,
     }));
@@ -155,56 +181,75 @@ export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>
   };
 }
 
-/** An exported object of the scene: its id, the nearest exported object above it, its node, and how it is turned. */
-interface Placed { readonly id: string; readonly above?: string; readonly index: number; readonly rotation: Vec3 }
+/** An exported object of the scene: its id, the nearest exported object above it, its node, how it is turned, and its exported Morph's channels. */
+interface Placed { readonly id: string; readonly above?: string; readonly index: number; readonly rotation: Vec3; readonly morph?: { readonly modifier: string; readonly slots: readonly number[] } }
 
 const sameTransform = (a: Transform, b: Transform) =>
   (["position", "rotation", "scale"] as const).every((channel) => a[channel].every((value, axis) => Math.abs(value - b[channel][axis]!) <= 1e-6 * Math.max(1, Math.abs(value))));
 
-/** The exported objects' transforms at each frame of the stored scene's time segment; undefined when none of them moves. */
+/**
+ * The exported objects' transforms at each frame of the stored scene's time segment (every few frames for one of
+ * more than MAX_EXPORT_FRAMES), and the weights of exported Morphs whose amounts are keyed; undefined when nothing moves.
+ */
 function exportAnimation(stored: Scene, placed: readonly Placed[]): ExportAnimation | undefined {
   if (!stored.nodes.some((node) => isObject(node) && node.animation !== undefined)) return undefined;
   const { fps, start, end } = stored.time;
   const count = end - start + 1;
-  if (count < 2 || count > MAX_EXPORT_FRAMES) return undefined;
-  const series = placed.map((): Transform[] => []);
-  for (let frame = start; frame <= end; frame += 1) {
+  if (count < 2) return undefined;
+  const stride = Math.ceil(count / MAX_EXPORT_FRAMES);
+  const frames = Array.from({ length: Math.ceil(count / stride) }, (_, at) => start + at * stride);
+  if (frames.at(-1) !== end) frames.push(end);
+  const keyed = placed.map((entry) => {
+    const node = entry.morph && stored.nodes.find((item) => item.id === entry.id);
+    const tracks = node && isObject(node) ? node.animation?.modifiers?.[entry.morph!.modifier] : undefined;
+    return entry.morph?.slots.some((slot) => (tracks?.[channelKey(slot)]?.length ?? 0) > 0) ?? false;
+  });
+  const series = placed.map((): Transform[] => []), weights = placed.map((): number[] => []);
+  for (const frame of frames) {
     const shown = sceneAt(stored, frame);
     placed.forEach((entry, at) => {
       const world = worldMatrix(shown, entry.id);
       const local = entry.above === undefined ? world : worldMatrix(shown, entry.above).clone().invert().multiply(world);
       // Each frame's angles nearest the last frame's, so a turn goes on the way it went.
       series[at]!.push(matrixTransform(local, series[at]!.at(-1)?.rotation ?? entry.rotation));
+      if (!keyed[at]) return;
+      const node = shown.nodes.find((item) => item.id === entry.id);
+      const morph = node && isGeometry(node) ? node.modifiers.find((item) => item.id === entry.morph!.modifier) : undefined;
+      for (const slot of entry.morph!.slots) weights[at]!.push(morph?.type === "modifier" ? num(morph.params, channelKey(slot)) / 100 : 0);
     });
   }
   const tracks = placed.flatMap((entry, at) => (series[at]!.some((transform) => !sameTransform(transform, series[at]![0]!)) ? [{ node: entry.index, transforms: series[at]! }] : []));
-  return tracks.length ? { times: Array.from({ length: count }, (_, at) => at / fps), tracks } : undefined;
+  const moved = placed.flatMap((entry, at) => (keyed[at] ? [{ node: entry.index, values: Float32Array.from(weights[at]!) }] : []));
+  return tracks.length || moved.length ? { times: frames.map((frame) => (frame - start) / fps), tracks, ...(moved.length ? { weights: moved } : {}) } : undefined;
 }
 
 /**
  * The skins of `skinned` whose bones are all exported: each mesh as its stack makes it, and per vertex the four
  * bones that move it most (as many as there are when fewer), their shares adding up to 1.
  */
-function exportSkins(scene: Scene, skinned: readonly { node: GeometryNode; index: number }[], exported: ReadonlyMap<string, number>): ExportSkin[] {
-  return skinned.flatMap(({ node, index }) => {
+function exportSkins(scene: Scene, skinned: readonly { node: GeometryNode; index: number; morph?: Morphed }[], exported: ReadonlyMap<string, number>): ExportSkin[] {
+  return skinned.flatMap(({ node, index, morph }) => {
     const skin = node.skin!;
     const joints = skin.bones.map((bone) => exported.get(bone.node));
-    const mesh = evaluateNode(node).mesh;
+    // With morph targets, the mesh before its Morph: viewers morph it, then bend it.
+    const mesh = morph?.base ?? evaluateNode(node).mesh;
     if (joints.some((joint) => joint === undefined) || faceCount(mesh) === 0) return [];
     const dense = skinWeights(scene, mesh, skin), count = mesh.positions.length / 3, total = skin.bones.length;
     const bones = new Uint16Array(count * 4), weights = new Float32Array(count * 4);
     for (let vertex = 0; vertex < count; vertex += 1) {
       const share = (bone: number) => dense[vertex * total + bone]!;
-      // The four largest shares, largest first.
+      // The four largest shares, largest first; slots of no share stay bone 0, as glTF asks.
       const top: number[] = [];
       for (let bone = 0; bone < total; bone += 1) {
+        if (!(share(bone) > 0)) continue;
         let at = top.length;
         while (at > 0 && share(top[at - 1]!) < share(bone)) at -= 1;
         if (at < 4) { top.splice(at, 0, bone); if (top.length > 4) top.pop(); }
       }
       let sum = 0;
       for (const bone of top) sum += share(bone);
-      top.forEach((bone, slot) => { bones[vertex * 4 + slot] = bone; weights[vertex * 4 + slot] = share(bone) / (sum || 1); });
+      if (sum <= 0) { weights[vertex * 4] = 1; continue; }
+      top.forEach((bone, slot) => { bones[vertex * 4 + slot] = bone; weights[vertex * 4 + slot] = share(bone) / sum; });
     }
     return [{ node: index, mesh, bind: new Matrix4().fromArray(skin.bind), joints: joints as number[], binds: skin.bones.map((bone) => new Matrix4().fromArray(bone.bind)), bones, weights }];
   });

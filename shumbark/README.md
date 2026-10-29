@@ -4,10 +4,10 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.28 is an R&D preview: you can build scenes from the standard
+Release 0.0.32 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
-shape them with a modifier stack, edit them as meshes, give them materials
+shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
 with maps, reflections and glass, light them with lights and a sky, place
 cameras and aim them at targets, link objects into hierarchies, groups and
 bone chains you pose with IK and skin meshes to, spray particles and
@@ -16,7 +16,7 @@ keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, and bring models in
 from and out to other programs.
 
-## What works in 0.0.28
+## What works in 0.0.32
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -65,7 +65,7 @@ from and out to other programs.
   turn or scale along it, which also makes it the constraint. Handles a
   view sees edge-on are left out of it.
 - **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
-  Stretch, Spherify, MeshSmooth and UVW Map, and Extrude, Lathe and Bevel
+  Stretch, Spherify, Morph, MeshSmooth and UVW Map, and Extrude, Lathe and Bevel
   for shapes, with their classic parameters. A new
   modifier goes just above the current stack entry; switch modifiers off,
   move them up or down, or remove them, and pick any entry, the object at
@@ -116,7 +116,9 @@ from and out to other programs.
   The font is built in: Shumbark Sans, the outlines of DejaVu Sans 2.37 for
   Latin, Latin-1 and Latin Extended-A (Czech included), under the free
   Bitstream Vera and Arev licences (LICENSES/DejaVu-Fonts.txt); characters
-  it lacks show as a question mark. Extrude or Bevel it for solid letters.
+  it lacks show as a question mark. Extrude or Bevel it for solid letters;
+  a letter whose cedilla or ogonek crosses it (Ç, ş, ę, Ų and the like) is
+  one outline, so it fills and extrudes as one solid.
 - **Renderable shapes**: with Renderable on, a shape renders and exports as
   a tube Thickness across, with Sides sides turned by Angle.
 - **Lofts** (Create > Compound > Loft): select a shape for the path, choose
@@ -214,12 +216,32 @@ from and out to other programs.
   run of selected shared edges, and Unfold lays islands flat (those the
   selection touches, or all of them) keeping their angles, so a closed
   surface opens along its cuts; it says when an island has no seam to open
-  from, or when faces fold over where too few seams are cut. Checker shows
-  the object checkered in the viewports while the window is open. The wheel
+  from, or when faces fold over where too few seams are cut, or when an island
+  is too large to unfold at once (Break it into smaller ones). Pin Selected
+  keeps the selected vertices (drawn yellow) where they are when Unfold or
+  Relax runs: two pins or more on an island hold it in place and set its
+  size, one keeps its vertex where it was; Unpin Selected lets go. Checker
+  shows the object checkered in the viewports while the window is open, and
+  Stretch colours the faces by how far the mapping stretches them against
+  the mesh's own scale, from blue (even) to red (twice over or more). Save
+  Template saves the 0-1 square as a PNG to paint a texture over, at the
+  width and height you give, its faces left clear, filled grey or coloured
+  by their stretch, its edges white or black (the seams twice as thick), on
+  a clear, black or white background. The wheel
   zooms and a middle or Alt drag pans. Every change is one undo step (undo
-  and redo work from inside the window too) and is saved in the scene. If the faces below it change (a MeshSmooth added under it, or
+  and redo work from inside the window too) and is saved in the scene, pins
+  included. If the faces below it change (a MeshSmooth added under it, or
   other segments), the modifier says so and Reset UVWs or Flatten Mapping
   starts again.
+- **Morph** (a modifier): blends the mesh towards other shapes of it, such
+  as a face's expressions. Pick Object, then click an object with as many
+  vertices as the mesh the Morph receives (a copy edited by its vertices,
+  say): it becomes a channel, named after it, which keeps how far it moves
+  each vertex, so the object it came from may go. Each channel's amount, in
+  percent from -100 to 200, adds its share of the move; amounts key like any
+  parameter, and Track View names them by their channels. Delete takes a
+  channel out, its keys with it. A channel made for a mesh with other
+  vertices is left out, and the modifier says so. Up to 100 channels.
 - **Reflection and refraction**: Reflection turns a surface into a mirror,
   sharp at full Glossiness and blurred below it. In renders, each
   reflective object mirrors the other objects and the environment, seen
@@ -354,7 +376,9 @@ from and out to other programs.
   them in the viewports, renders and exports. Collapsing or converting a
   skinned (or rippled) object bakes what the viewports show, and deleting a
   bone lets go of it. A skin imported from glTF keeps the file's weights in
-  place of the envelopes; Use Envelopes goes back to them.
+  place of the envelopes (a vertex whose bones all went follows the
+  envelopes, which an import sizes to the model); Use Envelopes goes back
+  to them.
 - **Particle systems** (Create > Particles): Spray and Snow. Click to
   place the emitter (it stands above the construction plane, emitting down
   its arrow); from Start on, Count particles are born over each Life frames
@@ -407,11 +431,16 @@ from and out to other programs.
   them, and glTF and `.3ds` materials, lights (`.3ds`) and cameras come
   along. glTF objects keep the tree they hang in; a node with nothing of
   its own to show but something hanging from it, or with several parts,
-  becomes a dummy. glTF's first animation keys the objects it moves, at the
-  scene's frame rate (the time segment grows to hold it), and skinned meshes
-  come with their bones (dummies where nothing else stands for them) and
-  their weights. Textures, other animations, morph targets, data in separate
-  files and compressed glTF geometry are left out, and the dialog says what was. An SVG drawing's
+  becomes a dummy. glTF's first animation keys the objects it moves from the
+  time segment's start, at the scene's frame rate (every few frames for a
+  clip of more than 10,000; the segment grows to hold it), what it holds
+  still set rather than keyed; skinned meshes come with their bones (dummies
+  where nothing else stands for them) and their weights; and morph targets
+  become a Morph's channels, with their names, weights and how the weights
+  move. Textures, other animations, data in separate files and compressed
+  glTF geometry are left out, as is an animation channel, skin or morph
+  target the file holds in a form that cannot be read, and the dialog says
+  what was. An SVG drawing's
   paths, rectangles, circles, ellipses, lines and polygons become editable
   splines, lying on the ground (Z up) or standing up (Y up), one SVG unit to
   one scene unit at a scale of 1; text, pictures and `<use>` copies are
@@ -422,8 +451,11 @@ from and out to other programs.
   links (dummies and group heads become nodes of their own; geometry apart
   from its pivot is written where it sits), materials (without their maps),
   cameras, how the objects move over the time segment (sampled at every
-  frame) and skins (the mesh where it was bound, its bones and each
-  vertex's four strongest weights), with Y up and one unit as one meter; an object exported
+  frame, or every few frames for a segment of more than 10,000), skins (the
+  mesh where it was bound, its bones and each vertex's four strongest
+  weights) and Morph targets (a Morph at the top of a stack goes as targets
+  on the mesh it receives, named, its amounts as the weights and keyed
+  amounts in the animation), with Y up and one unit as one meter; an object exported
   without its parent stands where it stands in the world. OBJ writes
   normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
   Lights are not exported. A shape exports as a mesh once a modifier made

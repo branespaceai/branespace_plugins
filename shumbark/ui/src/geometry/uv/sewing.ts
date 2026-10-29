@@ -39,8 +39,9 @@ const BREAK_GAP = 1e-4;
 /**
  * Break Selected: the selected shared edges become seams. At each UV vertex along them, the faces round it fall
  * into fans that the selected edges part; each fan's corners move apart from the others' (BREAK_GAP towards its
- * own faces), as UV vertices are told apart by where they stand. Where a vertex's faces stay one fan (at the far end
- * of a cut ending inside the island) they stay joined; undefined when nothing parts at all.
+ * own faces, each later fan a gap further, so fans folded over each other part too), as UV vertices are told apart by
+ * where they stand. Where a vertex's faces stay one fan (at the far end of a cut ending inside the island) they stay
+ * joined; undefined when nothing parts at all.
  */
 export function breakEdges(mesh: PolyMesh, uvs: Float32Array, sides: Iterable<number>): Float32Array | undefined {
   const topology = uvTopology(mesh, uvs);
@@ -77,11 +78,14 @@ export function breakEdges(mesh: PolyMesh, uvs: Float32Array, sides: Iterable<nu
       for (const corner of fan) { const [mu, mv] = middle(topology.faceOf[corner]!); du += mu - u; dv += mv - v; }
       const length = Math.hypot(du, dv);
       const [su, sv] = length > 1e-12 ? [du / length, dv / length] : [Math.cos(index), Math.sin(index)];
-      for (const corner of fan) { out[corner * 2] = u + BREAK_GAP * su; out[corner * 2 + 1] = v + BREAK_GAP * sv; }
+      // Each later fan a gap further, so fans on one side of each other (a layout folded over itself) part too.
+      const gap = BREAK_GAP * (index + 1);
+      for (const corner of fan) { out[corner * 2] = u + gap * su; out[corner * 2 + 1] = v + gap * sv; }
     });
     parted = true;
   }
-  return parted ? out : undefined;
+  // Something parted only where the cut made more UV vertices.
+  return parted && uvTopology(mesh, out).corners.length > topology.corners.length ? out : undefined;
 }
 
 /** The model edge an UV edge runs along, as one number. */

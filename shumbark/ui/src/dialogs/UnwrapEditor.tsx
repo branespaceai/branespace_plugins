@@ -3,26 +3,109 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack }
 import type { DocumentSession, Gesture } from "../app/session";
 import { evaluateNode, stackInput } from "../document/evaluate";
 import { isGeometry, type GeometryNode, type Modifier } from "../document/nodes";
-import { setUnwrapUvs } from "../document/stack";
+import { setUnwrapPins, setUnwrapUvs } from "../document/stack";
 import { faceCount, type PolyMesh } from "../geometry/mesh/polymesh";
 import { num } from "../geometry/objects/params";
 import { MAX_RELAX_ITERATIONS, relaxVertices } from "../geometry/uv/relax";
 import { breakEdges, stitchEdges, weldVertices } from "../geometry/uv/sewing";
+import { faceStretch, stretchColor } from "../geometry/uv/stretch";
 import { unfoldIslands } from "../geometry/uv/unfold";
 import {
-  convertSelection, edgeAt, edgesIn, isOpen, islandFaces, movingCorners, uvTopology, vertexAt, vertexPoint, verticesIn, verticesOf, type UvLevel, type UvTopology,
+  convertSelection, cornersOf, edgeAt, edgesIn, isOpen, islandFaces, movingCorners, uvTopology, vertexAt, vertexPoint, verticesIn, verticesOf, type UvLevel, type UvTopology,
 } from "../geometry/uv/topology";
 import { aboutBox, cornersBox, faceAt, faceCorners, facesIn, fitsFaces, flattenMapping, planarMap, transformCorners, type UvBox } from "../geometry/uv/unwrap";
 import { Spinner } from "../panel/Spinner";
+import { pngOf } from "../render/render";
 import { decodeImage } from "../textures/images";
 import { bakeMap } from "../textures/procedural";
 import { FloatingWindow } from "./FloatingWindow";
+import { Choices, NumberField, ToolDialog } from "./ToolDialogs";
 
 /** CSS pixels a side of the UV view, and how near the pointer picks a vertex or an edge. */
 const VIEW = 400;
 const REACH = 6;
 const LEVELS: readonly (readonly [UvLevel, string])[] = [["vertex", "Vertex"], ["edge", "Edge"], ["face", "Face"]];
-const COLORS = { edge: "rgba(255, 255, 255, 0.75)", seam: "#5fd27a", chosen: "#ff5a3c", fill: "rgba(230, 60, 40, 0.35)", square: "#7fb2ff" } as const;
+const COLORS = { edge: "rgba(255, 255, 255, 0.75)", seam: "#5fd27a", chosen: "#ff5a3c", fill: "rgba(230, 60, 40, 0.35)", square: "#7fb2ff", pin: "#ffd23c" } as const;
+/** The largest side of a template, about what a browser's canvas reliably holds. */
+export const MAX_TEMPLATE = 8192;
+
+/** Save Template's picture: its size in pixels, how its faces are filled, its lines' colour and its background. */
+export interface TemplateSettings {
+  readonly width: number; readonly height: number;
+  readonly fill: "none" | "solid" | "stretch"; readonly lines: "white" | "black"; readonly background: "transparent" | "black" | "white";
+}
+type Place = (u: number, v: number) => [number, number];
+type Context = Pick<CanvasRenderingContext2D, "clearRect" | "fillRect" | "beginPath" | "moveTo" | "lineTo" | "closePath" | "fill" | "stroke" | "fillStyle" | "strokeStyle" | "lineWidth">;
+
+/** A face's outline as the current path, its corners placed by `place`. */
+function facePath(context: Context, mesh: PolyMesh, coords: Float32Array, face: number, place: Place): void {
+  context.beginPath();
+  for (let corner = mesh.faceStarts[face]!; corner < mesh.faceStarts[face + 1]!; corner += 1) {
+    const [x, y] = place(coords[corner * 2]!, coords[corner * 2 + 1]!);
+    if (corner === mesh.faceStarts[face]) context.moveTo(x, y); else context.lineTo(x, y);
+  }
+  context.closePath();
+}
+
+/** Every UV edge once, as the ends of line segments: seams (open edges), the rest, and those `chosen` picks out. */
+function edgeLines(shape: UvTopology, coords: Float32Array, place: Place, chosen?: (edge: UvTopology["edges"][number]) => boolean): Record<"edge" | "seam" | "chosen", number[]> {
+  const lines: Record<"edge" | "seam" | "chosen", number[]> = { edge: [], seam: [], chosen: [] };
+  for (const edge of shape.edges) lines[chosen?.(edge) ? "chosen" : isOpen(edge) ? "seam" : "edge"].push(...place(...vertexPoint(shape, coords, edge.a)), ...place(...vertexPoint(shape, coords, edge.b)));
+  return lines;
+}
+
+function strokeLines(context: Context, line: readonly number[], style: string, width: number): void {
+  context.strokeStyle = style;
+  context.lineWidth = width;
+  context.beginPath();
+  for (let at = 0; at < line.length; at += 4) { context.moveTo(line[at]!, line[at + 1]!); context.lineTo(line[at + 2]!, line[at + 3]!); }
+  context.stroke();
+}
+
+/**
+ * The template: the 0-1 square of the coordinates as a picture `width` by `height`, v up as a texture lies on
+ * them, every edge drawn in the lines' colour and the seams twice as thick, the faces filled as asked.
+ */
+export function drawTemplate(context: Context, mesh: PolyMesh, coords: Float32Array, settings: TemplateSettings): void {
+  const { width, height } = settings;
+  const place: Place = (u, v) => [u * width, (1 - v) * height];
+  if (settings.background === "transparent") context.clearRect(0, 0, width, height);
+  else {
+    context.fillStyle = settings.background === "black" ? "#000000" : "#ffffff";
+    context.fillRect(0, 0, width, height);
+  }
+  if (settings.fill !== "none") {
+    const stretched = settings.fill === "stretch" ? faceStretch(mesh, coords) : undefined;
+    for (let face = 0; face < faceCount(mesh); face += 1) {
+      context.fillStyle = stretched ? stretchColor(stretched[face]!, 0.85) : "rgba(128, 128, 128, 0.6)";
+      facePath(context, mesh, coords, face, place);
+      context.fill();
+    }
+  }
+  const lines = edgeLines(uvTopology(mesh, coords), coords, place), color = settings.lines === "white" ? "#ffffff" : "#000000";
+  strokeLines(context, lines.edge, color, 1);
+  strokeLines(context, lines.seam, color, 2);
+}
+
+/** The template's file name: the scene's, the object's and _uvw. */
+export const templateFileName = (base: string, object: string) => `${base}_${object.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").trim() || "object"}_uvw.png`;
+
+const FILLS = [["none", "None"], ["solid", "Solid"], ["stretch", "Stretch"]] as const;
+const LINES = [["white", "White"], ["black", "Black"]] as const;
+const BACKGROUNDS = [["transparent", "Transparent"], ["black", "Black"], ["white", "White"]] as const;
+
+/** Save Template's choices; Save asks where the picture goes. */
+function TemplateDialog(props: { initial: TemplateSettings; onSave(settings: TemplateSettings): void; onClose(): void }) {
+  const [settings, setSettings] = createSignal(props.initial);
+  const change = (next: Partial<TemplateSettings>) => setSettings({ ...settings(), ...next });
+  return <ToolDialog title="Save UVW Template" ok="Save…" onApply={() => props.onSave(settings())} onClose={props.onClose}>
+    <NumberField label="Width (pixels)" value={props.initial.width} min={16} max={MAX_TEMPLATE} whole onValue={(width) => change({ width })} />
+    <NumberField label="Height (pixels)" value={props.initial.height} min={16} max={MAX_TEMPLATE} whole onValue={(height) => change({ height })} />
+    <Choices label="Fill faces" options={FILLS} value={settings().fill} onChange={(fill) => change({ fill })} />
+    <Choices label="Lines" options={LINES} value={settings().lines} onChange={(lines) => change({ lines })} />
+    <Choices label="Background" options={BACKGROUNDS} value={settings().background} onChange={(background) => change({ background })} />
+  </ToolDialog>;
+}
 
 /**
  * Edit UVWs: an Unwrap UVW's coordinates drawn over the object's Diffuse Color map (a grey checker without one),
@@ -30,8 +113,10 @@ const COLORS = { edge: "rgba(255, 255, 255, 0.75)", seam: "#5fd27a", chosen: "#f
  * adds, Ctrl or Cmd takes away), or drag across empty space to select by area; drag what is selected to move it.
  * Vertices and edges carry every face that shares them; moved faces come away from the rest. The wheel zooms and a
  * middle or Alt drag pans. Break Selected cuts seams along shared edges and Unfold lays islands flat, keeping
- * their angles, so a closed surface opens along the cuts. Each tool is one undo step; Checker shows the object
- * checkered in the viewports meanwhile.
+ * their angles, so a closed surface opens along the cuts; pinned vertices (yellow) stay where they are when Unfold
+ * or Relax runs. Each tool is one undo step. Checker shows the object checkered in the viewports meanwhile, Stretch
+ * colours the faces by how far the mapping stretches them, and Save Template saves the 0-1 square as a picture to
+ * paint a texture over.
  */
 export function UnwrapEditor(props: {
   session: DocumentSession; nodeId: string; modifierId: string; checker: boolean; onChecker(on: boolean): void; onClose(): void;
@@ -61,6 +146,12 @@ export function UnwrapEditor(props: {
   const [relax, setRelax] = createSignal({ iterations: 100, amount: 0.5, keepBoundary: false });
   const [view, setView] = createSignal({ u: 0.5, v: 0.5, scale: VIEW / 1.25 });
   const [box, setBox] = createSignal<UvBox>();
+  const [stretch, setStretch] = createSignal(false);
+  const [template, setTemplate] = createSignal<TemplateSettings>({ width: 1024, height: 1024, fill: "none", lines: "white", background: "transparent" });
+  const [templateOpen, setTemplateOpen] = createSignal(false);
+  /** The pinned corners, while the coordinates shown are the modifier's own. */
+  const pins = createMemo(() => { const own = modifier(); return new Set<number>(own?.pins && own.uvs === uvs() ? own.pins : []); });
+  const stretches = createMemo(() => { const mesh = input(), coords = uvs(); return stretch() && mesh && coords ? faceStretch(mesh, coords) : undefined; });
   // A new mesh below (other faces) drops the selection, whose faces or corners may no longer exist.
   createEffect(() => {
     const mesh = input();
@@ -143,34 +234,34 @@ export function UnwrapEditor(props: {
     context.strokeStyle = COLORS.square;
     context.lineWidth = 1;
     context.strokeRect(left, top, right - left, bottom - top);
-    if (level() === "face") {
-      context.fillStyle = COLORS.fill;
-      for (const face of selected()) {
-        context.beginPath();
-        for (let corner = mesh.faceStarts[face]!; corner < mesh.faceStarts[face + 1]!; corner += 1) {
-          const [x, y] = toScreen(coords[corner * 2]!, coords[corner * 2 + 1]!);
-          if (corner === mesh.faceStarts[face]) context.moveTo(x, y); else context.lineTo(x, y);
-        }
-        context.closePath();
+    const stretched = stretches();
+    if (stretched) {
+      for (let face = 0; face < faceCount(mesh); face += 1) {
+        context.fillStyle = stretchColor(stretched[face]!, 0.55);
+        facePath(context, mesh, coords, face, toScreen);
         context.fill();
       }
     }
+    if (level() === "face") {
+      context.fillStyle = COLORS.fill;
+      for (const face of selected()) { facePath(context, mesh, coords, face, toScreen); context.fill(); }
+    }
     // Edges once each, in one path per colour: seams green, the selection (edges, or the outline of selected faces) red.
     const faces = level() === "face" ? selected() : undefined;
-    const strokes: Record<"edge" | "seam" | "chosen", number[]> = { edge: [], seam: [], chosen: [] };
-    for (const edge of shape.edges) {
-      const chosen = level() === "edge" ? has(edge.sides) : faces ? edge.sides.some((side) => faces.has(shape.faceOf[side]!)) : false;
-      strokes[chosen ? "chosen" : isOpen(edge) ? "seam" : "edge"].push(...toScreen(...vertexPoint(shape, coords, edge.a)), ...toScreen(...vertexPoint(shape, coords, edge.b)));
-    }
-    for (const kind of ["edge", "seam", "chosen"] as const) {
-      const line = strokes[kind];
-      context.strokeStyle = COLORS[kind];
-      context.lineWidth = kind === "chosen" ? 2 : 1;
-      context.beginPath();
-      for (let at = 0; at < line.length; at += 4) { context.moveTo(line[at]!, line[at + 1]!); context.lineTo(line[at + 2]!, line[at + 3]!); }
-      context.stroke();
-    }
+    const lines = edgeLines(shape, coords, toScreen, (edge) => (level() === "edge" ? has(edge.sides) : faces ? edge.sides.some((side) => faces.has(shape.faceOf[side]!)) : false));
+    for (const kind of ["edge", "seam", "chosen"] as const) strokeLines(context, lines[kind], COLORS[kind], kind === "chosen" ? 2 : 1);
     context.lineWidth = 1;
+    const pinned = pins();
+    if (pinned.size) {
+      context.fillStyle = COLORS.pin;
+      context.strokeStyle = "#000000";
+      shape.corners.forEach((corners, vertex) => {
+        if (!corners.some((corner) => pinned.has(corner))) return;
+        const [x, y] = toScreen(...vertexPoint(shape, coords, vertex));
+        context.fillRect(x - 3.5, y - 3.5, 7, 7);
+        context.strokeRect(x - 3.5, y - 3.5, 7, 7);
+      });
+    }
     if (level() === "vertex") {
       shape.corners.forEach((corners, vertex) => {
         const [x, y] = toScreen(...vertexPoint(shape, coords, vertex));
@@ -216,7 +307,34 @@ export function UnwrapEditor(props: {
     setSelected(convertSelection(mesh, shape, "face", level(), islandFaces(shape, touched)));
   };
   const relaxNow = (mesh: PolyMesh, coords: Float32Array, shape: UvTopology) =>
-    relaxVertices(mesh, coords, { ...relax(), ...(selected().size ? { vertices: verticesOf(shape, "vertex", moving(mesh, shape)) } : {}) });
+    relaxVertices(mesh, coords, { ...relax(), ...(selected().size ? { vertices: verticesOf(shape, "vertex", moving(mesh, shape)) } : {}), fixed: verticesOf(shape, "vertex", pins()) });
+  /** Pin or unpin every UV vertex the selection holds (through all its corners): one undo step. */
+  const pin = (on: boolean) => {
+    const mesh = input(), coords = uvs(), shape = topology(), name = node()?.name;
+    if (!mesh || !coords || !shape || name === undefined) return;
+    const next = new Set(pins());
+    for (const corner of cornersOf(shape, new Set(moving(mesh, shape).map((corner) => shape.vertexOf[corner]!)))) {
+      if (on) next.add(corner); else next.delete(corner);
+    }
+    if (next.size === pins().size) { setMessage(on ? "The selected vertices are pinned already." : "None of the selected vertices is pinned."); return; }
+    setMessage(undefined);
+    session.apply(`${on ? "Pin" : "Unpin"} UVWs (${name})`, (scene) => setUnwrapPins(scene, props.nodeId, props.modifierId, coords, mesh, [...next]), undefined, { autoKey: false });
+  };
+  const saveTemplate = (settings: TemplateSettings) => {
+    const mesh = input(), coords = uvs(), name = node()?.name;
+    setTemplate(settings);
+    setTemplateOpen(false);
+    if (!mesh || !coords || name === undefined) return;
+    void session.exportFile(templateFileName(session.exportName(""), name), "image/png", () => {
+      const picture = document.createElement("canvas");
+      picture.width = settings.width;
+      picture.height = settings.height;
+      const context = picture.getContext("2d");
+      if (!context) throw new Error("The picture could not be drawn at that size.");
+      drawTemplate(context, mesh, coords, settings);
+      return pngOf(picture);
+    });
+  };
   /**
    * Unfold the islands the selection touches (every island without one). The note says when closed islands were
    * left as they were, or faces came out folded over (too few seams cut for the surface to open flat).
@@ -225,9 +343,10 @@ export function UnwrapEditor(props: {
     const shape = topology();
     if (!shape) return;
     const faces = selected().size === 0 ? undefined : level() === "face" ? selected() : new Set([...selected()].map((corner) => shape.faceOf[corner]!));
-    let closed = 0, folded = 0;
-    apply("Unfold UVWs", (mesh, coords) => { const result = unfoldIslands(mesh, coords, faces); closed = result.closed; folded = result.folded; return result.uvs; },
+    let closed = 0, folded = 0, large = 0;
+    apply("Unfold UVWs", (mesh, coords) => { const result = unfoldIslands(mesh, coords, faces, pins()); ({ closed, folded, large } = result); return result.uvs; },
       "An island with no open (green) edge cannot be laid flat: Break a seam across it first.");
+    if (large > 0) return setMessage(`${large === 1 ? "One island is" : `${large} islands are`} too large to unfold at once and ${large === 1 ? "was" : "were"} left as ${large === 1 ? "it was" : "they were"}: Break ${large === 1 ? "it" : "them"} into smaller islands first.`);
     if (message() !== undefined) return;
     if (closed > 0) setMessage(`${closed === 1 ? "One closed island was" : `${closed} closed islands were`} left as they were: Break a seam across it first.`);
     else if (folded > 0) setMessage(`${folded} ${folded === 1 ? "face folds" : "faces fold"} over: Break more seams where the surface curves most, then Unfold again.`);
@@ -326,9 +445,10 @@ export function UnwrapEditor(props: {
     const mesh = input(), shape = topology();
     if (message()) return message()!;
     if (!mesh || !shape) return "";
-    if (level() === "face") return `${selected().size} of ${faceCount(mesh)} faces selected`;
-    if (level() === "vertex") return `${verticesOf(shape, "vertex", selected()).size} of ${shape.corners.length} vertices selected`;
-    return `${new Set([...selected()].map((side) => shape.edgeOf[side])).size} of ${shape.edges.length} edges selected`;
+    const pinned = pins().size ? `, ${verticesOf(shape, "vertex", pins()).size} pinned` : "";
+    if (level() === "face") return `${selected().size} of ${faceCount(mesh)} faces selected${pinned}`;
+    if (level() === "vertex") return `${verticesOf(shape, "vertex", selected()).size} of ${shape.corners.length} vertices selected${pinned}`;
+    return `${new Set([...selected()].map((side) => shape.edgeOf[side])).size} of ${shape.edges.length} edges selected${pinned}`;
   };
   const none = () => selected().size === 0;
   const tool = (label: string, run: () => void, options: { disabled?: () => boolean; title?: string } = {}) =>
@@ -338,9 +458,14 @@ export function UnwrapEditor(props: {
     footer={<span class="sb-frame-note" role="status">{status()}</span>}>
     <Show when={note()}><p class="sb-panel-note" role="status">{note()}</p></Show>
     <div class="sb-unwrap-body">
-      <canvas ref={(element) => { canvas = element; element.width = VIEW * pixels; element.height = VIEW * pixels; }} class="sb-unwrap-view"
-        style={{ width: `${VIEW}px`, height: `${VIEW}px` }} role="img" aria-label="Mapping coordinates"
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onWheel={wheel} onContextMenu={(event) => event.preventDefault()} />
+      <div class="sb-unwrap-viewer">
+        <canvas ref={(element) => { canvas = element; element.width = VIEW * pixels; element.height = VIEW * pixels; }} class="sb-unwrap-view"
+          style={{ width: `${VIEW}px`, height: `${VIEW}px` }} role="img" aria-label="Mapping coordinates"
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onWheel={wheel} onContextMenu={(event) => event.preventDefault()} />
+        <Show when={stretch()}>
+          <div class="sb-stretch-legend" aria-hidden="true"><span>Even</span><span class="sb-stretch-ramp" /><span>Twice over</span></div>
+        </Show>
+      </div>
       <div class="sb-unwrap-tools" role="group" aria-label="Edit UVWs tools">
         <div class="sb-unwrap-levels" role="group" aria-label="Select">
           <For each={LEVELS}>{([id, label]) =>
@@ -349,6 +474,8 @@ export function UnwrapEditor(props: {
           </For>
           <Button variant="secondary" size="small" aria-pressed={props.checker} data-active={props.checker ? "" : undefined}
             title="Show the object with a checker in the viewports, to judge the stretching" onClick={() => props.onChecker(!props.checker)}>Checker</Button>
+          <Button variant="secondary" size="small" aria-pressed={stretch()} data-active={stretch() ? "" : undefined}
+            title="Colour the faces by how far the mapping stretches them: blue even, red twice over or more" onClick={() => setStretch(!stretch())}>Stretch</Button>
         </div>
         <div class="sb-unwrap-row">
           {tool("Select All", selectAll)}
@@ -370,6 +497,9 @@ export function UnwrapEditor(props: {
           {tool("Planar Map", () => apply("Planar Map UVWs", (mesh, coords) => planarMap(mesh, coords, selected())),
             { disabled: () => none() || level() !== "face", title: "Project the selected faces flat along their mean normal" })}
           {tool("Unfold", unfold, { title: "Lay the islands holding the selection (or every island) flat, keeping their angles" })}
+          {tool("Pin Selected", () => pin(true), { disabled: none, title: "Keep the selected vertices where they are when Unfold or Relax runs" })}
+          {tool("Unpin Selected", () => pin(false), { disabled: none })}
+          {tool("Save Template…", () => setTemplateOpen(true), { title: "Save the 0-1 square of the mapping as a picture to paint a texture over" })}
         </div>
         <fieldset class="sb-unwrap-group">
           <legend class="br-label">Relax</legend>
@@ -396,5 +526,6 @@ export function UnwrapEditor(props: {
         </fieldset>
       </div>
     </div>
+    <Show when={templateOpen()}><TemplateDialog initial={template()} onSave={saveTemplate} onClose={() => setTemplateOpen(false)} /></Show>
   </FloatingWindow>;
 }

@@ -17,7 +17,7 @@ import { expandUnits } from "../hierarchy/groups";
 import { keepDerived } from "../document/compound";
 import { applyAtFrame, type Keying } from "../document/keying";
 import { libraryImages } from "../document/materials";
-import { isObject } from "../document/nodes";
+import { isGeometry, isObject, type SceneNode } from "../document/nodes";
 import { newScene, type Scene } from "../document/scene";
 
 export type FileAction = "open" | "save" | "save_as" | "export";
@@ -408,9 +408,21 @@ const IMPORT_PROMPTS = { prompt: "Choose a file to import in the Branespace dial
 /** Memory undo steps may hold in edited meshes and pictures before the oldest steps go. */
 const UNDO_BYTES = 256 * 1024 * 1024;
 
-/** Bytes of mesh arrays and pictures `next` holds that `previous` does not: what one undo step keeps alive. */
+/** Bytes of mesh arrays, pictures and other arrays `next` holds that `previous` does not: what one undo step keeps alive. */
 function undoCost(previous: Scene, next: Scene): number {
-  return meshCost(previous, next) + imageCost(previous, next);
+  return meshCost(previous, next) + imageCost(previous, next) + arrayCost(previous, next);
+}
+
+/** A node's skin weights, Unwrap coordinates and Morph channels. */
+const nodeArrays = (node: SceneNode): ArrayBufferView[] => (!isGeometry(node) ? [] : [
+  ...(node.skin?.weights ? [node.skin.weights.bones, node.skin.weights.amounts] : []),
+  ...node.modifiers.flatMap((entry) => (entry.type === "modifier" ? [...(entry.uvs ? [entry.uvs] : []), ...(entry.channels ?? []).map((channel) => channel.deltas)] : [])),
+]);
+
+function arrayCost(previous: Scene, next: Scene): number {
+  if (previous.nodes === next.nodes) return 0;
+  const before = new Set(previous.nodes.flatMap(nodeArrays));
+  return next.nodes.flatMap(nodeArrays).reduce((bytes, array) => bytes + (before.has(array) ? 0 : array.byteLength), 0);
 }
 
 function imageCost(previous: Scene, next: Scene): number {

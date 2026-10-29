@@ -4,8 +4,8 @@
  * the model), so an edge's length to aim for is its model length times that scale. A face of up to eight corners
  * also holds its diagonals at their lengths, which keeps it from folding over (rows of faces would otherwise
  * buckle into zigzags where they shrink). Each pass moves a vertex Amount of the way to the middle of where its
- * springs would put it; vertices on open edges stay put with Keep Boundary Points Fixed. Only the chosen UV
- * vertices move, or all of them when none are chosen.
+ * springs would put it; vertices on open edges stay put with Keep Boundary Points Fixed, and pinned ones always.
+ * Only the chosen UV vertices move, or all of them when none are chosen.
  */
 import type { PolyMesh } from "../mesh/polymesh";
 import { isOpen, uvTopology } from "./topology";
@@ -19,6 +19,8 @@ export interface RelaxOptions {
   readonly keepBoundary: boolean;
   /** The UV vertices that may move; all of them when absent. */
   readonly vertices?: Iterable<number>;
+  /** UV vertices that stay where they are (pinned ones). */
+  readonly fixed?: Iterable<number>;
 }
 
 export function relaxVertices(mesh: PolyMesh, uvs: Float32Array, options: RelaxOptions): Float32Array {
@@ -60,9 +62,9 @@ export function relaxVertices(mesh: PolyMesh, uvs: Float32Array, options: RelaxO
       if (a !== b) spring(a, b, scale);
     }
   }
-  const chosen = options.vertices ? new Set(options.vertices) : undefined;
+  const chosen = options.vertices ? new Set(options.vertices) : undefined, fixed = new Set(options.fixed ?? []);
   const moving = Array.from({ length: count }, (_, vertex) => vertex)
-    .filter((vertex) => (!chosen || chosen.has(vertex)) && !(options.keepBoundary && boundary[vertex]) && neighbours[vertex]!.length > 0);
+    .filter((vertex) => (!chosen || chosen.has(vertex)) && !fixed.has(vertex) && !(options.keepBoundary && boundary[vertex]) && neighbours[vertex]!.length > 0);
   const amount = Math.min(1, Math.max(0, options.amount));
   const next = new Float64Array(at);
   for (let pass = 0; pass < Math.min(MAX_RELAX_ITERATIONS, Math.max(0, Math.round(options.iterations))); pass += 1) {
