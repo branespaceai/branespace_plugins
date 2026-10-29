@@ -1,9 +1,11 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createSignal, For, onMount, Show, type JSX } from "solid-js";
 import type { CloneMode } from "../document/edits";
 import type { Vec3 } from "../document/nodes";
 import type { SelectionSet } from "../document/scene";
 import { arrayTotal, MAX_COPIES, snapshotFrames, type AlignPoint, type AlignSpec, type ArraySpec, type MirrorAxis } from "../hierarchy/arrange";
+import { Tip } from "../chrome/Tip";
 
 /**
  * The Tools menu's dialogs, and Clone Options. Mirror, Array, Align and the Spacing Tool show what they will do
@@ -197,9 +199,9 @@ export function NamedSelectionsDialog(props: {
         <ul class="sb-named-sets" aria-label="Named selection sets">
           <For each={props.sets}>{(set) =>
             <li class="sb-named-set">
-              <Button variant="quiet" size="small" title="Select its objects" onClick={() => props.onChoose(set.name)}>{set.name}</Button>
+              <Tip as={Button} variant="quiet" size="small" tip="Select its objects" onClick={() => props.onChoose(set.name)}>{set.name}</Tip>
               <span class="sb-dialog-note">{props.present(set)} objects</span>
-              <Button variant="quiet" size="small" title="Delete this set" onClick={() => props.onRemove(set.name)}>Delete</Button>
+              <Tip as={Button} variant="quiet" size="small" tip="Delete this set" onClick={() => props.onRemove(set.name)}>Delete</Tip>
             </li>}
           </For>
         </ul>

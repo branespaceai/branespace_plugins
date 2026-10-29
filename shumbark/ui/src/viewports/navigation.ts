@@ -9,6 +9,28 @@ export const ORBIT_RATE = 0.008;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const add = (a: Vec3, b: Vec3, scale: number): Vec3 => [a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale];
 
+/** What a navigation drag does to the view. */
+export type NavigationMode = "pan" | "orbit" | "zoom";
+
+/**
+ * The navigation a press starts whatever tool is on, Maya-style: Alt (Option) with the left button orbits, with
+ * the middle button pans and with the right button zooms; the middle button alone pans and Ctrl+Alt with it
+ * zooms, as in the classic modeller. Option-Command and Option-Control with the left button pan and zoom, for a
+ * mouse or trackpad without the other buttons (Control-click is a right-click on a Mac).
+ */
+export function gestureFor(press: { button: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): NavigationMode | undefined {
+  if (press.button === 1) return press.altKey && press.ctrlKey ? "zoom" : "pan";
+  if (!press.altKey) return undefined;
+  if (press.button === 2) return "zoom";
+  if (press.button !== 0) return undefined;
+  return press.metaKey ? "pan" : press.ctrlKey ? "zoom" : "orbit";
+}
+
+/** A zoom drag's factor (>1 zooms out): dragging right or up zooms in, as both Maya's dolly and the classic Zoom do. */
+export function dragZoomFactor(dx: number, dy: number): number {
+  return Math.exp(clamp(dy - dx, -400, 400) * 0.006);
+}
+
 /** Wheel delta to a zoom factor (>1 zooms out), normalised across pixel, line and page wheel modes. */
 export function wheelFactor(deltaY: number, deltaMode: number): number {
   const pixels = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;

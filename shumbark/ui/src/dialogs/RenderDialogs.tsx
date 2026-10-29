@@ -1,4 +1,5 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
@@ -9,6 +10,7 @@ import {
 import type { RenderResult } from "../render/render";
 import { Choice } from "./Choice";
 import { FloatingWindow } from "./FloatingWindow";
+import { Tip } from "../chrome/Tip";
 
 const SIZES: readonly (readonly [number, number])[] = [[320, 240], [640, 480], [800, 600], [1024, 768], [1280, 720], [1920, 1080]];
 type Settings = Omit<RenderSettings, "extra">;
@@ -262,9 +264,9 @@ export function FrameBuffer(props: { result: RenderResult; viewLabel: string; ca
               onInput={(event) => sequence().onShow(Number(event.currentTarget.value))} />
           </label>
           <Button variant="secondary" size="small" disabled={!props.canSave} onClick={() => sequence().onSaveFrames()}>Save Frames…</Button>
-          <Button variant="secondary" size="small" disabled={!props.canSave || !canEncodeVideo()}
-            title={canEncodeVideo() ? "Save the frames as a WebM video at the scene's frame rate" : "This browser cannot encode video; Save Frames saves them as PNG images"}
-            onClick={() => sequence().onSaveVideo()}>Save Video…</Button>
+          <Tip as={Button} variant="secondary" size="small" disabled={!props.canSave || !canEncodeVideo()}
+            tip={canEncodeVideo() ? "Save the frames as a WebM video at the scene's frame rate" : "This browser cannot encode video; Save Frames saves them as PNG images"}
+            onClick={() => sequence().onSaveVideo()}>Save Video…</Tip>
         </Show>}
       </Show>
       <Button variant="primary" size="small" disabled={!props.canSave} onClick={() => props.onSave()}>Save Image…</Button>

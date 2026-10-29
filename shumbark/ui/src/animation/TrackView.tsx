@@ -9,6 +9,7 @@ import { CurveEditor, curvesOf } from "./CurveEditor";
 import { DopeSheet, type KeyTool, type SelectMode } from "./DopeSheet";
 import { along, at, fit, marks, pan, zoom, type Span } from "./editGeometry";
 import { KeyInfo } from "./KeyInfo";
+import { Tip } from "../chrome/Tip";
 
 const ROW = 20;
 const RULER = 22;
@@ -172,20 +173,20 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
         </div>
         <Show when={mode() === "keys"}>
           <div class="sb-choice-buttons" role="group" aria-label="Key tool">
-            <button type="button" class="sb-choice-button" aria-pressed={tool() === "move"} onClick={() => setTool("move")} title="Drag keys to move them; Shift copies">Move Keys</button>
-            <button type="button" class="sb-choice-button" aria-pressed={tool() === "scale"} onClick={() => setTool("scale")} title="Drag keys to scale their times about the current frame">Scale Keys</button>
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={tool() === "move"} onClick={() => setTool("move")} tip="Drag keys to move them; Shift copies">Move Keys</Tip>
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={tool() === "scale"} onClick={() => setTool("scale")} tip="Drag keys to scale their times about the current frame">Scale Keys</Tip>
           </div>
         </Show>
         <div class="sb-choice-buttons" role="group" aria-label="Tangents of the selected keys">
           <For each={TANGENTS}>{(tangent) =>
-            <button type="button" class="sb-choice-button" title={`${TANGENT_LABELS[tangent]} In and Out tangents`} onClick={() => setTangents(tangent)}>{TANGENT_LABELS[tangent]}</button>}
+            <Tip as="button" type="button" class="sb-choice-button" tip={`${TANGENT_LABELS[tangent]} In and Out tangents`} onClick={() => setTangents(tangent)}>{TANGENT_LABELS[tangent]}</Tip>}
           </For>
         </div>
         <Button variant="secondary" size="small" onClick={openInfo}>Key Info…</Button>
         <Button variant="secondary" size="small" onClick={remove}>Delete</Button>
         <Button variant="secondary" size="small" onClick={zoomExtents}>Zoom Extents</Button>
-        <Button variant="secondary" size="small" aria-pressed={ranging()} onClick={() => setRanging(!ranging())}
-          title="What the chosen tracks do before their first key and after their last">Out-of-Range Types</Button>
+        <Tip as={Button} variant="secondary" size="small" aria-pressed={ranging()} onClick={() => setRanging(!ranging())}
+          tip="What the chosen tracks do before their first key and after their last">Out-of-Range Types</Tip>
         <label class="sb-check"><input type="checkbox" checked={selectedOnly()} onChange={(event) => setSelectedOnly(event.currentTarget.checked)} /><span>Selected objects only</span></label>
       </div>
       <Show when={ranging()}>

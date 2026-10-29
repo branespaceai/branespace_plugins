@@ -1,4 +1,5 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 /** An object to list; `depth` is how deep it hangs, for Display Subtree, which lists the entries in the order given. */

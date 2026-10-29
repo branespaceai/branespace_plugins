@@ -8,6 +8,7 @@ import type { DocumentSession } from "../app/session";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
+import { Tip } from "../chrome/Tip";
 
 /** Pick Operand B, as the Studio's editing state offers it. */
 export interface BooleanCommands {
@@ -21,8 +22,8 @@ export interface BooleanCommands {
 export function BooleanCreation(props: { commands: BooleanCommands }) {
   const { commands } = props;
   return <Rollout title="Pick Boolean">
-    <Button variant="secondary" size="small" aria-pressed={commands.picking()} title="Click the object to combine the selected one with"
-      onClick={() => commands.pickOperand()}>Pick Operand B</Button>
+    <Tip as={Button} variant="secondary" size="small" aria-pressed={commands.picking()} tip="Click the object to combine the selected one with"
+      onClick={() => commands.pickOperand()}>Pick Operand B</Tip>
     <div class="sb-choice-buttons sb-levels" role="group" aria-label="How operand B is taken">
       <For each={BOOLEAN_MODES}>{([mode, label]) =>
         <button type="button" class="sb-choice-button" aria-pressed={commands.mode() === mode} onClick={() => commands.setMode(mode)}>{label}</button>}

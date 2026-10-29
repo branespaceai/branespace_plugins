@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.32 is an R&D preview: you can build scenes from the standard
+Release 0.0.33 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -16,7 +16,7 @@ keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, and bring models in
 from and out to other programs.
 
-## What works in 0.0.32
+## What works in 0.0.33
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -27,7 +27,10 @@ from and out to other programs.
 - **Command Panel**: Create, Modify, Hierarchy and Motion tabs with Name and Color and the
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
-  value. The Create tab keeps your values for the next object.
+  value. The Create tab chooses its category (Geometry to Systems) from a
+  dropdown and keeps your values for the next object. Drag the splitter
+  between the viewports and the panel to widen or narrow it (the arrow keys
+  move it too, and a double-click puts it back).
 - **Status line, shelf and tool box**: one band under the menus holds the
   status line's groups of the commands used all the time (files, undo and
   redo, linking and IK, the axis restrictions, snaps and rendering), the
@@ -36,19 +39,22 @@ from and out to other programs.
   kind of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation,
   Effects, Tools and Rendering), choose the row of buttons under them, which
   start creating an object, add a modifier to the selected object (opening
-  its Modify tab) or run a command. The status line's buttons are as large
-  as the shelf's; in frames narrower than about 1,260 pixels its groups take
-  two rows beside the shelf, and below 1,000 pixels a row of their own above
-  it. Pressing a button with the pointer leaves the keyboard where it was,
+  its Modify tab) or run a command. The status line's buttons, as large as
+  the shelf's, stand in two rows, which leaves the shelf's tabs the room; in
+  frames narrower than about 1,100 pixels the shelf takes a row of its own
+  under them. Pressing a button with the pointer leaves the keyboard where it was,
   so the Studio's keys go on working. The tool box down the viewports' left side holds Select, Move,
-  Rotate and Scale, Zoom Extents All, Pan View and Arc Rotate, and Single
-  View and Four Views. While the pointer rests on a button, the prompt says
-  what it does. View shows and hides the Status Line, Shelf, Tool Box and
+  Rotate and Scale, Zoom Extents All, Zoom, Pan View and Arc Rotate, and Single
+  View and Four Views. Every button, and most other controls, names itself in
+  a tooltip the moment the pointer reaches it, with its key; the navigation
+  buttons' tooltips add their mouse gestures. While the pointer rests on a
+  button, the prompt says what it does too. View shows and hides the Status Line, Shelf, Tool Box and
   Command Panel, which give their room to the viewports. Each bar is one
   stop for Tab, and the arrow keys move along it.
 - **Selection**: click an object, drag a region, add with Ctrl (⌘ on a
-  Mac) and take away with Alt; Select All, None and Invert, Select by Name,
-  and Delete.
+  Mac; a Ctrl-click on a selected object takes it out) and take away with
+  Ctrl+Shift (⇧⌘); Select All, None and Invert, Select by Name, and Delete.
+  Alt belongs to navigation.
 - **Transforms**: Select and Move, Select and Rotate, and Select and
   Uniform Scale. Press on an object and drag; rotating and scaling follow
   the pointer up or down. Restrict moves and rotations to the view's X, Y
@@ -479,15 +485,27 @@ from and out to other programs.
   scene has lights. Objects show their material, or else their colour, and
   a sky that lights the scene shows as light from above and the ground.
 - **Main menu**: File, Edit, Tools, Group, View, Model, Animation,
-  Materials, Rendering and Help. Once a menu is open, moving the pointer over another title
+  Materials, Rendering and Help, a line a row; a menu longer than the room
+  under it scrolls. Once a menu is open, moving the pointer over another title
   opens that one, and the arrow keys move between menus.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
   with Single View and Four Views and Zoom Extents All (in the tool box and
-  the View menu).
-- **Navigation**: wheel zoom about the cursor, middle-button pan,
-  Alt + middle-button arc rotate in Perspective, and the tool box's Pan View
-  and Arc Rotate for a mouse or trackpad without a middle button.
+  the View menu). Drag the splitters between the four (or the knob where
+  they cross, for both) to make some larger than others; a double-click
+  puts them back.
+- **Navigation**, whatever tool is on, with the Alt drags many modellers
+  share: Alt (⌥) + drag orbits
+  (Arc Rotate, in Perspective), Alt + middle-drag pans and Alt + right-drag
+  zooms (right or up zooms in); Shift held with them keeps the drag to one
+  direction. The wheel zooms about the cursor and a middle drag alone pans,
+  as in the classic modeller. On a Mac, ⌥⌘ + drag pans and ⌃⌥ + drag zooms
+  for a mouse or trackpad without the other buttons, and the tool box's
+  Zoom, Pan View and Arc Rotate work with the left button alone.
+- **Windows**: every window resizes from its edges and corners, and the
+  dialogs move by their title bars as the floating windows do. Edit UVWs'
+  view, Track View's editors, the rendered frame and the loft curves grow
+  with their windows.
 - **Scene files**: New, Open, Save, Save As and Export Scene Description
   (JSON). Scene Settings edits the scene name, units and grid spacing.
   Imported files are read once and never written back. A scene with links
@@ -541,7 +559,8 @@ bar shows when there are some.
 | Delete the selection | Delete |
 | Snap to grid points, Angle Snap | S, A |
 | Wireframe or shaded, Edged Faces (active viewport) | F3, F4 |
-| Add to or take from the selection | Ctrl or Alt + click or drag |
+| Add to the selection (a click on a selected object takes it out) | Ctrl + click or drag (⌘ on a Mac) |
+| Take from the selection | Ctrl+Shift + click or drag (⇧⌘ on a Mac) |
 | Square base while creating | Ctrl + drag |
 | Cancel creating or moving | Right-click or Esc |
 | Maximize Viewport Toggle | Alt+W |
@@ -556,10 +575,11 @@ bar shows when there are some.
 | Go to Start, Go to End | Home, End |
 | Show or hide the home grid | G |
 | Zoom Extents All | Z |
-| Zoom | Mouse wheel |
-| Pan | Middle-button drag, or Pan View and drag |
-| Arc Rotate (Perspective) | Alt + middle-button drag, or Arc Rotate and drag |
-| Leave Pan View or Arc Rotate | Esc or right-click |
+| Zoom | Mouse wheel; Alt + right-drag (⌃⌥ + drag on a Mac); Ctrl+Alt + middle-drag; or Zoom and drag |
+| Pan | Middle-button drag; Alt + middle-drag (⌥⌘ + drag on a Mac); or Pan View and drag |
+| Arc Rotate (Perspective) | Alt + drag (⌥ on a Mac), or Arc Rotate and drag |
+| Keep a pan or an arc rotation to one direction | Shift with the drag |
+| Leave Zoom, Pan View or Arc Rotate | Esc or right-click |
 
 Click a viewport first so the Studio receives the keys. Inside the Studio,
 F5 restricts to X and never reloads the page; a browser may still keep F6,

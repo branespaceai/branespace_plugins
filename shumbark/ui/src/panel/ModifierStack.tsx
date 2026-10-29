@@ -19,6 +19,7 @@ import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { MorphRollout, type MorphCommands } from "./MorphPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
+import { Tip } from "../chrome/Tip";
 
 const BASE = STACK_BASE;
 /** A shape's parameters: its kind's own and the Rendering and Interpolation ones; an editable spline has those alone. */
@@ -85,8 +86,8 @@ export function ModifierRollouts(props: {
     <Rollout title="Modifiers">
       <div class="sb-object-types" role="group" aria-label="Add a modifier">
         <For each={offered()}>{(kind) =>
-          <Button variant="secondary" size="small" class="sb-object-type" title={`Add ${MODIFIERS[kind].label} above the current stack entry`}
-            onClick={() => add(kind)}>{MODIFIERS[kind].label}</Button>}
+          <Tip as={Button} variant="secondary" size="small" class="sb-object-type" tip={`Add ${MODIFIERS[kind].label} above the current stack entry`}
+            onClick={() => add(kind)}>{MODIFIERS[kind].label}</Tip>}
         </For>
       </div>
     </Rollout>
@@ -110,18 +111,18 @@ export function ModifierRollouts(props: {
         <Button variant="quiet" size="small" disabled={!current() || index() === props.node.modifiers.length - 1} onClick={() => move(1)}>Up</Button>
         <Button variant="quiet" size="small" disabled={!current() || index() === 0} onClick={() => move(-1)}>Down</Button>
         <Button variant="quiet" size="small" disabled={!current()} onClick={remove}>Remove</Button>
-        <Button variant="quiet" size="small" title="Bake the object and its modifiers into an editable mesh, or an editable spline while it is a shape"
+        <Tip as={Button} variant="quiet" size="small" tip="Bake the object and its modifiers into an editable mesh, or an editable spline while it is a shape"
           disabled={props.node.type === "particles" || ((props.node.type === "mesh" || props.node.type === "spline") && props.node.modifiers.length === 0)} onClick={() => props.onCollapse?.()}>
           {props.node.type === "primitive" ? "Convert to Editable Mesh" : props.node.type === "shape" && props.node.modifiers.length === 0 ? "Convert to Editable Spline" : "Collapse"}
-        </Button>
+        </Tip>
       </div>
       <Show when={note()}><p class="sb-panel-note">{note()}</p></Show>
       <Show when={instancesOf(props.session.scene(), props.node.id).length}>{(others) =>
         <div class="sb-instance-row">
           <p class="sb-panel-note">{props.node.instance?.reference ? "A reference: shares its object" : "An instance: shares its object and modifiers"} with {others()} other
             object{others() === 1 ? "" : "s"}.</p>
-          <Button variant="secondary" size="small" title="Stop sharing with its instances"
-            onClick={() => props.session.apply(`Make ${props.node.name} Unique`, (scene) => makeUnique(scene, [props.node.id]))}>Make Unique</Button>
+          <Tip as={Button} variant="secondary" size="small" tip="Stop sharing with its instances"
+            onClick={() => props.session.apply(`Make ${props.node.name} Unique`, (scene) => makeUnique(scene, [props.node.id]))}>Make Unique</Tip>
         </div>}
       </Show>
     </Rollout>
@@ -129,8 +130,8 @@ export function ModifierRollouts(props: {
       <Rollout title="Selection">
         <div class="sb-choice-buttons sb-levels" role="group" aria-label="Sub-object level">
           <For each={SUB_LEVELS}>{(choice) =>
-            <button type="button" class="sb-choice-button" aria-pressed={false} title={`Edit ${SUB_LABELS[choice].toLowerCase()} sub-objects`}
-              onClick={() => edit()(choice)}>{SUB_LABELS[choice]}</button>}
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={false} tip={`Edit ${SUB_LABELS[choice].toLowerCase()} sub-objects`}
+              onClick={() => edit()(choice)}>{SUB_LABELS[choice]}</Tip>}
           </For>
         </div>
         <p class="sb-panel-note">Choosing a level turns the {baseLabel()} into an editable mesh, in one undo step.</p>
@@ -140,8 +141,8 @@ export function ModifierRollouts(props: {
       <Rollout title="Selection">
         <div class="sb-choice-buttons sb-levels" role="group" aria-label="Sub-object level">
           <For each={SPLINE_LEVELS}>{(choice) =>
-            <button type="button" class="sb-choice-button" aria-pressed={false} title={`Edit ${SPLINE_LABELS[choice].toLowerCase()} sub-objects`}
-              onClick={() => edit()(choice)}>{SPLINE_LABELS[choice]}</button>}
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={false} tip={`Edit ${SPLINE_LABELS[choice].toLowerCase()} sub-objects`}
+              onClick={() => edit()(choice)}>{SPLINE_LABELS[choice]}</Tip>}
           </For>
         </div>
         <p class="sb-panel-note">Choosing a level turns the {baseLabel()} into an editable spline, in one undo step; its modifiers stay.</p>
@@ -181,9 +182,9 @@ export function ModifierRollouts(props: {
         <Show when={modifier().kind === "unwrap"}>
           <div class="sb-stack-actions">
             <Button variant="secondary" size="small" disabled={!props.onEditUvws} onClick={() => props.onEditUvws?.(modifier().id)}>Edit UVWs…</Button>
-            <Button variant="secondary" size="small" title="Cut the mesh into charts of faces within 66 degrees of each other and pack them into the 0-1 square"
+            <Tip as={Button} variant="secondary" size="small" tip="Cut the mesh into charts of faces within 66 degrees of each other and pack them into the 0-1 square"
               onClick={() => { const input = stackInput(props.node, modifier().id); props.session.apply(`Flatten Mapping (${props.node.name})`,
-                (scene) => setUnwrapUvs(scene, props.node.id, modifier().id, flattenMapping(input), input), undefined, { autoKey: false }); }}>Flatten Mapping</Button>
+                (scene) => setUnwrapUvs(scene, props.node.id, modifier().id, flattenMapping(input), input), undefined, { autoKey: false }); }}>Flatten Mapping</Tip>
           </div>
           <p class="sb-panel-note">{modifier().uvs ? "Mapping coordinates edited here; Edit UVWs moves them over the map." : "Passes on the mapping below until you edit or flatten it."}</p>
         </Show>

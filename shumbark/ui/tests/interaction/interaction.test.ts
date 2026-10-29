@@ -184,6 +184,22 @@ describe("pointer tools", () => {
     expect(positions).toEqual([[10, 20, 0], [70, 20, 0]]);
     expect(session.undoLabel()).toBe("Move 2 Objects");
   });
+
+  it("take an object out of the selection with Ctrl and Shift, a click or a region, moving nothing", () => {
+    const session = sessionWith(box("n1"), box("n2", 60));
+    session.select(["n1", "n2"]);
+    const move = transformTool(context(session), "move");
+    const shaded = { display: homeDisplay("perspective"), subtract: true };
+    // Pressing a selected object takes it out; an unselected one is left alone; neither press drags.
+    expect([move.down(pointer(top, 160, 100, shaded)), session.selection()]).toEqual([false, ["n1"]]);
+    expect([move.down(pointer(top, 160, 100, shaded)), session.selection()]).toEqual([false, ["n1"]]);
+    const select = selectTool(context(session));
+    session.select(["n1", "n2"]);
+    select.down(pointer(top, 130, 10, { subtract: true }));
+    select.move(pointer(top, 190, 190, { subtract: true }));
+    select.up(pointer(top, 190, 190, { subtract: true }));
+    expect([session.selection(), session.scene().nodes.map((node) => (node as PrimitiveNode).transform.position)]).toEqual([["n1"], [[0, 0, 0], [60, 0, 0]]]);
+  });
 });
 
 describe("transform tools", () => {

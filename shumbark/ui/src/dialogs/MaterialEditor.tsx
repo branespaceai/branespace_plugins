@@ -10,6 +10,7 @@ import { MaterialPreview } from "../render/preview";
 import { FloatingWindow } from "./FloatingWindow";
 import { MaterialMaps } from "./MaterialMaps";
 import { MultiMaterial } from "./MultiMaterial";
+import { Tip } from "../chrome/Tip";
 
 /** CSS pixels per sample slot. */
 const SLOT_SIZE = 84;
@@ -75,9 +76,9 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
       <Button variant="secondary" size="small" onClick={slots.assign}>Assign to Selection</Button>
       <Button variant="secondary" size="small" onClick={slots.reset}>New</Button>
       <Button variant="secondary" size="small" disabled={!current().inScene} onClick={slots.copy}>Make Copy</Button>
-      <Button variant="secondary" size="small" aria-pressed={current().material.subs !== undefined}
-        title="Make the slot's material a Multi/Sub-Object, whose faces show a sub-material each by their material ID, or Standard again"
-        onClick={() => slots.setSubCount(current().material.subs ? undefined : DEFAULT_SUB_COUNT)}>Multi/Sub-Object</Button>
+      <Tip as={Button} variant="secondary" size="small" aria-pressed={current().material.subs !== undefined}
+        tip="Make the slot's material a Multi/Sub-Object, whose faces show a sub-material each by their material ID, or Standard again"
+        onClick={() => slots.setSubCount(current().material.subs ? undefined : DEFAULT_SUB_COUNT)}>Multi/Sub-Object</Tip>
     </div>
     <div class="sb-material-name">
       <input class="br-input" type="text" aria-label="Material name" maxLength={120} value={name()}

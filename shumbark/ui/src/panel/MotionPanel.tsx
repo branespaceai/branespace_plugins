@@ -8,6 +8,7 @@ import { selectionUnits } from "../hierarchy/groups";
 import { nodeById } from "../hierarchy/links";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
+import { Tip } from "../chrome/Tip";
 
 /** Pick Path and Pick Target: each waits for a click on the object the selected one should follow or look at. */
 export interface MotionCommands {
@@ -37,12 +38,12 @@ export function MotionPanel(props: { session: DocumentSession; commands: MotionC
         <div class="sb-motion-slot">
           <span class="sb-motion-slot-label">{slot === "position" ? "Position:" : "Rotation:"}</span>
           <div class="sb-choice-buttons" role="group" aria-label={`${slot === "position" ? "Position" : "Rotation"} controller`}>
-            <button type="button" class="sb-choice-button" aria-pressed={!node().motion?.[slot]} title="Keys move it, as by default"
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={!node().motion?.[slot]} tip="Keys move it, as by default"
               onClick={() => { if (node().motion?.[slot]) session.apply(`Remove ${MOTION_LABELS[slot]} from ${node().name}`, (scene) => removeController(scene, node().id, slot)); }}>
-              {KEYED[slot]}</button>
-            <button type="button" class="sb-choice-button" aria-pressed={node().motion?.[slot] !== undefined || props.commands.picking() === slot}
-              title={slot === "position" ? "Follow a shape: click Path, then the shape" : "Look at an object: click Look At, then the object"}
-              onClick={() => props.commands.pick(slot)}>{MOTION_LABELS[slot]}</button>
+              {KEYED[slot]}</Tip>
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={node().motion?.[slot] !== undefined || props.commands.picking() === slot}
+              tip={slot === "position" ? "Follow a shape: click Path, then the shape" : "Look at an object: click Look At, then the object"}
+              onClick={() => props.commands.pick(slot)}>{MOTION_LABELS[slot]}</Tip>
           </div>
         </div>}
       </For>

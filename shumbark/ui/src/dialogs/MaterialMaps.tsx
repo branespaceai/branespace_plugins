@@ -7,6 +7,7 @@ import { Parameters } from "../panel/Parameters";
 import { Rollout } from "../panel/Rollout";
 import { isMapType, MAP_LABELS, MAP_PARAMS, MAP_SLOTS, MAP_TYPES, SLOT_LABELS } from "../textures/maps";
 import { Choice } from "./Choice";
+import { Tip } from "../chrome/Tip";
 
 const NONE = "none";
 const TYPE_OPTIONS = [{ value: NONE, label: "None" }, ...MAP_TYPES.map((type) => ({ value: type, label: MAP_LABELS[type] }))];
@@ -33,7 +34,7 @@ export function MaterialMaps(props: { session: DocumentSession; slots: MaterialS
       <Show when={material().maps?.[slot]}>{(map) => <Rollout title={`${SLOT_LABELS[slot]}: ${MAP_LABELS[map().type]}`}>
         <Show when={map().type === "bitmap"}>
           <div class="sb-bitmap">
-            <span class="sb-bitmap-name" title={map().image?.name}>{pictureText(map().image)}</span>
+            <Tip as="span" class="sb-bitmap-name" tip={map().image?.name}>{pictureText(map().image)}</Tip>
             <Button variant="secondary" size="small" disabled={!session.can("open")} onClick={() => void slots.chooseImage(slot)}>Choose Picture…</Button>
           </div>
         </Show>

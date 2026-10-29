@@ -5,6 +5,7 @@ import type { DocumentSession } from "../app/session";
 import { nodeById } from "../hierarchy/links";
 import { unbindWarp } from "../hierarchy/world";
 import { Rollout } from "./Rollout";
+import { Tip } from "../chrome/Tip";
 
 /** Bind to Space Warp: waits for a click on the warp the selected object should follow; and whether it waits now. */
 export interface WarpCommands {
@@ -27,8 +28,8 @@ export function WarpRollout(props: { session: DocumentSession; node: GeometryNod
       </For>
     </ul>
     <Show when={props.commands}>{(commands) =>
-      <Button variant="secondary" size="small" aria-pressed={commands().picking()} title="Click the space warp this object should follow"
-        onClick={() => commands().pickWarp()}>Bind to Space Warp</Button>}
+      <Tip as={Button} variant="secondary" size="small" aria-pressed={commands().picking()} tip="Click the space warp this object should follow"
+        onClick={() => commands().pickWarp()}>Bind to Space Warp</Tip>}
     </Show>
   </Rollout>;
 }

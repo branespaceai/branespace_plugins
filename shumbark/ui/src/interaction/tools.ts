@@ -81,10 +81,20 @@ export interface ViewportPointer {
   readonly point: Vector2;
   /** Add to the selection (Ctrl, or Command on a Mac); also keeps a base square while creating. */
   readonly add: boolean;
-  /** Take away from the selection (Alt). */
+  /** Take away from the selection (Ctrl or Command with Shift). */
   readonly subtract: boolean;
   /** Transform a copy instead of the selection (Shift). */
   readonly clone: boolean;
+}
+
+/**
+ * What the modifier keys of a press do to the selection. Alt belongs to viewport navigation (Alt-drags orbit, pan
+ * and zoom, as in Maya), so taking away from the selection is Ctrl (Command) with Shift; Ctrl alone adds, and a
+ * Ctrl-click on a selected object takes that one out.
+ */
+export function selectionKeys(press: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): Pick<ViewportPointer, "add" | "subtract" | "clone"> {
+  const command = press.ctrlKey || press.metaKey;
+  return { add: command && !press.shiftKey, subtract: command && press.shiftKey, clone: press.shiftKey && !command };
 }
 
 export interface PointerTool {
@@ -375,6 +385,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       return select.down(pointer);
     }
     let items = sub.items;
+    if (pointer.subtract) {
+      sub.select(new Set([...items].filter((item) => !hits.includes(item))));
+      return false;
+    }
     if (!hits.every((hit) => items.has(hit))) {
       items = new Set(pointer.add ? [...items, ...hits] : hits);
       sub.select(items);
@@ -402,8 +416,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       }
       if (session.selection().includes(hit)) {
         // Ctrl-clicking a selected object (or group) takes it out of the selection instead of transforming it.
-        if (pointer.add) { session.select(selectionUnits(session.scene(), session.selection()).filter((id) => id !== hit)); return false; }
+        if (pointer.add || pointer.subtract) { session.select(selectionUnits(session.scene(), session.selection()).filter((id) => id !== hit)); return false; }
       } else {
+        // Taking away what is not selected changes nothing.
+        if (pointer.subtract) return false;
         session.select(pointer.add ? [...session.selection(), hit] : [hit]);
       }
       return startObjects(pointer, context.constraint());

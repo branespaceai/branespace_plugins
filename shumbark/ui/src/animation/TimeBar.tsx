@@ -4,6 +4,7 @@ import { TANGENT_LABELS, TANGENTS } from "../document/animation";
 import { deleteKeys, keyFramesOf, moveKeys, setKeyTangents } from "../document/keying";
 import type { DocumentSession, Gesture } from "../app/session";
 import type { Playback } from "./playback";
+import { Tip } from "../chrome/Tip";
 
 /** The ruler's labelled step: a round number of frames, about a tenth of the segment. */
 export function rulerStep(length: number): number {
@@ -88,12 +89,12 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
   };
 
   const control = (label: string, title: string, path: string, run: () => void, pressed?: () => boolean) =>
-    <Button variant="quiet" size="small" class="sb-time-button" title={title} aria-label={label} aria-pressed={pressed?.()} onClick={run}>{glyph(path)}</Button>;
+    <Tip as={Button} variant="quiet" size="small" class="sb-time-button" tip={title} aria-label={label} aria-pressed={pressed?.()} onClick={run}>{glyph(path)}</Tip>;
 
   return <div class="sb-timebar" data-auto-key={session.autoKey() ? "" : undefined}>
     <div class="sb-time-controls" role="toolbar" aria-label="Animation">
-      <Button variant="quiet" size="small" class="sb-auto-key" title="Auto Key (N): edits key the current frame" aria-pressed={session.autoKey()}
-        data-active={session.autoKey() ? "" : undefined} onClick={() => session.setAutoKey(!session.autoKey())}>Auto Key</Button>
+      <Tip as={Button} variant="quiet" size="small" class="sb-auto-key" tip="Auto Key (N): edits key the current frame" aria-pressed={session.autoKey()}
+        data-active={session.autoKey() ? "" : undefined} onClick={() => session.setAutoKey(!session.autoKey())}>Auto Key</Tip>
       {control("Go to Start", "Go to Start (Home)", GLYPHS.start, playback.goToStart)}
       {control("Previous Frame", "Previous Frame (,)", GLYPHS.previous, playback.previousFrame)}
       <Show when={playback.playing()} fallback={control("Play", "Play (/)", GLYPHS.play, playback.play)}>
@@ -123,8 +124,10 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
       </For>
       <For each={marks()}>{(frame) =>
         <ContextMenu>
-          <ContextMenu.Trigger as="span" class="sb-key-mark" style={{ left: place(frame) }} data-current={frame === session.frame() ? "" : undefined}
-            title={`Keys at frame ${frame}: drag to move them, right-click for more`}
+          {/* The mark is both the context menu's trigger and the tooltip's. */}
+          <Tip as={(trigger: Record<string, unknown>) => <ContextMenu.Trigger as="span" {...trigger} />}
+            class="sb-key-mark" style={{ left: place(frame) }} data-current={frame === session.frame() ? "" : undefined}
+            tip={`Keys at frame ${frame}: drag to move them, right-click for more`} placement="top"
             onPointerDown={onMarkDown(frame)} onPointerMove={onMarkMove} onPointerUp={onMarkUp} onPointerCancel={onMarkUp} />
           <ContextMenu.Portal>
             <ContextMenu.Content class="br-popup br-menu sb-menu" aria-label={`Keys at frame ${frame}`}>

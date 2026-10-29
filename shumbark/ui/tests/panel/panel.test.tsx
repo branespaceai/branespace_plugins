@@ -212,8 +212,17 @@ describe("Command Panel", () => {
     const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
     expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Omni"]);
     expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters", "Attenuation", "Shadow Parameters"]);
-    [...root.querySelectorAll<HTMLButtonElement>(".sb-categories button")].find((button) => button.textContent === "Cameras")!.click();
-    expect(types()).toEqual(["Target", "Free"]);
+    // The category is a dropdown, which names the one shown.
+    const trigger = root.querySelector<HTMLButtonElement>(".sb-create-category [aria-label='Category']")!;
+    expect(trigger.textContent).toBe("Lights");
+    const press = (target: Element, type: string) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: "mouse" }));
+    press(trigger, "pointerdown");
+    const options = [...document.querySelectorAll('[role="option"]')];
+    expect(options.map((option) => option.textContent)).toEqual(["Geometry", "Shapes", "Compound", "Particles", "Lights", "Cameras", "Helpers", "Space Warps", "Systems"]);
+    const cameras = options.find((option) => option.textContent === "Cameras")!;
+    press(cameras, "pointerdown");
+    press(cameras, "pointerup");
+    expect([types(), trigger.textContent]).toEqual([["Target", "Free"], "Cameras"]);
   });
 
   it("lets a parametric object's vertices, edges and polygons be edited from the Modify panel", () => {

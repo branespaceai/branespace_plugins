@@ -77,6 +77,17 @@ describe("the time bar", () => {
     expect(rulerStep(37)).toBe(5);
   });
 
+  it("names a key mark in a tooltip on hover and still opens its menu on a right-click", () => {
+    const session = sessionWithKeys();
+    const playback = createRoot((dispose) => { disposers.push(dispose); return createPlayback(session); });
+    mount(() => <TimeBar session={session} playback={playback} onTimeConfig={() => undefined} />);
+    const mark = document.querySelectorAll<HTMLElement>(".sb-key-mark")[1]!;
+    mark.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    expect([document.querySelector('[role="tooltip"]')?.textContent, mark.hasAttribute("title")]).toEqual(["Keys at frame 30: drag to move them, right-click for more", false]);
+    mark.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 10 }));
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toContain("Delete Keys");
+  });
+
   it("steps to the selection's keys and leaves frames that are not keyed alone", () => {
     const session = sessionWithKeys();
     const playback = createRoot((dispose) => { disposers.push(dispose); return createPlayback(session); });

@@ -27,6 +27,8 @@ export interface ToolButton {
   readonly icon?: ToolIconName;
   readonly text?: string;
   readonly shortcut?: string;
+  /** More ways to reach it (the viewport navigation's pointer gestures), a line each in its tooltip. */
+  readonly details?: readonly string[];
   /** What the help line says while the pointer rests on the button; the label when absent. */
   readonly hint?: string;
   readonly enabled: boolean;
@@ -71,12 +73,28 @@ export const modifierIcon = (kind: ModifierKind): ToolIconName => (kind === "mat
 function builders(state: ToolState) {
   const key = (command: Command) => shortcutLabel(command, state.mac);
   const button = (id: string, label: string, icon: ToolIconName, run: () => void,
-    options: { enabled?: boolean; pressed?: boolean; shortcut?: string; hint?: string } = {}): ToolButton =>
+    options: { enabled?: boolean; pressed?: boolean; shortcut?: string; hint?: string; details?: readonly string[] } = {}): ToolButton =>
     ({ id, label, icon, run, enabled: options.enabled ?? true,
       ...(options.pressed === undefined ? {} : { pressed: options.pressed }),
-      ...(options.shortcut ? { shortcut: options.shortcut } : {}), ...(options.hint ? { hint: options.hint } : {}) });
+      ...(options.shortcut ? { shortcut: options.shortcut } : {}), ...(options.hint ? { hint: options.hint } : {}),
+      ...(options.details ? { details: options.details } : {}) });
   return { key, button };
 }
+
+/**
+ * The pointer gestures that navigate a viewport whatever tool is on (see `gestureFor`), as the navigation
+ * buttons' tooltips and the shortcuts list give them, in the platform's names for the keys.
+ */
+export function navigationGestures(mac: boolean): Readonly<Record<"zoom" | "pan" | "orbit", readonly string[]>> {
+  const alt = mac ? "⌥" : "Alt";
+  return {
+    zoom: ["Mouse wheel", `${alt} + right-drag: right or up zooms in`, ...(mac ? ["⌃⌥ + drag, with no right button"] : [])],
+    pan: ["Middle-drag", `${alt} + middle-drag`, ...(mac ? ["⌥⌘ + drag, with no middle button"] : [])],
+    orbit: [`${alt} + drag`],
+  };
+}
+/** What Shift does to a pan or arc rotation, in their tooltips. */
+const ONE_WAY = "Shift with it: one direction only";
 
 /** The status line's groups, left to right; Windows stands at the far end, after the shelf's tabs. */
 export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGroup[] {
@@ -184,6 +202,7 @@ export function toolBoxGroups(state: ToolState, actions: ToolActions): ToolGroup
   const { key, button } = builders(state);
   const tool = (kind: "select" | "move" | "rotate" | "scale", label: string, command: Command) =>
     button(`tool.${kind}`, label, kind, () => actions.chooseTool(kind), { pressed: state.tool === kind, shortcut: key(command) });
+  const gestures = navigationGestures(state.mac);
   return [
     { id: "transform", label: "Tools", buttons: [
       tool("select", "Select Object", "tool_select"), tool("move", "Select and Move", "tool_move"),
@@ -191,8 +210,12 @@ export function toolBoxGroups(state: ToolState, actions: ToolActions): ToolGroup
     ] },
     { id: "navigation", label: "Viewport Navigation", buttons: [
       button("view.extents", "Zoom Extents All", "extents", actions.zoomExtentsAll, { shortcut: key("zoom_extents_all") }),
-      button("view.pan", "Pan View", "pan", () => actions.navigate("pan"), { pressed: state.navigation === "pan", hint: "Pan View: drag in a viewport (or drag with the middle button)." }),
-      button("view.orbit", "Arc Rotate", "orbit", () => actions.navigate("orbit"), { pressed: state.navigation === "orbit", hint: "Arc Rotate: drag in a Perspective viewport (or Alt + middle button)." }),
+      button("view.zoom", "Zoom", "zoom", () => actions.navigate("zoom"),
+        { pressed: state.navigation === "zoom", hint: "Zoom: drag up or right in a viewport to zoom in, down or left to zoom out.", details: gestures.zoom }),
+      button("view.pan", "Pan View", "pan", () => actions.navigate("pan"),
+        { pressed: state.navigation === "pan", hint: "Pan View: drag in a viewport (or drag with the middle button).", details: [...gestures.pan, ONE_WAY] }),
+      button("view.orbit", "Arc Rotate", "orbit", () => actions.navigate("orbit"),
+        { pressed: state.navigation === "orbit", hint: `Arc Rotate: drag in a Perspective viewport (or ${state.mac ? "⌥" : "Alt"} + drag).`, details: [...gestures.orbit, ONE_WAY, "Perspective views"] }),
     ] },
     { id: "layouts", label: "Viewport Layouts", buttons: [
       button("view.single", "Single View", "single_view", () => { if (!state.maximized) actions.toggleMaximize(); },

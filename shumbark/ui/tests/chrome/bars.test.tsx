@@ -46,6 +46,22 @@ describe("the bars as data", () => {
     expect([byId(box, "tool.move").pressed, byId(box, "tool.select").pressed, byId(box, "view.four").pressed, byId(box, "view.single").pressed]).toEqual([true, false, true, false]);
   });
 
+  it("name the pointer gestures beside each navigation tool, in the platform's keys", () => {
+    const box = toolBoxGroups(state({ navigation: "zoom" }), actions);
+    expect(box.find((group) => group.id === "navigation")!.buttons.map((item) => [item.id, item.pressed ?? false])).toEqual([
+      ["view.extents", false], ["view.zoom", true], ["view.pan", false], ["view.orbit", false],
+    ]);
+    expect([byId(box, "view.zoom").details, byId(box, "view.pan").details, byId(box, "view.orbit").details]).toEqual([
+      ["Mouse wheel", "Alt + right-drag: right or up zooms in"],
+      ["Middle-drag", "Alt + middle-drag", "Shift with it: one direction only"],
+      ["Alt + drag", "Shift with it: one direction only", "Perspective views"],
+    ]);
+    const mac = toolBoxGroups(state({ mac: true }), actions);
+    expect([byId(mac, "view.zoom").details, byId(mac, "view.pan").details?.[2]]).toEqual([
+      ["Mouse wheel", "⌥ + right-drag: right or up zooms in", "⌃⌥ + drag, with no right button"], "⌥⌘ + drag, with no middle button",
+    ]);
+  });
+
   it("run the same actions as the menus and keys", () => {
     calls.length = 0;
     const run = (groups: readonly ToolGroup[], id: string) => byId(groups, id).run();
@@ -87,13 +103,33 @@ describe("the bars on screen", () => {
     link.dispatchEvent(new PointerEvent("pointerenter"));
     root.querySelector(".sb-status-line")!.dispatchEvent(new PointerEvent("pointerleave"));
     expect(helps).toEqual(["Select and Link: drag from an object to its new parent.", undefined]);
-    expect(link.getAttribute("title")).toBe("Select and Link");
+  });
+
+  it("name each button and its key in a tooltip the moment the pointer reaches it, a disabled one too, instead of a late title", async () => {
+    const { root } = mount((help) => <StatusLine groups={statusLineGroups(state(), actions)} onHelp={help} />);
+    const tip = () => document.querySelector('[role="tooltip"]');
+    const open = root.querySelector('[data-id="file.open"]')!;
+    open.dispatchEvent(new PointerEvent("pointerenter"));
+    expect([tip()?.textContent, tip()?.querySelector(".sb-tip-key")?.textContent, open.getAttribute("aria-describedby") === tip()?.id, open.hasAttribute("title")])
+      .toEqual(["OpenCtrl+O", "Ctrl+O", true, false]);
+    // Pressing the button puts its tooltip away at once.
+    open.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(tip()).toBeNull();
+    const undo = root.querySelector<HTMLButtonElement>('[data-id="edit.undo"]')!;
+    undo.dispatchEvent(new PointerEvent("pointerenter"));
+    expect([undo.disabled, tip()?.textContent]).toEqual([true, "UndoCtrl+Z"]);
+    undo.dispatchEvent(new PointerEvent("pointerleave"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(tip()).toBeNull();
   });
 
   it("stand the status line, the shelf and the Windows group side by side, the shelf's buttons under its tabs", () => {
     const { root } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
     const band = root.querySelector(".sb-top-bars")!;
     expect([...band.children].map((child) => child.className)).toEqual(["sb-status-line", "sb-shelf", "sb-status-line"]);
+    // The status line's groups stand their buttons in two rows: as many columns as half their buttons.
+    const columns = (id: string) => band.querySelector<HTMLElement>(`[data-group="${id}"]`)!.style.getPropertyValue("--sb-columns");
+    expect(["file", "history", "constraints", "rendering", "windows"].map(columns)).toEqual(["2", "1", "3", "2", "1"]);
     const shelf = band.querySelector(".sb-shelf")!;
     expect([...shelf.children].map((child) => child.getAttribute("role") ?? child.getAttribute("aria-label"))).toEqual(["tablist", "tabpanel"]);
     expect([band.lastElementChild!.getAttribute("aria-label"), band.querySelector('[data-end] [data-id="view.command_panel"]') !== null]).toEqual(["Windows", true]);

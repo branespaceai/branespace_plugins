@@ -2,6 +2,7 @@ import { Button, Tabs } from "@brane-uikit";
 import { createMemo, createSignal, For, Index, Show, untrack } from "solid-js";
 import { TOOL_ICONS, type ToolIconName } from "./icons";
 import type { ToolButton, ToolGroup } from "./bars";
+import { Tip, type TipPlacement } from "./Tip";
 
 /** One of the toolbars' icons, in the UIKit's icon box. */
 export function ToolIcon(props: { name: ToolIconName }) {
@@ -43,11 +44,8 @@ function roving(orientation: "horizontal" | "vertical", buttons: () => readonly 
 
 /**
  * Pressing a bar's button, handle or tab with the pointer leaves the keyboard focus where it was (in a viewport,
- * say), so the Studio's keys go on working; the keyboard reaches the bars with Tab.
- */
-/**
- * Pressing a bar button with the pointer leaves the keyboard focus where it was, so the time slider's keys keep
- * working; a field being typed in is left first, so it commits its text before the button acts.
+ * say), so the Studio's keys go on working; the keyboard reaches the bars with Tab. A field being typed in is left
+ * first, so it commits its text before the button acts.
  */
 const keepFocus = (event: MouseEvent) => {
   const typing = document.activeElement;
@@ -57,23 +55,24 @@ const keepFocus = (event: MouseEvent) => {
 /** Whether `element` has the focus from the keyboard (a browser without :focus-visible counts every focus). */
 const keyboardFocus = (element: Element) => { try { return element.matches(":focus-visible"); } catch { return true; } };
 
-function BarButton(props: { item: ToolButton; stop: string | undefined; onHelp: Help }) {
+function BarButton(props: { item: ToolButton; stop: string | undefined; onHelp: Help; placement?: TipPlacement }) {
   const hint = () => props.item.hint ?? props.item.label;
-  return <Button variant="quiet" size="small" class="sb-bar-button" data-id={props.item.id}
-    aria-label={props.item.label} title={props.item.shortcut ? `${props.item.label} (${props.item.shortcut})` : props.item.label}
-    aria-pressed={props.item.pressed} data-active={props.item.pressed ? "" : undefined} disabled={!props.item.enabled}
+  return <Tip as={Button} variant="quiet" size="small" class="sb-bar-button" data-id={props.item.id}
+    tip={props.item.label} shortcut={props.item.shortcut} details={props.item.details} placement={props.placement}
+    aria-label={props.item.label} aria-pressed={props.item.pressed} data-active={props.item.pressed ? "" : undefined} disabled={!props.item.enabled}
     tabIndex={props.stop === props.item.id ? 0 : -1} onMouseDown={keepFocus}
     // The help line gives way to what the button did, which the prompt then says.
     onClick={() => { props.onHelp(undefined); props.item.run(); }}
-    onPointerEnter={() => props.onHelp(hint())} onFocus={(event) => { if (keyboardFocus(event.currentTarget)) props.onHelp(hint()); }}
+    onPointerEnter={() => props.onHelp(hint())} onFocus={(event: FocusEvent & { currentTarget: HTMLElement }) => { if (keyboardFocus(event.currentTarget)) props.onHelp(hint()); }}
     onBlur={() => props.onHelp(undefined)}>
     <Show when={props.item.icon} fallback={<span class="sb-bar-text" aria-hidden="true">{props.item.text}</span>}>{(icon) => <ToolIcon name={icon()} />}</Show>
-  </Button>;
+  </Tip>;
 }
 
 /**
  * Groups of the status line: the commands used all the time, each behind a handle that folds it away and brings
- * it back. `end` marks the part that stands at the far end of the row.
+ * it back, its buttons in two rows (the first half over the second). `end` marks the part that stands at the far
+ * end of the band.
  */
 export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string; end?: boolean; onHelp: Help }) {
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
@@ -83,11 +82,12 @@ export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string
     onKeyDown={bar.onKeyDown} onFocusIn={bar.onFocusIn} onPointerLeave={() => props.onHelp(undefined)}>
     <Index each={props.groups}>{(group, index) => {
       const open = () => !folded().has(group().id);
-      return <div class="sb-bar-group" role="group" aria-label={group().label} data-group={group().id}>
+      const label = () => `${open() ? "Fold away" : "Show"} ${group().label}`;
+      return <div class="sb-bar-group" role="group" aria-label={group().label} data-group={group().id}
+        style={{ "--sb-columns": String(Math.max(1, Math.ceil(group().buttons.length / 2))) }}>
         {/* With every group folded (or nothing to press), the first handle is the bar's stop for Tab. */}
-        <button type="button" class="sb-bar-handle" tabIndex={index === 0 && bar.stop() === undefined ? 0 : -1} onMouseDown={keepFocus}
-          aria-expanded={open()} data-folded={open() ? undefined : ""}
-          aria-label={`${open() ? "Fold away" : "Show"} ${group().label}`} title={`${open() ? "Fold away" : "Show"} ${group().label}`}
+        <Tip as="button" type="button" class="sb-bar-handle" tabIndex={index === 0 && bar.stop() === undefined ? 0 : -1} onMouseDown={keepFocus}
+          aria-expanded={open()} data-folded={open() ? undefined : ""} aria-label={label()} tip={label()}
           onClick={() => fold(group().id)} />
         <Show when={open()}>
           <Index each={group().buttons}>{(item) => <BarButton item={item()} stop={bar.stop()} onHelp={props.onHelp} />}</Index>
@@ -100,11 +100,13 @@ export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string
 /** A row of buttons, or a column for the tool box, separated into its groups. */
 function ButtonBar(props: { label: string; groups: readonly ToolGroup[]; orientation: "horizontal" | "vertical"; class: string; onHelp: Help }) {
   const bar = roving(props.orientation, () => props.groups.flatMap((group) => group.buttons));
+  // The tool box's tips stand beside it, over the viewports; the shelf's hang below it.
+  const placement = props.orientation === "vertical" ? "right" : "bottom";
   return <div class={props.class} role="toolbar" aria-label={props.label} aria-orientation={props.orientation}
     onKeyDown={bar.onKeyDown} onFocusIn={bar.onFocusIn} onPointerLeave={() => props.onHelp(undefined)}>
     <Index each={props.groups}>{(group) =>
       <div class="sb-bar-group" role="group" aria-label={group().label}>
-        <Index each={group().buttons}>{(item) => <BarButton item={item()} stop={bar.stop()} onHelp={props.onHelp} />}</Index>
+        <Index each={group().buttons}>{(item) => <BarButton item={item()} stop={bar.stop()} onHelp={props.onHelp} placement={placement} />}</Index>
       </div>}
     </Index>
   </div>;

@@ -46,8 +46,11 @@ export function CurveWindow(props: { session: DocumentSession; loft: string; kin
   const onMove = (event: PointerEvent) => {
     if (!drag) return;
     const { low, high } = range();
-    const percent = ((event.clientX - drag.box.left - PAD) / (drag.box.width - 2 * PAD)) * 100;
-    const value = low + ((drag.box.bottom - PAD - event.clientY) / (drag.box.height - 2 * PAD)) * (high - low);
+    // The plot scales with its window: the pointer is measured in the plot's own units.
+    const x = ((event.clientX - drag.box.left) / Math.max(1, drag.box.width)) * WIDTH;
+    const y = ((event.clientY - drag.box.top) / Math.max(1, drag.box.height)) * HEIGHT;
+    const percent = ((x - PAD) / (WIDTH - 2 * PAD)) * 100;
+    const value = low + ((HEIGHT - PAD - y) / (HEIGHT - 2 * PAD)) * (high - low);
     const next = place(drag.base, drag.index, percent, value);
     drag.gesture.update((scene) => setDeformation(scene, props.loft, props.kind, { points: next }));
   };

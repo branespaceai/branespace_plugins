@@ -45,7 +45,7 @@ import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
 import { ViewportArea, type DragTool } from "../viewports/ViewportArea";
 import { ToolBox, TopBars } from "../chrome/Toolbars";
-import { shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolState } from "../chrome/bars";
+import { navigationGestures, shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolState } from "../chrome/bars";
 import { offeredModifiers } from "../document/stack";
 import {
   changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, VIEW_LABELS, viewType, type ViewDisplay, type ViewState, type ViewType,
@@ -60,6 +60,7 @@ import { MenuBar } from "../chrome/MenuBar";
 import { createMaterialSlots } from "./materialSlots";
 import { BARS, studioMenus, type Bar, type MenuActions, type MenuState } from "../chrome/menus";
 import { StatusBar } from "../chrome/StatusBar";
+import { Splitter } from "../chrome/Splitter";
 import { runSystemCheck } from "./systemCheck";
 import { PRODUCT_NAME, VERSION } from "./version";
 
@@ -80,6 +81,10 @@ const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
 
 /** How lists name an object's kind. */
+/** The Command Panel's width as the Studio opens, and the least its splitter leaves it. */
+const PANEL_WIDTH = 228;
+const MIN_PANEL_WIDTH = 180;
+
 function kindLabel(node: ObjectNode): string {
   if (node.type === "mesh") return "Editable Mesh";
   if (node.type === "spline") return "Editable Spline";
@@ -129,6 +134,7 @@ export function App(props: { view?: BraneView }) {
   const [dialog, setDialog] = createSignal<Dialog>();
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
   const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
+  const [panelWidth, setPanelWidth] = createSignal(PANEL_WIDTH);
   const [toolDialog, setToolDialog] = createSignal<ToolDialog>();
   const [cloneMode, setCloneMode] = createSignal<CloneMode>("copy");
   const editing = createEditing(session, setNotice, { cloneOptions: (request) => setToolDialog({ kind: "clone", request }) });
@@ -595,6 +601,7 @@ export function App(props: { view?: BraneView }) {
     const write = session.lastWrite();
     return session.fileName() ?? (write?.kind === "downloaded" ? `${write.name} (downloaded copy)` : `${session.scene().name} (not saved yet)`);
   };
+  const gestures = navigationGestures(mac);
   const shortcutRows = (): InfoRow[] => [
     ["Open a scene", shortcutLabel("open", mac)], ["Save", shortcutLabel("save", mac)], ["Save As", shortcutLabel("save_as", mac)],
     ["Undo", shortcutLabel("undo", mac)], ["Redo", shortcutLabel("redo", mac)],
@@ -604,15 +611,17 @@ export function App(props: { view?: BraneView }) {
     ["Vertex, Edge, Polygon, Element sub-objects (editable meshes)", "1, 2, 4, 5"],
     ["Vertex, Segment, Spline sub-objects (shapes)", "1, 2, 3"],
     ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
-    ["Select by Name", "H"], ["Add to or take from the selection", `${mac ? "⌘" : "Ctrl"} or Alt + click`],
+    ["Select by Name", "H"], ["Add to the selection (a click on a selected object takes it out)", `${mac ? "⌘" : "Ctrl"} + click or drag`],
+    ["Take from the selection", `${mac ? "⇧⌘" : "Ctrl+Shift"} + click or drag`],
     ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
     ["Wireframe or shaded, active viewport", "F3"], ["Edged Faces, active viewport", "F4"],
     ["Maximize Viewport Toggle", shortcutLabel("toggle_maximize", mac)], ["Show or hide the home grid", "G"], ["Zoom Extents All", "Z"],
     ["Top, Front, Left, Perspective, Bottom view", "T, F, L, P, B"], ["Look through the selected camera", "C"],
     ["Create Camera From View", shortcutLabel("camera_from_view", mac)], ["Material Editor", "M"],
     ["Render the active viewport", [shortcutLabel("render", mac), "F9"].join(", ")], ["Render Setup", "F10"], ["Environment", "8"],
-    ["Leave Pan View or Arc Rotate", "Esc or right-click"],
-    ["Zoom", "Mouse wheel"], ["Pan", "Middle-button drag"], ["Arc Rotate (Perspective)", "Alt + middle-button drag"],
+    ["Leave Zoom, Pan View or Arc Rotate", "Esc or right-click"],
+    ["Zoom", [...gestures.zoom, `${mac ? "⌃⌥" : "Ctrl+Alt"} + middle-drag`].join("; ")], ["Pan", gestures.pan.join("; ")],
+    ["Arc Rotate (Perspective)", gestures.orbit.join("; ")], ["Keep a pan or an arc rotation to one direction", "Shift with the drag"],
   ].map(([label, value]) => ({ label: label!, value: value ?? "" }));
   const systemCheck = () => {
     const box = document.querySelector(".sb-viewports")?.getBoundingClientRect();
@@ -678,7 +687,10 @@ export function App(props: { view?: BraneView }) {
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
         onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()} />
-      <CommandPanel session={session} tab={panelTab()} creating={editing.creating()} lastCreated={editing.lastCreated()} stack={editing.stack}
+      {/* The Command Panel is as wide as its splitter leaves it, up to all but the viewports' least. */}
+      <Splitter orientation="vertical" class="sb-panel-splitter" label="Width of the Command Panel" value={panelWidth()} direction={-1}
+        min={MIN_PANEL_WIDTH} max={Math.max(MIN_PANEL_WIDTH, window.innerWidth - 400)} onChange={setPanelWidth} onReset={() => setPanelWidth(PANEL_WIDTH)} />
+      <CommandPanel session={session} tab={panelTab()} width={panelWidth()} creating={editing.creating()} lastCreated={editing.lastCreated()} stack={editing.stack}
         onTab={(tab) => {
           setPanelTab(tab);
           // Adjust Pivot belongs to the Hierarchy tab, as in the classic panel: leaving the tab ends it.

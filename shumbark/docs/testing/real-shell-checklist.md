@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.32)
+# Shumbark Studio 3D: real-Shell checklist (0.0.33)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,13 +12,14 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.32.
+   0.0.33.
 
 ## A. What only the Shell shows
 
 - **A1 Frame.** Menus, the band under them (the status line's groups, the
   shelf with its buttons under its tabs, and the Windows group; the status
-  line on one row where the frame is at least about 1,260 pixels wide), the
+  line's buttons in two rows and the shelf beside them where the frame is at
+  least about 1,100 pixels wide), the
   tool box, four viewports with their grids, the Command Panel, the time bar
   and the status bar all show, and nothing is cut off at the bottom. Note
   the frame's width.
@@ -107,6 +108,16 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   100, the box going halfway and all the way. Key the amount with Auto Key,
   export as glb: another glTF viewer plays the shape changing. Import it
   back: a Morph with that channel and its keys.
+- **0.0.33 Layout and navigation.** Open the Model menu: compact rows, and
+  in a short frame a scrollbar reaching Convert to Editable Spline. Rest the
+  pointer on a status line button: its name and key show at once. Drag the
+  bar between the viewports and the Command Panel, and the knob where the
+  viewports' splitters cross; double-click each to put it back. Resize the
+  Material Editor from a corner and Scene Settings from an edge, and move
+  Scene Settings by its title. In Perspective, Alt (Option) + drag orbits,
+  Alt + middle-drag pans and Alt + right-drag zooms, with nothing selected
+  or moved and no Shell menu or shortcut answering the Alt key. The Create
+  tab's category is a dropdown.
 
 ## C. What to send back
 

@@ -1,4 +1,5 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createResource, For, Show } from "solid-js";
 import { PRODUCT_NAME, VERSION } from "../app/version";
 

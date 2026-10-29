@@ -29,6 +29,7 @@ import { SkinRollout, type SkinCommands } from "./SkinPanel";
 import { WarpRollout, type WarpCommands } from "./WarpPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
+import { Choice } from "../dialogs/Choice";
 import { TransformRollout } from "./TransformRollout";
 
 export type PanelTab = "create" | "modify" | "hierarchy" | "motion";
@@ -46,6 +47,8 @@ const CATEGORIES: readonly { readonly id: Category; readonly label: string; read
   { id: "warps", label: "Space Warps", kinds: WARP_KINDS },
   { id: "systems", label: "Systems", kinds: [BONE_KIND] },
 ];
+/** The Create panel's categories in its dropdown, in the classic order. */
+const CATEGORY_OPTIONS = CATEGORIES.map(({ id, label }) => ({ value: id, label }));
 const categoryOf = (kind: CreateKind): Category => (isAimedKind(kind) ? categoryOf(AIMED[kind].base) : isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : kind === DUMMY_KIND ? "helpers"
   : kind === BONE_KIND ? "systems" : isParticleKind(kind) ? "particles" : isWarpKind(kind) ? "warps"
   : kind === LINE_KIND || isShapeKind(kind) ? "shapes" : kind === LOFT_KIND || kind === BOOLEAN_KIND ? "compound" : "geometry");
@@ -86,6 +89,8 @@ const BONE_GROUPS: readonly ParamGroup[] = [{ title: "Bone Parameters", specs: B
 
 export interface CommandPanelProps {
   session: DocumentSession;
+  /** Its width in pixels, as the splitter beside it sets it; the stylesheet's otherwise. */
+  width?: number;
   tab: PanelTab;
   onTab(tab: PanelTab): void;
   /** The kind the creation tool makes while it is on. */
@@ -141,7 +146,7 @@ export function CommandPanel(props: CommandPanelProps) {
   const [category, setCategory] = createSignal<Category>(props.creating ? categoryOf(props.creating) : "geometry");
   createEffect(on(() => props.creating, (kind) => { if (kind) setCategory(categoryOf(kind)); }, { defer: true }));
   const kinds = () => CATEGORIES.find((entry) => entry.id === category())!.kinds;
-  return <aside class="sb-command-panel" aria-label="Command Panel">
+  return <aside class="sb-command-panel" aria-label="Command Panel" style={props.width === undefined ? undefined : { "flex-basis": `${props.width}px` }}>
     <Tabs class="br-tabs sb-panel-tabs" value={props.tab} onChange={(value) => props.onTab(value as PanelTab)}>
       <Tabs.List class="br-tab-list sb-panel-tab-list">
         <Tabs.Trigger class="br-tab" value="create">Create</Tabs.Trigger>
@@ -151,11 +156,8 @@ export function CommandPanel(props: CommandPanelProps) {
         <Tabs.Indicator class="br-tab-indicator" />
       </Tabs.List>
       <Tabs.Content class="sb-panel-content" value="create">
-        <div class="sb-categories" role="group" aria-label="Category">
-          <For each={CATEGORIES}>{(entry) =>
-            <Button variant="quiet" size="small" class="sb-category" aria-pressed={category() === entry.id}
-              data-active={category() === entry.id ? "" : undefined} onClick={() => setCategory(entry.id)}>{entry.label}</Button>}
-          </For>
+        <div class="sb-create-category">
+          <Choice label="Category" options={CATEGORY_OPTIONS} value={category()} onChange={(value) => setCategory(value as Category)} />
         </div>
         <Rollout title="Object Type">
           <div class="sb-object-types" role="group" aria-label="Object Type">

@@ -10,6 +10,7 @@ import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 import { Spinner } from "./Spinner";
+import { Tip } from "../chrome/Tip";
 
 /** Get Path and Get Shape, as the Studio's editing state offers them. */
 export interface LoftCommands {
@@ -32,10 +33,10 @@ export function LoftCreation(props: { commands: LoftCommands }) {
   return <>
     <Rollout title="Creation Method">
       <div class="sb-stack-actions">
-        <Button variant="secondary" size="small" aria-pressed={commands.picking() === "get_path"} title="Click the shape the loft runs along"
-          onClick={() => commands.getPath()}>Get Path</Button>
-        <Button variant="secondary" size="small" aria-pressed={commands.picking() === "get_shape"} title="Click shapes to stand along the path"
-          onClick={() => commands.getShape()}>Get Shape</Button>
+        <Tip as={Button} variant="secondary" size="small" aria-pressed={commands.picking() === "get_path"} tip="Click the shape the loft runs along"
+          onClick={() => commands.getPath()}>Get Path</Tip>
+        <Tip as={Button} variant="secondary" size="small" aria-pressed={commands.picking() === "get_shape"} tip="Click shapes to stand along the path"
+          onClick={() => commands.getShape()}>Get Shape</Tip>
       </div>
       <div class="sb-choice-buttons sb-levels" role="group" aria-label="How shapes are taken">
         <For each={LOFT_MODES}>{([mode, label]) =>
@@ -65,8 +66,8 @@ export function LoftRollouts(props: { session: DocumentSession; node: LoftNode; 
             <span class="sb-loft-shape-name">{name(section().node) ?? "Own copy"}</span>
             <Spinner label="At %:" value={section().at} min={0} max={100} rate={0.5}
               onCommit={(at) => props.session.apply("Move Loft Shape", (scene) => moveLoftShape(scene, props.node.id, index, at))} />
-            <Button variant="quiet" size="small" title="Take this shape off the path"
-              onClick={() => props.session.apply("Delete Loft Shape", (scene) => removeLoftShape(scene, props.node.id, index))}>Delete</Button>
+            <Tip as={Button} variant="quiet" size="small" tip="Take this shape off the path"
+              onClick={() => props.session.apply("Delete Loft Shape", (scene) => removeLoftShape(scene, props.node.id, index))}>Delete</Tip>
           </li>}
         </Index>
       </ul>

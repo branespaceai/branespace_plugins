@@ -1,5 +1,5 @@
 import { Button } from "@brane-uikit";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { DocumentSession, Gesture } from "../app/session";
 import { evaluateNode, stackInput } from "../document/evaluate";
 import { isGeometry, type GeometryNode, type Modifier } from "../document/nodes";
@@ -20,9 +20,11 @@ import { decodeImage } from "../textures/images";
 import { bakeMap } from "../textures/procedural";
 import { FloatingWindow } from "./FloatingWindow";
 import { Choices, NumberField, ToolDialog } from "./ToolDialogs";
+import { Tip } from "../chrome/Tip";
 
-/** CSS pixels a side of the UV view, and how near the pointer picks a vertex or an edge. */
+/** CSS pixels a side of the UV view as it opens and at the least (it grows with its window), and how near the pointer picks a vertex or an edge. */
 const VIEW = 400;
+const MIN_VIEW = 160;
 const REACH = 6;
 const LEVELS: readonly (readonly [UvLevel, string])[] = [["vertex", "Vertex"], ["edge", "Edge"], ["face", "Face"]];
 const COLORS = { edge: "rgba(255, 255, 255, 0.75)", seam: "#5fd27a", chosen: "#ff5a3c", fill: "rgba(230, 60, 40, 0.35)", square: "#7fb2ff", pin: "#ffd23c" } as const;
@@ -167,9 +169,32 @@ export function UnwrapEditor(props: {
   onCleanup(() => props.onChecker(false));
 
   let canvas!: HTMLCanvasElement;
+  let viewer!: HTMLDivElement;
   const pixels = Math.min(2, window.devicePixelRatio || 1);
-  const toScreen = (u: number, v: number): [number, number] => { const { u: cu, v: cv, scale } = view(); return [VIEW / 2 + (u - cu) * scale, VIEW / 2 - (v - cv) * scale]; };
-  const toUv = (x: number, y: number): [number, number] => { const { u: cu, v: cv, scale } = view(); return [cu + (x - VIEW / 2) / scale, cv - (y - VIEW / 2) / scale]; };
+  /** The view's side: its column's width, and once the window is resized the height it has too. */
+  const [side, setSide] = createSignal(VIEW);
+  const measure = () => {
+    if (!viewer) return;
+    const sized = viewer.closest(".sb-floating")?.hasAttribute("data-sized") ?? false;
+    const legend = viewer.querySelector(".sb-stretch-legend")?.getBoundingClientRect().height ?? 0;
+    // Less the view's border, a pixel each side.
+    const width = viewer.clientWidth ? viewer.clientWidth - 2 : VIEW, height = sized ? viewer.clientHeight - legend - (legend ? 4 : 0) - 2 : Infinity;
+    const next = Math.max(MIN_VIEW, Math.floor(Math.min(width, height)));
+    const previous = untrack(side);
+    if (next === previous) return;
+    // The mapping keeps its place and its share of the view.
+    setView((current) => ({ ...current, scale: (current.scale * next) / previous }));
+    setSide(next);
+  };
+  onMount(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewer);
+    onCleanup(() => observer.disconnect());
+  });
+  createEffect(on(stretch, () => queueMicrotask(measure), { defer: true }));
+  const toScreen = (u: number, v: number): [number, number] => { const { u: cu, v: cv, scale } = view(), half = side() / 2; return [half + (u - cu) * scale, half - (v - cv) * scale]; };
+  const toUv = (x: number, y: number): [number, number] => { const { u: cu, v: cv, scale } = view(), half = side() / 2; return [cu + (x - half) / scale, cv - (y - half) / scale]; };
 
   // The background: the material's Diffuse Color map as one tile, repeated as its tiling repeats it. The map is
   // decoded once (a memo of the map itself, which other edits leave alone), the picture it replaces closed.
@@ -204,9 +229,11 @@ export function UnwrapEditor(props: {
     const context = canvas?.getContext("2d");
     const mesh = input(), coords = uvs(), shape = topology();
     if (!context || !mesh || !coords || !shape) return;
+    const size = side();
+    if (canvas.width !== size * pixels) canvas.width = canvas.height = size * pixels;
     context.setTransform(pixels, 0, 0, pixels, 0, 0);
     context.fillStyle = "#2b2b2b";
-    context.fillRect(0, 0, VIEW, VIEW);
+    context.fillRect(0, 0, size, size);
     const background = tile();
     const [left, top] = toScreen(0, 1), [right, bottom] = toScreen(1, 0);
     if (background) {
@@ -214,8 +241,8 @@ export function UnwrapEditor(props: {
       const width = (right - left) / background.uTile, height = (bottom - top) / background.vTile;
       context.globalAlpha = 0.85;
       const first = Math.floor(-left / width) - 1, firstRow = Math.floor(-top / height) - 1;
-      for (let column = first; column * width + left < VIEW; column += 1) {
-        for (let row = firstRow; row * height + top < VIEW; row += 1) {
+      for (let column = first; column * width + left < size; column += 1) {
+        for (let row = firstRow; row * height + top < size; row += 1) {
           // Row 0 of a decoded picture or a baked map is v = 0, which stands at the bottom of its tile here.
           context.save();
           context.translate(left + column * width, top + (row + 1) * height);
@@ -437,7 +464,7 @@ export function UnwrapEditor(props: {
     const corners = selected().size ? moving(mesh, shape) : faceCorners(mesh, Array.from({ length: faceCount(mesh) }, (_, face) => face));
     const all = cornersBox(coords, corners);
     const extent = { minU: Math.min(all.minU, 0), minV: Math.min(all.minV, 0), maxU: Math.max(all.maxU, 1), maxV: Math.max(all.maxV, 1) };
-    setView({ u: (extent.minU + extent.maxU) / 2, v: (extent.minV + extent.maxV) / 2, scale: (VIEW * 0.9) / Math.max(1e-6, extent.maxU - extent.minU, extent.maxV - extent.minV) });
+    setView({ u: (extent.minU + extent.maxU) / 2, v: (extent.minV + extent.maxV) / 2, scale: (side() * 0.9) / Math.max(1e-6, extent.maxU - extent.minU, extent.maxV - extent.minV) });
   };
   onCleanup(() => drag?.gesture?.cancel());
   const note = () => (node() && modifier() ? evaluateNode(node() as GeometryNode).notes.get(props.modifierId) : "The Unwrap UVW modifier is gone.");
@@ -452,15 +479,15 @@ export function UnwrapEditor(props: {
   };
   const none = () => selected().size === 0;
   const tool = (label: string, run: () => void, options: { disabled?: () => boolean; title?: string } = {}) =>
-    <Button variant="secondary" size="small" disabled={options.disabled?.()} title={options.title} onClick={run}>{label}</Button>;
+    <Tip as={Button} variant="secondary" size="small" disabled={options.disabled?.()} tip={options.title} onClick={run}>{label}</Tip>;
 
   return <FloatingWindow title={`Edit UVWs: ${node()?.name ?? ""}`} initial={{ x: 24, y: 40 }} class="sb-unwrap-editor" onClose={props.onClose}
     footer={<span class="sb-frame-note" role="status">{status()}</span>}>
     <Show when={note()}><p class="sb-panel-note" role="status">{note()}</p></Show>
     <div class="sb-unwrap-body">
-      <div class="sb-unwrap-viewer">
-        <canvas ref={(element) => { canvas = element; element.width = VIEW * pixels; element.height = VIEW * pixels; }} class="sb-unwrap-view"
-          style={{ width: `${VIEW}px`, height: `${VIEW}px` }} role="img" aria-label="Mapping coordinates"
+      <div class="sb-unwrap-viewer" ref={viewer}>
+        <canvas ref={(element) => { canvas = element; element.width = element.height = VIEW * pixels; }} class="sb-unwrap-view"
+          style={{ width: `${side()}px`, height: `${side()}px` }} role="img" aria-label="Mapping coordinates"
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onWheel={wheel} onContextMenu={(event) => event.preventDefault()} />
         <Show when={stretch()}>
           <div class="sb-stretch-legend" aria-hidden="true"><span>Even</span><span class="sb-stretch-ramp" /><span>Twice over</span></div>
@@ -472,10 +499,10 @@ export function UnwrapEditor(props: {
             <Button variant="quiet" size="small" class="sb-category" aria-pressed={level() === id} data-active={level() === id ? "" : undefined}
               onClick={() => chooseLevel(id)}>{label}</Button>}
           </For>
-          <Button variant="secondary" size="small" aria-pressed={props.checker} data-active={props.checker ? "" : undefined}
-            title="Show the object with a checker in the viewports, to judge the stretching" onClick={() => props.onChecker(!props.checker)}>Checker</Button>
-          <Button variant="secondary" size="small" aria-pressed={stretch()} data-active={stretch() ? "" : undefined}
-            title="Colour the faces by how far the mapping stretches them: blue even, red twice over or more" onClick={() => setStretch(!stretch())}>Stretch</Button>
+          <Tip as={Button} variant="secondary" size="small" aria-pressed={props.checker} data-active={props.checker ? "" : undefined}
+            tip="Show the object with a checker in the viewports, to judge the stretching" onClick={() => props.onChecker(!props.checker)}>Checker</Tip>
+          <Tip as={Button} variant="secondary" size="small" aria-pressed={stretch()} data-active={stretch() ? "" : undefined}
+            tip="Colour the faces by how far the mapping stretches them: blue even, red twice over or more" onClick={() => setStretch(!stretch())}>Stretch</Tip>
         </div>
         <div class="sb-unwrap-row">
           {tool("Select All", selectAll)}
@@ -515,14 +542,14 @@ export function UnwrapEditor(props: {
           <Spinner label="Spacing:" value={spacing()} min={0} max={0.5} rate={0.001} onCommit={setSpacing} />
           {tool("Flatten Mapping", () => { setSelected(new Set<number>()); apply("Flatten Mapping", (mesh) => flattenMapping(mesh, angle(), spacing())); },
             { title: "Cut the mesh into charts of faces within Angle of each other and pack them into the 0-1 square" })}
-          <Button variant="quiet" size="small" title="Drop the edited coordinates and pass on what the modifier receives" disabled={!modifier()}
+          <Tip as={Button} variant="quiet" size="small" tip="Drop the edited coordinates and pass on what the modifier receives" disabled={!modifier()}
             onClick={() => {
               const name = node()?.name;
               if (name === undefined || !modifier()) return;
               setSelected(new Set<number>());
               session.apply(`Reset UVWs (${name})`, (scene) => setUnwrapUvs(scene, props.nodeId, props.modifierId, undefined), undefined, { autoKey: false });
             }}>
-            Reset UVWs</Button>
+            Reset UVWs</Tip>
         </fieldset>
       </div>
     </div>

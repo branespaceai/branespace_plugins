@@ -1,4 +1,5 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { EXPORT_FORMATS, polygonCount, type ExportFormat } from "../files/exchange/formats";
 import { describeModel, IMPORT_SCALE_RANGE, type ExportScene, type ImportedModel, type ImportOptions, type UpAxis } from "../files/exchange/model";

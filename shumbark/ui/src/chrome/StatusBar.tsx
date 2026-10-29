@@ -1,3 +1,5 @@
+import { Tip } from "./Tip";
+
 export interface StatusBarProps {
   selectionLabel: string;
   status: string;
@@ -11,10 +13,10 @@ export function StatusBar(props: StatusBarProps) {
   return <footer class="sb-statusbar">
     <p class="sb-selection">{props.selectionLabel}</p>
     <p class="sb-prompt" role="status" aria-live="polite">{props.status}</p>
-    <p class="sb-document" title={props.documentLabel}>
+    <Tip as="p" class="sb-document" tip={props.documentLabel} placement="top">
       <span class="sb-document-name">{props.documentLabel}</span>
       {props.dirty ? <span class="sb-unsaved">Unsaved changes</span> : null}
-    </p>
+    </Tip>
     <p class="sb-grid-label">{props.gridLabel}</p>
   </footer>;
 }
