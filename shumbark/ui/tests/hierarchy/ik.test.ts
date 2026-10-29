@@ -2,7 +2,8 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { sceneAt } from "../../src/document/animation";
-import { nodeFromJson, type ObjectNode, type SceneNode, type Vec3 } from "../../src/document/nodes";
+import { type ObjectNode, type SceneNode, type Vec3 } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { applyIk, ikChain, setIk, solveIk } from "../../src/hierarchy/ik";
 import { worldMatrix } from "../../src/hierarchy/links";

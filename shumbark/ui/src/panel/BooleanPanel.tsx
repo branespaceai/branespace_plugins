@@ -4,7 +4,7 @@ import { hasKeyAt } from "../document/animation";
 import { BOOLEAN_MODES, type BooleanMode } from "../document/compound";
 import { setParam } from "../document/edits";
 import type { BooleanNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";

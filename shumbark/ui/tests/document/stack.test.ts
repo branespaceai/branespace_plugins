@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
-import { MAX_MODIFIERS, nodeFromJson, nodeToJson, type Modifier, type PrimitiveNode } from "../../src/document/nodes";
+import { ComputeClient } from "../../src/platform/compute/client";
+import { MAX_MODIFIERS, type Modifier, type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam } from "../../src/document/stack";
-import { decodeSceneFile, encodeSceneFile } from "../../src/format/sceneFile";
+import { decodeSceneFile, encodeSceneFile } from "../../src/files/scene/sceneFile";
 
 const box = (extra: Record<string, unknown> = {}) => nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", ...extra }) as PrimitiveNode;
 const sceneOf = (node: PrimitiveNode): Scene => ({ ...newScene(), nodes: [node] });

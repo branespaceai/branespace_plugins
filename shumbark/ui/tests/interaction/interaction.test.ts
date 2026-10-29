@@ -2,11 +2,12 @@
 import { createSpecs } from "../../src/app/editing";
 import { Ray, Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
+import { type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { defaults } from "../../src/geometry/objects/params";
 import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 import {

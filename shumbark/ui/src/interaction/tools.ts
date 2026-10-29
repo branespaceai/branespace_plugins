@@ -7,7 +7,7 @@ import { addNode, cloneNodes, type CloneMode } from "../document/edits";
 import { editMesh, editSpline } from "../document/editmesh";
 import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type ShapeNode, type SplineNode, type Vec3 } from "../document/nodes";
 import type { GridSettings, Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { selectionUnits, unitOf } from "../hierarchy/groups";
 import { ikChain, solveIk } from "../hierarchy/ik";
 import { worldMatrix } from "../hierarchy/links";

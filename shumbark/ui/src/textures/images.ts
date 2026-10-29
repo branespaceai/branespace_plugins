@@ -3,7 +3,7 @@
  * IMAG chunk named by the bytes' SHA-256, and maps refer to it by that digest; the bytes are kept as chosen,
  * and only what the screen gets is scaled down. Images are told apart by their own bytes, never by a name.
  */
-import { sha256 } from "../format/payload";
+import { sha256 } from "../files/scene/payload";
 
 /** Image files larger than this are refused; the bytes travel in the scene file. */
 export const MAX_IMAGE_BYTES = 128 * 1024 * 1024;

@@ -22,6 +22,8 @@ export interface ViewportAreaProps {
   displays: readonly ViewDisplay[];
   scene: Scene;
   selection: readonly string[];
+  /** Objects drawn with a checker instead of their materials, to judge their mapping (Edit UVWs' Checker in Viewports). */
+  checker?: ReadonlySet<string>;
   grid: GridSettings;
   gridVisible: boolean;
   active: number;
@@ -157,7 +159,7 @@ export function ViewportArea(props: ViewportAreaProps) {
   createEffect(() => renderer?.setStates(props.views));
   createEffect(() => renderer?.setDisplays(props.displays));
   createEffect(() => renderer?.setGrid(props.grid, props.gridVisible));
-  createEffect(() => renderer?.setObjects(props.scene, props.selection));
+  createEffect(() => renderer?.setObjects(props.scene, props.selection, props.checker));
   createEffect(() => renderer?.setOverlay(props.overlay));
   createEffect(() => renderer?.setGizmo(props.gizmo));
 

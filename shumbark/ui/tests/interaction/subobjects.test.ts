@@ -2,12 +2,13 @@
 import { Matrix4, Vector2 } from "three";
 import { createSpecs } from "../../src/app/editing";
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
-import { nodeFromJson, type MeshNode } from "../../src/document/nodes";
+import { type MeshNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { edgeKey, type SubLevel } from "../../src/geometry/mesh/editing";
 import { defaults } from "../../src/geometry/objects/params";
 import { createSubObjects } from "../../src/app/subobjects";

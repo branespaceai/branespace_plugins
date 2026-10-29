@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.21 is an R&D preview: you can build scenes from the standard
+Release 0.0.24 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack, edit them as meshes, give them materials
@@ -16,7 +16,7 @@ keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, and bring models in
 from and out to other programs.
 
-## What works in 0.0.21
+## What works in 0.0.24
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -28,6 +28,20 @@ from and out to other programs.
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
   value. The Create tab keeps your values for the next object.
+- **Status line, shelf and tool box**: under the menus, the status line
+  holds the commands used all the time in groups (files, undo and redo,
+  linking and IK, the axis restrictions, snaps, selection and rendering,
+  with Track View and the Command Panel at the far end); the small handle
+  before each group folds it away. The shelf below has a tab for each kind
+  of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation, Effects,
+  Tools and Rendering): its buttons start creating an object, add a
+  modifier to the selected object (opening its Modify tab) or run a
+  command. The tool box down the viewports' left side holds Select, Move,
+  Rotate and Scale, Zoom Extents All, Pan View and Arc Rotate, and Single
+  View and Four Views. While the pointer rests on a button, the prompt says
+  what it does. View shows and hides the Status Line, Shelf, Tool Box and
+  Command Panel, which give their room to the viewports. Each bar is one
+  stop for Tab, and the arrow keys move along it.
 - **Selection**: click an object, drag a region, add with Ctrl (⌘ on a
   Mac) and take away with Alt; Select All, None and Invert, Select by Name,
   and Delete.
@@ -93,7 +107,7 @@ from and out to other programs.
   as shapes, and a mesh modifier above a shape fills it flat first.
 - **Text**: click to place it, centred where you click; its Text box takes
   several lines (Enter starts a line; the text is taken when you leave the
-  box), Size is the font's em, Kerning and Leading add space between
+  box, tabs and other control characters as spaces), Size is the font's em, Kerning and Leading add space between
   characters and lines, and Align sets the lines left, centred or right.
   The font is built in: Shumbark Sans, the outlines of DejaVu Sans 2.37 for
   Latin, Latin-1 and Latin Extended-A (Czech included), under the free
@@ -115,7 +129,10 @@ from and out to other programs.
   out of the scene, Copy leaves it. The operation (Union, Intersection,
   Subtraction A-B or B-A) can change or be keyed later in the Modify tab,
   and a boolean can be picked as an operand of the next. Operands should
-  be closed solids of at most 5,000 faces each.
+  be closed solids of at most 5,000 faces each; faces bent out of their
+  plane and mirrored operands cut as they show, and a boolean that would
+  take more than a few seconds to work out stops and says so. Made at a
+  frame where A is animated, A keeps its keys and their out-of-range types.
 - **Lights**: Target Spot, Free Spot, Target Direct, Free Direct and Omni
   under Lights in the Create tab (or the Model menu). Click in a viewport to
   place a free one where you click, ten grid squares in front of the
@@ -155,13 +172,14 @@ from and out to other programs.
 - **Multi/Sub-Object materials**: the Material Editor's Multi/Sub-Object
   button turns the slot's material into one that shows a sub-material per
   material ID; Set Number says how many, and each ID takes a scene material
-  or another slot's (which then joins the scene). Faces whose ID is past the
-  last wrap round, and an ID with no material shows the wire colour. Every
-  face has an ID: a box's sides are 1 to 6, other objects 1. Edit Mesh sets
-  them on the selected polygons (Set ID) and selects by them (Select ID); the
-  Material modifier gives a whole object one ID. Extrusions, MeshSmooth and
-  booleans keep the IDs of the faces they come from; exports carry one part
-  per sub-material.
+  or another slot's (which then joins the scene); a Multi/Sub-Object that
+  joins the scene brings the sub-materials only the slots still hold. Faces
+  whose ID is past the last wrap round, and an ID with no material shows the
+  wire colour. Every face has an ID: a box's sides are 1 to 6, other
+  objects 1. Edit Mesh sets them on the selected polygons (Set ID) and
+  selects by them (Select ID); the Material modifier gives a whole object
+  one ID. Extrusions, MeshSmooth and booleans keep the IDs of the faces
+  they come from; exports carry one part per sub-material.
 - **Maps**: the Diffuse Color and Bump channels each take a Bitmap or a
   procedural Checker, Noise, Gradient, Bricks, Marble or Wood map, with its
   own parameters and U and V tiling, and an amount for how strongly it
@@ -177,13 +195,23 @@ from and out to other programs.
   (in the modifier's rollout or the window) cuts the mesh into charts of
   faces within Angle of each other, lays each flat and packs them into the
   0-1 square with Spacing between them. Edit UVWs opens a window that draws
-  the coordinates over the object's Diffuse Color map: click faces to select
-  them (Shift adds, Ctrl or Cmd takes away), drag across empty space to
-  select by area, drag selected faces to move them, and use Rotate, Mirror,
-  Scale and Planar Map on them; the wheel zooms and a middle or Alt drag
-  pans. Every change is one undo step and is saved in the scene. If the
-  faces below it change (a MeshSmooth added under it, say), the modifier
-  says so and Reset UVWs or Flatten Mapping starts again.
+  the coordinates over the object's Diffuse Color map, the seams (open
+  edges) in green. Select vertices, edges or faces: click one (Shift adds,
+  Ctrl or Cmd takes away) or drag across empty space to select by area, and
+  drag the selection to move it; vertices and edges carry every face that
+  shares them, while moved faces come away from the rest. Rotate, Mirror and
+  Scale turn the selection about its middle, Planar Map projects selected
+  faces flat, and Select Element grows the selection to whole islands. Weld
+  Selected joins the selected vertices of one model vertex across a seam;
+  Stitch Selected brings the island across a seam to the selected open
+  edges, turned and scaled to fit, and welds them; Relax evens out
+  stretching (the selection, or everything, by Iterations and Amount,
+  optionally keeping the boundary fixed). Checker shows the object
+  checkered in the viewports while the window is open. The wheel zooms and
+  a middle or Alt drag pans. Every change is one undo step and is saved in
+  the scene. If the faces below it change (a MeshSmooth added under it, or
+  other segments), the modifier says so and Reset UVWs or Flatten Mapping
+  starts again.
 - **Reflection and refraction**: Reflection turns a surface into a mirror,
   sharp at full Glossiness and blurred below it. In renders, each
   reflective object mirrors the other objects and the environment, seen
@@ -237,10 +265,10 @@ from and out to other programs.
   key and after their last: Constant, Cycle, Loop (blending back to the
   start), Ping Pong, Linear or Relative Repeat; Function Curves draws them
   past the keys, and they are saved with the keys.
-- **Hierarchies**: Select and Link (the Link button, or Edit > Select and
-  Link): press on an object, or on the selection, drag to the object it
-  should hang from and let go there; a line follows the pointer and the
-  status line names the parent under it. Unlink Selection lets the selected
+- **Hierarchies**: Select and Link (the status line's Link button, or Edit >
+  Select and Link): press on an object, or on the selection, drag to the
+  object it should hang from and let go there; a line follows the pointer
+  and the prompt names the parent under it. Unlink Selection lets the selected
   objects hang from nothing again. An object that hangs from another
   follows it wherever it moves, turns, scales or is animated to, in the
   viewports, renders and exports. Linking and unlinking keep each object
@@ -305,7 +333,7 @@ from and out to other programs.
   scene.
 - **Bones and IK**: Bones under Systems in the Create tab (or the Model
   menu) makes a chain a click at a time, each bone linked to the one before;
-  a right-click ends it. With IK on (the toolbar's IK button), moving the
+  a right-click ends it. With IK on (the status line's IK button), moving the
   end of a chain turns its joints after it, rigid parts that never stretch.
   The Hierarchy tab sets each joint's active and limited axes, marks
   terminators where chains end, binds a chain's end to an object to follow,
@@ -315,7 +343,9 @@ from and out to other programs.
   where it stands. Every vertex follows the bones whose envelopes reach it,
   fully within Inner of a bone and fading out by Outer, or the nearest bone
   alone; as the bones turn, by hand, by keys or by IK, the mesh bends with
-  them in the viewports, renders and exports.
+  them in the viewports, renders and exports. Collapsing or converting a
+  skinned (or rippled) object bakes what the viewports show, and deleting a
+  bone lets go of it.
 - **Particle systems** (Create > Particles): Spray and Snow. Click to
   place the emitter (it stands above the construction plane, emitting down
   its arrow); from Start on, Count particles are born over each Life frames
@@ -324,13 +354,18 @@ from and out to other programs.
   slim tetrahedra along their flight, Snow's flakes six-pointed stars that
   Tumble turns. Any frame shows at once, in viewports, renders, frame
   sequences and exports; particles start from where the emitter stands now.
+  Convert to Editable Mesh leaves a particle system as it is; Snapshot with
+  Mesh keeps its particles as they stand.
 - **Space warps** (Create > Space Warps): Gravity and Wind push bound
   particles along their arrow (Strength 1 is 0.1 units a frame per frame;
   Wind's Turbulence shakes each particle its own way), a Deflector bounces
-  them off its rectangle by Bounce, and Ripple and Wave lift the surfaces of
+  them off its rectangle by Bounce (particles that can no longer leave it
+  rest on it, sliding as the other forces push them), and Ripple and Wave
+  lift the surfaces of
   bound objects in rings or lines (Amplitude, Wave Length, Phase, Decay; key
   Phase to make them run). Bind an object in its Modify tab's Space Warps
-  rollout with Bind to Space Warp, and Unbind it there.
+  rollout with Bind to Space Warp, and Unbind it there; deleting a space
+  warp unbinds what it acted on.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
@@ -401,10 +436,11 @@ from and out to other programs.
   opens that one, and the arrow keys move between menus.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
-  with a maximize toggle and Zoom Extents All.
+  with Single View and Four Views and Zoom Extents All (in the tool box and
+  the View menu).
 - **Navigation**: wheel zoom about the cursor, middle-button pan,
-  Alt + middle-button arc rotate in Perspective, and Pan View and Arc
-  Rotate buttons for a mouse or trackpad without a middle button.
+  Alt + middle-button arc rotate in Perspective, and the tool box's Pan View
+  and Arc Rotate for a mouse or trackpad without a middle button.
 - **Scene files**: New, Open, Save, Save As and Export Scene Description
   (JSON). Scene Settings edits the scene name, units and grid spacing.
   Imported files are read once and never written back. A scene with links
@@ -506,7 +542,8 @@ fast loops without Core. Bump the version in `scripts/build_manifest.py`,
 `pyproject.toml`, `ui/src/app/version.ts` and this README whenever the
 built assets change, then rebuild and activate the new release.
 
-Design notes live in `docs/design/`.
+Design notes live in `docs/design/`, and `docs/testing/real-shell-checklist.md`
+lists what to try in the real Shell.
 
 ## Licence
 

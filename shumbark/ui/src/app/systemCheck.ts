@@ -1,7 +1,7 @@
 /** Help > System Check: measured facts about this browser, the host and the compute seam. */
-import type { ComputeClient } from "../compute/client";
+import type { ComputeClient } from "../platform/compute/client";
 import type { InfoRow } from "../dialogs/InfoDialogs";
-import type { BraneView } from "../host/view";
+import type { BraneView } from "../platform/host/view";
 import type { RendererInfo } from "../viewports/renderer";
 
 const ROUND_TRIP_BYTES = 1024 * 1024;

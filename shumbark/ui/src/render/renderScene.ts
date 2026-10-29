@@ -10,17 +10,16 @@ import {
   AmbientLight, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera,
   PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
 } from "three";
-import { renderMesh } from "../document/evaluate";
 import { MATERIAL_PARAMS, materialLooks, physical, type Material } from "../document/materials";
 import { isGeometry, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { geometryMatrix } from "../hierarchy/links";
-import { worldMesh } from "../hierarchy/world";
+import { shownMesh } from "../hierarchy/world";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
 import { colorCube, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
-import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, sceneLightNodes, skyLight, threeLight } from "../viewports/lighting";
+import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, sceneLightNodes, skyLight, threeLight } from "./lighting";
 import { bumpScale, shadedGeometry } from "../viewports/objects";
 
 export const SHADOW_MAP_SIZE = 2048;
@@ -124,9 +123,8 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   const reflective: Reflective[] = [];
   for (const node of scene.nodes) {
     if (!isGeometry(node) || node.hidden) continue;
-    const own = renderMesh(node);
-    if (!own) continue;
-    const shown = worldMesh(scene, node, own);
+    const shown = shownMesh(scene, node);
+    if (!shown) continue;
     const looks = materialLooks(node.material === undefined ? undefined : materials.get(node.material), materials);
     const geometry = shadedGeometry(shown, looks.length);
     const mesh = new Mesh(geometry);

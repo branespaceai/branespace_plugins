@@ -2,10 +2,10 @@ import { Button } from "@brane-uikit";
 import { For, Show } from "solid-js";
 import { TANGENT_LABELS, TANGENTS, keySlopes, valueNumbers, type Tangent } from "../document/animation";
 import type { Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import {
   componentLabels, keyAt, moveKeyTimes, setKeySlopes, setKeyTangentsOf, setKeyValue, specOf, trackLabel, type KeyRef,
-} from "../document/tracks";
+} from "./tracks";
 import { Spinner, type SpinnerDrag } from "../panel/Spinner";
 import { Choice } from "../dialogs/Choice";
 import { FloatingWindow } from "../dialogs/FloatingWindow";

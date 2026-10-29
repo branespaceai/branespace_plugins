@@ -1,6 +1,6 @@
 import { Button, Tabs } from "@brane-uikit";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
-import { createLabel, type CreateKind } from "../app/editing";
+import { createLabel, type CreateKind, type StackEntries } from "../app/editing";
 import { object, setColor, setName, setParam } from "../document/edits";
 import { hasKeyAt } from "../document/animation";
 import { AIMED, BONE_KIND, BONE_PARAMS, CAMERA_KIND, DUMMY_KIND, isAimedKind, isLightKind, isPlaceKind, placeGroups, type ParamGroup } from "../document/lights";
@@ -8,7 +8,7 @@ import { BOOLEAN_KIND, isGeometry, LOFT_KIND, validName, type GeometryNode, type
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { INTERPOLATION_PARAMS, isShapeKind, LINE_KIND, LINE_PARAMS, RENDERING_PARAMS, SHAPE_KINDS, SHAPES, shapeGroups } from "../geometry/shapes/parametric";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { selectionUnits } from "../hierarchy/groups";
 import type { PivotMode } from "../interaction/tools";
 import type { ParamValues } from "../geometry/objects/params";
@@ -112,6 +112,8 @@ export interface CommandPanelProps {
   motion: MotionCommands;
   /** Collapse an object's stack into an editable mesh. */
   onCollapse(id: string): void;
+  /** Each object's current stack entry, which the shelf's modifier buttons share. */
+  stack: StackEntries;
   /** What transforms change, as the Hierarchy tab's Adjust Pivot sets it, and its commands. */
   pivotMode: PivotMode;
   onPivotMode(mode: PivotMode): void;
@@ -203,7 +205,7 @@ export function CommandPanel(props: CommandPanelProps) {
               </For>
             </>}>{(shape) => <>
               <Rollout title="Name and Color"><NameAndColor session={session} node={shape()} /></Rollout>
-              <ModifierRollouts session={session} node={shape()} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
+              <ModifierRollouts session={session} node={shape()} stack={props.stack} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
                 onEditLevel={(level) => props.subs.editLevel(level)} onSplineLevel={(level) => props.splines.editLevel(level)}
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />}
                 editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />}

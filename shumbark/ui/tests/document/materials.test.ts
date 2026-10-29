@@ -1,14 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { assignMaterial, cloneNodes, removeMaterial, removeNodes, setEnvironment, setMaterialParam, setParam, setRenderSettings } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
 import { keepSpotCone } from "../../src/document/lights";
 import { libraryImages, MATERIAL_PARAMS, materialFromJson, materialToJson, nextMaterialId, physical, withMap, withMapParam, type Material } from "../../src/document/materials";
-import { nodeFromJson, nodeToJson, type GeometryNode, type LightNode } from "../../src/document/nodes";
+import { type GeometryNode, type LightNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { DEFAULT_ENVIRONMENT, DEFAULT_RENDER, DEFAULT_SKY, newScene, sameEnvironment, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { defaults } from "../../src/geometry/objects/params";
-import { decodeSceneFile, encodeSceneFile } from "../../src/format/sceneFile";
+import { decodeSceneFile, encodeSceneFile } from "../../src/files/scene/sceneFile";
 import { newMap } from "../../src/textures/maps";
 
 const box = (id: string, extra: Record<string, unknown> = {}) => nodeFromJson({ id, kind: "box", name: `Box ${id}`, color: "#1a9a70", ...extra });

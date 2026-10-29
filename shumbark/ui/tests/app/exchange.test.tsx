@@ -1,13 +1,13 @@
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyText } from "../../src/app/clipboard";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../../src/dialogs/ExchangeDialogs";
-import { nodeFromJson } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
-import { gatherExport } from "../../src/exchange/formats";
-import { readObj } from "../../src/exchange/obj";
+import { DocumentSession } from "../../src/app/session";
+import { gatherExport } from "../../src/files/exchange/formats";
+import { readObj } from "../../src/files/exchange/obj";
 import { fakeView } from "../support/support";
 
 let dispose: (() => void) | undefined;

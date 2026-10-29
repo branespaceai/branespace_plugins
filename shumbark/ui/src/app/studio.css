@@ -13,31 +13,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   background: var(--br-canvas);
 }
 
-.sb-menubar {
-  display: flex; flex-wrap: wrap; gap: 2px; align-items: center; min-width: 0; padding: 3px 6px;
-  border-bottom: 1px solid var(--br-border); background: var(--br-surface);
-}
-.sb-menubar-menus { display: flex; align-items: center; min-width: 0; }
-.sb-menubar-trigger { min-width: 0; padding-inline: 10px; }
-.sb-menubar-trigger[data-expanded] { color: var(--br-text); background: var(--br-highlight); }
-.sb-tools { display: flex; gap: 2px; margin-inline-start: auto; }
-.sb-tool-button.br-button { min-width: 0; padding-inline: 8px; }
-.sb-tools-gap { width: 8px; }
-.sb-tool-button.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, transparent); }
-.sb-menu { min-width: 240px; }
-.sb-menu-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-/* UIKit pushes a menu item's last child to the end; here the shortcut has its own grid column instead. */
-.sb-menu-item > * { margin-inline-start: 0; }
-.sb-menu-shortcut { justify-self: end; }
-.sb-menu-check { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; }
-.sb-menu-check .br-icon { width: 16px; height: 16px; }
-.sb-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-menu-shortcut { padding-left: 18px; color: var(--br-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-
+/* The tool box, the viewports and the Command Panel side by side; a hidden bar gives its room to the viewports. */
 .sb-main {
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 228px; gap: 4px; min-width: 0; min-height: 0;
+  position: relative; display: flex; gap: 4px; min-width: 0; min-height: 0;
   padding: 4px; background: color-mix(in srgb, var(--br-canvas) 80%, black);
 }
+.sb-main > .sb-viewports { flex: 1 1 0; width: auto; min-width: 0; }
 .sb-viewports {
   position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--sb-viewport-frame);
   touch-action: none; user-select: none; -webkit-user-select: none;
@@ -92,21 +73,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   color: #e8e8e8; text-align: center; background: var(--sb-viewport-frame);
 }
 
-.sb-statusbar {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto auto; gap: 14px; align-items: center;
-  min-width: 0; padding: 3px 8px; border-top: 1px solid var(--br-border); background: var(--br-surface); font-size: 12px;
-}
-.sb-statusbar p { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-selection { color: var(--br-text-secondary); }
-.sb-document { display: flex; gap: 8px; align-items: baseline; color: var(--br-text-secondary); }
-.sb-document-name { overflow: hidden; text-overflow: ellipsis; }
-.sb-unsaved { color: var(--br-text); font-weight: 600; }
-.sb-grid-label { color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }
-.sb-navigation { display: flex; gap: 2px; }
-.sb-nav-button.br-button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; flex: 0 0 28px; }
-.sb-nav-button.br-button[data-active] { color: var(--br-text); background: var(--br-highlight); }
-.sb-nav-button .br-icon { width: 18px; height: 18px; }
-
 .sb-form { display: grid; gap: 12px; }
 .sb-field { display: grid; gap: 4px; }
 .sb-field .br-input { width: 100%; box-sizing: border-box; }
@@ -119,7 +85,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The Command Panel: tabs over rollouts, spinners in the classic label-field-arrows layout. */
-.sb-command-panel { display: flex; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--br-border); background: var(--br-surface); }
+.sb-command-panel { display: flex; flex: 0 0 228px; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--br-border); background: var(--br-surface); }
 .sb-panel-tabs { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 .sb-panel-tab-list { flex: none; gap: 2px; padding-inline: 4px; }
 /* Four tabs share the panel's width, as the classic panel's icons did. */
@@ -135,7 +101,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-rollout-sign { color: var(--br-text-muted); }
 .sb-rollout-body { display: grid; gap: 4px; padding: 6px 2px 2px; }
 .sb-categories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin-bottom: 6px; }
-.sb-category.br-button { min-width: 0; justify-content: center; padding-inline: 2px; }
+.sb-category.br-button { min-width: 0; justify-content: center; padding-inline: 2px; font-size: 12px; white-space: nowrap; }
 .sb-category.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 24%, transparent); }
 .sb-object-types { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .sb-object-type.br-button { min-width: 0; justify-content: center; }
@@ -345,7 +311,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-sub-id { color: var(--br-text-secondary); text-align: right; }
 .sb-text-row { display: grid; gap: 4px; font-size: 12px; }
 .sb-text-param { width: 100%; min-height: 54px; resize: vertical; font: inherit; font-size: 12px; }
-.sb-unwrap-editor { width: 424px; }
-.sb-unwrap-view { display: block; margin: 0 auto 6px; border: 1px solid var(--br-border); border-radius: 3px; touch-action: none; cursor: crosshair; }
-.sb-unwrap-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 6px; }
-.sb-unwrap-flatten { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; align-items: center; }
+/* Edit UVWs: the view on the left, the tools in a column beside it, so the window stays as low as the view. */
+.sb-unwrap-editor { width: 736px; }
+.sb-unwrap-body { display: flex; gap: 10px; align-items: flex-start; }
+.sb-unwrap-view { display: block; flex: none; border: 1px solid var(--br-border); border-radius: 3px; touch-action: none; cursor: crosshair; }
+.sb-unwrap-tools { display: grid; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.sb-unwrap-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.sb-unwrap-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.sb-unwrap-tools .br-button { min-width: 0; padding-inline: 4px; white-space: nowrap; }
+.sb-unwrap-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: center; margin: 0; padding: 4px 6px 6px; border: 1px solid var(--br-border); border-radius: 3px; }
+/* Each field has a row to itself, so its label shows whole; the buttons and the checkbox share theirs. */
+.sb-unwrap-group > .sb-spinner { grid-column: 1 / -1; }

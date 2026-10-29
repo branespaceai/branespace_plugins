@@ -6,12 +6,12 @@ import { frameFileName } from "../../src/animation/sequence";
 import { rulerStep, TimeBar } from "../../src/animation/TimeBar";
 import { TimeConfigDialog } from "../../src/animation/TimeConfigDialog";
 import { crc32, zipStored } from "../../src/animation/zip";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { RenderSetupDialog } from "../../src/dialogs/RenderDialogs";
 import { DEFAULT_TIME, type TimeSettings } from "../../src/document/animation";
-import { nodeFromJson } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { DEFAULT_RENDER, renderFrames, type RenderSettings } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 
 let disposers: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposers) dispose(); disposers = []; document.body.innerHTML = ""; });

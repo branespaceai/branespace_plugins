@@ -2,7 +2,7 @@ import { Button } from "@brane-uikit";
 import { createSignal, For, Show } from "solid-js";
 import { object } from "../document/edits";
 import type { IkSettings, JointAxis, ObjectNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { selectionUnits } from "../hierarchy/groups";
 import { applyIk, ikChain, ikOf, setIk } from "../hierarchy/ik";
 import { childrenOf, nodeById, parentOf } from "../hierarchy/links";

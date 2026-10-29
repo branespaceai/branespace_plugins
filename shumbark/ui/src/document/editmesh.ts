@@ -8,28 +8,31 @@ import { SHAPE_PARAMS } from "../geometry/shapes/parametric";
 import type { Shape } from "../geometry/shapes/spline";
 import { fillLines } from "../geometry/shapes/sweeps";
 import { updateNode, updateNodes } from "./edits";
+import { actedOn, worldMesh } from "../hierarchy/world";
 import { evaluateNode } from "./evaluate";
 import { nextNodeId, nextNodeName, WIRE_COLORS, type GeometryNode, type MeshNode, type SplineNode } from "./nodes";
 import type { Scene } from "./scene";
 
-/** What a node keeps whatever it becomes: its place, looks, link and pivot. */
+/** What a node keeps whatever it becomes: its place, looks, link and pivot, and the controllers and IK joints that move it. */
 function kept(node: GeometryNode) {
-  const { id, name, transform, color, hidden, frozen, material, parent, offset, extra } = node;
+  const { id, name, transform, color, hidden, frozen, material, parent, offset, motion, ik, extra } = node;
   return {
     id, name, transform, color, hidden, frozen, modifiers: [], extra,
     ...(material === undefined ? {} : { material }), ...(parent === undefined ? {} : { parent }), ...(offset === undefined ? {} : { offset }),
+    ...(motion === undefined ? {} : { motion }), ...(ik === undefined ? {} : { ik }),
   };
 }
 
 /**
  * Bake each object's stack into what it ends as: Collapse, or Convert to Editable Mesh or Spline. A stack that
  * ends in a shape becomes an editable spline, unless `mesh` asks for a mesh, which then is the shape filled
- * flat. Modifiers from a newer release are not applied while evaluating, so they are lost here; the panel says
- * so beforehand.
+ * flat. A mesh is baked as the scene shows it: a skinned mesh as its bones bend it, a surface as its Ripples and
+ * Waves move it, a particle system as its particles stand at this frame (as Snapshot makes them). Modifiers from
+ * a newer release are not applied while evaluating, so they are lost here; the panel says so beforehand.
  */
 export function collapseNodes(scene: Scene, ids: readonly string[], mesh = false): Scene {
   return updateNodes(scene, ids, (node): GeometryNode => {
-    if ((node.type === "mesh" || (node.type === "spline" && !mesh)) && node.modifiers.length === 0) return node;
+    if ((node.type === "mesh" || (node.type === "spline" && !mesh)) && node.modifiers.length === 0 && !actedOn(node)) return node;
     const evaluation = evaluateNode(node);
     if (evaluation.shape && !mesh) {
       // The shape keeps its Rendering and Interpolation, which an editable spline has too.
@@ -37,7 +40,7 @@ export function collapseNodes(scene: Scene, ids: readonly string[], mesh = false
       return { type: "spline", ...kept(node), shape: evaluation.shape.shape, params, extraParams: {} } satisfies SplineNode;
     }
     // Stored meshes keep no mapping coordinates (see PolyMesh.uvs).
-    const { uvs: _, ...baked } = evaluation.shape ? fillLines(evaluation.shape.lines) : evaluation.mesh;
+    const { uvs: _, ...baked } = worldMesh(scene, node, evaluation.shape ? fillLines(evaluation.shape.lines) : evaluation.mesh);
     return { type: "mesh", ...kept(node), mesh: baked } satisfies MeshNode;
   });
 }

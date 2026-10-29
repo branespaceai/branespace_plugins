@@ -8,7 +8,7 @@ import { geometry } from "../document/edits";
 import { geometryMatrix } from "../hierarchy/links";
 import { collapseNodes, detachFaces, editMesh } from "../document/editmesh";
 import type { MeshNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "./session";
 import {
   collapseVertices, edgeKey, flipFaces, removeFaces, selectedFaces, selectedVertices, weldVertices, type SubLevel,
 } from "../geometry/mesh/editing";

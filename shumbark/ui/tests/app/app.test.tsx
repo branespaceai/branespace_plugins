@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { App } from "../../src/app/App";
-import { ComputeClient } from "../../src/compute/client";
-import { decodeSceneFile } from "../../src/format/sceneFile";
+import { ComputeClient } from "../../src/platform/compute/client";
+import { decodeSceneFile } from "../../src/files/scene/sceneFile";
 import { fakeView } from "../support/support";
 
 let dispose: (() => void) | undefined;

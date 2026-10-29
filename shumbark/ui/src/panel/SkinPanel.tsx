@@ -1,7 +1,7 @@
 import { Button } from "@brane-uikit";
 import { For, Show } from "solid-js";
 import type { GeometryNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { nodeById } from "../hierarchy/links";
 import { addSkin, removeSkin, removeSkinBone, setEnvelope } from "../hierarchy/skin";
 import { Rollout } from "./Rollout";

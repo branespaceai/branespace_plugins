@@ -11,7 +11,7 @@ const check = process.argv.includes("--check");
 // One classic bundle per runtime artifact: the Studio (with its stylesheet) and the compute worker.
 const entries = [
   { entry: "src/app/index.tsx", name: "shumbark", globalName: "BranespaceShumbark", style: true },
-  { entry: "src/compute/worker.ts", name: "compute-worker", globalName: "BranespaceShumbarkComputeWorker", style: false },
+  { entry: "src/platform/compute/worker.ts", name: "compute-worker", globalName: "BranespaceShumbarkComputeWorker", style: false },
 ];
 // ADR-153 v5 bounds: scripts and worker resources share the 16 MiB runtime-file bound; CSS keeps 1 MiB.
 const LIMITS = { js: 16 * 1024 * 1024, css: 1024 * 1024 };

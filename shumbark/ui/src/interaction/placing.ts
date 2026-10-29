@@ -18,7 +18,7 @@ import {
 import { isParticleKind } from "../geometry/particles/systems";
 import { isWarpKind } from "../geometry/particles/warps";
 import { matrixTransform } from "../document/transforms";
-import type { Gesture } from "../document/session";
+import type { Gesture } from "../app/session";
 import { viewRay } from "../viewports/camera";
 import { constructionPlane, planePoint, planeRotation, snap } from "./creation";
 import { isOrtho, ndc, type PointerTool, type ToolContext, type ViewportPointer } from "./tools";

@@ -2,7 +2,8 @@
 import { Color, type Group, type LineSegments, type LineBasicMaterial, type Mesh, type MeshPhongMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { setParam, setTransform } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
+import { type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { primitiveMesh } from "../../src/geometry/objects/primitives";
 import { sceneBounds, zoomExtents } from "../../src/viewports/extents";

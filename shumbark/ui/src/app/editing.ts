@@ -9,9 +9,11 @@ import { cloneNodes, geometry, removeNodes, setFlag, type CloneMode } from "../d
 import type { MotionSlot } from "../document/animation";
 import { collapseNodes } from "../document/editmesh";
 import { BONE_KIND, BONE_PARAMS, isAimedKind, isPlaceKind, placeLabel, placeSpecs, type PlaceKind } from "../document/lights";
-import { BOOLEAN_KIND, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH } from "../document/nodes";
+import { BOOLEAN_KIND, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH, type GeometryNode } from "../document/nodes";
+import { addModifierAbove, currentEntry, offeredModifiers } from "../document/stack";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
-import type { DocumentSession } from "../document/session";
+import { MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
+import type { DocumentSession } from "./session";
 import { closeGroups, detachNodes, explodeNodes, groupNodes, isGroupHead, openGroups, selectionUnits, ungroupNodes } from "../hierarchy/groups";
 import { controllerRefusal, setController } from "../hierarchy/controllers";
 import { linkNodes } from "../hierarchy/linking";
@@ -93,6 +95,33 @@ export function constraintPrompt(constraint: Constraint): string {
     : `Moves and rotations follow the ${CONSTRAINT_LABELS[constraint]} axis.`;
 }
 
+/** Each object's current stack entry in the Modify panel, shared with the shelf's modifier buttons. */
+export interface StackEntries {
+  current(node: GeometryNode): string;
+  choose(node: GeometryNode, id: string): void;
+  /** Adds a modifier just above the current entry and makes it current, when it fits there. */
+  add(node: GeometryNode, kind: ModifierKind): boolean;
+}
+
+/** The entries start at the top of each stack; the one chosen stays current while it is there. */
+export function createStackEntries(session: DocumentSession): StackEntries {
+  const [entries, setEntries] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const choose = (node: GeometryNode, id: string) => setEntries(new Map(entries()).set(node.id, id));
+  return {
+    current: (node) => currentEntry(node, entries().get(node.id)),
+    choose,
+    add: (node, kind) => {
+      const current = currentEntry(node, entries().get(node.id));
+      if (!offeredModifiers(node, current).includes(kind)) return false;
+      const { modifierId } = addModifierAbove(session.scene(), node, kind, current);
+      if (!modifierId) return false;
+      session.apply(`Add ${MODIFIERS[kind].label}`, (scene) => addModifierAbove(scene, node, kind, current).scene);
+      choose(node, modifierId);
+      return true;
+    },
+  };
+}
+
 export function createEditing(session: DocumentSession, prompt: (text: string) => void, hooks: { cloneOptions?: (request: CloneRequest) => void } = {}) {
   const [mainTool, setMainTool] = createSignal<MainTool>({ kind: "select" });
   const [snapping, setSnapping] = createSignal(false);
@@ -101,6 +130,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const [constraint, setConstraint] = createSignal<Constraint>("xy");
   const [pivotMode, setPivotMode] = createSignal<PivotMode>("objects");
   const [region, setRegion] = createSignal<{ slot: number; region: Region; line?: boolean }>();
+  const stack = createStackEntries(session);
   const [params, setAllParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const [lastCreated, setLastCreated] = createSignal<string>();
   const paramsFor = (kind: CreateKind) => params()[kind] ?? defaults(createSpecs(kind));
@@ -254,7 +284,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   };
 
   return {
-    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, subContext,
+    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, subContext, stack,
     /** Pick Path and Pick Target, and which of them waits for a click. */
     motion: {
       pick: pickSource,
@@ -407,7 +437,12 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     setParams: (kind: CreateKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
     /** Delete takes the selected sub-objects while a sub-object level is chosen, otherwise the selected objects. */
     deleteSelection: () => (subs.context() ? subs.deleteItems() : splines.context() ? splines.deleteItems() : deleteObjects()),
-    convertToMesh: onSelection((ids) => { session.apply(`Convert ${describe(ids)} to Editable Mesh`, (scene) => collapseNodes(scene, ids, true)); }),
+    // A particle system's particles come and go with the frames; Snapshot (Mesh) keeps them as they stand.
+    convertToMesh: onSelection((ids) => {
+      const kept = ids.filter((id) => session.scene().nodes.find((node) => node.id === id)?.type !== "particles");
+      if (kept.length < ids.length) prompt("Particle systems are not converted; Tools > Snapshot with Mesh keeps their particles as a mesh.");
+      if (kept.length) session.apply(`Convert ${describe(kept)} to Editable Mesh`, (scene) => collapseNodes(scene, kept, true));
+    }),
     convertToSpline: () => splines.convert(),
     collapseStack: (id: string) => {
       interrupt();

@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { evaluateNode } from "../../src/document/evaluate";
-import { nodeFromJson, nodeToJson, type GeometryNode } from "../../src/document/nodes";
+import { type GeometryNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { signedVolume } from "../../src/geometry/mesh/polymesh";
 import { MODIFIERS } from "../../src/geometry/modifiers/registry";
-import { defaults, fitParam } from "../../src/geometry/objects/params";
+import { cleanText, defaults, fitParam } from "../../src/geometry/objects/params";
 import { SHAPES } from "../../src/geometry/shapes/parametric";
 import type { Shape } from "../../src/geometry/shapes/spline";
 import { textShape, TEXT_PARAMS } from "../../src/geometry/shapes/text";
@@ -52,5 +53,12 @@ describe("text shapes", () => {
     expect(nodeToJson(nodeFromJson(nodeToJson(node))).params).toMatchObject({ text: "O" });
     const spec = TEXT_PARAMS[0]!;
     expect([fitParam(spec, "two\nlines"), fitParam(spec, "tab\there"), fitParam(spec, "x".repeat(1001))]).toEqual(["two\nlines", "Shumbark", "Shumbark"]);
+  });
+
+  it("take typed or pasted text with tabs and other control characters as spaces, as files keep it", () => {
+    const spec = TEXT_PARAMS.find((item) => item.key === "text")!;
+    expect(cleanText(spec, "Name\tPrice\r\nA\u0007B")).toBe("Name Price\nA B");
+    expect(fitParam(spec, cleanText(spec, "Name\tPrice"))).toBe("Name Price");
+    expect([...cleanText(spec, "x".repeat(1200))].length).toBe(1000);
   });
 });

@@ -2,7 +2,7 @@ import { Button } from "@brane-uikit";
 import { For, Show } from "solid-js";
 import type { MaterialSlots } from "../app/materialSlots";
 import { MAP_AMOUNTS } from "../document/materials";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { Parameters } from "../panel/Parameters";
 import { Rollout } from "../panel/Rollout";
 import { isMapType, MAP_LABELS, MAP_PARAMS, MAP_SLOTS, MAP_TYPES, SLOT_LABELS } from "../textures/maps";

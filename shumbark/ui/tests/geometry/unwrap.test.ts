@@ -1,15 +1,21 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { evaluateNode, stackInput } from "../../src/document/evaluate";
-import { nodeFromJson, nodeToJson, type GeometryNode } from "../../src/document/nodes";
+import { type GeometryNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { setUnwrapUvs } from "../../src/document/stack";
 import { faceCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
 import {
-  aboutBox, charts, faceAt, facesBox, facesIn, flattenMapping, planarMap, transformFaces, UNWRAP_CHANGED_NOTE, uvsFromText, uvsToText,
-} from "../../src/geometry/mesh/unwrap";
+  aboutBox, charts, faceAt, facesBox, facesIn, flattenMapping, planarMap, transformCorners, transformFaces, UNWRAP_CHANGED_NOTE, uvsFromText, uvsToText,
+} from "../../src/geometry/uv/unwrap";
 import { defaults } from "../../src/geometry/objects/params";
 import { MODIFIERS } from "../../src/geometry/modifiers/registry";
+import { relaxVertices } from "../../src/geometry/uv/relax";
+import { stitchEdges, weldVertices } from "../../src/geometry/uv/sewing";
+import {
+  cornersOf, edgeAt, edgesIn, isOpen, islandFaces, uvTopology, vertexAt, vertexPoint, verticesIn, verticesOf,
+} from "../../src/geometry/uv/topology";
 
 const box = (modifiers: unknown[] = [{ id: "m1", kind: "unwrap", params: {} }]) =>
   nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", params: { width: 40, length: 20, height: 10 }, modifiers }) as GeometryNode;
@@ -67,7 +73,7 @@ describe("Unwrap UVW", () => {
     // Untouched, it passes on the box's own mapping.
     expect(evaluateNode(scene.nodes[0] as GeometryNode).mesh.uvs).toEqual(own.uvs);
     const flat = flattenMapping(own);
-    scene = setUnwrapUvs(scene, "n1", "m1", flat);
+    scene = setUnwrapUvs(scene, "n1", "m1", flat, own);
     expect(evaluateNode(scene.nodes[0] as GeometryNode).mesh.uvs).toEqual(flat);
     const json = nodeToJson(scene.nodes[0]!);
     expect(uvsFromText(uvsToText(flat))).toEqual(flat);
@@ -78,5 +84,116 @@ describe("Unwrap UVW", () => {
       params: defaults(MODIFIERS.meshsmooth.params), extraParams: {}, extra: {} }, ...(scene.nodes[0] as GeometryNode).modifiers] } as GeometryNode;
     expect(evaluateNode(smoothed).notes.get("m1")).toBe(UNWRAP_CHANGED_NOTE);
     expect(setUnwrapUvs(scene, "n1", "m1", undefined).nodes[0]).toEqual(box());
+  });
+});
+
+describe("Unwrap UVW's input", () => {
+  const sphere = (modifiers: unknown[]) => nodeFromJson({ id: "n3", kind: "sphere", name: "Sphere001", color: "#1a9a70", params: { radius: 20 }, modifiers }) as GeometryNode;
+  const smooth = { id: "m2", kind: "meshsmooth", params: {} };
+
+  it("pass on the mapping it receives, a sphere's own included, until edited", () => {
+    const plain = evaluateNode(sphere([])).mesh.uvs;
+    expect(evaluateNode(sphere([{ id: "m1", kind: "unwrap", params: {} }])).mesh.uvs).toEqual(plain);
+    expect(stackInput(sphere([{ id: "m1", kind: "unwrap", params: {} }]), "m1").uvs).toEqual(plain);
+  });
+
+  it("leave the stack's chain in place when the editor asks what reaches it", () => {
+    const node = sphere([{ id: "m1", kind: "unwrap", params: {} }, smooth]);
+    const shown = evaluateNode(node).mesh;
+    stackInput(node, "m1");
+    expect(evaluateNode(node).mesh).toBe(shown);
+  });
+
+  it("say when the faces below change, even to as many corners in another order", () => {
+    const node = box();
+    const own = stackInput(node, "m1");
+    let scene: Scene = setUnwrapUvs({ ...newScene(), nodes: [node] }, "n1", "m1", flattenMapping(own), own);
+    expect(evaluateNode(scene.nodes[0] as GeometryNode).notes.get("m1")).toBeUndefined();
+    // Two width segments and one length segment, then the other way round: as many corners, other faces.
+    const two = (width: number, length: number) => ({ ...(scene.nodes[0] as GeometryNode), params: { ...(scene.nodes[0] as GeometryNode & { params: object }).params, width_segments: width, length_segments: length } }) as GeometryNode;
+    scene = { ...scene, nodes: [two(2, 1)] };
+    const made = stackInput(scene.nodes[0] as GeometryNode, "m1");
+    scene = setUnwrapUvs(scene, "n1", "m1", flattenMapping(made), made);
+    expect(evaluateNode(scene.nodes[0] as GeometryNode).notes.get("m1")).toBeUndefined();
+    expect(evaluateNode(two(1, 2)).notes.get("m1")).toBe(UNWRAP_CHANGED_NOTE);
+    expect(nodeFromJson(nodeToJson(scene.nodes[0]!))).toEqual(scene.nodes[0]);
+  });
+});
+
+describe("Unwrap UVW sub-objects", () => {
+  const plane = () => stackInput(nodeFromJson({ id: "n2", kind: "plane", name: "Plane001", color: "#1a9a70",
+    params: { length: 40, width: 40, length_segments: 4, width_segments: 4 }, modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
+  /** Each face's edge lengths in mapping coordinates. */
+  const sides = (mesh: PolyMesh, uvs: Float32Array, face: number) => {
+    const out: number[] = [];
+    for (let corner = mesh.faceStarts[face]!, end = mesh.faceStarts[face + 1]!; corner < end; corner += 1) {
+      const next = corner + 1 < end ? corner + 1 : mesh.faceStarts[face]!;
+      out.push(Math.hypot(uvs[next * 2]! - uvs[corner * 2]!, uvs[next * 2 + 1]! - uvs[corner * 2 + 1]!));
+    }
+    return out;
+  };
+
+  it("find vertices, edges and islands from the coordinates: a flattened box is six islands of open edges", () => {
+    const mesh = stackInput(box(), "m1");
+    const topology = uvTopology(mesh, flattenMapping(mesh));
+    expect([topology.islands, topology.corners.length, topology.edges.length]).toEqual([6, 24, 24]);
+    expect(topology.edges.every(isOpen)).toBe(true);
+    // A plane's own mapping is one island: 25 vertices, 40 edges, of which the 16 round the border are open.
+    const flat = plane();
+    const grid = uvTopology(flat, flat.uvs!);
+    expect([grid.islands, grid.corners.length, grid.edges.length, grid.edges.filter(isOpen).length]).toEqual([1, 25, 40, 16]);
+    expect(islandFaces(grid, [0]).size).toBe(16);
+  });
+
+  it("weld the selected vertices of a model vertex, and stitch an island to its sister without changing its shape", () => {
+    const mesh = stackInput(box(), "m1");
+    const uvs = flattenMapping(mesh);
+    const topology = uvTopology(mesh, uvs);
+    const corner0 = [...topology.corners.keys()].filter((vertex) => topology.modelVertex[vertex] === 0);
+    expect(corner0.length).toBe(3);
+    expect(uvTopology(mesh, weldVertices(mesh, uvs, corner0)!).corners.length).toBe(22);
+    expect(weldVertices(mesh, uvs, [corner0[0]!])).toBeUndefined();
+    const side = mesh.faceStarts[0]!;
+    const stitched = stitchEdges(mesh, uvs, [side])!;
+    const after = uvTopology(mesh, stitched);
+    expect(after.islands).toBe(5);
+    expect(isOpen(after.edges[after.edgeOf[side]!]!)).toBe(false);
+    // Every face keeps its shape: its edges all scale by one factor (1 for those that stayed).
+    for (let face = 0; face < faceCount(mesh); face += 1) {
+      const before = sides(mesh, uvs, face), now = sides(mesh, stitched, face);
+      const ratios = now.map((length, index) => length / before[index]!);
+      expect(Math.max(...ratios) - Math.min(...ratios)).toBeLessThan(1e-4);
+    }
+    // A plane's border has no sister across a seam to stitch to.
+    const flat = plane();
+    expect(stitchEdges(flat, flat.uvs!, [flat.faceStarts[0]!])).toBeUndefined();
+  });
+
+  it("relax a dragged vertex back towards even edges, its border kept still", () => {
+    const flat = plane();
+    const topology = uvTopology(flat, flat.uvs!);
+    const border = new Set(topology.edges.filter(isOpen).flatMap((edge) => [edge.a, edge.b]));
+    const inner = [...topology.corners.keys()].find((vertex) => !border.has(vertex))!;
+    const [u, v] = vertexPoint(topology, flat.uvs!, inner);
+    const pulled = transformCorners(flat.uvs!, cornersOf(topology, [inner]), [1, 0, 0, 1, 0.12, 0]);
+    const relaxed = relaxVertices(flat, pulled, { iterations: 200, amount: 0.5, keepBoundary: true });
+    const at = (uvs: Float32Array, vertex: number) => { const corner = topology.corners[vertex]![0]!; return [uvs[corner * 2]!, uvs[corner * 2 + 1]!]; };
+    const [ru, rv] = at(relaxed, inner);
+    expect(Math.hypot(ru! - u, rv! - v)).toBeLessThan(0.01);
+    for (const vertex of border) expect(at(relaxed, vertex)).toEqual(at(flat.uvs!, vertex));
+  });
+
+  it("find the vertex or edge under the pointer, and those in a region", () => {
+    const flat = plane();
+    const topology = uvTopology(flat, flat.uvs!);
+    const [u, v] = vertexPoint(topology, flat.uvs!, 0);
+    expect(vertexAt(topology, flat.uvs!, u + 0.01, v, 0.02)).toBe(0);
+    expect(vertexAt(topology, flat.uvs!, u + 0.1, v + 0.1, 0.02)).toBeUndefined();
+    const edge = topology.edges[0]!;
+    const [au, av] = vertexPoint(topology, flat.uvs!, edge.a), [bu, bv] = vertexPoint(topology, flat.uvs!, edge.b);
+    expect(edgeAt(topology, flat.uvs!, (au + bu) / 2, (av + bv) / 2, 0.01)).toBe(0);
+    const all = { minU: -1, minV: -1, maxU: 2, maxV: 2 };
+    expect([verticesIn(topology, flat.uvs!, all).length, edgesIn(topology, flat.uvs!, all).length]).toEqual([25, 40]);
+    expect([...verticesOf(topology, "edge", [flat.faceStarts[0]!])].length).toBe(2);
   });
 });

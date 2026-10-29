@@ -1,14 +1,14 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { SelectByNameDialog } from "../../src/dialogs/SelectByNameDialog";
-import { nodeFromJson } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import type { PivotMode } from "../../src/interaction/tools";
 import { HierarchyPanel, type PivotCommands } from "../../src/panel/HierarchyPanel";
-import { trackRows } from "../../src/document/tracks";
+import { trackRows } from "../../src/animation/tracks";
 
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; document.body.innerHTML = ""; });

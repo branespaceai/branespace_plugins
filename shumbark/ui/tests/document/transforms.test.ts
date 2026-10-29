@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { cloneNodes, setFlag } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { rotationDegrees, rotationQuaternion } from "../../src/document/transforms";
 import { rotateNodes, scaleNodes } from "../../src/hierarchy/moves";

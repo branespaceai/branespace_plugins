@@ -2,7 +2,7 @@ import { Button } from "@brane-uikit";
 import { createSignal, For, Show } from "solid-js";
 import { setDeformation } from "../document/compound";
 import type { LoftNode } from "../document/nodes";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { FLAT_SCALE, FLAT_TWIST, type Curve } from "../geometry/shapes/loft";
 import { Spinner } from "../panel/Spinner";
 import { FloatingWindow } from "./FloatingWindow";

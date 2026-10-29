@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { commandFor, isMacPlatform, shortcutLabel, type KeyLike } from "../../src/app/keys";
-import { studioMenus, type MenuActions, type MenuItem, type MenuState } from "../../src/app/menus";
+import { studioMenus, type MenuActions, type MenuItem, type MenuState } from "../../src/chrome/menus";
 
 const key = (code: string, modifiers: Partial<KeyLike> = {}): KeyLike =>
   ({ key: "", code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers });
@@ -11,6 +11,7 @@ const state: MenuState = {
   activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false,
   hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
   linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
+  bars: { status_line: true, shelf: true, tool_box: true, command_panel: true },
 };
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));

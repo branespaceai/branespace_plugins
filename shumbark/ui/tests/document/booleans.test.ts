@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { booleanDepth, createBoolean } from "../../src/document/compound";
 import { setParam } from "../../src/document/edits";
 import { evaluateNode } from "../../src/document/evaluate";
-import { nodeFromJson, type BooleanNode, type GeometryNode } from "../../src/document/nodes";
+import { applyAtFrame } from "../../src/document/keying";
+import { type BooleanNode, type GeometryNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { signedVolume } from "../../src/geometry/mesh/polymesh";
 
@@ -39,5 +41,39 @@ describe("booleans", () => {
     expect(volume(back.nodes[0] as GeometryNode)).toBeCloseTo(volume(nested.nodes[0] as GeometryNode), 3);
     expect(createBoolean(scene(), "n1", "n1", "move")).toBeUndefined();
     expect(createBoolean(scene(), "n1", "missing", "move")).toBeUndefined();
+  });
+
+  it("give operands ids of their own within 40 characters, nested or not", () => {
+    const long = "n".repeat(39);
+    const base = scene();
+    const renamed: Scene = { ...base, nodes: [{ ...base.nodes[0]!, id: long } as GeometryNode, base.nodes[1]!] };
+    const once = createBoolean(renamed, long, "n2", "copy")!;
+    const twice = createBoolean(once, long, "n2", "move")!;
+    const ids: string[] = [];
+    const gather = (node: GeometryNode): void => { ids.push(node.id); if (node.type === "boolean") { gather(node.operands[0]); gather(node.operands[1]); } };
+    gather(twice.nodes[0] as GeometryNode);
+    expect(ids.every((id) => id.length <= 40)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(sceneFromJson(sceneToJson(twice)).nodes).toEqual(twice.nodes);
+  });
+
+  it("bake an operand its placing skews, so the boolean cuts what the viewport showed", () => {
+    // A stretched twice along X, B turned 45 degrees inside it: in A's own space B is a skewed cube.
+    const skewed: Scene = { ...newScene(), nodes: [
+      nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", params: { width: 50, length: 50, height: 50 }, transform: { scale: [2, 1, 1] } }),
+      nodeFromJson({ id: "n2", kind: "box", name: "Box002", color: "#9a1a70", params: { width: 20, length: 20, height: 20 }, transform: { position: [0, 0, 25], rotation: [0, 0, 45] } }),
+    ] };
+    const cut = createBoolean(skewed, "n1", "n2", "move")!.nodes[0] as BooleanNode;
+    expect(cut.operands[1].type).toBe("mesh");
+    // In A's own space: 125,000 less half of B's 8,000.
+    expect(volume(cut)).toBeCloseTo(121000, 0);
+  });
+
+  it("keep A's keys and loops when made at a frame A is animated at", () => {
+    const base = scene();
+    const moving: Scene = { ...base, nodes: [nodeFromJson({ ...nodeToJson(base.nodes[0]!), animation: { position: [[0, [10, 0, 0]], [10, [10, 20, 0]]], ranges: { position: ["loop", "loop"] } } }), base.nodes[1]!] };
+    const made = applyAtFrame(moving, { frame: 5, autoKey: false }, (shown) => createBoolean(shown, "n1", "n2", "move")!);
+    const node = made.nodes.find((item) => item.id === "n1") as BooleanNode;
+    expect([node.type, node.animation?.ranges, node.animation?.position?.length]).toEqual(["boolean", { position: ["loop", "loop"] }, 2]);
   });
 });

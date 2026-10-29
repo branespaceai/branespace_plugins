@@ -1,7 +1,7 @@
 import { Button, DialogWindow } from "@brane-uikit";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { EXPORT_FORMATS, polygonCount, type ExportFormat } from "../exchange/formats";
-import { describeModel, IMPORT_SCALE_RANGE, type ExportScene, type ImportedModel, type ImportOptions, type UpAxis } from "../exchange/model";
+import { EXPORT_FORMATS, polygonCount, type ExportFormat } from "../files/exchange/formats";
+import { describeModel, IMPORT_SCALE_RANGE, type ExportScene, type ImportedModel, type ImportOptions, type UpAxis } from "../files/exchange/model";
 import { Choice } from "./Choice";
 
 const count = (value: number, one: string, many = `${one}s`) => `${value.toLocaleString("en-US")} ${value === 1 ? one : many}`;

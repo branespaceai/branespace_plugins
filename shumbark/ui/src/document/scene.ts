@@ -3,7 +3,8 @@ import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { AnimationError, DEFAULT_TIME, FRAME_LIMIT, sameTime, timeFromJson, timeToJson, type TimeSettings } from "./animation";
 import { MAX_MATERIALS, MaterialError, materialFromJson, materialToJson, type Material } from "./materials";
 import { linkProblem, motionProblem } from "../hierarchy/links";
-import { isGeometry, MAX_NODES, NodeError, nodeFromJson, nodeToJson, validName, type SceneNode } from "./nodes";
+import { isGeometry, MAX_NODES, validName, type SceneNode } from "./nodes";
+import { NodeError, nodeFromJson, nodeToJson } from "./nodeJson";
 
 export const SCENE_FORMAT = "shumbark.scene";
 /**

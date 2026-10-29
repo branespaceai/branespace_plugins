@@ -1,0 +1,104 @@
+import { render } from "solid-js/web";
+import { afterEach, describe, expect, it } from "vitest";
+import { shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolGroup, type ToolState } from "../../src/chrome/bars";
+import { TOOL_ICONS } from "../../src/chrome/icons";
+import { StatusLine, ToolBox } from "../../src/chrome/Toolbars";
+
+const calls: string[] = [];
+const actions = new Proxy({}, { get: (_, key) => (...args: unknown[]) => { calls.push([String(key), ...args.map(String)].join(" ")); } }) as ToolActions;
+const state = (changes: Partial<ToolState> = {}): ToolState => ({
+  busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
+  activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: true, hasSelection: true, hasHidden: false, hasFrozen: false, canFetch: false,
+  hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
+  linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
+  bars: { status_line: true, shelf: true, tool_box: true, command_panel: true },
+  tool: "move", constraint: "x", snapping: true, angleSnapping: false, ik: false, navigation: "select", offered: new Set(["bend"]), ...changes,
+});
+const buttons = (groups: readonly ToolGroup[]) => groups.flatMap((group) => group.buttons);
+const byId = (groups: readonly ToolGroup[], id: string) => buttons(groups).find((item) => item.id === id)!;
+
+describe("the bars as data", () => {
+  it("lay out the status line, shelf and tool box with a picture or text for every button, each id once", () => {
+    const status = statusLineGroups(state(), actions), shelf = shelfTabs(state(), actions), box = toolBoxGroups(state(), actions);
+    expect(status.map((group) => group.id)).toEqual(["file", "history", "hierarchy", "constraints", "snaps", "selection", "rendering", "windows"]);
+    expect(shelf.map((tab) => tab.label)).toEqual(["Objects", "Shapes", "Modifiers", "Lights & Cameras", "Animation", "Effects", "Tools", "Rendering"]);
+    expect(box.map((group) => group.id)).toEqual(["transform", "navigation", "layouts"]);
+    for (const bar of [status, box, ...shelf.map((tab) => [tab])]) {
+      const ids = buttons(bar).map((item) => item.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+    for (const item of [...buttons(status), ...buttons(shelf), ...buttons(box)]) {
+      expect(item.icon ? item.icon in TOOL_ICONS : item.text !== undefined).toBe(true);
+    }
+  });
+
+  it("show what is on and what can be pressed now", () => {
+    const status = statusLineGroups(state(), actions);
+    expect([byId(status, "constrain.x").pressed, byId(status, "constrain.y").pressed, byId(status, "snap.grid").pressed, byId(status, "snap.angle").pressed]).toEqual([true, false, true, false]);
+    expect([byId(status, "edit.undo").enabled, byId(statusLineGroups(state({ undoLabel: "Move" }), actions), "edit.undo").label]).toEqual([false, "Undo Move"]);
+    expect(byId(status, "constrain.xy")).toMatchObject({ text: "XY", shortcut: "F8" });
+    const shelf = shelfTabs(state({ creating: "box" }), actions);
+    expect([byId(shelf, "create.box").pressed, byId(shelf, "create.sphere").pressed]).toEqual([true, false]);
+    // Modifiers fit only where the panel would offer them: here Bend, and not Extrude, which wants a shape.
+    expect([byId(shelf, "modifier.bend").enabled, byId(shelf, "modifier.twist").enabled, byId(shelf, "modifier.extrude").enabled]).toEqual([true, false, false]);
+    const box = toolBoxGroups(state(), actions);
+    expect([byId(box, "tool.move").pressed, byId(box, "tool.select").pressed, byId(box, "view.four").pressed, byId(box, "view.single").pressed]).toEqual([true, false, true, false]);
+  });
+
+  it("run the same actions as the menus and keys", () => {
+    calls.length = 0;
+    const run = (groups: readonly ToolGroup[], id: string) => byId(groups, id).run();
+    run(shelfTabs(state(), actions), "create.box");
+    run(shelfTabs(state(), actions), "modifier.bend");
+    run(statusLineGroups(state(), actions), "constrain.zx");
+    run(statusLineGroups(state(), actions), "view.command_panel");
+    run(toolBoxGroups(state(), actions), "tool.rotate");
+    run(toolBoxGroups(state(), actions), "view.pan");
+    // Four Views is already shown; Single View maximizes.
+    run(toolBoxGroups(state(), actions), "view.four");
+    run(toolBoxGroups(state(), actions), "view.single");
+    expect(calls).toEqual(["create box", "addModifier bend", "constrain zx", "toggleBar command_panel", "chooseTool rotate", "navigate pan", "toggleMaximize"]);
+  });
+});
+
+describe("the bars on screen", () => {
+  let dispose: (() => void) | undefined;
+  afterEach(() => { dispose?.(); dispose = undefined; document.body.textContent = ""; });
+  const mount = (view: (help: (text: string | undefined) => void) => ReturnType<typeof StatusLine>) => {
+    const helps: (string | undefined)[] = [];
+    const root = document.body.appendChild(document.createElement("div"));
+    dispose = render(() => view((text) => helps.push(text)), root);
+    return { root, helps };
+  };
+  const key = (target: Element, name: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+  it("fold a status line group away behind its handle, and say what a button does while the pointer rests on it", () => {
+    const { root, helps } = mount((help) => <StatusLine groups={statusLineGroups(state(), actions)} onHelp={help} />);
+    const count = () => root.querySelectorAll(".sb-bar-button").length;
+    const handle = root.querySelector<HTMLButtonElement>('[data-group="file"] .sb-bar-handle')!;
+    const before = count();
+    handle.click();
+    expect([before - count(), handle.getAttribute("aria-expanded"), handle.getAttribute("aria-label")]).toEqual([3, "false", "Show File"]);
+    handle.click();
+    expect(count()).toBe(before);
+    const link = root.querySelector('[data-id="edit.link"]')!;
+    link.dispatchEvent(new PointerEvent("pointerenter"));
+    root.querySelector(".sb-status-line")!.dispatchEvent(new PointerEvent("pointerleave"));
+    expect(helps).toEqual(["Select and Link: drag from an object to its new parent.", undefined]);
+    expect(link.getAttribute("title")).toBe("Select and Link");
+  });
+
+  it("make each bar one stop for Tab, the arrow keys moving within it", () => {
+    const { root } = mount((help) => <ToolBox groups={toolBoxGroups(state(), actions)} onHelp={help} />);
+    const tabbable = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((item) => item.tabIndex === 0).map((item) => item.dataset.id);
+    expect(tabbable()).toEqual(["tool.select"]);
+    const bar = root.querySelector(".sb-tool-box")!;
+    root.querySelector<HTMLButtonElement>('[data-id="tool.select"]')!.focus();
+    key(bar, "ArrowDown");
+    expect((document.activeElement as HTMLElement).dataset.id).toBe("tool.move");
+    key(bar, "End");
+    expect([(document.activeElement as HTMLElement).dataset.id, tabbable()]).toEqual(["view.four", ["view.four"]]);
+    key(bar, "ArrowDown");
+    expect((document.activeElement as HTMLElement).dataset.id).toBe("tool.select");
+  });
+});

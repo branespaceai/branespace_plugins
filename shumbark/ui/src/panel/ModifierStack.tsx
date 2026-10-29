@@ -1,24 +1,25 @@
 import { Button } from "@brane-uikit";
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import { hasKeyAt } from "../document/animation";
 import { instancesOf, makeUnique, setParam } from "../document/edits";
 import { evaluateNode, stackInput } from "../document/evaluate";
+import type { StackEntries } from "../app/editing";
 import { SPLINE_LABELS, SPLINE_LEVELS } from "../app/splines";
 import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
-import { isShapeNode, type GeometryNode, type Modifier, type ShapeNode, type SplineNode, type StackEntry } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
-import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam, setUnwrapUvs } from "../document/stack";
+import type { GeometryNode, Modifier, ShapeNode, SplineNode, StackEntry } from "../document/nodes";
+import type { DocumentSession } from "../app/session";
+import { moveModifier, offeredModifiers, removeModifier, setModifierEnabled, setModifierParam, setUnwrapUvs, STACK_BASE } from "../document/stack";
 import type { SubLevel } from "../geometry/mesh/editing";
-import { flattenMapping } from "../geometry/mesh/unwrap";
+import { flattenMapping } from "../geometry/uv/unwrap";
 import type { SplineLevel } from "../geometry/shapes/editing";
 import { SHAPE_PARAMS, shapeGroups, SHAPES } from "../geometry/shapes/parametric";
-import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
+import { MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 
-const BASE = "base";
+const BASE = STACK_BASE;
 /** A shape's parameters: its kind's own and the Rendering and Interpolation ones; an editable spline has those alone. */
 const shapeSpecs = (node: ShapeNode | SplineNode) => (node.type === "shape" ? SHAPES[node.kind].params : SHAPE_PARAMS);
 const entryLabel = (entry: StackEntry) => (entry.type === "modifier" ? MODIFIERS[entry.kind].label : `Unknown: ${entry.kind}`);
@@ -30,6 +31,7 @@ const entryLabel = (entry: StackEntry) => (entry.type === "modifier" ? MODIFIERS
 export function ModifierRollouts(props: {
   session: DocumentSession;
   node: GeometryNode;
+  stack: StackEntries;
   lengthRate: number;
   /** What an editable mesh shows when its base entry is current: the Edit Mesh rollouts. */
   editMesh?: () => JSX.Element;
@@ -53,31 +55,15 @@ export function ModifierRollouts(props: {
     return node.type === "mesh" ? "Editable Mesh" : node.type === "spline" ? "Editable Spline" : node.type === "loft" ? "Loft" : node.type === "boolean" ? "Boolean"
       : node.type === "particles" ? PARTICLE_TYPES[node.kind].label : node.type === "shape" ? SHAPES[node.kind].label : PRIMITIVES[node.kind].label;
   };
-  /** Whether the stack carries a shape where new modifiers go: the shape modifiers fit only there. */
-  const shapeHere = () => (currentId() === BASE ? isShapeNode(props.node) : evaluateNode(props.node).shapes[index()] ?? false);
-  // A particle system's particles are worked out after its stack, so modifiers have nothing to act on there.
-  const offered = () => (props.node.type === "particles" ? [] : MODIFIER_KINDS.filter((kind) => shapeHere() || !MODIFIERS[kind].shapesOnly));
-  const [chosen, setChosen] = createSignal<ReadonlyMap<string, string>>(new Map());
-  const currentId = () => {
-    const { node } = props;
-    const id = chosen().get(node.id);
-    if (id === BASE || node.modifiers.some((entry) => entry.id === id)) return id!;
-    return node.modifiers.at(-1)?.id ?? BASE;
-  };
-  const choose = (id: string) => setChosen(new Map(chosen()).set(props.node.id, id));
+  const currentId = () => props.stack.current(props.node);
+  const offered = () => offeredModifiers(props.node, currentId());
+  const choose = (id: string) => props.stack.choose(props.node, id);
   const current = () => props.node.modifiers.find((entry) => entry.id === currentId());
   const currentModifier = () => { const entry = current(); return entry?.type === "modifier" ? entry : undefined; };
   const note = () => { const entry = current(); return entry ? evaluateNode(props.node).notes.get(entry.id) : undefined; };
   const index = () => props.node.modifiers.findIndex((entry) => entry.id === currentId());
 
-  const add = (kind: ModifierKind) => {
-    const { node, session } = props;
-    const at = currentId() === BASE ? 0 : index() + 1;
-    const { modifierId } = addModifier(session.scene(), node.id, kind, at);
-    if (!modifierId) return;
-    session.apply(`Add ${MODIFIERS[kind].label}`, (scene) => addModifier(scene, node.id, kind, at).scene);
-    choose(modifierId);
-  };
+  const add = (kind: ModifierKind) => props.stack.add(props.node, kind);
   const move = (offset: 1 | -1) => {
     const entry = current();
     if (entry) props.session.apply(`Move ${entryLabel(entry)} ${offset > 0 ? "Up" : "Down"}`, (scene) => moveModifier(scene, props.node.id, entry.id, offset));
@@ -193,8 +179,8 @@ export function ModifierRollouts(props: {
           <div class="sb-stack-actions">
             <Button variant="secondary" size="small" disabled={!props.onEditUvws} onClick={() => props.onEditUvws?.(modifier().id)}>Edit UVWs…</Button>
             <Button variant="secondary" size="small" title="Cut the mesh into charts of faces within 66 degrees of each other and pack them into the 0-1 square"
-              onClick={() => props.session.apply(`Flatten Mapping (${props.node.name})`, (scene) => setUnwrapUvs(scene, props.node.id, modifier().id,
-                flattenMapping(stackInput(props.node, modifier().id))), undefined, { autoKey: false })}>Flatten Mapping</Button>
+              onClick={() => { const input = stackInput(props.node, modifier().id); props.session.apply(`Flatten Mapping (${props.node.name})`,
+                (scene) => setUnwrapUvs(scene, props.node.id, modifier().id, flattenMapping(input), input), undefined, { autoKey: false }); }}>Flatten Mapping</Button>
           </div>
           <p class="sb-panel-note">{modifier().uvs ? "Mapping coordinates edited here; Edit UVWs moves them over the map." : "Passes on the mapping below until you edit or flatten it."}</p>
         </Show>

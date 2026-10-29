@@ -54,6 +54,11 @@ export function fitParam(spec: ParamSpec, value: unknown): ParamValue {
   return Math.min(spec.max ?? Infinity, Math.max(spec.min ?? -Infinity, rounded));
 }
 
+/** Text as a string parameter keeps it: tabs and other control characters (line breaks aside) as spaces, and no more
+ * than its `max` characters; what is typed or pasted is cleaned this way before it is stored. */
+export const cleanText = (spec: ParamSpec, value: string): string =>
+  [...value.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ")].slice(0, spec.max ?? 1000).join("");
+
 /** Strictly read stored parameters: known keys must be valid, missing ones take defaults, unknown keys are returned apart. */
 export function readParams(specs: readonly ParamSpec[], stored: Readonly<Record<string, unknown>>): { params: ParamValues; extra: Record<string, unknown> } {
   const params: Record<string, ParamValue> = {};

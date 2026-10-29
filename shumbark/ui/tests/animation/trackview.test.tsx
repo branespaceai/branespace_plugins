@@ -1,10 +1,11 @@
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
 import { TrackView } from "../../src/animation/TrackView";
-import { ComputeClient } from "../../src/compute/client";
-import { nodeFromJson, type ObjectNode } from "../../src/document/nodes";
-import { DocumentSession } from "../../src/document/session";
-import { trackOf } from "../../src/document/tracks";
+import { ComputeClient } from "../../src/platform/compute/client";
+import { type ObjectNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { DocumentSession } from "../../src/app/session";
+import { trackOf } from "../../src/animation/tracks";
 
 let disposers: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposers) dispose(); disposers = []; document.body.innerHTML = ""; });

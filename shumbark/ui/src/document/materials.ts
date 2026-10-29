@@ -83,9 +83,10 @@ export function materialFromJson(value: unknown, images: ReadonlyMap<string, Uin
 function subsFromJson(value: unknown, id: string, name: string): { subs?: readonly SubMaterial[] } {
   if (value === undefined) return {};
   const valid = Array.isArray(value) && value.length >= 1 && value.length <= MAX_SUB_MATERIALS && value.every((sub) => sub !== null && typeof sub === "object"
-    && typeof sub.name === "string" && sub.name.length <= 120 && (sub.material === undefined || (typeof sub.material === "string" && ID.test(sub.material) && sub.material !== id)));
+    && typeof sub.name === "string" && sub.name.length <= 120 && (sub.material === undefined || (typeof sub.material === "string" && ID.test(sub.material))));
   if (!valid) throw new MaterialError(`The sub-materials of ${name} are malformed.`);
-  return { subs: (value as SubMaterial[]).map((sub) => ({ name: sub.name, ...(sub.material ? { material: sub.material } : {}) })) };
+  // A sub-material naming its own Multi/Sub-Object could never draw: it reads as none.
+  return { subs: (value as SubMaterial[]).map((sub) => ({ name: sub.name, ...(sub.material && sub.material !== id ? { material: sub.material } : {}) })) };
 }
 
 /** Known channels with known map types are read strictly; anything else is kept for a newer release. */

@@ -5,17 +5,19 @@
  * it follows the shapes as stored, not as they move. Instances and references are kept in step the same way:
  * whatever one of them shares changes in all of them (see Instance in nodes.ts).
  */
+import type { Matrix4 } from "three";
 import { evaluateNode } from "./evaluate";
 import { FLAT_SCALE, FLAT_TWIST, LOFT_PARAMS, type Curve, type Deformations } from "../geometry/shapes/loft";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { geometryMatrix, worldMatrix } from "../hierarchy/links";
-import { matrixTransform } from "./transforms";
+import { matrixTransform, transformMatrix } from "./transforms";
+import { transformMesh } from "../geometry/mesh/polymesh";
 import { defaults, type ParamValues } from "../geometry/objects/params";
 import type { Shape } from "../geometry/shapes/spline";
 import { removeNodes } from "./edits";
 import {
-  isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, WIRE_COLORS, type BooleanNode, type GeometryNode, type LoftNode, type LoftPath, type LoftShape, type ObjectNode,
-  type SceneNode,
+  IDENTITY, isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, WIRE_COLORS, type BooleanNode, type GeometryNode, type LoftNode, type LoftPath, type LoftShape, type MeshNode,
+  type ObjectNode, type SceneNode,
 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -63,6 +65,10 @@ function updateLoft(scene: Scene, id: string, change: (loft: LoftNode) => LoftNo
   return changed ? { ...scene, nodes } : scene;
 }
 
+/** Whether two matrices place alike, to a millionth of their larger entries. */
+const sameMatrix = (a: Matrix4, b: Matrix4) =>
+  a.elements.every((value, index) => Math.abs(value - b.elements[index]!) <= 1e-6 * Math.max(1, Math.abs(value), Math.abs(b.elements[index]!)));
+
 /** How deep booleans nest in `node`: 0 for anything else. */
 export const booleanDepth = (node: GeometryNode): number =>
   (node.type === "boolean" ? 1 + Math.max(booleanDepth(node.operands[0]), booleanDepth(node.operands[1])) : 0);
@@ -81,10 +87,30 @@ export function createBoolean(scene: Scene, aId: string, bId: string, mode: Bool
   const a = find(scene, aId), b = find(scene, bId);
   if (!a || !b || !isGeometry(a) || !isGeometry(b) || aId === bId || a.type === "particles" || b.type === "particles") return undefined;
   const inverse = worldMatrix(scene, aId).clone().invert();
-  const operand = (node: GeometryNode, suffix: string): GeometryNode => {
-    const own: Record<string, unknown> = { ...node, id: `${aId}_${suffix}` };
+  // Operand ids are unique within the boolean, whose operands may be booleans with operands of their own, and keep
+  // to the 40 characters every id keeps to.
+  const taken = new Set<string>();
+  const gather = (node: GeometryNode): void => { taken.add(node.id); if (node.type === "boolean") { gather(node.operands[0]); gather(node.operands[1]); } };
+  gather(a); gather(b);
+  const operandId = (letter: string): string => {
+    for (let count = 1; ; count += 1) {
+      const id = `${aId.slice(0, 36)}_${letter}${count === 1 ? "" : count}`;
+      if (!taken.has(id)) { taken.add(id); return id; }
+    }
+  };
+  const operand = (node: GeometryNode, letter: string): GeometryNode => {
+    const placing = inverse.clone().multiply(geometryMatrix(scene, node.id));
+    const transform = matrixTransform(placing, node.transform.rotation);
+    const id = operandId(letter);
+    // A placing that skews (an operand turned inside one scaled unevenly) is no transform: the operand's mesh takes it.
+    if (!sameMatrix(transformMatrix(transform), placing)) {
+      const { uvs: _, ...mesh } = transformMesh(evaluateNode(node).mesh, placing);
+      return { type: "mesh", id, name: node.name, mesh, transform: IDENTITY, color: node.color, hidden: false, frozen: false, modifiers: [], extra: {},
+        ...(node.material ? { material: node.material } : {}) } satisfies MeshNode;
+    }
+    const own: Record<string, unknown> = { ...node, id };
     for (const key of ["parent", "offset", "animation", "motion", "ik", "instance", "skin", "warps"]) delete own[key];
-    return { ...own, transform: matrixTransform(inverse.clone().multiply(geometryMatrix(scene, node.id)), node.transform.rotation) } as unknown as GeometryNode;
+    return { ...own, transform } as unknown as GeometryNode;
   };
   // A's keys of its transform, controllers and loops stay; those of its parameters and modifiers went with it into the operand.
   const { params: _, modifiers: __, ...moves } = a.animation ?? {};
@@ -182,17 +208,31 @@ function sharing(member: ObjectNode, source: ObjectNode, stack: boolean): Object
   for (const key of [...OWN_KEYS, ...(stack ? [] : ["modifiers"])]) {
     if (key in member) out[key] = field(member, key); else delete out[key];
   }
-  // Its own keys of the transform and controllers stay; those of the parameters, and with the stack of the modifiers, come along.
+  // Its own keys of the transform and controllers stay; those of the parameters, and with the stack of the modifiers,
+  // come along, with what those tracks do out of range.
   const own = keysOf(member) ?? {}, from = keysOf(source) ?? {};
-  const animation: Loose = { ...own, params: from.params, ...(stack ? { modifiers: from.modifiers } : {}) };
+  const shared = (track: string) => track.startsWith("param/") || (stack && track.startsWith("modifier/"));
+  const animation: Loose = { ...own, params: from.params, ...(stack ? { modifiers: from.modifiers } : {}), ranges: rangesOf(own, from, shared) };
   for (const key of Object.keys(animation)) if (animation[key] === undefined) delete animation[key];
   if (Object.keys(animation).length) out.animation = animation; else delete out.animation;
   if (!("modifiers" in out) && isGeometry(source)) out.modifiers = [];
   return out as unknown as ObjectNode;
 }
 
-const baseChanged = (was: ObjectNode, now: ObjectNode) => BASE_KEYS.some((key) => field(was, key) !== field(now, key)) || keysOf(was)?.params !== keysOf(now)?.params;
-const stackChanged = (was: ObjectNode, now: ObjectNode) => field(was, "modifiers") !== field(now, "modifiers") || keysOf(was)?.modifiers !== keysOf(now)?.modifiers;
+/** The out-of-range types of `own`'s tracks, those that `shared` names taken from `from` instead; undefined for none. */
+function rangesOf(own: Loose, from: Loose, shared: (track: string) => boolean): Loose | undefined {
+  const entries = [...Object.entries((own.ranges as Loose | undefined) ?? {}).filter(([track]) => !shared(track)),
+    ...Object.entries((from.ranges as Loose | undefined) ?? {}).filter(([track]) => shared(track))];
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+const rangesChanged = (was: ObjectNode, now: ObjectNode, prefix: string) => {
+  const of = (node: ObjectNode) => Object.entries((keysOf(node)?.ranges as Loose | undefined) ?? {}).filter(([track]) => track.startsWith(prefix));
+  return JSON.stringify(of(was)) !== JSON.stringify(of(now));
+};
+const baseChanged = (was: ObjectNode, now: ObjectNode) =>
+  BASE_KEYS.some((key) => field(was, key) !== field(now, key)) || keysOf(was)?.params !== keysOf(now)?.params || rangesChanged(was, now, "param/");
+const stackChanged = (was: ObjectNode, now: ObjectNode) =>
+  field(was, "modifiers") !== field(now, "modifiers") || keysOf(was)?.modifiers !== keysOf(now)?.modifiers || rangesChanged(was, now, "modifier/");
 const instanceOf = (node: SceneNode) => (isObject(node) && node.type !== "group" && node.type !== "target" ? node.instance : undefined);
 
 /** Instances and references after an edit, each taking on what another member of its group changed in it. */
@@ -222,8 +262,9 @@ function keepInstances(before: Scene, after: Scene): Scene {
 /** `member` with `source`'s modifier stack and its keys in place of its own. */
 function withStack(member: ObjectNode, source: ObjectNode): ObjectNode {
   const { animation: _, ...rest } = member as unknown as Loose;
-  const keys: Loose = { ...keysOf(member), modifiers: keysOf(source)?.modifiers };
-  if (keys.modifiers === undefined) delete keys.modifiers;
+  const keys: Loose = { ...keysOf(member), modifiers: keysOf(source)?.modifiers,
+    ranges: rangesOf(keysOf(member) ?? {}, keysOf(source) ?? {}, (track) => track.startsWith("modifier/")) };
+  for (const key of ["modifiers", "ranges"]) if (keys[key] === undefined) delete keys[key];
   return { ...rest, modifiers: field(source, "modifiers"), ...(Object.keys(keys).length ? { animation: keys } : {}) } as unknown as ObjectNode;
 }
 

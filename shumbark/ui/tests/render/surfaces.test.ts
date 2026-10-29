@@ -3,7 +3,7 @@ import { Color, CubeTexture, DirectionalLight, Fog, MixOperation, Sphere, SRGBCo
 import { describe, expect, it } from "vitest";
 import { assignMaterial, setEnvironment, updateMaterial } from "../../src/document/edits";
 import { MATERIAL_PARAMS, withMap, type Material } from "../../src/document/materials";
-import { nodeFromJson } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { DEFAULT_SKY, newScene, type Scene } from "../../src/document/scene";
 import { defaults } from "../../src/geometry/objects/params";
 import { occlusionRadius, supersampling } from "../../src/render/render";

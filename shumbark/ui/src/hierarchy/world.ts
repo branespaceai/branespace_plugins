@@ -7,7 +7,8 @@
 import { Matrix4, Vector3 } from "three";
 import { isGeometry, MAX_BINDINGS, type GeometryNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import type { PolyMesh } from "../geometry/mesh/polymesh";
+import { EMPTY_MESH, renderMesh } from "../document/evaluate";
+import { faceCount, type PolyMesh } from "../geometry/mesh/polymesh";
 import { particleMesh } from "../geometry/particles/systems";
 import { displacement, WARP_ACTS_ON, WARP_TYPES, type PlacedWarp } from "../geometry/particles/warps";
 import { dependsOn, geometryMatrix, nodeById, worldMatrix } from "./links";
@@ -28,27 +29,37 @@ export const actedOn = (node: GeometryNode): boolean => node.type === "particles
 const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((item, index) => item === b[index]);
 const inputsOf = (warps: readonly PlacedWarp[]) => warps.flatMap((warp) => [warp.params, ...Array.from(warp.matrix)]);
 
-const sprayed = new WeakMap<object, { inputs: readonly unknown[]; mesh: PolyMesh }>();
+/** What was made for each node from a shared object (copies share their parameters and meshes, standing apart). */
+type PerNode = WeakMap<object, Map<string, { inputs: readonly unknown[]; mesh: PolyMesh }>>;
+const remembered = (cache: PerNode, key: object, id: string, inputs: readonly unknown[]) => {
+  const known = cache.get(key)?.get(id);
+  return known && same(known.inputs, inputs) ? known.mesh : undefined;
+};
+const remember = (cache: PerNode, key: object, id: string, inputs: readonly unknown[], mesh: PolyMesh) => {
+  let byNode = cache.get(key);
+  if (!byNode) { byNode = new Map(); cache.set(key, byNode); }
+  byNode.set(id, { inputs, mesh });
+  return mesh;
+};
+
+const sprayed: PerNode = new WeakMap();
 /** A particle system's particles at the frame the scene stands at, in its own space (the same mesh while nothing changed). */
 function particlesOf(scene: Scene, node: Extract<GeometryNode, { type: "particles" }>): PolyMesh {
   const matrix = geometryMatrix(scene, node.id), warps = boundWarps(scene, node);
   const inputs = [node.kind, scene.now ?? 0, ...matrix.elements, ...inputsOf(warps)];
-  const known = sprayed.get(node.params);
-  if (known && same(known.inputs, inputs)) return known.mesh;
-  const mesh = particleMesh(node.kind, node.params, scene.now ?? 0, matrix, warps);
-  sprayed.set(node.params, { inputs, mesh });
-  return mesh;
+  return remembered(sprayed, node.params, node.id, inputs)
+    ?? remember(sprayed, node.params, node.id, inputs, particleMesh(node.kind, node.params, scene.now ?? 0, matrix, warps));
 }
 
-const rippled = new WeakMap<PolyMesh, { inputs: readonly unknown[]; mesh: PolyMesh }>();
+const rippled: PerNode = new WeakMap();
 /** `mesh` with each vertex moved along each bound Ripple's or Wave's Z by how far the warp lifts it there. */
 function deformed(scene: Scene, node: GeometryNode, mesh: PolyMesh): PolyMesh {
   const warps = boundWarps(scene, node);
   if (warps.length === 0 || mesh.positions.length === 0) return mesh;
   const matrix = geometryMatrix(scene, node.id);
   const inputs = [...matrix.elements, ...inputsOf(warps)];
-  const known = rippled.get(mesh);
-  if (known && same(known.inputs, inputs)) return known.mesh;
+  const known = remembered(rippled, mesh, node.id, inputs);
+  if (known) return known;
   const back = matrix.clone().invert();
   const placed = warps.map((warp) => {
     const world = new Matrix4().fromArray(Array.from(warp.matrix));
@@ -65,9 +76,7 @@ function deformed(scene: Scene, node: GeometryNode, mesh: PolyMesh): PolyMesh {
     }
     point.applyMatrix4(back).toArray(positions, index);
   }
-  const result: PolyMesh = { ...mesh, positions };
-  rippled.set(mesh, { inputs, mesh: result });
-  return result;
+  return remember(rippled, mesh, node.id, inputs, { ...mesh, positions });
 }
 
 /** What `node` shows, from `own` (what its stack makes): see the module comment. Itself when nothing acts on it. */
@@ -75,6 +84,15 @@ export function worldMesh(scene: Scene, node: GeometryNode, own: PolyMesh): Poly
   if (!actedOn(node)) return own;
   const base = node.type === "particles" ? particlesOf(scene, node) : own;
   return deformed(scene, node, skinMesh(scene, node, base));
+}
+
+/**
+ * What renders and exports show of `node`: what they show of its stack (a particle system's is empty, its
+ * particles coming after it), as the scene acts on it; undefined when that has no faces.
+ */
+export function shownMesh(scene: Scene, node: GeometryNode): PolyMesh | undefined {
+  const mesh = worldMesh(scene, node, renderMesh(node) ?? EMPTY_MESH);
+  return faceCount(mesh) > 0 ? mesh : undefined;
 }
 
 /** Why `node` cannot be bound to `warp`, or undefined when it can. */

@@ -89,9 +89,18 @@ function writeParams(stored: ParamValues, old: ParamValues, now: ParamValues, tr
 /** An object the edit changed, written back with its keys. */
 function writeBack(stored: ObjectNode, before: ObjectNode, after: ObjectNode, keying: Keying): ObjectNode {
   const animation: NodeAnimation = stored.animation ?? {};
-  // A new kind of object (Convert to Editable Mesh) keeps only the transform's keys.
+  // A new kind of object (Convert to Editable Mesh, a Boolean) keeps the keys of where it stands: its transform's,
+  // and its controllers' while it keeps them, with what those tracks do out of range, and tracks from a newer
+  // release. Its parameters and modifiers are another object's now, and their keys go.
   if (after.type !== before.type) {
-    const kept = Object.fromEntries(TRANSFORM_CHANNELS.flatMap((channel) => (animation[channel] ? [[channel, animation[channel]]] : [])));
+    const kept: Record<string, unknown> = Object.fromEntries(TRANSFORM_CHANNELS.flatMap((channel) => (animation[channel] ? [[channel, animation[channel]]] : [])));
+    const motion = after.motion && animation.motion
+      ? Object.fromEntries(Object.entries(animation.motion).filter(([slot]) => after.motion![slot as MotionSlot])) : {};
+    if (Object.keys(motion).length) kept.motion = motion;
+    const ranges = Object.entries(animation.ranges ?? {}).filter(([track]) =>
+      (TRANSFORM_CHANNELS as readonly string[]).includes(track) || Object.keys(motion).some((slot) => track.startsWith(`motion/${slot}/`)));
+    if (ranges.length) kept.ranges = Object.fromEntries(ranges);
+    if (animation.extra) kept.extra = animation.extra;
     const { animation: _, ...rest } = after;
     return (Object.keys(kept).length ? { ...rest, animation: kept } : rest) as ObjectNode;
   }

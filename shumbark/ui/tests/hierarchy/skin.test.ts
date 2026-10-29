@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { collapseNodes } from "../../src/document/editmesh";
 import { removeNodes } from "../../src/document/edits";
 import { evaluateNode } from "../../src/document/evaluate";
-import { nodeFromJson, type GeometryNode, type SceneNode } from "../../src/document/nodes";
+import { type GeometryNode, type MeshNode, type SceneNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { addSkin, addSkinBone, removeSkin, setEnvelope, skinMesh, skinWeights } from "../../src/hierarchy/skin";
 
@@ -48,14 +50,23 @@ describe("skin", () => {
     expect(mesh(turned)).toBe(mesh(turned));
   });
 
-  it("keeps a deleted bone where it was bound, round-trips through the file, and comes off again", () => {
+  it("lets go of a deleted bone (whose id a later object may get), round-trips through the file, and comes off again", () => {
     const scene = skinned();
     const gone = removeNodes(scene, new Set(["n3"]));
+    expect((gone.nodes[0] as GeometryNode).skin!.bones.map((bone) => bone.node)).toEqual(["n2"]);
     expect(mesh(gone).positions.length).toBe(evaluateNode(gone.nodes[0] as GeometryNode).mesh.positions.length);
     const back = sceneFromJson(sceneToJson(scene));
     expect((back.nodes[0] as GeometryNode).skin).toEqual((scene.nodes[0] as GeometryNode).skin);
     expect((removeSkin(scene, "n1").nodes[0] as GeometryNode).skin).toBeUndefined();
     expect(() => sceneFromJson({ ...sceneToJson(scene), nodes: [{ ...(sceneToJson(scene).nodes as Record<string, unknown>[])[0], skin: { bind: [1], inner: 0, outer: 1, bones: [] } }] }))
       .toThrow(/skin of Box001 is malformed/);
+  });
+
+  it("bakes the pose its bones give it when collapsed into an editable mesh", () => {
+    const scene = skinned();
+    const turned = { ...scene, nodes: [scene.nodes[0]!, ...bones(90)] };
+    const baked = collapseNodes(turned, ["n1"], true).nodes[0] as MeshNode;
+    expect([baked.type, baked.skin]).toEqual(["mesh", undefined]);
+    expect(Array.from(baked.mesh.positions)).toEqual(Array.from(mesh(turned).positions));
   });
 });

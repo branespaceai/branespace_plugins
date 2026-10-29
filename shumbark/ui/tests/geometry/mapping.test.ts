@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { collapseNodes } from "../../src/document/editmesh";
 import { evaluateNode } from "../../src/document/evaluate";
-import { nodeFromJson, type GeometryNode, type MeshNode } from "../../src/document/nodes";
+import { type GeometryNode, type MeshNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
 import { addModifier, setModifierParam } from "../../src/document/stack";
 import { BOX_MAPPING, cornerUVs, mapMesh } from "../../src/geometry/mesh/mapping";

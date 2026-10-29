@@ -10,7 +10,7 @@ import { baseShape, evaluateNode } from "../document/evaluate";
 import type { NodeAnimation } from "../document/animation";
 import { isShapeNode, nextNodeId, nextNodeName, WIRE_COLORS, type SplineNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "./session";
 import {
   allItems, attachShape, breakKnots, closeSplines, deleteItems, detachSplines, divideSegments, makeFirst, outlineSplines, refineSegment,
   reverseSplines, selectedKnots, setKnotType, validItems, weldKnots, type SplineLevel,

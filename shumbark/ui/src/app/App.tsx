@@ -1,4 +1,3 @@
-import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createPlayback } from "../animation/playback";
 import { frameCanvas, frameFileName, renderSequence, type RenderedFrame } from "../animation/sequence";
@@ -7,7 +6,7 @@ import { zipStored } from "../animation/zip";
 import { TimeBar } from "../animation/TimeBar";
 import { TimeConfigDialog } from "../animation/TimeConfigDialog";
 import { TrackView } from "../animation/TrackView";
-import { ComputeClient } from "../compute/client";
+import { ComputeClient } from "../platform/compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
 import { GroupDialog } from "../dialogs/GroupDialog";
 import { CurveWindow } from "../dialogs/CurveWindow";
@@ -23,18 +22,18 @@ import {
 } from "../dialogs/ToolDialogs";
 import { addNode, removeSelectionSet, setEnvironment, setRenderSettings, setSelectionSet, setSettings, type CloneMode } from "../document/edits";
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
-import { isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
+import { isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, renderFrames, type Scene } from "../document/scene";
-import { DocumentSession } from "../document/session";
-import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
-import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../exchange/model";
+import { DocumentSession } from "./session";
+import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../files/exchange/formats";
+import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../files/exchange/model";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { WARP_TYPES } from "../geometry/particles/warps";
 import { SHAPES } from "../geometry/shapes/parametric";
-import { followHostAppearance } from "../host/appearance";
-import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
+import { followHostAppearance } from "../platform/host/appearance";
+import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../platform/host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
 import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
@@ -44,20 +43,23 @@ import { ancestorsOf, descendantsOf, inWorld, nodeById, parentOf, treeOrder } fr
 import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
-import { ViewportArea } from "../viewports/ViewportArea";
+import { ViewportArea, type DragTool } from "../viewports/ViewportArea";
+import { Shelf, StatusLine, ToolBox } from "../chrome/Toolbars";
+import { shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolState } from "../chrome/bars";
+import { offeredModifiers } from "../document/stack";
 import {
   changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, VIEW_LABELS, viewType, type ViewDisplay, type ViewState, type ViewType,
 } from "../viewports/views";
 import { createCameraSlots } from "./cameraSlots";
 import { copyText } from "./clipboard";
-import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
+import { createEditing, type MainTool } from "./editing";
 import type { CloneRequest } from "../interaction/tools";
 import type { Constraint } from "../interaction/constraints";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
-import { MenuBar } from "./MenuBar";
+import { MenuBar } from "../chrome/MenuBar";
 import { createMaterialSlots } from "./materialSlots";
-import { studioMenus, type MenuActions } from "./menus";
-import { StatusBar, type NavigationTool } from "./StatusBar";
+import { BARS, studioMenus, type Bar, type MenuActions, type MenuState } from "../chrome/menus";
+import { StatusBar } from "../chrome/StatusBar";
 import { runSystemCheck } from "./systemCheck";
 import { PRODUCT_NAME, VERSION } from "./version";
 
@@ -118,7 +120,10 @@ export function App(props: { view?: BraneView }) {
   const [active, setActive] = createSignal(3);
   const [maximized, setMaximized] = createSignal<number>();
   const [gridVisible, setGridVisible] = createSignal(true);
-  const [tool, setTool] = createSignal<NavigationTool>("select");
+  const [tool, setTool] = createSignal<DragTool>("select");
+  const [bars, setBars] = createSignal<Readonly<Record<Bar, boolean>>>({ status_line: true, shelf: true, tool_box: true, command_panel: true });
+  /** What the help line says while the pointer rests on a toolbar button. */
+  const [help, setHelp] = createSignal<string>();
   const [dialog, setDialog] = createSignal<Dialog>();
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
   const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
@@ -170,6 +175,14 @@ export function App(props: { view?: BraneView }) {
   /** The loft deformation curve open in its window, if any. */
   const [curve, setCurve] = createSignal<{ loft: string; kind: "scale" | "twist" }>();
   const [unwrap, setUnwrap] = createSignal<{ node: string; modifier: string }>();
+  /** The objects Edit UVWs shows checkered in the viewports. */
+  const [checkered, setCheckered] = createSignal<ReadonlySet<string>>(new Set());
+  const setChecker = (id: string, on: boolean) => setCheckered((set) => {
+    if (set.has(id) === on) return set;
+    const next = new Set(set);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  });
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
     result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
@@ -389,6 +402,29 @@ export function App(props: { view?: BraneView }) {
     },
     timeConfig: () => { editing.interrupt(); playback.stop(); setDialog({ kind: "time" }); },
     trackView: () => setTrackView((open) => !open),
+    toggleBar: (bar) => setBars((current) => ({ ...current, [bar]: !current[bar] })),
+  };
+
+  /** The one selected object with geometry: what the shelf's modifier buttons add to. */
+  const modifiable = () => {
+    const ids = session.selection();
+    const node = ids.length === 1 ? nodeById(session.scene(), ids[0]!) : undefined;
+    return node && isGeometry(node) ? node : undefined;
+  };
+  const toolActions: ToolActions = {
+    ...actions,
+    chooseTool: (kind) => choose({ kind }),
+    constrain: (axis) => editing.constrain(axis),
+    toggleSnap: () => editing.toggleSnap(),
+    toggleAngleSnap: () => editing.toggleAngleSnap(),
+    toggleIk: () => editing.toggleIk(),
+    navigate: (next) => setTool((current) => (current === next ? "select" : next)),
+    addModifier: (kind) => {
+      const node = modifiable();
+      if (!node) return setNotice("Select one object to add a modifier to.");
+      editing.interrupt();
+      if (editing.stack.add(node, kind)) setPanelTab("modify");
+    },
   };
 
   const shapeSelected = () => {
@@ -496,7 +532,7 @@ export function App(props: { view?: BraneView }) {
       hasGroups: scene.nodes.some((node) => node.type === "group"),
     };
   };
-  const menus = createMemo(() => studioMenus({
+  const menuState = createMemo((): MenuState => ({
     busy: session.busy() !== undefined,
     canOpen: connected() !== undefined && session.can("open"),
     canSave: connected() !== undefined && session.can("save"),
@@ -523,8 +559,22 @@ export function App(props: { view?: BraneView }) {
     playing: playback.playing(),
     selectionKeyed: selectionKeys().length > 0,
     keyedNow: selectionKeys().includes(session.frame()),
+    bars: bars(),
     mac,
-  }, actions));
+  }));
+  const menus = createMemo(() => studioMenus(menuState(), actions));
+  const toolState = createMemo((): ToolState => {
+    const node = modifiable();
+    return {
+      ...menuState(), tool: editing.mainTool().kind, constraint: editing.constraint(), snapping: editing.snapping(), angleSnapping: editing.angleSnapping(),
+      ik: editing.ikMode(), navigation: tool(), offered: new Set(node ? offeredModifiers(node, editing.stack.current(node)) : []),
+    };
+  });
+  const statusGroups = createMemo(() => statusLineGroups(toolState(), toolActions));
+  const shelves = createMemo(() => shelfTabs(toolState(), toolActions));
+  const toolBox = createMemo(() => toolBoxGroups(toolState(), toolActions));
+  /** The bars View hides, which stay in place (their folds and tab kept) but take no room. */
+  const hiddenBars = () => BARS.filter((bar) => !bars()[bar]).join(" ") || undefined;
 
   const documentLabel = () => {
     const write = session.lastWrite();
@@ -596,31 +646,15 @@ export function App(props: { view?: BraneView }) {
   /** Select by Name lists objects as they hang; a closed group's members are its group, shown as [Name]. */
   const nameEntries = () => treeOrder(session.scene()).flatMap(({ node, depth }) => isObject(node) && !node.hidden && !node.frozen && unitOf(session.scene(), node.id) === node.id
     ? [{ id: node.id, name: node.type === "group" ? `[${node.name}]` : node.name, kind: kindLabel(node), depth }] : []);
-  const toolButton = (label: string, title: string, pressed: () => boolean, run: () => void) =>
-    <Button variant="quiet" size="small" class="sb-tool-button" title={title} aria-pressed={pressed()}
-      data-active={pressed() ? "" : undefined} onClick={run}>{label}</Button>;
-  const tools = <div class="sb-tools" role="toolbar" aria-label="Main toolbar">
-    {toolButton("Link", "Select and Link: drag from an object to its new parent", () => editing.mainTool().kind === "link", actions.selectAndLink)}
-    {toolButton("Unlink", "Unlink Selection", () => false, () => actions.unlinkSelection())}
-    {toolButton("IK", "Interactive IK: moving the end of a chain turns its joints after it", editing.ikMode, () => editing.toggleIk())}
-    <span class="sb-tools-gap" aria-hidden="true" />
-    {toolButton("Select", "Select Object (Q)", () => editing.mainTool().kind === "select", () => choose({ kind: "select" }))}
-    {toolButton("Move", "Select and Move (W)", () => editing.mainTool().kind === "move", () => choose({ kind: "move" }))}
-    {toolButton("Rotate", "Select and Rotate (E)", () => editing.mainTool().kind === "rotate", () => choose({ kind: "rotate" }))}
-    {toolButton("Scale", "Select and Uniform Scale (R)", () => editing.mainTool().kind === "scale", () => choose({ kind: "scale" }))}
-    <span class="sb-tools-gap" aria-hidden="true" />
-    {(["x", "y", "z", "xy", "yz", "zx"] as const).map((axis, index) => toolButton(CONSTRAINT_LABELS[axis],
-      axis.length === 2 ? `Restrict to the ${CONSTRAINT_LABELS[axis]} plane (F8 goes round the planes)` : `Restrict to ${CONSTRAINT_LABELS[axis]} (F${5 + index})`,
-      () => editing.constraint() === axis, () => editing.constrain(axis)))}
-    <span class="sb-tools-gap" aria-hidden="true" />
-    {toolButton("Snap", "Snap to grid points (S)", editing.snapping, () => editing.toggleSnap())}
-    {toolButton("Angle", "Angle Snap, 5° steps (A)", editing.angleSnapping, () => editing.toggleAngleSnap())}
-  </div>;
-
-  return <div class="sb-studio">
-    <MenuBar menus={menus()} tools={tools} />
+  return <div class="sb-studio" data-hidden={hiddenBars()}>
+    <header class="sb-top">
+      <MenuBar menus={menus()} />
+      <StatusLine groups={statusGroups()} onHelp={setHelp} />
+      <Shelf tabs={shelves()} onHelp={setHelp} />
+    </header>
     <main class="sb-main">
-      <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()}
+      <ToolBox groups={toolBox()} onHelp={setHelp} />
+      <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()} checker={checkered()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
         tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay()}
         onHover={editing.hover} gizmo={editing.gizmo()}
@@ -630,7 +664,7 @@ export function App(props: { view?: BraneView }) {
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
         onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()} />
-      <CommandPanel session={session} tab={panelTab()} creating={editing.creating()} lastCreated={editing.lastCreated()}
+      <CommandPanel session={session} tab={panelTab()} creating={editing.creating()} lastCreated={editing.lastCreated()} stack={editing.stack}
         onTab={(tab) => {
           setPanelTab(tab);
           // Adjust Pivot belongs to the Hierarchy tab, as in the classic panel: leaving the tab ends it.
@@ -649,9 +683,8 @@ export function App(props: { view?: BraneView }) {
         skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }} />
     </main>
     <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
-    <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
-      gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} tool={tool()}
-      maximized={maximized() !== undefined} onTool={setTool} onZoomExtentsAll={actions.zoomExtentsAll} onToggleMaximize={actions.toggleMaximize} />
+    <StatusBar selectionLabel={selectionLabel()} status={help() ?? notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
+      gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} />
     <Switch>
       <Match when={dialog()?.kind === "scene"}>
         <SceneSettingsDialog initial={{ name: session.scene().name, units: session.scene().units, grid: session.scene().grid }}
@@ -736,8 +769,9 @@ export function App(props: { view?: BraneView }) {
     </Switch>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
     <Show when={trackView()}><TrackView session={session} onClose={() => setTrackView(false)} /></Show>
-    <Show when={unwrap()}>{(open) =>
-      <UnwrapEditor session={session} nodeId={open().node} modifierId={open().modifier} onClose={() => setUnwrap(undefined)} />}
+    <Show when={unwrap()} keyed>{(open) =>
+      <UnwrapEditor session={session} nodeId={open.node} modifierId={open.modifier} checker={checkered().has(open.node)}
+        onChecker={(on) => setChecker(open.node, on)} onClose={() => setUnwrap(undefined)} />}
     </Show>
     <Show when={curve()}>{(open) => <CurveWindow session={session} loft={open().loft} kind={open().kind} onClose={() => setCurve(undefined)} />}</Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>

@@ -10,7 +10,7 @@ import { GIZMO_LAYER, TransformGizmo, type GizmoState } from "./gizmo";
 import { GroupBoxes } from "./groupBoxes";
 import { ICON_LAYER, SceneIcons } from "./icons";
 import type { SlotRect } from "./layout";
-import { aimDefaultLight, DEFAULT_LIGHTING, SceneLights } from "./lighting";
+import { aimDefaultLight, DEFAULT_LIGHTING, SceneLights } from "../render/lighting";
 import { objectLayers, SceneObjects } from "./objects";
 import { OVERLAY_LAYER, SubObjectOverlay, type Overlay } from "./overlay";
 import { cameraFrame, homeDisplay, pixelsPerUnit, viewFrame, viewType, type ViewDisplay, type ViewState } from "./views";
@@ -110,9 +110,9 @@ export class ViewportRenderer {
     displays.forEach((display, slot) => { if (display !== previous[slot]) this.invalidate(slot); });
   }
 
-  /** Show the scene's objects, lights and cameras with the selection highlighted; redraws only when something visible changed. */
-  setObjects(scene: SceneDocument, selection: readonly string[]): void {
-    const objects = this.#objects.sync(scene, selection);
+  /** Show the scene's objects, lights and cameras with the selection highlighted (and `checker`'s objects checkered); redraws only when something visible changed. */
+  setObjects(scene: SceneDocument, selection: readonly string[], checker?: ReadonlySet<string>): void {
+    const objects = this.#objects.sync(scene, selection, checker);
     const icons = this.#icons.sync(scene, selection);
     const groups = this.#groups.sync(scene, selection);
     const lights = this.#lights.sync(scene);

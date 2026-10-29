@@ -8,7 +8,8 @@
  * out are shared: read them, never change them.
  */
 import { Matrix4, Vector3 } from "three";
-import { foreignTransform, isGeometry, type ForeignNode, type ObjectNode, type SceneNode, type Transform } from "../document/nodes";
+import { isGeometry, type ForeignNode, type ObjectNode, type SceneNode, type Transform } from "../document/nodes";
+import { foreignTransform } from "../document/nodeJson";
 import type { Scene } from "../document/scene";
 import { matrixTransform, transformMatrix } from "../document/transforms";
 import { fitParam } from "../geometry/objects/params";

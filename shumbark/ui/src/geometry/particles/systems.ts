@@ -47,8 +47,10 @@ function stream(seed: number, index: number): () => number {
 
 interface Deflector { readonly origin: Vector3; readonly normal: Vector3; readonly inverse: Matrix4; readonly width: number; readonly length: number; readonly bounce: number }
 
-/** At most this many bounces per particle are worked out; it then flies on as it is. */
+/** At most this many bounces per particle are worked out; after the last it rests on the deflector if pulled into it, else flies on. */
 const MAX_BOUNCES = 8;
+/** A bounce that would lift a particle less than this off a deflector leaves it resting there. */
+const REST_HEIGHT = 1e-3;
 
 /** The earliest moment within `limit` at which a particle from `p` (velocity `v`, steady acceleration `a`) meets a deflector. */
 function firstHit(deflectors: readonly Deflector[], p: Vector3, v: Vector3, a: Vector3, limit: number): { at: number; deflector: Deflector } | undefined {
@@ -72,7 +74,11 @@ function firstHit(deflectors: readonly Deflector[], p: Vector3, v: Vector3, a: V
   return best;
 }
 
-/** Where a particle is after `age` frames, and how it moves then, its bounces included. */
+/**
+ * Where a particle is after `age` frames, and how it moves then, its bounces included. A particle that can no
+ * longer leave a deflector (one it would rise from less than REST_HEIGHT, or after its last bounce) rests on it,
+ * sliding as the forces along the deflector push it.
+ */
 function flight(start: Vector3, velocity: Vector3, a: Vector3, age: number, deflectors: readonly Deflector[]): { p: Vector3; v: Vector3 } {
   const p = start.clone(), v = velocity.clone();
   let left = age;
@@ -82,8 +88,18 @@ function flight(start: Vector3, velocity: Vector3, a: Vector3, age: number, defl
     p.addScaledVector(v, hit.at).addScaledVector(a, 0.5 * hit.at * hit.at);
     v.addScaledVector(a, hit.at);
     const n = hit.deflector.normal;
+    // The side it came from: forces pointing back through the deflector hold it down there.
+    const side = v.dot(n) < 0 ? 1 : -1;
     v.addScaledVector(n, -(1 + hit.deflector.bounce) * v.dot(n));
     left -= hit.at;
+    const pull = -side * a.dot(n), rise = v.dot(n);
+    if (pull > 0 && (rise * rise < 2 * pull * REST_HEIGHT || bounce === MAX_BOUNCES - 1)) {
+      v.addScaledVector(n, -rise);
+      const along = a.clone().addScaledVector(n, -a.dot(n));
+      p.addScaledVector(v, left).addScaledVector(along, 0.5 * left * left);
+      v.addScaledVector(along, left);
+      return { p, v };
+    }
   }
   p.addScaledVector(v, left).addScaledVector(a, 0.5 * left * left);
   v.addScaledVector(a, left);
@@ -134,17 +150,22 @@ export function particleMesh(kind: ParticleKind, params: ParamValues, frame: num
       }) as [number, number, number];
       face(b0, b2, b1); face(b0, b1, tip); face(b1, b2, tip); face(b2, b0, tip);
     } else {
-      // A flake: a flat six-pointed star, lying as the emitter does, tipped and spun by Tumble.
+      // A flake: a flat six-pointed star, lying as the emitter does, tipped and spun by Tumble. Each point is a
+      // kite from the middle, so its faces are convex and draw without ear clipping.
       const tilt = num(params, "tumble") * Math.PI * (random() - 0.5) * 2;
       const spin = random() * Math.PI * 2 + num(params, "tumble_rate") * age * num(params, "tumble") * Math.PI * 2;
       const turn = new Matrix4().makeRotationZ(spin).multiply(new Matrix4().makeRotationX(tilt));
       const e1 = new Vector3(1, 0, 0).applyMatrix4(turn).transformDirection(matrix), e2 = new Vector3(0, 1, 0).applyMatrix4(turn).transformDirection(matrix);
+      const middle = push(p);
       const corners = Array.from({ length: 12 }, (_, corner) => {
         const angle = (corner / 12) * Math.PI * 2, reach = corner % 2 ? size / 4 : size / 2;
         return push(p.clone().addScaledVector(e1, Math.cos(angle) * reach).addScaledVector(e2, Math.sin(angle) * reach));
       });
-      face(...corners);
-      face(...[...corners].reverse());
+      for (let point = 0; point < 12; point += 2) {
+        const kite = [middle, corners[(point + 11) % 12]!, corners[point]!, corners[point + 1]!];
+        face(...kite);
+        face(...[...kite].reverse());
+      }
     }
   }
   return {

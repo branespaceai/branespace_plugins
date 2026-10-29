@@ -4,7 +4,7 @@ import { SUB_LABELS, SUB_LEVELS, type SubObjects } from "../app/subobjects";
 import { editMesh } from "../document/editmesh";
 import type { MeshNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { bevelFaces, extrudeFaces, facesWithId, insetFaces, setFaceIds, type SubLevel } from "../geometry/mesh/editing";
 import { MAX_MATERIAL_ID, materialId, type PolyMesh } from "../geometry/mesh/polymesh";
 import { subObjects } from "../interaction/tools";

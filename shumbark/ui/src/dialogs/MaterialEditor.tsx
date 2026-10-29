@@ -3,7 +3,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { SLOT_COUNT, type MaterialSlots } from "../app/materialSlots";
 import { BASIC_PARAMS, DEFAULT_SUB_COUNT, OPTICS_PARAMS, type Material } from "../document/materials";
 import { isGeometry } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { Parameters } from "../panel/Parameters";
 import { Rollout } from "../panel/Rollout";
 import { MaterialPreview } from "../render/preview";

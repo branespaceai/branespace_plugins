@@ -5,7 +5,7 @@ import { LOFT_MODES, moveLoftShape, removeLoftShape, setDeformation, type LoftMo
 import { setParam } from "../document/edits";
 import { evaluateNode } from "../document/evaluate";
 import type { LoftNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";

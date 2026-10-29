@@ -2,7 +2,7 @@ import { Button } from "@brane-uikit";
 import { For, Show } from "solid-js";
 import { hasKeyAt, MOTION_LABELS, MOTION_PARAMS, MOTION_SLOTS, type MotionSlot } from "../document/animation";
 import { object } from "../document/edits";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { removeController, setControllerParam } from "../hierarchy/controllers";
 import { selectionUnits } from "../hierarchy/groups";
 import { nodeById } from "../hierarchy/links";

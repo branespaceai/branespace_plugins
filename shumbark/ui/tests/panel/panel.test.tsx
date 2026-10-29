@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { render } from "solid-js/web";
 import { createSignal, Show } from "solid-js";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type LightNode, type PrimitiveNode } from "../../src/document/nodes";
-import { DocumentSession } from "../../src/document/session";
+import { type LightNode, type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { DocumentSession } from "../../src/app/session";
 import { defaults, type ParamValues } from "../../src/geometry/objects/params";
-import { createSpecs, type CreateKind } from "../../src/app/editing";
+import { createSpecs, createStackEntries, type CreateKind } from "../../src/app/editing";
 import { createSubObjects } from "../../src/app/subobjects";
 import { createSplineEditing } from "../../src/app/splines";
 import { collapseNodes } from "../../src/document/editmesh";
@@ -30,12 +31,13 @@ function mount(tab: PanelTab, creating?: CreateKind) {
   const [params, setParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const subs = createSubObjects(session, () => undefined, () => false);
   const splines = createSplineEditing(session, () => undefined, () => false);
+  const stack = createStackEntries(session);
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
-    subs={subs} splines={splines} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
+    subs={subs} splines={splines} stack={stack} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
     pivotMode="objects" onPivotMode={() => undefined} pivotCommands={new Proxy({}, { get: () => () => undefined }) as PivotCommands} />, root);
   return { root, session, params, subs };
 }

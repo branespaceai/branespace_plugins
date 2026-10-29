@@ -6,7 +6,7 @@ import { ancestorsOf, parentOf } from "../hierarchy/links";
 import { keepSpotCone, targetName } from "./lights";
 import { namedMaterials, type Material } from "./materials";
 import {
-  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
+  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type LoftNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
 import { sameFog, sameRenderSettings, sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
@@ -44,7 +44,32 @@ export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
     if (parent !== undefined && !ids.has(parent)) left.add(parent);
   }
   const relinked = relink(scene, orphans);
-  return release(pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left)));
+  return release(pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)).map((node) => forget(node, ids)) }, left)));
+}
+
+/**
+ * `node` without its references to the deleted `ids`: skin bones, space warp bindings and the shapes a loft follows
+ * (it keeps its copies of them). Ids are given out again, so a reference left behind would reach a later object.
+ */
+function forget(node: SceneNode, ids: ReadonlySet<string>): SceneNode {
+  if (!isGeometry(node)) return node;
+  let next: GeometryNode = node;
+  if (next.skin?.bones.some((bone) => ids.has(bone.node))) next = { ...next, skin: { ...next.skin, bones: next.skin.bones.filter((bone) => !ids.has(bone.node)) } };
+  if (next.warps?.some((id) => ids.has(id))) {
+    const warps = next.warps.filter((id) => !ids.has(id));
+    if (warps.length) next = { ...next, warps };
+    else { const { warps: _, ...rest } = next; next = rest as GeometryNode; }
+  }
+  if (next.type === "loft") {
+    const loose = <S extends { readonly node?: string }>(source: S): S => {
+      if (source.node === undefined || !ids.has(source.node)) return source;
+      const { node: _, ...rest } = source;
+      return rest as S;
+    };
+    const path = loose(next.path), sections = next.sections.map(loose);
+    if (path !== next.path || sections.some((section, index) => section !== (next as LoftNode).sections[index])) next = { ...next, path, sections };
+  }
+  return next;
 }
 
 /**

@@ -2,12 +2,13 @@
 import { Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { createSpecs } from "../../src/app/editing";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type BoneNode, type CameraNode, type LightNode, type TargetNode } from "../../src/document/nodes";
+import { type BoneNode, type CameraNode, type LightNode, type TargetNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { worldMatrix } from "../../src/hierarchy/links";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { defaults } from "../../src/geometry/objects/params";
 import { pickables, pickRegion } from "../../src/interaction/picking";
 import { aimPrompt, aimTool, boneTool, placePrompt, placeTool } from "../../src/interaction/placing";

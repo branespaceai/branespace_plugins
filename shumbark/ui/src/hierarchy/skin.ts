@@ -75,7 +75,8 @@ export function skinWeights(scene: Scene, mesh: PolyMesh, skin: Skin): Float32Ar
   return weights;
 }
 
-const bent = new WeakMap<PolyMesh, { inputs: readonly unknown[]; mesh: PolyMesh }>();
+// By mesh, then node: copies of a skinned object share its mesh but have bones of their own.
+const bent = new WeakMap<PolyMesh, Map<string, { inputs: readonly unknown[]; mesh: PolyMesh }>>();
 
 /** `mesh` (what `node`'s stack makes) bent by its skin as the bones stand in `scene`; itself without a skin or bones. */
 export function skinMesh(scene: Scene, node: GeometryNode, mesh: PolyMesh): PolyMesh {
@@ -84,7 +85,7 @@ export function skinMesh(scene: Scene, node: GeometryNode, mesh: PolyMesh): Poly
   const now = geometryMatrix(scene, node.id);
   const worlds = skin.bones.map((bone) => (nodeById(scene, bone.node) ? worldMatrix(scene, bone.node) : undefined));
   const inputs = [skin, now, ...worlds];
-  const known = bent.get(mesh);
+  const known = bent.get(mesh)?.get(node.id);
   if (known && known.inputs.length === inputs.length && known.inputs.every((input, index) => input === inputs[index])) return known.mesh;
   const weights = skinWeights(scene, mesh, skin);
   // Each bone carries a vertex from where the mesh was bound, through its own move, back into the mesh's space now.
@@ -110,7 +111,8 @@ export function skinMesh(scene: Scene, node: GeometryNode, mesh: PolyMesh): Poly
     positions[vertex * 3] = px; positions[vertex * 3 + 1] = py; positions[vertex * 3 + 2] = pz;
   }
   const result: PolyMesh = { ...mesh, positions };
-  bent.set(mesh, { inputs, mesh: result });
+  if (!bent.has(mesh)) bent.set(mesh, new Map());
+  bent.get(mesh)!.set(node.id, { inputs, mesh: result });
   return result;
 }
 

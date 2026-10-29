@@ -1,7 +1,7 @@
 import { For } from "solid-js";
 import type { MaterialSlots } from "../app/materialSlots";
 import { MAX_SUB_MATERIALS } from "../document/materials";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { Rollout } from "../panel/Rollout";
 import { Spinner } from "../panel/Spinner";
 import { Choice, type ChoiceOption } from "./Choice";

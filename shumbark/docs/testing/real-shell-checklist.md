@@ -1,0 +1,86 @@
+# Shumbark Studio 3D: real-Shell checklist (0.0.24)
+
+The harness (`rd/harness/studio.html`) stands in for Core's view API but not
+for the Shell's sandbox, its content rules, its file dialogs, its worker
+policy or its frame. This list checks those first, then takes one quick
+look at each release since 0.0.6, the last one tried in the real Shell.
+Allow 30 to 40 minutes. Note any step that differs by its number.
+
+Have ready: a small OBJ or glTF file and a PNG picture.
+
+## Before you start
+
+1. Install, enable and activate the plugin, then open **+ View** >
+   **Installed modules** > **Shumbark Studio 3D**. Help > About should say
+   0.0.24.
+
+## A. What only the Shell shows
+
+- **A1 Frame.** Menus, the status line (one row), the shelf, the tool box,
+  four viewports with their grids, the Command Panel, the time bar and the
+  status bar all show, and nothing is cut off at the bottom.
+- **A2 Skin.** Switch the Shell between light and dark: the Studio's bars
+  and panels follow; the viewports stay grey.
+- **A3 System Check** (Help menu): WebGL2 present, the background worker
+  ready, and the viewport size.
+- **A4 Keys in the frame.** Click a viewport, then press W, E, R and Q: the
+  tool box shows each tool. F5 restricts moves to X and does not reload the
+  Shell. Ctrl+Z (⌘Z) undoes.
+- **A5 Tab.** From the menu bar, Tab reaches the status line, the shelf
+  and the tool box as one stop each; the arrow keys move along each.
+- **A6 Save.** File > Save: a Branespace dialog, then "Saved" (or
+  "Downloaded a copy" where the browser cannot write back). Save again and
+  note whether Branespace asks again.
+- **A7 Open and New.** File > Open the file just saved: the scene comes back
+  as it was. Change something, then File > New: it asks before discarding.
+- **A8 Import.** File > Import an OBJ or glTF file: the Import dialog, then
+  the objects in the scene.
+- **A9 Export.** File > Export... as glb: saved or downloaded. Then Copy to
+  Clipboard as OBJ text, and paste it into a text editor.
+- **A10 Render.** Rendering > Render (F9), then Save Image: a PNG.
+- **A11 Frames and video.** Render Setup with a range of 10 frames, Render,
+  then Save Frames (a ZIP of PNGs) and Save Video (a WebM that plays).
+- **A12 Picture.** Material Editor (M): Diffuse Color > Bitmap, choose the
+  PNG in the Branespace dialog: it shows in the slot and on the object.
+- **A13 Close with unsaved changes.** Note what happens (the Studio cannot
+  warn yet; that is a Core gap).
+
+## B. One look per release
+
+- **0.0.9 Maps and sky.** A sphere with Reflection 100; Environment with a
+  sky: the render shows the sky in the sphere.
+- **0.0.10 Rendering.** A light with soft shadows and Ambient Occlusion on:
+  the render shows both.
+- **0.0.11 Animation.** Auto Key on, frame 50, move a box, play (/): it
+  moves, and the time bar marks its keys.
+- **0.0.12 Track View** (status line, far end): the box's curves; change a
+  key's tangent and the motion changes.
+- **0.0.13 Hierarchies.** With the status line's Link, drag from a sphere
+  to the box; move the box and the sphere follows.
+- **0.0.14 Shapes.** Shapes shelf > Star, drag it out; Modifiers shelf >
+  Extrude: a solid star.
+- **0.0.15 Lofts, controllers and IK.** Create > Compound > Loft a circle
+  along a line. Animation shelf > Bones, click a chain; with the status
+  line's IK on, moving the chain's end bends it.
+- **0.0.16 Skin.** A cylinder: Add Skin and Add Bone (two bones of the
+  chain); turn a bone and the cylinder bends.
+- **0.0.17 Booleans.** A box and a sphere overlapping: select the box,
+  Objects shelf > Boolean, Pick Operand B, click the sphere: a bite.
+- **0.0.18 Particles.** Effects shelf > Spray, then play: drops fall. Add
+  Gravity and a Deflector under them and bind both (Modify > Space Warps):
+  the drops bounce, then rest on the deflector.
+- **0.0.19 Multi/Sub-Object.** Material Editor > Multi/Sub-Object, 6
+  sub-materials, assign it to a box: its sides differ.
+- **0.0.20 Text.** Shapes shelf > Text, type "Žluťoučký kůň", then Extrude:
+  solid letters with their accents.
+- **0.0.21 and 0.0.24 Unwrap UVW.** Modifiers shelf > Unwrap UVW on a sphere,
+  then Edit UVWs in its rollout: Checker shows the sphere checkered;
+  Flatten Mapping; Edge level, select seam edges and Stitch Selected; Relax.
+- **0.0.23 Bars.** View > Shelf off and on again; the status line's Command
+  Panel button hides the panel and the viewports widen; Single View and Four
+  Views in the tool box; a status line handle folds its group.
+
+## C. What to send back
+
+For each step that differs: its number, what you saw, and the text of
+Help > System Check.

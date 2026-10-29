@@ -2,11 +2,12 @@
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { sceneAt } from "../../src/document/animation";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode, cloneNodes, removeNodes } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { linkNodes } from "../../src/hierarchy/linking";
 import { worldMatrix } from "../../src/hierarchy/links";
 

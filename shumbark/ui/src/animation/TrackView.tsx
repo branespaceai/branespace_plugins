@@ -1,8 +1,8 @@
 import { Button } from "@brane-uikit";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { RANGE_LABELS, RANGE_TYPES, TANGENT_LABELS, TANGENTS, valueNumbers, type RangeType, type Tangent } from "../document/animation";
-import type { DocumentSession } from "../document/session";
-import { deleteKeyRefs, keyAt, keyId, pathId, rangeKey, setKeyTangentsOf, setRangeTypes, trackOf, trackRows, type KeyRef, type TrackPath, type TrackRow } from "../document/tracks";
+import type { DocumentSession } from "../app/session";
+import { deleteKeyRefs, keyAt, keyId, pathId, rangeKey, setKeyTangentsOf, setRangeTypes, trackOf, trackRows, type KeyRef, type TrackPath, type TrackRow } from "./tracks";
 import { Choice } from "../dialogs/Choice";
 import { FloatingWindow } from "../dialogs/FloatingWindow";
 import { CurveEditor, curvesOf } from "./CurveEditor";

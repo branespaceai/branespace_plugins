@@ -2,7 +2,7 @@ import { Button, ContextMenu } from "@brane-uikit";
 import { For, Show, type JSX } from "solid-js";
 import { TANGENT_LABELS, TANGENTS } from "../document/animation";
 import { deleteKeys, keyFramesOf, moveKeys, setKeyTangents } from "../document/keying";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import type { Playback } from "./playback";
 
 /** The ruler's labelled step: a round number of frames, about a tenth of the segment. */

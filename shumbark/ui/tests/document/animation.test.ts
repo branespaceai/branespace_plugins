@@ -1,17 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { setParam, setTransform } from "../../src/document/edits";
 import { translateNodes } from "../../src/hierarchy/moves";
 import { collapseNodes } from "../../src/document/editmesh";
 import {
   DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, rangedValue, sceneAt, trackValue, withSlopes, withTangents, type RangeType, type Tangent, type Track,
 } from "../../src/document/animation";
-import { setRangeTypes } from "../../src/document/tracks";
+import { setRangeTypes } from "../../src/animation/tracks";
 import { applyAtFrame, deleteKeys, keyFramesOf, moveKeys, setKeyTangents, setTime } from "../../src/document/keying";
-import { nodeFromJson, nodeToJson, type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { addModifier, removeModifier, setModifierParam } from "../../src/document/stack";
 import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 
@@ -160,7 +161,7 @@ describe("keys in scene files", () => {
     expect(sceneToJson(scene).time).toEqual({ fps: 24, start: -10, end: 240 });
     expect(Object.keys(sceneToJson(newScene()))).not.toContain("time");
     const compute = new ComputeClient();
-    const { decodeSceneFile, encodeSceneFile } = await import("../../src/format/sceneFile");
+    const { decodeSceneFile, encodeSceneFile } = await import("../../src/files/scene/sceneFile");
     expect((await decodeSceneFile(await encodeSceneFile(scene, [], compute), compute)).scene).toEqual(scene);
   });
 
