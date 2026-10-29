@@ -12,7 +12,8 @@ import {
 import { defaults } from "../../src/geometry/objects/params";
 import { MODIFIERS } from "../../src/geometry/modifiers/registry";
 import { relaxVertices } from "../../src/geometry/uv/relax";
-import { stitchEdges, weldVertices } from "../../src/geometry/uv/sewing";
+import { breakEdges, stitchEdges, weldVertices } from "../../src/geometry/uv/sewing";
+import { unfoldIslands } from "../../src/geometry/uv/unfold";
 import {
   cornersOf, edgeAt, edgesIn, isOpen, islandFaces, uvTopology, vertexAt, vertexPoint, verticesIn, verticesOf,
 } from "../../src/geometry/uv/topology";
@@ -117,6 +118,12 @@ describe("Unwrap UVW's input", () => {
     expect(evaluateNode(scene.nodes[0] as GeometryNode).notes.get("m1")).toBeUndefined();
     expect(evaluateNode(two(1, 2)).notes.get("m1")).toBe(UNWRAP_CHANGED_NOTE);
     expect(nodeFromJson(nodeToJson(scene.nodes[0]!))).toEqual(scene.nodes[0]);
+    // 0.0.21 keeps the fingerprint and its checksum as fields it does not know, writing them back as they were
+    // after mapping changed faces afresh: the checksum then shows the fingerprint is not the new coordinates'.
+    const remapped = flattenMapping(stackInput(two(1, 2), "m1"));
+    const json = nodeToJson(scene.nodes[0]!) as { params: object; modifiers: Record<string, unknown>[] };
+    const older = { ...json, params: { ...json.params, width_segments: 1, length_segments: 2 }, modifiers: json.modifiers.map((entry) => ({ ...entry, uvs: uvsToText(remapped) })) };
+    expect([json.modifiers[0]!.uvs_checksum !== undefined, evaluateNode(nodeFromJson(older) as GeometryNode).notes.get("m1")]).toEqual([true, undefined]);
   });
 });
 
@@ -167,6 +174,12 @@ describe("Unwrap UVW sub-objects", () => {
     // A plane's border has no sister across a seam to stitch to.
     const flat = plane();
     expect(stitchEdges(flat, flat.uvs!, [flat.faceStarts[0]!])).toBeUndefined();
+    // Stitching every edge of a sphere flattened into hundreds of charts closes them all into one island.
+    const sphere = stackInput(nodeFromJson({ id: "n2", kind: "sphere", name: "Sphere001", color: "#1a9a70", modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
+    const charted = flattenMapping(sphere, 10);
+    expect(uvTopology(sphere, charted).islands).toBeGreaterThan(100);
+    const joined = uvTopology(sphere, stitchEdges(sphere, charted, Array.from({ length: sphere.faceVertices.length }, (_, side) => side))!);
+    expect([joined.islands, joined.edges.filter(isOpen).length]).toEqual([1, 0]);
   });
 
   it("relax a dragged vertex back towards even edges, its border kept still", () => {
@@ -195,5 +208,70 @@ describe("Unwrap UVW sub-objects", () => {
     const all = { minU: -1, minV: -1, maxU: 2, maxV: 2 };
     expect([verticesIn(topology, flat.uvs!, all).length, edgesIn(topology, flat.uvs!, all).length]).toEqual([25, 40]);
     expect([...verticesOf(topology, "edge", [flat.faceStarts[0]!])].length).toBe(2);
+  });
+
+  /** The plane's shared edges along its middle column of vertices, each named by one of its corner edges. */
+  const middleColumn = (flat: PolyMesh, uvs: Float32Array) => {
+    const topology = uvTopology(flat, uvs);
+    const columns = [...new Set(topology.corners.map((_, vertex) => Math.round(vertexPoint(topology, uvs, vertex)[0] * 1e6)))].sort((a, b) => a - b);
+    const middle = columns[2]! / 1e6;
+    return topology.edges.filter((edge) => !isOpen(edge) && [edge.a, edge.b].every((vertex) => Math.abs(vertexPoint(topology, uvs, vertex)[0] - middle) < 1e-6)).map((edge) => edge.sides[0]!);
+  };
+
+  it("break a seam along a run of shared edges, parting an island it crosses from border to border", () => {
+    const flat = plane();
+    const cut = middleColumn(flat, flat.uvs!);
+    expect(cut.length).toBe(4);
+    const parted = breakEdges(flat, flat.uvs!, cut)!;
+    expect([uvTopology(flat, parted).islands, uvTopology(flat, parted).edges.filter(isOpen).length]).toEqual([2, 16 + 8]);
+    // One edge alone inside the island has no vertex where its faces part.
+    expect(breakEdges(flat, flat.uvs!, [cut[1]!])).toBeUndefined();
+  });
+
+  it("unfold a squashed, sheared mapping of a flat island back to the model's own shape, the way the model winds", () => {
+    const flat = plane();
+    const squashed = transformCorners(flat.uvs!, Array.from({ length: flat.faceVertices.length }, (_, corner) => corner), [1, 0, 0.3, 0.2, 0.1, 0.1]);
+    const { uvs, closed } = unfoldIslands(flat, squashed);
+    expect(closed).toBe(0);
+    for (let face = 0; face < faceCount(flat); face += 1) {
+      const ratios = sides(flat, uvs!, face).map((length, index) => length / sides(flat, flat.uvs!, face)[index]!);
+      expect(Math.max(...ratios) - Math.min(...ratios)).toBeLessThan(1e-3);
+    }
+    const winding = (coords: Float32Array) => {
+      let total = 0;
+      for (let face = 0; face < faceCount(flat); face += 1) {
+        for (let corner = flat.faceStarts[face]!, end = flat.faceStarts[face + 1]!; corner < end; corner += 1) {
+          const next = corner + 1 < end ? corner + 1 : flat.faceStarts[face]!;
+          total += coords[corner * 2]! * coords[next * 2 + 1]! - coords[next * 2]! * coords[corner * 2 + 1]!;
+        }
+      }
+      return Math.sign(total);
+    };
+    expect(winding(uvs!)).toBe(winding(flat.uvs!));
+  });
+
+  it("leave a closed island with no seam as it is, and open one along the seam Break cut", () => {
+    const sphere = stackInput(nodeFromJson({ id: "n2", kind: "sphere", name: "Sphere001", color: "#1a9a70", modifiers: [{ id: "m1", kind: "unwrap", params: {} }] }) as GeometryNode, "m1");
+    const charted = flattenMapping(sphere, 10);
+    const whole = stitchEdges(sphere, charted, Array.from({ length: sphere.faceVertices.length }, (_, side) => side))!;
+    expect(unfoldIslands(sphere, whole)).toEqual({ closed: 1, folded: 0 });
+    // Cut from pole to pole along one meridian: the model's vertices with x = 0 and y > 0.
+    const topology = uvTopology(sphere, whole);
+    const on = (vertex: number) => { const at = topology.modelVertex[vertex]! * 3; return Math.abs(sphere.positions[at]!) < 1e-4 && sphere.positions[at + 1]! > -1e-4; };
+    const meridian = topology.edges.filter((edge) => on(edge.a) && on(edge.b)).map((edge) => edge.sides[0]!);
+    const opened = unfoldIslands(sphere, breakEdges(sphere, whole, meridian)!);
+    const after = uvTopology(sphere, opened.uvs!);
+    let flipped = 0, triangles = 0;
+    for (let face = 0; face < faceCount(sphere); face += 1) {
+      const from = sphere.faceStarts[face]!, to = sphere.faceStarts[face + 1]!;
+      for (let corner = from + 1; corner + 1 < to; corner += 1) {
+        const [a, b, c] = [from, corner, corner + 1].map((at) => [opened.uvs![at * 2]!, opened.uvs![at * 2 + 1]!]) as [number[], number[], number[]];
+        const turn = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!);
+        triangles += 1;
+        if (turn < 0) flipped += 1;
+      }
+    }
+    // One island still, open along both sides of the cut, every triangle wound as the model winds it.
+    expect([opened.closed, opened.folded, after.islands, after.edges.filter(isOpen).length, flipped, triangles]).toEqual([0, 0, 1, 2 * meridian.length, 0, 960]);
   });
 });

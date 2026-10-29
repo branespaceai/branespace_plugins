@@ -2,6 +2,7 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { sceneAt } from "../../src/document/animation";
+import { removeNodes } from "../../src/document/edits";
 import { type ObjectNode, type SceneNode, type Vec3 } from "../../src/document/nodes";
 import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
@@ -46,5 +47,13 @@ describe("IK", () => {
     expect(object(applied, "n1").animation?.rotation?.map((key) => key.frame)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(at(sceneAt(applied, 10), "n3").distanceTo(new Vector3(10, 10, 0))).toBeLessThan(1e-3);
     expect(applyIk(arm(), "n3", 0, 10)).toBeUndefined();
+  });
+
+  it("lets go of a deleted goal and of deleted members of named selection sets, whose ids later objects may get", () => {
+    const follow = nodeFromJson({ id: "n4", kind: "dummy", name: "Dummy001" });
+    const bound = { ...setIk(arm(follow), "n3", (ik) => ({ ...ik, follow: "n4" })), selectionSets: [{ name: "Arm", nodes: ["n1", "n4"] }] };
+    const removed = removeNodes(bound, new Set(["n4"]));
+    expect([object(removed, "n3").ik?.follow, removed.selectionSets]).toEqual([undefined, [{ name: "Arm", nodes: ["n1"] }]]);
+    expect(applyIk({ ...removed, nodes: [...removed.nodes, nodeFromJson({ id: "n4", kind: "box", name: "Box001", color: "#1a9a70" })] }, "n3", 0, 10)).toBeUndefined();
   });
 });

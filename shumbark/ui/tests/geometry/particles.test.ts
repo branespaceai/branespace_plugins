@@ -65,6 +65,16 @@ describe("particle systems", () => {
     expect(faceCount(exported.meshes.find((mesh) => mesh.name === "Spray001")!.mesh)).toBe(4);
   });
 
+  it("slide off a Deflector's edge when Wind pushes them along it, and fall on from there", () => {
+    // Wind turned to blow along +X, as hard as Gravity pulls down, onto a 40 by 40 deflector 50 below.
+    const wind = nodeFromJson({ id: "n4", kind: "wind", name: "Wind001", params: { strength: 1 }, transform: { position: [0, 0, 0], rotation: [0, -90, 0] } });
+    const scene = sceneOf(spray({ life: 1000 }), warp("n2", "gravity", { strength: 1 }), warp("n3", "deflector", { width: 40, length: 40, bounce: 0 }, [0, 0, -50]), wind);
+    const bound = ["n2", "n3", "n4"].reduce((current, id) => bindWarp(current, "n1", id), scene);
+    // Sliding, the drop lies along the way it moves, on the deflector; past its edge it falls.
+    expect(Math.abs(height(shown(bound, 10)) + 50)).toBeLessThan(1);
+    expect(height(shown(bound, 100))).toBeLessThan(-200);
+  });
+
   it("let go of a space warp that is deleted, so a later object with its id is not bound", () => {
     const scene = bindWarp(sceneOf(spray(), warp("n2", "gravity", { strength: 1 })), "n1", "n2");
     expect((removeNodes(scene, new Set(["n2"])).nodes[0] as GeometryNode).warps).toBeUndefined();

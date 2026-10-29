@@ -43,6 +43,7 @@ export function FloatingWindow(props: FloatingWindowProps) {
       </Button>
     </header>
     <div class="sb-floating-body">{props.children}</div>
-    <Show when={props.footer}><footer class="sb-floating-footer">{props.footer}</footer></Show>
+    {/* The footer prop is read once: each read of a JSX prop makes its elements again. */}
+    <Show when={props.footer}>{(footer) => <footer class="sb-floating-footer">{footer()}</footer>}</Show>
   </div>;
 }

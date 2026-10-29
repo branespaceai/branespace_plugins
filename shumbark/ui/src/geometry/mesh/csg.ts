@@ -5,8 +5,9 @@
  * the result's corners are welded where they meet again, and the pieces each face was split into are joined
  * back into one face where they still meet, so the wireframe shows faces rather than the partition. The meshes
  * should be closed: open ones give open results. Faces that bend out of their plane go in as triangles, faces of
- * a mirrored operand are turned round, and what lies beyond the box round the other solid is not clipped at all.
- * A boolean that would take more than a few seconds stops and says so instead.
+ * a mirrored operand are turned round, and what lies beyond the box round the other solid is not clipped at all
+ * (the corners its clipped neighbours gain along their shared edges are put into its edges afterwards). A boolean
+ * that would take more than a few seconds stops and says so instead.
  */
 import { choice, type ParamSpec } from "../objects/params";
 import { faceCount, materialId, meshBounds, triangulateCorners, type PolyMesh } from "./polymesh";
@@ -339,6 +340,41 @@ function joinPieces(loops: number[][], points: readonly Point[], normal: Point, 
   return joined;
 }
 
+/**
+ * Corners lying along another face's edge put into that edge, so neighbouring faces share their edges again where
+ * only one of them was cut (the other lay beyond the box round the other solid). Only an edge with no twin running
+ * the other way can lack a corner, and only the ends of such edges can be the corners it lacks.
+ */
+function closeTJunctions(starts: readonly number[], vertices: readonly number[], points: readonly Point[], epsilon: number): { starts: number[]; vertices: number[] } {
+  const visit = (each: (corner: number, a: number, b: number) => void) => {
+    for (let face = 0; face + 1 < starts.length; face += 1) {
+      const from = starts[face]!, to = starts[face + 1]!;
+      for (let corner = from; corner < to; corner += 1) each(corner, vertices[corner]!, vertices[corner + 1 < to ? corner + 1 : from]!);
+    }
+  };
+  const directed = new Set<number>();
+  visit((_, a, b) => directed.add(a * points.length + b));
+  const lonely: [number, number, number][] = [];
+  const ends = new Set<number>();
+  visit((corner, a, b) => { if (!directed.has(b * points.length + a)) { lonely.push([corner, a, b]); ends.add(a).add(b); } });
+  const candidates = [...ends];
+  const inserted = new Map<number, number[]>();
+  for (const [corner, a, b] of lonely) {
+    const p = points[a]!, q = points[b]!;
+    const near = (r: Point) => [0, 1, 2].every((axis) => r[axis]! >= Math.min(p[axis]!, q[axis]!) - epsilon && r[axis]! <= Math.max(p[axis]!, q[axis]!) + epsilon);
+    const on = candidates.filter((c) => c !== a && c !== b && near(points[c]!) && between(p, q, points[c]!, epsilon));
+    const distance = (vertex: number) => { const r = points[vertex]!; return (r[0] - p[0]) ** 2 + (r[1] - p[1]) ** 2 + (r[2] - p[2]) ** 2; };
+    if (on.length) inserted.set(corner, on.sort((x, y) => distance(x) - distance(y)));
+  }
+  if (inserted.size === 0) return { starts: [...starts], vertices: [...vertices] };
+  const nextStarts = [0], nextVertices: number[] = [];
+  for (let face = 0; face + 1 < starts.length; face += 1) {
+    for (let corner = starts[face]!; corner < starts[face + 1]!; corner += 1) nextVertices.push(vertices[corner]!, ...(inserted.get(corner) ?? []));
+    nextStarts.push(nextVertices.length);
+  }
+  return { starts: nextStarts, vertices: nextVertices };
+}
+
 /** Polygons as a mesh, corners within `epsilon` (a hundred-thousandth unless given) of each other welded into one vertex. */
 export function polygonsMesh(polygons: readonly Polygon[], epsilon = EPSILON): PolyMesh {
   const index = new Map<string, number>();
@@ -370,8 +406,9 @@ export function polygonsMesh(polygons: readonly Polygon[], epsilon = EPSILON): P
       ids.push(material);
     }
   }
+  const closed = closeTJunctions(starts, vertices, points, epsilon);
   return {
-    positions: Float32Array.from(positions), faceStarts: Uint32Array.from(starts), faceVertices: Uint32Array.from(vertices), smoothing: Uint32Array.from(smoothing),
+    positions: Float32Array.from(positions), faceStarts: Uint32Array.from(closed.starts), faceVertices: Uint32Array.from(closed.vertices), smoothing: Uint32Array.from(smoothing),
     ...(ids.some((id) => id !== 1) ? { materialIds: Uint32Array.from(ids) } : {}),
   };
 }

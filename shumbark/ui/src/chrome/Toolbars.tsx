@@ -41,13 +41,24 @@ function roving(orientation: "horizontal" | "vertical", buttons: () => readonly 
   return { stop, onKeyDown, onFocusIn };
 }
 
+/**
+ * Pressing a bar's button, handle or tab with the pointer leaves the keyboard focus where it was (in a viewport,
+ * say), so the Studio's keys go on working; the keyboard reaches the bars with Tab.
+ */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+/** Whether `element` has the focus from the keyboard (a browser without :focus-visible counts every focus). */
+const keyboardFocus = (element: Element) => { try { return element.matches(":focus-visible"); } catch { return true; } };
+
 function BarButton(props: { item: ToolButton; stop: string | undefined; onHelp: Help }) {
   const hint = () => props.item.hint ?? props.item.label;
   return <Button variant="quiet" size="small" class="sb-bar-button" data-id={props.item.id}
     aria-label={props.item.label} title={props.item.shortcut ? `${props.item.label} (${props.item.shortcut})` : props.item.label}
     aria-pressed={props.item.pressed} data-active={props.item.pressed ? "" : undefined} disabled={!props.item.enabled}
-    tabIndex={props.stop === props.item.id ? 0 : -1} onClick={() => props.item.run()}
-    onPointerEnter={() => props.onHelp(hint())} onFocus={() => props.onHelp(hint())} onBlur={() => props.onHelp(undefined)}>
+    tabIndex={props.stop === props.item.id ? 0 : -1} onMouseDown={keepFocus}
+    // The help line gives way to what the button did, which the prompt then says.
+    onClick={() => { props.onHelp(undefined); props.item.run(); }}
+    onPointerEnter={() => props.onHelp(hint())} onFocus={(event) => { if (keyboardFocus(event.currentTarget)) props.onHelp(hint()); }}
+    onBlur={() => props.onHelp(undefined)}>
     <Show when={props.item.icon} fallback={<span class="sb-bar-text" aria-hidden="true">{props.item.text}</span>}>{(icon) => <ToolIcon name={icon()} />}</Show>
   </Button>;
 }
@@ -62,10 +73,12 @@ export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string
   const bar = roving("horizontal", () => props.groups.flatMap((group) => (folded().has(group.id) ? [] : group.buttons)));
   return <div class="sb-status-line" role="toolbar" aria-label={props.label ?? "Status line"} data-end={props.end ? "" : undefined}
     onKeyDown={bar.onKeyDown} onFocusIn={bar.onFocusIn} onPointerLeave={() => props.onHelp(undefined)}>
-    <Index each={props.groups}>{(group) => {
+    <Index each={props.groups}>{(group, index) => {
       const open = () => !folded().has(group().id);
       return <div class="sb-bar-group" role="group" aria-label={group().label} data-group={group().id}>
-        <button type="button" class="sb-bar-handle" tabIndex={-1} aria-expanded={open()} data-folded={open() ? undefined : ""}
+        {/* With every group folded (or nothing to press), the first handle is the bar's stop for Tab. */}
+        <button type="button" class="sb-bar-handle" tabIndex={index === 0 && bar.stop() === undefined ? 0 : -1} onMouseDown={keepFocus}
+          aria-expanded={open()} data-folded={open() ? undefined : ""}
           aria-label={`${open() ? "Fold away" : "Show"} ${group().label}`} title={`${open() ? "Fold away" : "Show"} ${group().label}`}
           onClick={() => fold(group().id)} />
         <Show when={open()}>
@@ -90,28 +103,27 @@ function ButtonBar(props: { label: string; groups: readonly ToolGroup[]; orienta
 }
 
 /**
- * The bars under the menus. The status line's groups, the shelf's tabs and the status line's far-end groups share
- * one row, which wraps the tabs onto a row of their own where the frame is too narrow for all three; the chosen
- * shelf's buttons fill the row below.
+ * The bars under the menus, side by side on one band: the status line's groups, the shelf (its tabs over the
+ * chosen tab's buttons) and the status line's far-end groups.
  */
 export function TopBars(props: { status: readonly ToolGroup[]; shelf: readonly ToolGroup[]; onHelp: Help }) {
   const [tab, setTab] = createSignal(untrack(() => props.shelf[0]?.id) ?? "");
   const main = createMemo(() => props.status.filter((group) => !group.end));
   const end = createMemo(() => props.status.filter((group) => group.end));
   return <Tabs class="br-tabs sb-top-bars" value={tab()} onChange={setTab}>
-    <div class="sb-command-row">
-      <StatusLine groups={main()} onHelp={props.onHelp} />
+    <StatusLine groups={main()} onHelp={props.onHelp} />
+    <div class="sb-shelf">
       <Tabs.List class="br-tab-list sb-shelf-tabs" aria-label="Shelves">
-        <Index each={props.shelf}>{(shelf) => <Tabs.Trigger class="br-tab sb-shelf-tab" value={shelf().id}>{shelf().label}</Tabs.Trigger>}</Index>
+        <Index each={props.shelf}>{(shelf) => <Tabs.Trigger class="br-tab sb-shelf-tab" value={shelf().id} onMouseDown={keepFocus}>{shelf().label}</Tabs.Trigger>}</Index>
         <Tabs.Indicator class="br-tab-indicator" />
       </Tabs.List>
-      <Show when={end().length > 0}><StatusLine groups={end()} label="Windows" end onHelp={props.onHelp} /></Show>
+      <Index each={props.shelf}>{(shelf) =>
+        <Tabs.Content class="sb-shelf-content" value={shelf().id}>
+          <ButtonBar label={`${shelf().label} shelf`} groups={[shelf()]} orientation="horizontal" class="sb-shelf-row" onHelp={props.onHelp} />
+        </Tabs.Content>}
+      </Index>
     </div>
-    <Index each={props.shelf}>{(shelf) =>
-      <Tabs.Content class="sb-shelf-content" value={shelf().id}>
-        <ButtonBar label={`${shelf().label} shelf`} groups={[shelf()]} orientation="horizontal" class="sb-shelf-row" onHelp={props.onHelp} />
-      </Tabs.Content>}
-    </Index>
+    <Show when={end().length > 0}><StatusLine groups={end()} label="Windows" end onHelp={props.onHelp} /></Show>
   </Tabs>;
 }
 

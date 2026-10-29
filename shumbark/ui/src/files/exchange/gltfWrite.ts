@@ -5,8 +5,10 @@
  * Meshes carry positions, normals from the smoothing groups, and their triangles; materials become
  * metallic-roughness materials (objects without one get one in their wire colour); cameras become
  * perspective cameras. Lights are left out, as glTF lights fade with distance and Studio lights do not.
+ * Objects that move over the time segment get one animation, sampled at every frame. A skinned mesh is a node of
+ * its own at the top, its vertices where the skin bound them, with the four bones that move each vertex most.
  */
-import { Color, type Matrix4 } from "three";
+import { Color, Matrix4, Quaternion } from "three";
 import { MATERIAL_PARAMS, physical, type Material } from "../../document/materials";
 import type { Transform } from "../../document/nodes";
 import { rotationQuaternion } from "../../document/transforms";
@@ -19,11 +21,11 @@ type Json = Record<string, unknown>;
 /** Marks the root node that only turns the scene's axes, so reading the file back does not make it a dummy. */
 export const AXES_MARK = "shumbark_axes";
 
-/** Positions and normals per distinct (vertex, normal) pair, and the triangles over them. */
-function meshData(mesh: PolyMesh): { positions: Float32Array; normals: Float32Array; indices: Uint32Array; min: number[]; max: number[] } {
+/** Positions and normals per distinct (vertex, normal) pair, the mesh vertex each came from, and the triangles over them. */
+function meshData(mesh: PolyMesh): { positions: Float32Array; normals: Float32Array; sources: number[]; indices: Uint32Array; min: number[]; max: number[] } {
   const normal = cornerNormals(mesh);
   const corners = mesh.faceVertices.length;
-  const positions: number[] = [], normals: number[] = [];
+  const positions: number[] = [], normals: number[] = [], sources: number[] = [];
   const slot = new Int32Array(corners);
   // Corners of one vertex that share a normal share an output vertex; the lists stay short.
   const byVertex = new Map<number, number[]>();
@@ -36,6 +38,7 @@ function meshData(mesh: PolyMesh): { positions: Float32Array; normals: Float32Ar
       found = positions.length / 3;
       positions.push(mesh.positions[vertex * 3]!, mesh.positions[vertex * 3 + 1]!, mesh.positions[vertex * 3 + 2]!);
       normals.push(nx, ny, nz);
+      sources.push(vertex);
       seen.push(found);
       byVertex.set(vertex, seen);
     }
@@ -49,8 +52,11 @@ function meshData(mesh: PolyMesh): { positions: Float32Array; normals: Float32Ar
     min[at % 3] = Math.min(min[at % 3]!, Math.fround(positions[at]!));
     max[at % 3] = Math.max(max[at % 3]!, Math.fround(positions[at]!));
   }
-  return { positions: new Float32Array(positions), normals: new Float32Array(normals), indices, min, max };
+  return { positions: new Float32Array(positions), normals: new Float32Array(normals), sources, indices, min, max };
 }
+
+/** The scene's Z up turned into glTF's Y up, as the root node turns it. */
+const Y_UP = new Matrix4().makeRotationX(-Math.PI / 2);
 
 /** The scene as glTF: a .glb container, or .gltf text whose buffer is a base64 data URI. */
 export function writeGltf(scene: ExportScene, binary: boolean): Blob {
@@ -68,10 +74,11 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   const chunks: Uint8Array[] = [];
   let length = 0;
   const bufferViews: Json[] = [], accessors: Json[] = [];
-  const append = (data: Uint8Array, target: number) => {
+  /** Data into the buffer, as a view; `target` says what vertex data or indices it holds (none for animation and skins). */
+  const append = (data: Uint8Array, target?: number) => {
     const pad = (4 - (length % 4)) % 4;
     if (pad) { chunks.push(new Uint8Array(pad)); length += pad; }
-    bufferViews.push({ buffer: 0, byteOffset: length, byteLength: data.byteLength, target });
+    bufferViews.push({ buffer: 0, byteOffset: length, byteLength: data.byteLength, ...(target === undefined ? {} : { target }) });
     chunks.push(data);
     length += data.byteLength;
     return bufferViews.length - 1;
@@ -120,10 +127,12 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   const nodes: Json[] = [{}];
   const roots: number[] = [];
   const children = new Map<number, number[]>();
-  for (const entry of scene.nodes) {
+  const skinned = new Set((scene.skins ?? []).map((skin) => skin.node));
+  for (const [index, entry] of scene.nodes.entries()) {
     const at = nodes.length;
     const node: Json = { name: entry.name, ...trs(entry.camera === undefined ? entry.transform : { ...entry.transform, scale: [1, 1, 1] }) };
-    const mesh = entry.mesh === undefined ? undefined : meshFor(entry.mesh, entry.offset);
+    // A skinned object's mesh goes with its skin, at the top; the node keeps its place for what hangs from it.
+    const mesh = entry.mesh === undefined || skinned.has(index) ? undefined : meshFor(entry.mesh, entry.offset);
     if (mesh !== undefined) node.mesh = mesh;
     const camera = entry.camera === undefined ? undefined : scene.cameras[entry.camera];
     if (camera) {
@@ -140,6 +149,38 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   for (const [parent, list] of children) nodes[parent] = { ...nodes[parent], children: list };
   // A quarter turn about X takes the scene's Z up to glTF's Y up; the mark tells imports that the node holds nothing else.
   nodes[0] = { name: scene.name, rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], ...(roots.length ? { children: roots } : {}), extras: { [AXES_MARK]: true } };
+  const skins: Json[] = [], tops: number[] = [];
+  for (const skin of scene.skins ?? []) {
+    // Its vertices stand in the glTF world as the skin bound them, its node at the top with no transform: viewers
+    // that ignore a skinned node's own transform, as glTF asks, and those that apply it then show the same thing.
+    const object = scene.meshes[scene.nodes[skin.node]!.mesh!]!;
+    const data = meshData(transformMesh(skin.mesh, Y_UP.clone().multiply(skin.bind)));
+    if (data.indices.length === 0) continue;
+    const count = data.positions.length / 3;
+    const joints = new Uint16Array(count * 4), weights = new Float32Array(count * 4);
+    data.sources.forEach((source, vertex) => {
+      joints.set(skin.bones.subarray(source * 4, source * 4 + 4), vertex * 4);
+      weights.set(skin.weights.subarray(source * 4, source * 4 + 4), vertex * 4);
+    });
+    const wide = count > 65535;
+    accessors.push({ bufferView: append(bytesOf(data.positions), 34962), componentType: 5126, count, type: "VEC3", min: data.min, max: data.max });
+    accessors.push({ bufferView: append(bytesOf(data.normals), 34962), componentType: 5126, count, type: "VEC3" });
+    accessors.push({ bufferView: append(bytesOf(joints), 34962), componentType: 5123, count, type: "VEC4" });
+    accessors.push({ bufferView: append(bytesOf(weights), 34962), componentType: 5126, count, type: "VEC4" });
+    accessors.push({ bufferView: append(bytesOf(wide ? data.indices : Uint16Array.from(data.indices)), 34963), componentType: wide ? 5125 : 5123, count: data.indices.length, type: "SCALAR" });
+    const first = accessors.length - 5;
+    meshes.push({ name: object.name, primitives: [{
+      attributes: { POSITION: first, NORMAL: first + 1, JOINTS_0: first + 2, WEIGHTS_0: first + 3 }, indices: first + 4, material: materialFor(object.material, object.color), mode: 4,
+    }] });
+    // Each bone's inverse bind matrix takes the bound vertices from the glTF world into the bone's own space.
+    const inverse = new Float32Array(skin.binds.length * 16);
+    skin.binds.forEach((bind, joint) => inverse.set(Y_UP.clone().multiply(bind).invert().elements, joint * 16));
+    accessors.push({ bufferView: append(bytesOf(inverse)), componentType: 5126, count: skin.binds.length, type: "MAT4" });
+    skins.push({ name: object.name, joints: skin.joints.map((joint) => joint + 1), inverseBindMatrices: accessors.length - 1 });
+    tops.push(nodes.length);
+    nodes.push({ name: object.name, mesh: meshes.length - 1, skin: skins.length - 1 });
+  }
+  const animations = scene.animation ? [animationJson(scene, append, accessors, bytesOf)] : [];
   const pad = (4 - (length % 4)) % 4;
   if (pad) { chunks.push(new Uint8Array(pad)); length += pad; }
   const bin = new Uint8Array(length);
@@ -147,8 +188,9 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   for (const chunk of chunks) { bin.set(chunk, at); at += chunk.byteLength; }
   const json: Json = {
     asset: { version: "2.0", generator: scene.generator },
-    scene: 0, scenes: [{ name: scene.name, nodes: [0] }], nodes,
+    scene: 0, scenes: [{ name: scene.name, nodes: [0, ...tops] }], nodes,
     ...(meshes.length ? { meshes } : {}), ...(materials.length ? { materials } : {}), ...(cameras.length ? { cameras } : {}),
+    ...(skins.length ? { skins } : {}), ...(animations.length ? { animations } : {}),
     ...(accessors.length ? { accessors, bufferViews } : {}),
     ...(length ? { buffers: [{ byteLength: length, ...(binary ? {} : { uri: `data:application/octet-stream;base64,${base64(bin)}` }) }] } : {}),
     ...(materials.some((material) => "extensions" in material) ? { extensionsUsed: ["KHR_materials_specular"] } : {}),
@@ -177,6 +219,41 @@ function glb(text: string, bin: Uint8Array): Blob {
     out.set(bin, 28 + jsonLength);
   }
   return new Blob([out], { type: "model/gltf-binary" });
+}
+
+/**
+ * The animation: one sampler per moving part of each moving node (its translation, rotation or scale), all on the
+ * same times, straight from frame to frame. A camera's scale stays out, as its node has none.
+ */
+function animationJson(scene: ExportScene, append: (data: Uint8Array, target?: number) => number, accessors: Json[],
+  bytesOf: (array: Float32Array) => Uint8Array): Json {
+  const { times, tracks } = scene.animation!;
+  accessors.push({ bufferView: append(bytesOf(Float32Array.from(times))), componentType: 5126, count: times.length, type: "SCALAR", min: [times[0]!], max: [times.at(-1)!] });
+  const input = accessors.length - 1;
+  const samplers: Json[] = [], channels: Json[] = [];
+  const add = (node: number, path: string, values: Float32Array, type: string) => {
+    accessors.push({ bufferView: append(bytesOf(values)), componentType: 5126, count: times.length, type });
+    samplers.push({ input, output: accessors.length - 1, interpolation: "LINEAR" });
+    channels.push({ sampler: samplers.length - 1, target: { node: node + 1, path } });
+  };
+  const varies = (values: Float32Array, size: number) => values.some((value, at) => Math.abs(value - values[at % size]!) > 1e-6 * Math.max(1, Math.abs(value)));
+  for (const { node, transforms } of tracks) {
+    const translation = Float32Array.from(transforms.flatMap((transform) => transform.position));
+    // Each quaternion on the side of the last, so playback turns the short way between frames.
+    const rotation = new Float32Array(transforms.length * 4);
+    const turn = new Quaternion(), last = new Quaternion();
+    transforms.forEach((transform, at) => {
+      rotationQuaternion(transform.rotation, turn);
+      if (at > 0 && turn.dot(last) < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w);
+      rotation.set([turn.x, turn.y, turn.z, turn.w], at * 4);
+      last.copy(turn);
+    });
+    const scale = Float32Array.from(transforms.flatMap((transform) => transform.scale));
+    if (varies(translation, 3)) add(node, "translation", translation, "VEC3");
+    if (varies(rotation, 4)) add(node, "rotation", rotation, "VEC4");
+    if (scene.nodes[node]!.camera === undefined && varies(scale, 3)) add(node, "scale", scale, "VEC3");
+  }
+  return { name: scene.name, samplers, channels };
 }
 
 function trs(transform: Transform): Json {

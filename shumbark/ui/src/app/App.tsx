@@ -97,11 +97,13 @@ function kindLabel(node: ObjectNode): string {
   return PRIMITIVES[node.kind].label;
 }
 
-function isTypingTarget(target: EventTarget | null): boolean {
+function isTypingTarget(target: EventTarget | null, command: Command): boolean {
   if (!(target instanceof Element)) return false;
   if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return true;
-  // Menus, listboxes and dialogs handle their own keys (type-ahead, arrows, Escape).
-  return target.closest('[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"]') !== null;
+  // Menus, listboxes and dialogs handle their own keys (type-ahead, arrows, Escape). A floating window, which
+  // leaves the Studio in use, lets undo and redo through: what is done in it is undone like anything else.
+  const owner = target.closest('[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"]');
+  return owner !== null && !(owner.getAttribute("aria-modal") === "false" && (command === "undo" || command === "redo"));
 }
 
 /** Shumbark Studio 3D: the main menu and tools, four viewports, the Command Panel and the status bar. */
@@ -182,6 +184,17 @@ export function App(props: { view?: BraneView }) {
     const next = new Set(set);
     if (on) next.add(id); else next.delete(id);
     return next;
+  });
+  /**
+   * The windows that edit one object, named by its id, close with each new or opened document, whose objects get
+   * the same ids again, and when their object leaves the scene; the Modify panel's stack entries start afresh too.
+   */
+  const forgetDocument = () => { setUnwrap(undefined); setCheckered(new Set<string>()); setCurve(undefined); editing.stack.reset(); };
+  createEffect(() => {
+    const scene = session.scene(), open = unwrap(), loft = curve();
+    const edited = open && nodeById(scene, open.node);
+    if (open && !(edited && isGeometry(edited) && edited.modifiers.some((entry) => entry.id === open.modifier))) setUnwrap(undefined);
+    if (loft && nodeById(scene, loft.loft)?.type !== "loft") setCurve(undefined);
   });
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
@@ -286,8 +299,8 @@ export function App(props: { view?: BraneView }) {
   };
 
   const actions: MenuActions = {
-    newScene: () => guard(() => { session.newDocument(); resetViews(); }),
-    open: () => guard(() => { void session.open().then((opened) => { if (opened) resetViews(); }); }),
+    newScene: () => guard(() => { session.newDocument(); resetViews(); forgetDocument(); }),
+    open: () => guard(() => { void session.open().then((opened) => { if (opened) { resetViews(); forgetDocument(); } }); }),
     save: () => { void session.save(); },
     saveAs: () => { void session.saveAs(); },
     exportDescription: () => { void session.exportDescription(); },
@@ -420,9 +433,10 @@ export function App(props: { view?: BraneView }) {
     toggleIk: () => editing.toggleIk(),
     navigate: (next) => setTool((current) => (current === next ? "select" : next)),
     addModifier: (kind) => {
+      // A creation step under way stops first, taking the object it was making with it.
+      editing.interrupt();
       const node = modifiable();
       if (!node) return setNotice("Select one object to add a modifier to.");
-      editing.interrupt();
       if (editing.stack.add(node, kind)) setPanelTab("modify");
     },
   };
@@ -490,9 +504,9 @@ export function App(props: { view?: BraneView }) {
     const prevented = event.defaultPrevented;
     // F5 restricts moves to X here; it must never reload the Shell and drop unsaved work, even while typing.
     if (keyCode(event) === "F5" && !event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
-    if (prevented || event.isComposing || dialog() || toolDialog() || isTypingTarget(event.target)) return;
+    if (prevented || event.isComposing || dialog() || toolDialog()) return;
     const command = commandFor(event, mac);
-    if (!command) return;
+    if (!command || isTypingTarget(event.target, command)) return;
     event.preventDefault();
     // Holding , or . steps on through the frames.
     if (!event.repeat || command === "previous_frame" || command === "next_frame") runCommand(command);
@@ -620,7 +634,7 @@ export function App(props: { view?: BraneView }) {
     return undefined;
   };
   const exportScene = (selectedOnly: boolean) =>
-    gatherExport(session.scene(), { generator: GENERATOR, ...(selectedOnly ? { only: new Set(session.selection()) } : {}) });
+    gatherExport(session.scene(), { generator: GENERATOR, stored: session.stored(), ...(selectedOnly ? { only: new Set(session.selection()) } : {}) });
   const exportModel = (choice: ExportChoice) => {
     const scene = exportScene(choice.selectedOnly);
     const info = EXPORT_FORMATS[choice.format];

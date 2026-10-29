@@ -97,12 +97,14 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
 
   /**
    * The level keys (1, 2, 4, 5) and level buttons: choose a level, or stop when it is already chosen. A
-   * parametric object becomes an editable mesh first, as one undo step, so its parts can be edited at once.
+   * parametric object becomes an editable mesh first, as one undo step, so its parts can be edited at once; a
+   * particle system does not, as Convert to Editable Mesh leaves it as it is.
    */
   const editLevel = (next: SubLevel) => {
     const ids = session.selection();
     const node = ids.length === 1 ? geometry(session.scene(), ids[0]) : undefined;
     if (!node) return prompt("Select one object to edit its vertices, edges, polygons or elements.");
+    if (node.type === "particles") return prompt("A particle system has no parts to edit; Tools > Snapshot with Mesh keeps its particles as a mesh.");
     if (node.type === "mesh") return setLevel(level() === next ? undefined : next);
     interrupt();
     session.apply(`Convert ${node.name} to Editable Mesh`, (scene) => collapseNodes(scene, [node.id]));

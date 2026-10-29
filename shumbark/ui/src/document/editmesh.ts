@@ -10,16 +10,21 @@ import { fillLines } from "../geometry/shapes/sweeps";
 import { updateNode, updateNodes } from "./edits";
 import { actedOn, worldMesh } from "../hierarchy/world";
 import { evaluateNode } from "./evaluate";
+import { placementKeys } from "./keying";
 import { nextNodeId, nextNodeName, WIRE_COLORS, type GeometryNode, type MeshNode, type SplineNode } from "./nodes";
 import type { Scene } from "./scene";
 
-/** What a node keeps whatever it becomes: its place, looks, link and pivot, and the controllers and IK joints that move it. */
+/**
+ * What a node keeps whatever it becomes: its place, looks, link and pivot, the controllers and IK joints that move
+ * it, and the keys of where it stands (an editable mesh collapsed into one keeps them too).
+ */
 function kept(node: GeometryNode) {
   const { id, name, transform, color, hidden, frozen, material, parent, offset, motion, ik, extra } = node;
+  const animation = placementKeys(node.animation, motion);
   return {
     id, name, transform, color, hidden, frozen, modifiers: [], extra,
     ...(material === undefined ? {} : { material }), ...(parent === undefined ? {} : { parent }), ...(offset === undefined ? {} : { offset }),
-    ...(motion === undefined ? {} : { motion }), ...(ik === undefined ? {} : { ik }),
+    ...(motion === undefined ? {} : { motion }), ...(ik === undefined ? {} : { ik }), ...(animation === undefined ? {} : { animation }),
   };
 }
 

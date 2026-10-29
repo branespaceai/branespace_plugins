@@ -15,6 +15,9 @@ import { read3ds } from "../../src/files/exchange/tds";
 import { defaults } from "../../src/geometry/objects/params";
 import { faceCount, meshBounds, vertexCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
 import { geometryMatrix } from "../../src/hierarchy/links";
+import { addSkin, addSkinBone, setEnvelope } from "../../src/hierarchy/skin";
+import { shownMesh } from "../../src/hierarchy/world";
+import { sceneAt } from "../../src/document/animation";
 
 const red = { id: "mat1", name: "Red Lacquer", params: { ...defaults(MATERIAL_PARAMS), diffuse: "#c83c28", glossiness: 60, metalness: 20, opacity: 50 }, extraParams: {}, extra: {} };
 const studio = (): Scene => {
@@ -62,6 +65,47 @@ describe("glTF", () => {
     const back = readGltf(new TextEncoder().encode(text), "file");
     expect(back.objects.length).toBe(3);
     expect(exportText(gatherExport(studio(), { generator: "x" }), "glb", "y")).toBeUndefined();
+  });
+
+  it("carries how objects move over the time segment, and skins with their bones and weights, there and back", async () => {
+    const bar = nodeFromJson({ id: "n4", kind: "box", name: "Bar", color: "#1a9a70", params: { width: 40, length: 10, height: 10, width_segments: 8 } });
+    let stored: Scene = { ...newScene(), time: { ...newScene().time, start: 0, end: 10 }, nodes: [
+      nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", animation: {
+        position: [[0, [0, 0, 0], { in: "linear", out: "linear" }], [10, [100, 0, 0], { in: "linear", out: "linear" }]], rotation: [[0, [0, 0, 0]], [10, [0, 0, 90]]] } }),
+      nodeFromJson({ id: "n2", kind: "bone", name: "Bone001", params: { length: 20 }, transform: { position: [-20, 0, 5] } }),
+      nodeFromJson({ id: "n3", kind: "bone", name: "Bone002", params: { length: 20 }, parent: "n2", transform: { position: [20, 0, 0] },
+        animation: { rotation: [[0, [0, 0, 0]], [10, [0, 0, 90]]] } }),
+      bar,
+    ] };
+    stored = setEnvelope(addSkinBone(addSkinBone(addSkin(stored, "n4"), "n4", "n2"), "n4", "n3"), "n4", 2, 30);
+    const bytes = await bytesOf(exportBlob(gatherExport(sceneAt(stored, 0), { generator: "test", stored }), "glb", "y"));
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))));
+    const channels = json.animations[0].channels.map((channel: { target: { node: number; path: string } }) => `${json.nodes[channel.target.node].name}/${channel.target.path}`);
+    expect(channels).toEqual(expect.arrayContaining(["Box001/translation", "Box001/rotation", "Bone002/rotation"]));
+    expect(json.accessors[json.animations[0].samplers[0].input].count).toBe(11);
+    // The skinned bar stands at the top with its own node, both bones and four weights a vertex.
+    const skinned = json.nodes.find((node: { skin?: number }) => node.skin !== undefined);
+    expect([json.scenes[0].nodes.includes(json.nodes.indexOf(skinned)), json.skins[0].joints.map((joint: number) => json.nodes[joint].name)]).toEqual([true, ["Bone001", "Bone002"]]);
+    expect(Object.keys(json.meshes[skinned.mesh].primitives[0].attributes)).toEqual(["POSITION", "NORMAL", "JOINTS_0", "WEIGHTS_0"]);
+    // Back in: the box keyed to where it moves, the bar bending with the bones as the original did.
+    const model = readGltf(bytes, "file");
+    expect(model.notes.filter((note) => /animation|skin/i.test(note))).toEqual([]);
+    const placed = placeModel({ ...newScene(), time: stored.time }, model, { up: model.up, scale: 1 }).scene;
+    const box = placed.nodes.find((node) => node.name === "Box001")!;
+    close([5, 10].flatMap((frame) => (sceneAt(placed, frame).nodes.find((node) => node.id === box.id) as GeometryNode).transform.position), [50, 0, 0, 100, 0, 0], 3);
+    const back = placed.nodes.find((node): node is MeshNode => node.type === "mesh" && node.skin !== undefined)!;
+    expect([back.skin!.bones.length, back.skin!.weights?.amounts.length]).toEqual([2, (back.mesh.positions.length / 3) * 4]);
+    /** The box round the mesh as it stands in the world at frame 10. */
+    const bounds = (scene: Scene, id: string) => {
+      const at = sceneAt(scene, 10), node = at.nodes.find((item) => item.id === id) as GeometryNode;
+      const shown = shownMesh(at, node)!, matrix = geometryMatrix(at, id), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+      for (let vertex = 0; vertex < shown.positions.length / 3; vertex += 1) {
+        new Vector3().fromArray(shown.positions, vertex * 3).applyMatrix4(matrix).toArray().forEach((value, axis) => { low[axis] = Math.min(low[axis]!, value); high[axis] = Math.max(high[axis]!, value); });
+      }
+      return [...low, ...high];
+    };
+    close(bounds(placed, back.id), bounds(stored, "n4"), 1);
   });
 
   it("keeps the tree: links, dummies, groups and pivots apart from their geometry come back where they stood", () => {

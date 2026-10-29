@@ -5,6 +5,8 @@ import { createEditing } from "../../src/app/editing";
 import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
 import { nodeFromJson } from "../../src/document/nodeJson";
+import type { GeometryNode } from "../../src/document/nodes";
+import { addModifier } from "../../src/document/stack";
 import { DocumentSession } from "../../src/app/session";
 import type { ViewportPointer } from "../../src/interaction/tools";
 import { viewCamera } from "../../src/viewports/camera";
@@ -29,6 +31,17 @@ const at = (x: number, y: number): ViewportPointer => ({
 });
 
 describe("editing commands", () => {
+  it("start each stack at its top again for a new or opened document, whose objects get the same ids", () => {
+    const { session, editing } = setup();
+    session.apply("Stack", (scene) => addModifier(addModifier(scene, "n1", "bend", 0).scene, "n1", "taper", 1).scene);
+    const node = () => session.scene().nodes[0] as GeometryNode;
+    const [bend, taper] = node().modifiers.map((entry) => entry.id);
+    editing.stack.choose(node(), bend!);
+    expect(editing.stack.current(node())).toBe(bend);
+    editing.stack.reset();
+    expect(editing.stack.current(node())).toBe(taper);
+  });
+
   it("name deletions after what they delete and bring the selection back on undo", () => {
     const { session, editing } = setup();
     session.select(["n1"]);
@@ -96,6 +109,13 @@ describe("editing commands", () => {
     expect(prompts.at(-1)).toMatch(/^Converted Box n1 to an editable mesh to edit its vertex sub-objects/);
     expect([session.scene().nodes[0]!.type, session.undoLabel(), editing.subs.level()]).toEqual(["mesh", "Convert Box n1 to Editable Mesh", "vertex"]);
     session.undo();
+    // A particle system stays as it is: its particles come and go with the frames.
+    session.apply("Spray", (scene) => addNode(scene, nodeFromJson({ id: "n9", kind: "spray", name: "Spray001", color: "#1a9a70" })));
+    session.select(["n9"]);
+    editing.subs.toggleLevel("vertex");
+    expect([session.scene().nodes.at(-1)!.type, editing.subs.level(), prompts.at(-1)]).toEqual(["particles", undefined, expect.stringMatching(/^A particle system has no parts/)]);
+    session.undo();
+    session.select(["n1"]);
     editing.convertToMesh();
     expect([session.scene().nodes[0]!.type, session.undoLabel()]).toEqual(["mesh", "Convert Box n1 to Editable Mesh"]);
     editing.subs.toggleLevel("vertex");

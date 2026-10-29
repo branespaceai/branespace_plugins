@@ -2,7 +2,7 @@
 import { Matrix4 } from "three";
 import { describe, expect, it } from "vitest";
 import { booleanMesh, booleanPolygons, BooleanTooComplex, meshPolygons, polygonsMesh } from "../../src/geometry/mesh/csg";
-import { faceCount, signedVolume } from "../../src/geometry/mesh/polymesh";
+import { faceCount, signedVolume, type PolyMesh } from "../../src/geometry/mesh/polymesh";
 import { defaults } from "../../src/geometry/objects/params";
 import { primitiveMesh, PRIMITIVES } from "../../src/geometry/objects/primitives";
 
@@ -50,6 +50,27 @@ describe("mesh booleans", () => {
     expect(signedVolume(polygonsMesh(booleanPolygons(a, mirrored, "subtraction_ab")))).toBeCloseTo(62500, 3);
     expect(signedVolume(polygonsMesh(booleanPolygons(a, mirrored, "intersection")))).toBeCloseTo(62500, 3);
     expect(signedVolume(polygonsMesh(booleanPolygons(a, mirrored, "union")))).toBeCloseTo(187500, 3);
+  });
+
+  it("leave every edge shared by two faces, where faces beyond the other solid's box meet ones it cut", () => {
+    /** Edges run one way only: a face's edge with no neighbour running it back (a T-junction, or a hole). */
+    const unmatched = (mesh: PolyMesh) => {
+      const edges: string[] = [];
+      for (let face = 0; face < faceCount(mesh); face += 1) {
+        const from = mesh.faceStarts[face]!, to = mesh.faceStarts[face + 1]!;
+        for (let corner = from; corner < to; corner += 1) edges.push(`${mesh.faceVertices[corner]},${mesh.faceVertices[corner + 1 < to ? corner + 1 : from]}`);
+      }
+      const all = new Set(edges);
+      return edges.filter((edge) => !all.has(edge.split(",").reverse().join(","))).length;
+    };
+    const mesh = (kind: "box" | "sphere" | "cylinder") => primitiveMesh(kind, defaults(PRIMITIVES[kind].params));
+    const at = (matrix: Matrix4, kind: "box" | "sphere" | "cylinder") => ({ mesh: mesh(kind), matrix: matrix.elements });
+    const cases = [
+      booleanMesh([at(new Matrix4(), "sphere"), at(new Matrix4().makeTranslation(20, 0, 0), "sphere")], "union"),
+      booleanMesh([at(new Matrix4(), "cylinder"), at(new Matrix4().makeTranslation(0, 25, 25).multiply(new Matrix4().makeRotationX(Math.PI / 2)), "cylinder")], "union"),
+      booleanMesh([at(new Matrix4(), "box"), at(new Matrix4().makeTranslation(25, 25, 50), "sphere")], "subtraction_ab"),
+    ];
+    expect(cases.map((made) => unmatched(made.mesh!))).toEqual([0, 0, 0]);
   });
 
   it("treat an empty operand as nothing, and stop a boolean that takes too much work", () => {

@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { collapseNodes } from "../../src/document/editmesh";
-import { removeNodes } from "../../src/document/edits";
+import { removeNodes, setParam } from "../../src/document/edits";
 import { evaluateNode } from "../../src/document/evaluate";
 import { type GeometryNode, type MeshNode, type SceneNode } from "../../src/document/nodes";
-import { nodeFromJson } from "../../src/document/nodeJson";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
-import { addSkin, addSkinBone, removeSkin, setEnvelope, skinMesh, skinWeights } from "../../src/hierarchy/skin";
+import { addSkin, addSkinBone, removeSkin, removeSkinBone, setEnvelope, skinMesh, skinWeights, useEnvelopes } from "../../src/hierarchy/skin";
 
 /** A bar 40 long along X, 10 across, on the grid; two bones of 20 along its middle, the second turnable. */
 const bar = () => nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", params: { width: 40, length: 10, height: 10 } });
@@ -48,6 +48,34 @@ describe("skin", () => {
     expect([bent[at * 3], bent[at * 3 + 1], bent[at * 3 + 2]].map((value) => Math.round(value! * 1e4) / 1e4)).toEqual([5, 20, 0]);
     // The same bones give the same mesh object back.
     expect(mesh(turned)).toBe(mesh(turned));
+  });
+
+  it("keep a file's weights through a save and an open, share out a removed bone's, and give way to envelopes on request", () => {
+    let scene = skinned();
+    const node = () => scene.nodes[0] as GeometryNode;
+    const count = evaluateNode(node()).mesh.positions.length / 3;
+    const weights = { bones: Uint16Array.from({ length: count * 4 }, (_, slot) => (slot % 4 === 1 ? 1 : 0)), amounts: Float32Array.from({ length: count * 4 }, (_, slot) => (slot % 4 < 2 ? 0.5 : 0)) };
+    scene = { ...scene, nodes: [{ ...node(), skin: { ...node().skin!, weights } }, ...scene.nodes.slice(1)] };
+    const dense = skinWeights(scene, evaluateNode(node()).mesh, node().skin!);
+    expect([dense[0], dense[1], dense.length]).toEqual([0.5, 0.5, count * 2]);
+    expect((sceneFromJson(sceneToJson(scene)).nodes[0] as GeometryNode).skin).toEqual(node().skin);
+    const left = (removeSkinBone(scene, "n1", "n2").nodes[0] as GeometryNode).skin!;
+    expect([left.bones.length, left.weights!.bones[0], left.weights!.amounts[0], left.weights!.amounts[1]]).toEqual([1, 0, 0, 1]);
+    expect((useEnvelopes(scene, "n1").nodes[0] as GeometryNode).skin!.weights).toBeUndefined();
+  });
+
+  it("weighs the vertices again when a bone's Length moves where it ends", () => {
+    // Envelopes reaching 30, over a bar of eight segments, so how far each bone reaches decides the weights.
+    let scene: Scene = { ...newScene(), nodes: [nodeFromJson({ ...nodeToJson(bar()), params: { width: 40, length: 10, height: 10, width_segments: 8 } }), ...bones()] };
+    scene = setEnvelope(addSkinBone(addSkinBone(addSkin(scene, "n1"), "n1", "n2"), "n1", "n3"), "n1", 2, 30);
+    const posed: Scene = { ...scene, nodes: [scene.nodes[0]!, ...bones(90)] };
+    mesh(posed);
+    // Only the Length changes: the bones stand where they stood, their world matrices with them.
+    const shorter = setParam(posed, "n3", "length", 2);
+    const node = shorter.nodes[0] as GeometryNode;
+    // A copy of the stack's mesh is never in the cache, so it is skinned afresh.
+    const fresh = skinMesh(shorter, node, { ...evaluateNode(node).mesh });
+    expect(Array.from(mesh(shorter).positions)).toEqual(Array.from(fresh.positions));
   });
 
   it("lets go of a deleted bone (whose id a later object may get), round-trips through the file, and comes off again", () => {

@@ -3,6 +3,7 @@ import type { ParamValue } from "../geometry/objects/params";
 import { releaseFor, targetsOf, withTargets } from "../hierarchy/controllers";
 import { dropEmptyGroups, relink } from "../hierarchy/linking";
 import { ancestorsOf, parentOf } from "../hierarchy/links";
+import { skinWithout } from "../hierarchy/skin";
 import { keepSpotCone, targetName } from "./lights";
 import { namedMaterials, type Material } from "./materials";
 import {
@@ -44,17 +45,23 @@ export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
     if (parent !== undefined && !ids.has(parent)) left.add(parent);
   }
   const relinked = relink(scene, orphans);
-  return release(pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)).map((node) => forget(node, ids)) }, left)));
+  const selectionSets = relinked.selectionSets.map((set) => (set.nodes.some((id) => ids.has(id)) ? { ...set, nodes: set.nodes.filter((id) => !ids.has(id)) } : set));
+  return release(pruneMaterials(dropEmptyGroups({ ...relinked, selectionSets, nodes: relinked.nodes.filter((node) => !ids.has(node.id)).map((node) => forget(node, ids)) }, left)));
 }
 
 /**
- * `node` without its references to the deleted `ids`: skin bones, space warp bindings and the shapes a loft follows
- * (it keeps its copies of them). Ids are given out again, so a reference left behind would reach a later object.
+ * `node` without its references to the deleted `ids`: the object an IK chain's end follows, skin bones, space warp
+ * bindings and the shapes a loft follows (it keeps its copies of them). Ids are given out again, so a reference left
+ * behind would reach a later object; named selection sets let go of them too (see removeNodes).
  */
 function forget(node: SceneNode, ids: ReadonlySet<string>): SceneNode {
+  if (isObject(node) && node.ik?.follow !== undefined && ids.has(node.ik.follow)) {
+    const { follow: _, ...ik } = node.ik;
+    node = { ...node, ik } as SceneNode;
+  }
   if (!isGeometry(node)) return node;
   let next: GeometryNode = node;
-  if (next.skin?.bones.some((bone) => ids.has(bone.node))) next = { ...next, skin: { ...next.skin, bones: next.skin.bones.filter((bone) => !ids.has(bone.node)) } };
+  if (next.skin?.bones.some((bone) => ids.has(bone.node))) next = { ...next, skin: skinWithout(next.skin, (bone) => !ids.has(bone.node)) };
   if (next.warps?.some((id) => ids.has(id))) {
     const warps = next.warps.filter((id) => !ids.has(id));
     if (warps.length) next = { ...next, warps };

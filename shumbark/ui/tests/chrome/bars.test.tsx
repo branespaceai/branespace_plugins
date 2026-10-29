@@ -90,14 +90,32 @@ describe("the bars on screen", () => {
     expect(link.getAttribute("title")).toBe("Select and Link");
   });
 
-  it("share one row between the status line, the shelf's tabs and the Windows group, the chosen shelf's buttons below", () => {
+  it("stand the status line, the shelf and the Windows group side by side, the shelf's buttons under its tabs", () => {
     const { root } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
-    const row = root.querySelector(".sb-command-row")!;
-    expect([...row.children].map((child) => child.getAttribute("aria-label"))).toEqual(["Status line", "Shelves", "Windows"]);
-    expect(row.querySelector('[data-end] [data-id="view.command_panel"]')).not.toBeNull();
-    expect(root.querySelector('.sb-shelf-row [data-id="create.box"]')).not.toBeNull();
+    const band = root.querySelector(".sb-top-bars")!;
+    expect([...band.children].map((child) => child.className)).toEqual(["sb-status-line", "sb-shelf", "sb-status-line"]);
+    const shelf = band.querySelector(".sb-shelf")!;
+    expect([...shelf.children].map((child) => child.getAttribute("role") ?? child.getAttribute("aria-label"))).toEqual(["tablist", "tabpanel"]);
+    expect([band.lastElementChild!.getAttribute("aria-label"), band.querySelector('[data-end] [data-id="view.command_panel"]') !== null]).toEqual(["Windows", true]);
+    expect(shelf.querySelector('[role="tabpanel"] [data-id="create.box"]')).not.toBeNull();
     [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Modifiers")!.click();
-    expect([root.querySelector('.sb-shelf-row [data-id="modifier.bend"]') !== null, root.querySelector('.sb-shelf-row [data-id="create.box"]')]).toEqual([true, null]);
+    expect([shelf.querySelector('.sb-shelf-row [data-id="modifier.bend"]') !== null, root.querySelector('.sb-shelf-row [data-id="create.box"]')]).toEqual([true, null]);
+  });
+
+  it("leave the keyboard focus where it was when a button, handle or tab is pressed, and give the help line up once a button is used", () => {
+    const { root, helps } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
+    const press = (target: Element) => { const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }); target.dispatchEvent(event); return event.defaultPrevented; };
+    const snap = root.querySelector<HTMLButtonElement>('[data-id="snap.grid"]')!;
+    expect([press(snap), press(root.querySelector(".sb-bar-handle")!), press(root.querySelector('[role="tab"]')!)]).toEqual([true, true, true]);
+    snap.dispatchEvent(new PointerEvent("pointerenter"));
+    snap.click();
+    expect([helps.at(-2), helps.at(-1)]).toEqual(["Snap to Grid Points", undefined]);
+  });
+
+  it("keep a stop for Tab on the first handle when every group is folded away", () => {
+    const { root } = mount((help) => <StatusLine groups={statusLineGroups(state(), actions)} onHelp={help} />);
+    for (const handle of root.querySelectorAll<HTMLButtonElement>(".sb-bar-handle")) handle.click();
+    expect([...root.querySelectorAll<HTMLButtonElement>("button")].filter((item) => item.tabIndex === 0).map((item) => item.getAttribute("aria-label"))).toEqual(["Show File"]);
   });
 
   it("make each bar one stop for Tab, the arrow keys moving within it", () => {

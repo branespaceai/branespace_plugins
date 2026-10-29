@@ -101,6 +101,8 @@ export interface StackEntries {
   choose(node: GeometryNode, id: string): void;
   /** Adds a modifier just above the current entry and makes it current, when it fits there. */
   add(node: GeometryNode, kind: ModifierKind): boolean;
+  /** Back to the top of every stack, for a new or opened document, whose objects get the same ids again. */
+  reset(): void;
 }
 
 /** The entries start at the top of each stack; the one chosen stays current while it is there. */
@@ -110,6 +112,7 @@ export function createStackEntries(session: DocumentSession): StackEntries {
   return {
     current: (node) => currentEntry(node, entries().get(node.id)),
     choose,
+    reset: () => setEntries(new Map()),
     add: (node, kind) => {
       const current = currentEntry(node, entries().get(node.id));
       if (!offeredModifiers(node, current).includes(kind)) return false;

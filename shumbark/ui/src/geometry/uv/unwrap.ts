@@ -32,6 +32,17 @@ export function uvsToText(uvs: Float32Array): string {
   return btoa(text);
 }
 
+/**
+ * A checksum of coordinates (FNV-1a of their bits), kept beside the faces' fingerprint in files: 0.0.21 writes
+ * the fingerprint back unchanged after editing the coordinates itself, and the checksum then tells (see nodeJson).
+ */
+export function uvsChecksum(uvs: Float32Array): number {
+  const bits = new Uint32Array(uvs.buffer, uvs.byteOffset, uvs.length);
+  let hash = 0x811c9dc5;
+  for (const word of bits) hash = Math.imul(hash ^ word, 0x01000193);
+  return hash >>> 0;
+}
+
 /** Coordinates from a file, or undefined unless they are pairs of finite numbers within a million of the origin. */
 export function uvsFromText(value: unknown): Float32Array | undefined {
   if (typeof value !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return undefined;
@@ -69,7 +80,7 @@ function project(mesh: PolyMesh, faces: readonly number[]): number[] {
 }
 
 /** The (u, v) pairs turned by the angle that gives them the smallest box, tried in 5-degree steps. */
-function smallestBox(points: number[]): number[] {
+export function smallestBox(points: number[]): number[] {
   let best = points, area = Infinity;
   for (let step = 0; step < 18; step += 1) {
     const angle = (step * 5 * Math.PI) / 180, c = Math.cos(angle), s = Math.sin(angle);

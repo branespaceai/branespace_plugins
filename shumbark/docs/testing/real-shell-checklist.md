@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.25)
+# Shumbark Studio 3D: real-Shell checklist (0.0.28)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,22 +12,24 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.25.
+   0.0.28.
 
 ## A. What only the Shell shows
 
-- **A1 Frame.** Menus, the command row (the status line's groups, the
-  shelf's tabs and the Windows group, on one row where the frame is at
-  least about 1,110 pixels wide), the shelf's buttons, the tool box, four
-  viewports with their grids, the Command Panel, the time bar and the status
-  bar all show, and nothing is cut off at the bottom. Note the frame's width.
+- **A1 Frame.** Menus, the band under them (the status line's groups, the
+  shelf with its buttons under its tabs, and the Windows group; the status
+  line on one row where the frame is at least about 1,260 pixels wide), the
+  tool box, four viewports with their grids, the Command Panel, the time bar
+  and the status bar all show, and nothing is cut off at the bottom. Note
+  the frame's width.
 - **A2 Skin.** Switch the Shell between light and dark: the Studio's bars
   and panels follow; the viewports stay grey.
 - **A3 System Check** (Help menu): WebGL2 present, the background worker
   ready, and the viewport size.
 - **A4 Keys in the frame.** Click a viewport, then press W, E, R and Q: the
   tool box shows each tool. F5 restricts moves to X and does not reload the
-  Shell. Ctrl+Z (⌘Z) undoes.
+  Shell. Ctrl+Z (⌘Z) undoes. Click Snap on the status line, then press End
+  and Home: the frame goes to the end and back to the start.
 - **A5 Tab.** From the menu bar, Tab reaches the status line, the shelf
   and the tool box as one stop each; the arrow keys move along each.
 - **A6 Save.** File > Save: a Branespace dialog, then "Saved" (or
@@ -81,6 +83,15 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 - **0.0.23 Bars.** View > Shelf off and on again; the status line's Command
   Panel button hides the panel and the viewports widen; Single View and Four
   Views in the tool box; a status line handle folds its group.
+- **0.0.27 Break and Unfold.** A sphere with Unwrap UVW: Edit UVWs, Flatten
+  Mapping, Edge level, Select All, Stitch Selected (one closed island);
+  select a run of edges from pole to pole, Break Selected, then Unfold: the
+  island opens flat, and Checker shows even squares away from the poles.
+  Ctrl+Z (⌘Z) in the window undoes.
+- **0.0.28 glTF animation and skins.** Animate a box with Auto Key, and the
+  bone chain of 0.0.15 with the skinned cylinder of 0.0.16. File > Export...
+  as glb, open the file in another glTF viewer: the box moves and the
+  cylinder bends. Import it back: the keys and the skin come along.
 
 ## C. What to send back
 

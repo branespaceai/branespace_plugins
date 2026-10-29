@@ -1,9 +1,10 @@
 /**
- * Closing seams in a mapping. Weld Selected brings the selected UV vertices of each model vertex together at
- * their middle. Stitch Selected brings each selected open edge's sister (the open edge across the seam, along the
- * same model edge) to it: the sister's island turns, scales and moves as one, fitted to every selected edge the
- * two islands share, then the seam's vertices weld. Where both sides of a seam lie in one island, its vertices
- * weld where they meet halfway. Each returns new coordinates, or undefined when there was nothing to close.
+ * Closing and opening seams in a mapping. Weld Selected brings the selected UV vertices of each model vertex
+ * together at their middle. Stitch Selected brings each selected open edge's sister (the open edge across the seam,
+ * along the same model edge) to it: the sister's island turns, scales and moves as one, fitted to every selected
+ * edge the two islands share, then the seam's vertices weld. Where both sides of a seam lie in one island, its
+ * vertices weld where they meet halfway. Break Selected opens seams along shared edges. Each returns new
+ * coordinates, or undefined when there was nothing to do.
  */
 import type { PolyMesh } from "../mesh/polymesh";
 import { isOpen, uvTopology, vertexPoint, type UvEdge, type UvTopology } from "./topology";
@@ -32,6 +33,57 @@ export function weldVertices(mesh: PolyMesh, uvs: Float32Array, vertices: Iterab
   return welded ? out : undefined;
 }
 
+/** How far Break moves each side of a cut towards its own faces: ten times the grid that tells points apart. */
+const BREAK_GAP = 1e-4;
+
+/**
+ * Break Selected: the selected shared edges become seams. At each UV vertex along them, the faces round it fall
+ * into fans that the selected edges part; each fan's corners move apart from the others' (BREAK_GAP towards its
+ * own faces), as UV vertices are told apart by where they stand. Where a vertex's faces stay one fan (at the far end
+ * of a cut ending inside the island) they stay joined; undefined when nothing parts at all.
+ */
+export function breakEdges(mesh: PolyMesh, uvs: Float32Array, sides: Iterable<number>): Float32Array | undefined {
+  const topology = uvTopology(mesh, uvs);
+  const cut = new Set([...sides].map((side) => topology.edgeOf[side]!).filter((edge) => !isOpen(topology.edges[edge]!)));
+  const touched = new Map<number, number[]>();
+  for (const edge of cut) for (const end of [topology.edges[edge]!.a, topology.edges[edge]!.b]) touched.set(end, []);
+  topology.edges.forEach((edge, index) => { touched.get(edge.a)?.push(index); touched.get(edge.b)?.push(index); });
+  const middle = (face: number): [number, number] => {
+    let u = 0, v = 0;
+    const from = mesh.faceStarts[face]!, to = mesh.faceStarts[face + 1]!;
+    for (let corner = from; corner < to; corner += 1) { u += uvs[corner * 2]! / (to - from); v += uvs[corner * 2 + 1]! / (to - from); }
+    return [u, v];
+  };
+  const out = uvs.slice();
+  let parted = false;
+  for (const [vertex, around] of touched) {
+    const corners = topology.corners[vertex]!;
+    // The corners round the vertex, joined across each uncut shared edge there (a corner edge's corner at the vertex
+    // is its own first corner or the next one).
+    const parent = corners.map((_, index) => index);
+    const root = (index: number): number => (parent[index] === index ? index : (parent[index] = root(parent[index]!)));
+    const slot = new Map(corners.map((corner, index) => [corner, index]));
+    for (const edge of around) {
+      if (cut.has(edge) || isOpen(topology.edges[edge]!)) continue;
+      const ends = topology.edges[edge]!.sides.map((side) => slot.get(topology.vertexOf[side] === vertex ? side : topology.nextOf[side]!)!);
+      for (const end of ends.slice(1)) parent[root(end)] = root(ends[0]!);
+    }
+    const fans = new Map<number, number[]>();
+    corners.forEach((corner, index) => fans.set(root(index), [...(fans.get(root(index)) ?? []), corner]));
+    if (fans.size < 2) continue;
+    const [u, v] = vertexPoint(topology, uvs, vertex);
+    [...fans.values()].forEach((fan, index) => {
+      let du = 0, dv = 0;
+      for (const corner of fan) { const [mu, mv] = middle(topology.faceOf[corner]!); du += mu - u; dv += mv - v; }
+      const length = Math.hypot(du, dv);
+      const [su, sv] = length > 1e-12 ? [du / length, dv / length] : [Math.cos(index), Math.sin(index)];
+      for (const corner of fan) { out[corner * 2] = u + BREAK_GAP * su; out[corner * 2 + 1] = v + BREAK_GAP * sv; }
+    });
+    parted = true;
+  }
+  return parted ? out : undefined;
+}
+
 /** The model edge an UV edge runs along, as one number. */
 const modelEdge = (mesh: PolyMesh, topology: UvTopology, edge: UvEdge) => {
   const p = topology.modelVertex[edge.a]!, q = topology.modelVertex[edge.b]!;
@@ -57,7 +109,8 @@ function similarity(from: readonly number[], to: readonly number[]): (u: number,
 export function stitchEdges(mesh: PolyMesh, uvs: Float32Array, sides: Iterable<number>): Float32Array | undefined {
   const chosen = [...new Set(sides)];
   let current = uvs;
-  // Each pass closes the seam between one pair of islands; the stitched edges are then shared and drop out.
+  // Each pass closes the seams between pairs of islands, no island in two pairs, so they all close at once; the
+  // stitched edges are then shared and drop out, and the joined islands pair up again in the next pass.
   for (let pass = 0; pass <= chosen.length; pass += 1) {
     const topology = uvTopology(mesh, current);
     const open = new Map<number, number[]>();
@@ -68,36 +121,45 @@ export function stitchEdges(mesh: PolyMesh, uvs: Float32Array, sides: Iterable<n
     });
     const selected = new Set(chosen.map((side) => topology.edgeOf[side]!).filter((edge) => isOpen(topology.edges[edge]!)));
     const islandOfEdge = (edge: number) => topology.islandOf[topology.faceOf[topology.edges[edge]!.sides[0]!]!]!;
-    const islandSize = (island: number) => topology.islandOf.reduce((total, item) => total + (item === island ? 1 : 0), 0);
-    // The first selected edge with a sister fixes the two islands; every selected edge between them joins in.
-    let pair: { keep: number; move: number } | undefined;
-    const matches: { keep: number; move: number }[] = [];
+    const sizes = new Map<number, number>();
+    for (const island of topology.islandOf) sizes.set(island, (sizes.get(island) ?? 0) + 1);
+    // The first selected edge between two islands not yet paired pairs them; every selected edge between them joins in.
+    const pairs = new Map<string, { keep: number; move: number; matches: { keep: number; move: number }[] }>();
+    const paired = new Set<number>();
     for (const edge of selected) {
       const sister = open.get(modelEdge(mesh, topology, topology.edges[edge]!))!.find((other) => other !== edge);
       if (sister === undefined) continue;
       let keep = islandOfEdge(edge), move = islandOfEdge(sister);
-      if (selected.has(sister) && keep !== move && islandSize(move) > islandSize(keep)) [keep, move] = [move, keep];
-      if (!pair) pair = { keep, move };
+      if (selected.has(sister) && keep !== move && sizes.get(move)! > sizes.get(keep)!) [keep, move] = [move, keep];
+      let pair = pairs.get(`${keep}/${move}`);
+      if (!pair) {
+        if (paired.has(keep) || paired.has(move)) continue;
+        pair = { keep, move, matches: [] };
+        pairs.set(`${keep}/${move}`, pair);
+        paired.add(keep).add(move);
+      }
       const [here, there] = keep === islandOfEdge(edge) ? [edge, sister] : [sister, edge];
-      if (pair.keep !== keep || pair.move !== move) continue;
       const a = topology.edges[here]!, b = topology.edges[there]!;
       const sameEnds = topology.modelVertex[a.a] === topology.modelVertex[b.a];
-      matches.push({ keep: a.a, move: sameEnds ? b.a : b.b }, { keep: a.b, move: sameEnds ? b.b : b.a });
+      pair.matches.push({ keep: a.a, move: sameEnds ? b.a : b.b }, { keep: a.b, move: sameEnds ? b.b : b.a });
     }
-    if (!pair) return current === uvs ? undefined : current;
+    if (pairs.size === 0) return current === uvs ? undefined : current;
+    const members = new Map<number, Set<number>>();
+    for (const { keep, move } of pairs.values()) if (keep !== move) members.set(move, new Set());
+    topology.vertexOf.forEach((vertex, corner) => members.get(topology.islandOf[topology.faceOf[corner]!]!)?.add(vertex));
     const out = current.slice();
-    if (pair.keep === pair.move) {
-      for (const { keep, move } of matches) {
-        const [ku, kv] = vertexPoint(topology, current, keep), [mu, mv] = vertexPoint(topology, current, move);
-        place(out, topology, keep, (ku + mu) / 2, (kv + mv) / 2);
-        place(out, topology, move, (ku + mu) / 2, (kv + mv) / 2);
+    for (const pair of pairs.values()) {
+      if (pair.keep === pair.move) {
+        for (const { keep, move } of pair.matches) {
+          const [ku, kv] = vertexPoint(topology, current, keep), [mu, mv] = vertexPoint(topology, current, move);
+          place(out, topology, keep, (ku + mu) / 2, (kv + mv) / 2);
+          place(out, topology, move, (ku + mu) / 2, (kv + mv) / 2);
+        }
+        continue;
       }
-    } else {
-      const fit = similarity(matches.flatMap(({ move }) => vertexPoint(topology, current, move)), matches.flatMap(({ keep }) => vertexPoint(topology, current, keep)));
-      const moving = new Set<number>();
-      topology.vertexOf.forEach((vertex, corner) => { if (topology.islandOf[topology.faceOf[corner]!] === pair!.move) moving.add(vertex); });
-      for (const vertex of moving) place(out, topology, vertex, ...fit(...vertexPoint(topology, current, vertex)));
-      for (const { keep, move } of matches) place(out, topology, move, ...vertexPoint(topology, current, keep));
+      const fit = similarity(pair.matches.flatMap(({ move }) => vertexPoint(topology, current, move)), pair.matches.flatMap(({ keep }) => vertexPoint(topology, current, keep)));
+      for (const vertex of members.get(pair.move)!) place(out, topology, vertex, ...fit(...vertexPoint(topology, current, vertex)));
+      for (const { keep, move } of pair.matches) place(out, topology, move, ...vertexPoint(topology, current, keep));
     }
     current = out;
   }

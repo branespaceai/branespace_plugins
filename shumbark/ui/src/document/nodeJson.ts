@@ -8,7 +8,7 @@ import { isModifierKind, MODIFIERS } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
-import { uvsFromText, uvsToText } from "../geometry/uv/unwrap";
+import { uvsChecksum, uvsFromText, uvsToText } from "../geometry/uv/unwrap";
 import { isParticleKind, particleParams, type ParticleKind } from "../geometry/particles/systems";
 import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
 import { LOFT_PARAMS, type Curve, type Deformations } from "../geometry/shapes/loft";
@@ -24,7 +24,7 @@ import {
 import {
   BOOLEAN_KIND, COORDINATE_LIMIT, IDENTITY, isGeometry, LOFT_KIND, MAX_BINDINGS, MAX_BOOLEAN_DEPTH, MAX_LOFT_SECTIONS, MAX_MODIFIERS, MAX_SPLINE_KNOTS,
   MESH_KIND, SCALE_RANGE, SPLINE_KIND, validName, type ForeignNode, type GeometryNode, type IkSettings, type Instance, type JointAxis, type LoftPath,
-  type LoftShape, type ObjectNode, type SceneNode, type Skin, type StackEntry, type Transform, type Vec3,
+  type LoftShape, type ObjectNode, type SceneNode, type Skin, type SkinWeights, type StackEntry, type Transform, type Vec3,
 } from "./nodes";
 
 export class NodeError extends Error {}
@@ -44,7 +44,7 @@ const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden"
 const TARGET_KNOWN = new Set(["id", "name", "kind", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
 const CONTROLLER_KNOWN = new Set(["kind", "node", "params"]);
 const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
-const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params", "uvs", "uvs_topology"]);
+const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params", "uvs", "uvs_topology", "uvs_checksum"]);
 
 /** Read a node; `meshes` holds the file's MESH records by key, for editable meshes. */
 export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map(), depth = 0): SceneNode {
@@ -172,7 +172,29 @@ function readAnimation(value: unknown, name: string, params: readonly ParamSpec[
   }
 }
 
-/** A skin: {"bind": [16 numbers], "inner": n, "outer": n, "bones": [{"node": id, "bind": [16 numbers]}, ...]}. */
+/** Bytes as base64, and back (undefined for what is not base64). */
+const toBase64 = (bytes: Uint8Array) => { let text = ""; for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000)); return btoa(text); };
+const fromBase64 = (value: unknown) => (typeof value === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(value) ? Uint8Array.from(atob(value), (character) => character.charCodeAt(0)) : undefined);
+
+/** A file's skin weights: {"bones": base64 of 16-bit numbers, "amounts": base64 of 32-bit floats}, four a vertex, little-endian. */
+function skinWeightsFromJson(value: unknown, bones: number): SkinWeights | undefined {
+  const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  const which = fromBase64(item?.bones), shares = fromBase64(item?.amounts);
+  if (!which || !shares || which.length % 8 !== 0 || shares.length !== which.length * 2) return undefined;
+  const at = new DataView(which.buffer), of = new DataView(shares.buffer);
+  const out = { bones: Uint16Array.from({ length: which.length / 2 }, (_, slot) => at.getUint16(slot * 2, true)), amounts: Float32Array.from({ length: shares.length / 4 }, (_, slot) => of.getFloat32(slot * 4, true)) };
+  return out.bones.every((bone) => bone < bones) && out.amounts.every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= 1.0001) ? out : undefined;
+}
+
+function skinWeightsToJson(weights: SkinWeights): Record<string, string> {
+  const which = new Uint8Array(weights.bones.length * 2), shares = new Uint8Array(weights.amounts.length * 4);
+  const at = new DataView(which.buffer), of = new DataView(shares.buffer);
+  weights.bones.forEach((bone, slot) => at.setUint16(slot * 2, bone, true));
+  weights.amounts.forEach((amount, slot) => of.setFloat32(slot * 4, amount, true));
+  return { bones: toBase64(which), amounts: toBase64(shares) };
+}
+
+/** A skin: {"bind": [16 numbers], "inner": n, "outer": n, "bones": [{"node": id, "bind": [16 numbers]}, ...], "weights"?: {...}}. */
 function skinFromJson(value: unknown, id: string, name: string): { skin?: Skin } {
   if (value === undefined) return {};
   const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -182,7 +204,12 @@ function skinFromJson(value: unknown, id: string, name: string): { skin?: Skin }
     && item.outer <= COORDINATE_LIMIT && bones?.every((bone) => bone !== null && typeof bone === "object" && typeof bone.node === "string" && ID.test(bone.node)
       && bone.node !== id && matrix(bone.bind));
   if (!valid) throw new NodeError(`The skin of ${name} is malformed.`);
-  return { skin: { bind: item.bind as number[], inner: item.inner as number, outer: item.outer as number, bones: (bones as { node: string; bind: number[] }[]).map((bone) => ({ node: bone.node, bind: bone.bind })) } };
+  const weights = item.weights === undefined ? undefined : skinWeightsFromJson(item.weights, bones!.length);
+  if (item.weights !== undefined && !weights) throw new NodeError(`The skin weights of ${name} are malformed.`);
+  return { skin: {
+    bind: item.bind as number[], inner: item.inner as number, outer: item.outer as number,
+    bones: (bones as { node: string; bind: number[] }[]).map((bone) => ({ node: bone.node, bind: bone.bind })), ...(weights ? { weights } : {}),
+  } };
 }
 
 /**
@@ -309,12 +336,14 @@ function modifiersFromJson(value: unknown, name: string): StackEntry[] {
     if (item.enabled !== undefined && typeof item.enabled !== "boolean") throw new NodeError(`A modifier on ${name} has an invalid enabled flag.`);
     const read = readStoredParams(MODIFIERS[item.kind].params, item.params, `${MODIFIERS[item.kind].label} on ${name}`);
     const uvs = item.uvs === undefined ? undefined : uvsFromText(item.uvs);
-    const topology = item.uvs_topology;
-    if ((item.uvs !== undefined && !uvs) || (topology !== undefined && !(Number.isInteger(topology) && (topology as number) >= 0 && (topology as number) <= 0xffffffff))) {
-      throw new NodeError(`The mapping coordinates of a modifier on ${name} are malformed.`);
-    }
+    const topology = item.uvs_topology, checksum = item.uvs_checksum;
+    const word = (value: unknown) => value === undefined || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 0xffffffff);
+    if ((item.uvs !== undefined && !uvs) || !word(topology) || !word(checksum)) throw new NodeError(`The mapping coordinates of a modifier on ${name} are malformed.`);
+    // Coordinates that no longer match their checksum were edited by a release that kept the faces' fingerprint
+    // as it was (0.0.21): the fingerprint is then not theirs, and only their corner count is checked.
+    const fingerprint = topology !== undefined && (checksum === undefined || checksum === uvsChecksum(uvs!)) ? topology as number : undefined;
     return {
-      ...(uvs ? { uvs, ...(topology === undefined ? {} : { uvsTopology: topology as number }) } : {}),
+      ...(uvs ? { uvs, ...(fingerprint === undefined ? {} : { uvsTopology: fingerprint }) } : {}),
       type: "modifier", id: item.id, kind: item.kind, enabled: item.enabled !== false, params: read.params, extraParams: read.extra,
       extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key))),
     };
@@ -327,7 +356,9 @@ function modifierToJson(entry: StackEntry): Record<string, unknown> {
   if (entry.type === "foreign") return { ...entry.raw };
   return {
     ...entry.extra, id: entry.id, kind: entry.kind, enabled: entry.enabled, params: { ...entry.extraParams, ...entry.params },
-    ...(entry.uvs ? { uvs: uvsToText(entry.uvs), ...(entry.uvsTopology === undefined ? {} : { uvs_topology: entry.uvsTopology }) } : {}),
+    ...(entry.uvs ? {
+      uvs: uvsToText(entry.uvs), ...(entry.uvsTopology === undefined ? {} : { uvs_topology: entry.uvsTopology, uvs_checksum: uvsChecksum(entry.uvs) }),
+    } : {}),
   };
 }
 
@@ -356,7 +387,10 @@ export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string
     ...(node.offset ? { offset: transformToJson(node.offset) } : {}),
     ...keys, ...instanceToJson(node),
     ...(node.warps?.length ? { warps: [...node.warps] } : {}),
-    ...(node.skin ? { skin: { bind: [...node.skin.bind], inner: node.skin.inner, outer: node.skin.outer, bones: node.skin.bones.map((bone) => ({ node: bone.node, bind: [...bone.bind] })) } } : {}),
+    ...(node.skin ? { skin: {
+      bind: [...node.skin.bind], inner: node.skin.inner, outer: node.skin.outer, bones: node.skin.bones.map((bone) => ({ node: bone.node, bind: [...bone.bind] })),
+      ...(node.skin.weights ? { weights: skinWeightsToJson(node.skin.weights) } : {}),
+    } } : {}),
   };
   if (node.type === "mesh") {
     if (!meshKey) throw new NodeError(`The mesh of ${node.name} has nowhere to be written.`);

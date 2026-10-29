@@ -7,7 +7,7 @@
  * shown at once and scrubbing always agrees with playback. Bound Gravity and Wind accelerate them steadily and
  * bound Deflectors bounce them, worked out exactly; particles start from where the emitter stands now.
  */
-import { Matrix4, Vector3 } from "three";
+import { Matrix3, Matrix4, Vector3 } from "three";
 import type { PolyMesh } from "../mesh/polymesh";
 import { amount, count, length, num, type ParamSpec, type ParamValues } from "../objects/params";
 import { acceleration, type PlacedWarp } from "./warps";
@@ -74,10 +74,26 @@ function firstHit(deflectors: readonly Deflector[], p: Vector3, v: Vector3, a: V
   return best;
 }
 
+/** How long a particle resting on `deflector` (at `p`, moving at `v`, pushed by `along` in its plane) stays on it before an edge; Infinity for ever. */
+function slideTime(deflector: Deflector, p: Vector3, v: Vector3, along: Vector3): number {
+  const turn = new Matrix3().setFromMatrix4(deflector.inverse);
+  const at = p.clone().applyMatrix4(deflector.inverse), speed = v.clone().applyMatrix3(turn), push = along.clone().applyMatrix3(turn);
+  let leaves = Infinity;
+  for (const [x, vx, ax, half] of [[at.x, speed.x, push.x, deflector.width / 2], [at.y, speed.y, push.y, deflector.length / 2]] as const) {
+    for (const edge of [half, -half]) {
+      // When x + vx t + ax t² / 2 reaches the edge.
+      const qa = 0.5 * ax, qc = x - edge, disc = vx * vx - 4 * qa * qc;
+      const roots = Math.abs(qa) < 1e-12 ? (Math.abs(vx) > 1e-12 ? [-qc / vx] : []) : disc < 0 ? [] : [(-vx - Math.sqrt(disc)) / (2 * qa), (-vx + Math.sqrt(disc)) / (2 * qa)];
+      for (const t of roots) if (t > 1e-9 && t < leaves) leaves = t;
+    }
+  }
+  return leaves;
+}
+
 /**
  * Where a particle is after `age` frames, and how it moves then, its bounces included. A particle that can no
  * longer leave a deflector (one it would rise from less than REST_HEIGHT, or after its last bounce) rests on it,
- * sliding as the forces along the deflector push it.
+ * sliding as the forces along the deflector push it, until it slides off an edge and flies on from there.
  */
 function flight(start: Vector3, velocity: Vector3, a: Vector3, age: number, deflectors: readonly Deflector[]): { p: Vector3; v: Vector3 } {
   const p = start.clone(), v = velocity.clone();
@@ -96,9 +112,11 @@ function flight(start: Vector3, velocity: Vector3, a: Vector3, age: number, defl
     if (pull > 0 && (rise * rise < 2 * pull * REST_HEIGHT || bounce === MAX_BOUNCES - 1)) {
       v.addScaledVector(n, -rise);
       const along = a.clone().addScaledVector(n, -a.dot(n));
-      p.addScaledVector(v, left).addScaledVector(along, 0.5 * left * left);
-      v.addScaledVector(along, left);
-      return { p, v };
+      const stay = Math.min(left, slideTime(hit.deflector, p, v, along));
+      p.addScaledVector(v, stay).addScaledVector(along, 0.5 * stay * stay);
+      v.addScaledVector(along, stay);
+      left -= stay;
+      if (left <= 1e-9) return { p, v };
     }
   }
   p.addScaledVector(v, left).addScaledVector(a, 0.5 * left * left);

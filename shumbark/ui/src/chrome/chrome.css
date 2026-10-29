@@ -3,9 +3,9 @@
    rows stay quiet until used. */
 .sb-top { display: grid; min-width: 0; border-bottom: 1px solid var(--br-border); background: var(--br-surface); }
 /* View > Status Line, Shelf, Tool Box and Command Panel: a hidden bar keeps its folds and its tab, taking no room. */
-.sb-studio[data-hidden~="status_line"] .sb-status-line, .sb-studio[data-hidden~="shelf"] :is(.sb-shelf-tabs, .sb-shelf-content),
+.sb-studio[data-hidden~="status_line"] .sb-status-line, .sb-studio[data-hidden~="shelf"] .sb-shelf,
 .sb-studio[data-hidden~="tool_box"] .sb-tool-box, .sb-studio[data-hidden~="command_panel"] .sb-command-panel,
-.sb-studio[data-hidden~="status_line"][data-hidden~="shelf"] .sb-command-row { display: none; }
+.sb-studio[data-hidden~="status_line"][data-hidden~="shelf"] .sb-top-bars { display: none; }
 
 /* The menu bar. */
 .sb-menubar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; min-width: 0; padding: 3px 6px; }
@@ -33,31 +33,37 @@
 .sb-unsaved { color: var(--br-text); font-weight: 600; }
 .sb-grid-label { color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }
 
-.sb-tool-icon.br-icon { width: 18px; height: 18px; }
+.sb-tool-icon.br-icon { width: 24px; height: 24px; }
 .sb-bar-button.br-button {
-  width: 24px; min-width: 24px; height: 24px; min-height: 24px; flex: 0 0 24px; padding: 0; justify-content: center;
+  width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex: 0 0 32px; padding: 0; justify-content: center;
   color: var(--br-text-secondary);
 }
 .sb-bar-button.br-button:hover:not(:disabled) { color: var(--br-text); }
 .sb-bar-button.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, transparent); }
 .sb-bar-button.br-button:disabled { opacity: 0.38; }
-.sb-bar-text { font-size: 11px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.sb-bar-text { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 /* The axis buttons hold a letter or two, so they stand a little narrower. */
-.sb-bar-button.br-button:has(> .sb-bar-text) { width: 21px; min-width: 21px; flex-basis: 21px; }
-.sb-bar-group { display: flex; align-items: center; gap: 1px; min-width: 0; }
+.sb-bar-button.br-button:has(> .sb-bar-text) { width: 24px; min-width: 24px; flex-basis: 24px; }
+.sb-bar-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
 
-/* The command row: the status line's groups, the shelf's tabs and, at the far end, the Windows group, so the
-   shelf's tabs take no row of their own. Where the frame is too narrow for all three, the tabs wrap onto a row of
-   their own. The fold handle before each group is a thin rule with a small triangle pointing the way it folds. */
-.sb-top-bars { display: grid; min-width: 0; }
-.sb-command-row {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; padding: 2px 6px;
+/* The band under the menus: the status line's groups, the shelf and, at the far end, the Windows group, side by
+   side, every button the shelf's size. The status line takes the width of one row where the frame has room for it
+   beside the shelf's tabs; in narrower frames its groups wrap onto more rows, so the shelf keeps its place. The
+   fold handle before each group is a thin rule with a small triangle pointing the way it folds. */
+.sb-top-bars {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 2px 6px;
   border-top: 1px solid var(--br-border);
 }
 .sb-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
-.sb-command-row > .sb-status-line[data-end] { margin-inline-start: auto; }
+.sb-top-bars > .sb-status-line:not([data-end]) { flex: 1000 1 0; min-width: min-content; max-width: max-content; }
+.sb-top-bars > .sb-status-line[data-end] { flex: none; margin-inline-start: auto; }
+/* Below 1,000 pixels it would need more than two rows there, so it takes a row of its own above the shelf. */
+@media (max-width: 999px) {
+  .sb-top-bars > .sb-status-line:not([data-end]) { flex-basis: 100%; max-width: none; }
+  .sb-shelf { padding-inline-start: 0; border-inline-start: 0; }
+}
 .sb-bar-handle {
-  position: relative; width: 8px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; cursor: pointer;
+  position: relative; width: 8px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; cursor: pointer;
   color: var(--br-text-muted);
 }
 .sb-bar-handle::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: 1px; background: var(--br-border-strong); }
@@ -69,14 +75,13 @@
 .sb-bar-handle:hover { color: var(--br-text); background: var(--br-highlight); }
 .sb-bar-handle:focus-visible { outline: 2px solid var(--br-accent); outline-offset: -1px; }
 
-/* The shelf: its tabs on the command row, its buttons in the row below, larger. */
+/* The shelf: its tabs over the chosen tab's buttons, which start under the first tab. It takes the room the status
+   line leaves, never less than its tabs; buttons that need more scroll sideways instead of widening it. */
+.sb-shelf { display: grid; flex: 1 1 0; min-width: min-content; padding-inline-start: 8px; border-inline-start: 1px solid var(--br-border); }
 .sb-shelf-tabs.br-tab-list { gap: 0; min-height: 0; padding-inline: 0; border-bottom: 0; }
-.sb-shelf-tab.br-tab { min-height: 24px; padding: 1px 6px; font-size: 12px; }
-.sb-shelf-content { min-width: 0; border-top: 1px solid var(--br-border); }
-.sb-shelf-row { display: flex; align-items: center; min-width: 0; height: 36px; padding: 0 6px; overflow-x: auto; scrollbar-width: thin; }
-.sb-shelf-row .sb-bar-group { gap: 2px; }
-.sb-shelf-row .sb-bar-button.br-button { width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex-basis: 32px; }
-.sb-shelf-row .sb-tool-icon.br-icon { width: 24px; height: 24px; }
+.sb-shelf-tab.br-tab { min-height: 24px; padding: 1px 5px; font-size: 12px; }
+.sb-shelf-content { min-width: 0; contain: inline-size; border-top: 1px solid var(--br-border); }
+.sb-shelf-row { display: flex; align-items: center; min-width: 0; height: 36px; overflow-x: auto; scrollbar-width: thin; }
 
 /* The tool box: a column of tools, navigation and layouts, a rule between each. */
 .sb-tool-box {

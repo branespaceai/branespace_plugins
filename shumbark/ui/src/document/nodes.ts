@@ -360,13 +360,17 @@ export interface BoneNode {
 /**
  * Skin: the bones a mesh bends with, each with where it stood when it was added (its bind matrix, pivot to world,
  * as 16 numbers in column order), where the mesh's geometry stood then, and how far the bones' envelopes reach.
+ * Weights that came with an imported file go in place of the envelopes while the mesh keeps their vertex count.
  */
 export interface Skin {
   readonly bones: readonly { readonly node: string; readonly bind: readonly number[] }[];
   readonly bind: readonly number[];
   readonly inner: number;
   readonly outer: number;
+  readonly weights?: SkinWeights;
 }
+/** For each vertex of the mesh a skin bends, four bones (by their place in its bones) and the share each moves it by. */
+export interface SkinWeights { readonly bones: Uint16Array; readonly amounts: Float32Array }
 
 /** One axis of an object's rotational joint: whether IK may turn it, and with Limited only between From and To, in degrees. */
 export interface JointAxis { readonly active: boolean; readonly limited: boolean; readonly from: number; readonly to: number }

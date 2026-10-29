@@ -10,10 +10,12 @@ import { CAMERA_PARAMS, DUMMY_PARAMS, keepSpotCone, LIGHT_PARAMS, type LightKind
 import { MAX_MATERIALS, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, type Material } from "../../document/materials";
 import {
   COORDINATE_LIMIT, fileCoordinate, fileScale, IDENTITY, MAX_NODES, nextNodeId, nextNodeName, SCALE_RANGE, tidy, WIRE_COLORS,
-  MAX_SPLINE_KNOTS, type CameraNode, type DummyNode, type LightNode, type MeshNode, type SplineNode, type Transform,
+  MAX_SPLINE_KNOTS, isObject, type CameraNode, type DummyNode, type LightNode, type MeshNode, type SceneNode, type SplineNode, type Transform, type Vec3,
 } from "../../document/nodes";
+import type { NodeAnimation, Track } from "../../document/animation";
 import type { Scene } from "../../document/scene";
-import { rotationDegrees, transformMatrix } from "../../document/transforms";
+import { matrixTransform, rotationDegrees, transformMatrix } from "../../document/transforms";
+import { DEFAULT_ENVELOPE, MAX_SKIN_BONES } from "../../hierarchy/skin";
 import { checkMesh, MAX_MESH_CORNERS, MAX_MESH_VERTICES, MeshDataError } from "../scene/meshes";
 import { defaults, fitParam, type ParamSpec, type ParamValues } from "../../geometry/objects/params";
 import { faceCount, meshBounds, transformMesh, type PolyMesh } from "../../geometry/mesh/polymesh";
@@ -24,6 +26,13 @@ export class ExchangeError extends Error {}
 
 export type UpAxis = "y" | "z";
 
+/** Where an animated object stands in file space at a moment of the file's animation, in seconds. */
+export type MovingMatrix = (seconds: number) => Matrix4;
+/**
+ * A mesh the file's bones bend: its bones, as objects of the model, each with its inverse bind matrix (file space
+ * to the bone's own space where the mesh was bound), and for each vertex four bones (by their place) and their shares.
+ */
+export interface ImportedSkin { readonly joints: readonly number[]; readonly inverse: readonly Matrix4[]; readonly bones: Uint16Array; readonly amounts: Float32Array }
 export interface ImportedMesh {
   readonly kind: "mesh";
   readonly name: string;
@@ -34,12 +43,14 @@ export interface ImportedMesh {
   readonly material?: number;
   /** The earlier object it hangs from, by index, where the file keeps a tree. */
   readonly parent?: number;
+  readonly worldAt?: MovingMatrix;
+  readonly skin?: ImportedSkin;
 }
 /** A light shines, and a camera looks, along the local -Z axis of its matrix. */
-export interface ImportedLight { readonly kind: "light"; readonly name: string; readonly light: LightKind; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number }
-export interface ImportedCamera { readonly kind: "camera"; readonly name: string; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number }
-/** A node of the file's tree with nothing of its own to show, which others hang from: it becomes a dummy. */
-export interface ImportedDummy { readonly kind: "dummy"; readonly name: string; readonly matrix: Matrix4; readonly parent?: number }
+export interface ImportedLight { readonly kind: "light"; readonly name: string; readonly light: LightKind; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number; readonly worldAt?: MovingMatrix }
+export interface ImportedCamera { readonly kind: "camera"; readonly name: string; readonly params: ParamValues; readonly matrix: Matrix4; readonly parent?: number; readonly worldAt?: MovingMatrix }
+/** A node of the file's tree with nothing of its own to show, which others hang from (or a bone a skin bends with): it becomes a dummy. */
+export interface ImportedDummy { readonly kind: "dummy"; readonly name: string; readonly matrix: Matrix4; readonly parent?: number; readonly worldAt?: MovingMatrix }
 /** A drawing's shape, its knots in file space: it becomes an editable spline. */
 export interface ImportedShape { readonly kind: "shape"; readonly name: string; readonly shape: Shape; readonly parent?: number }
 export type ImportedObject = ImportedMesh | ImportedLight | ImportedCamera | ImportedDummy | ImportedShape;
@@ -59,6 +70,8 @@ export interface ImportedModel {
   readonly up: UpAxis;
   /** What the reader left out, said once each. */
   readonly notes: readonly string[];
+  /** How long the file's animation runs, in seconds, when its objects move (see `worldAt`). */
+  readonly duration?: number;
 }
 
 export interface ImportOptions { readonly up: UpAxis; readonly scale: number }
@@ -93,9 +106,10 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
     return id;
   };
   const cameras: { node: Omit<CameraNode, "params">; params: ParamValues; world: Matrix4 }[] = [];
-  // Each placed object's world matrix, for what hangs from it.
+  // Each placed object's world matrix, for what hangs from it; meshes whose matrix went into their vertices (a shear).
   const worlds: Matrix4[] = [];
   const meshes: { mesh: PolyMesh; world: Matrix4 }[] = [];
+  const baked = new Set<number>();
   for (const [at, object] of model.objects.entries()) {
     const id = nextNodeId(nodes);
     if (object.parent !== undefined && !(Number.isSafeInteger(object.parent) && object.parent >= 0 && object.parent < at)) throw new ExchangeError("The file's objects hang from each other out of order.");
@@ -123,6 +137,7 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       nodes.push(node);
       worlds[at] = placedAt(node.transform);
       meshes.push({ mesh: node.mesh, world: worlds[at]! });
+      if (object.matrix && placed.transform === IDENTITY) baked.add(at);
     } else if (object.kind === "shape") {
       const node = placeShape(object.shape, convert, { id, name: cleanName(object.name) ?? nextNodeName(nodes, "Shape"), color: WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, link });
       nodes.push(node);
@@ -161,7 +176,69 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
     const at = nodes.findIndex((item) => item.id === node.id);
     nodes[at] = { ...node, params: fitted };
   }
-  return { scene: { ...scene, nodes, materials }, ids };
+  const placedNode = (at: number) => nodes.findIndex((item) => item.id === ids[at]);
+  // Skins: bones by the objects their joints became, each bound where the inverse of its bind matrix stood, and the file's weights.
+  for (const [at, object] of model.objects.entries()) {
+    if (object.kind !== "mesh" || !object.skin || baked.has(at)) continue;
+    const index = placedNode(at), node = nodes[index] as MeshNode, { joints, inverse, bones, amounts } = object.skin;
+    if (bones.length !== (node.mesh.positions.length / 3) * 4 || joints.length > MAX_SKIN_BONES) continue;
+    nodes[index] = { ...node, skin: {
+      bones: joints.map((joint, bone) => ({ node: ids[joint]!, bind: [...convert.clone().multiply(inverse[bone]!.clone().invert()).elements] })),
+      bind: [...worlds[at]!.elements], ...DEFAULT_ENVELOPE, weights: { bones, amounts },
+    } };
+  }
+  // Animation: each moving object keyed at every frame of the scene's rate, under its parent as that stands then.
+  let end = scene.time.end;
+  if (model.duration !== undefined && model.duration > 0) {
+    const fps = scene.time.fps, frames = Math.min(MAX_IMPORT_FRAMES, Math.round(model.duration * fps));
+    const worldAt = (at: number, frame: number): Matrix4 => {
+      const moving = model.objects[at]!;
+      return "worldAt" in moving && moving.worldAt ? convert.clone().multiply(moving.worldAt(frame / fps)) : worlds[at]!;
+    };
+    for (const [at, object] of model.objects.entries()) {
+      if (!("worldAt" in object) || !object.worldAt || baked.has(at)) continue;
+      const index = placedNode(at), node = nodes[index]!;
+      if (!isObject(node)) continue;
+      const series: Transform[] = [];
+      for (let frame = 0; frame <= frames; frame += 1) {
+        const world = worldAt(at, frame);
+        const local = object.parent === undefined ? world : worldAt(object.parent, frame).clone().invert().multiply(world);
+        const transform = matrixTransform(local, series.at(-1)?.rotation ?? node.transform.rotation);
+        series.push(object.kind === "camera" || object.kind === "light" ? { ...transform, scale: [1, 1, 1] } : transform);
+      }
+      const animation = keysOf(series);
+      if (animation) nodes[index] = { ...node, animation } as SceneNode;
+    }
+    end = Math.max(end, frames);
+  }
+  return { scene: { ...scene, nodes, materials, ...(end === scene.time.end ? {} : { time: { ...scene.time, end } }) }, ids };
+}
+
+/** The most frames an import keys a file's animation at. */
+export const MAX_IMPORT_FRAMES = 10000;
+
+/** Transforms at every frame as keys: for each part that changes, linear keys where a straight line would miss by more than a ten-thousandth. */
+function keysOf(series: readonly Transform[]): NodeAnimation | undefined {
+  const out: Record<string, Track<Vec3>> = {};
+  for (const channel of ["position", "rotation", "scale"] as const) {
+    const values = series.map((transform) => transform[channel]);
+    const close = (value: number, line: number) => Math.abs(value - line) <= 1e-4 * Math.max(1, Math.abs(value));
+    if (values.every((value) => value.every((item, axis) => close(item, values[0]![axis]!)))) continue;
+    const kept = [0];
+    for (let frame = 1; frame < values.length - 1; frame += 1) {
+      // Kept unless a line from the last key to the next frame passes every frame between, for at most a thousand frames.
+      const from = kept[kept.length - 1]!, a = values[from]!, b = values[frame + 1]!;
+      let fits = frame + 1 - from <= 1000;
+      for (let between = from + 1; fits && between <= frame; between += 1) {
+        const t = (between - from) / (frame + 1 - from);
+        fits = values[between]!.every((item, axis) => close(item, a[axis]! + (b[axis]! - a[axis]!) * t));
+      }
+      if (!fits) kept.push(frame);
+    }
+    kept.push(values.length - 1);
+    out[channel] = kept.map((frame) => ({ frame, value: values[frame]!, inTangent: "linear", outTangent: "linear" }));
+  }
+  return Object.keys(out).length ? (out as NodeAnimation) : undefined;
 }
 
 /** How the Import dialog sums a model up. */
@@ -411,6 +488,22 @@ export interface ExportNode {
   readonly offset?: Matrix4;
   readonly camera?: number;
 }
+/** Each node that moves, by index, with its transform at each frame of the time segment (`times` in seconds). */
+export interface ExportAnimation { readonly times: readonly number[]; readonly tracks: readonly { readonly node: number; readonly transforms: readonly Transform[] }[] }
+/**
+ * A skinned object as glTF keeps one, by node: its mesh as the stack makes it (before the bones bend it) and where
+ * the skin bound that, its bones as exported nodes with where each stood when bound, and for each vertex the four
+ * bones that move it most (by their place in `joints`) with their shares.
+ */
+export interface ExportSkin {
+  readonly node: number;
+  readonly mesh: PolyMesh;
+  readonly bind: Matrix4;
+  readonly joints: readonly number[];
+  readonly binds: readonly Matrix4[];
+  readonly bones: Uint16Array;
+  readonly weights: Float32Array;
+}
 export interface ExportScene {
   readonly name: string;
   readonly meshes: readonly ExportMesh[];
@@ -420,6 +513,9 @@ export interface ExportScene {
   readonly aspect: number;
   /** The application and release that wrote the file. */
   readonly generator: string;
+  /** For formats that keep them: how the nodes move over the time segment, and the skins that bend meshes. */
+  readonly animation?: ExportAnimation;
+  readonly skins?: readonly ExportSkin[];
 }
 
 /** A number as text with at most `digits` decimals, without float noise or negative zero. */

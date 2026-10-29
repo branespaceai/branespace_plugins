@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.25 is an R&D preview: you can build scenes from the standard
+Release 0.0.28 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack, edit them as meshes, give them materials
@@ -16,7 +16,7 @@ keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, and bring models in
 from and out to other programs.
 
-## What works in 0.0.25
+## What works in 0.0.28
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -28,16 +28,19 @@ from and out to other programs.
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
   value. The Create tab keeps your values for the next object.
-- **Status line, shelf and tool box**: one row under the menus holds the
+- **Status line, shelf and tool box**: one band under the menus holds the
   status line's groups of the commands used all the time (files, undo and
   redo, linking and IK, the axis restrictions, snaps and rendering), the
-  shelf's tabs, and Track View and the Command Panel at the far end; the
-  small handle before each group folds it away. The tabs, one for each kind
-  of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation, Effects,
-  Tools and Rendering), choose the row of larger buttons below, which start
-  creating an object, add a modifier to the selected object (opening its
-  Modify tab) or run a command. In frames narrower than about 1,110 pixels
-  the tabs take a row of their own. The tool box down the viewports' left side holds Select, Move,
+  shelf, and Track View and the Command Panel at the far end; the small
+  handle before each group folds it away. The shelf's tabs, one for each
+  kind of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation,
+  Effects, Tools and Rendering), choose the row of buttons under them, which
+  start creating an object, add a modifier to the selected object (opening
+  its Modify tab) or run a command. The status line's buttons are as large
+  as the shelf's; in frames narrower than about 1,260 pixels its groups take
+  two rows beside the shelf, and below 1,000 pixels a row of their own above
+  it. Pressing a button with the pointer leaves the keyboard where it was,
+  so the Studio's keys go on working. The tool box down the viewports' left side holds Select, Move,
   Rotate and Scale, Zoom Extents All, Pan View and Arc Rotate, and Single
   View and Four Views. While the pointer rests on a button, the prompt says
   what it does. View shows and hides the Status Line, Shelf, Tool Box and
@@ -207,10 +210,14 @@ from and out to other programs.
   Stitch Selected brings the island across a seam to the selected open
   edges, turned and scaled to fit, and welds them; Relax evens out
   stretching (the selection, or everything, by Iterations and Amount,
-  optionally keeping the boundary fixed). Checker shows the object
-  checkered in the viewports while the window is open. The wheel zooms and
-  a middle or Alt drag pans. Every change is one undo step and is saved in
-  the scene. If the faces below it change (a MeshSmooth added under it, or
+  optionally keeping the boundary fixed). Break Selected cuts seams along a
+  run of selected shared edges, and Unfold lays islands flat (those the
+  selection touches, or all of them) keeping their angles, so a closed
+  surface opens along its cuts; it says when an island has no seam to open
+  from, or when faces fold over where too few seams are cut. Checker shows
+  the object checkered in the viewports while the window is open. The wheel
+  zooms and a middle or Alt drag pans. Every change is one undo step (undo
+  and redo work from inside the window too) and is saved in the scene. If the faces below it change (a MeshSmooth added under it, or
   other segments), the modifier says so and Reset UVWs or Flatten Mapping
   starts again.
 - **Reflection and refraction**: Reflection turns a surface into a mirror,
@@ -346,7 +353,8 @@ from and out to other programs.
   alone; as the bones turn, by hand, by keys or by IK, the mesh bends with
   them in the viewports, renders and exports. Collapsing or converting a
   skinned (or rippled) object bakes what the viewports show, and deleting a
-  bone lets go of it.
+  bone lets go of it. A skin imported from glTF keeps the file's weights in
+  place of the envelopes; Use Envelopes goes back to them.
 - **Particle systems** (Create > Particles): Spray and Snow. Click to
   place the emitter (it stands above the construction plane, emitting down
   its arrow); from Start on, Count particles are born over each Life frames
@@ -361,7 +369,8 @@ from and out to other programs.
   particles along their arrow (Strength 1 is 0.1 units a frame per frame;
   Wind's Turbulence shakes each particle its own way), a Deflector bounces
   them off its rectangle by Bounce (particles that can no longer leave it
-  rest on it, sliding as the other forces push them), and Ripple and Wave
+  rest on it, sliding as the other forces push them, until they slide off
+  its edge), and Ripple and Wave
   lift the surfaces of
   bound objects in rings or lines (Amplitude, Wave Length, Phase, Decay; key
   Phase to make them run). Bind an object in its Modify tab's Space Warps
@@ -398,8 +407,11 @@ from and out to other programs.
   them, and glTF and `.3ds` materials, lights (`.3ds`) and cameras come
   along. glTF objects keep the tree they hang in; a node with nothing of
   its own to show but something hanging from it, or with several parts,
-  becomes a dummy. Textures, animation, data in separate files and compressed glTF
-  geometry are left out, and the dialog says what was. An SVG drawing's
+  becomes a dummy. glTF's first animation keys the objects it moves, at the
+  scene's frame rate (the time segment grows to hold it), and skinned meshes
+  come with their bones (dummies where nothing else stands for them) and
+  their weights. Textures, other animations, morph targets, data in separate
+  files and compressed glTF geometry are left out, and the dialog says what was. An SVG drawing's
   paths, rectangles, circles, ellipses, lines and polygons become editable
   splines, lying on the ground (Z up) or standing up (Y up), one SVG unit to
   one scene unit at a scale of 1; text, pictures and `<use>` copies are
@@ -408,8 +420,10 @@ from and out to other programs.
   data embedded), OBJ or binary STL, of the shown objects or the shown
   selected ones, through Branespace's export dialog. glTF keeps transforms,
   links (dummies and group heads become nodes of their own; geometry apart
-  from its pivot is written where it sits), materials (without their maps)
-  and cameras, with Y up and one unit as one meter; an object exported
+  from its pivot is written where it sits), materials (without their maps),
+  cameras, how the objects move over the time segment (sampled at every
+  frame) and skins (the mesh where it was bound, its bones and each
+  vertex's four strongest weights), with Y up and one unit as one meter; an object exported
   without its parent stands where it stands in the world. OBJ writes
   normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
   Lights are not exported. A shape exports as a mesh once a modifier made

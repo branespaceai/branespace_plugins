@@ -7,7 +7,8 @@ import { setUnwrapUvs } from "../document/stack";
 import { faceCount, type PolyMesh } from "../geometry/mesh/polymesh";
 import { num } from "../geometry/objects/params";
 import { MAX_RELAX_ITERATIONS, relaxVertices } from "../geometry/uv/relax";
-import { stitchEdges, weldVertices } from "../geometry/uv/sewing";
+import { breakEdges, stitchEdges, weldVertices } from "../geometry/uv/sewing";
+import { unfoldIslands } from "../geometry/uv/unfold";
 import {
   convertSelection, edgeAt, edgesIn, isOpen, islandFaces, movingCorners, uvTopology, vertexAt, vertexPoint, verticesIn, verticesOf, type UvLevel, type UvTopology,
 } from "../geometry/uv/topology";
@@ -28,7 +29,9 @@ const COLORS = { edge: "rgba(255, 255, 255, 0.75)", seam: "#5fd27a", chosen: "#f
  * the 0-1 square outlined and the seams (open edges) in green. Select vertices, edges or faces: click one (Shift
  * adds, Ctrl or Cmd takes away), or drag across empty space to select by area; drag what is selected to move it.
  * Vertices and edges carry every face that shares them; moved faces come away from the rest. The wheel zooms and a
- * middle or Alt drag pans. Each tool is one undo step; Checker shows the object checkered in the viewports meanwhile.
+ * middle or Alt drag pans. Break Selected cuts seams along shared edges and Unfold lays islands flat, keeping
+ * their angles, so a closed surface opens along the cuts. Each tool is one undo step; Checker shows the object
+ * checkered in the viewports meanwhile.
  */
 export function UnwrapEditor(props: {
   session: DocumentSession; nodeId: string; modifierId: string; checker: boolean; onChecker(on: boolean): void; onClose(): void;
@@ -46,7 +49,9 @@ export function UnwrapEditor(props: {
     if (!mesh) return undefined;
     return own && fitsFaces(mesh, own, modifier()?.uvsTopology) ? own : mesh.uvs ?? new Float32Array(mesh.faceVertices.length * 2);
   });
-  const topology = createMemo(() => { const mesh = input(), coords = uvs(); return mesh && coords ? uvTopology(mesh, coords) : undefined; });
+  /** The sub-objects while a drag moves some: they stay the same however the coordinates change meanwhile. */
+  const [held, setHeld] = createSignal<UvTopology>();
+  const topology = createMemo(() => { const kept = held(); if (kept) return kept; const mesh = input(), coords = uvs(); return mesh && coords ? uvTopology(mesh, coords) : undefined; });
   const [level, setLevel] = createSignal<UvLevel>("face");
   /** Faces, or corners for vertices, or corner edges for edges (see UvLevel). */
   const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
@@ -150,14 +155,20 @@ export function UnwrapEditor(props: {
         context.fill();
       }
     }
-    // Edges once each: seams green, the selection (edges, or the outline of selected faces) red.
+    // Edges once each, in one path per colour: seams green, the selection (edges, or the outline of selected faces) red.
     const faces = level() === "face" ? selected() : undefined;
+    const strokes: Record<"edge" | "seam" | "chosen", number[]> = { edge: [], seam: [], chosen: [] };
     for (const edge of shape.edges) {
-      const [ax, ay] = toScreen(...vertexPoint(shape, coords, edge.a)), [bx, by] = toScreen(...vertexPoint(shape, coords, edge.b));
       const chosen = level() === "edge" ? has(edge.sides) : faces ? edge.sides.some((side) => faces.has(shape.faceOf[side]!)) : false;
-      context.strokeStyle = chosen ? COLORS.chosen : isOpen(edge) ? COLORS.seam : COLORS.edge;
-      context.lineWidth = chosen ? 2 : 1;
-      context.beginPath(); context.moveTo(ax, ay); context.lineTo(bx, by); context.stroke();
+      strokes[chosen ? "chosen" : isOpen(edge) ? "seam" : "edge"].push(...toScreen(...vertexPoint(shape, coords, edge.a)), ...toScreen(...vertexPoint(shape, coords, edge.b)));
+    }
+    for (const kind of ["edge", "seam", "chosen"] as const) {
+      const line = strokes[kind];
+      context.strokeStyle = COLORS[kind];
+      context.lineWidth = kind === "chosen" ? 2 : 1;
+      context.beginPath();
+      for (let at = 0; at < line.length; at += 4) { context.moveTo(line[at]!, line[at + 1]!); context.lineTo(line[at + 2]!, line[at + 3]!); }
+      context.stroke();
     }
     context.lineWidth = 1;
     if (level() === "vertex") {
@@ -206,11 +217,28 @@ export function UnwrapEditor(props: {
   };
   const relaxNow = (mesh: PolyMesh, coords: Float32Array, shape: UvTopology) =>
     relaxVertices(mesh, coords, { ...relax(), ...(selected().size ? { vertices: verticesOf(shape, "vertex", moving(mesh, shape)) } : {}) });
+  /**
+   * Unfold the islands the selection touches (every island without one). The note says when closed islands were
+   * left as they were, or faces came out folded over (too few seams cut for the surface to open flat).
+   */
+  const unfold = () => {
+    const shape = topology();
+    if (!shape) return;
+    const faces = selected().size === 0 ? undefined : level() === "face" ? selected() : new Set([...selected()].map((corner) => shape.faceOf[corner]!));
+    let closed = 0, folded = 0;
+    apply("Unfold UVWs", (mesh, coords) => { const result = unfoldIslands(mesh, coords, faces); closed = result.closed; folded = result.folded; return result.uvs; },
+      "An island with no open (green) edge cannot be laid flat: Break a seam across it first.");
+    if (message() !== undefined) return;
+    if (closed > 0) setMessage(`${closed === 1 ? "One closed island was" : `${closed} closed islands were`} left as they were: Break a seam across it first.`);
+    else if (folded > 0) setMessage(`${folded} ${folded === 1 ? "face folds" : "faces fold"} over: Break more seams where the surface curves most, then Unfold again.`);
+  };
 
   let drag: {
     pointer: number; kind: "move" | "box" | "pan"; from: [number, number]; screen: [number, number];
     /** For a move: the coordinates when it began, the corners it moves, its undo step, and whether it has moved yet. */
-    start?: Float32Array; corners?: number[]; gesture?: Gesture; moved?: boolean; additive?: boolean;
+    start?: Float32Array; corners?: number[]; gesture?: Gesture; moved?: boolean;
+    /** For an area: Shift adds what it holds to the selection, Ctrl or Cmd takes it away. */
+    mode?: "replace" | "add" | "remove";
   } | undefined;
   const local = (event: PointerEvent): [number, number] => { const rect = canvas.getBoundingClientRect(); return [event.clientX - rect.left, event.clientY - rect.top]; };
   /** What a click at (`u`, `v`) picks at the current level, as selection items; undefined for nothing. */
@@ -222,23 +250,22 @@ export function UnwrapEditor(props: {
     return face === undefined ? undefined : [face];
   };
   const down = (event: PointerEvent) => {
-    const mesh = input(), coords = uvs(), shape = topology();
-    if (!mesh || !coords || !shape) return;
-    canvas.setPointerCapture(event.pointerId);
+    const mesh = input(), coords = uvs(), shape = topology(), name = node()?.name;
+    if (!mesh || !coords || !shape || name === undefined) return;
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* not capturable */ }
     const screen = local(event), at = toUv(...screen);
     if (event.button === 1 || event.altKey) { drag = { pointer: event.pointerId, kind: "pan", from: at, screen }; return; }
     if (event.button !== 0) return;
     setMessage(undefined);
     const picked = pickAt(mesh, coords, shape, at[0], at[1]);
-    if (!picked) { drag = { pointer: event.pointerId, kind: "box", from: at, screen, additive: event.shiftKey }; return; }
-    if (event.ctrlKey || event.metaKey) { const next = new Set(selected()); for (const item of picked) next.delete(item); setSelected(next); return; }
+    const removing = event.ctrlKey || event.metaKey;
+    if (!picked) { drag = { pointer: event.pointerId, kind: "box", from: at, screen, mode: removing ? "remove" : event.shiftKey ? "add" : "replace" }; return; }
+    if (removing) { const next = new Set(selected()); for (const item of picked) next.delete(item); setSelected(next); return; }
     const next = new Set(event.shiftKey || has(picked) ? selected() : []);
     for (const item of picked) next.add(item);
     setSelected(next);
-    drag = {
-      pointer: event.pointerId, kind: "move", from: at, screen, start: coords.slice(), corners: moving(mesh, shape),
-      gesture: session.gesture(`Move UVWs (${node()!.name})`),
-    };
+    setHeld(shape);
+    drag = { pointer: event.pointerId, kind: "move", from: at, screen, start: coords.slice(), corners: moving(mesh, shape), gesture: session.gesture(`Move UVWs (${name})`) };
   };
   const move = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointer) return;
@@ -263,11 +290,18 @@ export function UnwrapEditor(props: {
     if (drag.kind === "box") {
       const found = !area || !mesh || !coords || !shape ? [] : level() === "vertex" ? verticesIn(shape, coords, area).flatMap((vertex) => shape.corners[vertex]!)
         : level() === "edge" ? edgesIn(shape, coords, area).flatMap((edge) => shape.edges[edge]!.sides) : facesIn(mesh, coords, area);
-      setSelected(new Set([...(drag.additive ? selected() : []), ...found]));
+      if (drag.mode === "remove") { const gone = new Set(found); setSelected(new Set([...selected()].filter((item) => !gone.has(item)))); }
+      else setSelected(new Set([...(drag.mode === "add" ? selected() : []), ...found]));
     }
     if (drag.kind === "move") { if (drag.moved) drag.gesture?.commit(); else drag.gesture?.cancel(); }
-    setBox(undefined);
-    drag = undefined;
+    stop();
+  };
+  /** The end of a drag: a move that was cut off (the pointer lost, say) leaves the coordinates as they were. */
+  const stop = () => { setHeld(undefined); setBox(undefined); drag = undefined; };
+  const cancel = (event: PointerEvent) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    drag.gesture?.cancel();
+    stop();
   };
   const wheel = (event: WheelEvent) => {
     event.preventDefault();
@@ -306,7 +340,7 @@ export function UnwrapEditor(props: {
     <div class="sb-unwrap-body">
       <canvas ref={(element) => { canvas = element; element.width = VIEW * pixels; element.height = VIEW * pixels; }} class="sb-unwrap-view"
         style={{ width: `${VIEW}px`, height: `${VIEW}px` }} role="img" aria-label="Mapping coordinates"
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel} onContextMenu={(event) => event.preventDefault()} />
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onWheel={wheel} onContextMenu={(event) => event.preventDefault()} />
       <div class="sb-unwrap-tools" role="group" aria-label="Edit UVWs tools">
         <div class="sb-unwrap-levels" role="group" aria-label="Select">
           <For each={LEVELS}>{([id, label]) =>
@@ -330,8 +364,12 @@ export function UnwrapEditor(props: {
             "Weld joins the selected vertices of one model vertex: select them on both sides of a seam."), { disabled: () => none() || level() === "face" })}
           {tool("Stitch Selected", () => apply("Stitch UVWs", (mesh, coords) => stitchEdges(mesh, coords, selected()),
             "Stitch brings the island across a seam to the selected open (green) edges."), { disabled: () => none() || level() !== "edge" })}
+          {tool("Break Selected", () => apply("Break UVWs", (mesh, coords) => breakEdges(mesh, coords, selected()),
+            "Break parts the faces along a run of shared edges that starts at an open (green) edge or crosses the island."),
+            { disabled: () => none() || level() !== "edge", title: "Cut seams along the selected shared edges, for Unfold to open" })}
           {tool("Planar Map", () => apply("Planar Map UVWs", (mesh, coords) => planarMap(mesh, coords, selected())),
             { disabled: () => none() || level() !== "face", title: "Project the selected faces flat along their mean normal" })}
+          {tool("Unfold", unfold, { title: "Lay the islands holding the selection (or every island) flat, keeping their angles" })}
         </div>
         <fieldset class="sb-unwrap-group">
           <legend class="br-label">Relax</legend>
@@ -347,8 +385,13 @@ export function UnwrapEditor(props: {
           <Spinner label="Spacing:" value={spacing()} min={0} max={0.5} rate={0.001} onCommit={setSpacing} />
           {tool("Flatten Mapping", () => { setSelected(new Set<number>()); apply("Flatten Mapping", (mesh) => flattenMapping(mesh, angle(), spacing())); },
             { title: "Cut the mesh into charts of faces within Angle of each other and pack them into the 0-1 square" })}
-          <Button variant="quiet" size="small" title="Drop the edited coordinates and pass on what the modifier receives"
-            onClick={() => { setSelected(new Set<number>()); session.apply(`Reset UVWs (${node()!.name})`, (scene) => setUnwrapUvs(scene, props.nodeId, props.modifierId, undefined), undefined, { autoKey: false }); }}>
+          <Button variant="quiet" size="small" title="Drop the edited coordinates and pass on what the modifier receives" disabled={!modifier()}
+            onClick={() => {
+              const name = node()?.name;
+              if (name === undefined || !modifier()) return;
+              setSelected(new Set<number>());
+              session.apply(`Reset UVWs (${name})`, (scene) => setUnwrapUvs(scene, props.nodeId, props.modifierId, undefined), undefined, { autoKey: false });
+            }}>
             Reset UVWs</Button>
         </fieldset>
       </div>

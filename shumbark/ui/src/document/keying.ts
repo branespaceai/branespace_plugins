@@ -28,8 +28,9 @@ export function applyAtFrame(stored: Scene, given: Keying, update: (scene: Scene
   const edited = update(shown);
   if (edited === shown) return stored;
   const keying = given.autoKey && restructures(shown, edited) ? { ...given, autoKey: false } : given;
-  // Nothing is animated and nothing will be: the edit is the result.
-  if (shown === stored && !(keying.autoKey && keying.frame !== 0)) return edited;
+  // Nothing is animated and nothing will be: the edit is the result. (The scene shown is the stored one itself
+  // wherever every keyed value equals its stored value, as at frame 0, so that alone says nothing about keys.)
+  if (!stored.nodes.some((node) => isObject(node) && node.animation !== undefined) && !(keying.autoKey && keying.frame !== 0)) return edited;
   const kept = new Map(stored.nodes.map((node) => [node.id, node]));
   const before = new Map(shown.nodes.map((node) => [node.id, node]));
   const nodes = edited.nodes.map((node) => {
@@ -86,23 +87,32 @@ function writeParams(stored: ParamValues, old: ParamValues, now: ParamValues, tr
   return { values, tracks: out };
 }
 
+/**
+ * The keys of where an object stands: its transform's, and its controllers' while `motion` keeps them, with what
+ * those tracks do out of range, and tracks from a newer release; undefined for none. Its parameters' and
+ * modifiers' keys are left out.
+ */
+export function placementKeys(animation: NodeAnimation | undefined, motion: Motion | undefined): NodeAnimation | undefined {
+  if (!animation) return undefined;
+  const kept: Record<string, unknown> = Object.fromEntries(TRANSFORM_CHANNELS.flatMap((channel) => (animation[channel] ? [[channel, animation[channel]]] : [])));
+  const slots = motion && animation.motion ? Object.fromEntries(Object.entries(animation.motion).filter(([slot]) => motion[slot as MotionSlot])) : {};
+  if (Object.keys(slots).length) kept.motion = slots;
+  const ranges = Object.entries(animation.ranges ?? {}).filter(([track]) =>
+    (TRANSFORM_CHANNELS as readonly string[]).includes(track) || Object.keys(slots).some((slot) => track.startsWith(`motion/${slot}/`)));
+  if (ranges.length) kept.ranges = Object.fromEntries(ranges);
+  if (animation.extra) kept.extra = animation.extra;
+  return Object.keys(kept).length ? (kept as NodeAnimation) : undefined;
+}
+
 /** An object the edit changed, written back with its keys. */
 function writeBack(stored: ObjectNode, before: ObjectNode, after: ObjectNode, keying: Keying): ObjectNode {
   const animation: NodeAnimation = stored.animation ?? {};
-  // A new kind of object (Convert to Editable Mesh, a Boolean) keeps the keys of where it stands: its transform's,
-  // and its controllers' while it keeps them, with what those tracks do out of range, and tracks from a newer
-  // release. Its parameters and modifiers are another object's now, and their keys go.
+  // A new kind of object (Convert to Editable Mesh, a Boolean) keeps the keys of where it stands. Its parameters
+  // and modifiers are another object's now, and their keys go.
   if (after.type !== before.type) {
-    const kept: Record<string, unknown> = Object.fromEntries(TRANSFORM_CHANNELS.flatMap((channel) => (animation[channel] ? [[channel, animation[channel]]] : [])));
-    const motion = after.motion && animation.motion
-      ? Object.fromEntries(Object.entries(animation.motion).filter(([slot]) => after.motion![slot as MotionSlot])) : {};
-    if (Object.keys(motion).length) kept.motion = motion;
-    const ranges = Object.entries(animation.ranges ?? {}).filter(([track]) =>
-      (TRANSFORM_CHANNELS as readonly string[]).includes(track) || Object.keys(motion).some((slot) => track.startsWith(`motion/${slot}/`)));
-    if (ranges.length) kept.ranges = Object.fromEntries(ranges);
-    if (animation.extra) kept.extra = animation.extra;
     const { animation: _, ...rest } = after;
-    return (Object.keys(kept).length ? { ...rest, animation: kept } : rest) as ObjectNode;
+    const kept = placementKeys(animation, after.motion);
+    return (kept ? { ...rest, animation: kept } : rest) as ObjectNode;
   }
   // Edits of the keys themselves (moving, deleting, retiming them) apply as they are.
   if (after.animation !== before.animation) return after;
