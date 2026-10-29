@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.24)
+# Shumbark Studio 3D: real-Shell checklist (0.0.25)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,13 +12,15 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.24.
+   0.0.25.
 
 ## A. What only the Shell shows
 
-- **A1 Frame.** Menus, the status line (one row), the shelf, the tool box,
-  four viewports with their grids, the Command Panel, the time bar and the
-  status bar all show, and nothing is cut off at the bottom.
+- **A1 Frame.** Menus, the command row (the status line's groups, the
+  shelf's tabs and the Windows group, on one row where the frame is at
+  least about 1,110 pixels wide), the shelf's buttons, the tool box, four
+  viewports with their grids, the Command Panel, the time bar and the status
+  bar all show, and nothing is cut off at the bottom. Note the frame's width.
 - **A2 Skin.** Switch the Shell between light and dark: the Studio's bars
   and panels follow; the viewports stay grey.
 - **A3 System Check** (Help menu): WebGL2 present, the background worker

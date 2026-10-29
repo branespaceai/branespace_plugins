@@ -2,7 +2,7 @@ import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
 import { shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolGroup, type ToolState } from "../../src/chrome/bars";
 import { TOOL_ICONS } from "../../src/chrome/icons";
-import { StatusLine, ToolBox } from "../../src/chrome/Toolbars";
+import { StatusLine, ToolBox, TopBars } from "../../src/chrome/Toolbars";
 
 const calls: string[] = [];
 const actions = new Proxy({}, { get: (_, key) => (...args: unknown[]) => { calls.push([String(key), ...args.map(String)].join(" ")); } }) as ToolActions;
@@ -20,7 +20,8 @@ const byId = (groups: readonly ToolGroup[], id: string) => buttons(groups).find(
 describe("the bars as data", () => {
   it("lay out the status line, shelf and tool box with a picture or text for every button, each id once", () => {
     const status = statusLineGroups(state(), actions), shelf = shelfTabs(state(), actions), box = toolBoxGroups(state(), actions);
-    expect(status.map((group) => group.id)).toEqual(["file", "history", "hierarchy", "constraints", "snaps", "selection", "rendering", "windows"]);
+    expect(status.map((group) => group.id)).toEqual(["file", "history", "hierarchy", "constraints", "snaps", "rendering", "windows"]);
+    expect(status.filter((group) => group.end).map((group) => group.id)).toEqual(["windows"]);
     expect(shelf.map((tab) => tab.label)).toEqual(["Objects", "Shapes", "Modifiers", "Lights & Cameras", "Animation", "Effects", "Tools", "Rendering"]);
     expect(box.map((group) => group.id)).toEqual(["transform", "navigation", "layouts"]);
     for (const bar of [status, box, ...shelf.map((tab) => [tab])]) {
@@ -62,6 +63,7 @@ describe("the bars as data", () => {
 });
 
 describe("the bars on screen", () => {
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
   let dispose: (() => void) | undefined;
   afterEach(() => { dispose?.(); dispose = undefined; document.body.textContent = ""; });
   const mount = (view: (help: (text: string | undefined) => void) => ReturnType<typeof StatusLine>) => {
@@ -86,6 +88,16 @@ describe("the bars on screen", () => {
     root.querySelector(".sb-status-line")!.dispatchEvent(new PointerEvent("pointerleave"));
     expect(helps).toEqual(["Select and Link: drag from an object to its new parent.", undefined]);
     expect(link.getAttribute("title")).toBe("Select and Link");
+  });
+
+  it("share one row between the status line, the shelf's tabs and the Windows group, the chosen shelf's buttons below", () => {
+    const { root } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
+    const row = root.querySelector(".sb-command-row")!;
+    expect([...row.children].map((child) => child.getAttribute("aria-label"))).toEqual(["Status line", "Shelves", "Windows"]);
+    expect(row.querySelector('[data-end] [data-id="view.command_panel"]')).not.toBeNull();
+    expect(root.querySelector('.sb-shelf-row [data-id="create.box"]')).not.toBeNull();
+    [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Modifiers")!.click();
+    expect([root.querySelector('.sb-shelf-row [data-id="modifier.bend"]') !== null, root.querySelector('.sb-shelf-row [data-id="create.box"]')]).toEqual([true, null]);
   });
 
   it("make each bar one stop for Tab, the arrow keys moving within it", () => {

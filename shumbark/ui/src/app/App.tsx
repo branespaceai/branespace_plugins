@@ -44,7 +44,7 @@ import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
 import { ViewportArea, type DragTool } from "../viewports/ViewportArea";
-import { Shelf, StatusLine, ToolBox } from "../chrome/Toolbars";
+import { ToolBox, TopBars } from "../chrome/Toolbars";
 import { shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolState } from "../chrome/bars";
 import { offeredModifiers } from "../document/stack";
 import {
@@ -649,8 +649,7 @@ export function App(props: { view?: BraneView }) {
   return <div class="sb-studio" data-hidden={hiddenBars()}>
     <header class="sb-top">
       <MenuBar menus={menus()} />
-      <StatusLine groups={statusGroups()} onHelp={setHelp} />
-      <Shelf tabs={shelves()} onHelp={setHelp} />
+      <TopBars status={statusGroups()} shelf={shelves()} onHelp={setHelp} />
     </header>
     <main class="sb-main">
       <ToolBox groups={toolBox()} onHelp={setHelp} />

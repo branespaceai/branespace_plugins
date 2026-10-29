@@ -1,5 +1,5 @@
 import { Button, Tabs } from "@brane-uikit";
-import { createMemo, createSignal, For, Index, Show } from "solid-js";
+import { createMemo, createSignal, For, Index, Show, untrack } from "solid-js";
 import { TOOL_ICONS, type ToolIconName } from "./icons";
 import type { ToolButton, ToolGroup } from "./bars";
 
@@ -53,15 +53,15 @@ function BarButton(props: { item: ToolButton; stop: string | undefined; onHelp: 
 }
 
 /**
- * The status line under the menus: groups of the commands used all the time, each behind a handle that folds it
- * away and brings it back. The Windows group stands at the far end.
+ * Groups of the status line: the commands used all the time, each behind a handle that folds it away and brings
+ * it back. `end` marks the part that stands at the far end of the row.
  */
-export function StatusLine(props: { groups: readonly ToolGroup[]; onHelp: Help }) {
+export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string; end?: boolean; onHelp: Help }) {
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
   const fold = (id: string) => setFolded((set) => { const next = new Set(set); if (!next.delete(id)) next.add(id); return next; });
   const bar = roving("horizontal", () => props.groups.flatMap((group) => (folded().has(group.id) ? [] : group.buttons)));
-  return <div class="sb-status-line" role="toolbar" aria-label="Status line" onKeyDown={bar.onKeyDown} onFocusIn={bar.onFocusIn}
-    onPointerLeave={() => props.onHelp(undefined)}>
+  return <div class="sb-status-line" role="toolbar" aria-label={props.label ?? "Status line"} data-end={props.end ? "" : undefined}
+    onKeyDown={bar.onKeyDown} onFocusIn={bar.onFocusIn} onPointerLeave={() => props.onHelp(undefined)}>
     <Index each={props.groups}>{(group) => {
       const open = () => !folded().has(group().id);
       return <div class="sb-bar-group" role="group" aria-label={group().label} data-group={group().id}>
@@ -89,15 +89,25 @@ function ButtonBar(props: { label: string; groups: readonly ToolGroup[]; orienta
   </div>;
 }
 
-/** The shelf: a tab for each kind of work, each a row of buttons. */
-export function Shelf(props: { tabs: readonly ToolGroup[]; onHelp: Help }) {
-  const [tab, setTab] = createSignal(props.tabs[0]?.id ?? "");
-  return <Tabs class="br-tabs sb-shelf" value={tab()} onChange={setTab}>
-    <Tabs.List class="br-tab-list sb-shelf-tabs" aria-label="Shelves">
-      <Index each={props.tabs}>{(shelf) => <Tabs.Trigger class="br-tab sb-shelf-tab" value={shelf().id}>{shelf().label}</Tabs.Trigger>}</Index>
-      <Tabs.Indicator class="br-tab-indicator" />
-    </Tabs.List>
-    <Index each={props.tabs}>{(shelf) =>
+/**
+ * The bars under the menus. The status line's groups, the shelf's tabs and the status line's far-end groups share
+ * one row, which wraps the tabs onto a row of their own where the frame is too narrow for all three; the chosen
+ * shelf's buttons fill the row below.
+ */
+export function TopBars(props: { status: readonly ToolGroup[]; shelf: readonly ToolGroup[]; onHelp: Help }) {
+  const [tab, setTab] = createSignal(untrack(() => props.shelf[0]?.id) ?? "");
+  const main = createMemo(() => props.status.filter((group) => !group.end));
+  const end = createMemo(() => props.status.filter((group) => group.end));
+  return <Tabs class="br-tabs sb-top-bars" value={tab()} onChange={setTab}>
+    <div class="sb-command-row">
+      <StatusLine groups={main()} onHelp={props.onHelp} />
+      <Tabs.List class="br-tab-list sb-shelf-tabs" aria-label="Shelves">
+        <Index each={props.shelf}>{(shelf) => <Tabs.Trigger class="br-tab sb-shelf-tab" value={shelf().id}>{shelf().label}</Tabs.Trigger>}</Index>
+        <Tabs.Indicator class="br-tab-indicator" />
+      </Tabs.List>
+      <Show when={end().length > 0}><StatusLine groups={end()} label="Windows" end onHelp={props.onHelp} /></Show>
+    </div>
+    <Index each={props.shelf}>{(shelf) =>
       <Tabs.Content class="sb-shelf-content" value={shelf().id}>
         <ButtonBar label={`${shelf().label} shelf`} groups={[shelf()]} orientation="horizontal" class="sb-shelf-row" onHelp={props.onHelp} />
       </Tabs.Content>}

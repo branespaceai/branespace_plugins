@@ -34,7 +34,13 @@ export interface ToolButton {
   readonly pressed?: boolean;
   readonly run: () => void;
 }
-export interface ToolGroup { readonly id: string; readonly label: string; readonly buttons: readonly ToolButton[] }
+export interface ToolGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly buttons: readonly ToolButton[];
+  /** Whether it stands at the far end of its row (the status line's Windows group). */
+  readonly end?: boolean;
+}
 
 /** What the bars show besides what the menus know. */
 export interface ToolState extends MenuState {
@@ -72,7 +78,7 @@ function builders(state: ToolState) {
   return { key, button };
 }
 
-/** The status line's groups, left to right; `windows` stands at the far end. */
+/** The status line's groups, left to right; Windows stands at the far end, after the shelf's tabs. */
 export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGroup[] {
   const { key, button } = builders(state);
   const files = !state.busy;
@@ -102,16 +108,12 @@ export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGr
       button("snap.grid", "Snap to Grid Points", "snap", actions.toggleSnap, { pressed: state.snapping, shortcut: key("toggle_snap") }),
       button("snap.angle", "Angle Snap", "angle_snap", actions.toggleAngleSnap, { pressed: state.angleSnapping, shortcut: key("toggle_angle_snap"), hint: "Angle Snap: rotations go in 5° steps." }),
     ] },
-    { id: "selection", label: "Selection", buttons: [
-      button("edit.select_by_name", "Select by Name", "select_by_name", actions.selectByName, { enabled: state.hasObjects, shortcut: key("select_by_name") }),
-      button("tools.named_sets", "Named Selection Sets", "named_sets", actions.namedSelections),
-    ] },
     { id: "rendering", label: "Rendering", buttons: [
       button("rendering.render", "Render", "render", actions.render, { enabled: !state.busy, shortcut: key("render"), hint: "Render the active viewport." }),
       button("rendering.setup", "Render Setup", "render_setup", actions.renderSetup, { shortcut: key("render_setup") }),
       button("materials.editor", "Material Editor", "material_editor", actions.materialEditor, { pressed: state.materialEditorOpen, shortcut: key("material_editor") }),
     ] },
-    { id: "windows", label: "Windows", buttons: [
+    { id: "windows", label: "Windows", end: true, buttons: [
       button("animation.track_view", "Track View", "track_view", actions.trackView, { pressed: state.trackViewOpen }),
       button("view.command_panel", "Command Panel", "command_panel", () => actions.toggleBar("command_panel"), { pressed: state.bars.command_panel, hint: "Show or hide the Command Panel beside the viewports." }),
     ] },
@@ -151,6 +153,8 @@ export function shelfTabs(state: ToolState, actions: ToolActions): ToolGroup[] {
     ] },
     { id: "effects", label: "Effects", buttons: [...PARTICLE_KINDS.map(make), ...WARP_KINDS.map(make)] },
     { id: "tools", label: "Tools", buttons: [
+      button("edit.select_by_name", "Select by Name", "select_by_name", actions.selectByName, { enabled: state.hasObjects, shortcut: key("select_by_name") }),
+      button("tools.named_sets", "Named Selection Sets", "named_sets", actions.namedSelections),
       button("tools.mirror", "Mirror", "mirror", actions.mirror, { enabled: selected }),
       button("tools.array", "Array", "array", actions.array, { enabled: selected }),
       button("tools.align", "Align", "align", actions.align, { enabled: selected }),

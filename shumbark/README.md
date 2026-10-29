@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.24 is an R&D preview: you can build scenes from the standard
+Release 0.0.25 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack, edit them as meshes, give them materials
@@ -16,7 +16,7 @@ keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, and bring models in
 from and out to other programs.
 
-## What works in 0.0.24
+## What works in 0.0.25
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -28,15 +28,16 @@ from and out to other programs.
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
   value. The Create tab keeps your values for the next object.
-- **Status line, shelf and tool box**: under the menus, the status line
-  holds the commands used all the time in groups (files, undo and redo,
-  linking and IK, the axis restrictions, snaps, selection and rendering,
-  with Track View and the Command Panel at the far end); the small handle
-  before each group folds it away. The shelf below has a tab for each kind
+- **Status line, shelf and tool box**: one row under the menus holds the
+  status line's groups of the commands used all the time (files, undo and
+  redo, linking and IK, the axis restrictions, snaps and rendering), the
+  shelf's tabs, and Track View and the Command Panel at the far end; the
+  small handle before each group folds it away. The tabs, one for each kind
   of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation, Effects,
-  Tools and Rendering): its buttons start creating an object, add a
-  modifier to the selected object (opening its Modify tab) or run a
-  command. The tool box down the viewports' left side holds Select, Move,
+  Tools and Rendering), choose the row of larger buttons below, which start
+  creating an object, add a modifier to the selected object (opening its
+  Modify tab) or run a command. In frames narrower than about 1,110 pixels
+  the tabs take a row of their own. The tool box down the viewports' left side holds Select, Move,
   Rotate and Scale, Zoom Extents All, Pan View and Arc Rotate, and Single
   View and Four Views. While the pointer rests on a button, the prompt says
   what it does. View shows and hides the Status Line, Shelf, Tool Box and
