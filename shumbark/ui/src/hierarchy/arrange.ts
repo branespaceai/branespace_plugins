@@ -119,7 +119,10 @@ export function alignNodes(scene: Scene, ids: readonly string[], target: string,
   for (const id of topLevel(scene, ids).filter((item) => item !== target)) {
     const node = nodeById(current, id) as ObjectNode;
     if (spec.scale.some(Boolean)) {
-      const scale = node.transform.scale.map((value, axis) => (spec.scale[axis] ? other.transform.scale[axis]! : value)) as unknown as Vec3;
+      // The target's scale as it shows in the world, whatever either hangs from.
+      const sizeOf = (id: string) => { const size = new Vector3(); worldMatrix(current, id).decompose(new Vector3(), new Quaternion(), size); return size; };
+      const own = sizeOf(id), goal = sizeOf(target);
+      const scale = node.transform.scale.map((value, axis) => (spec.scale[axis] ? value * (goal.getComponent(axis) / own.getComponent(axis)) : value)) as unknown as Vec3;
       current = { ...current, nodes: current.nodes.map((item) => (item.id === id ? { ...node, transform: { ...node.transform, scale } } : item)) };
     }
     if (spec.orientation.some(Boolean)) {

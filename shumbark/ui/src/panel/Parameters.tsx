@@ -73,8 +73,20 @@ export function Parameters(props: ParametersProps) {
             onChange={(event) => { const value = event.currentTarget.value.toLowerCase(); if (value !== props.values[spec.key]) commit(spec, value); }} />
         </label>;
       }
+      if (spec.type === "string") {
+        // Text is taken when the box is left (or with Ctrl+Enter), as one step; Enter alone starts a new line.
+        return <label class="sb-text-row" data-keyed={props.keyed?.(spec.key) ? "" : undefined}>
+          <span>{spec.label}:</span>
+          <textarea class="br-input sb-text-param" rows={3} maxLength={spec.max ?? 1000} value={String(props.values[spec.key] ?? spec.default)}
+            onChange={(event) => { const value = event.currentTarget.value; if (value !== props.values[spec.key]) commit(spec, value); }}
+            onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) event.currentTarget.blur(); }} />
+        </label>;
+      }
       if (spec.type === "choice") {
-        return <div class="sb-choice-row">
+        // Choices whose labels will not fit beside the label stand under it, two to a row, or one where a label is long.
+        const labels = (spec.options ?? []).map(([, label]) => label.length);
+        const wide = labels.reduce((total, length) => total + length, 0) > 24 ? (Math.max(...labels) > 12 ? "1" : "2") : undefined;
+        return <div class="sb-choice-row" data-wide={wide}>
           <span class="sb-choice-label">{spec.label}:</span>
           <div class="sb-choice-buttons" role="group" aria-label={spec.label}>
             <For each={spec.options}>{([value, label]) =>

@@ -8,7 +8,7 @@ import { MODIFIERS } from "../geometry/modifiers/registry";
 import { fitParam, type ParamSpec, type ParamValue } from "../geometry/objects/params";
 import {
   FRAME_LIMIT, keyFrames, modifierSpecs, MOTION_LABELS, MOTION_PARAMS, MOTION_SLOTS, nodeAt, paramSpecs, TRANSFORM_CHANNELS, valueNumbers, withNumber,
-  withSlopes, withTangents, type Key, type MotionSlot, type NodeAnimation, type ParamTracks, type Tangent, type Track, type TransformChannel,
+  withSlopes, withTangents, type Key, type MotionSlot, type NodeAnimation, type ParamTracks, type RangeType, type Tangent, type Track, type TransformChannel,
 } from "./animation";
 import { ancestorsOf, treeOrder } from "../hierarchy/links";
 import { fileCoordinate, fileScale, isObject, tidy, type ObjectNode, type Vec3 } from "./nodes";
@@ -30,6 +30,25 @@ export interface KeyRef {
 export const pathId = (path: TrackPath): string =>
   path.kind === "transform" ? `${path.node}/${path.channel}` : path.kind === "param" ? `${path.node}/param/${path.key}`
     : path.kind === "motion" ? `${path.node}/motion/${path.slot}/${path.key}` : `${path.node}/modifier/${path.modifier}/${path.key}`;
+/** How a node's out-of-range types name a track: its path without the node, as "position" or "param/radius". */
+export const rangeKey = (path: TrackPath): string => pathId(path).slice(path.node.length + 1);
+
+/** The out-of-range types (before, after) of each track among `paths`, set; Constant both ways clears them. */
+export function setRangeTypes(scene: Scene, paths: readonly TrackPath[], before: RangeType, after: RangeType): Scene {
+  const byNode = new Map<string, string[]>();
+  for (const path of paths) byNode.set(path.node, [...(byNode.get(path.node) ?? []), rangeKey(path)]);
+  return {
+    ...scene, nodes: scene.nodes.map((node) => {
+      const keys = byNode.get(node.id);
+      if (!keys || !isObject(node) || !node.animation) return node;
+      const ranges: Record<string, readonly [RangeType, RangeType]> = { ...node.animation.ranges };
+      for (const key of keys) { if (before === "constant" && after === "constant") delete ranges[key]; else ranges[key] = [before, after]; }
+      const { ranges: _, ...rest } = node.animation;
+      return { ...node, animation: Object.keys(ranges).length ? { ...rest, ranges } : rest };
+    }),
+  };
+}
+
 export const keyId = (ref: KeyRef): string => `${pathId(ref.path)}@${ref.frame}${ref.component === undefined ? "" : `#${ref.component}`}`;
 
 const CHANNEL_LABELS: Readonly<Record<TransformChannel, string>> = { position: "Position", rotation: "Rotation", scale: "Scale" };

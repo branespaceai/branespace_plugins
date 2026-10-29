@@ -11,7 +11,7 @@ import { isShapeKind, SHAPES, type ShapeKind } from "../geometry/shapes/parametr
 import { viewFrame, type Vec3, type ViewState } from "../viewports/views";
 
 export type Vec2 = readonly [number, number];
-export type CreationStep = "base" | "radius" | "height" | "radius2" | "bulge";
+export type CreationStep = "base" | "radius" | "height" | "radius2" | "bulge" | "place";
 /** What dragging creates: primitives and parametric shapes. */
 export type DragKind = PrimitiveKind | ShapeKind;
 
@@ -22,6 +22,8 @@ export const CREATION_STEPS: Readonly<Record<DragKind, readonly CreationStep[]>>
   // Shapes as the classic panel drew them: an arc from end to end, then out to its middle.
   rectangle: ["base"], circle: ["radius"], ellipse: ["base"], arc: ["base", "bulge"], donut: ["radius", "radius2"], ngon: ["radius"],
   star: ["radius", "radius2"], helix: ["radius", "height", "radius2"],
+  // Text stands where it is clicked, at the Create panel's Size.
+  text: ["place"],
 };
 
 export const dragSpecs = (kind: DragKind): readonly ParamSpec[] => (isShapeKind(kind) ? SHAPES[kind].params : PRIMITIVES[kind].params);
@@ -34,6 +36,7 @@ export const STEP_PROMPTS: Readonly<Record<CreationStep, string>> = {
   height: "Move the pointer to set the height, then click.",
   radius2: "Move the pointer to set the second radius, then click.",
   bulge: "Move the pointer to bend the arc through it, then click.",
+  place: "Click to place the text; it stands centred where you click.",
 };
 
 /** A construction plane through the origin: its screen-aligned axes and the normal towards the viewer. */
@@ -96,6 +99,7 @@ export function measure(creation: Creation, input: CreationInput): Creation {
     }
     case "height": return { ...creation, height: input.height };
     case "bulge": return { ...creation, bulge: input.point };
+    case "place": return creation;
   }
 }
 
@@ -107,6 +111,7 @@ export function nextStep(creation: Creation): Creation | undefined {
 
 /** A first step that measured nothing (a click without a drag) creates no object. */
 export function isDegenerate(creation: Creation): boolean {
+  if (creation.kind === "text") return false;
   if (CREATION_STEPS[creation.kind][0] === "radius") return creation.radius === 0;
   // An arc needs two ends apart, in any direction.
   if (creation.kind === "arc") return creation.corner[0] === creation.anchor[0] && creation.corner[1] === creation.anchor[1];

@@ -1,7 +1,10 @@
 /** Parameters of objects and modifiers: typed, bounded, with Max-like labels and defaults. */
 
-/** Lengths are in scene units, angles in degrees, numbers unitless; a choice stores one of its option values, a colour "#rrggbb". */
-export type ParamType = "length" | "integer" | "boolean" | "angle" | "number" | "choice" | "color";
+/**
+ * Lengths are in scene units, angles in degrees, numbers unitless; a choice stores one of its option values, a
+ * colour "#rrggbb", and a string any text of at most `max` characters without control characters but line breaks.
+ */
+export type ParamType = "length" | "integer" | "boolean" | "angle" | "number" | "choice" | "color" | "string";
 export type ParamValue = number | boolean | string;
 export type ParamValues = Readonly<Record<string, ParamValue>>;
 
@@ -43,6 +46,9 @@ export function fitParam(spec: ParamSpec, value: unknown): ParamValue {
   if (spec.type === "boolean") return typeof value === "boolean" ? value : Boolean(spec.default);
   if (spec.type === "choice") return spec.options?.some(([option]) => option === value) ? (value as string) : spec.default;
   if (spec.type === "color") return typeof value === "string" && HEX.test(value) ? value : spec.default;
+  if (spec.type === "string") {
+    return typeof value === "string" && [...value].length <= (spec.max ?? 1000) && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(value) ? value : spec.default;
+  }
   if (typeof value !== "number" || !Number.isFinite(value)) return spec.default;
   const rounded = spec.type === "integer" ? Math.round(value) : value;
   return Math.min(spec.max ?? Infinity, Math.max(spec.min ?? -Infinity, rounded));

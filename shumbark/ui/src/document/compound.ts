@@ -7,11 +7,15 @@
  */
 import { evaluateNode } from "./evaluate";
 import { FLAT_SCALE, FLAT_TWIST, LOFT_PARAMS, type Curve, type Deformations } from "../geometry/shapes/loft";
+import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
+import { geometryMatrix, worldMatrix } from "../hierarchy/links";
+import { matrixTransform } from "./transforms";
 import { defaults, type ParamValues } from "../geometry/objects/params";
 import type { Shape } from "../geometry/shapes/spline";
 import { removeNodes } from "./edits";
 import {
-  isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, WIRE_COLORS, type GeometryNode, type LoftNode, type LoftPath, type LoftShape, type ObjectNode, type SceneNode,
+  isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, WIRE_COLORS, type BooleanNode, type GeometryNode, type LoftNode, type LoftPath, type LoftShape, type ObjectNode,
+  type SceneNode,
 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -57,6 +61,41 @@ function updateLoft(scene: Scene, id: string, change: (loft: LoftNode) => LoftNo
     return next;
   });
   return changed ? { ...scene, nodes } : scene;
+}
+
+/** How deep booleans nest in `node`: 0 for anything else. */
+export const booleanDepth = (node: GeometryNode): number =>
+  (node.type === "boolean" ? 1 + Math.max(booleanDepth(node.operands[0]), booleanDepth(node.operands[1])) : 0);
+
+export const BOOLEAN_MODES: readonly (readonly [BooleanMode, string])[] = [["move", "Move"], ["copy", "Copy"]];
+
+/** How Pick Operand B takes its object: away from the scene into the boolean, or a copy of it. */
+export type BooleanMode = "move" | "copy";
+
+/**
+ * Boolean: operand A becomes a boolean of itself and B, keeping A's id, name, colour, material, links,
+ * controllers and transform keys; each operand is placed in the boolean's space as it stands, its own links and
+ * keys left behind. With Move, B leaves the scene. Undefined unless both are objects with geometry.
+ */
+export function createBoolean(scene: Scene, aId: string, bId: string, mode: BooleanMode, params: ParamValues = defaults(BOOLEAN_PARAMS)): Scene | undefined {
+  const a = find(scene, aId), b = find(scene, bId);
+  if (!a || !b || !isGeometry(a) || !isGeometry(b) || aId === bId || a.type === "particles" || b.type === "particles") return undefined;
+  const inverse = worldMatrix(scene, aId).clone().invert();
+  const operand = (node: GeometryNode, suffix: string): GeometryNode => {
+    const own: Record<string, unknown> = { ...node, id: `${aId}_${suffix}` };
+    for (const key of ["parent", "offset", "animation", "motion", "ik", "instance", "skin", "warps"]) delete own[key];
+    return { ...own, transform: matrixTransform(inverse.clone().multiply(geometryMatrix(scene, node.id)), node.transform.rotation) } as unknown as GeometryNode;
+  };
+  // A's keys of its transform, controllers and loops stay; those of its parameters and modifiers went with it into the operand.
+  const { params: _, modifiers: __, ...moves } = a.animation ?? {};
+  const made: BooleanNode = {
+    type: "boolean", id: aId, name: a.name, params, operands: [operand(a, "a"), operand(b, "b")], transform: a.transform, color: a.color,
+    hidden: a.hidden, frozen: a.frozen, modifiers: [], extraParams: {}, extra: {},
+    ...(a.material ? { material: a.material } : {}), ...(a.parent ? { parent: a.parent } : {}), ...(Object.keys(moves).length ? { animation: moves } : {}),
+    ...(a.motion ? { motion: a.motion } : {}), ...(a.ik ? { ik: a.ik } : {}), ...(a.warps ? { warps: a.warps } : {}),
+  };
+  const replaced = { ...scene, nodes: scene.nodes.map((node) => (node.id === aId ? made : node)) };
+  return mode === "move" ? removeNodes(replaced, new Set([bId])) : replaced;
 }
 
 /** Get Shape on a loft: the shape stands at `at` per cent, in place of any shape already standing there. */
@@ -131,7 +170,7 @@ export function keepDerived(before: Scene, after: Scene): Scene {
 }
 
 /** What an instance keeps of its own when it takes on another member's base object or stack. */
-const OWN_KEYS = ["id", "name", "transform", "color", "hidden", "frozen", "material", "parent", "offset", "motion", "instance", "extra"] as const;
+const OWN_KEYS = ["id", "name", "transform", "color", "hidden", "frozen", "material", "parent", "offset", "motion", "instance", "skin", "ik", "warps", "extra"] as const;
 const BASE_KEYS = ["type", "kind", "params", "extraParams", "mesh", "shape", "path", "sections", "deformations"] as const;
 type Loose = Record<string, unknown>;
 const field = (node: ObjectNode, key: string) => (node as unknown as Loose)[key];

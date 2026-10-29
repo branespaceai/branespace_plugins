@@ -2,6 +2,7 @@
  * Materials: one physically based model edited with the classic Standard controls (Diffuse, Specular Level,
  * Glossiness, Self-Illumination, Opacity) plus Metalness, Reflection, Refraction and an index of refraction,
  * and maps for the Diffuse Color and Bump channels. The scene keeps a library; objects name a material.
+ * A Multi/Sub-Object material instead names a sub-material per material ID: faces show the one their ID picks.
  */
 import { amount, color, hex, num, readParams, ParamError, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import type { MapImage } from "../textures/images";
@@ -18,7 +19,16 @@ export interface Material {
   /** Maps from a newer release, written back unchanged. */
   readonly extraMaps?: Readonly<Record<string, unknown>>;
   readonly extra: Readonly<Record<string, unknown>>;
+  /**
+   * A Multi/Sub-Object material's sub-materials, for material IDs 1, 2, ... in order; a face whose ID is past
+   * the last wraps round, as in the classic editor. Each names a library material, or none (the wire colour).
+   */
+  readonly subs?: readonly SubMaterial[];
 }
+
+export interface SubMaterial { readonly name: string; readonly material?: string }
+export const MAX_SUB_MATERIALS = 1000;
+export const DEFAULT_SUB_COUNT = 4;
 
 /** The Basic Parameters rollout. */
 export const BASIC_PARAMS: readonly ParamSpec[] = [
@@ -46,7 +56,7 @@ export const MAX_MATERIALS = 10000;
 export class MaterialError extends Error {}
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
-const KNOWN = new Set(["id", "name", "params", "maps"]);
+const KNOWN = new Set(["id", "name", "params", "maps", "subs"]);
 
 /** Reads a material; `images` holds the scene file's pictures by digest. */
 export function materialFromJson(value: unknown, images: ReadonlyMap<string, Uint8Array> = new Map()): Material {
@@ -66,8 +76,16 @@ export function materialFromJson(value: unknown, images: ReadonlyMap<string, Uin
   const { maps, extraMaps } = mapsFromJson(item.maps, name, images);
   return {
     id: item.id, name, params: read.params, extraParams: read.extra, extra: Object.fromEntries(Object.entries(item).filter(([key]) => !KNOWN.has(key))),
-    ...(Object.keys(maps).length ? { maps } : {}), ...(Object.keys(extraMaps).length ? { extraMaps } : {}),
+    ...(Object.keys(maps).length ? { maps } : {}), ...(Object.keys(extraMaps).length ? { extraMaps } : {}), ...subsFromJson(item.subs, item.id, name),
   };
+}
+
+function subsFromJson(value: unknown, id: string, name: string): { subs?: readonly SubMaterial[] } {
+  if (value === undefined) return {};
+  const valid = Array.isArray(value) && value.length >= 1 && value.length <= MAX_SUB_MATERIALS && value.every((sub) => sub !== null && typeof sub === "object"
+    && typeof sub.name === "string" && sub.name.length <= 120 && (sub.material === undefined || (typeof sub.material === "string" && ID.test(sub.material) && sub.material !== id)));
+  if (!valid) throw new MaterialError(`The sub-materials of ${name} are malformed.`);
+  return { subs: (value as SubMaterial[]).map((sub) => ({ name: sub.name, ...(sub.material ? { material: sub.material } : {}) })) };
 }
 
 /** Known channels with known map types are read strictly; anything else is kept for a newer release. */
@@ -94,7 +112,41 @@ export function materialToJson(material: Material): Record<string, unknown> {
   return {
     ...material.extra, id: material.id, name: material.name, params: { ...material.extraParams, ...material.params },
     ...(Object.keys(maps).length ? { maps } : {}),
+    ...(material.subs ? { subs: material.subs.map((sub) => ({ name: sub.name, ...(sub.material ? { material: sub.material } : {}) })) } : {}),
   };
+}
+
+/**
+ * What each slot of an object's material shows: the material itself for a plain one (or none), and for a
+ * Multi/Sub-Object one each sub-material, undefined where it names none (or names another Multi/Sub-Object).
+ */
+export function materialLooks(material: Material | undefined, library: ReadonlyMap<string, Material>): readonly (Material | undefined)[] {
+  if (!material?.subs) return [material];
+  return material.subs.map((sub) => {
+    const found = sub.material === undefined ? undefined : library.get(sub.material);
+    return found && !found.subs ? found : undefined;
+  });
+}
+
+/** The slot a face of material ID `id` shows among `count` looks. */
+export const lookSlot = (id: number, count: number): number => (count <= 1 ? 0 : (id - 1) % count);
+
+/** The library materials a material names, itself first: a Multi/Sub-Object's sub-materials are kept with it. */
+export const namedMaterials = (material: Material): string[] => [material.id, ...(material.subs ?? []).flatMap((sub) => (sub.material ? [sub.material] : []))];
+
+/** The material as a Multi/Sub-Object of `count` sub-materials (keeping those it had), or back to a plain one. */
+export function withSubCount(material: Material, count: number | undefined): Material {
+  if (count === undefined) { const { subs: _, ...rest } = material; return rest; }
+  const old = material.subs ?? [];
+  const subs = Array.from({ length: Math.min(MAX_SUB_MATERIALS, Math.max(1, Math.round(count))) }, (_, index) => old[index] ?? { name: "" });
+  return { ...material, subs };
+}
+
+/** The material with sub-material `index` naming library material `id`, or none. */
+export function withSub(material: Material, index: number, id: string | undefined): Material {
+  if (!material.subs?.[index]) return material;
+  const subs = material.subs.map((sub, at) => (at === index ? { name: sub.name, ...(id ? { material: id } : {}) } : sub));
+  return { ...material, subs };
 }
 
 /** The material with `map` in a channel, or with the channel empty. */

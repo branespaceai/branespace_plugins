@@ -1,5 +1,6 @@
 import { Button, DialogWindow } from "@brane-uikit";
 import { createEffect, createSignal, For, Show } from "solid-js";
+import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
   DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, SKY_LIGHT_RANGE,
@@ -234,11 +235,14 @@ export interface FrameSequence {
   onShow(index: number): void;
   onCancel(): void;
   onSaveFrames(): void;
+  /** Saves the frames as a WebM video, where the browser can encode one. */
+  onSaveVideo(): void;
 }
 
 /**
  * The last rendering, at its own size or scaled down to fit, with Save Image; transparent renders show over a
- * checker. A rendered range shows its progress and Cancel while it draws, then a frame slider and Save Frames.
+ * checker. A rendered range shows its progress and Cancel while it draws, then a frame slider, Save Frames and
+ * Save Video.
  */
 export function FrameBuffer(props: { result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void; sequence?: FrameSequence }) {
   let frame!: HTMLDivElement;
@@ -258,6 +262,9 @@ export function FrameBuffer(props: { result: RenderResult; viewLabel: string; ca
               onInput={(event) => sequence().onShow(Number(event.currentTarget.value))} />
           </label>
           <Button variant="secondary" size="small" disabled={!props.canSave} onClick={() => sequence().onSaveFrames()}>Save Frames…</Button>
+          <Button variant="secondary" size="small" disabled={!props.canSave || !canEncodeVideo()}
+            title={canEncodeVideo() ? "Save the frames as a WebM video at the scene's frame rate" : "This browser cannot encode video; Save Frames saves them as PNG images"}
+            onClick={() => sequence().onSaveVideo()}>Save Video…</Button>
         </Show>}
       </Show>
       <Button variant="primary" size="small" disabled={!props.canSave} onClick={() => props.onSave()}>Save Image…</Button>

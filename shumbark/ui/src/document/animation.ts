@@ -13,9 +13,12 @@
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { amount, angle, choice, fitParam, flag, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES } from "../geometry/objects/primitives";
+import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { SHAPE_PARAMS, SHAPES } from "../geometry/shapes/parametric";
 import { BONE_PARAMS, CAMERA_PARAMS, DUMMY_PARAMS, LIGHT_PARAMS } from "./lights";
+import { particleParams } from "../geometry/particles/systems";
+import { WARP_TYPES } from "../geometry/particles/warps";
 import type { ObjectNode, StackEntry, Transform, Vec3 } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -50,6 +53,8 @@ export interface NodeAnimation {
   readonly modifiers?: Readonly<Record<string, ParamTracks>>;
   /** The controllers' parameters, by slot, then parameter key. */
   readonly motion?: Readonly<Partial<Record<MotionSlot, ParamTracks>>>;
+  /** What tracks do before their first key and after their last, by track (see rangeKey in tracks.ts); Constant when left out. */
+  readonly ranges?: Readonly<Record<string, readonly [RangeType, RangeType]>>;
   /** Tracks from a newer release, written back unchanged. */
   readonly extra?: Readonly<Record<string, unknown>>;
 }
@@ -74,6 +79,9 @@ export function paramSpecs(node: ObjectNode): readonly ParamSpec[] {
     case "shape": return SHAPES[node.kind].params;
     case "spline": return SHAPE_PARAMS;
     case "loft": return LOFT_PARAMS;
+    case "boolean": return BOOLEAN_PARAMS;
+    case "particles": return particleParams(node.kind);
+    case "warp": return WARP_TYPES[node.kind].params;
     case "light": return LIGHT_PARAMS[node.kind];
     case "camera": return CAMERA_PARAMS;
     case "dummy": return DUMMY_PARAMS;
@@ -193,8 +201,58 @@ export function trackValue<V>(track: Track<V>, frame: number): V {
   return fromScalars(a.value, va.map((x, c) => h00 * x + h10 * span * ma[c]! + h01 * vb[c]! + h11 * span * mb[c]!));
 }
 
+/**
+ * Out-of-range types, as the classic Track View named them: what a track does before its first key and after its
+ * last. Constant holds the end value; Cycle repeats the keys; Loop repeats them with a blend back from the last
+ * value to the first, a key's spacing long; Ping Pong plays them back and forth; Linear carries on at the end's
+ * slope; Relative Repeat repeats them, each repeat starting where the one before ended. Switches and choices,
+ * which do not blend, cycle instead of looping or going on.
+ */
+export const RANGE_TYPES = ["constant", "cycle", "loop", "ping_pong", "linear", "relative_repeat"] as const;
+export type RangeType = (typeof RANGE_TYPES)[number];
+export const RANGE_LABELS: Readonly<Record<RangeType, string>> = {
+  constant: "Constant", cycle: "Cycle", loop: "Loop", ping_pong: "Ping Pong", linear: "Linear", relative_repeat: "Relative Repeat",
+};
+const wrap = (value: number, period: number) => value - Math.floor(value / period) * period;
+
+/** The track's value at a frame, its out-of-range types (before, after) applied outside its keys. */
+export function rangedValue<V>(track: Track<V>, frame: number, range: readonly [RangeType, RangeType] | undefined): V {
+  const first = track[0]!, last = track[track.length - 1]!;
+  const span = last.frame - first.frame;
+  if (!range || track.length < 2 || span <= 0 || (frame >= first.frame && frame <= last.frame)) return trackValue(track, frame);
+  const type = range[frame < first.frame ? 0 : 1];
+  const a = scalars(first.value), b = scalars(last.value);
+  const numeric = a && b ? (type as RangeType) : type === "constant" ? "constant" : "cycle";
+  switch (numeric) {
+    case "cycle": return trackValue(track, first.frame + wrap(frame - first.frame, span));
+    case "ping_pong": {
+      const t = wrap(frame - first.frame, 2 * span);
+      return trackValue(track, first.frame + (t <= span ? t : 2 * span - t));
+    }
+    case "loop": {
+      const gap = span / (track.length - 1), t = wrap(frame - first.frame, span + gap);
+      if (t <= span) return trackValue(track, first.frame + t);
+      const s = (t - span) / gap;
+      return fromScalars(last.value, b!.map((x, c) => x + (a![c]! - x) * s));
+    }
+    case "linear": {
+      // On at the slope the curve meets the end with: into the last key, out of the first.
+      const [end, slope, from] = frame > last.frame ? [last, keySlopes(track, track.length - 1).in, last.frame] : [first, keySlopes(track, 0).out, first.frame];
+      const own = scalars(end.value)!;
+      return fromScalars(end.value, own.map((x, c) => x + (slope[c] ?? 0) * (frame - from)));
+    }
+    case "relative_repeat": {
+      const repeats = Math.floor((frame - first.frame) / span);
+      const within = scalars(trackValue(track, first.frame + wrap(frame - first.frame, span)))!;
+      return fromScalars(first.value, within.map((x, c) => x + repeats * (b![c]! - a![c]!)));
+    }
+    default: return trackValue(track, frame);
+  }
+}
+
 /** A parameter's value at a frame, rounded and kept within its range. */
-export const paramAt = (spec: ParamSpec, track: Track<ParamValue>, frame: number): ParamValue => fitParam(spec, trackValue(track, frame));
+export const paramAt = (spec: ParamSpec, track: Track<ParamValue>, frame: number, range?: readonly [RangeType, RangeType]): ParamValue =>
+  fitParam(spec, rangedValue(track, frame, range));
 
 const sameVec = (a: Vec3, b: Vec3) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const sameValues = (a: ParamValues, b: ParamValues) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => a[key] === b[key]);
@@ -204,13 +262,13 @@ export const sameValue = (a: unknown, b: unknown): boolean =>
 /** Each stored node's latest result, so values that stay the same keep the same objects from frame to frame. */
 const settled = new WeakMap<ObjectNode, ObjectNode>();
 
-function tracked(params: ParamValues, tracks: ParamTracks | undefined, specs: readonly ParamSpec[], frame: number): ParamValues {
+function tracked(params: ParamValues, tracks: ParamTracks | undefined, specs: readonly ParamSpec[], frame: number, ranges?: NodeAnimation["ranges"], prefix = ""): ParamValues {
   if (!tracks) return params;
   let out = params;
   for (const [key, track] of Object.entries(tracks)) {
     const spec = specs.find((item) => item.key === key);
     if (!spec || track.length === 0) continue;
-    const value = paramAt(spec, track, frame);
+    const value = paramAt(spec, track, frame, ranges?.[`${prefix}${key}`]);
     if (value !== out[key]) out = { ...out, [key]: value };
   }
   return out;
@@ -225,11 +283,11 @@ export function nodeAt<N extends ObjectNode>(node: N, frame: number): N {
   for (const channel of TRANSFORM_CHANNELS) {
     const track = animation[channel];
     if (!track?.length) continue;
-    const value = trackValue(track, frame);
+    const value = rangedValue(track, frame, animation.ranges?.[channel]);
     if (!sameVec(value, transform[channel])) transform = { ...transform, [channel]: value };
   }
   if (transform !== node.transform && previous && TRANSFORM_CHANNELS.every((channel) => sameVec(previous.transform[channel], transform[channel]))) transform = previous.transform;
-  let params = "params" in node ? tracked(node.params, animation.params, paramSpecs(node), frame) : undefined;
+  let params = "params" in node ? tracked(node.params, animation.params, paramSpecs(node), frame, animation.ranges, "param/") : undefined;
   if (params && previous && "params" in previous && params !== (node as { params: ParamValues }).params && sameValues(previous.params, params)) params = previous.params;
   let modifiers = "modifiers" in node ? node.modifiers : undefined;
   if (modifiers && animation.modifiers) {
@@ -237,7 +295,7 @@ export function nodeAt<N extends ObjectNode>(node: N, frame: number): N {
     const next = modifiers.map((entry, index) => {
       const tracks = animation.modifiers![entry.id];
       if (!tracks || entry.type !== "modifier") return entry;
-      const values = tracked(entry.params, tracks, MODIFIERS[entry.kind].params, frame);
+      const values = tracked(entry.params, tracks, MODIFIERS[entry.kind].params, frame, animation.ranges, `modifier/${entry.id}/`);
       if (values === entry.params) return entry;
       const old = before?.[index];
       return old?.type === "modifier" && old.id === entry.id && sameValues(old.params, values) ? old : { ...entry, params: values };
@@ -250,7 +308,7 @@ export function nodeAt<N extends ObjectNode>(node: N, frame: number): N {
     for (const slot of MOTION_SLOTS) {
       const controller: Controller | undefined = motion[slot], tracks = animation.motion[slot];
       if (!controller || !tracks) continue;
-      const values = tracked(controller.params, tracks, MOTION_PARAMS[slot], frame);
+      const values = tracked(controller.params, tracks, MOTION_PARAMS[slot], frame, animation.ranges, `motion/${slot}/`);
       if (values === controller.params) continue;
       const old = before?.[slot];
       motion = { ...motion, [slot]: old && old.node === controller.node && sameValues(old.params, values) ? old : { ...controller, params: values } };
@@ -280,7 +338,9 @@ export function sceneAt(scene: Scene, frame: number): Scene {
     if (next !== node) changed = true;
     return next;
   });
-  const result = changed ? { ...scene, nodes } : scene;
+  let result = changed ? { ...scene, nodes } : scene;
+  // Particle systems need the frame itself, so a scene that has them carries it.
+  if (scene.nodes.some((node) => node.type === "particles")) result = { ...result, now: frame };
   evaluated.set(scene, { frame, scene: result });
   return result;
 }
@@ -387,6 +447,7 @@ export function mapAnimation(animation: NodeAnimation, edit: <V>(track: Track<V>
   }
   if (Object.keys(motion).length) out.motion = motion;
   if (animation.extra && Object.keys(animation.extra).length) out.extra = animation.extra;
+  if (Object.keys(out).length && animation.ranges) out.ranges = animation.ranges;
   return Object.keys(out).length ? (out as NodeAnimation) : undefined;
 }
 
@@ -441,7 +502,14 @@ export function animationFromJson(value: unknown, what: string, checks: Animatio
       return [slot, paramTracksFromJson(tracks, `${what} (${MOTION_LABELS[slot as MotionSlot]})`, MOTION_PARAMS[slot as MotionSlot])];
     }));
   }
-  const extra = Object.fromEntries(Object.entries(value).filter(([key]) => !(TRANSFORM_CHANNELS as readonly string[]).includes(key) && !["params", "modifiers", "motion"].includes(key)));
+  if (value.ranges !== undefined) {
+    const ranges = isRecord(value.ranges) ? Object.entries(value.ranges) : undefined;
+    if (!ranges || ranges.length > 10_000 || !ranges.every(([key, pair]) => key.length <= 200 && Array.isArray(pair) && pair.length === 2 && pair.every((type) => (RANGE_TYPES as readonly unknown[]).includes(type)))) {
+      throw new AnimationError(`The out-of-range types of ${what} are malformed.`);
+    }
+    out.ranges = Object.fromEntries(ranges);
+  }
+  const extra = Object.fromEntries(Object.entries(value).filter(([key]) => !(TRANSFORM_CHANNELS as readonly string[]).includes(key) && !["params", "modifiers", "motion", "ranges"].includes(key)));
   if (Object.keys(extra).length) out.extra = extra;
   return out as NodeAnimation;
 }
@@ -515,6 +583,7 @@ export function animationToJson(animation: NodeAnimation): Record<string, unknow
     ...(animation.params ? { params: tracks(animation.params) } : {}),
     ...(animation.modifiers ? { modifiers: Object.fromEntries(Object.entries(animation.modifiers).map(([id, all]) => [id, tracks(all)])) } : {}),
     ...(animation.motion ? { motion: Object.fromEntries(Object.entries(animation.motion).map(([slot, all]) => [slot, tracks(all!)])) } : {}),
+    ...(animation.ranges ? { ranges: Object.fromEntries(Object.entries(animation.ranges).map(([key, pair]) => [key, [...pair]])) } : {}),
   };
 }
 

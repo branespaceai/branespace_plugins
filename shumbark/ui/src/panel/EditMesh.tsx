@@ -5,8 +5,8 @@ import { editMesh } from "../document/editmesh";
 import type { MeshNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
-import { bevelFaces, extrudeFaces, insetFaces, type SubLevel } from "../geometry/mesh/editing";
-import type { PolyMesh } from "../geometry/mesh/polymesh";
+import { bevelFaces, extrudeFaces, facesWithId, insetFaces, setFaceIds, type SubLevel } from "../geometry/mesh/editing";
+import { MAX_MATERIAL_ID, materialId, type PolyMesh } from "../geometry/mesh/polymesh";
 import { subObjects } from "../interaction/tools";
 import { Rollout } from "./Rollout";
 import { Spinner, type SpinnerDrag } from "./Spinner";
@@ -23,6 +23,17 @@ export function EditMeshRollouts(props: { session: DocumentSession; node: MeshNo
   const [height, setHeight] = createSignal(0);
   const [outline, setOutline] = createSignal(0);
   const [threshold, setThreshold] = createSignal(0.1);
+  const [chosenId, setChosenId] = createSignal(1);
+  /** The material ID the selected polygons share, for the Set ID spinner to show; the last one chosen when they differ. */
+  const selectedId = () => {
+    const ids = new Set([...props.subs.faces()].map((face) => materialId(props.node.mesh, face)));
+    return ids.size === 1 ? [...ids][0]! : chosenId();
+  };
+  const setId = (id: number) => {
+    setChosenId(id);
+    const faces = props.subs.faces();
+    if (faces.size > 0) props.session.apply(`Set ID ${id} on ${subObjects("polygon", faces.size)}`, (scene) => editMesh(scene, props.node.id, (mesh) => setFaceIds(mesh, faces, id)));
+  };
 
   /** A spinner that changes the mesh live while it is dragged and then springs back to zero, like the classic Extrude. */
   const live = (verb: string, change: (mesh: PolyMesh, faces: ReadonlySet<number>, amount: number) => PolyMesh) => {
@@ -84,6 +95,11 @@ export function EditMeshRollouts(props: { session: DocumentSession; node: MeshNo
           <Spinner label="Bevel Height:" value={height()} min={-LENGTH} max={LENGTH} rate={props.lengthRate} onCommit={setHeight} />
           <Spinner label="Outline:" value={outline()} min={-LENGTH} max={LENGTH} rate={props.lengthRate} onCommit={setOutline} />
           <Button variant="secondary" size="small" disabled={count() === 0} onClick={bevel}>Bevel</Button>
+        </Show>
+        <Show when={onPolygons()}>
+          <Spinner label="Set ID:" value={selectedId()} min={1} max={MAX_MATERIAL_ID} integer rate={0.1} onCommit={setId} />
+          <Button variant="secondary" size="small" title="Select the polygons of the material ID shown"
+            onClick={() => props.subs.context()?.select([...facesWithId(props.node.mesh, selectedId())])}>Select ID</Button>
         </Show>
         <Spinner label="Weld Threshold:" value={threshold()} min={0} max={LENGTH} rate={props.lengthRate / 10} onCommit={setThreshold} />
         <div class="sb-stack-actions">

@@ -5,25 +5,30 @@
  * pivot to its first child bone, or Length along its X when it has none. Light and camera icons are sized from
  * the home grid, a dummy by its own Size, and each is drawn in the object's own space with its scale (its
  * parents' included) applied; a selected spot light also shows its hotspot and falloff cones, a directional light
- * its beam and a camera its field of view out to the target distance. Only the icons themselves are picked.
+ * its beam and a camera its field of view out to the target distance. Space warps are purple: Gravity and Wind a
+ * square with their arrow, a Deflector its rectangle, Ripple rings and Wave a wave; a particle system's emitter is
+ * its rectangle with an arrow the way it emits, in its own colour. Only the icons themselves are picked.
  */
 import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, Vector3 } from "three";
-import type { BoneNode, CameraNode, DummyNode, LightNode, ObjectNode, SceneNode, TargetNode, Vec3 } from "../document/nodes";
+import type { BoneNode, CameraNode, DummyNode, LightNode, ObjectNode, ParticlesNode, SceneNode, TargetNode, Vec3, WarpNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
-import { childrenOf, inWorld, nodeById, worldMatrix } from "../hierarchy/links";
+import { inWorld, nodeById, worldMatrix } from "../hierarchy/links";
+import { boneEnd } from "../hierarchy/skin";
 import { num } from "../geometry/objects/params";
 import { FROZEN_COLOR, SELECTION_COLOR } from "./objects";
 
-export type IconNode = LightNode | CameraNode | DummyNode | TargetNode | BoneNode;
+export type IconNode = LightNode | CameraNode | DummyNode | TargetNode | BoneNode | WarpNode | ParticlesNode;
 export const isIcon = (node: SceneNode): node is IconNode =>
-  node.type === "light" || node.type === "camera" || node.type === "dummy" || node.type === "target" || node.type === "bone";
+  node.type === "light" || node.type === "camera" || node.type === "dummy" || node.type === "target" || node.type === "bone" || node.type === "warp"
+  || node.type === "particles";
 
 export const ICON_LAYER = 10;
 export const LIGHT_ICON_COLOR = 0xffe15a;
 export const CAMERA_ICON_COLOR = 0x6ab0ff;
 export const DUMMY_ICON_COLOR = 0x3ec8c0;
 export const BONE_ICON_COLOR = 0xe0b46a;
+export const WARP_ICON_COLOR = 0xb07cff;
 const CONE_COLOR = 0x9fd4ff;
 /** Spot cones and directional beams reach this many icon sizes. */
 const BEAM = 6;
@@ -49,10 +54,42 @@ function dummyBox(out: number[], size: number): void {
   }
 }
 
-/** Where a bone's fin ends in its own space: at its first child bone, or Length along its X. */
-export function boneEnd(scene: Scene, node: BoneNode): Vec3 {
-  const child = childrenOf(scene, node.id).map((id) => nodeById(scene, id)).find((item) => item?.type === "bone") as BoneNode | undefined;
-  return child ? child.transform.position : [num(node.params, "length"), 0, 0];
+/** A rectangle in the XY plane, `width` along X and `long` along Y, round the pivot. */
+function rectangle(out: number[], width: number, long: number): void {
+  const x = width / 2, y = long / 2;
+  out.push(-x, -y, 0, x, -y, 0, x, -y, 0, x, y, 0, x, y, 0, -x, y, 0, -x, y, 0, -x, -y, 0);
+}
+
+/** A space warp's icon, or a particle system's emitter. */
+function warpLines(out: number[], node: WarpNode | ParticlesNode): void {
+  if (node.type === "particles") {
+    rectangle(out, num(node.params, "width"), num(node.params, "length"));
+    const reach = Math.max(num(node.params, "width"), num(node.params, "length")) / 2;
+    arrow(out, 0, reach);
+    return;
+  }
+  const size = node.kind === "deflector" ? 0 : num(node.params, "icon_size");
+  if (node.kind === "gravity" || node.kind === "wind") {
+    rectangle(out, size, size);
+    arrow(out, 0, size);
+    if (node.kind === "wind") rectangle(out, size * 0.5, size * 0.5);
+  } else if (node.kind === "deflector") {
+    const width = num(node.params, "width"), long = num(node.params, "length");
+    rectangle(out, width, long);
+    out.push(-width / 2, -long / 2, 0, width / 2, long / 2, 0, -width / 2, long / 2, 0, width / 2, -long / 2, 0);
+  } else if (node.kind === "ripple") {
+    for (const share of [1 / 3, 2 / 3, 1]) ring(out, (size / 2) * share * 2, 0, RING * 2);
+  } else {
+    // Three waves across, running along Y.
+    const steps = 24;
+    for (const x of [-size, 0, size]) {
+      for (let step = 0; step < steps; step += 1) {
+        const y0 = -size + (2 * size * step) / steps, y1 = -size + (2 * size * (step + 1)) / steps;
+        const lift = (y: number) => Math.sin((y / size) * Math.PI * 2) * size * 0.25;
+        out.push(x, y0, lift(y0), x, y1, lift(y1));
+      }
+    }
+  }
 }
 
 /** A diamond from the pivot to `end`, Width across a little way along it. */
@@ -78,6 +115,7 @@ export function iconLines(node: IconNode, size: number, end?: Vec3): Float32Arra
   else if (node.type === "camera") cameraBody(out, size);
   else if (node.type === "dummy") dummyBox(out, num(node.params, "size"));
   else if (node.type === "target") dummyBox(out, size * 0.4);
+  else if (node.type === "warp" || node.type === "particles") warpLines(out, node);
   else if (node.kind === "omni") octahedron(out, size * 0.5);
   else if (node.kind === "spot") { octahedron(out, size * 0.3); cone(out, size * 1.2, size * 0.45, 8, true); }
   else { octahedron(out, size * 0.3); tube(out, size * 0.35, 0, -size * 1.4, 8); arrow(out, size * 1.4, size); }
@@ -98,7 +136,7 @@ export function coneLines(node: IconNode, size: number): Float32Array {
       const [nx, ny] = corners[(index + 1) % 4]!;
       out.push(0, 0, 0, x, y, -distance, x, y, -distance, nx, ny, -distance);
     });
-  } else if (node.type === "dummy" || node.type === "target" || node.type === "bone") {
+  } else if (node.type === "dummy" || node.type === "target" || node.type === "bone" || node.type === "warp" || node.type === "particles") {
     return new Float32Array(0);
   } else if (node.kind === "spot") {
     const length = size * BEAM;
@@ -316,4 +354,4 @@ export class SceneIcons {
 }
 
 export const iconColor = (node: ObjectNode) => (node.type === "camera" ? CAMERA_ICON_COLOR : node.type === "dummy" || node.type === "target" ? DUMMY_ICON_COLOR
-  : node.type === "bone" ? BONE_ICON_COLOR : LIGHT_ICON_COLOR);
+  : node.type === "bone" ? BONE_ICON_COLOR : node.type === "warp" ? WARP_ICON_COLOR : node.type === "particles" ? node.color : LIGHT_ICON_COLOR);

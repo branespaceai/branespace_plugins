@@ -139,7 +139,7 @@ describe("materials in viewports", () => {
     const red = { id: "mat1", name: "Red", params: { ...defaults(MATERIAL_PARAMS), diffuse: "#ff0000", opacity: 50 }, extraParams: {}, extra: {} };
     let scene: Scene = assignMaterial({ ...newScene(), nodes: [nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70" })] }, ["n1"], red);
     objects.sync(scene, []);
-    const smooth = (objects.root.children[0] as Group).children[0] as unknown as { material: MeshPhongMaterial };
+    const smooth = { get material() { return ((objects.root.children[0] as Group).children[0] as unknown as { material: MeshPhongMaterial[] }).material[0]!; } };
     expect([smooth.material.color.getHexString(), smooth.material.transparent, smooth.material.opacity]).toEqual(["ff0000", true, 0.5]);
     scene = setMaterialParam(scene, "mat1", "opacity", 100);
     expect(objects.sync(scene, [])).toBe(true);

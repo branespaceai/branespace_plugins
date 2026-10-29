@@ -29,8 +29,12 @@ export function captureReflections(renderer: WebGLRenderer, built: RenderScene):
     } finally {
       mesh.visible = true;
     }
-    mesh.material.envMap = target.texture;
-    mesh.material.needsUpdate = true;
+    // Each of its surfaces that reflects mirrors what the camera saw (a Multi/Sub-Object material has several).
+    for (const surface of mesh.material) {
+      if (!surface.envMap) continue;
+      surface.envMap = target.texture;
+      surface.needsUpdate = true;
+    }
   }
   built.scene.background = background;
   return { dispose: () => { for (const target of targets) target.dispose(); } };

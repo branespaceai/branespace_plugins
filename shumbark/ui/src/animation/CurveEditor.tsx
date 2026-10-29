@@ -1,8 +1,8 @@
 import { createSignal, For, Show } from "solid-js";
-import { keySlopes, trackValue, valueNumbers } from "../document/animation";
+import { keySlopes, rangedValue, valueNumbers } from "../document/animation";
 import type { Scene } from "../document/scene";
 import type { DocumentSession, Gesture } from "../document/session";
-import { keyId, moveKeyTimes, pathId, setKeySlopes, shiftKeyValues, trackOf, type KeyRef, type TrackPath } from "../document/tracks";
+import { keyId, moveKeyTimes, pathId, rangeKey, setKeySlopes, shiftKeyValues, trackOf, type KeyRef, type TrackPath } from "../document/tracks";
 import type { ObjectNode } from "../document/nodes";
 import type { SelectMode } from "./DopeSheet";
 import { along, at, marks, type Span } from "./editGeometry";
@@ -66,7 +66,8 @@ export function CurveEditor(props: CurveEditorProps) {
     if (track.length === 0) return "";
     const points: string[] = [];
     for (let px = 0; px <= props.width; px += 2) {
-      const value = valueNumbers(trackValue(track, frameAt(px)))?.[curve.component] ?? 0;
+      // Beyond the keys, the curve goes on as the track's out-of-range types make it.
+      const value = valueNumbers(rangedValue(track, frameAt(px), curve.node.animation?.ranges?.[rangeKey(curve.path)]))?.[curve.component] ?? 0;
       points.push(`${px.toFixed(1)},${y(value).toFixed(1)}`);
     }
     return `M${points.join("L")}`;

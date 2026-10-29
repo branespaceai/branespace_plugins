@@ -57,6 +57,11 @@ describe("the Path controller", () => {
     const world = worldMatrix(banked, "n2");
     const inward = new Vector3().sub(new Vector3().setFromMatrixPosition(world)).normalize();
     expect(new Vector3(...axis(world, 2)).dot(inward)).toBeCloseTo(Math.SQRT1_2, 1);
+    // Mirrored, the circle runs the other way round: the lean still goes towards the middle.
+    const mirrored = sceneOf({ ...(ring as ObjectNode), transform: { ...(ring as ObjectNode).transform, scale: [-1, 1, 1] } } as SceneNode, banked.nodes[1]!);
+    const leaning = worldMatrix(mirrored, "n2");
+    const middle = new Vector3().sub(new Vector3().setFromMatrixPosition(leaning)).normalize();
+    expect(new Vector3(...axis(leaning, 2)).dot(middle)).toBeCloseTo(Math.SQRT1_2, 1);
   });
 });
 

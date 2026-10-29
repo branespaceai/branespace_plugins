@@ -5,11 +5,15 @@
  * modifier made one of it, or as its tubes with Renderable on; otherwise it is an empty node of the tree.
  */
 import { renderMesh } from "../document/evaluate";
+import { lookSlot, materialLooks, type Material } from "../document/materials";
 import { isGeometry, isObject } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { matrixTransform, transformMatrix } from "../document/transforms";
+import { compact } from "../geometry/mesh/editing";
+import { faceCount, materialId, type PolyMesh } from "../geometry/mesh/polymesh";
 import { num } from "../geometry/objects/params";
 import { ancestorsOf, geometryMatrix, treeOrder, worldMatrix } from "../hierarchy/links";
+import { worldMesh } from "../hierarchy/world";
 import { isGlb, readGltf } from "./gltf";
 import { gltfText, writeGltf } from "./gltfWrite";
 import { ExchangeError, type ExportCamera, type ExportMesh, type ExportNode, type ExportScene, type ImportedModel, type UpAxis } from "./model";
@@ -101,19 +105,53 @@ export function gatherExport(scene: Scene, options: { only?: ReadonlySet<string>
     const world = worldMatrix(scene, node.id);
     const transform = matrixTransform(above === undefined ? world : worldMatrix(scene, above).clone().invert().multiply(world), node.transform.rotation);
     let entry: ExportNode = { name: node.name, transform, ...(above === undefined ? {} : { parent: exported.get(above)! }) };
-    const shown = isGeometry(node) ? renderMesh(node) : undefined;
+    const own = isGeometry(node) ? renderMesh(node) : undefined;
+    const shown = own && isGeometry(node) ? worldMesh(scene, node, own) : undefined;
+    // A Multi/Sub-Object material leaves as one part per sub-material: the first is the node's, the others its children.
+    let parts: { mesh: PolyMesh; material: Material | undefined }[] = [];
     if (isGeometry(node) && shown) {
-      const material = node.material === undefined ? undefined : materials.get(node.material);
-      meshes.push({ name: node.name, mesh: shown, matrix: geometryMatrix(scene, node.id), color: node.color, ...(material ? { material } : {}) });
-      entry = { ...entry, mesh: meshes.length - 1, ...(node.offset ? { offset: transformMatrix(node.offset) } : {}) };
+      const looks = materialLooks(node.material === undefined ? undefined : materials.get(node.material), materials);
+      parts = looks.length === 1 ? [{ mesh: shown, material: looks[0] }]
+        : looks.map((look, slot) => ({ mesh: facesWhere(shown, (face) => lookSlot(materialId(shown, face), looks.length) === slot), material: look }))
+          .filter((part) => faceCount(part.mesh) > 0);
+    }
+    const offset = isGeometry(node) && node.offset ? { offset: transformMatrix(node.offset) } : {};
+    const partOf = (part: (typeof parts)[number], name: string) => {
+      meshes.push({ name, mesh: part.mesh, matrix: geometryMatrix(scene, node.id), color: isGeometry(node) ? node.color : 0, ...(part.material ? { material: part.material } : {}) });
+      return meshes.length - 1;
+    };
+    if (isGeometry(node) && parts.length) {
+      entry = { ...entry, mesh: partOf(parts[0]!, node.name), ...offset };
     } else if (node.type === "camera") {
       cameras.push({ name: node.name, fov: num(node.params, "fov"), targetDistance: num(node.params, "target_distance") });
       entry = { ...entry, camera: cameras.length - 1 };
     }
     exported.set(node.id, nodes.length);
     nodes.push(entry);
+    const at = nodes.length - 1;
+    parts.slice(1).forEach((part, index) => nodes.push({
+      name: `${node.name} ${index + 2}`, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, parent: at, mesh: partOf(part, `${node.name} ${index + 2}`), ...offset,
+    }));
   }
   return { name: scene.name, meshes, cameras, nodes, aspect: scene.render.width / scene.render.height, generator: options.generator };
+}
+
+/** The faces of `mesh` that `keep` names, with their corners' mapping and IDs, without the vertices they leave unused. */
+function facesWhere(mesh: PolyMesh, keep: (face: number) => boolean): PolyMesh {
+  const starts = [0], vertices: number[] = [], smoothing: number[] = [], ids: number[] = [], uvs: number[] = [];
+  for (let face = 0; face < faceCount(mesh); face += 1) {
+    if (!keep(face)) continue;
+    const start = mesh.faceStarts[face]!, end = mesh.faceStarts[face + 1]!;
+    vertices.push(...mesh.faceVertices.subarray(start, end));
+    starts.push(vertices.length);
+    smoothing.push(mesh.smoothing[face]!);
+    ids.push(materialId(mesh, face));
+    if (mesh.uvs) uvs.push(...mesh.uvs.subarray(start * 2, end * 2));
+  }
+  return compact({
+    positions: mesh.positions, faceStarts: Uint32Array.from(starts), faceVertices: Uint32Array.from(vertices), smoothing: Uint32Array.from(smoothing),
+    materialIds: Uint32Array.from(ids), ...(mesh.uvs ? { uvs: Float32Array.from(uvs) } : {}),
+  });
 }
 
 export function exportBlob(scene: ExportScene, format: ExportFormat, up: UpAxis): Blob {

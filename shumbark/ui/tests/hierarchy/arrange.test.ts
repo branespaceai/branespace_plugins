@@ -44,6 +44,11 @@ describe("the Tools menu's edits", () => {
     expect(at(lined, "n1")).toEqual([reach + 25, 0, 0].map((value) => Math.round(value * 1e6) / 1e6));
     const turned = alignNodes(scene, ["n1"], "n2", { position: [true, true, true], current: "pivot", target: "pivot", orientation: [true, true, true], scale: [false, false, false] }, measure);
     expect([at(turned, "n1"), xAxis(worldMatrix(turned, "n1"))]).toEqual([[100, 40, 0], [0.866025, 0.5, 0]]);
+    // Match Scale takes the scale the target shows, here doubled by its parent.
+    const parent = nodeFromJson({ id: "n3", kind: "dummy", name: "Dummy001", transform: { scale: [2, 2, 2] } });
+    const scaled = sceneOf(box("n1"), box("n2", [10, 0, 0], { parent: "n3" }), parent);
+    const matched = alignNodes(scaled, ["n1"], "n2", { position: [false, false, false], current: "pivot", target: "pivot", orientation: [false, false, false], scale: [true, true, true] }, measure);
+    expect((matched.nodes[0] as ObjectNode).transform.scale).toEqual([2, 2, 2]);
   });
 
   it("snapshot still copies where an object stood at frames, and space copies evenly along a path", () => {

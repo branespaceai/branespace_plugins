@@ -124,4 +124,29 @@ describe("editing commands", () => {
     editing.choose({ kind: "create", object: "box" });
     expect(editing.subs.level()).toBeUndefined();
   });
+
+  it("make a boolean with Pick Operand B, taking B away with Move, and refuse the object itself", () => {
+    const { session, editing, prompts } = setup();
+    editing.booleans.pickOperand();
+    expect(prompts.at(-1)).toMatch(/operand A\) first/);
+    session.select(["n1"]);
+    editing.booleans.pickOperand();
+    const tool = editing.mainTool();
+    if (tool.kind !== "pick") throw new Error("Pick Operand B should wait for a click.");
+    expect(editing.booleans.picking()).toBe(true);
+    expect(tool.request.take("n1").done).toBe(false);
+    expect(tool.request.take("n2").done).toBe(true);
+    expect([session.undoLabel(), session.scene().nodes.map((node) => `${node.id}:${node.type}`)]).toEqual(["Boolean Box n1 and Box n2", ["n1:boolean", "n3:primitive"]]);
+    session.undo();
+    expect(session.scene().nodes.length).toBe(3);
+  });
+
+  it("place a Text shape with one click and stay ready for another", () => {
+    const { session, editing } = setup();
+    editing.choose({ kind: "create", object: "text" });
+    editing.pointerTool().down(at(100, 100));
+    editing.pointerTool().up(at(100, 100));
+    const made = session.scene().nodes.at(-1)!;
+    expect([made.type, made.name, session.selection(), editing.mainTool()]).toEqual(["shape", "Text001", [made.id], { kind: "create", object: "text" }]);
+  });
 });

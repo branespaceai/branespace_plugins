@@ -91,8 +91,10 @@ function IkRollouts(props: { session: DocumentSession; node: ObjectNode; command
   const joint = (axis: number, next: Partial<JointAxis>) => change(`${AXES[axis]} Joint`, (settings) => ({
     ...settings, joints: settings.joints.map((item, at) => (at === axis ? { ...item, ...next } : item)) as unknown as IkSettings["joints"],
   }));
-  const [start, setStart] = createSignal(session.scene().time.start);
-  const [end, setEnd] = createSignal(session.scene().time.end);
+  // The active time segment until a frame is typed.
+  const [startTyped, setStart] = createSignal<number>();
+  const [endTyped, setEnd] = createSignal<number>();
+  const start = () => startTyped() ?? session.scene().time.start, end = () => endTyped() ?? session.scene().time.end;
   const follow = () => ik().follow;
   return <>
     <Rollout title="IK: Object Parameters">

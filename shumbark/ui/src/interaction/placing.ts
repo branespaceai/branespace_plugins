@@ -3,7 +3,7 @@
  * as free lights and cameras are made in the classic modeller. They stand ten grid squares off the plane, so a
  * light made in the Top view shines down on the grid from above, and always on the line from the eye through
  * the pointer, so a new one appears exactly where it was clicked in every view. A dummy stands on the plane,
- * centred where it was clicked. Target lights and cameras stand where the press was, as free ones would, and
+ * centred where it was clicked, and so do space warps; a particle system stands as high as a light, emitting down. Target lights and cameras stand where the press was, as free ones would, and
  * the drag takes their target across the plane to where the button comes up; they look at it with Look At.
  */
 import { Matrix4, Vector3 } from "three";
@@ -12,8 +12,11 @@ import { MOTION_PARAMS } from "../document/animation";
 import { addNode } from "../document/edits";
 import { AIMED, BONE_KIND, BONE_PARAMS, BONE_PREFIX, CAMERA_KIND, CAMERA_PARAMS, DUMMY_KIND, placeLabel, placePrefix, targetName, type AimedKind, type PlaceKind } from "../document/lights";
 import {
-  fileCoordinate, nextNodeId, nextNodeName, type BoneNode, type CameraNode, type DummyNode, type LightNode, type TargetNode, type Transform, type Vec3,
+  fileCoordinate, nextNodeId, nextNodeName, WIRE_COLORS, type BoneNode, type CameraNode, type DummyNode, type LightNode, type ParticlesNode, type TargetNode, type Transform,
+  type Vec3, type WarpNode,
 } from "../document/nodes";
+import { isParticleKind } from "../geometry/particles/systems";
+import { isWarpKind } from "../geometry/particles/warps";
 import { matrixTransform } from "../document/transforms";
 import type { Gesture } from "../document/session";
 import { viewRay } from "../viewports/camera";
@@ -55,14 +58,17 @@ function placement(context: ToolContext, pointer: ViewportPointer, height: numbe
 export function placeTool(context: ToolContext, kind: Exclude<PlaceKind, AimedKind>): PointerTool {
   return {
     down(pointer) {
-      const placed = placement(context, pointer, kind === DUMMY_KIND ? 0 : PLACE_HEIGHT);
+      // Dummies and space warps stand on the plane; a particle system stands above it, as lights do, to emit down onto it.
+      const placed = placement(context, pointer, kind === DUMMY_KIND || isWarpKind(kind) ? 0 : PLACE_HEIGHT);
       if (!placed) return false;
       const scene = context.session.scene();
       const id = nextNodeId(scene.nodes);
       const name = nextNodeName(scene.nodes, placePrefix(kind));
       const common = { id, name, params: context.creationParams(kind), transform: placed.transform, hidden: false, frozen: false, extraParams: {}, extra: {} };
-      const node: LightNode | CameraNode | DummyNode = kind === CAMERA_KIND ? { type: "camera", ...common }
-        : kind === DUMMY_KIND ? { type: "dummy", ...common } : { type: "light", kind, ...common };
+      const node: LightNode | CameraNode | DummyNode | WarpNode | ParticlesNode = kind === CAMERA_KIND ? { type: "camera", ...common }
+        : kind === DUMMY_KIND ? { type: "dummy", ...common } : isWarpKind(kind) ? { type: "warp", kind, ...common }
+        : isParticleKind(kind) ? { type: "particles", kind, ...common, color: WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, modifiers: [] }
+        : { type: "light", kind, ...common };
       context.session.apply(`Create ${name}`, (base) => addNode(base, node), [id]);
       context.created?.(id);
       context.prompt(`Created ${name}. Click to place another ${placeLabel(kind)}, or right-click to stop.`);

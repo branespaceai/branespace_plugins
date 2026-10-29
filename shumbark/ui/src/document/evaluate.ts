@@ -5,15 +5,18 @@
  * modifier re-evaluates only it and those above it.
  */
 import { BOX_MAPPING, mapMesh } from "../geometry/mesh/mapping";
+import { unwrapResult } from "../geometry/mesh/unwrap";
 import { faceCount, meshBounds, vertexCount, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
 import { MODIFIERS, type ModifierType } from "../geometry/modifiers/registry";
-import { bool, num, type ParamValues } from "../geometry/objects/params";
+import { bool, num, text, type ParamValues } from "../geometry/objects/params";
+import { booleanPolygons, MAX_BOOLEAN_FACES, meshPolygons, polygonsMesh, type BooleanOperation } from "../geometry/mesh/csg";
+import { transformMatrix } from "./transforms";
 import { naturalMapping, primitiveMesh } from "../geometry/objects/primitives";
 import { loftMesh, loftOptions } from "../geometry/shapes/loft";
 import { interpolationOf, parametricShape } from "../geometry/shapes/parametric";
 import { linesBounds, shapePolylines, type Polyline, type Shape } from "../geometry/shapes/spline";
 import { fillLines, tubeLines } from "../geometry/shapes/sweeps";
-import type { GeometryNode, LoftNode, StackEntry } from "./nodes";
+import type { BooleanNode, GeometryNode, LoftNode, StackEntry } from "./nodes";
 
 /** A shape as a stack hands it on: its splines and the polylines its Interpolation makes of them. */
 export interface EvaluatedShape { readonly shape: Shape; readonly lines: readonly Polyline[] }
@@ -59,8 +62,30 @@ export const baseMesh = (node: GeometryNode): PolyMesh => {
   if (node.type === "mesh") return node.mesh;
   if (node.type === "primitive") return primitiveMesh(node.kind, node.params);
   if (node.type === "loft") return loftBase(node).mesh;
+  if (node.type === "boolean") return booleanBase(node).mesh;
+  // A particle system's own mesh is empty: its particles depend on the frame and the warps (see hierarchy/world.ts).
+  if (node.type === "particles") return EMPTY_MESH;
   return fillLines(baseShape(node).lines);
 };
+
+const booleans = new WeakMap<object, { readonly params: ParamValues; readonly result: { mesh: PolyMesh; note?: string } }>();
+/** A boolean's mesh: its operands, each as its own stack makes it and placed in the boolean's space, combined by its Operation. */
+export function booleanBase(node: BooleanNode): { readonly mesh: PolyMesh; readonly note?: string } {
+  const hit = booleans.get(node.operands);
+  if (hit?.params === node.params) return hit.result;
+  const placed = node.operands.map((operand) => {
+    const mesh = evaluateNode(operand).mesh;
+    const matrix = transformMatrix(operand.transform);
+    if (operand.offset) matrix.multiply(transformMatrix(operand.offset));
+    return { mesh, matrix };
+  });
+  const faces = Math.max(...placed.map(({ mesh }) => faceCount(mesh)));
+  const result = faces > MAX_BOOLEAN_FACES
+    ? { mesh: EMPTY_MESH, note: `An operand has more than ${MAX_BOOLEAN_FACES.toLocaleString("en-US")} faces, too many for a boolean.` }
+    : { mesh: polygonsMesh(booleanPolygons(meshPolygons(placed[0]!.mesh, placed[0]!.matrix.elements), meshPolygons(placed[1]!.mesh, placed[1]!.matrix.elements), text(node.params, "operation") as BooleanOperation)) };
+  booleans.set(node.operands, { params: node.params, result });
+  return result;
+}
 
 const lofts = new WeakMap<object, { readonly node: Pick<LoftNode, "sections" | "deformations" | "params">; readonly result: { mesh: PolyMesh; note?: string } }>();
 /** A loft's mesh, made once per path, set of sections, deformations and parameters. */
@@ -120,8 +145,8 @@ function applyModifier(type: ModifierType, value: Value, params: ParamValues, no
 export function evaluateNode(node: GeometryNode): Evaluation {
   const shaped = node.type === "shape" || node.type === "spline";
   const base: Value = shaped ? baseShape(node) : { mesh: withMapping(baseMesh(node), node) };
-  const key = node.type === "mesh" ? node.mesh : node.type === "spline" ? node.shape : node.type === "loft" ? baseMesh(node) : node.params;
-  const baseNote = node.type === "loft" ? loftBase(node).note : undefined;
+  const key = node.type === "mesh" ? node.mesh : node.type === "spline" ? node.shape : node.type === "loft" || node.type === "boolean" ? baseMesh(node) : node.params;
+  const baseNote = node.type === "loft" ? loftBase(node).note : node.type === "boolean" ? booleanBase(node).note : undefined;
   const params = node.type === "spline" ? node.params : undefined;
   if (node.modifiers.length === 0) return finish(base, NO_NOTES, [], baseNote);
   const previous = chains.get(node.id);
@@ -137,6 +162,12 @@ export function evaluateNode(node: GeometryNode): Evaluation {
     const entry = node.modifiers[index]!;
     let note: string | undefined;
     if (entry.type === "foreign") note = UNKNOWN_MODIFIER_NOTE;
+    else if (entry.enabled && entry.kind === "unwrap") {
+      // Unwrap UVW keeps its coordinates in its entry, which the registry's modifiers never see.
+      const result = unwrapResult(meshOf(current), entry.uvs);
+      current = { mesh: result.mesh };
+      note = result.note;
+    }
     else if (entry.enabled) ({ value: current, note } = applyModifier(MODIFIERS[entry.kind], current, entry.params, "params" in node ? node.params : {}));
     values.push(current);
     notes.push(note);
@@ -154,6 +185,16 @@ function finish(value: Value, notes: ReadonlyMap<string, string>, shapes: readon
 }
 
 export const nodeMesh = (node: GeometryNode): PolyMesh => evaluateNode(node).mesh;
+
+/** What reaches a modifier from below, as a mesh with mapping coordinates (a shape filled flat): what Unwrap UVW edits. */
+const meshOf = (value: Value): PolyMesh => withMapping("shape" in value ? fillLines(value.lines) : value.mesh);
+
+/** The mesh the stack hands modifier `modifierId` of `node`, with its mapping coordinates. */
+export function stackInput(node: GeometryNode, modifierId: string): PolyMesh {
+  const index = node.modifiers.findIndex((entry) => entry.id === modifierId);
+  const below = evaluateNode({ ...node, modifiers: node.modifiers.slice(0, Math.max(0, index)) } as GeometryNode);
+  return withMapping(below.shape ? fillLines(below.shape.lines) : below.mesh);
+}
 
 const tubes = new WeakMap<readonly Polyline[], { readonly params: ParamValues; readonly mesh: PolyMesh }>();
 /**

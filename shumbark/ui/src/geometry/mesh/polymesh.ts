@@ -19,7 +19,17 @@ export interface PolyMesh {
    * editable meshes never carry them, and changes that alter the faces drop them.
    */
   readonly uvs?: Float32Array;
+  /**
+   * The material ID of each face, from 1: which sub-material of a Multi/Sub-Object material it shows. Absent
+   * means every face is 1; operations that keep, split or add faces carry the IDs of the faces they came from.
+   */
+  readonly materialIds?: Uint32Array;
 }
+
+/** A face's material ID (1 when the mesh has none). */
+export const materialId = (mesh: PolyMesh, face: number): number => mesh.materialIds?.[face] ?? 1;
+/** The highest material ID a face may take. */
+export const MAX_MATERIAL_ID = 65535;
 
 export interface Bounds { readonly min: [number, number, number]; readonly max: [number, number, number] }
 
@@ -29,6 +39,7 @@ export class MeshBuilder {
   readonly #starts: number[] = [0];
   readonly #vertices: number[] = [];
   readonly #smoothing: number[] = [];
+  readonly #ids: number[] = [];
 
   vertex(x: number, y: number, z: number): number {
     this.#positions.push(x, y, z);
@@ -36,18 +47,20 @@ export class MeshBuilder {
   }
 
   /** Adds a face; consecutive repeats (collapsed corners) are dropped, and fewer than 3 corners adds nothing. */
-  face(corners: readonly number[], smoothing: number): void {
+  face(corners: readonly number[], smoothing: number, id = 1): void {
     const unique = corners.filter((corner, index) => corner !== corners[(index + corners.length - 1) % corners.length]);
     if (unique.length < 3) return;
     this.#vertices.push(...unique);
     this.#starts.push(this.#vertices.length);
     this.#smoothing.push(smoothing >>> 0);
+    this.#ids.push(id);
   }
 
   build(): PolyMesh {
     return {
       positions: new Float32Array(this.#positions), faceStarts: new Uint32Array(this.#starts),
       faceVertices: new Uint32Array(this.#vertices), smoothing: new Uint32Array(this.#smoothing),
+      ...(this.#ids.some((id) => id !== 1) ? { materialIds: new Uint32Array(this.#ids) } : {}),
     };
   }
 }

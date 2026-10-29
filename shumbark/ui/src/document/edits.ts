@@ -4,7 +4,7 @@ import { releaseFor, targetsOf, withTargets } from "../hierarchy/controllers";
 import { dropEmptyGroups, relink } from "../hierarchy/linking";
 import { ancestorsOf, parentOf } from "../hierarchy/links";
 import { keepSpotCone, targetName } from "./lights";
-import type { Material } from "./materials";
+import { namedMaterials, type Material } from "./materials";
 import {
   isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
@@ -53,6 +53,8 @@ export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
  */
 function pruneMaterials(scene: Scene): Scene {
   const worn = new Set(scene.nodes.flatMap((node) => (isGeometry(node) && node.material !== undefined ? [node.material] : [])));
+  // What a worn Multi/Sub-Object names stays too.
+  for (const material of scene.materials) if (worn.has(material.id)) for (const id of namedMaterials(material).slice(1)) worn.add(id);
   return scene.materials.every((material) => worn.has(material.id)) ? scene : { ...scene, materials: scene.materials.filter((material) => worn.has(material.id)) };
 }
 
@@ -227,7 +229,8 @@ const withoutInstance = (node: SceneNode): SceneNode => {
 
 /** The other objects `id` shares with: its instances and references. */
 export function instancesOf(scene: Scene, id: string): string[] {
-  const own = instanceOf(scene.nodes.find((node) => node.id === id) ?? { type: "foreign", id, name: "", kind: "", raw: {} });
+  const node = scene.nodes.find((item) => item.id === id);
+  const own = node && instanceOf(node);
   return own ? scene.nodes.filter((node) => node.id !== id && instanceOf(node)?.group === own.group).map((node) => node.id) : [];
 }
 

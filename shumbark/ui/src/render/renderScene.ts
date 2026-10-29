@@ -11,10 +11,11 @@ import {
   PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
 } from "three";
 import { renderMesh } from "../document/evaluate";
-import { MATERIAL_PARAMS, physical, type Material } from "../document/materials";
+import { MATERIAL_PARAMS, materialLooks, physical, type Material } from "../document/materials";
 import { isGeometry, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { geometryMatrix } from "../hierarchy/links";
+import { worldMesh } from "../hierarchy/world";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
 import { colorCube, skyColor, skyCube } from "../textures/environment";
@@ -28,7 +29,7 @@ const SKY_SIZE = 128;
 
 /** An object whose material reflects, which gets a cube map of the others. */
 export interface Reflective {
-  readonly mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  readonly mesh: Mesh<BufferGeometry, MeshPhysicalMaterial[]>;
   /** Its bounding box in the world, whose middle the reflections are seen from. */
   readonly box: Box3;
 }
@@ -123,22 +124,24 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   const reflective: Reflective[] = [];
   for (const node of scene.nodes) {
     if (!isGeometry(node) || node.hidden) continue;
-    const shown = renderMesh(node);
-    if (!shown) continue;
-    const geometry = shadedGeometry(shown);
+    const own = renderMesh(node);
+    if (!own) continue;
+    const shown = worldMesh(scene, node, own);
+    const looks = materialLooks(node.material === undefined ? undefined : materials.get(node.material), materials);
+    const geometry = shadedGeometry(shown, looks.length);
     const mesh = new Mesh(geometry);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(geometryMatrix(scene, node.id));
     const box = new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute).applyMatrix4(mesh.matrix);
-    const material = node.material === undefined ? undefined : materials.get(node.material);
     // Glass is as thick as half the object's thinnest side, so a flat pane bends nothing and a ball bends like a ball.
     const size = box.getSize(new Vector3());
-    const surface = surfaceFor(material, node.color, { ...(options.textures ? { textures: options.textures } : {}), environment, thickness: Math.min(size.x, size.y, size.z) / 2 });
-    mesh.material = surface;
+    // One surface per look: a Multi/Sub-Object material's faces each draw with their sub-material.
+    const surfaces = looks.map((look) => surfaceFor(look, node.color, { ...(options.textures ? { textures: options.textures } : {}), environment, thickness: Math.min(size.x, size.y, size.z) / 2 }));
+    mesh.material = surfaces;
     mesh.castShadow = mesh.receiveShadow = options.shadows;
     root.add(mesh);
-    disposables.push(geometry, surface);
-    if (material && physical(material.params).reflection > 0) reflective.push({ mesh: mesh as Reflective["mesh"], box });
+    disposables.push(geometry, ...surfaces);
+    if (looks.some((look) => look && physical(look.params).reflection > 0)) reflective.push({ mesh: mesh as Reflective["mesh"], box });
   }
   const box = sceneBounds(scene, new Set(scene.nodes.filter(isGeometry).map((node) => node.id)));
   const bounds = new Sphere();

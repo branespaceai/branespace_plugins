@@ -12,7 +12,9 @@ import { geometryMatrix, inWorld } from "../hierarchy/links";
 import { linePairs, type Polyline } from "../geometry/shapes/spline";
 import { toScreen, type ViewCamera } from "../viewports/camera";
 import { groupBox } from "../viewports/groupBoxes";
-import { boneEnd, iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
+import { iconLines, iconMatrix, iconSize, isIcon } from "../viewports/icons";
+import { boneEnd } from "../hierarchy/skin";
+import { worldMesh } from "../hierarchy/world";
 
 export interface Pickable {
   readonly id: string;
@@ -49,8 +51,11 @@ export function pickables(scene: Scene): Pickable[] {
   });
   return scene.nodes.flatMap((node): Pickable[] => {
     if (node.type === "foreign" || node.hidden || node.frozen) return [];
+    // A particle system is picked by its emitter, not by its particles.
+    if (node.type === "particles") { const placed = inWorld(scene, node); return [lineItem(node.id, iconLines(placed, size), iconMatrix(placed))]; }
     if (isGeometry(node)) {
-      const { mesh, shape } = evaluateNode(node);
+      const { mesh: own, shape } = evaluateNode(node);
+      const mesh = worldMesh(scene, node, own);
       if (!shape) return [{ id: node.id, mesh, matrix: geometryMatrix(scene, node.id) }];
       let ends = pairs.get(shape.lines);
       if (!ends) { ends = linePairs(shape.lines); pairs.set(shape.lines, ends); }

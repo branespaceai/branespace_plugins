@@ -63,7 +63,9 @@ export function controlledWorld(node: ObjectNode, own: Matrix4, find: (id: strin
       if (bool(path.params, "bank")) {
         // A full circle's worth of turning leans the object atan(Bank Amount): a turn to the left lowers its left side.
         const reach = Math.max(1e-4, (num(path.params, "smoothness") * line.length) / 20);
-        const lean = -Math.atan((num(path.params, "bank_amount") * turnAt(line, fraction, even, reach) * line.length) / (2 * Math.PI));
+        // A mirrored path turns the other way in the world than about its own Z.
+        const sense = standing.geometry.determinant() < 0 ? -1 : 1;
+        const lean = -Math.atan((sense * num(path.params, "bank_amount") * turnAt(line, fraction, even, reach) * line.length) / (2 * Math.PI));
         turn.premultiply(new Quaternion().setFromAxisAngle(along, lean));
       }
     }

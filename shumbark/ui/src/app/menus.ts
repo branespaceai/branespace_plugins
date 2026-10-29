@@ -1,6 +1,8 @@
 /** The main menu as plain data, so its contents and enabled states are testable without a DOM. */
 import { BONE_KIND, CAMERA_KIND, DUMMY_KIND, placeLabel, type PlaceKind } from "../document/lights";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
+import { PARTICLE_KINDS } from "../geometry/particles/systems";
+import { WARP_KINDS } from "../geometry/particles/warps";
 import type { CreateKind } from "./editing";
 import { VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
 import { shortcutLabel, type Command } from "./keys";
@@ -217,6 +219,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("model.camera_from_view", "Create Camera From View", state.activeView === "perspective", actions.cameraFromView, key("camera_from_view")),
       item("model.dummy", placeLabel(DUMMY_KIND), true, () => actions.create(DUMMY_KIND), undefined, state.creating === DUMMY_KIND),
       item("model.bones", "Bones", true, () => actions.create(BONE_KIND), undefined, state.creating === BONE_KIND),
+      ...[...PARTICLE_KINDS, ...WARP_KINDS].map((kind) => item(`model.${kind}`, placeLabel(kind), true, () => actions.create(kind), undefined, state.creating === kind)),
       separator,
       item("model.convert", "Convert to Editable Mesh", state.hasSelection, actions.convertToMesh),
       item("model.convert_spline", "Convert to Editable Spline", state.hasSelection, actions.convertToSpline),

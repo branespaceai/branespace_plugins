@@ -55,3 +55,11 @@ export const setModifierParam = (scene: Scene, id: string, modifierId: string, k
 
 export const setModifierEnabled = (scene: Scene, id: string, modifierId: string, enabled: boolean): Scene =>
   updateModifier(scene, id, modifierId, (modifier) => (modifier.enabled === enabled ? modifier : { ...modifier, enabled }));
+
+/** An Unwrap UVW's coordinates set, or cleared (Reset UVWs) so it passes on what it receives. */
+export const setUnwrapUvs = (scene: Scene, id: string, modifierId: string, uvs: Float32Array | undefined): Scene =>
+  updateModifier(scene, id, modifierId, (modifier) => {
+    if (uvs) return { ...modifier, uvs };
+    const { uvs: _, ...rest } = modifier;
+    return rest;
+  });

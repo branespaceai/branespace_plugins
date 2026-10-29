@@ -5,7 +5,8 @@ import type { Bounds } from "../geometry/mesh/polymesh";
 import { nodeBounds } from "../document/evaluate";
 import { isGeometry } from "../document/nodes";
 import { geometryMatrix, inWorld } from "../hierarchy/links";
-import { boneEnd, iconLines, iconMatrix, iconSize, isIcon } from "./icons";
+import { iconLines, iconMatrix, iconSize, isIcon } from "./icons";
+import { boneEnd } from "../hierarchy/skin";
 import { cameraFrame, type Vec3, type ViewState } from "./views";
 
 /** Room left around the objects, as a factor of their extent. */

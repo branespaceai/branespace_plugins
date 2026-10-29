@@ -5,7 +5,7 @@
  * the polygons they keep stay valid and a selection survives an extrusion.
  */
 import { Vector3, type Matrix4 } from "three";
-import { faceCount, faceNormal, vertexCount, type PolyMesh } from "./polymesh";
+import { faceCount, faceNormal, materialId, vertexCount, type PolyMesh } from "./polymesh";
 
 export type SubLevel = "vertex" | "edge" | "polygon" | "element";
 
@@ -105,6 +105,7 @@ export function extrudeFaces(mesh: PolyMesh, faces: ReadonlySet<number>, amount:
   const positions = [...mesh.positions];
   const rings = new Map<number, number[]>();
   const sides: number[][] = [];
+  const sideIds: number[] = [];
   for (const region of regions) {
     // New vertices for the region, along the summed unit normals of its polygons at each vertex.
     const normals = new Map<number, Vector3>();
@@ -129,11 +130,11 @@ export function extrudeFaces(mesh: PolyMesh, faces: ReadonlySet<number>, amount:
       rings.set(face, ring.map((vertex) => moved.get(vertex)!));
       ring.forEach((a, index) => {
         const b = ring[(index + 1) % ring.length]!;
-        if (!inside.has(`${b},${a}`)) sides.push([a, b, moved.get(b)!, moved.get(a)!]);
+        if (!inside.has(`${b},${a}`)) { sides.push([a, b, moved.get(b)!, moved.get(a)!]); sideIds.push(materialId(mesh, face)); }
       });
     }
   }
-  return rebuild(mesh, new Float32Array(positions), (face) => rings.get(face) ?? [...corners(mesh, face)], sides);
+  return rebuild(mesh, new Float32Array(positions), (face) => rings.get(face) ?? [...corners(mesh, face)], sides, sideIds);
 }
 
 /**
@@ -228,24 +229,44 @@ function merge(mesh: PolyMesh, groups: readonly number[][]): PolyMesh {
   }));
 }
 
-/** A new mesh from a per-polygon corner list (undefined drops the polygon), plus appended flat polygons. */
-function rebuild(mesh: PolyMesh, positions: Float32Array, ring: (face: number) => readonly number[] | undefined, extra: readonly number[][] = []): PolyMesh {
+/** A new mesh from a per-polygon corner list (undefined drops the polygon), plus appended flat polygons with their material IDs. */
+function rebuild(mesh: PolyMesh, positions: Float32Array, ring: (face: number) => readonly number[] | undefined, extra: readonly number[][] = [],
+  extraIds: readonly number[] = []): PolyMesh {
   const starts = [0];
   const vertices: number[] = [];
-  const smoothing: number[] = [];
+  const smoothing: number[] = [], ids: number[] = [];
   for (let face = 0; face < faceCount(mesh); face += 1) {
     const next = ring(face);
     if (!next) continue;
     vertices.push(...next);
     starts.push(vertices.length);
     smoothing.push(mesh.smoothing[face]!);
+    ids.push(materialId(mesh, face));
   }
-  for (const face of extra) {
+  extra.forEach((face, index) => {
     vertices.push(...face);
     starts.push(vertices.length);
     smoothing.push(0);
-  }
-  return { positions, faceStarts: Uint32Array.from(starts), faceVertices: Uint32Array.from(vertices), smoothing: Uint32Array.from(smoothing) };
+    ids.push(extraIds[index] ?? 1);
+  });
+  return {
+    positions, faceStarts: Uint32Array.from(starts), faceVertices: Uint32Array.from(vertices), smoothing: Uint32Array.from(smoothing),
+    ...(ids.some((id) => id !== 1) ? { materialIds: Uint32Array.from(ids) } : {}),
+  };
+}
+
+/** The polygons given material ID `id`. */
+export function setFaceIds(mesh: PolyMesh, faces: ReadonlySet<number>, id: number): PolyMesh {
+  if (faces.size === 0) return mesh;
+  const ids = Uint32Array.from({ length: faceCount(mesh) }, (_, face) => (faces.has(face) ? id : materialId(mesh, face)));
+  return { ...mesh, materialIds: ids };
+}
+
+/** The polygons whose material ID is `id`. */
+export function facesWithId(mesh: PolyMesh, id: number): Set<number> {
+  const faces = new Set<number>();
+  for (let face = 0; face < faceCount(mesh); face += 1) if (materialId(mesh, face) === id) faces.add(face);
+  return faces;
 }
 
 /** Drop vertices no polygon uses, keeping the others in their order. */

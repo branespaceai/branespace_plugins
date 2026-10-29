@@ -145,6 +145,8 @@ export interface Scene {
   readonly selectionSets: readonly SelectionSet[];
   /** Top-level fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
+  /** The frame a scene evaluated by sceneAt stands at, where particle systems need it; never saved. */
+  readonly now?: number;
 }
 
 /** A named selection set: objects kept under a name, by id; what is gone from the scene is left out when it is chosen. */

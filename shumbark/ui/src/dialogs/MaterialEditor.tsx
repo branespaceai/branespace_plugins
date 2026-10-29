@@ -1,7 +1,7 @@
 import { Button } from "@brane-uikit";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { SLOT_COUNT, type MaterialSlots } from "../app/materialSlots";
-import { BASIC_PARAMS, OPTICS_PARAMS, type Material } from "../document/materials";
+import { BASIC_PARAMS, DEFAULT_SUB_COUNT, OPTICS_PARAMS, type Material } from "../document/materials";
 import { isGeometry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
 import { Parameters } from "../panel/Parameters";
@@ -9,6 +9,7 @@ import { Rollout } from "../panel/Rollout";
 import { MaterialPreview } from "../render/preview";
 import { FloatingWindow } from "./FloatingWindow";
 import { MaterialMaps } from "./MaterialMaps";
+import { MultiMaterial } from "./MultiMaterial";
 
 /** CSS pixels per sample slot. */
 const SLOT_SIZE = 84;
@@ -74,6 +75,9 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
       <Button variant="secondary" size="small" onClick={slots.assign}>Assign to Selection</Button>
       <Button variant="secondary" size="small" onClick={slots.reset}>New</Button>
       <Button variant="secondary" size="small" disabled={!current().inScene} onClick={slots.copy}>Make Copy</Button>
+      <Button variant="secondary" size="small" aria-pressed={current().material.subs !== undefined}
+        title="Make the slot's material a Multi/Sub-Object, whose faces show a sub-material each by their material ID, or Standard again"
+        onClick={() => slots.setSubCount(current().material.subs ? undefined : DEFAULT_SUB_COUNT)}>Multi/Sub-Object</Button>
     </div>
     <div class="sb-material-name">
       <input class="br-input" type="text" aria-label="Material name" maxLength={120} value={name()}
@@ -87,6 +91,7 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
         : "Not in the scene"}</span>
     </div>
     <div class="sb-material-rollouts">
+      <Show when={!current().material.subs} fallback={<MultiMaterial session={session} slots={slots} />}>
       <Rollout title="Basic Parameters">
         <Parameters session={session} specs={BASIC_PARAMS} values={current().material.params} lengthRate={1}
           change={slots.change()} remember={slots.remember} />
@@ -96,6 +101,7 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
           change={slots.change()} remember={slots.remember} />
       </Rollout>
       <MaterialMaps session={session} slots={slots} />
+      </Show>
     </div>
   </FloatingWindow>;
 }

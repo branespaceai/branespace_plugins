@@ -4,18 +4,19 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.15 is an R&D preview: you can build scenes from the standard
+Release 0.0.21 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
-into objects, move, rotate, scale, copy, instance, mirror and array them,
+into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack, edit them as meshes, give them materials
 with maps, reflections and glass, light them with lights and a sky, place
 cameras and aim them at targets, link objects into hierarchies, groups and
-bone chains you pose with IK, send objects along paths, animate them with
+bone chains you pose with IK and skin meshes to, spray particles and
+ripple surfaces with space warps, send objects along paths, animate them with
 keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, and bring models in
 from and out to other programs.
 
-## What works in 0.0.15
+## What works in 0.0.21
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -62,8 +63,8 @@ from and out to other programs.
   Scale then work on the selected sub-objects. Edit Geometry offers Delete, Detach, Flip, live Extrude and
   Inset spinners (drag them and watch), Bevel, Weld Selected and Collapse.
   Editable meshes are saved in the scene file as binary mesh data.
-- **Shapes**: Line, Rectangle, Circle, Ellipse, Arc, Donut, NGon, Star and
-  Helix under Shapes in the Create tab. Drag in a viewport as for objects:
+- **Shapes**: Line, Rectangle, Circle, Ellipse, Arc, Donut, NGon, Star, Text
+  and Helix under Shapes in the Create tab. Drag in a viewport as for objects:
   a rectangle or ellipse from corner to corner, a circle or polygon from its
   centre, an arc from one end to the other and then out to its middle, and
   a donut, star or helix with a further click for each further size. Line
@@ -90,6 +91,14 @@ from and out to other programs.
   Outline) make meshes of shapes. Closed splines fill the classic way: a
   spline inside an odd number of others is a hole. Deformers bend shapes
   as shapes, and a mesh modifier above a shape fills it flat first.
+- **Text**: click to place it, centred where you click; its Text box takes
+  several lines (Enter starts a line; the text is taken when you leave the
+  box), Size is the font's em, Kerning and Leading add space between
+  characters and lines, and Align sets the lines left, centred or right.
+  The font is built in: Shumbark Sans, the outlines of DejaVu Sans 2.37 for
+  Latin, Latin-1 and Latin Extended-A (Czech included), under the free
+  Bitstream Vera and Arev licences (LICENSES/DejaVu-Fonts.txt); characters
+  it lacks show as a question mark. Extrude or Bevel it for solid letters.
 - **Renderable shapes**: with Renderable on, a shape renders and exports as
   a tube Thickness across, with Sides sides turned by Angle.
 - **Lofts** (Create > Compound > Loft): select a shape for the path, choose
@@ -100,6 +109,13 @@ from and out to other programs.
   their later edits. Skin Parameters set the steps, caps, contour, banking
   and smoothing; the Shapes rollout moves or deletes each section; Scale
   and Twist deformations follow curves you edit in their own windows.
+- **Booleans** (Create > Compound > Boolean): select operand A, choose
+  Boolean, then Pick Operand B and click the other object. A becomes a
+  boolean of the two, keeping its name, place and material; Move takes B
+  out of the scene, Copy leaves it. The operation (Union, Intersection,
+  Subtraction A-B or B-A) can change or be keyed later in the Modify tab,
+  and a boolean can be picked as an operand of the next. Operands should
+  be closed solids of at most 5,000 faces each.
 - **Lights**: Target Spot, Free Spot, Target Direct, Free Direct and Omni
   under Lights in the Create tab (or the Model menu). Click in a viewport to
   place a free one where you click, ten grid squares in front of the
@@ -136,6 +152,16 @@ from and out to other programs.
   Remove Material from Selection takes them off again. The scene keeps
   the materials its objects wear; the slots belong to the window and are
   not saved.
+- **Multi/Sub-Object materials**: the Material Editor's Multi/Sub-Object
+  button turns the slot's material into one that shows a sub-material per
+  material ID; Set Number says how many, and each ID takes a scene material
+  or another slot's (which then joins the scene). Faces whose ID is past the
+  last wrap round, and an ID with no material shows the wire colour. Every
+  face has an ID: a box's sides are 1 to 6, other objects 1. Edit Mesh sets
+  them on the selected polygons (Set ID) and selects by them (Select ID); the
+  Material modifier gives a whole object one ID. Extrusions, MeshSmooth and
+  booleans keep the IDs of the faces they come from; exports carry one part
+  per sub-material.
 - **Maps**: the Diffuse Color and Bump channels each take a Bitmap or a
   procedural Checker, Noise, Gradient, Bricks, Marble or Wood map, with its
   own parameters and U and V tiling, and an amount for how strongly it
@@ -146,6 +172,18 @@ from and out to other programs.
   cylindrical (with caps), spherical or box mapping with tiling instead;
   deformers above it keep its coordinates, and MeshSmooth goes back to box
   mapping.
+- **Unwrap UVW** (a modifier): lays a map onto a complex model by hand.
+  It passes on the mapping it receives until you edit it. Flatten Mapping
+  (in the modifier's rollout or the window) cuts the mesh into charts of
+  faces within Angle of each other, lays each flat and packs them into the
+  0-1 square with Spacing between them. Edit UVWs opens a window that draws
+  the coordinates over the object's Diffuse Color map: click faces to select
+  them (Shift adds, Ctrl or Cmd takes away), drag across empty space to
+  select by area, drag selected faces to move them, and use Rotate, Mirror,
+  Scale and Planar Map on them; the wheel zooms and a middle or Alt drag
+  pans. Every change is one undo step and is saved in the scene. If the
+  faces below it change (a MeshSmooth added under it, say), the modifier
+  says so and Reset UVWs or Flatten Mapping starts again.
 - **Reflection and refraction**: Reflection turns a surface into a mirror,
   sharp at full Glossiness and blurred below it. In renders, each
   reflective object mirrors the other objects and the environment, seen
@@ -194,7 +232,11 @@ from and out to other programs.
   Function Curves, with Shift in value only) and Zoom Extents fits the
   keys. Undo, Redo and Delete work inside the window, every edit is an undo
   step of its own, and tangents are saved with the keys. Scenes saved by
-  0.0.11 open with their keys as they were.
+  0.0.11 open with their keys as they were. Out-of-Range Types sets what the
+  chosen tracks (or the tracks of the selected keys) do before their first
+  key and after their last: Constant, Cycle, Loop (blending back to the
+  start), Ping Pong, Linear or Relative Repeat; Function Curves draws them
+  past the keys, and they are saved with the keys.
 - **Hierarchies**: Select and Link (the Link button, or Edit > Select and
   Link): press on an object, or on the selection, drag to the object it
   should hang from and let go there; a line follows the pointer and the
@@ -268,6 +310,27 @@ from and out to other programs.
   The Hierarchy tab sets each joint's active and limited axes, marks
   terminators where chains end, binds a chain's end to an object to follow,
   and Apply IK keys the chain at every frame of a range as it follows.
+- **Skin** (Modify tab): Add Skin binds a mesh where it stands, and Add Bone
+  then takes the bones (or any objects) it should bend with, each bound
+  where it stands. Every vertex follows the bones whose envelopes reach it,
+  fully within Inner of a bone and fading out by Outer, or the nearest bone
+  alone; as the bones turn, by hand, by keys or by IK, the mesh bends with
+  them in the viewports, renders and exports.
+- **Particle systems** (Create > Particles): Spray and Snow. Click to
+  place the emitter (it stands above the construction plane, emitting down
+  its arrow); from Start on, Count particles are born over each Life frames
+  and each lives Life frames, at Speed units a frame, Variation spreading
+  their speed and direction, Seed choosing their places. Spray's drops are
+  slim tetrahedra along their flight, Snow's flakes six-pointed stars that
+  Tumble turns. Any frame shows at once, in viewports, renders, frame
+  sequences and exports; particles start from where the emitter stands now.
+- **Space warps** (Create > Space Warps): Gravity and Wind push bound
+  particles along their arrow (Strength 1 is 0.1 units a frame per frame;
+  Wind's Turbulence shakes each particle its own way), a Deflector bounces
+  them off its rectangle by Bounce, and Ripple and Wave lift the surfaces of
+  bound objects in rings or lines (Amplitude, Wave Length, Phase, Decay; key
+  Phase to make them run). Bind an object in its Modify tab's Space Warps
+  rollout with Bind to Space Warp, and Unbind it there.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
@@ -275,7 +338,8 @@ from and out to other programs.
   active time segment or a range, every Nth frame; a sequence draws frame by
   frame with its progress and Cancel in the window, which then shows any of
   its frames on a slider and saves them all as PNG images in one ZIP
-  archive (Save Frames). A viewport looking through a camera follows the
+  archive (Save Frames) or as a WebM video at the scene's frame rate (Save
+  Video, VP9 or VP8, where the browser can encode video). A viewport looking through a camera follows the
   camera's keys. Render Setup (F10) also sets the output size, shadows,
   antialiasing (up to four times the pixels each way, as the size allows),
   a transparent background, tone mapping (None, Neutral, AgX or Filmic)

@@ -2,7 +2,8 @@
  * Scene nodes as three.js objects, updated incrementally. Each shown node is a group holding a smooth and
  * a faceted shaded mesh, its polygon wireframe, darker edges for Edged Faces and selection brackets, each
  * on its own layer, so every viewport draws what its shading mode asks for from one shared scene. Shaded
- * objects show their material, approximated with Phong shading and its maps, or else their wire colour.
+ * objects show their material, approximated with Phong shading and its maps, or else their wire colour; a
+ * Multi/Sub-Object material draws each face with the sub-material its material ID picks.
  * Reflective materials mirror the scene's sky or, without one, a neutral studio gradient; refractive ones
  * are shown see-through. Shapes are lines in every shading mode, white while selected, without brackets.
  */
@@ -11,11 +12,12 @@ import {
   type CubeTexture, type Matrix4, type Texture,
 } from "three";
 import { evaluateNode, nodeBounds } from "../document/evaluate";
-import { MAP_AMOUNTS, physical, type Material } from "../document/materials";
+import { lookSlot, MAP_AMOUNTS, materialLooks, physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
 import { sameSky, type Scene, type Sky } from "../document/scene";
 import { geometryMatrix } from "../hierarchy/links";
-import { cornerNormals, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
+import { actedOn, worldMesh } from "../hierarchy/world";
+import { cornerNormals, faceCount, materialId, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
 import { num } from "../geometry/objects/params";
 import { linePairs } from "../geometry/shapes/spline";
 import { MapTextures } from "../textures/cache";
@@ -37,10 +39,12 @@ const SEE_THROUGH = 0.75;
 
 interface Entry {
   node: GeometryNode;
+  /** What a skinned mesh looks like as its bones stand; undefined without a skin. */
+  drawn?: PolyMesh;
   /** Where its geometry stands in the world, as the scene's links place it; shared, so never changed here. */
   matrix: Matrix4;
-  /** The material it wears, or none. */
-  material: Material | undefined;
+  /** What each slot of the material it wears shows: one look for a plain material (or none), one per sub-material. */
+  looks: readonly (Material | undefined)[];
   /** The map textures its look uses. */
   textures: string[];
   selected: boolean;
@@ -50,8 +54,8 @@ interface Entry {
   /** Distance from the origin to the far side of the object's bounding sphere. */
   reach: number;
   readonly group: Group;
-  readonly smooth: Mesh<BufferGeometry, MeshPhongMaterial>;
-  readonly facets: Mesh<BufferGeometry, MeshPhongMaterial>;
+  readonly smooth: Mesh<BufferGeometry, MeshPhongMaterial[]>;
+  readonly facets: Mesh<BufferGeometry, MeshPhongMaterial[]>;
   readonly wire: LineSegments<BufferGeometry, LineBasicMaterial>;
   readonly edges: LineSegments<BufferGeometry, LineBasicMaterial>;
   readonly brackets: LineSegments<BufferGeometry, LineBasicMaterial>;
@@ -67,6 +71,12 @@ export function objectLayers(display: ViewDisplay): number[] {
 }
 
 const center = new Vector3();
+const sameLooks = (a: readonly (Material | undefined)[], b: readonly (Material | undefined)[]) => a.length === b.length && a.every((look, index) => look === b[index]);
+const phong = (flatShading: boolean) => new MeshPhongMaterial({
+  side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a, combine: MixOperation,
+  // Pushed back a little, so wire edges drawn over the faces win the depth test.
+  polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+});
 
 export class SceneObjects {
   readonly root = new Group();
@@ -107,21 +117,23 @@ export class SceneObjects {
       if (!isGeometry(node) || node.hidden) continue;
       shown.add(node.id);
       const isSelected = selected.has(node.id);
-      const material = node.material === undefined ? undefined : materials.get(node.material);
+      const looks = materialLooks(node.material === undefined ? undefined : materials.get(node.material), materials);
       // An object whose parent moved keeps its node but not its matrix.
       const matrix = geometryMatrix(scene, node.id);
       const entry = this.#entries.get(node.id);
+      // A skinned or warped mesh, or a particle system, changes as the scene does, whether or not its own node changed.
+      const drawn = actedOn(node) ? worldMesh(scene, node, evaluateNode(node).mesh) : undefined;
       if (!entry) {
-        this.#entries.set(node.id, this.#create(node, matrix, material, isSelected));
+        this.#entries.set(node.id, this.#create(node, matrix, looks, isSelected, drawn));
         changed = true;
         continue;
       }
-      if (entry.node === node && entry.matrix === matrix && entry.selected === isSelected && entry.material === material) continue;
-      const previous = entry.node;
+      if (entry.node === node && entry.matrix === matrix && entry.selected === isSelected && sameLooks(entry.looks, looks) && entry.drawn === drawn) continue;
+      const previous = entry.node, regroup = entry.looks.length !== looks.length;
       entry.node = node;
       entry.selected = isSelected;
-      entry.material = material;
-      if (!sameBase(previous, node) || previous.modifiers !== node.modifiers) this.#setGeometry(entry);
+      entry.looks = looks;
+      if (!sameBase(previous, node) || previous.modifiers !== node.modifiers || entry.drawn !== drawn || regroup) { entry.drawn = drawn; this.#setGeometry(entry); }
       if (entry.matrix !== matrix) {
         entry.matrix = matrix;
         this.#setMatrix(entry);
@@ -151,19 +163,14 @@ export class SceneObjects {
     this.#environment.dispose();
   }
 
-  #create(node: GeometryNode, matrix: Matrix4, material: Material | undefined, selected: boolean): Entry {
-    const phong = (flatShading: boolean) => new MeshPhongMaterial({
-      side: DoubleSide, flatShading, shininess: 30, specular: 0x2a2a2a, combine: MixOperation,
-      // Pushed back a little, so wire edges drawn over the faces win the depth test.
-      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-    });
+  #create(node: GeometryNode, matrix: Matrix4, looks: readonly (Material | undefined)[], selected: boolean, drawn?: PolyMesh): Entry {
     const shaded = new BufferGeometry();
     const lines = new BufferGeometry();
     const group = new Group();
     group.matrixAutoUpdate = false;
     const entry: Entry = {
-      node, matrix, material, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, shaped: false, reach: 0, group,
-      smooth: new Mesh(shaded, phong(false)), facets: new Mesh(shaded, phong(true)),
+      node, drawn, matrix, looks, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, shaped: false, reach: 0, group,
+      smooth: new Mesh(shaded, [phong(false)]), facets: new Mesh(shaded, [phong(true)]),
       wire: new LineSegments(lines, new LineBasicMaterial()), edges: new LineSegments(lines, new LineBasicMaterial()),
       brackets: new LineSegments(new BufferGeometry(), this.#bracketMaterial),
       lines: new LineSegments(new BufferGeometry(), new LineBasicMaterial()),
@@ -185,8 +192,8 @@ export class SceneObjects {
   /** New geometries rather than resized attributes, as three.js keeps buffers per attribute object. */
   #setGeometry(entry: Entry): void {
     const evaluation = evaluateNode(entry.node);
-    const mesh = evaluation.mesh;
-    const shaded = shadedGeometry(mesh);
+    const mesh = entry.drawn ?? evaluation.mesh;
+    const shaded = shadedGeometry(mesh, entry.looks.length);
     entry.smooth.geometry.dispose();
     entry.smooth.geometry = shaded;
     entry.facets.geometry = shaded;
@@ -214,12 +221,17 @@ export class SceneObjects {
   #setColors(entry: Entry): void {
     const { node, selected } = entry;
     const color = node.frozen ? FROZEN_COLOR : node.color;
-    const surface = node.frozen ? undefined : entry.material;
-    for (const shaded of [entry.smooth.material, entry.facets.material]) {
-      if (surface) phongLook(surface, shaded, this.#textures, this.#environment);
-      else plainLook(color, shaded);
+    // One Phong material per look, the faces of each drawn with it (see shadedGeometry's groups).
+    for (const [list, flat] of [[entry.smooth.material, false], [entry.facets.material, true]] as const) {
+      while (list.length > entry.looks.length) list.pop()!.dispose();
+      while (list.length < entry.looks.length) list.push(phong(flat));
+      entry.looks.forEach((look, index) => {
+        const surface = node.frozen ? undefined : look;
+        if (surface) phongLook(surface, list[index]!, this.#textures, this.#environment);
+        else plainLook(color, list[index]!);
+      });
     }
-    entry.textures = surface ? MAP_SLOTS.flatMap((slot) => this.#textures.key(surface, slot) ?? []) : [];
+    entry.textures = node.frozen ? [] : entry.looks.flatMap((surface) => (surface ? MAP_SLOTS.flatMap((slot) => this.#textures.key(surface, slot) ?? []) : []));
     entry.wire.material.color.setHex(selected ? SELECTION_COLOR : color);
     entry.lines.material.color.setHex(selected ? SELECTION_COLOR : color);
     if (selected) entry.edges.material.color.setHex(SELECTION_COLOR);
@@ -240,7 +252,7 @@ export class SceneObjects {
     entry.wire.geometry.dispose();
     entry.brackets.geometry.dispose();
     entry.lines.geometry.dispose();
-    for (const material of [entry.smooth.material, entry.facets.material, entry.wire.material, entry.edges.material, entry.lines.material]) material.dispose();
+    for (const material of [...entry.smooth.material, ...entry.facets.material, entry.wire.material, entry.edges.material, entry.lines.material]) material.dispose();
   }
 }
 
@@ -311,11 +323,17 @@ function sameBase(a: GeometryNode, b: GeometryNode): boolean {
   if (a.type === "mesh") return b.type === "mesh" && a.mesh === b.mesh;
   if (a.type === "spline") return b.type === "spline" && a.shape === b.shape && a.params === b.params;
   if (a.type === "loft") return b.type === "loft" && a.path === b.path && a.sections === b.sections && a.deformations === b.deformations && a.params === b.params;
+  if (a.type === "boolean") return b.type === "boolean" && a.operands === b.operands && a.params === b.params;
+  if (a.type === "particles") return b.type === "particles" && a.kind === b.kind && a.params === b.params;
   return b.type === a.type && (b.type === "primitive" || b.type === "shape") && a.kind === b.kind && a.params === b.params;
 }
 
-/** One vertex per face corner, so smoothing groups can give a shared position different normals. */
-export function shadedGeometry(mesh: PolyMesh): BufferGeometry {
+/**
+ * One vertex per face corner, so smoothing groups can give a shared position different normals. With several
+ * looks (a Multi/Sub-Object material's slots), the triangles are ordered by the slot each face's material ID
+ * picks, one draw group per slot, so each draws with its own material.
+ */
+export function shadedGeometry(mesh: PolyMesh, looks = 1): BufferGeometry {
   const corners = mesh.faceVertices.length;
   const positions = new Float32Array(corners * 3);
   for (let corner = 0; corner < corners; corner += 1) {
@@ -328,7 +346,24 @@ export function shadedGeometry(mesh: PolyMesh): BufferGeometry {
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(cornerNormals(mesh), 3));
   if (mesh.uvs && mesh.uvs.length === corners * 2) geometry.setAttribute("uv", new BufferAttribute(mesh.uvs, 2));
-  geometry.setIndex(new BufferAttribute(triangulateCorners(mesh), 1));
+  const triangles = triangulateCorners(mesh);
+  if (looks <= 1) {
+    geometry.setIndex(new BufferAttribute(triangles, 1));
+    geometry.addGroup(0, triangles.length, 0);
+  } else {
+    // Each face has as many triangles as corners less two, in face order.
+    const buckets: number[][] = Array.from({ length: looks }, () => []);
+    let at = 0;
+    for (let face = 0; face < faceCount(mesh); face += 1) {
+      const bucket = buckets[lookSlot(materialId(mesh, face), looks)]!;
+      const end = at + (mesh.faceStarts[face + 1]! - mesh.faceStarts[face]! - 2) * 3;
+      for (; at < end; at += 1) bucket.push(triangles[at]!);
+    }
+    const sorted = new Uint32Array(triangles.length);
+    let start = 0;
+    buckets.forEach((bucket, slot) => { sorted.set(bucket, start); geometry.addGroup(start, bucket.length, slot); start += bucket.length; });
+    geometry.setIndex(new BufferAttribute(sorted, 1));
+  }
   geometry.computeBoundingSphere();
   return geometry;
 }

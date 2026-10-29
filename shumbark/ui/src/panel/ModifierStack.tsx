@@ -2,17 +2,19 @@ import { Button } from "@brane-uikit";
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { hasKeyAt } from "../document/animation";
 import { instancesOf, makeUnique, setParam } from "../document/edits";
-import { evaluateNode } from "../document/evaluate";
+import { evaluateNode, stackInput } from "../document/evaluate";
 import { SPLINE_LABELS, SPLINE_LEVELS } from "../app/splines";
 import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
 import { isShapeNode, type GeometryNode, type Modifier, type ShapeNode, type SplineNode, type StackEntry } from "../document/nodes";
 import type { DocumentSession } from "../document/session";
-import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam } from "../document/stack";
+import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam, setUnwrapUvs } from "../document/stack";
 import type { SubLevel } from "../geometry/mesh/editing";
+import { flattenMapping } from "../geometry/mesh/unwrap";
 import type { SplineLevel } from "../geometry/shapes/editing";
 import { SHAPE_PARAMS, shapeGroups, SHAPES } from "../geometry/shapes/parametric";
 import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { PRIMITIVES } from "../geometry/objects/primitives";
+import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 
@@ -35,6 +37,10 @@ export function ModifierRollouts(props: {
   editSpline?: () => JSX.Element;
   /** What a loft shows when its base entry is current: its shapes, Skin Parameters and Deformations. */
   editLoft?: () => JSX.Element;
+  /** Opens Edit UVWs for an Unwrap UVW modifier of this object. */
+  onEditUvws?: (modifierId: string) => void;
+  /** What a boolean shows when its base entry is current: its operands and operation. */
+  editBoolean?: () => JSX.Element;
   /** Collapse bakes the stack into an editable mesh, or an editable spline where it ends in a shape. */
   onCollapse?: () => void;
   /** Choosing a sub-object level on a parametric object, which turns it into an editable mesh. */
@@ -44,11 +50,13 @@ export function ModifierRollouts(props: {
 }) {
   const baseLabel = () => {
     const { node } = props;
-    return node.type === "mesh" ? "Editable Mesh" : node.type === "spline" ? "Editable Spline" : node.type === "loft" ? "Loft" : node.type === "shape" ? SHAPES[node.kind].label : PRIMITIVES[node.kind].label;
+    return node.type === "mesh" ? "Editable Mesh" : node.type === "spline" ? "Editable Spline" : node.type === "loft" ? "Loft" : node.type === "boolean" ? "Boolean"
+      : node.type === "particles" ? PARTICLE_TYPES[node.kind].label : node.type === "shape" ? SHAPES[node.kind].label : PRIMITIVES[node.kind].label;
   };
   /** Whether the stack carries a shape where new modifiers go: the shape modifiers fit only there. */
   const shapeHere = () => (currentId() === BASE ? isShapeNode(props.node) : evaluateNode(props.node).shapes[index()] ?? false);
-  const offered = () => MODIFIER_KINDS.filter((kind) => shapeHere() || !MODIFIERS[kind].shapesOnly);
+  // A particle system's particles are worked out after its stack, so modifiers have nothing to act on there.
+  const offered = () => (props.node.type === "particles" ? [] : MODIFIER_KINDS.filter((kind) => shapeHere() || !MODIFIERS[kind].shapesOnly));
   const [chosen, setChosen] = createSignal<ReadonlyMap<string, string>>(new Map());
   const currentId = () => {
     const { node } = props;
@@ -114,7 +122,7 @@ export function ModifierRollouts(props: {
         <Button variant="quiet" size="small" disabled={!current() || index() === 0} onClick={() => move(-1)}>Down</Button>
         <Button variant="quiet" size="small" disabled={!current()} onClick={remove}>Remove</Button>
         <Button variant="quiet" size="small" title="Bake the object and its modifiers into an editable mesh, or an editable spline while it is a shape"
-          disabled={(props.node.type === "mesh" || props.node.type === "spline") && props.node.modifiers.length === 0} onClick={() => props.onCollapse?.()}>
+          disabled={props.node.type === "particles" || ((props.node.type === "mesh" || props.node.type === "spline") && props.node.modifiers.length === 0)} onClick={() => props.onCollapse?.()}>
           {props.node.type === "primitive" ? "Convert to Editable Mesh" : props.node.type === "shape" && props.node.modifiers.length === 0 ? "Convert to Editable Spline" : "Collapse"}
         </Button>
       </div>
@@ -153,6 +161,16 @@ export function ModifierRollouts(props: {
     <Show when={currentModifier()} fallback={<>
       <Show when={props.node.type === "spline"}>{props.editSpline?.()}</Show>
       <Show when={props.node.type === "loft"}>{props.editLoft?.()}</Show>
+      <Show when={props.node.type === "boolean"}>{props.editBoolean?.()}</Show>
+      <Show when={props.node.type === "particles" ? props.node : undefined}>{(system) =>
+        <For each={PARTICLE_TYPES[system().kind].groups}>{(group) =>
+          <Rollout title={group.title}>
+            <Parameters session={props.session} specs={group.specs} values={system().params} lengthRate={props.lengthRate}
+              change={(scene, key, value) => setParam(scene, props.node.id, key, value)}
+              keyed={(key) => hasKeyAt(system().animation?.params?.[key], props.session.frame())} />
+          </Rollout>}
+        </For>}
+      </Show>
       <Show when={props.node.type === "primitive" ? props.node : undefined} fallback={props.node.type === "mesh" ? props.editMesh?.() : undefined}>{(primitive) =>
         <Rollout title={`${PRIMITIVES[primitive().kind].label} Parameters`}>
           <Parameters session={props.session} specs={PRIMITIVES[primitive().kind].params} values={primitive().params} lengthRate={props.lengthRate}
@@ -171,6 +189,15 @@ export function ModifierRollouts(props: {
       </Show>
     </>}>{(modifier) =>
       <Rollout title={`${MODIFIERS[modifier().kind].label} Parameters`}>
+        <Show when={modifier().kind === "unwrap"}>
+          <div class="sb-stack-actions">
+            <Button variant="secondary" size="small" disabled={!props.onEditUvws} onClick={() => props.onEditUvws?.(modifier().id)}>Edit UVWs…</Button>
+            <Button variant="secondary" size="small" title="Cut the mesh into charts of faces within 66 degrees of each other and pack them into the 0-1 square"
+              onClick={() => props.session.apply(`Flatten Mapping (${props.node.name})`, (scene) => setUnwrapUvs(scene, props.node.id, modifier().id,
+                flattenMapping(stackInput(props.node, modifier().id))), undefined, { autoKey: false })}>Flatten Mapping</Button>
+          </div>
+          <p class="sb-panel-note">{modifier().uvs ? "Mapping coordinates edited here; Edit UVWs moves them over the map." : "Passes on the mapping below until you edit or flatten it."}</p>
+        </Show>
         <Parameters session={props.session} specs={MODIFIERS[modifier().kind].params} values={modifier().params} lengthRate={props.lengthRate}
           change={(scene, key, value) => setModifierParam(scene, props.node.id, modifier().id, key, value)}
           keyed={(key) => hasKeyAt(props.node.animation?.modifiers?.[modifier().id]?.[key], props.session.frame())} />

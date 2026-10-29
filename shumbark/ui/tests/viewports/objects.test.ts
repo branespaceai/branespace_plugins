@@ -17,7 +17,8 @@ const parts = (group: Group) => {
   const [smooth, facets, wire, edges, brackets] = group.children as [Mesh, Mesh, LineSegments, LineSegments, LineSegments];
   return { smooth, facets, wire, edges, brackets };
 };
-const hex = (material: unknown) => (material as MeshPhongMaterial | LineBasicMaterial).color.getHex();
+// Shaded meshes hold one material per look (see shadedGeometry); a plain object has one.
+const hex = (material: unknown) => ((Array.isArray(material) ? material[0] : material) as MeshPhongMaterial | LineBasicMaterial).color.getHex();
 
 describe("viewport objects", () => {
   it("show visible objects of known kinds and update only what changed", () => {

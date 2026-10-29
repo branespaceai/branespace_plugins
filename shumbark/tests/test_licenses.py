@@ -8,7 +8,7 @@ import unittest
 from tests.support import ROOT
 
 PERMISSIVE = {"MIT", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Apache-2.0", "0BSD"}
-LICENSE_TEXTS = {"AGPL-3.0-only.txt", "MIT.txt", "Apache-2.0.txt", "0BSD.txt"}
+LICENSE_TEXTS = {"AGPL-3.0-only.txt", "MIT.txt", "Apache-2.0.txt", "0BSD.txt", "DejaVu-Fonts.txt"}
 SNAPSHOTS = {
     "uikit-snapshot.json": ROOT / "ui" / "vendor" / "brane_uikit",
     "app-api-snapshot.json": ROOT / "ui" / "vendor" / "branespace_app_api",
@@ -33,8 +33,30 @@ class LicenseTests(unittest.TestCase):
         )
         self.assertEqual({path.name for path in (ROOT / "LICENSES").iterdir()}, LICENSE_TEXTS)
         notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
-        for name in ("three", "solid-js", "@kobalte/core", "brane_uikit", "plugin-app-api.d.ts"):
+        for name in (
+            "three",
+            "solid-js",
+            "@kobalte/core",
+            "brane_uikit",
+            "plugin-app-api.d.ts",
+            "DejaVu Sans",
+        ):
             self.assertIn(name, notice)
+
+    def test_the_text_font_keeps_its_licence_and_another_name(self) -> None:
+        licence = (ROOT / "LICENSES" / "DejaVu-Fonts.txt").read_text(encoding="utf-8")
+        for part in (
+            "Bitstream Vera Fonts Copyright",
+            "Arev Fonts Copyright",
+            "DejaVu changes are in public domain",
+        ):
+            self.assertIn(part, licence)
+        data = (ROOT / "ui" / "src" / "geometry" / "shapes" / "fontData.ts").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("LICENSES/DejaVu-Fonts.txt", data)
+        # Modified fonts must not go by the Bitstream, Vera, Arev or Tavmjong Bah names.
+        self.assertIn('FONT_NAME = "Shumbark Sans"', data)
 
     def test_every_bundled_runtime_dependency_is_permissive_and_recorded(self) -> None:
         dependencies = production_dependencies()

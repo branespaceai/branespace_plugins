@@ -5,7 +5,7 @@
  */
 import { createEffect, createSignal, untrack } from "solid-js";
 import { assignMaterial, geometry, removeMaterial, setMaterialName, setMaterialParam, updateMaterial } from "../document/edits";
-import { MATERIAL_PARAMS, nextMaterialId, nextMaterialName, withMap, withMapParam, type Material } from "../document/materials";
+import { DEFAULT_SUB_COUNT, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, withMap, withMapParam, withSub, withSubCount, type Material } from "../document/materials";
 import { isGeometry, validName } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import type { DocumentSession } from "../document/session";
@@ -134,6 +134,36 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
     copy: () => {
       const slot = current();
       if (slot.inScene) replace(active(), { material: slot.material, inScene: false });
+    },
+    /** Makes the slot's material a Multi/Sub-Object (with `count` sub-materials), or a Standard one again. */
+    setSubCount: (count: number | undefined) => {
+      const material = current().material;
+      if (count === undefined ? !material.subs : material.subs?.length === count) return;
+      update(active(), count === undefined ? `${material.name}: Standard` : material.subs ? `${material.name}: Set Number ${count}` : `${material.name}: Multi/Sub-Object`,
+        (item) => withSubCount(item, count ?? (item.subs ? undefined : DEFAULT_SUB_COUNT)));
+    },
+    /**
+     * Sub-material `index` of the slot's Multi/Sub-Object: none, a scene material, or another slot's material,
+     * which joins the scene to be named (a draft gets a new id, its slot then showing the scene's).
+     */
+    setSub: (index: number, choice: { readonly scene: string } | { readonly slot: number } | undefined) => {
+      const target = current();
+      let id: string | undefined, added: Material | undefined, from: number | undefined;
+      if (choice && "scene" in choice) id = choice.scene;
+      else if (choice) {
+        const slot = slots()[choice.slot];
+        if (!slot || slot.material.subs || choice.slot === active()) return;
+        if (slot.inScene) id = slot.material.id;
+        else { added = { ...slot.material, id: nextMaterialId(session.scene().materials) }; id = added.id; from = choice.slot; }
+      }
+      const label = `${target.material.name}: ID ${index + 1} ${id ? "Material" : "None"}`;
+      const library = (scene: Scene) => (added ? { ...scene, materials: [...scene.materials, added] } : scene);
+      if (target.inScene) session.apply(label, (scene) => updateMaterial(library(scene), target.material.id, (material) => withSub(material, index, id)));
+      else {
+        if (added) session.apply(`Add ${added.name} to the Scene`, library);
+        replace(active(), { material: withSub(target.material, index, id), inScene: false });
+      }
+      if (added && from !== undefined) replace(from, { material: added, inScene: true });
     },
     /** Takes the materials off the selected objects. */
     removeFromSelection: () => {

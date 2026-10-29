@@ -19,18 +19,18 @@ export function buildBox(params: ParamValues): PolyMesh {
   };
   for (let i = 0; i < W; i += 1) {
     for (let j = 0; j < L; j += 1) {
-      builder.face([at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0)], 1);
-      builder.face([at(i, j, H), at(i + 1, j, H), at(i + 1, j + 1, H), at(i, j + 1, H)], 2);
+      builder.face([at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0)], 1, 1);
+      builder.face([at(i, j, H), at(i + 1, j, H), at(i + 1, j + 1, H), at(i, j + 1, H)], 2, 2);
     }
     for (let k = 0; k < H; k += 1) {
-      builder.face([at(i, 0, k), at(i + 1, 0, k), at(i + 1, 0, k + 1), at(i, 0, k + 1)], 4);
-      builder.face([at(i, L, k), at(i, L, k + 1), at(i + 1, L, k + 1), at(i + 1, L, k)], 8);
+      builder.face([at(i, 0, k), at(i + 1, 0, k), at(i + 1, 0, k + 1), at(i, 0, k + 1)], 4, 3);
+      builder.face([at(i, L, k), at(i, L, k + 1), at(i + 1, L, k + 1), at(i + 1, L, k)], 8, 5);
     }
   }
   for (let j = 0; j < L; j += 1) {
     for (let k = 0; k < H; k += 1) {
-      builder.face([at(0, j, k), at(0, j, k + 1), at(0, j + 1, k + 1), at(0, j + 1, k)], 16);
-      builder.face([at(W, j, k), at(W, j + 1, k), at(W, j + 1, k + 1), at(W, j, k + 1)], 32);
+      builder.face([at(0, j, k), at(0, j, k + 1), at(0, j + 1, k + 1), at(0, j + 1, k)], 16, 6);
+      builder.face([at(W, j, k), at(W, j + 1, k), at(W, j + 1, k + 1), at(W, j, k + 1)], 32, 4);
     }
   }
   const mesh = builder.build();

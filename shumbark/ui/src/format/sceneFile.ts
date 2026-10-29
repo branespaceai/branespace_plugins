@@ -6,7 +6,7 @@
  */
 import type { Compute } from "../compute/client";
 import { libraryImages } from "../document/materials";
-import { NodeError } from "../document/nodes";
+import { NodeError, type SceneNode } from "../document/nodes";
 import { sceneFromJson, sceneToJson, SceneError, type Scene } from "../document/scene";
 import type { PolyMesh } from "../geometry/mesh/polymesh";
 import { hexDigest, MAX_IMAGE_BYTES } from "../textures/images";
@@ -32,10 +32,14 @@ export interface SceneFile {
 /** Any reason a file cannot be opened, phrased for the person who chose it. */
 export class SceneFileError extends Error {}
 
-/** Keys for the scene's distinct meshes, in node order; copies that share a mesh share its record. */
+/** Keys for the scene's distinct meshes, in node order, booleans' operands included; copies that share a mesh share its record. */
 function meshKeys(scene: Scene): Map<PolyMesh, string> {
   const keys = new Map<PolyMesh, string>();
-  for (const node of scene.nodes) if (node.type === "mesh" && !keys.has(node.mesh)) keys.set(node.mesh, `mesh${keys.size + 1}`);
+  const visit = (node: SceneNode) => {
+    if (node.type === "mesh" && !keys.has(node.mesh)) keys.set(node.mesh, `mesh${keys.size + 1}`);
+    if (node.type === "boolean") node.operands.forEach(visit);
+  };
+  scene.nodes.forEach(visit);
   return keys;
 }
 

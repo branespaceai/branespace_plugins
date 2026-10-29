@@ -110,6 +110,7 @@ function subdivide(mesh: PolyMesh, smoothResult: boolean): PolyMesh {
   const quadStarts = new Uint32Array(corners.length + 1);
   const quads = new Uint32Array(corners.length * 4);
   const smoothing = new Uint32Array(corners.length);
+  const ids = mesh.materialIds ? new Uint32Array(corners.length) : undefined;
   let at = 0;
   for (let face = 0; face < faces; face += 1) {
     const start = starts[face]!, end = starts[face + 1]!;
@@ -118,9 +119,10 @@ function subdivide(mesh: PolyMesh, smoothResult: boolean): PolyMesh {
       // Vertex, the edge after it, the face centre and the edge before it: counter-clockwise like the face.
       quads.set([corners[corner]!, vertices + cornerEdge[corner]!, vertices + edges + face, vertices + cornerEdge[previous]!], at * 4);
       smoothing[at] = smoothResult ? 1 : mesh.smoothing[face]!;
+      if (ids) ids[at] = mesh.materialIds![face]!;
       at += 1;
       quadStarts[at] = at * 4;
     }
   }
-  return { positions: out, faceStarts: quadStarts, faceVertices: quads, smoothing };
+  return { positions: out, faceStarts: quadStarts, faceVertices: quads, smoothing, ...(ids ? { materialIds: ids } : {}) };
 }

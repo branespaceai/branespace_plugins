@@ -5,8 +5,9 @@
  */
 import { amount, angle, choice, count, flag, length, num, text, bool, type ParamSpec, type ParamValues } from "../objects/params";
 import { makeKnot, reverseSpline, ZERO, type Interpolation, type Knot, type Shape, type Spline, type Vec3 } from "./spline";
+import { TEXT_PARAMS, textShape } from "./text";
 
-export const SHAPE_KINDS = ["rectangle", "circle", "ellipse", "arc", "donut", "ngon", "star", "helix"] as const;
+export const SHAPE_KINDS = ["rectangle", "circle", "ellipse", "arc", "donut", "ngon", "star", "text", "helix"] as const;
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
 /** Rendering: a renderable shape renders as a tube Thickness across with Sides sides, turned by Angle. */
@@ -206,6 +207,7 @@ export const SHAPES: Readonly<Record<ShapeKind, ShapeType>> = {
     length("radius1", "Radius 1", 25), length("radius2", "Radius 2", 12), count("points", "Points", 6, 3, 100), angle("distortion", "Distortion", 0),
     length("fillet1", "Fillet Radius 1", 0), length("fillet2", "Fillet Radius 2", 0),
   ]) },
+  text: { label: "Text", prefix: "Text", build: textShape, params: shared(TEXT_PARAMS) },
   helix: { label: "Helix", prefix: "Helix", build: helix, params: shared([
     length("radius1", "Radius 1", 25), length("radius2", "Radius 2", 25), length("height", "Height", 50, true),
     amount("turns", "Turns", 1, 0, 1000), amount("bias", "Bias", 0, -1, 1), choice("direction", "Direction", [["cw", "CW"], ["ccw", "CCW"]], "ccw"),

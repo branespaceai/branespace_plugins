@@ -36,7 +36,9 @@ describe("editable meshes in files", () => {
     const good = encodeMeshRecords([["a", cube]]);
     const meshes = new Map();
     decodeMeshRecords(good, meshes);
-    expect(meshes.get("a")).toEqual(cube);
+    // MESH records hold no material IDs (the node keeps them, see nodes.ts), so the box comes back without its 1 to 6.
+    const { materialIds: _, ...plain } = cube;
+    expect(meshes.get("a")).toEqual(plain);
     const broken = good.slice();
     // The first corner of the first face, just after the key, counts and positions, now points past the vertices.
     new DataView(broken.buffer).setUint32(4 + 4 + 16 + 8 * 12 + 7 * 4, 99, true);

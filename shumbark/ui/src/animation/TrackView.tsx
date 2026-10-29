@@ -1,8 +1,9 @@
 import { Button } from "@brane-uikit";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { TANGENT_LABELS, TANGENTS, valueNumbers, type Tangent } from "../document/animation";
+import { RANGE_LABELS, RANGE_TYPES, TANGENT_LABELS, TANGENTS, valueNumbers, type RangeType, type Tangent } from "../document/animation";
 import type { DocumentSession } from "../document/session";
-import { deleteKeyRefs, keyAt, keyId, setKeyTangentsOf, trackOf, trackRows, type KeyRef, type TrackRow } from "../document/tracks";
+import { deleteKeyRefs, keyAt, keyId, pathId, rangeKey, setKeyTangentsOf, setRangeTypes, trackOf, trackRows, type KeyRef, type TrackPath, type TrackRow } from "../document/tracks";
+import { Choice } from "../dialogs/Choice";
 import { FloatingWindow } from "../dialogs/FloatingWindow";
 import { CurveEditor, curvesOf } from "./CurveEditor";
 import { DopeSheet, type KeyTool, type SelectMode } from "./DopeSheet";
@@ -107,6 +108,26 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
     setKeys([]);
     setStatus(`Deleted ${refs.length} key${refs.length === 1 ? "" : "s"}.`);
   };
+  /** The tracks out-of-range types apply to: those chosen in the tree, else those of the selected keys. */
+  const rangeTracks = (): TrackPath[] => {
+    const chosenTracks = visible().filter((row) => row.path && chosen().has(row.id)).map((row) => row.path!);
+    const paths = chosenTracks.length ? chosenTracks : live().map((ref) => ref.path);
+    return [...new Map(paths.map((path) => [pathId(path), path])).values()];
+  };
+  const [ranging, setRanging] = createSignal(false);
+  const rangeOf = (side: 0 | 1): RangeType => {
+    const path = rangeTracks()[0];
+    const node = path && session.scene().nodes.find((item) => item.id === path.node);
+    return (node && node.type !== "foreign" ? node.animation?.ranges?.[rangeKey(path)]?.[side] : undefined) ?? "constant";
+  };
+  const setRange = (side: 0 | 1, type: RangeType) => {
+    const paths = rangeTracks();
+    if (paths.length === 0) return setStatus("Choose tracks in the list, or select keys, to set what they do out of range.");
+    const pair: [RangeType, RangeType] = side === 0 ? [type, rangeOf(1)] : [rangeOf(0), type];
+    session.apply("Out-of-Range Types", (scene) => setRangeTypes(scene, paths, pair[0], pair[1]));
+    setStatus(`${RANGE_LABELS[pair[0]]} before, ${RANGE_LABELS[pair[1]]} after, on ${paths.length} track${paths.length === 1 ? "" : "s"}.`);
+  };
+  const RANGE_OPTIONS = RANGE_TYPES.map((value) => ({ value, label: RANGE_LABELS[value] }));
   const openInfo = () => {
     const first = live()[0];
     if (!first) return setStatus("Select a key to see its Key Info.");
@@ -163,8 +184,16 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
         <Button variant="secondary" size="small" onClick={openInfo}>Key Info…</Button>
         <Button variant="secondary" size="small" onClick={remove}>Delete</Button>
         <Button variant="secondary" size="small" onClick={zoomExtents}>Zoom Extents</Button>
+        <Button variant="secondary" size="small" aria-pressed={ranging()} onClick={() => setRanging(!ranging())}
+          title="What the chosen tracks do before their first key and after their last">Out-of-Range Types</Button>
         <label class="sb-check"><input type="checkbox" checked={selectedOnly()} onChange={(event) => setSelectedOnly(event.currentTarget.checked)} /><span>Selected objects only</span></label>
       </div>
+      <Show when={ranging()}>
+        <div class="sb-track-toolbar sb-track-ranges" role="group" aria-label="Out-of-range types">
+          <span>Before:</span><Choice label="Before the first key" options={RANGE_OPTIONS} value={rangeOf(0)} onChange={(value) => setRange(0, value as RangeType)} />
+          <span>After:</span><Choice label="After the last key" options={RANGE_OPTIONS} value={rangeOf(1)} onChange={(value) => setRange(1, value as RangeType)} />
+        </div>
+      </Show>
       <div class="sb-track-main" tabindex="-1" ref={main}>
         <div class="sb-track-tree" role="tree" aria-label="Tracks">
           <div class="sb-track-head" style={{ height: `${RULER}px` }}>Tracks</div>

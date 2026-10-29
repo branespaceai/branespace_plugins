@@ -1,8 +1,11 @@
 /**
- * Lights, cameras and dummies: their kinds and parameters, with the classic names and defaults. Lights and cameras
+ * Lights, cameras and dummies: their kinds and parameters, with the classic names and defaults; space warps and
+ * particle systems are placed by a click like them (their kinds live in geometry/particles). Lights and cameras
  * look along local -Z; a dummy is a box for other objects to hang from. Group heads are named here too.
  */
 import { amount, choice, color, count, flag, length, num, type ParamSpec, type ParamValues } from "../geometry/objects/params";
+import { isParticleKind, PARTICLE_TYPES, particleParams, type ParticleKind } from "../geometry/particles/systems";
+import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
 
 export const LIGHT_KINDS = ["omni", "spot", "directional"] as const;
 export type LightKind = (typeof LIGHT_KINDS)[number];
@@ -90,15 +93,19 @@ export const AIMED: Readonly<Record<AimedKind, { readonly base: LightKind | type
   target_camera: { base: CAMERA_KIND, label: "Target Camera", prefix: CAMERA_PREFIX },
 };
 
-/** What a click places (a light of some kind, a free camera or a dummy), or a drag aims. */
-export type PlaceKind = LightKind | typeof CAMERA_KIND | typeof DUMMY_KIND | AimedKind;
-export const isPlaceKind = (value: string): value is PlaceKind => value === CAMERA_KIND || value === DUMMY_KIND || isLightKind(value) || isAimedKind(value);
+/** What a click places (a light of some kind, a free camera, a dummy, a space warp or a particle system), or a drag aims. */
+export type PlaceKind = LightKind | typeof CAMERA_KIND | typeof DUMMY_KIND | AimedKind | WarpKind | ParticleKind;
+export const isPlaceKind = (value: string): value is PlaceKind => value === CAMERA_KIND || value === DUMMY_KIND || isLightKind(value) || isAimedKind(value)
+  || isWarpKind(value) || isParticleKind(value);
 export const placeSpecs = (kind: PlaceKind): readonly ParamSpec[] => (kind === "target_camera" ? TARGET_CAMERA_PARAMS : isAimedKind(kind) ? placeSpecs(AIMED[kind].base)
-  : kind === CAMERA_KIND ? CAMERA_PARAMS : kind === DUMMY_KIND ? DUMMY_PARAMS : LIGHT_PARAMS[kind]);
+  : kind === CAMERA_KIND ? CAMERA_PARAMS : kind === DUMMY_KIND ? DUMMY_PARAMS : isWarpKind(kind) ? WARP_TYPES[kind].params : isParticleKind(kind) ? particleParams(kind)
+  : LIGHT_PARAMS[kind]);
 /** The rollouts of what a click places. */
 export const placeGroups = (kind: PlaceKind): readonly ParamGroup[] => {
   const base = isAimedKind(kind) ? AIMED[kind].base : kind;
-  return isLightKind(base) ? LIGHT_GROUPS[base] : [{ title: "Parameters", specs: placeSpecs(kind) }];
+  return isLightKind(base) ? LIGHT_GROUPS[base] : isParticleKind(base) ? PARTICLE_TYPES[base].groups : [{ title: "Parameters", specs: placeSpecs(kind) }];
 };
-export const placeLabel = (kind: PlaceKind): string => (isAimedKind(kind) ? AIMED[kind].label : kind === CAMERA_KIND ? "Free Camera" : kind === DUMMY_KIND ? "Dummy" : LIGHT_LABELS[kind]);
-export const placePrefix = (kind: PlaceKind): string => (isAimedKind(kind) ? AIMED[kind].prefix : kind === CAMERA_KIND ? CAMERA_PREFIX : kind === DUMMY_KIND ? "Dummy" : LIGHT_PREFIXES[kind]);
+export const placeLabel = (kind: PlaceKind): string => (isAimedKind(kind) ? AIMED[kind].label : kind === CAMERA_KIND ? "Free Camera" : kind === DUMMY_KIND ? "Dummy"
+  : isWarpKind(kind) ? WARP_TYPES[kind].label : isParticleKind(kind) ? PARTICLE_TYPES[kind].label : LIGHT_LABELS[kind]);
+export const placePrefix = (kind: PlaceKind): string => (isAimedKind(kind) ? AIMED[kind].prefix : kind === CAMERA_KIND ? CAMERA_PREFIX : kind === DUMMY_KIND ? "Dummy"
+  : isWarpKind(kind) ? WARP_TYPES[kind].prefix : isParticleKind(kind) ? PARTICLE_TYPES[kind].prefix : LIGHT_PREFIXES[kind]);

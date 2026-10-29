@@ -54,7 +54,7 @@ describe("shapes in the Command Panel", () => {
   it("lists the shapes and their classic rollouts in the Create tab", () => {
     const { button, root, rollouts } = mount("create", circle(), "line");
     button("Shapes").click();
-    expect([...root.querySelectorAll(".sb-object-type")].map((item) => item.textContent)).toEqual(["Line", "Rectangle", "Circle", "Ellipse", "Arc", "Donut", "NGon", "Star", "Helix"]);
+    expect([...root.querySelectorAll(".sb-object-type")].map((item) => item.textContent)).toEqual(["Line", "Rectangle", "Circle", "Ellipse", "Arc", "Donut", "NGon", "Star", "Text", "Helix"]);
     expect(rollouts()).toEqual(["Object Type", "Name and Color", "Rendering", "Interpolation", "Creation Method"]);
   });
 

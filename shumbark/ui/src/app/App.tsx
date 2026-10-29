@@ -2,6 +2,7 @@ import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createPlayback } from "../animation/playback";
 import { frameCanvas, frameFileName, renderSequence, type RenderedFrame } from "../animation/sequence";
+import { encodeWebm } from "../animation/video";
 import { zipStored } from "../animation/zip";
 import { TimeBar } from "../animation/TimeBar";
 import { TimeConfigDialog } from "../animation/TimeConfigDialog";
@@ -12,6 +13,7 @@ import { GroupDialog } from "../dialogs/GroupDialog";
 import { CurveWindow } from "../dialogs/CurveWindow";
 import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type InfoRow } from "../dialogs/InfoDialogs";
 import { MaterialEditor } from "../dialogs/MaterialEditor";
+import { UnwrapEditor } from "../dialogs/UnwrapEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
@@ -28,6 +30,8 @@ import { DocumentSession } from "../document/session";
 import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
 import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../exchange/model";
 import { PRIMITIVES } from "../geometry/objects/primitives";
+import { PARTICLE_TYPES } from "../geometry/particles/systems";
+import { WARP_TYPES } from "../geometry/particles/warps";
 import { SHAPES } from "../geometry/shapes/parametric";
 import { followHostAppearance } from "../host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
@@ -78,12 +82,15 @@ function kindLabel(node: ObjectNode): string {
   if (node.type === "mesh") return "Editable Mesh";
   if (node.type === "spline") return "Editable Spline";
   if (node.type === "loft") return "Loft";
+  if (node.type === "boolean") return "Boolean";
   if (node.type === "shape") return SHAPES[node.kind].label;
   if (node.type === "light") return LIGHT_LABELS[node.kind];
   if (node.type === "camera") return "Camera";
   if (node.type === "dummy") return "Dummy";
   if (node.type === "target") return "Target";
   if (node.type === "bone") return "Bone";
+  if (node.type === "particles") return PARTICLE_TYPES[node.kind].label;
+  if (node.type === "warp") return WARP_TYPES[node.kind].label;
   if (node.type === "group") return "Group";
   return PRIMITIVES[node.kind].label;
 }
@@ -162,6 +169,7 @@ export function App(props: { view?: BraneView }) {
   const [trackView, setTrackView] = createSignal(false);
   /** The loft deformation curve open in its window, if any. */
   const [curve, setCurve] = createSignal<{ loft: string; kind: "scale" | "twist" }>();
+  const [unwrap, setUnwrap] = createSignal<{ node: string; modifier: string }>();
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
     result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
@@ -251,6 +259,13 @@ export function App(props: { view?: BraneView }) {
     if (!frames?.length) return;
     const base = session.exportName("");
     void session.exportFile(`${base}_frames.zip`, "application/zip", () => zipStored(frames.map((frame) => ({ name: frameFileName(base, frame.frame), data: frame.png }))));
+  };
+  const saveVideo = () => {
+    const frames = rendering()?.frames;
+    if (!frames?.length) return;
+    const fps = session.scene().time.fps;
+    void session.exportFile(`${session.exportName("")}.webm`, "video/webm",
+      () => encodeWebm(frames.map((frame) => frame.png), fps, (done) => setNotice(`Encoding frame ${done} of ${frames.length}…`)));
   };
   const guard = (next: () => void) => {
     editing.interrupt();
@@ -628,7 +643,10 @@ export function App(props: { view?: BraneView }) {
         onSplineTool={(kind) => choose(editing.mainTool().kind === kind ? { kind: "select" } : { kind })} splineTool={editing.mainTool().kind}
         loft={{ ...editing.loft, picking: () => { const current = editing.mainTool(); return current.kind === "pick" ? current.purpose : undefined; },
           editCurve: (loft, kind) => setCurve({ loft, kind }) }} motion={editing.motion}
-        ik={{ pickFollow: editing.pickFollow, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_follow"; } }} />
+        ik={{ pickFollow: editing.pickFollow, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_follow"; } }}
+        booleans={editing.booleans} onEditUvws={(node, modifier) => setUnwrap({ node, modifier })}
+        warps={{ pickWarp: editing.pickWarp, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_warp"; } }}
+        skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }} />
     </main>
     <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
     <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
@@ -703,8 +721,9 @@ export function App(props: { view?: BraneView }) {
           onApply={(frames, mode) => {
             setToolDialog(undefined);
             const ids = session.selection();
-            const made = snapshotNodes(session.scene(), ids, frames, mode).ids;
-            session.apply("Snapshot", (scene) => snapshotNodes(scene, ids, frames, mode).scene, made);
+            let made: string[] = [];
+            session.apply("Snapshot", (scene) => { const shots = snapshotNodes(scene, ids, frames, mode); made = shots.ids; return shots.scene; });
+            session.select(made);
           }} />
       </Match>
       <Match when={toolDialog()?.kind === "named_sets"}>
@@ -717,6 +736,9 @@ export function App(props: { view?: BraneView }) {
     </Switch>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
     <Show when={trackView()}><TrackView session={session} onClose={() => setTrackView(false)} /></Show>
+    <Show when={unwrap()}>{(open) =>
+      <UnwrapEditor session={session} nodeId={open().node} modifierId={open().modifier} onClose={() => setUnwrap(undefined)} />}
+    </Show>
     <Show when={curve()}>{(open) => <CurveWindow session={session} loft={open().loft} kind={open().kind} onClose={() => setCurve(undefined)} />}</Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
@@ -724,7 +746,7 @@ export function App(props: { view?: BraneView }) {
         sequence={shown().frames ? {
           count: shown().frames!.length, total: shown().total ?? shown().frames!.length, running: shown().running === true,
           shown: shown().shown ?? 0, frame: shown().frames![shown().shown ?? 0]?.frame ?? 0,
-          onShow: showFrame, onCancel: () => { stopSequence = true; }, onSaveFrames: saveFrames,
+          onShow: showFrame, onCancel: () => { stopSequence = true; }, onSaveFrames: saveFrames, onSaveVideo: saveVideo,
         } : undefined} />}
     </Show>
   </div>;

@@ -1,7 +1,8 @@
 # Shumbark Studio 3D 0.0.15: lofts, motion, tools and IK
 
 Date: 2026-10-28. Mode: R&D. Status: built and verified as recorded below;
-not committed. Plugin version 0.0.15 (never released). Core `a7f9e3c59`
+committed as `7a6ddf7` and merged into `main` as `35c48ae`.
+Plugin version 0.0.15 (never released). Core `a7f9e3c59`
 (ADR-153 bridge v5) as before; no Core change was needed. Built in the
 worktree `branespace-shumbark-plugins-2026-10-26` on `codex/shumbark-rnd`
 after 0.0.14 (`947c6b1`, merged into `main` as `f610ee0`).

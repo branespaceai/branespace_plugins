@@ -5,8 +5,9 @@ import { setParam, setTransform } from "../../src/document/edits";
 import { translateNodes } from "../../src/hierarchy/moves";
 import { collapseNodes } from "../../src/document/editmesh";
 import {
-  DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, sceneAt, trackValue, withSlopes, withTangents, type Tangent, type Track,
+  DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, rangedValue, sceneAt, trackValue, withSlopes, withTangents, type RangeType, type Tangent, type Track,
 } from "../../src/document/animation";
+import { setRangeTypes } from "../../src/document/tracks";
 import { applyAtFrame, deleteKeys, keyFramesOf, moveKeys, setKeyTangents, setTime } from "../../src/document/keying";
 import { nodeFromJson, nodeToJson, type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
@@ -62,6 +63,28 @@ describe("tracks", () => {
     expect(paramAt(radius, keys<number>([0, 0], [5, 0], [10, 50]), 4)).toBeGreaterThanOrEqual(0);
     expect(trackValue(keys<string>([0, "#000000", "smooth", "linear"], [10, "#ff8000", "linear"]), 5)).toBe("#804000");
     expect(trackValue(keys<boolean>([0, true], [10, false]), 9)).toBe(true);
+  });
+});
+
+describe("out-of-range types", () => {
+  const ramp = keys([10, 0, "linear", "linear"], [20, 10, "linear", "linear"]);
+  const at = (type: RangeType, frame: number) => rangedValue(ramp, frame, ["constant", type]);
+  it("hold, cycle, loop, ping-pong, go on or repeat after the last key, and before the first", () => {
+    expect([at("constant", 25), at("cycle", 25), at("ping_pong", 25), at("linear", 25), at("relative_repeat", 25)]).toEqual([10, 5, 5, 15, 15]);
+    // Loop blends from the last value back to the first over one key's spacing (10 frames).
+    expect([at("loop", 25), at("loop", 30), at("loop", 35)]).toEqual([5, 0, 5]);
+    expect(rangedValue(ramp, 5, ["cycle", "constant"])).toBe(5);
+    expect(rangedValue(keys([0, true], [10, false]), 15, ["linear", "linear"])).toBe(true);
+  });
+
+  it("apply in the scene at a frame, travel in files, and are set per track from Track View", () => {
+    const spinning = box({ animation: { rotation: [[0, [0, 0, 0], { in: "linear", out: "linear" }], [10, [0, 0, 90], { in: "linear", out: "linear" }]] } });
+    const scene: Scene = setRangeTypes({ ...newScene(), nodes: [spinning] }, [{ node: "n1", kind: "transform", channel: "rotation" }], "constant", "relative_repeat");
+    const node = scene.nodes[0] as PrimitiveNode;
+    expect([node.animation?.ranges, nodeAt(node, 25).transform.rotation]).toEqual([{ rotation: ["constant", "relative_repeat"] }, [0, 0, 225]]);
+    expect(sceneFromJson(sceneToJson(scene)).nodes[0]).toEqual(node);
+    expect((setRangeTypes(scene, [{ node: "n1", kind: "transform", channel: "rotation" }], "constant", "constant").nodes[0] as PrimitiveNode).animation?.ranges).toBeUndefined();
+    expect(() => nodeFromJson({ ...nodeToJson(node), animation: { ...(nodeToJson(node).animation as object), ranges: { rotation: ["sideways", "cycle"] } } })).toThrow(/out-of-range/);
   });
 });
 

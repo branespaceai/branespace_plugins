@@ -1,13 +1,13 @@
 /** The modifiers this release knows: their labels, parameters with the classic names and defaults, and effects. */
 import { mapMesh, type MappingAxis, type MappingType } from "../mesh/mapping";
-import type { PolyMesh } from "../mesh/polymesh";
+import { faceCount, MAX_MATERIAL_ID, type PolyMesh } from "../mesh/polymesh";
 import { amount, angle, bool, choice, count, flag, length, num, text, type ParamSpec, type ParamValues } from "../objects/params";
 import { makeKnot, type Polyline, type Shape, type Vec3 } from "../shapes/spline";
 import { bevelLines, extrudeLines, latheLines, type Axis } from "../shapes/sweeps";
 import { bend, noise, skew, spherify, stretch, taper, twist } from "./deformers";
 import { MAX_SMOOTH_FACES, meshSmooth } from "./meshsmooth";
 
-export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth", "uvwmap", "extrude", "lathe", "bevel"] as const;
+export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "meshsmooth", "uvwmap", "unwrap", "material", "extrude", "lathe", "bevel"] as const;
 export type ModifierKind = (typeof MODIFIER_KINDS)[number];
 
 /** What a modifier made of its input, with a note when it could not do all that was asked. */
@@ -96,6 +96,11 @@ export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
     type: text(params, "mapping") as MappingType, axis: ({ x: 0, y: 1, z: 2 } as const)[text(params, "axis") as "x" | "y" | "z"] as MappingAxis,
     uTile: num(params, "u_tile"), vTile: num(params, "v_tile"), caps: bool(params, "cap"),
   }) }) },
+  // Its coordinates live in the entry (see document/evaluate.ts and geometry/mesh/unwrap.ts); alone it changes nothing.
+  unwrap: { label: "Unwrap UVW", params: [], apply: (mesh) => ({ mesh }) },
+  // Every face takes one material ID, as the classic Material modifier sets it.
+  material: { label: "Material", params: [count("material_id", "Material ID", 1, 1, MAX_MATERIAL_ID)],
+    apply: (mesh, params) => ({ mesh: { ...mesh, materialIds: new Uint32Array(faceCount(mesh)).fill(num(params, "material_id")) } }) },
   extrude: { label: "Extrude", ...shapesOnly("Extrude"), params: [
     length("amount", "Amount", 0, true), count("segments", "Segments", 1, 1, 1000), ...caps, flag("smooth", "Smooth", true),
   ], shape: ({ lines }, params) => ({ mesh: extrudeLines(lines, {

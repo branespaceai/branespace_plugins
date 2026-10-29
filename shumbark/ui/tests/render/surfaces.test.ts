@@ -16,7 +16,7 @@ import { cameraFrame, homeView } from "../../src/viewports/views";
 const material = (params: Record<string, unknown> = {}, maps?: Partial<Record<MapSlot, MaterialMap>>): Material =>
   ({ id: "mat1", name: "M", params: { ...defaults(MATERIAL_PARAMS), ...params } as Material["params"], ...(maps ? { maps } : {}), extraParams: {}, extra: {} });
 const box = (id: string) => nodeFromJson({ id, kind: "box", name: `Box ${id}`, color: "#1a9a70" });
-const shaded = (objects: SceneObjects, index = 0) => ((objects.root.children[index] as Group).children[0] as Mesh<never, MeshPhongMaterial>).material;
+const shaded = (objects: SceneObjects, index = 0) => ((objects.root.children[index] as Group).children[0] as Mesh<never, MeshPhongMaterial[]>).material[0]!;
 
 describe("materials in viewports", () => {
   it("show maps, bumps and reflections of a studio gradient or the sky, and let refraction show through", () => {

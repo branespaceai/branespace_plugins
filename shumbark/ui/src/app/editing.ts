@@ -4,18 +4,21 @@
  * with the commands that act on the selection: linking, grouping, pivots and editable splines among them.
  */
 import { createMemo, createSignal } from "solid-js";
-import { addLoftShape, createLoft, setLoftPath, shapeOf, type LoftMode } from "../document/compound";
+import { addLoftShape, booleanDepth, createBoolean, createLoft, setLoftPath, shapeOf, type BooleanMode, type LoftMode } from "../document/compound";
 import { cloneNodes, geometry, removeNodes, setFlag, type CloneMode } from "../document/edits";
 import type { MotionSlot } from "../document/animation";
 import { collapseNodes } from "../document/editmesh";
 import { BONE_KIND, BONE_PARAMS, isAimedKind, isPlaceKind, placeLabel, placeSpecs, type PlaceKind } from "../document/lights";
-import { isObject, isShapeNode, LOFT_KIND } from "../document/nodes";
+import { BOOLEAN_KIND, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH } from "../document/nodes";
+import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import type { DocumentSession } from "../document/session";
 import { closeGroups, detachNodes, explodeNodes, groupNodes, isGroupHead, openGroups, selectionUnits, ungroupNodes } from "../hierarchy/groups";
 import { controllerRefusal, setController } from "../hierarchy/controllers";
 import { linkNodes } from "../hierarchy/linking";
 import { pathOf } from "../hierarchy/motion";
 import { ikChain, setIk } from "../hierarchy/ik";
+import { addSkinBone } from "../hierarchy/skin";
+import { bindingRefusal, bindWarp } from "../hierarchy/world";
 import { dependsOn, nodeById, parentOf } from "../hierarchy/links";
 import { alignObjects, alignPivots, centerObjects, centerPivots, resetPivots } from "../hierarchy/pivots";
 import { ATTACH_PROMPT, attachTool, LINK_PROMPT, linkTool } from "../interaction/linking";
@@ -38,13 +41,14 @@ import { ATTACH_SHAPE_PROMPT, createSplineEditing, REFINE_PROMPT } from "./splin
 import { createSubObjects } from "./subobjects";
 
 /** What the Create panel makes: geometry and shapes by dragging, lines knot by knot, lights and cameras by clicking (target ones by dragging), lofts from shapes. */
-export type CreateKind = PrimitiveKind | ShapeKind | typeof LINE_KIND | PlaceKind | typeof LOFT_KIND | typeof BONE_KIND;
+export type CreateKind = PrimitiveKind | ShapeKind | typeof LINE_KIND | PlaceKind | typeof LOFT_KIND | typeof BOOLEAN_KIND | typeof BONE_KIND;
 export const createSpecs = (kind: CreateKind): readonly ParamSpec[] =>
-  (isPlaceKind(kind) ? placeSpecs(kind) : kind === LINE_KIND ? LINE_PARAMS : kind === LOFT_KIND ? LOFT_PARAMS : kind === BONE_KIND ? BONE_PARAMS
+  (isPlaceKind(kind) ? placeSpecs(kind) : kind === LINE_KIND ? LINE_PARAMS : kind === LOFT_KIND ? LOFT_PARAMS : kind === BOOLEAN_KIND ? BOOLEAN_PARAMS : kind === BONE_KIND ? BONE_PARAMS
     : isShapeKind(kind) ? SHAPES[kind].params : PRIMITIVES[kind].params);
 export const createLabel = (kind: CreateKind): string =>
-  (isPlaceKind(kind) ? placeLabel(kind) : kind === LINE_KIND ? "Line" : kind === LOFT_KIND ? "Loft" : kind === BONE_KIND ? "Bones"
+  (isPlaceKind(kind) ? placeLabel(kind) : kind === LINE_KIND ? "Line" : kind === LOFT_KIND ? "Loft" : kind === BOOLEAN_KIND ? "Boolean" : kind === BONE_KIND ? "Bones"
     : isShapeKind(kind) ? SHAPES[kind].label : PRIMITIVES[kind].label);
+export const BOOLEAN_PROMPT = "Select operand A, then Pick Operand B and click the other object.";
 export const LOFT_PROMPT = "Select the path (or a shape), then Get Shape (or Get Path) and click the other one.";
 
 /**
@@ -59,6 +63,7 @@ export function toolPrompt(tool: MainTool, pivots: PivotMode = "objects"): strin
     if (isAimedKind(tool.object)) return aimPrompt(tool.object);
     if (isPlaceKind(tool.object)) return placePrompt(tool.object);
     if (tool.object === LOFT_KIND) return LOFT_PROMPT;
+    if (tool.object === BOOLEAN_KIND) return BOOLEAN_PROMPT;
     if (tool.object === BONE_KIND) return BONES_PROMPT;
     return tool.object === LINE_KIND ? LINE_PROMPT : `Drag in a viewport to create a ${createLabel(tool.object)}.`;
   }
@@ -132,7 +137,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       : next.kind !== "create" ? transformTool(context, next.kind)
       : isAimedKind(next.object) ? aimTool(context, next.object) : isPlaceKind(next.object) ? placeTool(context, next.object) : next.object === LINE_KIND ? lineTool(context)
       // A loft comes of shapes already there: the panel's Get Path and Get Shape pick them, and clicks meanwhile select.
-      : next.object === LOFT_KIND ? selectTool(context) : next.object === BONE_KIND ? boneTool(context) : createTool(context, next.object);
+      : next.object === LOFT_KIND || next.object === BOOLEAN_KIND ? selectTool(context) : next.object === BONE_KIND ? boneTool(context) : createTool(context, next.object);
     setPointerTool(tool);
     prompt(toolPrompt(next, pivotMode()));
   };
@@ -199,6 +204,31 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     } });
   };
 
+  const [booleanMode, setBooleanMode] = createSignal<BooleanMode>("move");
+  /** Pick Operand B: waits for a click on the object to combine the selected one with; the selected one becomes the boolean. */
+  const pickOperand = () => {
+    interrupt();
+    const current = mainTool();
+    if (current.kind === "pick" && current.purpose === "pick_operand") return choose(current.then);
+    const units = selectionUnits(session.scene(), session.selection());
+    const a = units.length === 1 ? geometry(session.scene(), units[0]) : undefined;
+    if (!a || isShapeNode(a) || a.type === "particles") return prompt("Select one object with a surface (operand A) first.");
+    choose({ kind: "pick", purpose: "pick_operand", then: current.kind === "pick" ? current.then : current, request: {
+      prompt: `Pick Operand B: click the object to combine ${a.name} with; right-click or Esc stops.`,
+      take: (id) => {
+        const scene = session.scene(), picked = geometry(scene, id), own = geometry(scene, a.id);
+        if (!own || !picked || id === a.id || isShapeNode(picked) || picked.type === "particles") return { done: false, problem: "Click another object with a surface." };
+        if (dependsOn(scene, id, a.id) || dependsOn(scene, a.id, id)) return { done: false, problem: "Click an object not linked to or from operand A." };
+        if (Math.max(booleanDepth(own), booleanDepth(picked)) + 1 > MAX_BOOLEAN_DEPTH) return { done: false, problem: `Booleans nest at most ${MAX_BOOLEAN_DEPTH} deep.` };
+        const made = createBoolean(scene, a.id, id, booleanMode(), paramsFor(BOOLEAN_KIND));
+        if (!made) return { done: false, problem: "That makes no boolean." };
+        session.apply(`Boolean ${a.name} and ${picked.name}`, () => made, [a.id], { autoKey: false });
+        setLastCreated(a.id);
+        return { done: true, problem: `${a.name} is now a boolean of itself and ${picked.name}.` };
+      },
+    } });
+  };
+
   /** Pick Path and Pick Target: waits for a click on what the selected object should follow or look at; again stops. */
   const pickSource = (slot: MotionSlot) => {
     interrupt();
@@ -232,6 +262,11 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     },
     /** Get Path and Get Shape, how they take shapes, and where along the path the next shape goes. */
     loft: { mode: loftMode, setMode: setLoftMode, at: loftAt, setAt: setLoftAt, getPath: () => getForLoft("path"), getShape: () => getForLoft("shape") },
+    /** Pick Operand B, how it takes B, and whether it waits for a click. */
+    booleans: {
+      mode: booleanMode, setMode: setBooleanMode, pickOperand,
+      picking: () => { const current = mainTool(); return current.kind === "pick" && current.purpose === "pick_operand"; },
+    },
     /** Whether Esc or a right-click with nothing in progress should end the main tool: creating, Attach and Refine wait for clicks. */
     waiting: () => { const kind = mainTool().kind; return kind === "create" || kind === "attach" || kind === "refine" || kind === "attach_shape" || kind === "pick"; },
     snapping, angleSnapping, constraint, gizmo, pivotMode,
@@ -289,6 +324,46 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       interrupt();
       setIkMode(!ikMode());
       prompt(ikMode() ? "IK is on: moving the end of a chain turns its joints after it." : "IK is off.");
+    },
+    /** Add Bone: waits for clicks on the objects the selected skinned mesh should bend with, one bone per click. */
+    pickSkinBone: () => {
+      interrupt();
+      const current = mainTool();
+      if (current.kind === "pick" && current.purpose === "pick_bone") return choose(current.then);
+      const units = selectionUnits(session.scene(), session.selection());
+      const owner = units.length === 1 ? geometry(session.scene(), units[0]) : undefined;
+      if (!owner?.skin) return prompt("Select one skinned object first.");
+      choose({ kind: "pick", purpose: "pick_bone", then: current.kind === "pick" ? current.then : current, request: {
+        prompt: `Add Bone: click the bones (or other objects) for ${owner.name} to bend with; right-click or Esc stops.`,
+        take: (id) => {
+          const scene = session.scene();
+          const picked = nodeById(scene, id), skin = geometry(scene, owner.id)?.skin;
+          if (!picked || !skin || id === owner.id || dependsOn(scene, id, owner.id)) return { done: false, problem: "Click an object that does not hang from the skinned one." };
+          if (skin.bones.some((bone) => bone.node === id)) return { done: false, problem: `${picked.name} is in the skin already.` };
+          session.apply(`Add ${picked.name} to ${owner.name}`, (edited) => addSkinBone(edited, owner.id, id), [owner.id], { autoKey: false });
+          return { done: false, problem: `Added ${picked.name}; click more bones, or right-click to stop.` };
+        },
+      } });
+    },
+    /** Bind to Space Warp: waits for a click on the warp the selected object should follow. */
+    pickWarp: () => {
+      interrupt();
+      const current = mainTool();
+      if (current.kind === "pick" && current.purpose === "pick_warp") return choose(current.then);
+      const units = selectionUnits(session.scene(), session.selection());
+      const owner = units.length === 1 ? geometry(session.scene(), units[0]) : undefined;
+      if (!owner) return prompt("Select one object first.");
+      choose({ kind: "pick", purpose: "pick_warp", then: current.kind === "pick" ? current.then : current, request: {
+        prompt: `Bind to Space Warp: click the space warp for ${owner.name} to follow; right-click or Esc stops.`,
+        take: (id) => {
+          const scene = session.scene();
+          const refusal = bindingRefusal(scene, owner.id, id);
+          if (refusal) return { done: false, problem: refusal };
+          const warp = nodeById(scene, id)!.name;
+          session.apply(`Bind ${owner.name} to ${warp}`, (edited) => bindWarp(edited, owner.id, id), [owner.id], { autoKey: false });
+          return { done: true, problem: `${owner.name} is bound to ${warp}.` };
+        },
+      } });
     },
     /** Bind Position: waits for a click on the object the selected chain end should follow when IK is applied. */
     pickFollow: () => {

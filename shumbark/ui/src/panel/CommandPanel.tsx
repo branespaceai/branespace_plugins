@@ -4,7 +4,8 @@ import { createLabel, type CreateKind } from "../app/editing";
 import { object, setColor, setName, setParam } from "../document/edits";
 import { hasKeyAt } from "../document/animation";
 import { AIMED, BONE_KIND, BONE_PARAMS, CAMERA_KIND, DUMMY_KIND, isAimedKind, isLightKind, isPlaceKind, placeGroups, type ParamGroup } from "../document/lights";
-import { isGeometry, LOFT_KIND, validName, type GeometryNode, type GroupNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode } from "../document/nodes";
+import { BOOLEAN_KIND, isGeometry, LOFT_KIND, validName, type GeometryNode, type BooleanNode, type GroupNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode } from "../document/nodes";
+import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { INTERPOLATION_PARAMS, isShapeKind, LINE_KIND, LINE_PARAMS, RENDERING_PARAMS, SHAPE_KINDS, SHAPES, shapeGroups } from "../geometry/shapes/parametric";
 import type { DocumentSession } from "../document/session";
@@ -12,34 +13,41 @@ import { selectionUnits } from "../hierarchy/groups";
 import type { PivotMode } from "../interaction/tools";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
+import { isParticleKind, PARTICLE_KINDS } from "../geometry/particles/systems";
+import { isWarpKind, WARP_KINDS } from "../geometry/particles/warps";
 import type { SplineEditing } from "../app/splines";
 import type { SubObjects } from "../app/subobjects";
 import { EditMeshRollouts } from "./EditMesh";
 import { EditSplineRollouts } from "./EditSpline";
 import { HierarchyPanel, type IkCommands, type PivotCommands } from "./HierarchyPanel";
+import { BooleanCreation, BooleanRollouts, type BooleanCommands } from "./BooleanPanel";
 import { LoftCreation, LoftRollouts, type LoftCommands } from "./LoftPanel";
 import { ModifierRollouts } from "./ModifierStack";
 import { MotionPanel, type MotionCommands } from "./MotionPanel";
+import { SkinRollout, type SkinCommands } from "./SkinPanel";
+import { WarpRollout, type WarpCommands } from "./WarpPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 import { TransformRollout } from "./TransformRollout";
 
 export type PanelTab = "create" | "modify" | "hierarchy" | "motion";
 
-type Category = "geometry" | "shapes" | "compound" | "lights" | "cameras" | "helpers" | "systems";
+type Category = "geometry" | "shapes" | "compound" | "particles" | "lights" | "cameras" | "helpers" | "warps" | "systems";
 const CATEGORIES: readonly { readonly id: Category; readonly label: string; readonly kinds: readonly CreateKind[] }[] = [
   { id: "geometry", label: "Geometry", kinds: PRIMITIVE_KINDS },
   { id: "shapes", label: "Shapes", kinds: [LINE_KIND, ...SHAPE_KINDS] },
-  { id: "compound", label: "Compound", kinds: [LOFT_KIND] },
+  { id: "compound", label: "Compound", kinds: [LOFT_KIND, BOOLEAN_KIND] },
+  { id: "particles", label: "Particles", kinds: PARTICLE_KINDS },
   // In the classic order: each target kind before its free one.
   { id: "lights", label: "Lights", kinds: ["target_spot", "spot", "target_direct", "directional", "omni"] },
   { id: "cameras", label: "Cameras", kinds: ["target_camera", CAMERA_KIND] },
   { id: "helpers", label: "Helpers", kinds: [DUMMY_KIND] },
+  { id: "warps", label: "Space Warps", kinds: WARP_KINDS },
   { id: "systems", label: "Systems", kinds: [BONE_KIND] },
 ];
 const categoryOf = (kind: CreateKind): Category => (isAimedKind(kind) ? categoryOf(AIMED[kind].base) : isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : kind === DUMMY_KIND ? "helpers"
-  : kind === BONE_KIND ? "systems"
-  : kind === LINE_KIND || isShapeKind(kind) ? "shapes" : kind === LOFT_KIND ? "compound" : "geometry");
+  : kind === BONE_KIND ? "systems" : isParticleKind(kind) ? "particles" : isWarpKind(kind) ? "warps"
+  : kind === LINE_KIND || isShapeKind(kind) ? "shapes" : kind === LOFT_KIND || kind === BOOLEAN_KIND ? "compound" : "geometry");
 /** Whether a node is what the Create panel is making, so it can keep editing it. */
 const makes = (node: ObjectNode, kind: CreateKind) => {
   // A target light or camera is one that looks at a target.
@@ -50,6 +58,7 @@ const makes = (node: ObjectNode, kind: CreateKind) => {
   if (node.type === "bone") return kind === BONE_KIND;
   if (node.type === "spline") return kind === LINE_KIND;
   if (node.type === "loft") return kind === LOFT_KIND;
+  if (node.type === "boolean") return kind === BOOLEAN_KIND;
   if (node.type === "light") return node.kind === kind && !aimed;
   return node.type !== "mesh" && node.type !== "group" && node.type !== "target" && node.kind === kind;
 };
@@ -66,11 +75,12 @@ const groupsOf = (kind: CreateKind): readonly CreateGroup[] => {
   }
   if (kind === LOFT_KIND) return [{ title: "Skin Parameters", specs: LOFT_PARAMS }];
   if (kind === BONE_KIND) return BONE_GROUPS;
+  if (kind === BOOLEAN_KIND) return [{ title: "Parameters", specs: BOOLEAN_PARAMS }];
   return isShapeKind(kind) ? shapeGroups(SHAPES[kind].params) : [{ title: "Parameters", specs: PRIMITIVES[kind].params }];
 };
 const nodeGroups = (node: ObjectNode): readonly ParamGroup[] =>
   (node.type === "camera" ? placeGroups(node.motion?.rotation ? "target_camera" : CAMERA_KIND) : node.type === "dummy" ? placeGroups(DUMMY_KIND)
-    : node.type === "light" ? placeGroups(node.kind) : node.type === "bone" ? BONE_GROUPS : []);
+    : node.type === "light" || node.type === "warp" ? placeGroups(node.kind) : node.type === "bone" ? BONE_GROUPS : []);
 const BONE_GROUPS: readonly ParamGroup[] = [{ title: "Bone Parameters", specs: BONE_PARAMS }];
 
 export interface CommandPanelProps {
@@ -94,6 +104,10 @@ export interface CommandPanelProps {
   onSplineTool(kind: "refine" | "attach_shape"): void;
   /** Get Path, Get Shape and the deformation curves of lofts. */
   loft: LoftCommands;
+  booleans?: BooleanCommands;
+  warps?: WarpCommands;
+  /** Opens Edit UVWs for an object's Unwrap UVW modifier. */
+  onEditUvws?: (nodeId: string, modifierId: string) => void;
   /** Pick Path and Pick Target for the Motion tab's controllers. */
   motion: MotionCommands;
   /** Collapse an object's stack into an editable mesh. */
@@ -104,6 +118,8 @@ export interface CommandPanelProps {
   pivotCommands: PivotCommands;
   /** The Hierarchy tab's Bind Position pick. */
   ik?: IkCommands;
+  /** The Skin rollout's Add Bone pick. */
+  skin?: SkinCommands;
 }
 
 /** The Command Panel's Create, Modify, Hierarchy and Motion tabs, with the classic rollouts. */
@@ -151,11 +167,14 @@ export function CommandPanel(props: CommandPanelProps) {
             : category() === "compound" ? "Select a shape for the path, then choose Loft and Get Shape."
             : category() === "helpers" ? "Choose an object type, then click in a viewport."
             : category() === "systems" ? "Choose Bones, then click a joint at a time; right-click ends the chain."
+            : category() === "particles" ? "Choose a particle system, then click in a viewport to place its emitter."
+            : category() === "warps" ? "Choose a space warp, then click in a viewport; bind objects to it in their Modify tab."
             : "Choose an object type, then click in a viewport; a target one drags from where it stands to its target."}</p>}>{(kind) => <>
-          <Rollout title={isPlaceKind(kind()) || kind() === BONE_KIND ? "Name" : "Name and Color"}>
-            <NameAndColor session={session} node={created()} color={!isPlaceKind(kind()) && kind() !== BONE_KIND} />
+          <Rollout title={(isPlaceKind(kind()) && !isParticleKind(kind())) || kind() === BONE_KIND ? "Name" : "Name and Color"}>
+            <NameAndColor session={session} node={created()} color={(!isPlaceKind(kind()) || isParticleKind(kind())) && kind() !== BONE_KIND} />
           </Rollout>
           <Show when={kind() === LOFT_KIND}><LoftCreation commands={props.loft} /></Show>
+          <Show when={kind() === BOOLEAN_KIND && props.booleans}>{(commands) => <BooleanCreation commands={commands()} />}</Show>
           <For each={groupsOf(kind())}>{(group) =>
             <Rollout title={group.title}>
               <Parameters session={session} specs={group.specs} lengthRate={props.lengthRate}
@@ -188,7 +207,15 @@ export function CommandPanel(props: CommandPanelProps) {
                 onEditLevel={(level) => props.subs.editLevel(level)} onSplineLevel={(level) => props.splines.editLevel(level)}
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />}
                 editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />}
-                editLoft={() => <LoftRollouts session={session} node={shape() as LoftNode} commands={props.loft} lengthRate={props.lengthRate} />} />
+                editLoft={() => <LoftRollouts session={session} node={shape() as LoftNode} commands={props.loft} lengthRate={props.lengthRate} />}
+                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined}
+                editBoolean={() => <BooleanRollouts session={session} node={shape() as BooleanNode} commands={props.booleans} lengthRate={props.lengthRate} />} />
+              <Show when={shape().type !== "shape" && shape().type !== "spline" && shape().type !== "particles"}>
+                <SkinRollout session={session} node={shape()} commands={props.skin} lengthRate={props.lengthRate} />
+              </Show>
+              <Show when={shape().type !== "shape" && shape().type !== "spline"}>
+                <WarpRollout session={session} node={shape()} commands={props.warps} />
+              </Show>
             </>}</Show>
             <Rollout title="Transform"><TransformRollout session={session} node={node()} lengthRate={props.lengthRate} /></Rollout>
           </>}</Match>
