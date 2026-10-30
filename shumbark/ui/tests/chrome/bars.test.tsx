@@ -12,7 +12,7 @@ const state = (changes: Partial<ToolState> = {}): ToolState => ({
   hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
   linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
   bars: { status_line: true, shelf: true, tool_box: true, command_panel: true },
-  tool: "move", constraint: "x", snapping: true, angleSnapping: false, ik: false, navigation: "select", offered: new Set(["bend"]), ...changes,
+  tool: "move", constraint: "x", snapping: true, angleSnapping: false, ik: false, canBind: false, bindingWarp: false, navigation: "select", offered: new Set(["bend"]), ...changes,
 });
 const buttons = (groups: readonly ToolGroup[]) => groups.flatMap((group) => group.buttons);
 const byId = (groups: readonly ToolGroup[], id: string) => buttons(groups).find((item) => item.id === id)!;
@@ -20,8 +20,20 @@ const byId = (groups: readonly ToolGroup[], id: string) => buttons(groups).find(
 describe("the bars as data", () => {
   it("lay out the status line, shelf and tool box with a picture or text for every button, each id once", () => {
     const status = statusLineGroups(state(), actions), shelf = shelfTabs(state(), actions), box = toolBoxGroups(state(), actions);
-    expect(status.map((group) => group.id)).toEqual(["file", "history", "hierarchy", "constraints", "snaps", "rendering", "windows"]);
-    expect(status.filter((group) => group.end).map((group) => group.id)).toEqual(["windows"]);
+    expect(status.map((group) => group.id)).toEqual(["file", "history", "hierarchy", "constraints", "snaps", "rendering"]);
+    // Every group fills both of its rows; its buttons fill the top row, then the bottom one, so pairs stand one above the other.
+    expect(status.filter((group) => group.buttons.length % 2 !== 0).map((group) => group.id)).toEqual([]);
+    const columns = (id: string) => {
+      const ids = status.find((group) => group.id === id)!.buttons.map((item) => item.id), half = ids.length / 2;
+      return ids.slice(0, half).map((top, column) => [top, ids[half + column]]);
+    };
+    expect(["file", "hierarchy", "rendering"].map(columns)).toEqual([
+      [["file.new", "file.open"], ["file.save", "file.save_as"]],
+      [["edit.link", "edit.unlink"], ["edit.bind_warp", "edit.ik"]],
+      [["animation.track_view", "materials.editor"], ["rendering.setup", "rendering.render"]],
+    ]);
+    // The Command Panel is shown and hidden from the View menu only.
+    expect(buttons(status).some((item) => item.id === "view.command_panel")).toBe(false);
     expect(shelf.map((tab) => tab.label)).toEqual(["Objects", "Shapes", "Modifiers", "Lights & Cameras", "Animation", "Effects", "Tools", "Rendering"]);
     expect(box.map((group) => group.id)).toEqual(["transform", "navigation", "layouts"]);
     for (const bar of [status, box, ...shelf.map((tab) => [tab])]) {
@@ -38,6 +50,10 @@ describe("the bars as data", () => {
     expect([byId(status, "constrain.x").pressed, byId(status, "constrain.y").pressed, byId(status, "snap.grid").pressed, byId(status, "snap.angle").pressed]).toEqual([true, false, true, false]);
     expect([byId(status, "edit.undo").enabled, byId(statusLineGroups(state({ undoLabel: "Move" }), actions), "edit.undo").label]).toEqual([false, "Undo Move"]);
     expect(byId(status, "constrain.xy")).toMatchObject({ text: "XY", shortcut: "F8" });
+    // Bind to Space Warp wants one object with geometry and a warp in the scene, and can be turned off while it waits.
+    const bind = (changes: Partial<ToolState>) => byId(statusLineGroups(state(changes), actions), "edit.bind_warp");
+    expect([bind({}).enabled, bind({ canBind: true }).enabled, bind({ bindingWarp: true }).enabled, bind({ bindingWarp: true }).pressed]).toEqual([false, true, true, true]);
+    expect(byId(status, "file.save_as")).toMatchObject({ enabled: true, shortcut: "Ctrl+Shift+S" });
     const shelf = shelfTabs(state({ creating: "box" }), actions);
     expect([byId(shelf, "create.box").pressed, byId(shelf, "create.sphere").pressed]).toEqual([true, false]);
     // Modifiers fit only where the panel would offer them: here Bend, and not Extrude, which wants a shape.
@@ -68,13 +84,14 @@ describe("the bars as data", () => {
     run(shelfTabs(state(), actions), "create.box");
     run(shelfTabs(state(), actions), "modifier.bend");
     run(statusLineGroups(state(), actions), "constrain.zx");
-    run(statusLineGroups(state(), actions), "view.command_panel");
+    run(statusLineGroups(state(), actions), "file.save_as");
+    run(statusLineGroups(state({ canBind: true }), actions), "edit.bind_warp");
     run(toolBoxGroups(state(), actions), "tool.rotate");
     run(toolBoxGroups(state(), actions), "view.pan");
     // Four Views is already shown; Single View maximizes.
     run(toolBoxGroups(state(), actions), "view.four");
     run(toolBoxGroups(state(), actions), "view.single");
-    expect(calls).toEqual(["create box", "addModifier bend", "constrain zx", "toggleBar command_panel", "chooseTool rotate", "navigate pan", "toggleMaximize"]);
+    expect(calls).toEqual(["create box", "addModifier bend", "constrain zx", "saveAs", "pickWarp", "chooseTool rotate", "navigate pan", "toggleMaximize"]);
   });
 });
 
@@ -96,7 +113,7 @@ describe("the bars on screen", () => {
     const handle = root.querySelector<HTMLButtonElement>('[data-group="file"] .sb-bar-handle')!;
     const before = count();
     handle.click();
-    expect([before - count(), handle.getAttribute("aria-expanded"), handle.getAttribute("aria-label")]).toEqual([3, "false", "Show File"]);
+    expect([before - count(), handle.getAttribute("aria-expanded"), handle.getAttribute("aria-label")]).toEqual([4, "false", "Show File"]);
     handle.click();
     expect(count()).toBe(before);
     const link = root.querySelector('[data-id="edit.link"]')!;
@@ -123,16 +140,16 @@ describe("the bars on screen", () => {
     expect(tip()).toBeNull();
   });
 
-  it("stand the status line, the shelf and the Windows group side by side, the shelf's buttons under its tabs", () => {
+  it("stand the status line and the shelf side by side, the shelf's buttons under its tabs", () => {
     const { root } = mount((help) => <TopBars status={statusLineGroups(state(), actions)} shelf={shelfTabs(state(), actions)} onHelp={help} />);
     const band = root.querySelector(".sb-top-bars")!;
-    expect([...band.children].map((child) => child.className)).toEqual(["sb-status-line", "sb-shelf", "sb-status-line"]);
+    expect([...band.children].map((child) => child.className)).toEqual(["sb-status-line", "sb-shelf"]);
     // The status line's groups stand their buttons in two rows: as many columns as half their buttons.
     const columns = (id: string) => band.querySelector<HTMLElement>(`[data-group="${id}"]`)!.style.getPropertyValue("--sb-columns");
-    expect(["file", "history", "constraints", "rendering", "windows"].map(columns)).toEqual(["2", "1", "3", "2", "1"]);
+    expect(["file", "history", "hierarchy", "constraints", "snaps", "rendering"].map(columns)).toEqual(["2", "1", "2", "3", "1", "2"]);
     const shelf = band.querySelector(".sb-shelf")!;
     expect([...shelf.children].map((child) => child.getAttribute("role") ?? child.getAttribute("aria-label"))).toEqual(["tablist", "tabpanel"]);
-    expect([band.lastElementChild!.getAttribute("aria-label"), band.querySelector('[data-end] [data-id="view.command_panel"]') !== null]).toEqual(["Windows", true]);
+    expect([band.querySelector('[data-id="view.command_panel"]'), band.querySelector('[data-group="rendering"] [data-id="animation.track_view"]') !== null]).toEqual([null, true]);
     expect(shelf.querySelector('[role="tabpanel"] [data-id="create.box"]')).not.toBeNull();
     [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Modifiers")!.click();
     expect([shelf.querySelector('.sb-shelf-row [data-id="modifier.bend"]') !== null, root.querySelector('.sb-shelf-row [data-id="create.box"]')]).toEqual([true, null]);

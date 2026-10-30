@@ -20,7 +20,7 @@ import {
   AlignDialog, ArrayDialog, CloneOptionsDialog, MirrorDialog, NamedSelectionsDialog, SnapshotDialog, SpacingDialog,
   type ArraySettings, type MirrorSettings, type SpacingSettings,
 } from "../dialogs/ToolDialogs";
-import { addNode, removeSelectionSet, setEnvironment, setRenderSettings, setSelectionSet, setSettings, type CloneMode } from "../document/edits";
+import { addNode, geometry, removeSelectionSet, setEnvironment, setRenderSettings, setSelectionSet, setSettings, type CloneMode } from "../document/edits";
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
 import { isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
@@ -461,6 +461,8 @@ export function App(props: { view?: BraneView }) {
     const node = ids.length === 1 ? nodeById(session.scene(), ids[0]!) : undefined;
     return node && isGeometry(node) ? node : undefined;
   };
+  /** Whether Bind to Space Warp waits for the click on a warp. */
+  const bindingWarp = () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_warp"; };
   const toolActions: ToolActions = {
     ...actions,
     chooseTool: (kind) => choose({ kind }),
@@ -468,6 +470,7 @@ export function App(props: { view?: BraneView }) {
     toggleSnap: () => editing.toggleSnap(),
     toggleAngleSnap: () => editing.toggleAngleSnap(),
     toggleIk: () => editing.toggleIk(),
+    pickWarp: () => editing.pickWarp(),
     navigate: (next) => setTool((current) => (current === next ? "select" : next)),
     addModifier: (kind) => {
       // A creation step under way stops first, taking the object it was making with it; the modifier waits for an
@@ -618,9 +621,13 @@ export function App(props: { view?: BraneView }) {
   const menus = createMemo(() => studioMenus(menuState(), actions));
   const toolState = createMemo((): ToolState => {
     const node = modifiable();
+    const scene = session.scene(), units = selectionUnits(scene, session.selection());
     return {
       ...menuState(), tool: editing.mainTool().kind, constraint: editing.constraint(), snapping: editing.snapping(), angleSnapping: editing.angleSnapping(),
       ik: editing.ikMode(), navigation: tool(), offered: new Set(node ? offeredModifiers(node, editing.stack.current(node)) : []),
+      // Bind to Space Warp takes the one selected object with geometry, as its pick does, and wants a warp to bind it to.
+      canBind: units.length === 1 && geometry(scene, units[0]) !== undefined && scene.nodes.some((item) => item.type === "warp"),
+      bindingWarp: bindingWarp(),
     };
   });
   const statusGroups = createMemo(() => statusLineGroups(toolState(), toolActions));
@@ -737,7 +744,7 @@ export function App(props: { view?: BraneView }) {
           editCurve: (loft, kind) => setCurve({ loft, kind }) }} motion={editing.motion}
         ik={{ pickFollow: editing.pickFollow, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_follow"; } }}
         booleans={editing.booleans} onEditUvws={(node, modifier) => setUnwrap({ node, modifier })}
-        warps={{ pickWarp: editing.pickWarp, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_warp"; } }}
+        warps={{ pickWarp: editing.pickWarp, picking: bindingWarp }}
         skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }}
         morph={{ pickTarget: editing.pickMorphTarget, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_morph"; } }} />
     </main>

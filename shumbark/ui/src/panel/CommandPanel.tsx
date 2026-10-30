@@ -175,7 +175,7 @@ export function CommandPanel(props: CommandPanelProps) {
             : category() === "helpers" ? "Choose an object type, then click in a viewport."
             : category() === "systems" ? "Choose Bones, then click a joint at a time; right-click ends the chain."
             : category() === "particles" ? "Choose a particle system, then click in a viewport to place its emitter."
-            : category() === "warps" ? "Choose a space warp, then click in a viewport; bind objects to it in their Modify tab."
+            : category() === "warps" ? "Choose a space warp, then click in a viewport; bind objects to it with Bind to Space Warp, in the status line or their Modify tab."
             : "Choose an object type, then click in a viewport; a target one drags from where it stands to its target."}</p>}>{(kind) => <>
           <Rollout title={(isPlaceKind(kind()) && !isParticleKind(kind())) || kind() === BONE_KIND ? "Name" : "Name and Color"}>
             <NameAndColor session={session} node={created()} color={(!isPlaceKind(kind()) || isParticleKind(kind())) && kind() !== BONE_KIND} />

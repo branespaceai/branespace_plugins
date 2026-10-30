@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.36)
+# Shumbark Studio 3D: real-Shell checklist (0.0.37)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,14 +12,14 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.36.
+   0.0.37.
 
 ## A. What only the Shell shows
 
-- **A1 Frame.** Menus, the band under them (the status line's groups, the
-  shelf with its buttons under its tabs, and the Windows group; the status
-  line's buttons in two rows and the shelf beside them where the frame is at
-  least about 1,100 pixels wide), the
+- **A1 Frame.** Menus, the band under them (the status line's groups and
+  the shelf with its buttons under its tabs; the status line's buttons in
+  two rows and the shelf beside them where the frame is at least about
+  1,050 pixels wide), the
   tool box, four viewports with their grids, the Command Panel, the time bar
   and the status bar all show, and nothing is cut off at the bottom. Note
   the frame's width.
@@ -58,8 +58,8 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   the render shows both.
 - **0.0.11 Animation.** Auto Key on, frame 50, move a box, play (/): it
   moves, and the time bar marks its keys.
-- **0.0.12 Track View** (status line, far end): the box's curves; change a
-  key's tangent and the motion changes.
+- **0.0.12 Track View** (status line, over the Material Editor): the box's
+  curves; change a key's tangent and the motion changes.
 - **0.0.13 Hierarchies.** With the status line's Link, drag from a sphere
   to the box; move the box and the sphere follows.
 - **0.0.14 Shapes.** Shapes shelf > Star, drag it out; Modifiers shelf >
@@ -136,6 +136,12 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   Give a plane Self-Illumination 100 and turn the omni off: the plane
   lights the box, with a soft shadow. Render 16 samples with Noise filter
   on and off, and with Depth of field at f/0.5 the plane's far edge blurs.
+- **0.0.37 Status line in pairs.** Every status line group fills both of
+  its rows, with no button alone: New over Open, Save over Save As; Link
+  over Unlink, Bind to Space Warp over IK; Track View over the Material
+  Editor, Render Setup over Render. There is no Command Panel button (View
+  > Command Panel hides it). Make a Ripple, select a plane, press Bind to
+  Space Warp and click the Ripple: the plane ripples.
 
 ## C. What to send back
 

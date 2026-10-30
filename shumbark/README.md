@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.36 is an R&D preview: you can build scenes from the standard
+Release 0.0.37 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -17,7 +17,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.36
+## What works in 0.0.37
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -34,16 +34,18 @@ to other programs.
   move it too, and a double-click puts it back).
 - **Status line, shelf and tool box**: one band under the menus holds the
   status line's groups of the commands used all the time (files, undo and
-  redo, linking and IK, the axis restrictions, snaps and rendering), the
-  shelf, and Track View and the Command Panel at the far end; the small
+  redo, linking, space warps and IK, the axis restrictions, snaps, and Track
+  View with the Material Editor and rendering) and the shelf; the small
   handle before each group folds it away. The shelf's tabs, one for each
   kind of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation,
   Effects, Tools and Rendering), choose the row of buttons under them, which
   start creating an object, add a modifier to the selected object (opening
   its Modify tab) or run a command. The status line's buttons, squares as
   large as the shelf's, stand in two rows, which leaves the shelf's tabs the
-  room; a group of three ends on a button centred across both rows (Save,
-  IK, Render). In frames narrower than about 1,100 pixels the shelf takes a
+  room; every group fills both rows, its pairs one above the other (New and
+  Open, Save and Save As; Select and Link and Unlink Selection, Bind to
+  Space Warp and Interactive IK; Track View and the Material Editor, Render
+  Setup and Render). In frames narrower than about 1,050 pixels the shelf takes a
   row of its own under them. Pressing a button with the pointer leaves the keyboard where it was,
   so the Studio's keys go on working. The tool box down the viewports' left side holds Select, Move,
   Rotate and Scale, Zoom Extents All, Zoom, Pan View and Arc Rotate, and Single
@@ -279,8 +281,8 @@ to other programs.
   Configuration sets the frame rate (NTSC, PAL, Film or a custom rate) and
   the active time segment. Keys and the time settings are saved with the
   scene.
-- **Track View** (Animation > Track View, or the button beside Time
-  Configuration): the animated objects and their tracks in a tree, beside a
+- **Track View** (Animation > Track View, or its button in the status line
+  or the Animation shelf): the animated objects and their tracks in a tree, beside a
   dope sheet of their keys or their function curves, under a time ruler you
   drag to change the current frame. In the dope sheet, click a key to
   select it (Ctrl or ⌘ adds or takes away) or drag across the lanes to
@@ -408,9 +410,10 @@ to other programs.
   its edge), and Ripple and Wave
   lift the surfaces of
   bound objects in rings or lines (Amplitude, Wave Length, Phase, Decay; key
-  Phase to make them run). Bind an object in its Modify tab's Space Warps
-  rollout with Bind to Space Warp, and Unbind it there; deleting a space
-  warp unbinds what it acted on.
+  Phase to make them run). Bind the selected object with Bind to Space Warp
+  (in the status line, or its Modify tab's Space Warps rollout) and a click
+  on the warp, and Unbind it in the rollout; deleting a space warp unbinds
+  what it acted on.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in

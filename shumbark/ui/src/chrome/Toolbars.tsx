@@ -71,14 +71,13 @@ function BarButton(props: { item: ToolButton; stop: string | undefined; onHelp: 
 
 /**
  * Groups of the status line: the commands used all the time, each behind a handle that folds it away and brings
- * it back, its buttons in two rows of squares (an odd group's last one centred across both). `end` marks the part that
- * stands at the far end of the band.
+ * it back, its buttons in two rows of squares.
  */
-export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string; end?: boolean; onHelp: Help }) {
+export function StatusLine(props: { groups: readonly ToolGroup[]; onHelp: Help }) {
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
   const fold = (id: string) => setFolded((set) => { const next = new Set(set); if (!next.delete(id)) next.add(id); return next; });
   const bar = roving("horizontal", () => props.groups.flatMap((group) => (folded().has(group.id) ? [] : group.buttons)));
-  return <div class="sb-status-line" role="toolbar" aria-label={props.label ?? "Status line"} data-end={props.end ? "" : undefined}
+  return <div class="sb-status-line" role="toolbar" aria-label="Status line"
     onKeyDown={bar.onKeyDown} onFocusIn={bar.onFocusIn} onPointerLeave={() => props.onHelp(undefined)}>
     <Index each={props.groups}>{(group, index) => {
       const open = () => !folded().has(group().id);
@@ -113,15 +112,13 @@ function ButtonBar(props: { label: string; groups: readonly ToolGroup[]; orienta
 }
 
 /**
- * The bars under the menus, side by side on one band: the status line's groups, the shelf (its tabs over the
- * chosen tab's buttons) and the status line's far-end groups.
+ * The bars under the menus, side by side on one band: the status line's groups and the shelf (its tabs over the
+ * chosen tab's buttons).
  */
 export function TopBars(props: { status: readonly ToolGroup[]; shelf: readonly ToolGroup[]; onHelp: Help }) {
   const [tab, setTab] = createSignal(untrack(() => props.shelf[0]?.id) ?? "");
-  const main = createMemo(() => props.status.filter((group) => !group.end));
-  const end = createMemo(() => props.status.filter((group) => group.end));
   return <Tabs class="br-tabs sb-top-bars" value={tab()} onChange={setTab}>
-    <StatusLine groups={main()} onHelp={props.onHelp} />
+    <StatusLine groups={props.status} onHelp={props.onHelp} />
     <div class="sb-shelf">
       <Tabs.List class="br-tab-list sb-shelf-tabs" aria-label="Shelves">
         <Index each={props.shelf}>{(shelf) => <Tabs.Trigger class="br-tab sb-shelf-tab" value={shelf().id} onMouseDown={keepFocus}>{shelf().label}</Tabs.Trigger>}</Index>
@@ -133,7 +130,6 @@ export function TopBars(props: { status: readonly ToolGroup[]; shelf: readonly T
         </Tabs.Content>}
       </Index>
     </div>
-    <Show when={end().length > 0}><StatusLine groups={end()} label="Windows" end onHelp={props.onHelp} /></Show>
   </Tabs>;
 }
 

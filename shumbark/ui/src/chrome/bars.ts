@@ -40,8 +40,6 @@ export interface ToolGroup {
   readonly id: string;
   readonly label: string;
   readonly buttons: readonly ToolButton[];
-  /** Whether it stands at the far end of its row (the status line's Windows group). */
-  readonly end?: boolean;
 }
 
 /** What the bars show besides what the menus know. */
@@ -51,6 +49,9 @@ export interface ToolState extends MenuState {
   readonly snapping: boolean;
   readonly angleSnapping: boolean;
   readonly ik: boolean;
+  /** Whether Bind to Space Warp can start (one object with geometry selected, and a space warp to bind it to), and whether it waits for the click on the warp. */
+  readonly canBind: boolean;
+  readonly bindingWarp: boolean;
   readonly navigation: DragTool;
   /** The modifiers that fit above the current stack entry of the one selected object; none without one. */
   readonly offered: ReadonlySet<ModifierKind>;
@@ -61,6 +62,8 @@ export interface ToolActions extends MenuActions {
   toggleSnap(): void;
   toggleAngleSnap(): void;
   toggleIk(): void;
+  /** Bind to Space Warp: wait for a click on the warp the selected object should follow, or stop waiting. */
+  pickWarp(): void;
   /** Pan View or Arc Rotate on, or back to selecting when it already is. */
   navigate(tool: Exclude<DragTool, "select">): void;
   addModifier(kind: ModifierKind): void;
@@ -97,9 +100,11 @@ export function navigationGestures(mac: boolean): Readonly<Record<"zoom" | "pan"
 const ONE_WAY = "With the tool on, Shift + drag: one direction only";
 
 /**
- * The status line's groups, left to right; Windows stands at the far end, after the shelf's tabs. A group of three
- * ends on the button that stands alone, centred across both rows: Save, IK and Render (Rendering in the classic
- * modeller's order, Material Editor, Render Setup, Render).
+ * The status line's groups, left to right, each with an even number of buttons, so that it fills both of its rows
+ * and no button stands alone. A group's buttons fill its top row and then its bottom row, so a group of four is
+ * listed row by row to stand its pairs one above the other: New over Open and Save over Save As; Select and Link
+ * over Unlink Selection, and Bind to Space Warp (the classic modeller's third linking button) over Interactive IK;
+ * Track View over the Material Editor, and Render Setup over Render.
  */
 export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGroup[] {
   const { key, button } = builders(state);
@@ -113,8 +118,9 @@ export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGr
   return [
     { id: "file", label: "File", buttons: [
       button("file.new", "New Scene", "new", actions.newScene, { enabled: files }),
-      button("file.open", "Open", "open", actions.open, { enabled: files && state.canOpen, shortcut: key("open") }),
       button("file.save", "Save", "save", actions.save, { enabled: files && state.canSave, shortcut: key("save") }),
+      button("file.open", "Open", "open", actions.open, { enabled: files && state.canOpen, shortcut: key("open") }),
+      button("file.save_as", "Save As", "save_as", actions.saveAs, { enabled: files && state.canSave, shortcut: key("save_as") }),
     ] },
     { id: "history", label: "Undo and Redo", buttons: [
       button("edit.undo", state.undoLabel ? `Undo ${state.undoLabel}` : "Undo", "undo", actions.undo, { enabled: state.undoLabel !== undefined, shortcut: key("undo") }),
@@ -122,6 +128,8 @@ export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGr
     ] },
     { id: "hierarchy", label: "Linking", buttons: [
       button("edit.link", "Select and Link", "link", actions.selectAndLink, { pressed: state.linking, hint: "Select and Link: drag from an object to its new parent." }),
+      button("edit.bind_warp", "Bind to Space Warp", "bind_warp", actions.pickWarp, { enabled: state.canBind || state.bindingWarp, pressed: state.bindingWarp,
+        hint: "Bind to Space Warp: then click the space warp the selected object should follow." }),
       button("edit.unlink", "Unlink Selection", "unlink", actions.unlinkSelection, { enabled: state.canUnlink }),
       button("edit.ik", "Interactive IK", "ik", actions.toggleIk, { pressed: state.ik, hint: "Interactive IK: moving the end of a chain turns the joints above it." }),
     ] },
@@ -130,14 +138,11 @@ export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGr
       button("snap.grid", "Snap to Grid Points", "snap", actions.toggleSnap, { pressed: state.snapping, shortcut: key("toggle_snap") }),
       button("snap.angle", "Angle Snap", "angle_snap", actions.toggleAngleSnap, { pressed: state.angleSnapping, shortcut: key("toggle_angle_snap"), hint: "Angle Snap: rotations go in 5° steps." }),
     ] },
-    { id: "rendering", label: "Rendering", buttons: [
-      button("materials.editor", "Material Editor", "material_editor", actions.materialEditor, { pressed: state.materialEditorOpen, shortcut: key("material_editor") }),
-      button("rendering.setup", "Render Setup", "render_setup", actions.renderSetup, { shortcut: key("render_setup") }),
-      button("rendering.render", "Render", "render", actions.render, { enabled: !state.busy, shortcut: key("render"), hint: "Render the active viewport." }),
-    ] },
-    { id: "windows", label: "Windows", end: true, buttons: [
+    { id: "rendering", label: "Editors and Rendering", buttons: [
       button("animation.track_view", "Track View", "track_view", actions.trackView, { pressed: state.trackViewOpen }),
-      button("view.command_panel", "Command Panel", "command_panel", () => actions.toggleBar("command_panel"), { pressed: state.bars.command_panel, hint: "Show or hide the Command Panel beside the viewports." }),
+      button("rendering.setup", "Render Setup", "render_setup", actions.renderSetup, { shortcut: key("render_setup") }),
+      button("materials.editor", "Material Editor", "material_editor", actions.materialEditor, { pressed: state.materialEditorOpen, shortcut: key("material_editor") }),
+      button("rendering.render", "Render", "render", actions.render, { enabled: !state.busy, shortcut: key("render"), hint: "Render the active viewport." }),
     ] },
   ];
 }

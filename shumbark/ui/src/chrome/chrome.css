@@ -66,15 +66,7 @@
   display: grid; grid-template-columns: 8px repeat(var(--sb-columns, 1), 32px); grid-template-rows: repeat(2, 32px); gap: 2px;
 }
 .sb-status-line > .sb-bar-group > .sb-bar-handle { grid-row: 1 / -1; height: auto; }
-/* The handle is a group's first child, so an odd number of buttons ends on an even child: it takes the last
-   column's two rows and, the group centring its items, stands in the middle of them. */
-.sb-status-line > .sb-bar-group > .sb-bar-button:last-child:nth-child(even) { grid-column: -2; grid-row: 1 / -1; }
 .sb-top-bars > .sb-status-line { flex: none; }
-.sb-top-bars > .sb-status-line[data-end] { margin-inline-start: auto; }
-/* Side by side they need about 1,090 pixels. */
-@media (max-width: 1099px) {
-  .sb-shelf { flex-basis: 100%; order: 1; padding-inline-start: 0; border-inline-start: 0; }
-}
 .sb-bar-handle {
   position: relative; width: 8px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; cursor: pointer;
   color: var(--br-text-muted);
@@ -95,6 +87,11 @@
 .sb-shelf-tab.br-tab { min-height: 28px; padding: 2px 8px; font-size: 12.5px; }
 .sb-shelf-content { min-width: 0; contain: inline-size; border-top: 1px solid var(--br-border); }
 .sb-shelf-row { display: flex; align-items: center; min-width: 0; height: 36px; overflow-x: auto; scrollbar-width: thin; }
+/* Side by side with the status line the shelf needs about 1,040 pixels; narrower, it takes a row of its own under it,
+   without its rule. After the shelf's own rules, which it overrides. */
+@media (max-width: 1049px) {
+  .sb-shelf { flex-basis: 100%; padding-inline-start: 0; border-inline-start: 0; }
+}
 
 /* The tool box: a column of tools, navigation and layouts, a rule between each. */
 .sb-tool-box {
