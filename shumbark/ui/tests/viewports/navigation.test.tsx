@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newScene } from "../../src/document/scene";
 import { selectionKeys } from "../../src/interaction/tools";
 import { EVEN_SPLIT, layoutSlots, MIN_VIEWPORT, splitAt } from "../../src/viewports/layout";
-import { dragZoomFactor, gestureFor, ORBIT_RATE } from "../../src/viewports/navigation";
+import { dragZoomFactor, gestureFor, ORBIT_RATE, panView, straightens } from "../../src/viewports/navigation";
 import { DEFAULT_SLOTS, homeDisplay, homeView, type PerspectiveState, type ViewState } from "../../src/viewports/views";
 import { ViewportArea, type DragTool } from "../../src/viewports/ViewportArea";
 
-const keys = (changes: Partial<{ button: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean }> = {}) =>
-  ({ button: 0, altKey: false, ctrlKey: false, metaKey: false, ...changes });
+const keys = (changes: Partial<{ button: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) =>
+  ({ button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...changes });
 
 describe("navigation gestures", () => {
   it("orbit, pan and zoom on Maya's Alt drags, pan on the middle button alone, and leave plain presses to the tools", () => {
@@ -19,6 +19,15 @@ describe("navigation gestures", () => {
       gestureFor(keys({ altKey: true, metaKey: true })), gestureFor(keys({ altKey: true, ctrlKey: true })),
       gestureFor(keys()), gestureFor(keys({ button: 2 })), gestureFor(keys({ ctrlKey: true })), gestureFor(keys({ altKey: true, button: 3 })),
     ]).toEqual(["orbit", "pan", "zoom", "pan", "zoom", "pan", "zoom", undefined, undefined, undefined, undefined]);
+  });
+
+  it("pan on Shift+Alt with the left button, leave Shift alone to the tools' copy, and straighten every other Shift drag", () => {
+    expect([gestureFor(keys({ altKey: true, shiftKey: true })), gestureFor(keys({ shiftKey: true })), gestureFor(keys({ button: 1, shiftKey: true }))])
+      .toEqual(["pan", undefined, "pan"]);
+    expect([
+      straightens(keys({ altKey: true, shiftKey: true })), straightens(keys({ button: 1, shiftKey: true })),
+      straightens(keys({ button: 1, altKey: true, shiftKey: true })), straightens(keys({ shiftKey: true })), straightens(keys({ altKey: true })),
+    ]).toEqual([false, true, true, true, false]);
   });
 
   it("zoom in as a zoom drag goes right or up and out as it goes left or down", () => {
@@ -81,16 +90,20 @@ describe("the viewports on screen", () => {
     send("pointerup", points[points.length - 1]!);
   };
   const perspective = (views: () => ViewState[]) => views()[3] as PerspectiveState;
+  /** The Perspective viewport's height in the 800 by 600 area, as the area lays it out. */
+  const height = () => layoutSlots(800, 600).find((rect) => rect.slot === 3)!.height;
 
-  it("orbit, zoom and pan Perspective on Alt drags while selecting, a Shift drag keeping to the way it went first", () => {
+  it("orbit, zoom and pan Perspective on Alt drags while selecting, Shift+Alt with the left button panning as dragged", () => {
     const { area, views } = mountArea();
     const home = perspective(views);
     // The Perspective viewport is the bottom right one, from (401, 301).
     drag(area, 0, { altKey: true }, [[600, 450], [620, 450], [640, 450]]);
     expect([perspective(views).yaw, perspective(views).pitch]).toEqual([home.yaw - 40 * ORBIT_RATE, home.pitch]);
     const turned = perspective(views);
-    drag(area, 0, { altKey: true, shiftKey: true }, [[600, 450], [603, 451], [630, 460], [660, 470]]);
-    expect([perspective(views).yaw, perspective(views).pitch]).toEqual([turned.yaw - 60 * ORBIT_RATE, turned.pitch]);
+    drag(area, 0, { altKey: true, shiftKey: true }, [[600, 450], [630, 470]]);
+    expect([perspective(views).yaw, perspective(views).pitch]).toEqual([turned.yaw, turned.pitch]);
+    const across = (panView(turned, 30, 20, height()) as PerspectiveState).target;
+    perspective(views).target.forEach((value, axis) => expect(value).toBeCloseTo(across[axis]!, 9));
     const before = perspective(views).distance;
     drag(area, 2, { altKey: true }, [[600, 450], [650, 450]]);
     expect(perspective(views).distance).toBeCloseTo(before * Math.exp(-50 * 0.006), 9);
@@ -100,6 +113,18 @@ describe("the viewports on screen", () => {
     expect(panned).not.toEqual(target);
     drag(area, 1, {}, [[600, 450], [630, 450]]);
     expect(perspective(views).target).not.toEqual(panned);
+  });
+
+  it("keep the Arc Rotate tool's drag and a middle-button drag to the way they go first while Shift is held", () => {
+    const { area, views } = mountArea("orbit");
+    const home = perspective(views);
+    drag(area, 0, { shiftKey: true }, [[600, 450], [603, 451], [630, 460], [660, 470]]);
+    expect(perspective(views).yaw).toBeCloseTo(home.yaw - 60 * ORBIT_RATE, 12);
+    expect(perspective(views).pitch).toBe(home.pitch);
+    const turned = perspective(views);
+    drag(area, 1, { shiftKey: true }, [[600, 450], [601, 453], [610, 480], [620, 500]]);
+    const down = (panView(turned, 0, 50, height()) as PerspectiveState).target;
+    perspective(views).target.forEach((value, axis) => expect(value).toBeCloseTo(down[axis]!, 9));
   });
 
   it("leave the orthographic views unturned with a note, and plain presses to the selection tools", () => {

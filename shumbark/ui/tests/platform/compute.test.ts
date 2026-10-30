@@ -69,7 +69,7 @@ describe("compute seam", () => {
 
   it("reports the capabilities of the context that runs the kernels", async () => {
     const found = await new ComputeClient().run("probe.capabilities", {});
-    expect(Object.keys(found).sort()).toEqual(["compression", "offscreenCanvas", "secureContext", "webCrypto", "webGpu"]);
+    expect(Object.keys(found).sort()).toEqual(["compression", "offscreenCanvas", "secureContext", "webCrypto", "webGl2", "webGpu"]);
     expect(found.compression).toBe(true);
     expect(found.webCrypto).toBe(true);
   });

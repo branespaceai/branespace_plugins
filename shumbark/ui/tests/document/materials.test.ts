@@ -21,7 +21,7 @@ describe("lights and cameras in scene files", () => {
     const spot = nodeFromJson({ id: "n1", kind: "spot_light", name: "FSpot001", params: { multiplier: 2, barn_doors: true }, transform: { position: [0, 0, 100] }, gobo: "x" }) as LightNode;
     expect(spot).toMatchObject({ type: "light", kind: "spot", hidden: false, frozen: false, extraParams: { barn_doors: true }, extra: { gobo: "x" } });
     expect(spot.params).toEqual({
-      on: true, color: "#ffffff", multiplier: 2, shadows: false, hotspot: 43, falloff: 45, decay: "none", decay_start: 40, shadow_map_size: 2048, sample_range: 4,
+      on: true, color: "#ffffff", multiplier: 2, shadows: false, hotspot: 43, falloff: 45, decay: "none", decay_start: 40, shadow_map_size: 2048, sample_range: 4, light_radius: 0,
     });
     expect(nodeToJson(spot)).toMatchObject({ kind: "spot_light", gobo: "x", params: { barn_doors: true, multiplier: 2 } });
     expect(nodeFromJson(nodeToJson(spot))).toEqual(spot);
@@ -140,12 +140,15 @@ describe("the environment's sky", () => {
 describe("render settings and fog in scene files", () => {
   it("read and write every render setting, an unset occlusion radius staying automatic", () => {
     const { extra: _, ...defaults } = DEFAULT_RENDER;
-    const settings = { ...defaults, transparent: true, toneMapping: "agx" as const, exposure: -1.5, occlusion: false, occlusionStrength: 60 };
+    const settings = {
+      ...defaults, transparent: true, toneMapping: "agx" as const, exposure: -1.5, occlusion: false, occlusionStrength: 60,
+      renderer: "path_tracer" as const, samples: 1024, timeLimit: 90.5, bounces: 12,
+    };
     const scene = setRenderSettings(newScene(), { ...settings, occlusionRadius: 12 });
     const json = sceneToJson(scene);
     expect(json.render).toEqual({
       width: 640, height: 480, shadows: true, antialias: true, transparent: true, tone_mapping: "agx", exposure: -1.5, ambient_occlusion: false, ao_radius: 12, ao_strength: 60,
-      time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
+      renderer: "path_tracer", samples: 1024, time_limit: 90.5, bounces: 12, time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
     });
     expect(sceneFromJson(json).render).toEqual(scene.render);
     expect("occlusionRadius" in setRenderSettings(scene, settings).render).toBe(false);
@@ -154,6 +157,11 @@ describe("render settings and fog in scene files", () => {
     expect(() => sceneFromJson({ ...base, render: { tone_mapping: "hdr10" } })).toThrow(/tone mapping/);
     expect(() => sceneFromJson({ ...base, render: { exposure: 11 } })).toThrow(/exposure must be from -10 to 10/);
     expect(() => sceneFromJson({ ...base, render: { ao_radius: 0 } })).toThrow(/occlusion radius/);
+    expect(sceneFromJson(base).render).toMatchObject({ renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8 });
+    expect(() => sceneFromJson({ ...base, render: { renderer: "radiosity" } })).toThrow(/renderer is not one/);
+    expect(() => sceneFromJson({ ...base, render: { samples: 0.5 } })).toThrow(/samples must be a whole number from 1 to 65536/);
+    expect(() => sceneFromJson({ ...base, render: { bounces: 33 } })).toThrow(/bounces must be a whole number from 1 to 32/);
+    expect(() => sceneFromJson({ ...base, render: { time_limit: -1 } })).toThrow(/time limit/);
   });
 
   it("keep fog with the environment, and refuse fog that ends before it starts", () => {

@@ -5,7 +5,7 @@
  * fit a fixed pixel budget. Renders keep the width the viewport shows, so a different output shape adds or
  * loses height. A render waits for its maps' pictures to decode first.
  */
-import { ACESFilmicToneMapping, AgXToneMapping, DoubleSide, NeutralToneMapping, NoToneMapping, PCFShadowMap, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
+import { ACESFilmicToneMapping, AgXToneMapping, DoubleSide, LinearToneMapping, NeutralToneMapping, PCFShadowMap, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -26,8 +26,9 @@ export const SUPERSAMPLE_PIXELS = 3840 * 2160;
 /** An automatic occlusion radius is this share of the size of what renders. */
 export const AUTOMATIC_OCCLUSION = 0.04;
 
+/** No tone mapping clips at white, as three.js's linear mapping does; unlike none, it applies the exposure too. */
 const TONE_MAPPERS: Readonly<Record<ToneMapping, ThreeToneMapping>> = {
-  none: NoToneMapping, neutral: NeutralToneMapping, agx: AgXToneMapping, filmic: ACESFilmicToneMapping,
+  none: LinearToneMapping, neutral: NeutralToneMapping, agx: AgXToneMapping, filmic: ACESFilmicToneMapping,
 };
 
 export interface RenderResult {
@@ -40,6 +41,8 @@ export interface RenderResult {
   readonly supersample: number;
   /** Whether the background was left out. */
   readonly transparent: boolean;
+  /** The Path Tracer's samples a pixel; scanline renders have none. */
+  readonly samples?: number;
 }
 
 export class RenderError extends Error {}

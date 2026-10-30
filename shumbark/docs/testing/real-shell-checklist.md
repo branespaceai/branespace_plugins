@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.33)
+# Shumbark Studio 3D: real-Shell checklist (0.0.35)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.33.
+   0.0.35.
 
 ## A. What only the Shell shows
 
@@ -118,6 +118,18 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   Alt + middle-drag pans and Alt + right-drag zooms, with nothing selected
   or moved and no Shell menu or shortcut answering the Alt key. The Create
   tab's category is a dropdown.
+- **0.0.34 Toolbar and one-button pan.** The status line's buttons are
+  equal squares in two rows with no gaps; Save, IK and Render stand
+  centred across both rows. With the left button only, Shift + Option +
+  drag pans every viewport, while Shift + drag with Select and Move still
+  makes a copy.
+- **0.0.35 Path Tracer.** Help > System Check: Path Tracer says Ready, and
+  note what WebGPU and the compute context's WebGL2 say. Make a box on a
+  plane and an omni light above them with Light Radius 10; in Render Setup
+  choose Path Tracer and Render. The Rendered Frame window shows Preparing
+  the scene, then the samples coming in with Stop, and the box's shadow has
+  a soft edge; the viewports still turn while it traces. Note the samples
+  and seconds it reports. Stop keeps the picture, and Save Image exports it.
 
 ## C. What to send back
 

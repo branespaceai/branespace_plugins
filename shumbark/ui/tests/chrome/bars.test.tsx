@@ -53,12 +53,12 @@ describe("the bars as data", () => {
     ]);
     expect([byId(box, "view.zoom").details, byId(box, "view.pan").details, byId(box, "view.orbit").details]).toEqual([
       ["Mouse wheel", "Alt + right-drag: right or up zooms in"],
-      ["Middle-drag", "Alt + middle-drag", "Shift with it: one direction only"],
-      ["Alt + drag", "Shift with it: one direction only", "Perspective views"],
+      ["Middle-drag", "Alt + middle-drag", "Shift+Alt + drag, with no middle button", "With the tool on, Shift + drag: one direction only"],
+      ["Alt + drag", "With the tool on, Shift + drag: one direction only", "Perspective views"],
     ]);
     const mac = toolBoxGroups(state({ mac: true }), actions);
     expect([byId(mac, "view.zoom").details, byId(mac, "view.pan").details?.[2]]).toEqual([
-      ["Mouse wheel", "⌥ + right-drag: right or up zooms in", "⌃⌥ + drag, with no right button"], "⌥⌘ + drag, with no middle button",
+      ["Mouse wheel", "⌥ + right-drag: right or up zooms in", "⌃⌥ + drag, with no right button"], "⇧⌥ or ⌥⌘ + drag, with no middle button",
     ]);
   });
 

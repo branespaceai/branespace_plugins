@@ -4,10 +4,12 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
-  DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, SKY_LIGHT_RANGE,
-  TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
+  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE,
+  RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType,
+  type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
 import type { RenderResult } from "../render/render";
+import type { TraceProgress } from "../render/trace";
 import { Choice } from "./Choice";
 import { FloatingWindow } from "./FloatingWindow";
 import { Tip } from "../chrome/Tip";
@@ -19,6 +21,7 @@ const hexText = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 const hexValue = (text: string) => Number.parseInt(text.slice(1), 16);
 const SKY_LABELS: Readonly<Record<"zenith" | "horizon" | "ground", string>> = { zenith: "Zenith", horizon: "Horizon", ground: "Ground" };
 const TONE_OPTIONS = TONE_MAPPINGS.map((value) => ({ value, label: TONE_MAPPING_LABELS[value] }));
+const RENDERER_OPTIONS = RENDERERS.map((value) => ({ value, label: RENDERER_LABELS[value] }));
 const FOG_OPTIONS = [{ value: "linear", label: "Linear" }, { value: "exponential", label: "Exponential" }];
 /** A typed number within `range`, or undefined. */
 const within = (text: string, range: Range): number | undefined => {
@@ -39,13 +42,18 @@ function Check(props: { label: string; checked: boolean; onChange(checked: boole
 }
 
 /**
- * The frames to render, output size, shadows, antialiasing, transparency, tone mapping and ambient occlusion;
+ * The renderer, the frames to render, output size, transparency, tone mapping and exposure, with the scanline
+ * renderer's shadows, antialiasing and ambient occlusion or the Path Tracer's samples, time limit and bounces;
  * Render applies them and renders the active viewport.
  */
 export function RenderSetupDialog(props: {
   initial: Settings; time: Pick<TimeSettings, "start" | "end">; viewLabel: string; onApply(settings: Settings, render: boolean): void; onClose(): void;
 }) {
   const initial = props.initial;
+  const [renderer, setRenderer] = createSignal<Renderer>(initial.renderer);
+  const [samples, setSamples] = createSignal(String(initial.samples));
+  const [timeLimit, setTimeLimit] = createSignal(String(initial.timeLimit));
+  const [bounces, setBounces] = createSignal(String(initial.bounces));
   const [timeOutput, setTimeOutput] = createSignal<TimeOutput>(initial.timeOutput);
   const [rangeStart, setRangeStart] = createSignal(String(initial.rangeStart));
   const [rangeEnd, setRangeEnd] = createSignal(String(initial.rangeEnd));
@@ -78,9 +86,14 @@ export function RenderSetupDialog(props: {
       return setError("The range must run from a whole frame to the same or a later one.");
     }
     if (nth === undefined || !Number.isInteger(nth)) return setError(`Every Nth frame must be a whole number from ${EVERY_NTH_RANGE.min} to ${EVERY_NTH_RANGE.max}.`);
+    const count = within(samples(), SAMPLES_RANGE), seconds = within(timeLimit(), TIME_LIMIT_RANGE), depth = within(bounces(), BOUNCES_RANGE);
+    if (count === undefined || !Number.isInteger(count)) return setError(`Samples must be a whole number from ${SAMPLES_RANGE.min} to ${SAMPLES_RANGE.max}.`);
+    if (seconds === undefined) return setError(`The time limit must be from ${TIME_LIMIT_RANGE.min} (none) to ${TIME_LIMIT_RANGE.max} seconds.`);
+    if (depth === undefined || !Number.isInteger(depth)) return setError(`Bounces must be a whole number from ${BOUNCES_RANGE.min} to ${BOUNCES_RANGE.max}.`);
     props.onApply({
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
       occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share,
+      renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth,
       timeOutput: timeOutput(), rangeStart: from, rangeEnd: to, everyNth: nth,
     }, render);
   };
@@ -93,6 +106,10 @@ export function RenderSetupDialog(props: {
       <Button variant="primary" onClick={() => apply(true)}>Render</Button>
     </>}>
     <form class="sb-form" onSubmit={(event) => { event.preventDefault(); apply(true); }}>
+      <label class="sb-field">
+        <span class="br-label">Renderer</span>
+        <Choice label="Renderer" options={RENDERER_OPTIONS} value={renderer()} onChange={(value) => setRenderer(value as Renderer)} />
+      </label>
       <div class="sb-field">
         <span class="br-label">Time output</span>
         <div class="sb-time-output" role="radiogroup" aria-label="Time output">
@@ -123,8 +140,18 @@ export function RenderSetupDialog(props: {
         <NumberField label="Width (pixels)" value={width()} onInput={setWidth} range={RENDER_SIZE_RANGE} step="1" />
         <NumberField label="Height (pixels)" value={height()} onInput={setHeight} range={RENDER_SIZE_RANGE} step="1" />
       </div>
-      <Check label="Shadows (lights with Cast Shadows on)" checked={shadows()} onChange={setShadows} />
-      <Check label="Antialiasing" checked={antialias()} onChange={setAntialias} />
+      <Show when={renderer() === "scanline"} fallback={<>
+        <div class="sb-range-row">
+          <NumberField label="Samples per pixel" value={samples()} onInput={setSamples} range={SAMPLES_RANGE} step="1" />
+          <NumberField label="Time limit (seconds)" value={timeLimit()} onInput={setTimeLimit} range={TIME_LIMIT_RANGE} step="any" placeholder="None" />
+          <NumberField label="Bounces" value={bounces()} onInput={setBounces} range={BOUNCES_RANGE} step="1" />
+        </div>
+        <p class="sb-dialog-note">Every light casts shadows, softened by its Light Radius or Spread; the image refines until it has its samples or its time (0 for no limit).</p>
+        <Show when={timeOutput() !== "single"}><p class="sb-dialog-note">The Path Tracer renders the current frame only in this preview; Scanline renders ranges.</p></Show>
+      </>}>
+        <Check label="Shadows (lights with Cast Shadows on)" checked={shadows()} onChange={setShadows} />
+        <Check label="Antialiasing" checked={antialias()} onChange={setAntialias} />
+      </Show>
       <Check label="Transparent background" checked={transparent()} onChange={setTransparent} />
       <div class="sb-size-row">
         <label class="sb-field">
@@ -133,8 +160,8 @@ export function RenderSetupDialog(props: {
         </label>
         <NumberField label="Exposure (stops)" value={exposure()} onInput={setExposure} range={EXPOSURE_RANGE} step="0.1" />
       </div>
-      <Check label="Ambient occlusion" checked={occlusion()} onChange={setOcclusion} />
-      <Show when={occlusion()}>
+      <Show when={renderer() === "scanline"}><Check label="Ambient occlusion" checked={occlusion()} onChange={setOcclusion} /></Show>
+      <Show when={renderer() === "scanline" && occlusion()}>
         <div class="sb-size-row">
           <NumberField label="Radius (scene units)" value={radius()} onInput={setRadius} range={OCCLUSION_RADIUS_RANGE} step="any" placeholder="Automatic" />
           <NumberField label="Strength (%)" value={strength()} onInput={setStrength} range={OCCLUSION_STRENGTH_RANGE} step="1" />
@@ -244,15 +271,25 @@ export interface FrameSequence {
 /**
  * The last rendering, at its own size or scaled down to fit, with Save Image; transparent renders show over a
  * checker. A rendered range shows its progress and Cancel while it draws, then a frame slider, Save Frames and
- * Save Video.
+ * Save Video. A path traced one shows its samples coming in and Stop until it is done.
  */
-export function FrameBuffer(props: { result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void; sequence?: FrameSequence }) {
+export function FrameBuffer(props: {
+  result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void; sequence?: FrameSequence;
+  trace?: TraceProgress & { onStop(): void };
+}) {
   let frame!: HTMLDivElement;
   createEffect(() => frame.replaceChildren(props.result.canvas));
-  const note = () => `${props.result.width} × ${props.result.height} pixels in ${Math.max(1, Math.round(props.result.milliseconds))} ms${props.result.supersample > 1 ? `, antialiased ${props.result.supersample}×` : ""}`;
+  const size = () => `${props.result.width} × ${props.result.height} pixels`;
+  const note = () => (props.trace ? (props.trace.phase === "done" ? `${size()}, ${props.trace.samples} samples a pixel in ${props.trace.seconds.toFixed(1)} s` : size())
+    : `${size()} in ${Math.max(1, Math.round(props.result.milliseconds))} ms${props.result.supersample > 1 ? `, antialiased ${props.result.supersample}×` : ""}`);
   return <FloatingWindow title={`Rendered Frame: ${props.viewLabel}`} initial={{ x: 140, y: 88 }} class="sb-frame-buffer" onClose={props.onClose}
     footer={<>
       <span class="sb-frame-note">{note()}</span>
+      <Show when={props.trace?.phase !== "done" ? props.trace : undefined}>{(trace) => <>
+        <span class="sb-frame-note" role="status">{trace().phase === "preparing" ? "Preparing the scene…"
+          : `Path tracing: ${trace().samples} of ${trace().target} samples, ${Math.floor(trace().seconds)} s`}</span>
+        <Button variant="secondary" size="small" onClick={() => trace().onStop()}>Stop</Button>
+      </>}</Show>
       <Show when={props.sequence}>{(sequence) =>
         <Show when={!sequence().running} fallback={<>
           <span class="sb-frame-note" role="status">{`Rendering frame ${sequence().count} of ${sequence().total}…`}</span>

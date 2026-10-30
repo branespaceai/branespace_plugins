@@ -71,8 +71,8 @@ function BarButton(props: { item: ToolButton; stop: string | undefined; onHelp: 
 
 /**
  * Groups of the status line: the commands used all the time, each behind a handle that folds it away and brings
- * it back, its buttons in two rows (the first half over the second). `end` marks the part that stands at the far
- * end of the band.
+ * it back, its buttons in two rows of squares (an odd group's last one centred across both). `end` marks the part that
+ * stands at the far end of the band.
  */
 export function StatusLine(props: { groups: readonly ToolGroup[]; label?: string; end?: boolean; onHelp: Help }) {
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());

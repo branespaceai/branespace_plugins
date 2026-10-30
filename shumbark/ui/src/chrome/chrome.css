@@ -49,24 +49,26 @@
 .sb-bar-button.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, transparent); }
 .sb-bar-button.br-button:disabled { opacity: 0.38; }
 .sb-bar-text { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
-/* The axis buttons hold a letter or two, so they stand a little narrower. */
-.sb-bar-button.br-button:has(> .sb-bar-text) { width: 24px; min-width: 24px; flex-basis: 24px; }
 .sb-bar-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
 
 /* The band under the menus: the status line's groups, the shelf and, at the far end, the Windows group, side by
-   side, every button the shelf's size. The status line's groups stand their buttons in two rows, the first half
-   over the second, so the status line takes half the width of one row and the shelf's tabs get the room. A frame
-   too narrow for both puts the shelf on a row of its own under them. The fold handle before each group is a thin
-   rule, the groups' height, with a small triangle pointing the way it folds. */
+   side, every button the same square as the shelf's. The status line's groups stand their buttons in two rows,
+   so the status line takes half the width of one row and the shelf's tabs get the room; a group with an odd
+   number of buttons stands its last one centred across both rows, so no group has a gap. A frame too narrow
+   for both puts the shelf on a row of its own under them. The fold handle before each group is a thin rule, the
+   groups' height, with a small triangle pointing the way it folds. */
 .sb-top-bars {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 3px 6px;
   border-top: 1px solid var(--br-border);
 }
 .sb-status-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sb-status-line > .sb-bar-group {
-  display: grid; grid-template-columns: 8px repeat(var(--sb-columns, 1), auto); grid-template-rows: repeat(2, 32px); gap: 2px;
+  display: grid; grid-template-columns: 8px repeat(var(--sb-columns, 1), 32px); grid-template-rows: repeat(2, 32px); gap: 2px;
 }
 .sb-status-line > .sb-bar-group > .sb-bar-handle { grid-row: 1 / -1; height: auto; }
+/* The handle is a group's first child, so an odd number of buttons ends on an even child: it takes the last
+   column's two rows and, the group centring its items, stands in the middle of them. */
+.sb-status-line > .sb-bar-group > .sb-bar-button:last-child:nth-child(even) { grid-column: -2; grid-row: 1 / -1; }
 .sb-top-bars > .sb-status-line { flex: none; }
 .sb-top-bars > .sb-status-line[data-end] { margin-inline-start: auto; }
 /* Side by side they need about 1,090 pixels. */

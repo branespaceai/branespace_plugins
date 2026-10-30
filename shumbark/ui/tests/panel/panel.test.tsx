@@ -180,8 +180,8 @@ describe("Command Panel", () => {
     expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Transform"]);
     expect(root.querySelector('.sb-name-color input[type="color"]')).toBeNull();
     const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
-    // Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size and Sample Range, then the transform's nine.
-    expect(inputs.length).toBe(15);
+    // Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size, Sample Range and Light Radius, then the transform's nine.
+    expect(inputs.length).toBe(16);
     inputs[1]!.focus();
     inputs[1]!.value = "50";
     inputs[1]!.dispatchEvent(new InputEvent("input", { bubbles: true }));

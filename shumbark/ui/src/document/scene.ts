@@ -84,6 +84,11 @@ export const TONE_MAPPING_LABELS: Readonly<Record<ToneMapping, string>> = { none
 export const TIME_OUTPUTS = ["single", "segment", "range"] as const;
 export type TimeOutput = (typeof TIME_OUTPUTS)[number];
 
+/** Which renderer Render uses: the quick scanline renderer, or the Path Tracer, which refines the image as it goes. */
+export const RENDERERS = ["scanline", "path_tracer"] as const;
+export type Renderer = (typeof RENDERERS)[number];
+export const RENDERER_LABELS: Readonly<Record<Renderer, string>> = { scanline: "Scanline", path_tracer: "Path Tracer" };
+
 /** How Render draws the active viewport. */
 export interface RenderSettings {
   readonly width: number;
@@ -100,6 +105,11 @@ export interface RenderSettings {
   readonly occlusionRadius?: number;
   /** In percent. */
   readonly occlusionStrength: number;
+  readonly renderer: Renderer;
+  /** The Path Tracer's samples a pixel, the seconds it may take (0 for no limit) and how many times light may bounce. */
+  readonly samples: number;
+  readonly timeLimit: number;
+  readonly bounces: number;
   readonly timeOutput: TimeOutput;
   /** The frames of a range, both included. */
   readonly rangeStart: number;
@@ -109,16 +119,19 @@ export interface RenderSettings {
 }
 export const DEFAULT_RENDER: RenderSettings = {
   width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, occlusion: true, occlusionStrength: 100,
-  timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
+  renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
 };
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
 export const EXPOSURE_RANGE = { min: -10, max: 10 } as const;
 export const OCCLUSION_RADIUS_RANGE = { min: 1e-3, max: 1e7 } as const;
 export const OCCLUSION_STRENGTH_RANGE = { min: 0, max: 100 } as const;
 export const EVERY_NTH_RANGE = { min: 1, max: 1000 } as const;
+export const SAMPLES_RANGE = { min: 1, max: 65536 } as const;
+export const TIME_LIMIT_RANGE = { min: 0, max: 86400 } as const;
+export const BOUNCES_RANGE = { min: 1, max: 32 } as const;
 const RENDER_KEYS = [
   "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "occlusion", "occlusionRadius", "occlusionStrength",
-  "timeOutput", "rangeStart", "rangeEnd", "everyNth",
+  "renderer", "samples", "timeLimit", "bounces", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
 ] as const;
 
 /** The frames Render draws, in order. */
@@ -217,7 +230,7 @@ function renderToJson(render: RenderSettings): Record<string, unknown> {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
     tone_mapping: render.toneMapping, exposure: render.exposure, ambient_occlusion: render.occlusion,
     ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength,
-    time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
+    renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces, time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
   };
 }
 
@@ -355,6 +368,13 @@ function renderFromJson(value: unknown): RenderSettings {
   const toneMapping = item.tone_mapping ?? DEFAULT_RENDER.toneMapping;
   if (!(TONE_MAPPINGS as readonly unknown[]).includes(toneMapping)) throw new SceneError("The render's tone mapping is not one this release knows.");
   const radius = item.ao_radius === undefined ? undefined : number(item, "ao_radius", 1, OCCLUSION_RADIUS_RANGE, "The ambient occlusion radius");
+  const renderer = item.renderer ?? DEFAULT_RENDER.renderer;
+  if (!(RENDERERS as readonly unknown[]).includes(renderer)) throw new SceneError("The render's renderer is not one this release knows.");
+  const whole = (key: string, fallback: number, range: { readonly min: number; readonly max: number }, what: string) => {
+    const raw = item[key] ?? fallback;
+    if (!Number.isSafeInteger(raw) || (raw as number) < range.min || (raw as number) > range.max) throw new SceneError(`${what} must be a whole number from ${range.min} to ${range.max}.`);
+    return raw as number;
+  };
   const timeOutput = item.time_output ?? DEFAULT_RENDER.timeOutput;
   if (!(TIME_OUTPUTS as readonly unknown[]).includes(timeOutput)) throw new SceneError("The render's time output is not one this release knows.");
   const frame = (key: string, fallback: number) => {
@@ -374,10 +394,13 @@ function renderFromJson(value: unknown): RenderSettings {
     exposure: number(item, "exposure", DEFAULT_RENDER.exposure, EXPOSURE_RANGE, "The render's exposure"),
     occlusion: flag("ambient_occlusion", DEFAULT_RENDER.occlusion), ...(radius === undefined ? {} : { occlusionRadius: radius }),
     occlusionStrength: number(item, "ao_strength", DEFAULT_RENDER.occlusionStrength, OCCLUSION_STRENGTH_RANGE, "The ambient occlusion strength"),
+    renderer: renderer as Renderer, samples: whole("samples", DEFAULT_RENDER.samples, SAMPLES_RANGE, "The Path Tracer's samples"),
+    timeLimit: number(item, "time_limit", DEFAULT_RENDER.timeLimit, TIME_LIMIT_RANGE, "The Path Tracer's time limit"),
+    bounces: whole("bounces", DEFAULT_RENDER.bounces, BOUNCES_RANGE, "The Path Tracer's bounces"),
     timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
     extra: extraOf(item, [
       "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "ambient_occlusion", "ao_radius", "ao_strength",
-      "time_output", "range_start", "range_end", "every_nth",
+      "renderer", "samples", "time_limit", "bounces", "time_output", "range_start", "range_end", "every_nth",
     ]),
   };
 }

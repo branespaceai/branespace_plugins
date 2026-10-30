@@ -15,15 +15,21 @@ export type NavigationMode = "pan" | "orbit" | "zoom";
 /**
  * The navigation a press starts whatever tool is on, Maya-style: Alt (Option) with the left button orbits, with
  * the middle button pans and with the right button zooms; the middle button alone pans and Ctrl+Alt with it
- * zooms, as in the classic modeller. Option-Command and Option-Control with the left button pan and zoom, for a
- * mouse or trackpad without the other buttons (Control-click is a right-click on a Mac).
+ * zooms, as in the classic modeller. For a mouse or trackpad without the other buttons, Shift+Alt (or
+ * Option-Command) with the left button pans and Ctrl+Alt zooms (Control-click is a right-click on a Mac); Shift
+ * alone with the left button stays the transform tools' Shift-copy.
  */
-export function gestureFor(press: { button: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): NavigationMode | undefined {
+export function gestureFor(press: { button: number; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): NavigationMode | undefined {
   if (press.button === 1) return press.altKey && press.ctrlKey ? "zoom" : "pan";
   if (!press.altKey) return undefined;
   if (press.button === 2) return "zoom";
   if (press.button !== 0) return undefined;
-  return press.metaKey ? "pan" : press.ctrlKey ? "zoom" : "orbit";
+  return press.shiftKey || press.metaKey ? "pan" : press.ctrlKey ? "zoom" : "orbit";
+}
+
+/** Whether Shift keeps a navigation drag to one direction: not where it chose the gesture, Shift+Alt with the left button. */
+export function straightens(press: { button: number; altKey: boolean; shiftKey: boolean }): boolean {
+  return press.shiftKey && !(press.altKey && press.button === 0);
 }
 
 /** A zoom drag's factor (>1 zooms out): dragging right or up zooms in, as both Maya's dolly and the classic Zoom do. */

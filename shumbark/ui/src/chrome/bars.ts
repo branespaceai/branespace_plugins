@@ -89,14 +89,18 @@ export function navigationGestures(mac: boolean): Readonly<Record<"zoom" | "pan"
   const alt = mac ? "⌥" : "Alt";
   return {
     zoom: ["Mouse wheel", `${alt} + right-drag: right or up zooms in`, ...(mac ? ["⌃⌥ + drag, with no right button"] : [])],
-    pan: ["Middle-drag", `${alt} + middle-drag`, ...(mac ? ["⌥⌘ + drag, with no middle button"] : [])],
+    pan: ["Middle-drag", `${alt} + middle-drag`, `${mac ? "⇧⌥ or ⌥⌘" : "Shift+Alt"} + drag, with no middle button`],
     orbit: [`${alt} + drag`],
   };
 }
-/** What Shift does to a pan or arc rotation, in their tooltips. */
-const ONE_WAY = "Shift with it: one direction only";
+/** What Shift does to the tools' own drags, in their tooltips (with Alt and the left button it pans instead). */
+const ONE_WAY = "With the tool on, Shift + drag: one direction only";
 
-/** The status line's groups, left to right; Windows stands at the far end, after the shelf's tabs. */
+/**
+ * The status line's groups, left to right; Windows stands at the far end, after the shelf's tabs. A group of three
+ * ends on the button that stands alone, centred across both rows: Save, IK and Render (Rendering in the classic
+ * modeller's order, Material Editor, Render Setup, Render).
+ */
 export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGroup[] {
   const { key, button } = builders(state);
   const files = !state.busy;
@@ -127,9 +131,9 @@ export function statusLineGroups(state: ToolState, actions: ToolActions): ToolGr
       button("snap.angle", "Angle Snap", "angle_snap", actions.toggleAngleSnap, { pressed: state.angleSnapping, shortcut: key("toggle_angle_snap"), hint: "Angle Snap: rotations go in 5° steps." }),
     ] },
     { id: "rendering", label: "Rendering", buttons: [
-      button("rendering.render", "Render", "render", actions.render, { enabled: !state.busy, shortcut: key("render"), hint: "Render the active viewport." }),
-      button("rendering.setup", "Render Setup", "render_setup", actions.renderSetup, { shortcut: key("render_setup") }),
       button("materials.editor", "Material Editor", "material_editor", actions.materialEditor, { pressed: state.materialEditorOpen, shortcut: key("material_editor") }),
+      button("rendering.setup", "Render Setup", "render_setup", actions.renderSetup, { shortcut: key("render_setup") }),
+      button("rendering.render", "Render", "render", actions.render, { enabled: !state.busy, shortcut: key("render"), hint: "Render the active viewport." }),
     ] },
     { id: "windows", label: "Windows", end: true, buttons: [
       button("animation.track_view", "Track View", "track_view", actions.trackView, { pressed: state.trackViewOpen }),

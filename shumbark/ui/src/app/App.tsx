@@ -24,7 +24,7 @@ import { addNode, removeSelectionSet, setEnvironment, setRenderSettings, setSele
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
 import { isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
-import { formatLength, renderFrames, type Scene } from "../document/scene";
+import { formatLength, renderFrames, type RenderSettings, type Scene } from "../document/scene";
 import { DocumentSession } from "./session";
 import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../files/exchange/formats";
 import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../files/exchange/model";
@@ -36,6 +36,7 @@ import { followHostAppearance } from "../platform/host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../platform/host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
+import { startTrace, type PathTrace, type TraceProgress } from "../render/trace";
 import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
 import { isGroupHead, openMembers, selectionUnits, unitOf } from "../hierarchy/groups";
 import { alignNodes, arrayNodes, mirrorNodes, snapshotNodes, spaceNodes, transformCenter, type AlignSpec } from "../hierarchy/arrange";
@@ -204,9 +205,10 @@ export function App(props: { view?: BraneView }) {
   });
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
-    result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
+    result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number; trace?: TraceProgress;
   }>();
   let stopSequence = false;
+  let tracing: PathTrace | undefined;
   const [frameOpen, setFrameOpen] = createSignal(false);
   const sceneCameras = () => session.scene().nodes.filter((node): node is CameraNode => node.type === "camera");
   const viewLabel = (slot: number) => cameras.cameraOf(slot)?.name ?? VIEW_LABELS[viewType(cameras.shown()[slot]!)];
@@ -232,6 +234,11 @@ export function App(props: { view?: BraneView }) {
     const state = cameras.shown()[slot]!;
     const label = viewLabel(slot);
     const settings = session.scene().render;
+    tracing?.stop();
+    if (settings.renderer === "path_tracer") {
+      if (settings.timeOutput !== "single") return setNotice("The Path Tracer renders the current frame only in this preview: choose Single in Render Setup, or Scanline for a range.");
+      return traceRender(slot, state, label, settings);
+    }
     if (settings.timeOutput !== "single") return renderRange(slot, state, label);
     setNotice(`Rendering ${label}…`);
     // A frame first, so the status shows before the render holds the page.
@@ -242,6 +249,30 @@ export function App(props: { view?: BraneView }) {
         setNotice(`Rendered ${label} at ${result.width} × ${result.height} pixels.`);
       }, failed);
     }, 0));
+  };
+  /** Path traces the active viewport, the picture refining in the Rendered Frame window until Stop or the window closes. */
+  const traceRender = (slot: number, state: ViewState, label: string, settings: RenderSettings) => {
+    setNotice(`Path tracing ${label}…`);
+    const run = startTrace({
+      scene: session.scene(), view: state, viewportAspect: aspects()[slot] ?? 1, settings, compute,
+      onProgress: (trace) => setRendering((current) => (current?.result.canvas === run.canvas ? { ...current, trace } : current)),
+    });
+    tracing = run;
+    setRendering({
+      result: { canvas: run.canvas, width: settings.width, height: settings.height, milliseconds: 0, supersample: 1, transparent: settings.transparent },
+      label, trace: { phase: "preparing", samples: 0, target: settings.samples, seconds: 0 },
+    });
+    setFrameOpen(true);
+    const ended = () => { if (tracing === run) tracing = undefined; };
+    void run.done.then((result) => {
+      ended();
+      setRendering((current) => (current?.result.canvas === run.canvas ? { ...current, result } : current));
+      setNotice(`Path traced ${label}: ${result.samples ?? 0} samples a pixel in ${(result.milliseconds / 1000).toFixed(1)} s.`);
+    }, (error: unknown) => {
+      ended();
+      setRendering((current) => (current?.result.canvas === run.canvas && current.trace ? { ...current, trace: { ...current.trace, phase: "done" } } : current));
+      failed(error);
+    });
   };
   /** Renders the frames Render Setup asks for; a viewport looking through a camera follows the camera's keys. */
   const renderRange = (slot: number, state: ViewState, label: string) => {
@@ -535,6 +566,7 @@ export function App(props: { view?: BraneView }) {
       disposed = true;
       window.removeEventListener("keydown", onKeyDown);
       stopAppearance();
+      tracing?.stop();
       compute.dispose();
     });
   });
@@ -621,7 +653,7 @@ export function App(props: { view?: BraneView }) {
     ["Render the active viewport", [shortcutLabel("render", mac), "F9"].join(", ")], ["Render Setup", "F10"], ["Environment", "8"],
     ["Leave Zoom, Pan View or Arc Rotate", "Esc or right-click"],
     ["Zoom", [...gestures.zoom, `${mac ? "⌃⌥" : "Ctrl+Alt"} + middle-drag`].join("; ")], ["Pan", gestures.pan.join("; ")],
-    ["Arc Rotate (Perspective)", gestures.orbit.join("; ")], ["Keep a pan or an arc rotation to one direction", "Shift with the drag"],
+    ["Arc Rotate (Perspective)", gestures.orbit.join("; ")], ["Keep a pan or an arc rotation to one direction", "Shift with a middle-button drag or a navigation tool's drag"],
   ].map(([label, value]) => ({ label: label!, value: value ?? "" }));
   const systemCheck = () => {
     const box = document.querySelector(".sb-viewports")?.getBoundingClientRect();
@@ -803,7 +835,8 @@ export function App(props: { view?: BraneView }) {
     <Show when={curve()}>{(open) => <CurveWindow session={session} loft={open().loft} kind={open().kind} onClose={() => setCurve(undefined)} />}</Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
-        onSave={saveImage} onClose={() => setFrameOpen(false)}
+        onSave={saveImage} onClose={() => { tracing?.stop(); setFrameOpen(false); }}
+        trace={shown().trace ? { ...shown().trace!, onStop: () => tracing?.stop() } : undefined}
         sequence={shown().frames ? {
           count: shown().frames!.length, total: shown().total ?? shown().frames!.length, running: shown().running === true,
           shown: shown().shown ?? 0, frame: shown().frames![shown().shown ?? 0]?.frame ?? 0,

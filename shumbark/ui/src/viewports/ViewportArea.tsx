@@ -9,7 +9,7 @@ import type { GizmoState } from "./gizmo";
 import type { Overlay } from "./overlay";
 import { EVEN_SPLIT, layoutSlots, splitAt, splitRange, toNdc, VIEWPORT_GAP, type SlotRect, type Split } from "./layout";
 import { Splitter } from "../chrome/Splitter";
-import { dragZoomFactor, gestureFor, orbitView, panView, wheelFactor, zoomView, type NavigationMode } from "./navigation";
+import { dragZoomFactor, gestureFor, orbitView, panView, straightens, wheelFactor, zoomView, type NavigationMode } from "./navigation";
 import { ViewportRenderer, type RendererInfo } from "./renderer";
 import {
   homeDisplay, SHADING_LABELS, SHADINGS, shadingOf, VIEW_LABELS, viewType, withShading,
@@ -73,7 +73,7 @@ const LOCK_PIXELS = 4;
 /**
  * The four viewports: one canvas, DOM labels and borders on top, and mouse navigation that answers both the
  * classic modeller's buttons and Maya's Alt drags (see `gestureFor`). Shift held as a navigation drag starts keeps
- * it to the direction it first goes, across or up and down.
+ * it to the direction it first goes, across or up and down, unless Shift chose the gesture (see `straightens`).
  */
 export function ViewportArea(props: ViewportAreaProps) {
   let container!: HTMLDivElement;
@@ -233,7 +233,7 @@ export function ViewportArea(props: ViewportAreaProps) {
       return;
     }
     const at = local(event);
-    drag = { slot: rect.slot, mode, pointerId: event.pointerId, x: event.clientX, y: event.clientY, ndc: toNdc(rect, at.x, at.y), constrain: event.shiftKey, travel: { x: 0, y: 0 } };
+    drag = { slot: rect.slot, mode, pointerId: event.pointerId, x: event.clientX, y: event.clientY, ndc: toNdc(rect, at.x, at.y), constrain: straightens(event), travel: { x: 0, y: 0 } };
     capture(event);
   };
 

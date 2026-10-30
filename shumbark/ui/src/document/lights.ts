@@ -26,6 +26,12 @@ export const DECAY_TYPES = [["none", "None"], ["inverse", "Inverse"], ["inverse_
 const decay: readonly ParamSpec[] = [choice("decay", "Decay", DECAY_TYPES, "none"), { ...length("decay_start", "Decay Start", 40), min: 1e-3 }];
 /** Renders draw shadows from a map this many pixels a side, softened across Sample Range map pixels, as the classic shadow maps were. */
 const shadow: readonly ParamSpec[] = [count("shadow_map_size", "Shadow Map Size", 2048, 128, 8192), amount("sample_range", "Sample Range", 4, 0, 50)];
+/**
+ * How large a light is to the Path Tracer, whose shadows soften with it: an omni or spot light shines from a ball of
+ * Light Radius, a direct light from directions spread across this many degrees, as the sun's half a degree. 0 is sharp.
+ */
+const ball = length("light_radius", "Light Radius", 0);
+const spread = amount("spread", "Spread (degrees)", 0, 0, 20);
 
 /** A spot light's hotspot stays at least this many degrees inside its falloff. */
 const SPOT_GAP = 0.5;
@@ -38,11 +44,11 @@ export interface ParamGroup {
 }
 const general = { title: "General Parameters", specs: shared };
 const attenuation = { title: "Attenuation", specs: decay };
-const shadowGroup = { title: "Shadow Parameters", specs: shadow };
+const shadowGroup = (size: ParamSpec) => ({ title: "Shadow Parameters", specs: [...shadow, size] });
 export const LIGHT_GROUPS: Readonly<Record<LightKind, readonly ParamGroup[]>> = {
-  omni: [general, attenuation, shadowGroup],
-  spot: [general, { title: "Spotlight Parameters", specs: cone }, attenuation, shadowGroup],
-  directional: [general, shadowGroup],
+  omni: [general, attenuation, shadowGroup(ball)],
+  spot: [general, { title: "Spotlight Parameters", specs: cone }, attenuation, shadowGroup(ball)],
+  directional: [general, shadowGroup(spread)],
 };
 export const LIGHT_PARAMS: Readonly<Record<LightKind, readonly ParamSpec[]>> = {
   omni: LIGHT_GROUPS.omni.flatMap((group) => group.specs),
