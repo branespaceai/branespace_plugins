@@ -148,7 +148,7 @@ describe("render settings and fog in scene files", () => {
     const json = sceneToJson(scene);
     expect(json.render).toEqual({
       width: 640, height: 480, shadows: true, antialias: true, transparent: true, tone_mapping: "agx", exposure: -1.5, ambient_occlusion: false, ao_radius: 12, ao_strength: 60,
-      renderer: "path_tracer", samples: 1024, time_limit: 90.5, bounces: 12, time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
+      renderer: "path_tracer", samples: 1024, time_limit: 90.5, bounces: 12, denoise: true, depth_of_field: false, f_stop: 2.8, time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
     });
     expect(sceneFromJson(json).render).toEqual(scene.render);
     expect("occlusionRadius" in setRenderSettings(scene, settings).render).toBe(false);
@@ -157,7 +157,9 @@ describe("render settings and fog in scene files", () => {
     expect(() => sceneFromJson({ ...base, render: { tone_mapping: "hdr10" } })).toThrow(/tone mapping/);
     expect(() => sceneFromJson({ ...base, render: { exposure: 11 } })).toThrow(/exposure must be from -10 to 10/);
     expect(() => sceneFromJson({ ...base, render: { ao_radius: 0 } })).toThrow(/occlusion radius/);
-    expect(sceneFromJson(base).render).toMatchObject({ renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8 });
+    expect(sceneFromJson(base).render).toMatchObject({ renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8 });
+    expect(() => sceneFromJson({ ...base, render: { f_stop: 0.1 } })).toThrow(/f-stop must be from 0.5 to 64/);
+    expect(() => sceneFromJson({ ...base, render: { denoise: "yes" } })).toThrow(/denoise must be true or false/);
     expect(() => sceneFromJson({ ...base, render: { renderer: "radiosity" } })).toThrow(/renderer is not one/);
     expect(() => sceneFromJson({ ...base, render: { samples: 0.5 } })).toThrow(/samples must be a whole number from 1 to 65536/);
     expect(() => sceneFromJson({ ...base, render: { bounces: 33 } })).toThrow(/bounces must be a whole number from 1 to 32/);

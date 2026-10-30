@@ -1,18 +1,25 @@
 /**
- * The Path Tracer at work: its own WebGL2 context keeps the running sum of samples in two floating-point targets,
- * adding a sample a pass in tiles so the Studio stays responsive (each batch of tiles waits for the graphics card
- * to finish the last, and batches grow or shrink with how long that takes). The picture it shows is the average
- * so far, refreshed a few times a second, until it has its samples, its time runs out or it is stopped.
+ * The Path Tracer at work: its own WebGL2 context keeps the running sums of samples in floating-point targets
+ * (the light, and each pixel's first surface colour, normal and depth for the noise filter), adding a sample a pass
+ * in tiles so the Studio stays responsive: each batch of tiles waits for the graphics card to finish the last, and
+ * batches grow or shrink with how long that takes. The maps decode first and join one texture array. The picture
+ * it shows is the average so far, filtered when the noise filter is on, refreshed a few times a second, until it
+ * has its samples, its time runs out or it is stopped.
  */
-import { DataTexture, FloatType, GLSL3, NearestFilter, RawShaderMaterial, RGBAFormat, WebGLRenderer, WebGLRenderTarget, type IUniform } from "three";
+import {
+  DataArrayTexture, DataTexture, FloatType, GLSL3, HalfFloatType, LinearFilter, NearestFilter, RawShaderMaterial, RepeatWrapping, RGBAFormat,
+  UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type IUniform, type Texture,
+} from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { RenderSettings, Scene, ToneMapping } from "../document/scene";
 import type { Compute } from "../platform/compute/client";
+import { MapTextures } from "../textures/cache";
+import { MAP_SLOTS } from "../textures/maps";
 import type { ViewState } from "../viewports/views";
 import { NODE_FLOATS } from "./bvh";
-import { RenderError, type RenderResult } from "./render";
-import { traceScene } from "./traceScene";
-import { DISPLAY_SHADER, TRACE_SHADER, VERTEX_SHADER } from "./traceShader";
+import { RENDER_MAP_SIZE, RenderError, type RenderResult } from "./render";
+import { traceScene, type TraceScene } from "./traceScene";
+import { DISPLAY_SHADER, FILTER_SHADER, PREPARE_SHADER, TRACE_SHADER, VERTEX_SHADER } from "./traceShader";
 
 /** Texels a row of the data textures. */
 const DATA_WIDTH = 2048;
@@ -23,6 +30,10 @@ const SHOW_EVERY_MS = 250;
 /** The graphics card time a batch of tiles aims at, so the viewports keep their frames; and its most passes. */
 const BATCH_MS = 12;
 const MAX_PASSES = 16;
+/** Maps one render holds, each a layer of RENDER_MAP_SIZE pixels a side. */
+const MAX_MAPS = 64;
+/** The noise filter's passes, their taps 1, 2, 4, 8 and 16 pixels apart. */
+const FILTER_PASSES = 5;
 const TONE_MAPPERS: Readonly<Record<ToneMapping, number>> = { none: 0, neutral: 1, agx: 2, filmic: 3 };
 
 export interface TraceProgress {
@@ -36,7 +47,7 @@ export interface TraceProgress {
 export interface PathTrace {
   /** The picture so far at the output size; it changes in place as samples come in. */
   readonly canvas: HTMLCanvasElement;
-  /** Ends at the end of the pass under way, keeping the samples it has. */
+  /** Ends at the end of the batch under way, keeping the samples it has. */
   stop(): void;
   /** The finished picture, once the samples or the time are used up or the trace is stopped. */
   readonly done: Promise<RenderResult>;
@@ -76,6 +87,7 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     throw new RenderError("This browser could not create a WebGL2 context for the Path Tracer.");
   }
   const disposables: { dispose(): void }[] = [];
+  const textures = new MapTextures({ size: RENDER_MAP_SIZE });
   let failure: RenderError | undefined;
   surface.addEventListener("webglcontextlost", () => { failure = new RenderError("The graphics card stopped the Path Tracer; the scene may be too heavy for it."); });
   renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
@@ -93,19 +105,12 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     // three.js sets this uniform for every shader that has it; the display shader's tone mapping reads it.
     renderer.toneMappingExposure = 2 ** settings.exposure;
 
-    const traced = traceScene(input.scene, input.view, input.viewportAspect, settings);
+    for (const material of input.scene.materials) for (const slot of MAP_SLOTS) textures.channel(material, slot);
+    await textures.ready();
+    const traced = traceScene(input.scene, input.view, input.viewportAspect, settings, textures);
+    if (traced.maps.length > MAX_MAPS) throw new RenderError(`The Path Tracer holds at most ${MAX_MAPS} maps in one render.`);
     const bvh = await input.compute.run("bvh.build", { positions: traced.positions.slice() });
     if (stopped()) return finished();
-    const count = bvh.order.length;
-    const triangles = new Float32Array(count * 12), normals = new Float32Array(count * 12);
-    for (let at = 0; at < count; at += 1) {
-      const from = bvh.order[at]! * 9, to = at * 12;
-      const p = traced.positions, n = traced.normals;
-      triangles.set([p[from]!, p[from + 1]!, p[from + 2]!, traced.surfaceOf[bvh.order[at]!]!,
-        p[from + 3]! - p[from]!, p[from + 4]! - p[from + 1]!, p[from + 5]! - p[from + 2]!, 0,
-        p[from + 6]! - p[from]!, p[from + 7]! - p[from + 1]!, p[from + 8]! - p[from + 2]!, 0], to);
-      normals.set([n[from]!, n[from + 1]!, n[from + 2]!, 0, n[from + 3]!, n[from + 4]!, n[from + 5]!, 0, n[from + 6]!, n[from + 7]!, n[from + 8]!, 0], to);
-    }
     const data = (values: Float32Array, texels: number) => {
       const rowWidth = Math.min(DATA_WIDTH, Math.max(1, texels)), rows = Math.max(1, Math.ceil(texels / rowWidth));
       if (rows > maxTexture) throw new RenderError("The scene has more triangles than the Path Tracer can hold in this browser.");
@@ -117,39 +122,51 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
       disposables.push(texture);
       return texture;
     };
-    const target = () => {
-      const made = new WebGLRenderTarget(width, height, { type: FloatType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false, generateMipmaps: false });
+    const laid = layout(traced, bvh.order);
+    const target = (count: number, type: typeof FloatType | typeof HalfFloatType) => {
+      const made = new WebGLRenderTarget(width, height, { count, type, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false, generateMipmaps: false });
       disposables.push(made);
       renderer.setRenderTarget(made);
       renderer.setClearColor(0x000000, 0);
       renderer.clear(true, false, false);
       return made;
     };
-    let read = target(), write = target();
+    let read = target(3, FloatType), write = target(3, FloatType);
+    const filters = settings.denoise ? [target(1, HalfFloatType), target(1, HalfFloatType)] : [];
     const uniform = <T>(value: T): IUniform<T> => ({ value });
-    const sky = traced.sky;
+    const { sky, lens } = traced;
+    const count = bvh.order.length;
     const tracing = new RawShaderMaterial({
       glslVersion: GLSL3, vertexShader: VERTEX_SHADER, fragmentShader: TRACE_SHADER, depthTest: false, depthWrite: false,
       uniforms: {
-        uSize: uniform([width, height]), uPrevious: uniform(read.texture),
-        uTriangles: uniform(data(triangles, count * 3)), uNormals: uniform(data(normals, count * 3)),
+        uSize: uniform([width, height]), uPrevious: uniform(read.textures[0]), uPreviousAlbedo: uniform(read.textures[1]), uPreviousGuide: uniform(read.textures[2]),
+        uTriangles: uniform(data(laid.triangles, count * 3)), uNormals: uniform(data(laid.normals, count * 3)), uUvs: uniform(data(laid.uvs, laid.uvs.length / 4)),
+        uMaps: uniform(mapArray(traced.maps, disposables)), uMapped: uniform(traced.maps.length > 0),
         uNodes: uniform(data(bvh.nodes, (bvh.nodes.length / NODE_FLOATS) * 2)), uSurfaces: uniform(data(traced.surfaces, traced.surfaces.length / 4)),
         uLights: uniform(data(traced.lights, Math.max(1, traced.lights.length / 4))), uLightCount: uniform(traced.lights.length / 16),
+        uEmitters: uniform(data(laid.emitters, Math.max(1, laid.emitters.length / 4))), uEmitterCount: uniform(laid.emitters.length / 4),
         uSample: uniform(0), uBounces: uniform(settings.bounces), uCameraWorld: uniform(traced.cameraWorld), uProjectionInverse: uniform(traced.projectionInverse),
+        uPerspective: uniform(input.view.kind === "perspective"), uLensRadius: uniform(lens?.radius ?? 0), uFocus: uniform(lens?.focus ?? 1),
+        uPixelSize: uniform(traced.pixel.size), uPixelSpread: uniform(traced.pixel.spread),
         uEpsilon: uniform(traced.epsilon), uSky: uniform(sky ? 1 : 0), uZenith: uniform(sky?.zenith ?? [0, 0, 0]), uHorizon: uniform(sky?.horizon ?? [0, 0, 0]),
         uGround: uniform(sky?.ground ?? [0, 0, 0]), uSkyLight: uniform(sky?.light ?? 0), uBackground: uniform(traced.background), uAmbient: uniform(traced.ambient),
         uTransparent: uniform(settings.transparent),
       },
     });
-    const display = new RawShaderMaterial({
-      glslVersion: GLSL3, vertexShader: VERTEX_SHADER, fragmentShader: DISPLAY_SHADER, depthTest: false, depthWrite: false,
-      uniforms: {
-        uSize: uniform([width, height]), uSum: uniform(read.texture), uSamples: uniform(1), uToneMapping: uniform(TONE_MAPPERS[settings.toneMapping]),
-        toneMappingExposure: uniform(2 ** settings.exposure),
-      },
+    const pass = (fragmentShader: string, uniforms: Record<string, IUniform>) => {
+      const material = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERTEX_SHADER, fragmentShader, depthTest: false, depthWrite: false, uniforms: { uSize: uniform([width, height]), ...uniforms } });
+      const quad = new FullScreenQuad(material);
+      disposables.push(material, quad);
+      return { material, quad };
+    };
+    const prepare = pass(PREPARE_SHADER, { uSum: uniform(null), uAlbedoSum: uniform(null), uSamples: uniform(1) });
+    const filter = pass(FILTER_SHADER, { uInput: uniform(null), uGuideSum: uniform(null), uSamples: uniform(1), uStep: uniform(1) });
+    const display = pass(DISPLAY_SHADER, {
+      uSum: uniform(null), uAlbedoSum: uniform(null), uFiltered: uniform(null), uSamples: uniform(1), uDenoised: uniform(false),
+      uToneMapping: uniform(TONE_MAPPERS[settings.toneMapping]), toneMappingExposure: uniform(2 ** settings.exposure),
     });
-    const traceQuad = new FullScreenQuad(tracing), displayQuad = new FullScreenQuad(display);
-    disposables.push(tracing, display, traceQuad, displayQuad);
+    const traceQuad = new FullScreenQuad(tracing);
+    disposables.push(tracing, traceQuad);
     const context = canvas.getContext("2d");
     if (!context) throw new RenderError("This browser could not hold the rendered image.");
 
@@ -157,12 +174,27 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     for (let y = 0; y < height; y += TILE) for (let x = 0; x < width; x += TILE) tiles.push([x, y, Math.min(TILE, width - x), Math.min(TILE, height - y)]);
     let samples = 0, shown = 0, next = 0, batch = 1, issuedAt = 0, shownAt = -Infinity;
     let fence: WebGLSync | null = null;
+    const draw = (quad: FullScreenQuad, into: WebGLRenderTarget | null) => {
+      renderer.setRenderTarget(into);
+      quad.render(renderer);
+    };
+    // The materials keep their uniform objects; only the values change.
+    const set = (material: RawShaderMaterial, values: Record<string, unknown>) => { for (const [key, value] of Object.entries(values)) material.uniforms[key]!.value = value; };
     const show = () => {
       if (samples === shown) return;
-      display.uniforms.uSum!.value = read.texture;
-      display.uniforms.uSamples!.value = samples;
-      renderer.setRenderTarget(null);
-      displayQuad.render(renderer);
+      const [sum, albedo, guide] = read.textures;
+      let filtered: Texture | null = sum!;
+      if (filters.length === 2) {
+        set(prepare.material, { uSum: sum, uAlbedoSum: albedo, uSamples: samples });
+        draw(prepare.quad, filters[0]!);
+        for (let step = 0; step < FILTER_PASSES; step += 1) {
+          set(filter.material, { uInput: filters[step % 2]!.texture, uGuideSum: guide, uSamples: samples, uStep: 2 ** step });
+          draw(filter.quad, filters[(step + 1) % 2]!);
+        }
+        filtered = filters[FILTER_PASSES % 2]!.texture;
+      }
+      set(display.material, { uSum: sum, uAlbedoSum: albedo, uFiltered: filtered, uSamples: samples, uDenoised: filters.length === 2 });
+      draw(display.quad, null);
       context.clearRect(0, 0, width, height);
       context.drawImage(surface, 0, 0);
       shown = samples;
@@ -186,12 +218,10 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
           if (next === 0 && over()) return resolve();
           for (let k = 0; k < batch && !(next === 0 && k > 0 && over()); k += 1) {
             const [x, y, w, h] = tiles[next]!;
-            tracing.uniforms.uPrevious!.value = read.texture;
-            tracing.uniforms.uSample!.value = samples;
+            set(tracing, { uPrevious: read.textures[0], uPreviousAlbedo: read.textures[1], uPreviousGuide: read.textures[2], uSample: samples });
             write.scissor.set(x, y, w, h);
             write.scissorTest = true;
-            renderer.setRenderTarget(write);
-            traceQuad.render(renderer);
+            draw(traceQuad, write);
             next += 1;
             if (next === tiles.length) {
               [read, write] = [write, read];
@@ -214,6 +244,7 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     return finished(samples);
   } finally {
     for (const item of disposables.reverse()) item.dispose();
+    textures.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }
@@ -222,4 +253,65 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     input.onProgress({ phase: "done", samples, target: settings.samples, seconds: seconds() });
     return { canvas, width, height, milliseconds: performance.now() - started, supersample: 1, transparent: settings.transparent, samples };
   }
+}
+
+/**
+ * The triangles in the hierarchy's order as the shader reads them: a corner, the surface; the first edge, and
+ * the chance of sampling a point here as a light (the share of all glow over the area); the second edge. Then
+ * their normals, their texture coordinates, and the glowing triangles with their running share of all glow.
+ */
+export function layout(traced: Pick<TraceScene, "positions" | "normals" | "uvs" | "surfaceOf" | "glow">, order: Uint32Array): {
+  triangles: Float32Array; normals: Float32Array; uvs: Float32Array; emitters: Float32Array;
+} {
+  const count = order.length;
+  const { positions: p, normals: n, uvs: t, glow } = traced;
+  const triangles = new Float32Array(count * 12), normals = new Float32Array(count * 12), uvs = new Float32Array(t.length > 0 ? count * 8 : 4);
+  const total = glow.reduce((sum, value) => sum + value, 0);
+  const emitters: number[] = [];
+  let running = 0;
+  for (let at = 0; at < count; at += 1) {
+    const triangle = order[at]!, from = triangle * 9, to = at * 12;
+    const e1 = [p[from + 3]! - p[from]!, p[from + 4]! - p[from + 1]!, p[from + 5]! - p[from + 2]!];
+    const e2 = [p[from + 6]! - p[from]!, p[from + 7]! - p[from + 1]!, p[from + 8]! - p[from + 2]!];
+    const power = total > 0 ? glow[triangle]! : 0;
+    const area = Math.hypot(e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!) / 2;
+    triangles.set([p[from]!, p[from + 1]!, p[from + 2]!, traced.surfaceOf[triangle]!, ...e1, power > 0 && area > 0 ? power / total / area : 0, ...e2, 0], to);
+    normals.set([n[from]!, n[from + 1]!, n[from + 2]!, 0, n[from + 3]!, n[from + 4]!, n[from + 5]!, 0, n[from + 6]!, n[from + 7]!, n[from + 8]!, 0], to);
+    if (t.length > 0) uvs.set([t[triangle * 6]!, t[triangle * 6 + 1]!, t[triangle * 6 + 2]!, t[triangle * 6 + 3]!, t[triangle * 6 + 4]!, t[triangle * 6 + 5]!, 0, 0], at * 8);
+    if (power > 0 && area > 0) {
+      running += power;
+      emitters.push(at, running / total, 0, 0);
+    }
+  }
+  // The last share is all of it, whatever the sum's rounding.
+  if (emitters.length > 0) emitters[emitters.length - 3] = 1;
+  return { triangles, normals, uvs, emitters: new Float32Array(emitters) };
+}
+
+/** The maps as one texture array of RGBA layers, a layer each at RENDER_MAP_SIZE; one empty layer without maps. */
+function mapArray(maps: readonly Texture[], disposables: { dispose(): void }[]): DataArrayTexture {
+  const size = maps.length > 0 ? RENDER_MAP_SIZE : 1, layers = Math.max(1, maps.length);
+  const pixels = new Uint8Array(size * size * 4 * layers);
+  maps.forEach((texture, layer) => pixels.set(layerPixels(texture, size), layer * size * size * 4));
+  const array = new DataArrayTexture(pixels, size, size, layers);
+  array.format = RGBAFormat;
+  array.type = UnsignedByteType;
+  array.minFilter = array.magFilter = LinearFilter;
+  array.wrapS = array.wrapT = RepeatWrapping;
+  array.generateMipmaps = false;
+  array.needsUpdate = true;
+  disposables.push(array);
+  return array;
+}
+
+/** A map's pixels, `size` a side, rows from the bottom up as textures hold them. */
+function layerPixels(texture: Texture, size: number): Uint8Array {
+  const image = texture.image as { data?: ArrayLike<number>; width?: number; height?: number } | null;
+  if (image?.data && image.width === size && image.height === size) return Uint8Array.from(image.data);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new RenderError("This browser could not read a map's picture.");
+  context.drawImage(texture.image as CanvasImageSource, 0, 0, size, size);
+  return new Uint8Array(context.getImageData(0, 0, size, size).data.buffer);
 }

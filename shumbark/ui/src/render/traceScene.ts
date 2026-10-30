@@ -1,22 +1,32 @@
 /**
- * The scene as the Path Tracer reads it: every rendered triangle in world space with its corners' normals and its
- * surface, the lights with their sizes, what lies behind, the camera and a distance to nudge rays off surfaces.
- * It comes from the render scene the scanline renderer draws (without maps), so both agree on the geometry, the
- * surfaces three.js's physical material makes of each material, the lights and the framing.
+ * The scene as the Path Tracer reads it: every rendered triangle in world space with its corners' normals and
+ * texture coordinates and its surface, the maps the surfaces wear, how brightly each triangle glows, the lights
+ * with their sizes, what lies behind, the camera with its lens and a distance to nudge rays off surfaces. It
+ * comes from the render scene the scanline renderer draws, so both agree on the geometry, the surfaces three.js's
+ * physical material makes of each material and its maps, the lights and the framing.
  */
-import { AmbientLight, Color, DirectionalLight, Matrix3, Mesh, MeshPhysicalMaterial, PointLight, SpotLight, Vector3, type BufferAttribute, type Matrix4, type Object3D } from "three";
+import {
+  AmbientLight, Color, DirectionalLight, Matrix3, Mesh, MeshPhysicalMaterial, PerspectiveCamera, PointLight, SpotLight, Vector3, type BufferAttribute, type Matrix4,
+  type Object3D, type Texture,
+} from "three";
 import type { Vec3 } from "../document/nodes";
-import type { RenderSettings, Scene } from "../document/scene";
+import type { RenderSettings, Scene, Units } from "../document/scene";
 import { num } from "../geometry/objects/params";
+import type { MapTextures } from "../textures/cache";
+import { horizontalFov } from "../viewports/cameraViews";
 import { cameraFrame, type ViewState } from "../viewports/views";
 import { sceneLightNodes, skyLight } from "./lighting";
 import { renderCamera } from "./render";
 import { buildRenderScene } from "./renderScene";
 
 /** Texels of four floats each record takes in the shader's data textures. */
-export const SURFACE_TEXELS = 4;
+export const SURFACE_TEXELS = 6;
 export const LIGHT_TEXELS = 4;
 export const LIGHT_KINDS = { point: 0, spot: 1, directional: 2 } as const;
+/** Millimetres a scene unit is, for the lens; generic units count as inches, as the classic modeller's do. */
+const MILLIMETRES: Readonly<Record<Units, number>> = { generic: 25.4, millimeters: 1, centimeters: 10, meters: 1000, inches: 25.4, feet: 304.8 };
+/** The film the cameras' lenses are worked out for, in millimetres across, as the classic modeller's cameras assume. */
+const FILM_WIDTH = 36;
 
 /** The sky's colours as stored (sRGB, 0 to 1) and how strongly it lights the scene: 0 when it only shows. */
 export interface TraceSky {
@@ -31,10 +41,16 @@ export interface TraceScene {
   readonly positions: Float32Array;
   /** Nine floats a triangle: its corners' normals in world space. */
   readonly normals: Float32Array;
+  /** Six floats a triangle, its corners' texture coordinates, where any surface wears a map; empty otherwise. */
+  readonly uvs: Float32Array;
   /** Each triangle's surface. */
   readonly surfaceOf: Uint32Array;
   /** SURFACE_TEXELS × 4 floats a surface (see `surfaceValues`). */
   readonly surfaces: Float32Array;
+  /** The map textures the surfaces wear, by their layer. */
+  readonly maps: readonly Texture[];
+  /** Each triangle's area times its brightness where it glows, so the brightest glow is sampled most; empty when none does. */
+  readonly glow: Float32Array;
   /** LIGHT_TEXELS × 4 floats a light (see `lightValues`). */
   readonly lights: Float32Array;
   readonly sky?: TraceSky;
@@ -44,35 +60,48 @@ export interface TraceScene {
   readonly ambient: Vec3;
   readonly cameraWorld: Matrix4;
   readonly projectionInverse: Matrix4;
+  /**
+   * How wide a pixel of the picture is, in scene units, at a distance from the camera: `size` plus `spread` times
+   * the distance. Bumps tilt with the height across a pixel, as three.js's bump mapping does on screen.
+   */
+  readonly pixel: { readonly size: number; readonly spread: number };
+  /** A perspective view's lens for depth of field: its radius and the distance it focuses at, in scene units. */
+  readonly lens?: { readonly radius: number; readonly focus: number };
   /** How far rays start off the surface they leave, in scene units. */
   readonly epsilon: number;
 }
 
 /**
- * A surface's four texels, as three.js's physical material works its terms out: the diffuse colour (none from
- * metal) and opacity; the reflectance head on and at grazing angles; the light it gives off and its roughness;
- * how much light it lets through, its index of refraction, and whether it is a thin pane (no thickness).
+ * A surface's six texels, three.js's physical material's terms before its maps: the base colour and opacity;
+ * the reflectance a dielectric has head on and its Specular Level (metal takes its reflectance from the mapped
+ * colour in the shader); the light it gives off and its roughness; how much light it lets through, its index of
+ * refraction, whether it is a thin pane (no thickness) and its metalness; then the layer of its Diffuse Color map
+ * (-1 for none), the map's tiling and whether its glow takes the map's colour; and the layer, tiling and scale
+ * of its Bump map.
  */
-export function surfaceValues(material: MeshPhysicalMaterial): number[] {
-  const { color, metalness: metal, specularIntensity: level, specularColor, ior } = material;
+export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture: Texture | null) => number = () => -1): number[] {
+  const { color, metalness, specularIntensity: level, specularColor, ior } = material;
   const dielectric = ((ior - 1) / (ior + 1)) ** 2;
-  const base = [color.r, color.g, color.b];
-  const f0 = [specularColor.r, specularColor.g, specularColor.b].map((tint, index) => {
-    const reflectance = Math.min(dielectric * tint, 1) * level;
-    return reflectance + (base[index]! - reflectance) * metal;
-  });
   const emission = material.emissive.clone().multiplyScalar(material.emissiveIntensity);
+  const tiling = (texture: Texture | null) => (texture ? [texture.repeat.x, texture.repeat.y] : [1, 1]);
+  const colorMap = layerOf(material.map), bumpMap = layerOf(material.bumpMap);
   return [
-    ...base.map((channel) => channel * (1 - metal)), material.transparent ? material.opacity : 1,
-    ...f0, level + (1 - level) * metal,
+    color.r, color.g, color.b, material.transparent ? material.opacity : 1,
+    ...[specularColor.r, specularColor.g, specularColor.b].map((tint) => Math.min(dielectric * tint, 1) * level), level,
     emission.r, emission.g, emission.b, material.roughness,
-    material.transmission, ior, material.transmission > 0 && material.thickness === 0 ? 1 : 0, 0,
+    material.transmission, ior, material.transmission > 0 && material.thickness === 0 ? 1 : 0, metalness,
+    colorMap, ...tiling(material.map), colorMap >= 0 && material.emissiveMap ? 1 : 0,
+    bumpMap, ...tiling(material.bumpMap), bumpMap >= 0 ? material.bumpScale : 0,
   ];
 }
 
-/** Builds the Path Tracer's view of the scene, framed as `view` shows it in a viewport of `viewportAspect`. */
-export function traceScene(scene: Scene, view: ViewState, viewportAspect: number, settings: Pick<RenderSettings, "width" | "height" | "transparent">): TraceScene {
-  const built = buildRenderScene(scene, { shadows: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent });
+type TraceSettings = Pick<RenderSettings, "width" | "height" | "transparent" | "depthOfField" | "fStop">;
+
+/** Builds the Path Tracer's view of the scene, framed as `view` shows it in a viewport of `viewportAspect`; `textures` holds the decoded maps. */
+export function traceScene(scene: Scene, view: ViewState, viewportAspect: number, settings: TraceSettings, textures?: MapTextures): TraceScene {
+  const built = buildRenderScene(scene, {
+    shadows: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, ...(textures ? { textures } : {}),
+  });
   try {
     const camera = renderCamera(view, viewportAspect, settings.width / settings.height, built.bounds.center.length() + built.bounds.radius);
     built.scene.updateMatrixWorld(true);
@@ -83,11 +112,17 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
       meshes.push(object);
       for (const group of groupsOf(object)) total += Math.floor(group.count / 3);
     });
-    const positions = new Float32Array(total * 9), normals = new Float32Array(total * 9), surfaceOf = new Uint32Array(total);
+    const maps: Texture[] = [];
+    const layerOf = (texture: Texture | null) => {
+      if (!texture) return -1;
+      const index = maps.indexOf(texture);
+      return index >= 0 ? index : maps.push(texture) - 1;
+    };
+    const positions = new Float32Array(total * 9), normals = new Float32Array(total * 9), uvs = new Float32Array(total * 6), surfaceOf = new Uint32Array(total);
     const surfaces: number[] = [];
     const known = new Map<string, number>();
     const surfaceIndex = (material: MeshPhysicalMaterial) => {
-      const values = surfaceValues(material);
+      const values = surfaceValues(material, layerOf);
       const key = values.join(",");
       let index = known.get(key);
       if (index === undefined) {
@@ -102,12 +137,13 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
     for (const mesh of meshes) {
       const position = mesh.geometry.getAttribute("position") as BufferAttribute;
       const normalAttribute = mesh.geometry.getAttribute("normal") as BufferAttribute | undefined;
+      const uvAttribute = mesh.geometry.getAttribute("uv") as BufferAttribute | undefined;
       const index = mesh.geometry.getIndex();
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       toWorld.getNormalMatrix(mesh.matrixWorld);
       for (const group of groupsOf(mesh)) {
         const material = materials[group.materialIndex];
-        const surface = material instanceof MeshPhysicalMaterial ? surfaceIndex(material) : surfaceIndex(new MeshPhysicalMaterial());
+        const surface = surfaceIndex(material instanceof MeshPhysicalMaterial ? material : new MeshPhysicalMaterial());
         for (let corner = group.start; corner + 2 < group.start + group.count; corner += 3) {
           for (let k = 0; k < 3; k += 1) {
             const vertex = index ? index.getX(corner + k) : corner + k;
@@ -116,25 +152,60 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
             if (normalAttribute) normal.fromBufferAttribute(normalAttribute, vertex).applyMatrix3(toWorld).normalize();
             else normal.set(0, 0, 0);
             normals.set([normal.x, normal.y, normal.z], triangle * 9 + k * 3);
+            if (uvAttribute) uvs.set([uvAttribute.getX(vertex), uvAttribute.getY(vertex)], triangle * 6 + k * 2);
           }
           surfaceOf[triangle] = surface;
           triangle += 1;
         }
       }
     }
+    const surfaceData = new Float32Array(surfaces);
     const { lights, ambient } = lightValues(scene, built.scene);
     const { sky, background } = scene.environment;
     const lit = skyLight(scene);
+    const lens = settings.depthOfField && view.kind === "perspective" ? lensOf(view.fov, viewportAspect, settings.fStop, view.distance, scene.units) : undefined;
     return {
-      positions, normals, surfaceOf, surfaces: new Float32Array(surfaces), lights: new Float32Array(lights),
+      positions, normals, uvs: maps.length > 0 ? uvs : new Float32Array(0), surfaceOf, surfaces: surfaceData, maps, glow: glowOf(positions, surfaceOf, surfaceData),
+      lights: new Float32Array(lights),
       ...(sky ? { sky: { zenith: stored(sky.zenith), horizon: stored(sky.horizon), ground: stored(sky.ground), light: lit ? lit.light / 100 : 0 } } : {}),
       background: linear(background), ambient,
       cameraWorld: camera.matrixWorld.clone(), projectionInverse: camera.projectionMatrixInverse.clone(),
+      pixel: camera instanceof PerspectiveCamera ? { size: 0, spread: (2 * Math.tan((camera.fov * Math.PI) / 360)) / settings.height }
+        : { size: (camera.top - camera.bottom) / camera.zoom / settings.height, spread: 0 },
+      ...(lens ? { lens } : {}),
       epsilon: Math.max(1e-6, built.bounds.radius * 1e-5),
     };
   } finally {
     built.dispose();
   }
+}
+
+/**
+ * The lens of a camera on a 36 mm film with this view's horizontal field of view, opened to `fStop`: its radius
+ * in scene units, focused at the distance the view looks at its target from.
+ */
+export function lensOf(verticalFov: number, viewportAspect: number, fStop: number, focus: number, units: Units): { radius: number; focus: number } {
+  const half = (horizontalFov(verticalFov, viewportAspect) * Math.PI) / 360;
+  const focal = FILM_WIDTH / 2 / Math.tan(half);
+  return { radius: focal / (2 * fStop) / MILLIMETRES[units], focus };
+}
+
+/** Each triangle's area times the brightness of the light its surface gives off, or nothing when no surface glows. */
+function glowOf(positions: Float32Array, surfaceOf: Uint32Array, surfaces: Float32Array): Float32Array {
+  const glow = new Float32Array(surfaceOf.length);
+  let any = false;
+  for (let triangle = 0; triangle < surfaceOf.length; triangle += 1) {
+    const at = surfaceOf[triangle]! * SURFACE_TEXELS * 4 + 8;
+    const brightness = 0.2126 * surfaces[at]! + 0.7152 * surfaces[at + 1]! + 0.0722 * surfaces[at + 2]!;
+    if (!(brightness > 0)) continue;
+    const p = triangle * 9;
+    const a = [positions[p + 3]! - positions[p]!, positions[p + 4]! - positions[p + 1]!, positions[p + 5]! - positions[p + 2]!];
+    const b = [positions[p + 6]! - positions[p]!, positions[p + 7]! - positions[p + 1]!, positions[p + 8]! - positions[p + 2]!];
+    const area = Math.hypot(a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!) / 2;
+    glow[triangle] = area * brightness;
+    any ||= glow[triangle]! > 0;
+  }
+  return any ? glow : new Float32Array(0);
 }
 
 /** A mesh's runs of corners by material, or all of it as its first material. */

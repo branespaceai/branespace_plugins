@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.35 is an R&D preview: you can build scenes from the standard
+Release 0.0.36 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -17,7 +17,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.35
+## What works in 0.0.36
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -437,13 +437,20 @@ to other programs.
   Bounces times: every light casts shadows, softened by its Light Radius or
   Spread, light bounces off surfaces onto others in their colour, glossy
   surfaces reflect and highlight as the materials say, glass refracts and
-  its shadow lets light through, self-illuminated surfaces light what is
-  near them, and a sky that lights the scene lights it from the sky, the
-  ambient light from everywhere. The picture refines in the Rendered Frame
+  its shadow lets light through, Diffuse Color and Bump maps show as they do
+  in the viewports, self-illuminated surfaces are lights too (a glowing
+  panel lights a room, with soft shadows), and a sky that lights the scene
+  lights it from the sky, the ambient light from everywhere. Noise filter
+  (on at first) smooths the noise left in the picture, guided by the
+  surfaces' colours, angles and depths and less as samples come in. Depth
+  of field blurs what lies off a Perspective or camera view's target, as a
+  36 mm film camera's lens does at the F-stop you set (generic units count
+  as inches, so open the stop or work closer for more blur). The picture
+  refines in the Rendered Frame
   window, the samples so far and Stop under it, until it has its Samples
   per pixel or its Time limit; Stop keeps the picture, which Save Image
   exports as for any render. The Studio stays usable while it traces. In
-  this preview it renders the current frame only, without maps or fog.
+  this preview it renders the current frame only, without fog.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
   (`.glb`, or `.gltf` with its data embedded), `.3ds` and SVG files. Choose the
   file in Branespace's dialog, check what it holds, pick its up axis (Y up

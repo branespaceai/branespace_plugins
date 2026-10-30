@@ -5,7 +5,7 @@
  * fit a fixed pixel budget. Renders keep the width the viewport shows, so a different output shape adds or
  * loses height. A render waits for its maps' pictures to decode first.
  */
-import { ACESFilmicToneMapping, AgXToneMapping, DoubleSide, LinearToneMapping, NeutralToneMapping, PCFShadowMap, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
+import { ACESFilmicToneMapping, AgXToneMapping, DoubleSide, LinearToneMapping, Mesh, NeutralToneMapping, PCFShadowMap, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -111,6 +111,8 @@ export class FrameRenderer {
       const built = buildRenderScene(scene, {
         shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture, textures,
       });
+      // three.js tilts bumps with the height across a pixel; a supersampled pixel is smaller, so its bumps grow to match.
+      if (factor > 1) built.scene.traverse((object) => { if (object instanceof Mesh) for (const surface of [object.material].flat()) if (surface.bumpMap) surface.bumpScale *= factor; });
       disposables.push(built, captureReflections(renderer, built));
       const camera = renderCamera(view, viewportAspect, width / height, built.bounds.center.length() + built.bounds.radius);
       // The scene renders into a buffer that keeps light above white; ambient occlusion darkens it, and the

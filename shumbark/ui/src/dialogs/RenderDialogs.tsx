@@ -4,7 +4,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
-  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE,
+  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, F_STOP_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE,
   RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType,
   type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
@@ -54,6 +54,9 @@ export function RenderSetupDialog(props: {
   const [samples, setSamples] = createSignal(String(initial.samples));
   const [timeLimit, setTimeLimit] = createSignal(String(initial.timeLimit));
   const [bounces, setBounces] = createSignal(String(initial.bounces));
+  const [denoise, setDenoise] = createSignal(initial.denoise);
+  const [depthOfField, setDepthOfField] = createSignal(initial.depthOfField);
+  const [fStop, setFStop] = createSignal(String(initial.fStop));
   const [timeOutput, setTimeOutput] = createSignal<TimeOutput>(initial.timeOutput);
   const [rangeStart, setRangeStart] = createSignal(String(initial.rangeStart));
   const [rangeEnd, setRangeEnd] = createSignal(String(initial.rangeEnd));
@@ -90,10 +93,12 @@ export function RenderSetupDialog(props: {
     if (count === undefined || !Number.isInteger(count)) return setError(`Samples must be a whole number from ${SAMPLES_RANGE.min} to ${SAMPLES_RANGE.max}.`);
     if (seconds === undefined) return setError(`The time limit must be from ${TIME_LIMIT_RANGE.min} (none) to ${TIME_LIMIT_RANGE.max} seconds.`);
     if (depth === undefined || !Number.isInteger(depth)) return setError(`Bounces must be a whole number from ${BOUNCES_RANGE.min} to ${BOUNCES_RANGE.max}.`);
+    const stop = within(fStop(), F_STOP_RANGE);
+    if (stop === undefined) return setError(`The f-stop must be from ${F_STOP_RANGE.min} to ${F_STOP_RANGE.max}.`);
     props.onApply({
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
       occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share,
-      renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth,
+      renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth, denoise: denoise(), depthOfField: depthOfField(), fStop: stop,
       timeOutput: timeOutput(), rangeStart: from, rangeEnd: to, everyNth: nth,
     }, render);
   };
@@ -146,7 +151,13 @@ export function RenderSetupDialog(props: {
           <NumberField label="Time limit (seconds)" value={timeLimit()} onInput={setTimeLimit} range={TIME_LIMIT_RANGE} step="any" placeholder="None" />
           <NumberField label="Bounces" value={bounces()} onInput={setBounces} range={BOUNCES_RANGE} step="1" />
         </div>
-        <p class="sb-dialog-note">Every light casts shadows, softened by its Light Radius or Spread; the image refines until it has its samples or its time (0 for no limit).</p>
+        <div class="sb-size-row">
+          <Check label="Noise filter" checked={denoise()} onChange={setDenoise} />
+          <Check label="Depth of field" checked={depthOfField()} onChange={setDepthOfField} />
+          <Show when={depthOfField()}><NumberField label="F-stop" value={fStop()} onInput={setFStop} range={F_STOP_RANGE} step="0.1" /></Show>
+        </div>
+        <p class="sb-dialog-note">Every light casts shadows, softened by its Light Radius or Spread; the image refines until it has its samples or its time (0 for no limit).
+          The noise filter smooths what noise is left, less as samples come in; depth of field focuses a Perspective or camera view at its target.</p>
         <Show when={timeOutput() !== "single"}><p class="sb-dialog-note">The Path Tracer renders the current frame only in this preview; Scanline renders ranges.</p></Show>
       </>}>
         <Check label="Shadows (lights with Cast Shadows on)" checked={shadows()} onChange={setShadows} />

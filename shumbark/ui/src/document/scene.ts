@@ -110,6 +110,10 @@ export interface RenderSettings {
   readonly samples: number;
   readonly timeLimit: number;
   readonly bounces: number;
+  /** Whether the Path Tracer smooths the noise left in its picture, and blurs what lies off its focus at this f-stop. */
+  readonly denoise: boolean;
+  readonly depthOfField: boolean;
+  readonly fStop: number;
   readonly timeOutput: TimeOutput;
   /** The frames of a range, both included. */
   readonly rangeStart: number;
@@ -119,7 +123,7 @@ export interface RenderSettings {
 }
 export const DEFAULT_RENDER: RenderSettings = {
   width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, occlusion: true, occlusionStrength: 100,
-  renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
+  renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
 };
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
 export const EXPOSURE_RANGE = { min: -10, max: 10 } as const;
@@ -129,9 +133,10 @@ export const EVERY_NTH_RANGE = { min: 1, max: 1000 } as const;
 export const SAMPLES_RANGE = { min: 1, max: 65536 } as const;
 export const TIME_LIMIT_RANGE = { min: 0, max: 86400 } as const;
 export const BOUNCES_RANGE = { min: 1, max: 32 } as const;
+export const F_STOP_RANGE = { min: 0.5, max: 64 } as const;
 const RENDER_KEYS = [
   "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "occlusion", "occlusionRadius", "occlusionStrength",
-  "renderer", "samples", "timeLimit", "bounces", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
+  "renderer", "samples", "timeLimit", "bounces", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
 ] as const;
 
 /** The frames Render draws, in order. */
@@ -230,7 +235,8 @@ function renderToJson(render: RenderSettings): Record<string, unknown> {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
     tone_mapping: render.toneMapping, exposure: render.exposure, ambient_occlusion: render.occlusion,
     ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength,
-    renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces, time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
+    renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces,
+    denoise: render.denoise, depth_of_field: render.depthOfField, f_stop: render.fStop, time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
   };
 }
 
@@ -397,10 +403,12 @@ function renderFromJson(value: unknown): RenderSettings {
     renderer: renderer as Renderer, samples: whole("samples", DEFAULT_RENDER.samples, SAMPLES_RANGE, "The Path Tracer's samples"),
     timeLimit: number(item, "time_limit", DEFAULT_RENDER.timeLimit, TIME_LIMIT_RANGE, "The Path Tracer's time limit"),
     bounces: whole("bounces", DEFAULT_RENDER.bounces, BOUNCES_RANGE, "The Path Tracer's bounces"),
+    denoise: flag("denoise", DEFAULT_RENDER.denoise), depthOfField: flag("depth_of_field", DEFAULT_RENDER.depthOfField),
+    fStop: number(item, "f_stop", DEFAULT_RENDER.fStop, F_STOP_RANGE, "The depth of field's f-stop"),
     timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
     extra: extraOf(item, [
       "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "ambient_occlusion", "ao_radius", "ao_strength",
-      "renderer", "samples", "time_limit", "bounces", "time_output", "range_start", "range_end", "every_nth",
+      "renderer", "samples", "time_limit", "bounces", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
     ]),
   };
 }
