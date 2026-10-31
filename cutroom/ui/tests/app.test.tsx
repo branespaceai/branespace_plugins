@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "solid-js/web";
 import { StudioWorkspace } from "../src/app/workspaceHost";
 import type { StudioBridge } from "../src/bridge/client";
@@ -119,5 +121,22 @@ describe("studio application", () => {
     timeline.querySelector<HTMLButtonElement>("[aria-label='Restore panel']")!.click();
     expect(main.getAttribute("data-maximized")).toBeNull();
     expect(document.querySelector<HTMLElement>(".studio-body")!.hidden).toBe(false);
+  });
+});
+
+describe("Studio frame fill", () => {
+  // jsdom lays nothing out, so this reads the stylesheet the way the Shell's own layout tests do: the host document
+  // ships no stylesheet, and a Studio that is 100vh tall only fills the frame when the body margin is cleared.
+  const css = readFileSync(resolve(process.cwd(), "src/app/studio.css"), "utf8");
+  const rule = (selector: string): string => {
+    const start = css.indexOf(`${selector} {`);
+    expect(start, `missing rule ${selector}`).toBeGreaterThanOrEqual(0);
+    return css.slice(start, css.indexOf("}", start) + 1);
+  };
+  it("clears the host body margin so the 100vh Studio sits flush with the frame", () => {
+    expect(rule("html, body")).toContain("margin: 0");
+    expect(rule(".studio")).toContain("height: 100vh");
+    expect(rule(".studio")).toContain("box-sizing: border-box");
+    expect(rule(".studio-stacked")).toContain("min-height: 100vh");
   });
 });

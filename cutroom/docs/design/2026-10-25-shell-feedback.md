@@ -25,6 +25,27 @@ flex column from the workspace tab panel down to the frame, or
 `height: calc(100vh - chrome)` on the mount), which is the owner's call
 in Core.
 
+**Update 2026-10-31.** The 26 October screenshot showed two things at
+once: the frame stuck at the Shell's 680 px minimum with an empty band
+below it, and a light inset around the Studio inside the frame. The
+first is the Shell's: the owner's uncommitted rules in
+`shell/web/src/styles/chrome/product-shell.css` (file stamps thirteen
+minutes after the screenshot) make the plugin pane a flex column and
+give every `.workspace-pane`, the mount and the frame `height: 100%`.
+`workspace.css` is one `@layer br.layout` block from its second line to
+its last, so those rules win on specificity, and a reproduction built
+from the Vite-served stylesheets measured pane, mount and frame flush
+with the view at 900 px and 600 px windows. An extra
+`height: 100%; min-height: 0` on the plugin pane rule, applied with the
+owner's permission, measured no difference and was reverted within the
+hour; Core needs nothing beyond the owner's own rules. The second was
+ours: the paragraph above was wrong by 8 px. The Shell's host document
+`public/plugin-view-host.html` ships no stylesheet, so the body kept its
+default margin while `.studio` is `height: 100vh`; the document was
+16 px taller than the frame, the Studio sat 8 px low and its last 8 px
+scrolled out of view. 0.6.1 resets `html, body` in `studio.css` the way
+`contextual.css` already did; the Editor view imports the same file.
+
 ## 2. Splitting was invisible
 
 Splitting existed only as the **S** key. 0.5.1 adds a **Split** button
@@ -119,8 +140,22 @@ row, or the particle's read form), which the editor view cannot open.
   the toolbar readout, the Monitor and the inspector, with "Unsaved
   changes" in the footer.
 
+- 0.6.1 (2026-10-31): harness `studio.html?files=1` (same-origin test
+  frame, desktop pane) with the frame forced to 900 px and 500 px: body
+  margin 0, document height equal to the frame, `main.studio` from 0 to
+  the frame's bottom edge (before the fix: margin 8 px, document 916 px
+  in a 900 px frame, Studio bottom at 908 px). Core (read-only checkout
+  `.venv/bin/python -I -B`): `init`, `plugins install`, `enable`,
+  `activate` of 0.6.1 in a fresh disposable home (manifest
+  `sha256:b66e39b6…`, runtime artifacts `sha256:07dfd7c0…`). The verify
+  gate exited 0 (19 vitest files, 126 tests; 26 Python tests; Ruff check
+  and format; manifest current).
+
 ## Not verified
 
 - The Split button, the Project settings group and the Edit project
   button in the real Shell (the owner's environment); the harness was
   used. Saving a custom frame through a real host review was not run.
+- 0.6.1 in the real Shell: Core was not running when the fix was made,
+  so the frame fill was measured in the harness frame and the Shell pane
+  in a stylesheet reproduction, not together in the owner's Shell.

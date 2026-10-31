@@ -2,6 +2,11 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.6.1 lets the Studio fill the installed view frame edge to
+edge: it clears the host document's default body margin, which had
+left an 8 px gap around the app and pushed the Studio's last 8 px below
+the frame.
+
 Version 0.6.0 adds shapes, masks and track mattes. **Shape** in the
 toolbar places a rectangle, ellipse, polygon or star on the first video
 track as generated media, like a title: fill and stroke colours, stroke

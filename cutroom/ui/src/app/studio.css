@@ -1,3 +1,7 @@
+/* The Shell's host document ships no stylesheet, so the body keeps an 8 px default margin. Clear it: the Studio is
+   100vh tall and must sit flush with the installed view frame, as the contextual views already do. */
+html, body { margin: 0; min-width: 0; min-height: 100%; }
+
 /* Cutroom Studio workspace. Palette derives from the UIKit tokens so the host's skin still steers it; the viewer and
    the timeline stay dark in every skin because they frame pictures, as every editing suite does. */
 .studio {
