@@ -212,15 +212,22 @@ function castShadows(light: Light, center: Vector3, radius: number, params: Para
     camera.updateProjectionMatrix();
     return;
   }
-  const distance = light.position.distanceTo(center);
+  const toward = center.clone().sub(light.position), distance = toward.length();
+  // Shadow maps clip at planes across where they look (a spot light's aim, each of an omni light's cube faces), so
+  // the near plane goes where the sphere around the objects begins along that way: an object beside the light lies
+  // nearer along it than its distance, on a cube face as little as its distance over √3.
+  let nearest = (distance - radius) / Math.sqrt(3);
+  if (light instanceof SpotLight) {
+    const along = light.target.position.clone().sub(light.position).normalize().dot(toward);
+    nearest = along - radius;
+    // An area light's spot spans a half turn, too wide for one shadow map: its map sees as wide as the objects need, under a half turn.
+    if (light.angle >= Math.PI / 2) {
+      const off = distance > 0 ? Math.acos(Math.min(1, Math.max(-1, along / distance))) : 0;
+      light.shadow.focus = Math.min(0.9, (off + (distance > radius ? Math.asin(radius / distance) : Math.PI / 2)) / light.angle);
+    }
+  }
   const camera = shadow.camera as PerspectiveCamera;
-  camera.near = Math.max(radius * 2e-3, distance - radius);
+  camera.near = Math.max(radius * 2e-3, nearest);
   camera.far = distance + radius;
   camera.updateProjectionMatrix();
-  // An area light's spot spans a half turn, too wide for one shadow map: its map sees as wide as the objects need, under a half turn.
-  if (light instanceof SpotLight && light.angle >= Math.PI / 2) {
-    const aim = light.target.position.clone().sub(light.position).normalize(), toward = center.clone().sub(light.position);
-    const off = distance > 0 ? Math.acos(Math.min(1, Math.max(-1, aim.dot(toward) / distance))) : 0;
-    light.shadow.focus = Math.min(0.9, (off + (distance > radius ? Math.asin(radius / distance) : Math.PI / 2)) / light.angle);
-  }
 }

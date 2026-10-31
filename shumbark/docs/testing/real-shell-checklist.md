@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.38)
+# Shumbark Studio 3D: real-Shell checklist (0.0.39)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.38.
+   0.0.39.
 
 ## A. What only the Shell shows
 
@@ -151,6 +151,12 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   100 and Glossiness 30 renders frosted in both. With fog on, the two
   renderers' pictures match. A range of 5 frames path traced: each frame
   refines in turn; Cancel keeps the frame under way; Save Frames saves them.
+- **0.0.39 Shadows from beside a light.** In Top, click a Free Spot with
+  Cast Shadows and a Falloff of 150. Put a small sphere a little below it
+  and well off to one side, and a large sphere further on the same way. A
+  Scanline render shows the small sphere's shadow on the large one, as a
+  Path Tracer render does; so does an Omni with Cast Shadows in the spot's
+  place.
 
 ## C. What to send back
 

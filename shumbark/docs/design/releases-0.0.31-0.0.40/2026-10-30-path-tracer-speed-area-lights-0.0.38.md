@@ -102,6 +102,9 @@ rough refraction and fog.
   and an area light with Cast Shadows, darkens a bite out of some objects
   facing it: 0.0.37 shows the same with a Free Spot. Larger shadow maps and
   no softening do not change it, so it is not the map's resolution.
+  Corrected in 0.0.39: the bite is the teapot spout's real shadow, which the
+  Path Tracer shows as well from a point light; the area light it was
+  compared with softens it away with its panel.
 - A scanline render, and any range, starts on the next animation frame, so
   in a hidden window it waits until the window shows.
 
