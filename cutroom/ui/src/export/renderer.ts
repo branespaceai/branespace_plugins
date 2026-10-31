@@ -2,6 +2,7 @@ import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import type { IsoMedia } from "../media/iso";
 import type { SourceLookup } from "../media/source";
 import { VideoReader } from "../media/videoReader";
+import { createCanvas } from "../render/canvas";
 import { Compositor } from "../render/compositor";
 import { buildLayers, clipsNeededAt, mediaTimeFor } from "../render/layers";
 import { clipEnd, isGenerated, timelineDuration, type TimelineClip, type TimelineDocument } from "../timeline/model";
@@ -17,9 +18,34 @@ export interface RenderFacts {
   width: number; height: number; fps: number; frames: number; duration_ms: number; size_bytes: number;
   video_codec: string; audio_codec: string | null; video_bitrate: number; render_ms: number;
 }
+export interface RenderResult { file: File; facts: RenderFacts }
+/** The mixed program audio as planar stereo f32 at RENDER_SAMPLE_RATE: the only form that can cross into a worker. */
+export interface MixedAudio { left: Float32Array; right: Float32Array; sampleRate: number }
+export const RENDER_SAMPLE_RATE = 48000;
 const MAX_EXPORT_US = 20 * 60 * 1_000_000;
 const FRAME_WAIT_MS = 4;
 const FRAME_WAIT_LIMIT = 6_000;
+
+function exportDuration(document: TimelineDocument): number { return Math.min(timelineDuration(document), MAX_EXPORT_US); }
+function audioConfigFor(bitrate: number): AudioEncoderConfig {
+  return { codec: "mp4a.40.2", sampleRate: RENDER_SAMPLE_RATE, numberOfChannels: 2, bitrate };
+}
+async function audioEncodable(bitrate: number): Promise<boolean> {
+  return typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported(audioConfigFor(bitrate))).supported === true;
+}
+/** The planes of a mixed buffer; a mono mix hands the same plane out twice. */
+export function planesOf(buffer: AudioBuffer): MixedAudio {
+  const left = buffer.getChannelData(0);
+  return { left, right: buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left, sampleRate: buffer.sampleRate };
+}
+/** Mixes the program audio on this thread (the offline audio context exists only here); null when nothing is audible or AAC cannot be encoded. */
+export async function mixProgramAudio(document: TimelineDocument, sources: RenderSources, options: RenderOptions): Promise<MixedAudio | null> {
+  const duration_us = exportDuration(document);
+  if (duration_us <= 0 || !(await audioEncodable(options.audioBitrate))) return null;
+  options.onProgress?.(0, "Mixing audio");
+  const mixed = await mixTimelineAudio(document, sources, duration_us, RENDER_SAMPLE_RATE, options.signal, (fraction) => options.onProgress?.(fraction * 0.1, "Mixing audio"));
+  return mixed ? planesOf(mixed) : null;
+}
 
 /** Pulls frames in order from a streaming reader so each export frame costs one decode, not a keyframe re-decode. */
 class ExportLane {
@@ -47,24 +73,25 @@ class ExportLane {
   dispose(): void { this.reader.dispose(); for (const frame of this.pending) frame.close(); this.current?.close(); this.pending = []; this.current = null; }
 }
 
-/** Renders the timeline to an MP4 in memory: compositor frames through VideoEncoder, mixed audio through AudioEncoder, mp4-muxer container. */
-export async function renderTimeline(document: TimelineDocument, sources: RenderSources, options: RenderOptions): Promise<{ file: File; facts: RenderFacts }> {
+/**
+ * Encodes the timeline to an MP4: compositor frames through VideoEncoder, the mixed planes through AudioEncoder,
+ * mp4-muxer container. Runs on the main thread or in the render worker (an OffscreenCanvas when there is no document).
+ */
+export async function encodeTimeline(document: TimelineDocument, sources: RenderSources, options: RenderOptions, mixed: MixedAudio | null): Promise<RenderResult> {
   const started = performance.now();
-  const duration_us = Math.min(timelineDuration(document), MAX_EXPORT_US);
+  const duration_us = exportDuration(document);
   if (duration_us <= 0) throw new Error("The timeline is empty.");
   if (typeof VideoEncoder === "undefined") throw new Error("WebCodecs encoding is not available in this browser.");
   const { width, height, fps, signal } = options;
   const videoConfig: VideoEncoderConfig = { codec: height > 1080 ? "avc1.640033" : "avc1.640028", width, height, bitrate: options.videoBitrate, framerate: fps, avc: { format: "avc" } };
   const support = await VideoEncoder.isConfigSupported(videoConfig);
   if (!support.supported) throw new Error(`The browser cannot encode H.264 at ${width} x ${height}.`);
-  const audioConfig: AudioEncoderConfig = { codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2, bitrate: options.audioBitrate };
-  const canEncodeAudio = typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported(audioConfig)).supported === true;
-  options.onProgress?.(0, "Mixing audio");
-  const mixed = canEncodeAudio ? await mixTimelineAudio(document, sources, duration_us, 48000, signal, (fraction) => options.onProgress?.(fraction * 0.1, "Mixing audio")) : null;
+  const audioConfig = audioConfigFor(options.audioBitrate);
+  const audio = mixed && (await audioEncodable(options.audioBitrate)) ? mixed : null;
   const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: "in-memory",
-    video: { codec: "avc", width, height, frameRate: fps }, ...(mixed ? { audio: { codec: "aac", numberOfChannels: 2, sampleRate: 48000 } } : {}) });
+    video: { codec: "avc", width, height, frameRate: fps }, ...(audio ? { audio: { codec: "aac", numberOfChannels: 2, sampleRate: RENDER_SAMPLE_RATE } } : {}) });
   const failures: string[] = [];
-  const canvas = document_createCanvas(width, height);
+  const canvas = createCanvas(width, height);
   const compositor = new Compositor(canvas);
   const lanes = new Map<string, ExportLane>();
   const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (error) => failures.push(error.message) });
@@ -101,18 +128,17 @@ export async function renderTimeline(document: TimelineDocument, sources: Render
     }
     await encoder.flush();
     encoder.close();
-    if (mixed) {
+    if (audio) {
       options.onProgress?.(0.96, "Encoding audio");
       const audioEncoder = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (error) => failures.push(error.message) });
       audioEncoder.configure(audioConfig);
-      const step = 1024; const total = Math.min(mixed.length, Math.ceil((duration_us / 1_000_000) * 48000));
-      const left = mixed.getChannelData(0); const right = mixed.numberOfChannels > 1 ? mixed.getChannelData(1) : left;
+      const step = 1024; const total = Math.min(audio.left.length, audio.right.length, Math.ceil((duration_us / 1_000_000) * RENDER_SAMPLE_RATE));
       for (let offset = 0; offset < total; offset += step) {
         if (signal?.aborted) throw new Error("Render cancelled.");
         const count = Math.min(step, total - offset);
         const data = new Float32Array(count * 2);
-        for (let frame = 0; frame < count; frame++) { data[frame * 2] = left[offset + frame]!; data[frame * 2 + 1] = right[offset + frame]!; }
-        audioEncoder.encode(new AudioData({ format: "f32", sampleRate: 48000, numberOfChannels: 2, numberOfFrames: count, timestamp: Math.round((offset * 1_000_000) / 48000), data }));
+        for (let frame = 0; frame < count; frame++) { data[frame * 2] = audio.left[offset + frame]!; data[frame * 2 + 1] = audio.right[offset + frame]!; }
+        audioEncoder.encode(new AudioData({ format: "f32", sampleRate: RENDER_SAMPLE_RATE, numberOfChannels: 2, numberOfFrames: count, timestamp: Math.round((offset * 1_000_000) / RENDER_SAMPLE_RATE), data }));
         if (audioEncoder.encodeQueueSize > 16) await new Promise((resolve) => setTimeout(resolve, FRAME_WAIT_MS));
       }
       await audioEncoder.flush();
@@ -125,15 +151,16 @@ export async function renderTimeline(document: TimelineDocument, sources: Render
     const file = new File([buffer], `cutroom-render-${height}p.mp4`, { type: "video/mp4" });
     options.onProgress?.(1, "Done");
     return { file, facts: { width, height, fps, frames: totalFrames, duration_ms: Math.round(duration_us / 1000), size_bytes: buffer.byteLength,
-      video_codec: videoConfig.codec, audio_codec: mixed ? "mp4a.40.2" : null, video_bitrate: options.videoBitrate, render_ms: Math.round(performance.now() - started) } };
+      video_codec: videoConfig.codec, audio_codec: audio ? "mp4a.40.2" : null, video_bitrate: options.videoBitrate, render_ms: Math.round(performance.now() - started) } };
   } finally {
     for (const lane of lanes.values()) lane.dispose();
     if (encoder.state !== "closed") encoder.close();
     compositor.dispose();
   }
 }
-function document_createCanvas(width: number, height: number): HTMLCanvasElement {
-  const canvas = window.document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
-  return canvas;
+/** Renders the timeline on this thread: the audio mix, then the encode. The v3 editor and the tests use it; the application host renders in its worker. */
+export async function renderTimeline(document: TimelineDocument, sources: RenderSources, options: RenderOptions): Promise<RenderResult> {
+  if (exportDuration(document) <= 0) throw new Error("The timeline is empty.");
+  const mixed = await mixProgramAudio(document, sources, options);
+  return encodeTimeline(document, sources, options, mixed);
 }

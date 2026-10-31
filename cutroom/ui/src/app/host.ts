@@ -1,8 +1,10 @@
 import type { Accessor, JSX } from "solid-js";
 import type { Document } from "../bridge/validation";
+import type { RenderOptions, RenderResult, RenderSources } from "../export/renderer";
 import type { InspectorRow } from "../panels/Inspector";
 import type { TimelineDocument } from "../timeline/model";
 import type { SessionMedia, Selection } from "./App";
+import type { FileOutcome } from "./files";
 import type { TimelineState } from "./timelineState";
 
 /** The project the cut follows: its label and record document (name, format, frame rate). */
@@ -20,9 +22,10 @@ export interface StudioHandle {
   report(text: string, error?: boolean): void;
 }
 /**
- * Where the Studio runs. The workspace host (bridge v1) lists records and opens the host forms; it cannot write
- * a cut. The editor host (bridge v3) binds one project record, loads its saved cut and saves through the
- * reviewed propose_update path. The Studio itself only edits.
+ * Where the Studio runs. The application host (bridge v5) lists records, opens the host forms, keeps cuts as
+ * project files on the person's computer, exports renders and renders in a worker. The editor host (bridge v3)
+ * binds one project record, loads its saved cut and saves through the reviewed propose_update path. The Studio
+ * itself only edits.
  */
 export interface StudioHost {
   kind: "workspace" | "editor";
@@ -46,4 +49,12 @@ export interface StudioHost {
   libraryCount(): number;
   toolbar(): JSX.Element;
   footer(): JSX.Element;
+  /** Requests the bridge allows in one mount; absent when the profile has no lifetime budget (the v5 application host). */
+  requestBudget?: number;
+  /** A menu rendered first in the toolbar (the application host's File menu). Created once. */
+  menu?(): JSX.Element;
+  /** Renders the cut away from this thread (the application host's worker); the Studio renders here when absent. */
+  render?(document: TimelineDocument, sources: RenderSources, options: RenderOptions): Promise<RenderResult>;
+  /** Hands a rendered file to the person through the host's Export; absent when the host cannot write files. */
+  exportFile?(file: File): Promise<FileOutcome>;
 }

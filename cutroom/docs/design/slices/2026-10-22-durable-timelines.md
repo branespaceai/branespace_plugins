@@ -3,8 +3,8 @@
 Date: 2026-10-22 (started 2026-10-17). Mode: R&D. Status: built and
 verified as recorded below; not committed. Plugin version 0.5.0, shared
 with two sibling slices built in the same checkout (see "Shared
-checkout"). Companion to `2026-10-17-phase6-contextual-views.md` and
-section 3 of `2026-10-16-semantic-yield.md`.
+checkout"). Companion to `../phases/2026-10-17-phase6-contextual-views.md` and
+section 3 of `../phases/2026-10-16-semantic-yield.md`.
 
 ## Why
 

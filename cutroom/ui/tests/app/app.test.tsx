@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render } from "solid-js/web";
-import { StudioWorkspace } from "../src/app/workspaceHost";
-import type { StudioBridge } from "../src/bridge/client";
-import { mediaType, projectType } from "../src/app/config";
-import type { Document, RecordPage, RecordRead, RecordSummary } from "../src/bridge/validation";
+import { StudioWorkspace } from "../../src/app/workspaceHost";
+import type { StudioBridge } from "../../src/bridge/client";
+import { mediaType, projectType } from "../../src/app/config";
+import type { Document, RecordPage, RecordRead, RecordSummary } from "../../src/bridge/validation";
 
 const cleanups: (() => void)[] = [];
 beforeEach(() => {
@@ -51,7 +51,7 @@ describe("studio application", () => {
     expect(bridge.query).toHaveBeenCalledWith(projectType.id, null);
     expect(bridge.query).toHaveBeenCalledWith(mediaType.id, null);
     expect(document.querySelectorAll(".studio-row")).toHaveLength(2);
-    expect(document.body.textContent).toContain("Requests 2 of 1024");
+    expect(document.body.textContent).toContain("Requests 2 ·");
   });
 
   it("reads the selected project once and shows its format in the inspector and monitor", async () => {

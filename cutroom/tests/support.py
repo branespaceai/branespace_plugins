@@ -5,11 +5,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "ai.branespace.cutroom"
-VIEW_TYPE_ID = "cutroom.studio.view.v1"
+VIEW_TYPE_ID = "cutroom.studio.view.v2"
 RECORD_TYPE_IDS = ("cutroom.project.v1", "cutroom.media.v1")
 RECORD_OPERATIONS = ["query", "read", "present_create", "present_update", "present_delete"]
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
+WORKER_PATH = "web/render_worker.js"
+WORKER_RESOURCE_ID = "render.worker"
+FILE_ACCESS = ["export", "open", "save"]
 CONTEXTUAL_VIEWS = {
     "cutroom.project_card.contextual.v1": {
         "record_type_id": "cutroom.project.v1",
@@ -33,6 +36,7 @@ CONTEXTUAL_VIEWS = {
 RUNTIME_ARTIFACTS = [
     SCRIPT_PATH,
     STYLE_PATH,
+    WORKER_PATH,
     *(
         path
         for view in CONTEXTUAL_VIEWS.values()

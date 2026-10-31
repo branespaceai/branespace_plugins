@@ -1,16 +1,16 @@
 import type { ShapeSpec } from "../timeline/effects";
+import { context2d, createCanvas, type RasterCanvas } from "./canvas";
 
-const cache = new Map<string, HTMLCanvasElement>();
+const cache = new Map<string, RasterCanvas>();
 const CACHE_LIMIT = 12;
 
 /** Rasterises a shape centred on a transparent canvas the size of the program frame; the clip transform moves, scales and rotates it. */
-export function rasterShape(spec: ShapeSpec, width: number, height: number): HTMLCanvasElement {
+export function rasterShape(spec: ShapeSpec, width: number, height: number): RasterCanvas {
   const key = `${width}x${height}:${JSON.stringify(spec)}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const canvas = document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
-  const context = canvas.getContext("2d");
+  const canvas = createCanvas(width, height);
+  const context = context2d(canvas);
   if (!context) { cache.set(key, canvas); return canvas; }
   const w = (spec.width_milli / 1000) * width;
   const h = (spec.height_milli / 1000) * height;

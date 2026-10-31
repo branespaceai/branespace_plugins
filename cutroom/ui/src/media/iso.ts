@@ -10,8 +10,8 @@ export interface AudioTrackInfo {
   id: number; codec: string; sampleRate: number; channels: number; description: Uint8Array | null;
   duration_us: number; samples: SampleRef[];
 }
-/** A parsed ISO base media file (MP4, MOV, M4A). Sample bytes stay in the file until a reader asks for them. */
-export interface IsoMedia { file: File; movie: Movie; container: string; duration_us: number; fragmented: boolean; video: VideoTrackInfo | null; audio: AudioTrackInfo | null }
+/** A parsed ISO base media file (MP4, MOV, M4A). Sample bytes stay in the file until a reader asks for them; plain data plus the File, so it can cross into a worker. */
+export interface IsoMedia { file: File; container: string; duration_us: number; fragmented: boolean; video: VideoTrackInfo | null; audio: AudioTrackInfo | null }
 
 const CHUNK_BYTES = 4 * 1_048_576;
 type BoxLike = { write(stream: DataStream): void };
@@ -78,7 +78,7 @@ export function openIsoMedia(file: File, onProgress?: (fraction: number) => void
         const video = movie.videoTracks[0] ? videoInfo(parser, movie.videoTracks[0]) : null;
         const audio = movie.audioTracks[0] ? audioInfo(parser, movie.audioTracks[0]) : null;
         const duration = movie.timescale ? microseconds(movie.duration, movie.timescale) : Math.max(video?.duration_us ?? 0, audio?.duration_us ?? 0);
-        resolve({ file, movie, container: movie.brands.includes("qt  ") ? "mov" : "mp4", duration_us: duration, fragmented: movie.isFragmented, video, audio });
+        resolve({ file, container: movie.brands.includes("qt  ") ? "mov" : "mp4", duration_us: duration, fragmented: movie.isFragmented, video, audio });
       } catch (error) { reject(error instanceof Error ? error : new Error(String(error))); }
     };
     parser.onError = (module, message) => fail(new Error(`${module}: ${message}`));

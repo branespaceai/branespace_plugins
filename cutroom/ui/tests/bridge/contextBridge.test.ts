@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mediaPlayerViewTypeId, mediaType, pluginId, projectCardViewTypeId, projectType } from "../src/app/config";
-import { createContextBridge, protocol, type ContextBridge } from "../src/contextual/bridge";
-import { parseContextRead } from "../src/contextual/context";
+import { mediaPlayerViewTypeId, mediaType, pluginId, projectCardViewTypeId, projectType } from "../../src/app/config";
+import { createContextBridge, protocol, type ContextBridge } from "../../src/contextual/bridge";
+import { parseContextRead } from "../../src/contextual/context";
 
 const DIGEST = `sha256:${"d".repeat(64)}`;
 const NONCE = "mount-3";

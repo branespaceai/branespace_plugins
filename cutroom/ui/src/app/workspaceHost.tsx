@@ -14,9 +14,9 @@ const outcomeMessages: Record<string, string> = {
   unavailable: "This operation is currently unavailable.",
   outcome_unknown: "The operation outcome is unknown. Check its exact state in Branespace before deciding what to do.",
 };
-const CANNOT_SAVE = "This workspace cannot save the cut; it lives in this tab until you close it. Open the project's Cutroom editor from its particle to keep a cut.";
+const CANNOT_SAVE = "File \u203a Save keeps a cut made here as a project file on your computer; the project's Cutroom editor, opened from its particle, saves a cut into the record.";
 
-/** The workspace view's host (bridge v1): record lists, host forms, and no way to write a cut. */
+/** The record side of the workspace host: record lists and host forms over the Studio bridge. The application host adds files and the worker. */
 export function createWorkspaceHost(bridge: StudioBridge): StudioHost {
   const [ready, setReady] = createSignal(bridge.isReady());
   const [closed, setClosed] = createSignal(false);
@@ -139,7 +139,7 @@ export function createWorkspaceHost(bridge: StudioBridge): StudioHost {
     footer: () => <span>{CANNOT_SAVE}</span>,
   };
 }
-/** The workspace view: the Studio over the Shell's v1 record bridge. */
+/** The Studio over a record bridge alone, as the tests mount it; the shipped entry wraps it in the application host. */
 export function StudioWorkspace(props: { bridge: StudioBridge }) {
   const host = createWorkspaceHost(props.bridge);
   return <StudioApp host={host} />;

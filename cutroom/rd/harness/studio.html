@@ -8,6 +8,8 @@ button{font:inherit;padding:4px 8px} .bar[hidden]{display:none}
 </style>
 <div class="bar"><strong>Cutroom Studio harness</strong> <span id="mode"></span>
   <button id="seed">Seed sample records</button> <button id="clear">Clear records</button> <span id="count"></span></div>
+<div class="bar" id="fileDialog" hidden><strong>Host file dialog (simulated)</strong> <span id="fileDialogText"></span>
+  <button id="fileConfirm">Confirm</button> <button id="fileCancel">Cancel</button></div>
 <div class="bar" id="filesBar" hidden><span>Test files (same-origin frame):</span>
   <button id="dropPng">Drop a test PNG</button> <button id="dropWav">Drop a test WAV</button>
   <label>Forward files from disk: <input id="forward" type="file" multiple></label> <span id="filesState"></span></div>
@@ -18,15 +20,20 @@ const params = new URLSearchParams(location.search);
 const frameMode = params.get("frame") === "url" ? "url" : "srcdoc";
 // files=1 relaxes the sandbox to allow-same-origin so this page can hand generated or chosen files to the bin; it is NOT the Shell's frame.
 const filesMode = params.get("files") === "1" && frameMode === "srcdoc";
-document.getElementById("mode").textContent = `frame=${frameMode}${filesMode ? " files=1 (same-origin test frame, not the Shell's)" : ""} (add ?frame=url for the exact Shell frame in Chrome, ?files=1 for test-file drops)`;
+document.getElementById("mode").textContent = `bridge v5 · frame=${frameMode}${filesMode ? " files=1 (same-origin test frame, not the Shell's)" : ""} (add ?frame=url for a URL-sourced frame in Chrome, ?files=1 for test-file drops)`;
 const logNode = document.getElementById("log");
 const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; logNode.scrollTop = logNode.scrollHeight; console.info("[harness]", line); };
 const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
 const HOST = "branespace.sandbox_view.host.v1";
 const PLUGIN_ID = "ai.branespace.cutroom";
-const VIEW_TYPE_ID = "cutroom.studio.view.v1";
+const VIEW_TYPE_ID = "cutroom.studio.view.v2";
+const APP = "branespace.sandbox_view.bridge.v5";
 const DIGEST = "sha256:" + "0".repeat(64);
+// v5 file host, simulated: destination tokens map to a FileSystemFileHandle when the browser has pickers, else null.
+let workerSource = null;
+const targets = new Map();
+let targetSequence = 0;
 
 // ------------------------------------------------------------ fake record host (session memory only)
 const store = { "cutroom.project.v1": [], "cutroom.media.v1": [] };
@@ -77,6 +84,33 @@ function promptDocument(typeId, existing) {
   }
   return base;
 }
+// One simulated host dialog at a time; Confirm carries the user activation a picker or a download needs.
+function fileDialog(text, confirmLabel, action) {
+  const bar = document.getElementById("fileDialog");
+  if (!bar.hidden) return Promise.resolve({ outcome: "refused" });
+  bar.hidden = false;
+  document.getElementById("fileDialogText").textContent = text;
+  const confirm = document.getElementById("fileConfirm"); const cancel = document.getElementById("fileCancel");
+  confirm.textContent = confirmLabel;
+  return new Promise((resolve) => {
+    const finish = (value) => { bar.hidden = true; confirm.onclick = null; cancel.onclick = null; log("file dialog ->", value.outcome, value.name ?? ""); resolve(value); };
+    cancel.onclick = () => finish({ outcome: "cancelled" });
+    confirm.onclick = () => { confirm.onclick = null; action().then(finish, (error) => finish({ outcome: error && error.name === "AbortError" ? "cancelled" : "refused" })); };
+  });
+}
+async function pickFile() {
+  if (window.showOpenFilePicker) {
+    const [handle] = await window.showOpenFilePicker({ multiple: false });
+    return { file: await handle.getFile(), handle };
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input"); input.type = "file"; input.style.display = "none";
+    input.onchange = () => { const file = input.files && input.files[0]; input.remove(); resolve(file ? { file, handle: null } : null); };
+    input.oncancel = () => { input.remove(); resolve(null); };
+    document.body.append(input); input.click();
+  });
+}
+async function writeTo(handle, blob) { const writable = await handle.createWritable(); await writable.write(blob); await writable.close(); }
 function handleRequest(message, reply) {
   const typeId = message.record_type_id;
   const records = store[typeId];
@@ -119,15 +153,49 @@ function handleRequest(message, reply) {
       if (!window.confirm(`Host confirmation (simulated): remove ${record.label}?`)) return outcome("cancelled");
       removeRecord(typeId, record); return outcome("completed");
     }
+    case "assets.read": {
+      if (message.resource_id !== "render.worker" || workerSource === null) return fail("not_found", "Unknown resource.");
+      return ok({ resourceId: "render.worker", kind: "worker", blob: new Blob([workerSource], { type: "text/javascript" }) });
+    }
+    case "files.open":
+      return fileDialog("Open a Cutroom project file from this computer.", "Choose file", async () => {
+        const picked = await pickFile();
+        if (!picked) return { outcome: "cancelled" };
+        const target = `harness-target-${++targetSequence}`; targets.set(target, picked.handle);
+        return { outcome: "opened", name: picked.file.name, mediaType: picked.file.type || "application/octet-stream", blob: picked.file, target };
+      }).then(ok);
+    case "files.save": case "files.export": {
+      const known = message.target ? targets.get(message.target) : undefined;
+      if (message.target && known === undefined) return ok({ outcome: "refused" });
+      const verb = message.method === "files.export" ? "Export" : known ? "Replace the contents of" : "Save";
+      return fileDialog(`${verb} ${message.name} (${message.blob.size} bytes).`, known ? "Save" : window.showSaveFilePicker ? "Choose destination" : "Download a copy", async () => {
+        if (known) { await writeTo(known, message.blob); return { outcome: "saved", name: known.name, target: message.target }; }
+        if (window.showSaveFilePicker) {
+          const handle = await window.showSaveFilePicker({ suggestedName: message.name });
+          await writeTo(handle, message.blob);
+          if (message.method === "files.export") return { outcome: "saved", name: handle.name };
+          const target = `harness-target-${++targetSequence}`; targets.set(target, handle);
+          return { outcome: "saved", name: handle.name, target };
+        }
+        const url = URL.createObjectURL(message.blob); const link = document.createElement("a"); link.href = url; link.download = message.name;
+        document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        return { outcome: "download_started" };
+      }).then(ok);
+    }
+    case "files.release": {
+      if (!message.target || !targets.has(message.target)) return ok({ outcome: "refused" });
+      targets.delete(message.target); return ok({ outcome: "released" });
+    }
     default: return fail("invalid_request", "Unsupported method in the harness.");
   }
 }
 
-// ------------------------------------------------------------ frame protocol replay
+// ------------------------------------------------------------ frame protocol replay (bridge v5: the fixed application host)
 (async () => {
   const script = new Uint8Array(await (await fetch("/web/cutroom.js", { cache: "no-store" })).arrayBuffer());
   const style = new Uint8Array(await (await fetch("/web/cutroom.css", { cache: "no-store" })).arrayBuffer());
-  log("assets", script.length, style.length);
+  workerSource = await (await fetch("/web/render_worker.js", { cache: "no-store" })).text();
+  log("assets", script.length, style.length, "worker", workerSource.length);
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", filesMode ? "allow-scripts allow-same-origin" : "allow-scripts");
   frame.referrerPolicy = "no-referrer";
@@ -141,30 +209,31 @@ function handleRequest(message, reply) {
     log(stamp(), "frame loaded");
     const control = new MessageChannel();
     control.port1.onmessage = (event) => {
-      log(stamp(), "control <-", event.data.kind);
+      log(stamp(), "control <-", event.data.kind, event.data.message ?? "");
       if (event.data && event.data.kind === "ready") {
         const app = new MessageChannel();
         app.port1.onmessage = (ev) => {
           const d = ev.data;
-          if (!d || d.protocol !== "branespace.sandbox_view.bridge.v1" || d.mount_nonce !== nonce) { log(stamp(), "invalid app message", d); return; }
+          if (!d || d.protocol !== APP || d.mount_nonce !== nonce) { log(stamp(), "invalid app message", d); return; }
           if (d.kind === "ready") { log(stamp(), "app ready"); return; }
+          if (d.kind === "terminate") { log(stamp(), "app terminated"); return; }
           if (d.kind !== "request" || typeof d.request_id !== "string") { log(stamp(), "unexpected app message", d.kind); return; }
-          log(stamp(), "request", d.method, d.record_type_id ?? "");
-          try {
-            handleRequest(d, (reply) => app.port1.postMessage({ protocol: d.protocol, mount_nonce: nonce, request_id: d.request_id, ...reply }));
-          } catch (error) { log("handler error", String(error)); }
+          log(stamp(), "request", d.request_id, d.method, d.record_type_id ?? d.resource_id ?? d.name ?? "");
+          const reply = (value) => app.port1.postMessage({ protocol: APP, mount_nonce: nonce, request_id: d.request_id, ...value });
+          Promise.resolve().then(() => handleRequest(d, reply)).catch((error) => { log("handler error", String(error)); reply({ kind: "error", code: "internal_error", message: String(error) }); });
         };
         app.port1.start();
-        control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: VIEW_TYPE_ID, script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
+        control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: VIEW_TYPE_ID, application_protocol: APP,
+          file_access: ["open", "save", "export"], worker_access: true, script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
       }
     };
     control.port1.start();
     frame.contentWindow.postMessage({ protocol: HOST, kind: "challenge", challenge }, "*", [control.port2]);
   });
   if (frameMode === "url") {
-    frame.src = "/rd/harness/host.html";
+    frame.src = "/rd/harness/app-host.html";
   } else {
-    const hostHtml = await (await fetch("/rd/harness/host.html", { cache: "no-store" })).text();
+    const hostHtml = await (await fetch("/rd/harness/app-host.html", { cache: "no-store" })).text();
     const patched = hostHtml.replace("var expectedParentOrigin = new URL(initialLocation).origin;", "var expectedParentOrigin = " + JSON.stringify(location.origin) + ";");
     if (patched === hostHtml) log("WARNING: origin line not patched");
     frame.srcdoc = patched;

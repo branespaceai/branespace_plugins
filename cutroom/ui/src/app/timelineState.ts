@@ -106,6 +106,11 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     setDocument(history.reset(next)); sync(); setSelectedClipId(null); setPlayheadSignal(0); setShownProperty(null);
     return true;
   }
+  /** Installs a cut opened from a file as an undoable step: a wrong Open is one Undo away, and no dialog is needed. */
+  function openCut(next: TimelineDocument) {
+    dragBase = null;
+    commit(next); setSelectedClipId(null); setPlayheadSignal(0); setShownProperty(null);
+  }
   function undo() { setDocument(history.undo()); sync(); setSelectedClipId(null); }
   function redo() { setDocument(history.redo()); sync(); setSelectedClipId(null); }
   function applySettings(next: Partial<TimelineSettings>) {
@@ -194,7 +199,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   const selectedOnVideoTrack = createMemo(() => { const clip = selectedClip(); return clip ? document().tracks[clip.track]?.kind === "video" : false; });
 
   return { document, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
-    addSource, load, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
+    addSource, load, openCut, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
     editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle, editShape, newShape,
     selectedClip, selectedMedia, selectedOnVideoTrack };
 }

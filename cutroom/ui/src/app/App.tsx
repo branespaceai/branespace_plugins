@@ -1,7 +1,7 @@
 import { Button, DropdownMenu, Icon } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { Document } from "../bridge/validation";
-import { renderTimeline, type RenderFacts } from "../export/renderer";
+import { renderTimeline, type RenderResult } from "../export/renderer";
 import { generateArtwork, type Artwork } from "../media/artwork";
 import { inspectFile, type MediaFacts } from "../media/inspect";
 import { generateSampleClip } from "../media/sample";
@@ -16,7 +16,8 @@ import { Splitter } from "../panels/Splitter";
 import { StudioIcon } from "../panels/icons";
 import { Timeline } from "../panels/Timeline";
 import type { TimelineSettings } from "../timeline/model";
-import { formats, projectFrame, requestBudget, title } from "./config";
+import { formats, projectFrame, title } from "./config";
+import { fileOutcomeMessage, outcomeIsTrouble } from "./files";
 import type { InspectorView, StudioHandle, StudioHost } from "./host";
 import { DEFAULT_PRESET, MIN_SIDE_PX, MIN_TIMELINE_PX, PRESET_IDS, PRESETS, RAIL_PX, clampLayout, gridTemplate, matchingPreset, panelShown, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized,
   type PanelId, type ResizablePanel, type Viewport, type WorkspaceLayout, type WorkspacePreset } from "./layout";
@@ -64,8 +65,10 @@ export function StudioApp(props: { host: StudioHost }) {
   const [renderOpen, setRenderOpen] = createSignal(false);
   const [renderBusy, setRenderBusy] = createSignal(false);
   const [renderProgress, setRenderProgress] = createSignal({ fraction: 0, stage: "" });
-  const [renderResult, setRenderResult] = createSignal<{ file: File; facts: RenderFacts } | null>(null);
+  const [renderResult, setRenderResult] = createSignal<RenderResult | null>(null);
   const [renderError, setRenderError] = createSignal<string | null>(null);
+  const [exporting, setExporting] = createSignal(false);
+  const [exportState, setExportState] = createSignal<{ text: string; error: boolean } | null>(null);
   let renderAbort: AbortController | null = null;
   let disposed = false;
   let relinkTarget: string | null = null;
@@ -81,6 +84,7 @@ export function StudioApp(props: { host: StudioHost }) {
   host.attach(handle);
   const library = host.library();
   const libraryTools = host.libraryTools?.();
+  const menu = host.menu?.();
   const toolbar = host.toolbar();
   const footer = host.footer();
   const inspectorPanel = host.inspectorPanel?.();
@@ -143,14 +147,15 @@ export function StudioApp(props: { host: StudioHost }) {
   }
   async function startRender(request: RenderRequest) {
     if (renderBusy()) return;
-    setRenderBusy(true); setRenderError(null); setRenderResult(null); setRenderProgress({ fraction: 0, stage: "Preparing" });
+    setRenderBusy(true); setRenderError(null); setRenderResult(null); setExportState(null); setRenderProgress({ fraction: 0, stage: "Preparing" });
     renderAbort = new AbortController();
     try {
-      const result = await renderTimeline(timeline.document(), timeline.programSources, { ...request, audioBitrate: 128_000, signal: renderAbort.signal,
+      // The host renders in its worker when it has one; otherwise the frame loop runs here.
+      const result = await (host.render ?? renderTimeline)(timeline.document(), timeline.programSources, { ...request, audioBitrate: 128_000, signal: renderAbort.signal,
         onProgress: (fraction, stage) => setRenderProgress({ fraction, stage }) });
       if (disposed) return;
       setRenderResult(result);
-      report(`Rendered ${result.file.name} in memory (${(result.facts.size_bytes / 1048576).toFixed(1)} MB).`);
+      report(`Rendered ${result.file.name} (${(result.facts.size_bytes / 1048576).toFixed(1)} MB)${host.exportFile ? "; export it from the Render sheet." : " in memory."}`);
     } catch (error) {
       if (!disposed) { setRenderError(error instanceof Error ? error.message : "The render failed."); report("The render did not complete.", true); }
     } finally { if (!disposed) { setRenderBusy(false); renderAbort = null; } }
@@ -161,6 +166,18 @@ export function StudioApp(props: { host: StudioHost }) {
     setRenderOpen(false);
     await addFiles([result.file]);
     setMonitorMode("source");
+  }
+  async function exportResult() {
+    const result = renderResult();
+    if (!result || !host.exportFile || exporting()) return;
+    setExporting(true); setExportState({ text: "Branespace is confirming the export…", error: false });
+    try {
+      const outcome = await host.exportFile(result.file);
+      if (disposed) return;
+      setExportState({ text: fileOutcomeMessage(outcome, result.file.name), error: outcomeIsTrouble(outcome) });
+    } catch (error) {
+      if (!disposed) setExportState({ text: error instanceof Error ? error.message : "The export failed.", error: true });
+    } finally { if (!disposed) setExporting(false); }
   }
   function copyProjectJson() {
     const text = JSON.stringify(timeline.document(), null, 1);
@@ -297,6 +314,8 @@ export function StudioApp(props: { host: StudioHost }) {
         <span class="studio-toolbar-readout studio-mono">{projectReadout()}</span>
       </div>
       <div class="studio-toolbar-actions">
+        {menu}
+        <Show when={menu}><span class="studio-toolbar-divider" aria-hidden="true" /></Show>
         <DropdownMenu placement="bottom-end" gutter={4}>
           <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="studio-workspace-trigger" aria-label="Workspace" title="Workspace layouts">
             <StudioIcon name="layout" />{activePreset() ? PRESETS[activePreset()!].label : "Custom"}<Icon name="chevron" />
@@ -361,12 +380,13 @@ export function StudioApp(props: { host: StudioHost }) {
     <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFrame={frame}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}
       onStart={(request) => void startRender(request)} onCancel={cancelRender} onClose={() => { if (!renderBusy()) setRenderOpen(false); }}
-      onPlayResult={() => void playRenderResult()} onCopyProject={copyProjectJson} />
+      onPlayResult={() => void playRenderResult()} onCopyProject={copyProjectJson}
+      exportable={host.exportFile !== undefined} exporting={exporting} exportState={exportState} onExport={() => void exportResult()} />
     <input ref={relinkInput} type="file" accept={ACCEPT} class="br-sr-only" aria-label="Choose the original file to relink"
       onChange={(event) => { const file = event.currentTarget.files?.[0]; const target = relinkTarget; relinkTarget = null; event.currentTarget.value = ""; if (file && target) void addFiles([file], target); }} />
     <footer class="studio-status">
       <p classList={{ "studio-status-text": true, "br-error": status().error }} role="status" aria-live="polite">{status().text}</p>
-      <p class="studio-status-meta studio-mono">{host.closed() ? "Connection closed." : `Requests ${host.requests()} of ${requestBudget}`} · {timeline.document().clips.length} clips{timeline.historyState().canUndo ? " · undo available" : ""} · {footer}</p>
+      <p class="studio-status-meta studio-mono">{host.closed() ? "Connection closed." : `Requests ${host.requests()}${host.requestBudget ? ` of ${host.requestBudget}` : ""}`} · {timeline.document().clips.length} clips{timeline.historyState().canUndo ? " · undo available" : ""} · {footer}</p>
     </footer>
   </main>;
 }

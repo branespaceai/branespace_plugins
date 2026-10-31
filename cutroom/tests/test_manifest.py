@@ -7,6 +7,7 @@ import tomllib
 import unittest
 
 from tests.support import (
+    FILE_ACCESS,
     PLUGIN_ID,
     RECORD_OPERATIONS,
     RECORD_TYPE_IDS,
@@ -15,6 +16,8 @@ from tests.support import (
     SCRIPT_PATH,
     STYLE_PATH,
     VIEW_TYPE_ID,
+    WORKER_PATH,
+    WORKER_RESOURCE_ID,
     manifest,
 )
 
@@ -96,8 +99,20 @@ class ManifestTests(unittest.TestCase):
         )
         self.assertEqual(view["script_path"], SCRIPT_PATH)
         self.assertEqual(view["style_path"], STYLE_PATH)
-        for key in ("bridge_version", "placement", "operation_access", "subject_access"):
+        # The ADR-153 v5 application profile: physical files and one worker resource.
+        self.assertEqual(view["bridge_version"], 5)
+        self.assertEqual(view["placement"], "workspace")
+        self.assertEqual(view["file_access"], FILE_ACCESS)
+        self.assertIs(view["worker_access"], True)
+        self.assertEqual(
+            view["resources"],
+            [{"resource_id": WORKER_RESOURCE_ID, "path": WORKER_PATH, "kind": "worker"}],
+        )
+        for key in ("operation_access", "subject_access", "tool_result_access"):
             self.assertNotIn(key, view)
+        for contextual in views[1:]:
+            for key in ("file_access", "worker_access", "resources"):
+                self.assertNotIn(key, contextual)
         self.assertLessEqual(len(view["title"].encode()), 128)
         self.assertLessEqual(len(view["description"].encode()), 1024)
         self.assertEqual(

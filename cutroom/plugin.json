@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -35,6 +35,7 @@
   "runtime_artifacts": [
     "web/cutroom.js",
     "web/cutroom.css",
+    "web/render_worker.js",
     "web/project_card.js",
     "web/project_card.css",
     "web/media_player.js",
@@ -1729,11 +1730,26 @@
   ],
   "view_types": [
     {
-      "view_type_id": "cutroom.studio.view.v1",
+      "view_type_id": "cutroom.studio.view.v2",
       "title": "Cutroom Studio",
-      "description": "Arrange media on a timeline, apply effects and titles, and render in the browser. Projects and media assets are Branespace records. This workspace cannot save a cut; the project's Cutroom editor can.",
+      "description": "Arrange media on a timeline, apply effects, titles and shapes, and render in the browser. Projects and media assets are Branespace records. The File menu opens and saves Cutroom project files on your computer and the Render sheet exports the finished MP4; Branespace confirms every file action. Rendering runs in a worker.",
       "script_path": "web/cutroom.js",
       "style_path": "web/cutroom.css",
+      "bridge_version": 5,
+      "placement": "workspace",
+      "file_access": [
+        "export",
+        "open",
+        "save"
+      ],
+      "worker_access": true,
+      "resources": [
+        {
+          "resource_id": "render.worker",
+          "path": "web/render_worker.js",
+          "kind": "worker"
+        }
+      ],
       "record_access": [
         {
           "record_type_id": "cutroom.project.v1",

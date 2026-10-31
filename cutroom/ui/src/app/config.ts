@@ -1,5 +1,6 @@
 export const pluginId = "ai.branespace.cutroom";
-export const viewTypeId = "cutroom.studio.view.v1";
+/** The workspace view (bridge v5: physical files and a render worker). */
+export const viewTypeId = "cutroom.studio.view.v2";
 /** Contextual mini-apps (bridge v3), each bound to one record type. */
 export const projectCardViewTypeId = "cutroom.project_card.contextual.v1";
 export const mediaPlayerViewTypeId = "cutroom.media_player.contextual.v1";
@@ -19,7 +20,7 @@ export const recordTypes: readonly RecordType[] = [
 ];
 export const projectType = recordTypes[0]!;
 export const mediaType = recordTypes[1]!;
-/** The Shell tears a view down after this many requests in one mount. */
+/** The Shell tears a v1 to v4 view down after this many requests in one mount; v5 has no lifetime budget. */
 export const requestBudget = 1024;
 
 export interface ProjectFrame { width: number; height: number; label: string }

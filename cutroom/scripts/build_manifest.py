@@ -11,12 +11,16 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
-VIEW_TYPE_ID = "cutroom.studio.view.v1"
+# The workspace view uses the ADR-153 v5 application profile: physical files and a worker.
+VIEW_TYPE_ID = "cutroom.studio.view.v2"
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
+WORKER_RESOURCE_ID = "render.worker"
+WORKER_PATH = "web/render_worker.js"
+FILE_ACCESS = ("export", "open", "save")
 # Contextual mini-apps (bridge v3): one bound record each, opened from that record's particle.
 CONTEXTUAL_VIEWS: tuple[dict[str, Any], ...] = (
     {
@@ -642,6 +646,7 @@ def manifest() -> dict[str, Any]:
         "runtime_artifacts": [
             SCRIPT_PATH,
             STYLE_PATH,
+            WORKER_PATH,
             *(
                 path
                 for view in CONTEXTUAL_VIEWS
@@ -659,12 +664,21 @@ def manifest() -> dict[str, Any]:
                 "view_type_id": VIEW_TYPE_ID,
                 "title": PLUGIN_NAME,
                 "description": (
-                    "Arrange media on a timeline, apply effects and titles, and render "
-                    "in the browser. Projects and media assets are Branespace records. "
-                    "This workspace cannot save a cut; the project's Cutroom editor can."
+                    "Arrange media on a timeline, apply effects, titles and shapes, and "
+                    "render in the browser. Projects and media assets are Branespace "
+                    "records. The File menu opens and saves Cutroom project files on your "
+                    "computer and the Render sheet exports the finished MP4; Branespace "
+                    "confirms every file action. Rendering runs in a worker."
                 ),
                 "script_path": SCRIPT_PATH,
                 "style_path": STYLE_PATH,
+                "bridge_version": 5,
+                "placement": "workspace",
+                "file_access": list(FILE_ACCESS),
+                "worker_access": True,
+                "resources": [
+                    {"resource_id": WORKER_RESOURCE_ID, "path": WORKER_PATH, "kind": "worker"}
+                ],
                 "record_access": [
                     {
                         "record_type_id": record_type_id(record["stem"]),

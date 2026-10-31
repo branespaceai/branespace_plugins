@@ -3,7 +3,15 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests.support import ROOT, RUNTIME_ARTIFACTS, SCRIPT_PATH, VIEW_TYPE_ID, authored_sources
+from tests.support import (
+    ROOT,
+    RUNTIME_ARTIFACTS,
+    SCRIPT_PATH,
+    VIEW_TYPE_ID,
+    WORKER_PATH,
+    WORKER_RESOURCE_ID,
+    authored_sources,
+)
 
 # Core's activation text rules (branespace/app/services/extensions/views/assets.py).
 FORBIDDEN_SCRIPT_PATTERNS = (
@@ -41,7 +49,13 @@ class AssetTests(unittest.TestCase):
             self.assertNotIn("mediabunny", text.casefold())
         studio = (ROOT / SCRIPT_PATH).read_text(encoding="utf-8")
         self.assertIn(VIEW_TYPE_ID, studio)
-        self.assertIn("branespace.sandbox_view.bridge.v1", studio)
+        # The v5 host supplies window.braneView; the bundle asks it for files and the worker, not for a handshake.
+        self.assertIn("braneView", studio)
+        self.assertIn(WORKER_RESOURCE_ID, studio)
+        self.assertNotIn("branespace.sandbox_view.bridge.v1", studio)
+        worker = (ROOT / WORKER_PATH).read_text(encoding="utf-8")
+        self.assertIn("postMessage", worker)
+        self.assertNotIn("braneView", worker)
 
     def test_stylesheets_have_no_external_resources(self) -> None:
         for path in (path for path in RUNTIME_ARTIFACTS if path.endswith(".css")):

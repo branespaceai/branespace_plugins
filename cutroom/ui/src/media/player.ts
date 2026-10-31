@@ -1,6 +1,7 @@
 import { AudioReader, startBuffer } from "./audioReader";
 import { sourceDuration, sourceSize, type MediaSource } from "./source";
 import { VideoReader } from "./videoReader";
+import type { RasterCanvas } from "../render/canvas";
 import type { Compositor } from "../render/compositor";
 import { imageSize, type ClipImage } from "../render/layers";
 import { IDENTITY_TRANSFORM } from "../timeline/model";
@@ -36,7 +37,7 @@ export class Player {
   private seekGeneration = 0;
 
   constructor(private readonly compositor: Compositor, private readonly callbacks: PlayerCallbacks) {}
-  private get canvas(): HTMLCanvasElement { return this.compositor.canvas; }
+  private get canvas(): RasterCanvas { return this.compositor.canvas; }
 
   get duration_us(): number { return sourceDuration(this.source); }
   get time(): number { return this.time_us; }

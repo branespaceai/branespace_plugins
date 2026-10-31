@@ -19,7 +19,7 @@ const file = (name: string, type: string, size = 1000): File => new File([new Ui
 
 function fakeIso(options: { video?: boolean; audio?: boolean; duration_us?: number } = {}): IsoMedia {
   const duration_us = options.duration_us ?? 4_000_000;
-  return { file: file("take.mp4", "video/mp4"), movie: {} as IsoMedia["movie"], container: "mp4", duration_us, fragmented: false,
+  return { file: file("take.mp4", "video/mp4"), container: "mp4", duration_us, fragmented: false,
     video: options.video === false ? null : { id: 1, codec: "avc1.640028", width: 1280, height: 720, description: null, duration_us, frameRateMilli: 30_000, samples: [] },
     audio: options.audio === false ? null : { id: 2, codec: "mp4a.40.2", sampleRate: 48000, channels: 2, description: null, duration_us, samples: [] } };
 }

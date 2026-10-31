@@ -20,12 +20,17 @@ export interface RenderPanelProps {
   onClose: () => void;
   onPlayResult: () => void;
   onCopyProject: () => void;
+  /** Whether the host can hand the rendered file to the person (the application host's Export). */
+  exportable: boolean;
+  exporting: Accessor<boolean>;
+  exportState: Accessor<{ text: string; error: boolean } | null>;
+  onExport: () => void;
 }
 const PRESET_OPTIONS = Object.entries(formats).map(([key, value]) => ({ value: key, label: value.label }));
 const BITRATE_OPTIONS = [4, 8, 16, 30].map((value) => ({ value: String(value), label: `${value} Mbit/s` }));
 function bytes(value: number): string { return value < 1048576 ? `${(value / 1024).toFixed(0)} KB` : `${(value / 1048576).toFixed(1)} MB`; }
 
-/** Render sheet: choose the frame and bitrate, watch progress, then play the in-memory result or copy the project text. */
+/** Render sheet: choose the frame and bitrate, watch progress, then export the result to a file, play it, or copy the project text. */
 export function RenderPanel(props: RenderPanelProps) {
   const [choice, setChoice] = createSignal<string | null>(null);
   const [bitrate, setBitrate] = createSignal(8);
@@ -41,7 +46,7 @@ export function RenderPanel(props: RenderPanelProps) {
           <Button variant="quiet" size="small" class="br-icon-button" aria-label="Close" disabled={props.busy()} onClick={props.onClose}><Icon name="close" /></Button>
         </header>
         <Show when={!props.result()}>
-          <p class="br-caption">The cut is encoded in this tab with WebCodecs into an MP4 that stays in memory. The sandbox cannot save it to disk; you can play it back here.</p>
+          <p class="br-caption">{props.exportable ? "The cut is encoded in this tab with WebCodecs into an MP4. When it is done, export it to a file on your computer; Branespace confirms the destination." : "The cut is encoded in this tab with WebCodecs into an MP4 that stays in memory. This host cannot save it to disk; you can play it back here."}</p>
           <div class="studio-field"><span class="studio-field-label">Frame</span>
             <Choice label="Output frame" value={format()} disabled={props.busy()} options={options()} onChange={setChoice} />
           </div>
@@ -64,7 +69,7 @@ export function RenderPanel(props: RenderPanelProps) {
           </div>
         </Show>
         <Show when={props.result()}>{(result) => <>
-          <p class="br-caption">Rendered in {(result().facts.render_ms / 1000).toFixed(1)} s. The file exists only in this tab.</p>
+          <p class="br-caption">Rendered in {(result().facts.render_ms / 1000).toFixed(1)} s. {props.exportable ? "Export it to keep it; until then it exists only in this tab." : "The file exists only in this tab."}</p>
           <dl class="studio-facts">
             <div class="studio-fact"><dt>File</dt><dd>{result().file.name}</dd></div>
             <div class="studio-fact"><dt>Size</dt><dd>{bytes(result().facts.size_bytes)}</dd></div>
@@ -73,8 +78,10 @@ export function RenderPanel(props: RenderPanelProps) {
             <div class="studio-fact"><dt>Video</dt><dd>{result().facts.video_codec} · {(result().facts.video_bitrate / 1_000_000).toFixed(0)} Mbit/s</dd></div>
             <div class="studio-fact"><dt>Audio</dt><dd>{result().facts.audio_codec ?? "none"}</dd></div>
           </dl>
+          <Show when={props.exportState()}>{(state) => <p class="br-caption" classList={{ "br-error": state().error }}>{state().text}</p>}</Show>
           <div class="studio-sheet-actions">
-            <Button variant="primary" size="small" onClick={props.onPlayResult}><Icon name="play" />Play result</Button>
+            <Show when={props.exportable}><Button variant="primary" size="small" disabled={props.exporting()} onClick={props.onExport}><Icon name="download" />Export file…</Button></Show>
+            <Button variant={props.exportable ? "secondary" : "primary"} size="small" onClick={props.onPlayResult}><Icon name="play" />Play result</Button>
             <Button variant="quiet" size="small" onClick={props.onCopyProject}><Icon name="copy" />Copy project JSON</Button>
             <Button variant="quiet" size="small" onClick={props.onClose}>Close</Button>
           </div>

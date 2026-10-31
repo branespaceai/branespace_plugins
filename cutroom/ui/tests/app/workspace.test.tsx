@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clampLayout, gridTemplate, matchingPreset, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized, MIN_SIDE_PX, MIN_TIMELINE_PX, RAIL_PX } from "../src/app/layout";
+import { clampLayout, gridTemplate, matchingPreset, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized, MIN_SIDE_PX, MIN_TIMELINE_PX, RAIL_PX } from "../../src/app/layout";
 import { render } from "solid-js/web";
-import { Splitter } from "../src/panels/Splitter";
+import { Splitter } from "../../src/panels/Splitter";
 const viewport = { width: 1400, height: 900 };
 
 describe("workspace layout", () => {

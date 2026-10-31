@@ -1,7 +1,7 @@
 import { Button, Icon } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack, type Accessor } from "solid-js";
 import { StudioApp, type Selection } from "../app/App";
-import { formatLabel } from "../app/config";
+import { formatLabel, requestBudget } from "../app/config";
 import type { HostProject, InspectorView, StudioHandle, StudioHost } from "../app/host";
 import { StudioIcon } from "../panels/icons";
 import { emptyTimeline } from "../timeline/model";
@@ -62,7 +62,7 @@ export function Editor(props: { bridge: ContextBridge }) {
         ["Description", facts.description || "Not set"], ["Notes", facts.notes || "Not set"], ["Revision", String(context.record.revision)], ["Changed", context.record.changed_at]] };
   }
   const host: StudioHost = {
-    kind: "editor", connected: store.connected, closed, busy: store.busy, requests: store.requests, status: store.status, project, cut,
+    kind: "editor", connected: store.connected, closed, busy: store.busy, requests: store.requests, requestBudget, status: store.status, project, cut,
     attach: setStudio, inspect,
     library: () => <ProjectLibrary store={store} studio={studio} />,
     libraryCount: () => (store.context() ? 1 : 0),

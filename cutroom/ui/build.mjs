@@ -8,9 +8,10 @@ import { join, resolve } from "node:path";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const check = process.argv.includes("--check");
-// One classic bundle per view: the Studio workspace and the three contextual views.
+// One classic bundle per view: the Studio workspace and the three contextual views, plus the Studio's render worker, which has no stylesheet.
 const entries = [
   ["src/app/index.tsx", "cutroom", "BranespaceCutroom"],
+  ["src/export/workerEntry.ts", "render_worker", "BranespaceCutroomRenderWorker", false],
   ["src/contextual/cardEntry.tsx", "project_card", "BranespaceCutroomProjectCard"],
   ["src/contextual/playerEntry.tsx", "media_player", "BranespaceCutroomMediaPlayer"],
   ["src/contextual/editorEntry.tsx", "editor", "BranespaceCutroomEditor"],
@@ -28,7 +29,7 @@ for (const [path, sha256] of Object.entries(snapshot.files_sha256)) {
 }
 const temporary = await mkdtemp(join(tmpdir(), "branespace-cutroom-ui-"));
 try {
-  for (const [entry, name, globalName] of entries) {
+  for (const [entry, name, globalName, withStyle = true] of entries) {
   const results = await build({
     configFile: false, root, logLevel: "warn", plugins: [solid()],
     resolve: { dedupe: ["solid-js"], alias: [
@@ -45,7 +46,7 @@ try {
       if (item.type === "chunk" && (item.imports.length || item.dynamicImports.length)) throw new Error("Runtime imports are forbidden.");
     }
   }
-  for (const [extension, limit] of [["js", 4 * 1024 * 1024], ["css", 1024 * 1024]]) {
+  for (const [extension, limit] of [["js", 4 * 1024 * 1024], ...(withStyle ? [["css", 1024 * 1024]] : [])]) {
     const path = `${name}.${extension}`;
     const bytes = await readFile(join(temporary, path));
     const text = bytes.toString("utf8");

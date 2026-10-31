@@ -2,6 +2,13 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.7.0 moves the workspace view to the Shell's v5 application
+profile: a **File** menu opens and saves Cutroom project files on your
+computer, the Render sheet exports the finished MP4, and rendering runs
+in a worker so the Studio stays responsive. Branespace confirms every
+file action. The view is now `cutroom.studio.view.v2`; after upgrading,
+add "Cutroom Studio" again from "+ View".
+
 Version 0.6.1 lets the Studio fill the installed view frame edge to
 edge: it clears the host document's default body margin, which had
 left an 8 px gap around the app and pushed the Studio's last 8 px below
@@ -115,7 +122,11 @@ Effects tab onto clips.
   codecs, duration, dimensions, size, fingerprint, marks) but never its
   bytes.
 - A cut lives in the open tab until it is saved. The workspace view
-  cannot write records, so a cut made there dies with the tab. The
+  cannot write records; **File > Save** keeps its cut as a project file
+  on your computer (the same JSON a project record holds in its
+  `timeline` field), and **File > Open** loads one back with its media
+  offline until relinked. Only a confirmed native write counts as
+  saved; a browser that can only download reports a download. The
   Cutroom editor, opened from a project's particle, saves the cut into
   the project's `timeline` field through the reviewed `propose_update`
   path, as marks on media assets already do; the host read and update
@@ -163,9 +174,10 @@ Both record types keep their host read forms, so a particle opens the
 form and offers the mini-app as a separate action; a project's particle
 offers the card and the editor. Dropping a read form
 to make the mini-app open directly is an owner decision recorded in
-`docs/design/2026-10-17-phase6-contextual-views.md`.
-- Rendered output cannot leave the sandbox as a file today; the design
-  notes record that as an owner decision.
+`docs/design/phases/2026-10-17-phase6-contextual-views.md`.
+- Rendered output leaves the sandbox only through the Render sheet's
+  **Export file**, which the Shell confirms; the Studio never writes a
+  file on its own, and rendering runs in a worker the Shell verifies.
 
 ## Build and verify
 
@@ -173,7 +185,7 @@ The UI is a Vite project with SolidJS, Kobalte and a digest-pinned
 snapshot of the Web Shell UIKit. Node 24 and Python 3.14 are used.
 
 ```sh
-cd ui && npm ci && npm run build        # writes web/cutroom, project_card and media_player .js/.css
+cd ui && npm ci && npm run build        # writes web/*.js and *.css, including render_worker.js
 cd ui && npm run build:check && npm test
 python3.14 -I -B scripts/verify.py      # manifest, tests, ruff
 ```
@@ -183,16 +195,17 @@ Every change to the compiled assets needs a new plugin `version`
 
 ## Run it without Core
 
-`rd/harness/studio.html` replays the Shell's exact frame protocol with
-an in-memory fake record host, so the Studio can be developed while
-Core is unavailable:
+`rd/harness/studio.html` replays the Shell's v5 application-host
+protocol (a patched copy of the fixed host, see `rd/harness/README.md`)
+with an in-memory fake record host and a simulated file dialog, so the
+Studio can be developed while Core is unavailable:
 
 ```sh
 python3 -I -m http.server 5199 --bind 127.0.0.1   # from this folder
 ```
 
 Open `http://127.0.0.1:5199/rd/harness/studio.html` (add `?frame=url`
-in Chrome for the exact sandboxed frame). `rd/harness/contextual.html`
+in Chrome for a URL-sourced sandboxed frame). `rd/harness/contextual.html`
 replays the v3 contextual protocol for the mini-apps (`?view=card`,
 `?view=player` or `?view=editor`; `&frame=plain` runs the bundle in the
 page so a sample clip can be dropped into the player or the editor). The harness grants nothing and is
@@ -207,8 +220,10 @@ branespace plugins activate ai.branespace.cutroom --home "$HOME_DEV" --plugin-so
 ```
 
 Then start Core and the Shell as in Core's plugin workspace guide and
-open "+ View" > Installed modules > Cutroom Studio. The mini-apps are
-offered from a project's or media asset's particle in a conversation.
+open "+ View" > Installed modules > Cutroom Studio. A pane that still
+holds the pre-0.7.0 view shows it as no longer current; remove it and
+add the new one. The mini-apps are offered from a project's or media
+asset's particle in a conversation.
 
 ## Licensing
 

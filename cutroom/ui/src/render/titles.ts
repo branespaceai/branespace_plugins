@@ -1,16 +1,16 @@
 import type { TitleSpec } from "../timeline/effects";
+import { context2d, createCanvas, type RasterCanvas } from "./canvas";
 
-const cache = new Map<string, HTMLCanvasElement>();
+const cache = new Map<string, RasterCanvas>();
 const CACHE_LIMIT = 12;
 
 /** Rasterises a title onto a transparent canvas the size of the program frame. Fonts are system fonts; the sandbox allows no others. */
-export function rasterTitle(spec: TitleSpec, width: number, height: number): HTMLCanvasElement {
+export function rasterTitle(spec: TitleSpec, width: number, height: number): RasterCanvas {
   const key = `${width}x${height}:${JSON.stringify(spec)}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const canvas = document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
-  const context = canvas.getContext("2d");
+  const canvas = createCanvas(width, height);
+  const context = context2d(canvas);
   if (!context) { cache.set(key, canvas); return canvas; }
   const scale = height / 1080;
   const fontPx = Math.max(8, Math.round(spec.font_px * scale));

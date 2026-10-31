@@ -1,5 +1,6 @@
 import type { ClipMask, MatteMode, TransitionType } from "../timeline/effects";
 import type { ClipEffect, ClipTransform } from "../timeline/model";
+import { webgl2, type RasterCanvas } from "./canvas";
 import { BLUR_FRAGMENT, LAYER_FRAGMENT, QUAD_VERTEX } from "./shaders";
 
 export type LayerImage = VideoFrame | HTMLCanvasElement | OffscreenCanvas | ImageBitmap;
@@ -72,8 +73,8 @@ export class Compositor {
   private matteTarget: Target | null = null;
   private disposed = false;
 
-  constructor(readonly canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false });
+  constructor(readonly canvas: RasterCanvas) {
+    const gl = webgl2(canvas, { alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false });
     if (!gl) throw new Error("WebGL2 is not available.");
     this.gl = gl;
     this.layerProgram = link(gl, QUAD_VERTEX, LAYER_FRAGMENT);
