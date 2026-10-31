@@ -4,10 +4,11 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
-  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EVERY_NTH_RANGE, EXPOSURE_RANGE, F_STOP_RANGE, FOG_RANGE, OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE,
-  RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS, TONE_MAPPINGS, type Environment, type FogType,
-  type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
+  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EV_RANGE, EVERY_NTH_RANGE, EXPOSURE_RANGE, F_STOP_RANGE, FOG_RANGE, HDRI_ROTATION_RANGE, HDRI_STRENGTH_RANGE,
+  OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS,
+  TONE_MAPPINGS, type Environment, type FogType, type Hdri, type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
+import type { HdrImage } from "../textures/hdr";
 import type { RenderResult } from "../render/render";
 import type { TraceProgress } from "../render/trace";
 import { Choice } from "./Choice";
@@ -68,6 +69,8 @@ export function RenderSetupDialog(props: {
   const [transparent, setTransparent] = createSignal(initial.transparent);
   const [toneMapping, setToneMapping] = createSignal<ToneMapping>(initial.toneMapping);
   const [exposure, setExposure] = createSignal(String(initial.exposure));
+  const [physicalCamera, setPhysicalCamera] = createSignal(initial.physicalCamera);
+  const [ev, setEv] = createSignal(String(initial.ev));
   const [occlusion, setOcclusion] = createSignal(initial.occlusion);
   const [radius, setRadius] = createSignal(initial.occlusionRadius === undefined ? "" : String(initial.occlusionRadius));
   const [strength, setStrength] = createSignal(String(initial.occlusionStrength));
@@ -79,6 +82,8 @@ export function RenderSetupDialog(props: {
     }
     const stops = within(exposure(), EXPOSURE_RANGE);
     if (stops === undefined) return setError(`Exposure must be from ${EXPOSURE_RANGE.min} to ${EXPOSURE_RANGE.max} stops.`);
+    const camera = within(ev(), EV_RANGE);
+    if (physicalCamera() && camera === undefined) return setError(`The camera's EV must be from ${EV_RANGE.min} to ${EV_RANGE.max}.`);
     const reach = radius().trim() === "" ? undefined : within(radius(), OCCLUSION_RADIUS_RANGE);
     if (radius().trim() !== "" && reach === undefined) return setError("The occlusion radius must be a positive distance, or empty to let the render choose.");
     const share = within(strength(), OCCLUSION_STRENGTH_RANGE);
@@ -97,6 +102,7 @@ export function RenderSetupDialog(props: {
     if (stop === undefined) return setError(`The f-stop must be from ${F_STOP_RANGE.min} to ${F_STOP_RANGE.max}.`);
     props.onApply({
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
+      physicalCamera: physicalCamera(), ev: camera ?? initial.ev,
       occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share,
       renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth, denoise: denoise(), depthOfField: depthOfField(), fStop: stop,
       timeOutput: timeOutput(), rangeStart: from, rangeEnd: to, everyNth: nth,
@@ -158,7 +164,7 @@ export function RenderSetupDialog(props: {
         </div>
         <p class="sb-dialog-note">Every light casts shadows, softened by its Light Radius or Spread; the image refines until it has its samples or its time (0 for no limit).
           The noise filter smooths what noise is left, less as samples come in; depth of field focuses a Perspective or camera view at its target.</p>
-        <Show when={timeOutput() !== "single"}><p class="sb-dialog-note">The Path Tracer renders the current frame only in this preview; Scanline renders ranges.</p></Show>
+        <Show when={timeOutput() !== "single"}><p class="sb-dialog-note">Each frame of a range traces to its samples or its time in turn.</p></Show>
       </>}>
         <Check label="Shadows (lights with Cast Shadows on)" checked={shadows()} onChange={setShadows} />
         <Check label="Antialiasing" checked={antialias()} onChange={setAntialias} />
@@ -171,6 +177,11 @@ export function RenderSetupDialog(props: {
         </label>
         <NumberField label="Exposure (stops)" value={exposure()} onInput={setExposure} range={EXPOSURE_RANGE} step="0.1" />
       </div>
+      <div class="sb-size-row">
+        <Check label="Camera exposure (EV at ISO 100)" checked={physicalCamera()} onChange={setPhysicalCamera} />
+        <Show when={physicalCamera()}><NumberField label="EV" value={ev()} onInput={setEv} range={EV_RANGE} step="0.5" /></Show>
+      </div>
+      <Show when={physicalCamera()}><p class="sb-dialog-note">For light in real units, as a Daylight gives: EV 15 for a sunny day, 12 for an overcast one, 7 to 9 indoors.</p></Show>
       <Show when={renderer() === "scanline"}><Check label="Ambient occlusion" checked={occlusion()} onChange={setOcclusion} /></Show>
       <Show when={renderer() === "scanline" && occlusion()}>
         <div class="sb-size-row">
@@ -186,15 +197,21 @@ export function RenderSetupDialog(props: {
 }
 
 /**
- * What renders show behind the objects, a colour or a sky that reflections mirror and that can light the
- * scene, fog, and the ambient light that lit scenes add everywhere.
+ * What renders show behind the objects, a colour, a sky or an HDRI that reflections mirror and that can light
+ * the scene, fog, and the ambient light that lit scenes add everywhere. Choose Picture asks Branespace for a file.
  */
-export function EnvironmentDialog(props: { initial: Environment; onApply(environment: Omit<Environment, "extra">): void; onClose(): void }) {
+export function EnvironmentDialog(props: {
+  initial: Environment; onApply(environment: Omit<Environment, "extra">): void; onClose(): void; chooseHdri?(): Promise<HdrImage | undefined>;
+}) {
   const initialSky = props.initial.sky ?? DEFAULT_SKY;
   const initialFog = props.initial.fog ?? DEFAULT_FOG;
   const [background, setBackground] = createSignal(hexText(props.initial.background));
   const [ambient, setAmbient] = createSignal(hexText(props.initial.ambient));
-  const [useSky, setUseSky] = createSignal(props.initial.sky !== undefined);
+  const [mode, setMode] = createSignal<"color" | "sky" | "hdri">(props.initial.hdri ? "hdri" : props.initial.sky ? "sky" : "color");
+  const useSky = () => mode() === "sky";
+  const [hdri, setHdri] = createSignal<HdrImage | undefined>(props.initial.hdri?.image);
+  const [rotation, setRotation] = createSignal(String(props.initial.hdri?.rotation ?? 0));
+  const [hdriStrength, setHdriStrength] = createSignal(String(props.initial.hdri?.strength ?? 1));
   const [sky, setSky] = createSignal<Record<keyof typeof SKY_LABELS, string>>({ zenith: hexText(initialSky.zenith), horizon: hexText(initialSky.horizon), ground: hexText(initialSky.ground) });
   const [skyLit, setSkyLit] = createSignal(initialSky.light > 0);
   const [skyLevel, setSkyLevel] = createSignal(String(initialSky.light > 0 ? initialSky.light : DEFAULT_SKY.light));
@@ -211,10 +228,17 @@ export function EnvironmentDialog(props: { initial: Environment; onApply(environ
       if (level === undefined) return setError(`The sky's light must be from ${SKY_LIGHT_RANGE.min} to ${SKY_LIGHT_RANGE.max} percent.`);
       skyOut = { zenith: hexValue(sky().zenith), horizon: hexValue(sky().horizon), ground: hexValue(sky().ground), light: level };
     }
+    let hdriOut: Hdri | undefined;
+    if (mode() === "hdri") {
+      const image = hdri(), turn = within(rotation(), HDRI_ROTATION_RANGE), strength = within(hdriStrength(), HDRI_STRENGTH_RANGE);
+      if (!image) return setError("Choose an HDRI picture, or show a background color or a sky.");
+      if (turn === undefined || strength === undefined) return setError("The HDRI's rotation must be from -360 to 360 degrees and its strength from 0 to 1,000,000.");
+      hdriOut = { image, rotation: turn, strength };
+    }
     const start = within(near(), FOG_RANGE), end = within(far(), FOG_RANGE);
     if (useFog() && (start === undefined || end === undefined || end <= start)) return setError("The fog must start at a distance of 0 or more and end farther away.");
     props.onApply({
-      background: hexValue(background()), ambient: hexValue(ambient()), ...(skyOut ? { sky: skyOut } : {}),
+      background: hexValue(background()), ambient: hexValue(ambient()), ...(skyOut ? { sky: skyOut } : {}), ...(hdriOut ? { hdri: hdriOut } : {}),
       ...(useFog() ? { fog: { type: fogType(), color: hexValue(fogColor()), near: start!, far: end! } } : {}),
     });
   };
@@ -230,10 +254,22 @@ export function EnvironmentDialog(props: { initial: Environment; onApply(environ
     </>}>
     <div class="sb-form">
       <div class="sb-environment-choice" role="radiogroup" aria-label="Behind the objects">
-        <label class="sb-check"><input type="radio" name="sb-background" checked={!useSky()} onChange={() => setUseSky(false)} /><span>Background color</span></label>
-        <label class="sb-check"><input type="radio" name="sb-background" checked={useSky()} onChange={() => setUseSky(true)} /><span>Sky</span></label>
+        <label class="sb-check"><input type="radio" name="sb-background" checked={mode() === "color"} onChange={() => setMode("color")} /><span>Background color</span></label>
+        <label class="sb-check"><input type="radio" name="sb-background" checked={useSky()} onChange={() => setMode("sky")} /><span>Sky</span></label>
+        <label class="sb-check"><input type="radio" name="sb-background" checked={mode() === "hdri"} onChange={() => setMode("hdri")} /><span>HDRI</span></label>
       </div>
-      <Show when={useSky()} fallback={colorRow("Background color", background, setBackground)}>
+      <Show when={mode() === "color"}>{colorRow("Background color", background, setBackground)}</Show>
+      <Show when={mode() === "hdri"}>
+        <div class="sb-bitmap">
+          <span class="sb-bitmap-name">{hdri() ? (hdri()!.bytes ? hdri()!.name : `${hdri()!.name} (not in the scene file)`) : "No picture yet"}</span>
+          <Button variant="secondary" size="small" disabled={!props.chooseHdri} onClick={() => void props.chooseHdri?.().then((image) => image && setHdri(image))}>Choose Picture…</Button>
+        </div>
+        <div class="sb-size-row">
+          <NumberField label="Rotation (degrees)" value={rotation()} onInput={setRotation} range={HDRI_ROTATION_RANGE} step="1" />
+          <NumberField label="Strength" value={hdriStrength()} onInput={setHdriStrength} range={HDRI_STRENGTH_RANGE} step="any" />
+        </div>
+      </Show>
+      <Show when={useSky()}>
         <For each={Object.keys(SKY_LABELS) as (keyof typeof SKY_LABELS)[]}>{(key) =>
           colorRow(SKY_LABELS[key], () => sky()[key], (value) => setSky((colors) => ({ ...colors, [key]: value })))}
         </For>
@@ -257,7 +293,7 @@ export function EnvironmentDialog(props: { initial: Environment; onApply(environ
           <NumberField label="Far (scene units)" value={far()} onInput={setFar} range={FOG_RANGE} step="any" />
         </div>
       </Show>
-      <p class="sb-dialog-note">Renders show the background color, the sky or the fog behind the objects, and reflective, refractive and metal materials mirror it. A sky that lights the scene replaces the default lights, as lights of the scene's own do. Ambient light reaches every surface once the scene has lights.</p>
+      <p class="sb-dialog-note">Renders show the background color, the sky, the HDRI or the fog behind the objects, and reflective, refractive and metal materials mirror it. A sky that lights the scene replaces the default lights, as lights of the scene's own do; an HDRI (a Radiance .hdr picture) always lights it, and a Daylight's sky takes the place of the background color or the sky. Ambient light reaches every surface once the scene has lights.</p>
       <Show when={error()}><p class="sb-form-error" role="alert">{error()}</p></Show>
     </div>
   </DialogWindow>;

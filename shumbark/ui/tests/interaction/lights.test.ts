@@ -62,6 +62,19 @@ describe("placing lights and cameras", () => {
     expect([placePrompt("omni"), placePrompt("spot")]).toEqual(["Click in a viewport to place an Omni.", "Click in a viewport to place a Free Spot."]);
   });
 
+  it("expose renders for daylight when the first Daylight comes, in its one undo step, and leave a camera set so alone", () => {
+    const { session, context } = setup();
+    placeTool(context, "sun").down(pointer(top, 120, 80));
+    const render = () => session.scene().render;
+    expect([(session.scene().nodes[0] as LightNode).kind, render().physicalCamera, render().ev, render().toneMapping, session.undoLabel()])
+      .toEqual(["sun", true, 15, "agx", "Create Daylight001"]);
+    session.undo();
+    expect([session.scene().nodes.length, render().physicalCamera, render().toneMapping]).toEqual([0, false, "none"]);
+    session.apply("Camera", (scene) => ({ ...scene, render: { ...scene.render, physicalCamera: true, ev: 12, toneMapping: "neutral" } }));
+    placeTool(context, "sun").down(pointer(top, 120, 80));
+    expect([render().ev, render().toneMapping]).toEqual([12, "neutral"]);
+  });
+
   it("snap to the grid when snapping is on", () => {
     const { session, context } = setup(true);
     placeTool(context, "omni").down(pointer(top, 113, 86));

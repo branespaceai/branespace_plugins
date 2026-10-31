@@ -10,7 +10,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import type { RenderSettings, Scene, ToneMapping } from "../document/scene";
+import { exposureScale, type RenderSettings, type Scene, type ToneMapping } from "../document/scene";
 import { MapTextures } from "../textures/cache";
 import { MAP_SLOTS } from "../textures/maps";
 import { horizontalFov, verticalFov } from "../viewports/cameraViews";
@@ -106,7 +106,7 @@ export class FrameRenderer {
       renderer.shadowMap.enabled = settings.shadows;
       renderer.shadowMap.type = PCFShadowMap;
       renderer.toneMapping = TONE_MAPPERS[settings.toneMapping];
-      renderer.toneMappingExposure = 2 ** settings.exposure;
+      renderer.toneMappingExposure = exposureScale(settings);
       renderer.setClearColor(0x000000, settings.transparent ? 0 : 1);
       const built = buildRenderScene(scene, {
         shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture, textures,

@@ -11,10 +11,11 @@ FORBIDDEN_SCRIPT_PATTERNS = (
     re.compile(r"\b(?:import|importScripts|require)\s*\("),
     re.compile(r"[#@]\s*(?:sourceMappingURL|sourceURL)\s*="),
 )
-# ADR-153 v5 bounds, and this plugin's own tighter budget for the Studio bundle.
+# ADR-153 v5 bounds, and this plugin's own tighter budget for the Studio bundle: an eighth of Core's script
+# bound (raised from 1,536 KiB in 0.0.41, by the owner's choice, for the realistic rendering releases).
 CORE_SCRIPT_LIMIT = 16 * 1024 * 1024
 CORE_STYLE_LIMIT = 1024 * 1024
-STUDIO_BUDGET = 1536 * 1024
+STUDIO_BUDGET = CORE_SCRIPT_LIMIT // 8
 FORBIDDEN_AUTHORED_TOKENS = (
     "fetch(",
     "xmlhttprequest",

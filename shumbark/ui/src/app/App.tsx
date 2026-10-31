@@ -14,6 +14,8 @@ import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type In
 import { MaterialEditor } from "../dialogs/MaterialEditor";
 import { UnwrapEditor } from "../dialogs/UnwrapEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
+import { readHdr } from "../textures/hdr";
+import { ImageError } from "../textures/images";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
 import {
@@ -226,6 +228,19 @@ export function App(props: { view?: BraneView }) {
   /** Another view type for a viewport; one looking through a camera keeps what the camera saw. */
   const changeView = (slot: number, type: ViewType) => setView(slot, changeViewType(cameras.release(slot) ?? views()[slot]!, type));
   const failed = (error: unknown) => setNotice(error instanceof RenderError ? error.message : "The render did not complete.");
+  /** Environment's Choose Picture: an .hdr file through the Branespace dialog, or undefined with the reason shown. */
+  const chooseHdri = async () => {
+    const file = await session.chooseFile({ prompt: "Choose an HDRI picture in the Branespace dialog…", cancelled: "Choosing a picture cancelled." });
+    if (!file) return undefined;
+    try {
+      const image = await readHdr(file.name, file.blob);
+      setNotice(`${image.name} is ready; Apply shows it behind the objects.`);
+      return image;
+    } catch (error) {
+      setNotice(`Could not use ${file.name}. ${error instanceof ImageError ? error.message : "The picture could not be read."}`);
+      return undefined;
+    }
+  };
   const render = () => {
     editing.interrupt();
     playback.stop();
@@ -811,7 +826,7 @@ export function App(props: { view?: BraneView }) {
           onApply={(time) => { session.apply("Time Configuration", (scene) => setTime(scene, time)); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "environment"}>
-        <EnvironmentDialog initial={session.scene().environment} onClose={closeDialog}
+        <EnvironmentDialog initial={session.scene().environment} onClose={closeDialog} chooseHdri={chooseHdri}
           onApply={(environment) => { session.apply("Environment", (scene) => setEnvironment(scene, environment)); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "discard"}>

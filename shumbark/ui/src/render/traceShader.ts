@@ -36,13 +36,14 @@ float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 export const TRACE_SHADER = COMMON + /* glsl */ `
 layout(location = 1) out vec4 outAlbedo;
 layout(location = 2) out vec4 outGuide;
-uniform sampler2D uPrevious, uPreviousAlbedo, uPreviousGuide, uTriangles, uNormals, uUvs, uNodes, uSurfaces, uLights, uEmitters;
+uniform sampler2D uPrevious, uPreviousAlbedo, uPreviousGuide, uTriangles, uNormals, uUvs, uNodes, uSurfaces, uLights, uEmitters, uEnvironment, uEnvRows, uEnvColumns;
 uniform sampler2DArray uMaps;
 uniform int uLightCount, uEmitterCount, uSample, uBounces, uSky, uFog;
 uniform mat4 uCameraWorld, uProjectionInverse;
-uniform float uEpsilon, uSkyLight, uLensRadius, uFocus, uPixelSize, uPixelSpread, uFogNear, uFogFar;
+uniform float uEpsilon, uSkyLight, uLensRadius, uFocus, uPixelSize, uPixelSpread, uFogNear, uFogFar, uExposure, uEnvTurn, uEnvStrength;
+uniform vec2 uEnvGrid;
 uniform vec3 uZenith, uHorizon, uGround, uBackground, uAmbient, uFogColor;
-uniform bool uTransparent, uPerspective, uMapped;
+uniform bool uTransparent, uPerspective, uMapped, uEnv;
 const float PI = 3.141592653589793, FAR = 1e30;
 uint seed;
 float random() {
@@ -259,6 +260,31 @@ vec3 escape(vec3 direction, bool lighting) {
   if (!lighting) return uSky == 1 ? skyAt(direction.z) : uBackground;
   return (uSky == 1 ? skyAt(direction.z) * uSkyLight : vec3(0.0)) + uAmbient;
 }
+// A picture round the scene: equirectangular, rows from the zenith down, turned about +Z; tables choose its bright ways.
+float tableAt(sampler2D table, int index) { return texel(table, index >> 2)[index & 3]; }
+vec2 envUv(vec3 d) {
+  float u = (atan(d.y, d.x) - uEnvTurn) / (2.0 * PI) + 0.5;
+  return vec2(u - floor(u), acos(clamp(d.z, -1.0, 1.0)) / PI);
+}
+vec3 envAt(vec3 d) { return texture(uEnvironment, envUv(d)).rgb * uEnvStrength; }
+/** How likely envDirection picks the way d, per steradian. */
+float envPdf(vec3 d) {
+  vec2 uv = envUv(d);
+  int w = int(uEnvGrid.x), h = int(uEnvGrid.y), row = min(int(uv.y * uEnvGrid.y), h - 1), at = row * (w + 1) + min(int(uv.x * uEnvGrid.x), w - 1);
+  return (tableAt(uEnvRows, row + 1) - tableAt(uEnvRows, row)) * (tableAt(uEnvColumns, at + 1) - tableAt(uEnvColumns, at)) * float(w * h)
+    / (2.0 * PI * PI * sqrt(max(1.0 - d.z * d.z, 1e-8)));
+}
+/** Where a cumulative table of count + 1 values from start first passes x. */
+int search(sampler2D table, int start, int count, float x) {
+  int low = 0, high = count - 1;
+  while (low < high) {
+    int middle = (low + high + 1) / 2;
+    if (tableAt(table, start + middle) <= x) low = middle; else high = middle - 1;
+  }
+  return low;
+}
+/** How many kinds of light direct() chooses among. */
+int lightKinds() { return max(1, int(uLightCount > 0) + int(uEmitterCount > 0) + int(uEnv)); }
 vec3 pointLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo) {
   int index = min(int(random() * float(uLightCount)), uLightCount - 1);
   vec4 a = texel(uLights, index * 4), b = texel(uLights, index * 4 + 1), c = texel(uLights, index * 4 + 2), d = texel(uLights, index * 4 + 3);
@@ -307,10 +333,23 @@ vec3 glowLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo, float pick) {
   vec3 glow = lookAt(emitter, uvAt(triangle, at)).glow;
   return glow * f * abs(dot(n, wi)) * (light / (light * light + scatter * scatter)) * transmittance(offset(point, g, wi), wi, distance - 4.0 * uEpsilon);
 }
+/** The picture's light from a way chosen by its brightness, weighed against the bounce that could find it. */
+vec3 envLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo, float pick) {
+  int w = int(uEnvGrid.x), h = int(uEnvGrid.y), row = search(uEnvRows, 0, h, random()), column = search(uEnvColumns, row * (w + 1), w, random());
+  vec2 uv = (vec2(float(column), float(row)) + vec2(random(), random())) / uEnvGrid;
+  float phi = (uv.x - 0.5) * 2.0 * PI + uEnvTurn, theta = uv.y * PI, scatter;
+  vec3 wi = vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
+  float light = envPdf(wi) * pick;
+  vec3 f = bsdf(l, n, wo, wi, scatter);
+  if (!(light > 0.0) || max(f.r, max(f.g, f.b)) <= 0.0) return vec3(0.0);
+  return envAt(wi) * f * abs(dot(n, wi)) * (light / (light * light + scatter * scatter)) * transmittance(offset(point, g, wi), wi, FAR);
+}
 vec3 direct(Look l, vec3 point, vec3 g, vec3 n, vec3 wo) {
-  bool both = uLightCount > 0 && uEmitterCount > 0;
-  if (uEmitterCount > 0 && (!both || random() < 0.5)) return glowLight(l, point, g, n, wo, both ? 0.5 : 1.0);
-  return uLightCount > 0 ? pointLight(l, point, g, n, wo) * (both ? 2.0 : 1.0) : vec3(0.0);
+  int kinds = lightKinds();
+  float pick = 1.0 / float(kinds), choice = random() * float(kinds);
+  if (uEmitterCount > 0) { if (choice < 1.0) return glowLight(l, point, g, n, wo, pick); choice -= 1.0; }
+  if (uEnv) { if (choice < 1.0) return envLight(l, point, g, n, wo, pick); choice -= 1.0; }
+  return uLightCount > 0 ? pointLight(l, point, g, n, wo) * float(kinds) : vec3(0.0);
 }
 void main() {
   uvec2 pixel = uvec2(gl_FragCoord.xy);
@@ -338,7 +377,11 @@ void main() {
       if (camera && uTransparent) {
         alpha = 0.0;
       } else {
-        radiance += throughput * escape(direction, diffused);
+        if (uEnv) {
+          vec3 seen = envAt(direction);
+          if (!sharp) { float light = envPdf(direction) / float(lightKinds()); seen *= lastPdf * lastPdf / (lastPdf * lastPdf + light * light); }
+          radiance += throughput * (seen + (diffused ? uAmbient : vec3(0.0)));
+        } else radiance += throughput * escape(direction, diffused);
         // Fog hides what lies behind, as in the scanline renderer.
         if (camera) fog = 1.0;
       }
@@ -369,7 +412,7 @@ void main() {
     camera = false;
     vec3 glow = look.glow;
     if (edge1.w > 0.0 && !sharp) {
-      float light = (uLightCount > 0 ? 0.5 : 1.0) * edge1.w * t * t / max(abs(dot(geometric, direction)), 1e-6);
+      float light = edge1.w * t * t / max(abs(dot(geometric, direction)), 1e-6) / float(lightKinds());
       glow *= lastPdf * lastPdf / (lastPdf * lastPdf + light * light);
     }
     radiance += throughput * glow;
@@ -411,7 +454,8 @@ void main() {
   }
   if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
   if (uFog > 0) radiance = mix(radiance, uFogColor, fog);
-  radiance = min(radiance, vec3(64.0));
+  // Exposed here, so every sum stays in the range half floats hold, whatever units the lights are in.
+  radiance = min(radiance * uExposure, vec3(64.0));
   vec2 here = gl_FragCoord.xy / uSize;
   float brightness = luminance(radiance);
   outColor = texture(uPrevious, here) + vec4(radiance, alpha);

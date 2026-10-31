@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.40 is an R&D preview: you can build scenes from the standard
+Release 0.0.41 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -17,7 +17,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.40
+## What works in 0.0.41
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -160,13 +160,15 @@ to other programs.
   take more than a few seconds to work out stops and says so. Made at a
   frame where A is animated, A keeps its keys and their out-of-range types.
 - **Lights**: Target Spot, Free Spot, Target Direct, Free Direct, Target
-  Area, Free Area and Omni
+  Area, Free Area, Omni and Daylight
   under Lights in the Create tab (or the Model menu). Click in a viewport to
   place a free one where you click, ten grid squares in front of the
   construction plane (or halfway to the eye, if that is nearer), shining
   into it; drag for a target one, from where it stands to the target on the
   plane that it then always shines at. Each has
-  On, Color, Multiplier and Cast Shadows (General Parameters) and, for
+  On, Color, Kelvin (a colour temperature that tints the colour: 6500
+  leaves it as it is, lower is warmer), Multiplier and Cast Shadows
+  (General Parameters) and, for
   renders, Shadow Map Size and Sample Range (Shadow Parameters), which
   softens shadow edges, and, for the Path Tracer, Light Radius (omni and
   spot) or Spread in degrees (direct): the size the light shines from,
@@ -182,7 +184,19 @@ to other programs.
   in Renders shows its glowing face where a render sees it (mirrors always
   do). The viewports and the scanline renderer light with it as a spot light
   shining across a half turn from the panel's middle; the Path Tracer shines
-  it from the whole panel. Hidden lights still shine. Once the scene has a
+  it from the whole panel. A Daylight is the sun and the clear sky round
+  it in real units, the sun in lux and the sky in candela per square
+  metre. Place it anywhere (its icon shows the way its light goes): the
+  sun stands where a latitude, a month and day and an hour of solar time
+  put it, or where an azimuth and an altitude say (Manual), with north
+  along +Y turned by North Direction, and its light reddens and weakens
+  low in the sky as it crosses more air (Turbidity sets the haze). Its
+  Sky lights the scene and shows behind the objects in place of the
+  background colour or the environment's sky. The first Daylight in a
+  scene sets Render Setup to a camera exposure of EV 15 and AgX tone
+  mapping, as a sunny day needs, and the viewports follow that exposure.
+  The Path Tracer shines the sun from its half-degree disc. Hidden lights
+  still shine. Once the scene has a
   light, or a sky that lights it, the viewports and renders use those
   instead of the default lights.
 - **Dummies**: Dummy under Helpers in the Create tab (or the Model menu).
@@ -445,11 +459,15 @@ to other programs.
   camera's keys. Render Setup (F10) also sets the output size, shadows,
   antialiasing (up to four times the pixels each way, as the size allows),
   a transparent background, tone mapping (None, Neutral, AgX or Filmic)
-  with an exposure in stops, and ambient occlusion, which darkens creases
+  with an exposure in stops, a camera exposure in EV (at ISO 100) for
+  light in real units, and ambient occlusion, which darkens creases
   and contacts within a radius (worked out from the scene's size unless
-  you set one) at a strength. Environment (8) sets the background colour
-  or a sky (its zenith, horizon and ground colours), which reflections
-  mirror and which can light the scene at a level, fog for Perspective and
+  you set one) at a strength. Environment (8) sets the background colour,
+  a sky (its zenith, horizon and ground colours), which can light the
+  scene at a level, or an HDRI: a Radiance .hdr picture of a place, chosen
+  through the Branespace dialog, turned and scaled, which lights the scene
+  (the Path Tracer picks its bright parts most). Reflections mirror what
+  it shows. It also sets fog for Perspective and
   camera renders (linear from Near to Far, or exponential towards Far, its
   colour behind the objects), and the ambient light. Both are saved with
   the scene. A render keeps the width the viewport shows, so another output

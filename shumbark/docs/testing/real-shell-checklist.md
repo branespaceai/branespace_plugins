@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.40)
+# Shumbark Studio 3D: real-Shell checklist (0.0.41)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.40.
+   0.0.41.
 
 ## A. What only the Shell shows
 
@@ -164,6 +164,15 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   back and Reset puts every point back. Give a plane of many segments
   Displace with Strength 15 and Map Noise: it turns bumpy; Checker raises
   square blocks.
+- **0.0.41 Daylight, HDRI and camera exposure.** On the Lights & Cameras
+  shelf click Daylight, then a viewport: the prompt says renders now
+  expose for daylight. Render with Scanline and with the Path Tracer: the
+  shadows point the same way, and a chrome sphere shows a blue sky. Set
+  Hour to 7, then 19: the light warms and the shadows lengthen. In
+  Environment choose HDRI and Choose Picture: the Branespace dialog opens
+  for an .hdr file, which then shows behind the objects, lights them and
+  shows in the chrome sphere in both renderers. An Omni of Kelvin 3000
+  lights warmer.
 
 ## C. What to send back
 

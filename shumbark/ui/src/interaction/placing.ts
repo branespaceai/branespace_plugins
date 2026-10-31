@@ -10,6 +10,7 @@ import { Matrix4, Vector3 } from "three";
 import { defaults, num } from "../geometry/objects/params";
 import { MOTION_PARAMS } from "../document/animation";
 import { addNode } from "../document/edits";
+import type { Scene } from "../document/scene";
 import { AIMED, BONE_KIND, BONE_PARAMS, BONE_PREFIX, CAMERA_KIND, CAMERA_PARAMS, DUMMY_KIND, placeLabel, placePrefix, targetName, type AimedKind, type PlaceKind } from "../document/lights";
 import {
   fileCoordinate, nextNodeId, nextNodeName, WIRE_COLORS, type BoneNode, type CameraNode, type DummyNode, type LightNode, type ParticlesNode, type TargetNode, type Transform,
@@ -55,6 +56,13 @@ function placement(context: ToolContext, pointer: ViewportPointer, height: numbe
   };
 }
 
+/**
+ * A scene taking its first Daylight while its camera still takes classic light: renders then expose as a camera
+ * does at EV 15, a sunny day, and roll bright light off with AgX in place of no tone mapping.
+ */
+const daylit = (scene: Scene): Scene => (scene.render.physicalCamera ? scene
+  : { ...scene, render: { ...scene.render, physicalCamera: true, ev: 15, toneMapping: scene.render.toneMapping === "none" ? "agx" : scene.render.toneMapping } });
+
 export function placeTool(context: ToolContext, kind: Exclude<PlaceKind, AimedKind>): PointerTool {
   return {
     down(pointer) {
@@ -69,9 +77,11 @@ export function placeTool(context: ToolContext, kind: Exclude<PlaceKind, AimedKi
         : kind === DUMMY_KIND ? { type: "dummy", ...common } : isWarpKind(kind) ? { type: "warp", kind, ...common }
         : isParticleKind(kind) ? { type: "particles", kind, ...common, color: WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, modifiers: [] }
         : { type: "light", kind, ...common };
-      context.session.apply(`Create ${name}`, (base) => addNode(base, node), [id]);
+      const exposing = kind === "sun" && !scene.render.physicalCamera;
+      context.session.apply(`Create ${name}`, (base) => (kind === "sun" ? daylit(addNode(base, node)) : addNode(base, node)), [id]);
       context.created?.(id);
-      context.prompt(`Created ${name}. Click to place another ${placeLabel(kind)}, or right-click to stop.`);
+      context.prompt(exposing ? `Created ${name}; renders now expose for daylight (Render Setup: camera EV 15).`
+        : `Created ${name}. Click to place another ${placeLabel(kind)}, or right-click to stop.`);
       return false;
     },
     move: () => undefined,

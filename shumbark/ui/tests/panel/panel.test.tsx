@@ -180,12 +180,12 @@ describe("Command Panel", () => {
     expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Transform"]);
     expect(root.querySelector('.sb-name-color input[type="color"]')).toBeNull();
     const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
-    // Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size, Sample Range and Light Radius, then the transform's nine.
-    expect(inputs.length).toBe(16);
-    inputs[1]!.focus();
-    inputs[1]!.value = "50";
-    inputs[1]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    inputs[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Kelvin, Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size, Sample Range and Light Radius, then the transform's nine.
+    expect(inputs.length).toBe(17);
+    inputs[2]!.focus();
+    inputs[2]!.value = "50";
+    inputs[2]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    inputs[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     const spot = () => session.scene().nodes[1] as LightNode;
     expect([spot().params.hotspot, spot().params.falloff, session.undoLabel()]).toEqual([50, 50.5, "Change Hotspot (degrees)"]);
     const checks = [...root.querySelectorAll<HTMLLabelElement>(".sb-command-panel .sb-check")];
@@ -210,7 +210,7 @@ describe("Command Panel", () => {
   it("switches the Create panel between geometry, lights and cameras", () => {
     const { root } = mount("create", "omni");
     const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
-    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Target Area", "Free Area", "Omni"]);
+    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Target Area", "Free Area", "Omni", "Daylight"]);
     expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters", "Attenuation", "Shadow Parameters"]);
     // The category is a dropdown, which names the one shown.
     const trigger = root.querySelector<HTMLButtonElement>(".sb-create-category [aria-label='Category']")!;

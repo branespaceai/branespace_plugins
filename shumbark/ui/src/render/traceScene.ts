@@ -15,9 +15,11 @@ import type { RenderSettings, Scene, Units } from "../document/scene";
 import { rotationQuaternion, transformMatrix } from "../document/transforms";
 import { bool, num } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
+import { pictureTables, type EnvironmentPicture, type EnvironmentTables } from "../textures/environment";
+import { SUN_SPREAD } from "./daylight";
 import { horizontalFov } from "../viewports/cameraViews";
 import { cameraFrame, type ViewState } from "../viewports/views";
-import { panelGlow, sceneLightNodes, skyLight } from "./lighting";
+import { environmentPicture, panelGlow, sceneLightNodes, skyLight } from "./lighting";
 import { renderCamera } from "./render";
 import { buildRenderScene } from "./renderScene";
 
@@ -61,6 +63,8 @@ export interface TraceScene {
   /** LIGHT_TEXELS × 4 floats a light (see `lightValues`). */
   readonly lights: Float32Array;
   readonly sky?: TraceSky;
+  /** A picture round the scene (a Daylight's sky or an HDRI) in place of the sky and the background, with tables for choosing its brightest ways. */
+  readonly environment?: { readonly picture: EnvironmentPicture; readonly turn: number; readonly strength: number; readonly tables: EnvironmentTables };
   /** The background colour in linear light, which camera rays and mirrors see where there is no sky. */
   readonly background: Vec3;
   /** Light from every direction in linear light: the ambient light, which surfaces receive where nothing blocks it. */
@@ -106,6 +110,7 @@ export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture:
 type TraceSettings = Pick<RenderSettings, "width" | "height" | "transparent" | "depthOfField" | "fStop">;
 
 /** Builds the Path Tracer's view of the scene, framed as `view` shows it in a viewport of `viewportAspect`; `textures` holds the decoded maps. */
+const picked = new WeakMap<EnvironmentPicture, EnvironmentTables>();
 export function traceScene(scene: Scene, view: ViewState, viewportAspect: number, settings: TraceSettings, textures?: MapTextures): TraceScene {
   const built = buildRenderScene(scene, {
     shadows: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, ...(textures ? { textures } : {}),
@@ -186,12 +191,15 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
     const { lights, ambient } = lightValues(scene, built.scene);
     const { sky, background } = scene.environment;
     const fog = view.kind === "ortho" ? undefined : scene.environment.fog;
-    const lit = skyLight(scene);
+    const lit = skyLight(scene), pictured = environmentPicture(scene);
+    let tables = pictured && picked.get(pictured.picture);
+    if (pictured && !tables) { tables = pictureTables(pictured.picture); picked.set(pictured.picture, tables); }
     const lens = settings.depthOfField && view.kind === "perspective" ? lensOf(view.fov, viewportAspect, settings.fStop, view.distance, scene.units) : undefined;
     return {
       positions, normals, uvs: maps.length > 0 ? uvs : new Float32Array(0), surfaceOf, surfaces: surfaceData, maps, glow: glowOf(positions, surfaceOf, surfaceData),
       lights: new Float32Array(lights),
       ...(sky ? { sky: { zenith: stored(sky.zenith), horizon: stored(sky.horizon), ground: stored(sky.ground), light: lit ? lit.light / 100 : 0 } } : {}),
+      ...(pictured && tables ? { environment: { ...pictured, tables } } : {}),
       background: linear(background), ambient,
       ...(fog ? { fog: { exponential: fog.type === "exponential", color: linear(fog.color), near: fog.near, far: fog.far } } : {}),
       cameraWorld: camera.matrixWorld.clone(), projectionInverse: camera.projectionMatrixInverse.clone(),
@@ -286,7 +294,7 @@ function lightValues(scene: Scene, root: Object3D): { lights: number[]; ambient:
     object.getWorldPosition(at);
     if (object instanceof DirectionalLight) {
       const toward = at.clone().sub(object.target.getWorldPosition(aim)).normalize();
-      const half = node ? (num(node.params, "spread") * Math.PI) / 360 : 0;
+      const half = node ? ((node.kind === "sun" ? SUN_SPREAD : num(node.params, "spread")) * Math.PI) / 360 : 0;
       lights.push(toward.x, toward.y, toward.z, LIGHT_KINDS.directional, color.r, color.g, color.b, half, 0, 0, 0, 0, -1, -1, 0, 0);
       return;
     }

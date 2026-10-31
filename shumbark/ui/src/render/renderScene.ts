@@ -8,7 +8,7 @@
  * shows in renders adds its glowing face.
  */
 import {
-  AmbientLight, BackSide, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, OrthographicCamera,
+  AmbientLight, BackSide, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, LinearSRGBColorSpace, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, OrthographicCamera,
   PerspectiveCamera, PlaneGeometry, PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute,
   type BufferGeometry, type Light, type Texture,
 } from "three";
@@ -20,9 +20,9 @@ import { geometryMatrix } from "../hierarchy/links";
 import { shownMesh } from "../hierarchy/world";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
-import { colorCube, skyColor, skyCube } from "../textures/environment";
+import { colorCube, pictureAt, pictureCube, pictureScale, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
-import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, panelGlow, sceneLightNodes, skyLight, threeLight } from "./lighting";
+import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, environmentPicture, panelGlow, sceneLightNodes, skyLight, threeLight } from "./lighting";
 import { bumpScale, shadedGeometry } from "../viewports/objects";
 
 export const SHADOW_MAP_SIZE = 2048;
@@ -108,19 +108,26 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   const root = new ThreeScene();
   const disposables: { dispose(): void }[] = [];
   const { sky, background, fog } = scene.environment;
-  const environment = sky ? skyCube(sky, SKY_SIZE) : colorCube(background);
+  // A Daylight's sky or an HDRI takes the place of the background colour and the sky, as a cube of half floats.
+  const pictured = environmentPicture(scene), scale = pictured ? pictureScale(pictured.picture, pictured.strength) : 1;
+  const environment = pictured ? pictureCube(pictured.picture, Math.min(512, Math.max(32, pictured.picture.width / 4)), pictured.turn, pictured.strength / scale)
+    : sky ? skyCube(sky, SKY_SIZE) : colorCube(background);
   disposables.push(environment);
   // As in the classic renderer, fog shows only where there is a viewpoint to measure from, and it hides what lies behind.
   const fogged = options.orthographic ? undefined : fog;
   if (fogged) root.fog = fogged.type === "linear" ? new Fog(fogged.color, fogged.near, fogged.far) : new FogExp2(fogged.color, 2 / fogged.far);
   // An orthographic view looks one way, so all of its sky is the colour in that direction.
-  const behind = fogged ? new Color(fogged.color) : !sky ? new Color(background)
-    : options.orthographic ? new Color().setRGB(...skyRgb(sky, options.frame.forward[2]), SRGBColorSpace) : environment;
+  const forward = options.frame.forward;
+  const behind = fogged ? new Color(fogged.color)
+    : pictured ? (options.orthographic ? new Color().setRGB(...pictureAt(pictured.picture, ...forward, pictured.turn), LinearSRGBColorSpace).multiplyScalar(pictured.strength) : environment)
+    : !sky ? new Color(background) : options.orthographic ? new Color().setRGB(...skyRgb(sky, forward[2]), SRGBColorSpace) : environment;
   root.background = options.transparent ? null : behind;
+  // A picture brighter than half floats hold is kept scaled down, and shown and lit by scaled back up.
+  root.backgroundIntensity = scale;
   const lit = skyLight(scene);
-  if (lit) {
+  if (lit || pictured) {
     root.environment = environment;
-    root.environmentIntensity = lit.light / 100;
+    root.environmentIntensity = pictured ? scale : lit!.light / 100;
   }
   const materials = new Map(scene.materials.map((material) => [material.id, material]));
   const reflective: Reflective[] = [];
@@ -137,7 +144,10 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
     // Glass is as thick as half the object's thinnest side, so a flat pane bends nothing and a ball bends like a ball.
     const size = box.getSize(new Vector3());
     // One surface per look: a Multi/Sub-Object material's faces each draw with their sub-material.
-    const surfaces = looks.map((look) => surfaceFor(look, node.color, { ...(options.textures ? { textures: options.textures } : {}), environment, thickness: Math.min(size.x, size.y, size.z) / 2 }));
+    // Under a picture every surface mirrors the scene's environment at its intensity, mirrors included.
+    const surfaces = looks.map((look) => surfaceFor(look, node.color, {
+      ...(options.textures ? { textures: options.textures } : {}), ...(pictured ? {} : { environment }), thickness: Math.min(size.x, size.y, size.z) / 2,
+    }));
     mesh.material = surfaces;
     mesh.castShadow = mesh.receiveShadow = options.shadows;
     root.add(mesh);
@@ -150,8 +160,8 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   const radius = Math.max(bounds.radius, 1e-3);
 
   const lights = sceneLightNodes(scene);
-  // A sky that lights the scene counts as one of its lights, so the default lights go.
-  if (lights.length > 0 || lit) {
+  // A sky that lights the scene counts as one of its lights, so the default lights go; so does a picture round it.
+  if (lights.length > 0 || lit || pictured) {
     root.add(ambientLight(scene));
     for (const node of lights) {
       const light = threeLight(node);

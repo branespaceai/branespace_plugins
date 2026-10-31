@@ -3,24 +3,28 @@
  * particle systems are placed by a click like them (their kinds live in geometry/particles). Lights and cameras
  * look along local -Z; a dummy is a box for other objects to hang from. Group heads are named here too.
  */
-import { amount, choice, color, count, flag, length, num, type ParamSpec, type ParamValues } from "../geometry/objects/params";
+import { amount, angle, choice, color, count, flag, length, num, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isParticleKind, PARTICLE_TYPES, particleParams, type ParticleKind } from "../geometry/particles/systems";
 import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
 
-export const LIGHT_KINDS = ["omni", "spot", "directional", "area"] as const;
+export const LIGHT_KINDS = ["omni", "spot", "directional", "area", "sun"] as const;
 export type LightKind = (typeof LIGHT_KINDS)[number];
 
-export const LIGHT_LABELS: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "Free Spot", directional: "Free Direct", area: "Free Area" };
-/** Name prefixes for new lights: Omni001, FSpot001, FDirect001, FArea001. */
-export const LIGHT_PREFIXES: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "FSpot", directional: "FDirect", area: "FArea" };
+export const LIGHT_LABELS: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "Free Spot", directional: "Free Direct", area: "Free Area", sun: "Daylight" };
+/** Name prefixes for new lights: Omni001, FSpot001, FDirect001, FArea001, Daylight001. */
+export const LIGHT_PREFIXES: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "FSpot", directional: "FDirect", area: "FArea", sun: "Daylight" };
 /** How light kinds are stored in a scene file. */
 export const LIGHT_FILE_KINDS: Readonly<Record<LightKind, string>> = {
-  omni: "omni_light", spot: "spot_light", directional: "directional_light", area: "area_light",
+  omni: "omni_light", spot: "spot_light", directional: "directional_light", area: "area_light", sun: "daylight",
 };
 
-/** A light that is off gives no light; hidden lights still shine, as in the classic modeller. */
+/**
+ * A light that is off gives no light; hidden lights still shine, as in the classic modeller. Kelvin tints the
+ * colour by a colour temperature: 6500 K leaves it as it is, lower is warmer and higher bluer.
+ */
 const shared: readonly ParamSpec[] = [
-  flag("on", "On", true), color("color", "Color", "#ffffff"), amount("multiplier", "Multiplier", 1, 0, 100), flag("shadows", "Cast Shadows", false),
+  flag("on", "On", true), color("color", "Color", "#ffffff"), amount("kelvin", "Kelvin", 6500, 1667, 25000), amount("multiplier", "Multiplier", 1, 0, 100),
+  flag("shadows", "Cast Shadows", false),
 ];
 
 /** Omni and spot lights can fade beyond Decay Start, with the distance or with its square; before it they shine at full strength. */
@@ -50,6 +54,20 @@ const panel: readonly ParamSpec[] = [
   flag("visible", "Show in Renders", true),
 ];
 
+/**
+ * Daylight: the sun and the clear sky round it in real units (the sun in lux, the sky in candela per square
+ * metre), the sun placed by a latitude, a day and a solar time, or by azimuth and altitude (degrees clockwise from
+ * north, and up from the horizon); north lies along +Y turned by North Direction. Its Sky lights the scene and
+ * shows behind the objects in place of the environment's background or sky, unless the environment shows an HDRI.
+ */
+const sunGeneral: readonly ParamSpec[] = [flag("on", "On", true), amount("multiplier", "Multiplier", 1, 0, 100), flag("shadows", "Cast Shadows", true)];
+const sunPlace: readonly ParamSpec[] = [
+  choice("position", "Position", [["date_time", "Date and Time"], ["manual", "Manual"]], "date_time"), count("month", "Month", 6, 1, 12),
+  count("day", "Day", 21, 1, 31), amount("hour", "Hour (solar time)", 12, 0, 24), amount("latitude", "Latitude", 45, -90, 90), angle("north", "North Direction", 0),
+];
+const sunManual: readonly ParamSpec[] = [amount("azimuth", "Azimuth", 180, 0, 360), amount("altitude", "Altitude", 45, -10, 90)];
+const sunSky: readonly ParamSpec[] = [amount("turbidity", "Turbidity", 3, 1.7, 10), flag("sky", "Sky", true), amount("sky_multiplier", "Sky Multiplier", 1, 0, 100)];
+
 /** Parameters under a rollout title, as the Command Panel shows them. */
 export interface ParamGroup {
   readonly title: string;
@@ -63,12 +81,17 @@ export const LIGHT_GROUPS: Readonly<Record<LightKind, readonly ParamGroup[]>> = 
   spot: [general, { title: "Spotlight Parameters", specs: cone }, attenuation, shadowGroup(ball)],
   directional: [general, shadowGroup(spread)],
   area: [general, { title: "Area Light Parameters", specs: panel }, { title: "Shadow Parameters", specs: shadow }],
+  sun: [
+    { title: "General Parameters", specs: sunGeneral }, { title: "Sun Position", specs: sunPlace }, { title: "Manual Position", specs: sunManual },
+    { title: "Sky", specs: sunSky }, { title: "Shadow Parameters", specs: shadow },
+  ],
 };
 export const LIGHT_PARAMS: Readonly<Record<LightKind, readonly ParamSpec[]>> = {
   omni: LIGHT_GROUPS.omni.flatMap((group) => group.specs),
   spot: LIGHT_GROUPS.spot.flatMap((group) => group.specs),
   directional: LIGHT_GROUPS.directional.flatMap((group) => group.specs),
   area: LIGHT_GROUPS.area.flatMap((group) => group.specs),
+  sun: LIGHT_GROUPS.sun.flatMap((group) => group.specs),
 };
 
 /** After `changed` was set, moves the other cone angle so the hotspot stays inside the falloff, as the classic spot light does. */

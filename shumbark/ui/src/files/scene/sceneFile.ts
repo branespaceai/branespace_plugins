@@ -56,8 +56,10 @@ export async function encodeSceneFile(scene: Scene, preserved: readonly Containe
   for (const group of groupMeshRecords([...keys].map(([mesh, key]) => [key, mesh] as const))) {
     chunks.push(await chunk(MESH_CHUNK, encodeMeshRecords(group), FLAG_ANCILLARY | FLAG_COPY_SAFE));
   }
-  // Pictures are compressed already. The kernel may take the bytes it is given, so it gets a copy.
-  for (const image of libraryImages(scene.materials)) chunks.push(await chunk(IMAGE_CHUNK, image.bytes!.slice(), FLAG_ANCILLARY | FLAG_COPY_SAFE, false));
+  // Pictures are compressed already. The kernel may take the bytes it is given, so it gets a copy. An HDRI travels as bitmaps do.
+  const hdri = scene.environment.hdri?.image;
+  const pictures = [...libraryImages(scene.materials), ...(hdri?.bytes ? [hdri] : [])].filter((image, index, all) => all.findIndex((other) => other.sha256 === image.sha256) === index);
+  for (const image of pictures) chunks.push(await chunk(IMAGE_CHUNK, image.bytes!.slice(), FLAG_ANCILLARY | FLAG_COPY_SAFE, false));
   return writeContainer([...chunks, ...preserved]);
 }
 

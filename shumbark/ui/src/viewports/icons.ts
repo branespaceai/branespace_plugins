@@ -13,10 +13,11 @@
 import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, Vector3 } from "three";
 import type { BoneNode, CameraNode, DummyNode, LightNode, ObjectNode, ParticlesNode, SceneNode, TargetNode, Vec3, WarpNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import { transformMatrix } from "../document/transforms";
+import { rotationQuaternion, transformMatrix } from "../document/transforms";
 import { inWorld, nodeById, worldMatrix } from "../hierarchy/links";
 import { boneEnd } from "../hierarchy/skin";
 import { num } from "../geometry/objects/params";
+import { sunDirection } from "../render/daylight";
 import { FROZEN_COLOR, SELECTION_COLOR } from "./objects";
 
 export type IconNode = LightNode | CameraNode | DummyNode | TargetNode | BoneNode | WarpNode | ParticlesNode;
@@ -120,6 +121,13 @@ export function iconLines(node: IconNode, size: number, end?: Vec3): Float32Arra
   else if (node.kind === "omni") octahedron(out, size * 0.5);
   else if (node.kind === "spot") { octahedron(out, size * 0.3); cone(out, size * 1.2, size * 0.45, 8, true); }
   else if (node.kind === "area") { panelOutline(out, num(node.params, "width"), num(node.params, "length")); arrow(out, 0, size); }
+  else if (node.kind === "sun") {
+    // The sun with rays round it, and a beam the way its light goes, whichever way the icon is turned.
+    octahedron(out, size * 0.3);
+    ring(out, size * 0.55, 0, 8);
+    const way = new Vector3(...sunDirection(node.params)).negate().applyQuaternion(rotationQuaternion(node.transform.rotation).invert()).multiplyScalar(size * 1.8);
+    out.push(0, 0, 0, way.x, way.y, way.z);
+  }
   else { octahedron(out, size * 0.3); tube(out, size * 0.35, 0, -size * 1.4, 8); arrow(out, size * 1.4, size); }
   const [sx, sy, sz] = node.transform.scale;
   for (let index = 0; index < out.length; index += 3) { out[index]! *= sx; out[index + 1]! *= sy; out[index + 2]! *= sz; }

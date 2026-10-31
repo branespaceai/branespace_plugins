@@ -20,7 +20,7 @@ const frame = (scene: Scene) => cameraFrame(homeView("perspective", scene.grid))
 describe("area lights", () => {
   it("shine from one side of their panel, standing in viewports and scanline renders for an inverse-square spot light across a half turn", () => {
     expect(LIGHT_GROUPS.area.map((group) => group.title)).toEqual(["General Parameters", "Area Light Parameters", "Shadow Parameters"]);
-    expect(LIGHT_PARAMS.area.map((spec) => spec.key)).toEqual(["on", "color", "multiplier", "shadows", "width", "length", "decay_start", "visible", "shadow_map_size", "sample_range"]);
+    expect(LIGHT_PARAMS.area.map((spec) => spec.key)).toEqual(["on", "color", "kelvin", "multiplier", "shadows", "width", "length", "decay_start", "visible", "shadow_map_size", "sample_range"]);
     const made = panel();
     expect([made.kind, made.params.width, made.params.length, made.params.decay_start, made.params.visible, nodeToJson(made).kind]).toEqual(["area", 40, 40, 100, true, "area_light"]);
     const light = threeLight(made) as SpotLight;

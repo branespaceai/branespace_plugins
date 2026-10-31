@@ -1,5 +1,7 @@
 /** The scene document stored in a .shumbark file's SCNE chunk (UTF-8 JSON, Z-up like 3ds Max). */
 import type { PolyMesh } from "../geometry/mesh/polymesh";
+import type { HdrImage } from "../textures/hdr";
+import { imageName } from "../textures/images";
 import { AnimationError, DEFAULT_TIME, FRAME_LIMIT, sameTime, timeFromJson, timeToJson, type TimeSettings } from "./animation";
 import { MAX_MATERIALS, MaterialError, materialFromJson, materialToJson, type Material } from "./materials";
 import { linkProblem, motionProblem } from "../hierarchy/links";
@@ -59,6 +61,14 @@ export interface Fog {
 export const DEFAULT_FOG: Fog = { type: "linear", color: 0xb8bcc2, near: 100, far: 1000 };
 export const FOG_RANGE = { min: 0, max: 1e7 } as const;
 
+/**
+ * A picture of a place (an HDRI) behind the objects, which lights the scene and is reflected: turned about +Z by
+ * `rotation` degrees, its light times `strength`.
+ */
+export interface Hdri { readonly image: HdrImage; readonly rotation: number; readonly strength: number }
+export const HDRI_ROTATION_RANGE = { min: -360, max: 360 } as const;
+export const HDRI_STRENGTH_RANGE = { min: 0, max: 1e6 } as const;
+
 /** What renders see around the objects, and reflections mirror: the background colour or a sky, fog and the ambient light. */
 export interface Environment {
   readonly background: number;
@@ -67,6 +77,8 @@ export interface Environment {
   readonly sky?: Sky;
   /** When set, Perspective and camera renders show fog, and its colour behind the objects. */
   readonly fog?: Fog;
+  /** When set, renders show it behind the objects and light by it, in place of the background, the sky and a Daylight's sky. */
+  readonly hdri?: Hdri;
   /** Fields from a newer release, written back unchanged. */
   readonly extra: Readonly<Record<string, unknown>>;
 }
@@ -100,6 +112,9 @@ export interface RenderSettings {
   readonly toneMapping: ToneMapping;
   /** In stops: each one doubles or halves the light. */
   readonly exposure: number;
+  /** Whether the exposure also follows a camera's EV at ISO 100, as daylight in real units needs: EV 15 for a sunny day. */
+  readonly physicalCamera: boolean;
+  readonly ev: number;
   /** Ambient occlusion darkens creases and contacts within a radius in scene units, or one the render works out. */
   readonly occlusion: boolean;
   readonly occlusionRadius?: number;
@@ -122,11 +137,14 @@ export interface RenderSettings {
   readonly extra: Readonly<Record<string, unknown>>;
 }
 export const DEFAULT_RENDER: RenderSettings = {
-  width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, occlusion: true, occlusionStrength: 100,
+  width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, physicalCamera: false, ev: 15, occlusion: true, occlusionStrength: 100,
   renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
 };
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
 export const EXPOSURE_RANGE = { min: -10, max: 10 } as const;
+export const EV_RANGE = { min: -6, max: 24 } as const;
+/** What a render multiplies light by before tone mapping: 2 to the exposure's stops, and with a physical camera 1 / (1.2 × 2 to the EV). */
+export const exposureScale = (render: Pick<RenderSettings, "exposure" | "physicalCamera" | "ev">) => 2 ** render.exposure / (render.physicalCamera ? 1.2 * 2 ** render.ev : 1);
 export const OCCLUSION_RADIUS_RANGE = { min: 1e-3, max: 1e7 } as const;
 export const OCCLUSION_STRENGTH_RANGE = { min: 0, max: 100 } as const;
 export const EVERY_NTH_RANGE = { min: 1, max: 1000 } as const;
@@ -135,7 +153,7 @@ export const TIME_LIMIT_RANGE = { min: 0, max: 86400 } as const;
 export const BOUNCES_RANGE = { min: 1, max: 32 } as const;
 export const F_STOP_RANGE = { min: 0.5, max: 64 } as const;
 const RENDER_KEYS = [
-  "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "occlusion", "occlusionRadius", "occlusionStrength",
+  "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "physicalCamera", "ev", "occlusion", "occlusionRadius", "occlusionStrength",
   "renderer", "samples", "timeLimit", "bounces", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
 ] as const;
 
@@ -213,8 +231,10 @@ export const sameSky = (a: Sky | undefined, b: Sky | undefined) =>
   a === b || (a !== undefined && b !== undefined && SKY_KEYS.every((key) => a[key] === b[key]) && a.light === b.light);
 export const sameFog = (a: Fog | undefined, b: Fog | undefined) =>
   a === b || (a !== undefined && b !== undefined && a.type === b.type && a.color === b.color && a.near === b.near && a.far === b.far);
+const sameHdri = (a: Hdri | undefined, b: Hdri | undefined) =>
+  a === b || (a !== undefined && b !== undefined && a.image.sha256 === b.image.sha256 && a.rotation === b.rotation && a.strength === b.strength);
 export const sameEnvironment = (a: Environment, b: Environment) =>
-  a.background === b.background && a.ambient === b.ambient && sameSky(a.sky, b.sky) && sameFog(a.fog, b.fog)
+  a.background === b.background && a.ambient === b.ambient && sameSky(a.sky, b.sky) && sameFog(a.fog, b.fog) && sameHdri(a.hdri, b.hdri)
   && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
 /** Whether two sets of render settings render alike, whatever fields from newer releases they carry. */
 export const sameRenderSettings = (a: Omit<RenderSettings, "extra">, b: Omit<RenderSettings, "extra">) => RENDER_KEYS.every((key) => a[key] === b[key]);
@@ -222,18 +242,19 @@ export const sameRender = (a: RenderSettings, b: RenderSettings) =>
   sameRenderSettings(a, b) && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
 
 function environmentToJson(environment: Environment): Record<string, unknown> {
-  const { sky, fog } = environment;
+  const { sky, fog, hdri } = environment;
   return {
     ...environment.extra, background: toHex(environment.background), ambient: toHex(environment.ambient),
     ...(sky ? { sky: { zenith: toHex(sky.zenith), horizon: toHex(sky.horizon), ground: toHex(sky.ground), light: sky.light } } : {}),
     ...(fog ? { fog: { type: fog.type, color: toHex(fog.color), near: fog.near, far: fog.far } } : {}),
+    ...(hdri ? { hdri: { image: { name: hdri.image.name, sha256: hdri.image.sha256 }, rotation: hdri.rotation, strength: hdri.strength } } : {}),
   };
 }
 
 function renderToJson(render: RenderSettings): Record<string, unknown> {
   return {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
-    tone_mapping: render.toneMapping, exposure: render.exposure, ambient_occlusion: render.occlusion,
+    tone_mapping: render.toneMapping, exposure: render.exposure, physical_camera: render.physicalCamera, ev: render.ev, ambient_occlusion: render.occlusion,
     ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength,
     renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces,
     denoise: render.denoise, depth_of_field: render.depthOfField, f_stop: render.fStop, time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
@@ -269,7 +290,7 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
     grid: { spacing: grid.spacing as number, majorEvery: grid.major_every as number },
     nodes,
     materials,
-    environment: environmentFromJson(item.environment),
+    environment: environmentFromJson(item.environment, images),
     render: renderFromJson(item.render),
     time: timeOf(item.time),
     selectionSets: selectionSetsFromJson(item.selection_sets),
@@ -314,7 +335,7 @@ function timeOf(value: unknown): TimeSettings {
   }
 }
 
-function environmentFromJson(value: unknown): Environment {
+function environmentFromJson(value: unknown, images: ReadonlyMap<string, Uint8Array>): Environment {
   if (value === undefined) return DEFAULT_ENVIRONMENT;
   const item = record(value, "The environment");
   const colour = (from: Record<string, unknown>, key: string, fallback: number, what: string) => {
@@ -326,10 +347,11 @@ function environmentFromJson(value: unknown): Environment {
   const environment: Environment = {
     background: colour(item, "background", DEFAULT_ENVIRONMENT.background, "environment's background"),
     ambient: colour(item, "ambient", DEFAULT_ENVIRONMENT.ambient, "environment's ambient"),
-    extra: extraOf(item, ["background", "ambient", "sky", "fog"]),
+    extra: extraOf(item, ["background", "ambient", "sky", "fog", "hdri"]),
   };
   const sky = item.sky === undefined ? undefined : record(item.sky, "The sky");
   const fog = item.fog === undefined ? undefined : record(item.fog, "The fog");
+  const hdri = item.hdri === undefined ? undefined : record(item.hdri, "The HDRI");
   return {
     ...environment,
     ...(sky ? { sky: {
@@ -337,6 +359,20 @@ function environmentFromJson(value: unknown): Environment {
       light: number(sky, "light", DEFAULT_SKY.light, SKY_LIGHT_RANGE, "The sky's light"),
     } } : {}),
     ...(fog ? { fog: fogFromJson(fog, (key, fallback) => colour(fog, key, fallback, "fog's")) } : {}),
+    ...(hdri ? { hdri: hdriFromJson(hdri, images) } : {}),
+  };
+}
+
+/** An HDRI from a file; `images` holds the file's pictures by digest. */
+function hdriFromJson(item: Record<string, unknown>, images: ReadonlyMap<string, Uint8Array>): Hdri {
+  const image = record(item.image, "The HDRI's picture");
+  if (typeof image.name !== "string" || imageName(image.name) !== image.name || typeof image.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(image.sha256)) {
+    throw new SceneError("The HDRI's picture is named in a malformed way.");
+  }
+  const bytes = images.get(image.sha256);
+  return {
+    image: { name: image.name, sha256: image.sha256, ...(bytes ? { bytes } : {}) },
+    rotation: number(item, "rotation", 0, HDRI_ROTATION_RANGE, "The HDRI's rotation"), strength: number(item, "strength", 1, HDRI_STRENGTH_RANGE, "The HDRI's strength"),
   };
 }
 
@@ -398,6 +434,7 @@ function renderFromJson(value: unknown): RenderSettings {
     width: size("width"), height: size("height"), shadows: flag("shadows", DEFAULT_RENDER.shadows), antialias: flag("antialias", DEFAULT_RENDER.antialias),
     transparent: flag("transparent", DEFAULT_RENDER.transparent), toneMapping: toneMapping as ToneMapping,
     exposure: number(item, "exposure", DEFAULT_RENDER.exposure, EXPOSURE_RANGE, "The render's exposure"),
+    physicalCamera: flag("physical_camera", DEFAULT_RENDER.physicalCamera), ev: number(item, "ev", DEFAULT_RENDER.ev, EV_RANGE, "The camera's EV"),
     occlusion: flag("ambient_occlusion", DEFAULT_RENDER.occlusion), ...(radius === undefined ? {} : { occlusionRadius: radius }),
     occlusionStrength: number(item, "ao_strength", DEFAULT_RENDER.occlusionStrength, OCCLUSION_STRENGTH_RANGE, "The ambient occlusion strength"),
     renderer: renderer as Renderer, samples: whole("samples", DEFAULT_RENDER.samples, SAMPLES_RANGE, "The Path Tracer's samples"),
@@ -407,7 +444,7 @@ function renderFromJson(value: unknown): RenderSettings {
     fStop: number(item, "f_stop", DEFAULT_RENDER.fStop, F_STOP_RANGE, "The depth of field's f-stop"),
     timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
     extra: extraOf(item, [
-      "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "ambient_occlusion", "ao_radius", "ao_strength",
+      "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "physical_camera", "ev", "ambient_occlusion", "ao_radius", "ao_strength",
       "renderer", "samples", "time_limit", "bounces", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
     ]),
   };

@@ -7,13 +7,14 @@
  * has its samples, its time runs out or it is stopped. A sequence traces every frame in one context.
  */
 import {
-  DataArrayTexture, DataTexture, FloatType, GLSL3, HalfFloatType, LinearFilter, NearestFilter, RawShaderMaterial, RepeatWrapping, RGBAFormat,
-  UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type IUniform, type Texture,
+  ClampToEdgeWrapping, DataArrayTexture, DataTexture, DataUtils, FloatType, GLSL3, HalfFloatType, LinearFilter, NearestFilter, RawShaderMaterial, RepeatWrapping,
+  RGBAFormat, UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type IUniform, type Texture,
 } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
-import type { RenderSettings, Scene, ToneMapping } from "../document/scene";
+import { exposureScale, type RenderSettings, type Scene, type ToneMapping } from "../document/scene";
 import type { Compute } from "../platform/compute/client";
 import { MapTextures } from "../textures/cache";
+import { pictureScale } from "../textures/environment";
 import { MAP_SLOTS } from "../textures/maps";
 import type { ViewState } from "../viewports/views";
 import { NODE_FLOATS } from "./bvh";
@@ -152,8 +153,9 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     if (width > limit || height > limit) throw new RenderError(`This browser renders at most ${limit} pixels on a side.`);
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
-    // three.js sets this uniform for every shader that has it; the display shader's tone mapping reads it.
-    renderer.toneMappingExposure = 2 ** settings.exposure;
+    // three.js sets this uniform for every shader that has it. The trace applies the exposure to each sample, so
+    // its sums stay in the range the noise filter's half floats hold, and the display's tone mapping takes them as they are.
+    renderer.toneMappingExposure = 1;
 
     for (const material of input.scene.materials) for (const slot of MAP_SLOTS) textures.channel(material, slot);
     await textures.ready();
@@ -185,7 +187,21 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     let read = target(3, FloatType), write = target(3, FloatType);
     const filters = settings.denoise ? [target(1, HalfFloatType), target(1, HalfFloatType)] : [];
     const uniform = <T>(value: T): IUniform<T> => ({ value });
-    const { sky, lens } = traced;
+    const { sky, lens, environment } = traced;
+    // Four values of a table to a texel, and the picture in half floats, blended between pixels and round its seam.
+    const table = (values: Float32Array) => { const padded = new Float32Array(Math.ceil(values.length / 4) * 4); padded.set(values); return data(padded, padded.length / 4); };
+    let picture: DataTexture | null = null;
+    const scale = environment ? pictureScale(environment.picture, 1) : 1;
+    if (environment) {
+      const { width: across, height: down, data: light } = environment.picture, halves = new Uint16Array(across * down * 4).fill(DataUtils.toHalfFloat(1));
+      for (let index = 0; index < light.length; index += 1) halves[Math.floor(index / 3) * 4 + (index % 3)] = DataUtils.toHalfFloat(light[index]! / scale);
+      picture = new DataTexture(halves, across, down, RGBAFormat, HalfFloatType);
+      picture.minFilter = picture.magFilter = LinearFilter;
+      picture.wrapS = RepeatWrapping;
+      picture.wrapT = ClampToEdgeWrapping;
+      picture.needsUpdate = true;
+      disposables.push(picture);
+    }
     const count = bvh.order.length;
     const tracing = new RawShaderMaterial({
       glslVersion: GLSL3, vertexShader: VERTEX_SHADER, fragmentShader: TRACE_SHADER, depthTest: false, depthWrite: false,
@@ -203,6 +219,9 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
         uGround: uniform(sky?.ground ?? [0, 0, 0]), uSkyLight: uniform(sky?.light ?? 0), uBackground: uniform(traced.background), uAmbient: uniform(traced.ambient),
         uTransparent: uniform(settings.transparent), uFog: uniform(traced.fog ? (traced.fog.exponential ? 2 : 1) : 0),
         uFogColor: uniform(traced.fog?.color ?? [0, 0, 0]), uFogNear: uniform(traced.fog?.near ?? 0), uFogFar: uniform(traced.fog?.far ?? 1),
+        uExposure: uniform(exposureScale(settings)), uEnv: uniform(picture !== null), uEnvironment: uniform(picture),
+        uEnvRows: uniform(environment ? table(environment.tables.rows) : null), uEnvColumns: uniform(environment ? table(environment.tables.columns) : null),
+        uEnvGrid: uniform([environment?.tables.width ?? 1, environment?.tables.height ?? 1]), uEnvTurn: uniform(environment?.turn ?? 0), uEnvStrength: uniform((environment?.strength ?? 0) * scale),
       },
     });
     const pass = (fragmentShader: string, uniforms: Record<string, IUniform>) => {
@@ -215,7 +234,7 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     const filter = pass(FILTER_SHADER, { uInput: uniform(null), uGuideSum: uniform(null), uSamples: uniform(1), uStep: uniform(1) });
     const display = pass(DISPLAY_SHADER, {
       uSum: uniform(null), uAlbedoSum: uniform(null), uFiltered: uniform(null), uSamples: uniform(1), uDenoised: uniform(false),
-      uToneMapping: uniform(TONE_MAPPERS[settings.toneMapping]), toneMappingExposure: uniform(2 ** settings.exposure),
+      uToneMapping: uniform(TONE_MAPPERS[settings.toneMapping]), toneMappingExposure: uniform(1),
     });
     const traceQuad = new FullScreenQuad(tracing);
     disposables.push(tracing, traceQuad);

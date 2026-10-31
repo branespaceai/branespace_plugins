@@ -164,7 +164,7 @@ export function shelfTabs(state: ToolState, actions: ToolActions): ToolGroup[] {
       button("model.convert", "Convert to Editable Mesh", "editable_mesh", actions.convertToMesh, { enabled: selected })] },
     { id: "lights", label: "Lights & Cameras", buttons: [
       ...AIMED_KINDS.filter((kind) => kind !== "target_camera").flatMap((kind) => [make(kind), make(AIMED[kind].base)]),
-      make("omni"), make("target_camera"), make(CAMERA_KIND),
+      make("omni"), make("sun"), make("target_camera"), make(CAMERA_KIND),
       button("model.camera_from_view", "Create Camera From View", "camera_from_view", actions.cameraFromView, { enabled: state.activeView === "perspective", shortcut: key("camera_from_view") }),
       make(DUMMY_KIND),
     ] },

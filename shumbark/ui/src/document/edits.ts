@@ -9,7 +9,7 @@ import { namedMaterials, type Material } from "./materials";
 import {
   isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type LoftNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
-import { sameFog, sameRenderSettings, sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
+import { sameEnvironment, sameRenderSettings, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
 export function setSettings(scene: Scene, settings: { name: string; units: Units; grid: GridSettings }): Scene {
   const { name, units, grid } = settings;
@@ -132,9 +132,9 @@ export function setMaterialName(scene: Scene, id: string, name: string): Scene {
 /** The environment's colours, sky and fog; leaving `sky` or `fog` out takes it away. */
 export function setEnvironment(scene: Scene, environment: Omit<Environment, "extra">): Scene {
   const current = scene.environment;
-  const { background, ambient, sky, fog } = environment;
-  if (background === current.background && ambient === current.ambient && sameSky(sky, current.sky) && sameFog(fog, current.fog)) return scene;
-  return { ...scene, environment: { extra: current.extra, background, ambient, ...(sky ? { sky } : {}), ...(fog ? { fog } : {}) } };
+  const { background, ambient, sky, fog, hdri } = environment;
+  const next = { background, ambient, ...(sky ? { sky } : {}), ...(fog ? { fog } : {}), ...(hdri ? { hdri } : {}) };
+  return sameEnvironment({ ...next, extra: {} }, { ...current, extra: {} }) ? scene : { ...scene, environment: { extra: current.extra, ...next } };
 }
 
 /** The render settings; leaving `occlusionRadius` out lets the render work the radius out. */
