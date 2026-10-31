@@ -4,22 +4,25 @@
  * and the sky's light, or else the
  * default lights from the camera's side, in front of the environment's background colour, sky or fog.
  * Reflective, refractive and metal surfaces mirror the environment; reflective ones also get the other
- * objects (see reflections.ts). Hidden objects do not render; hidden lights still shine.
+ * objects (see reflections.ts). Hidden objects do not render; hidden lights still shine. An area light that
+ * shows in renders adds its glowing face.
  */
 import {
-  AmbientLight, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Mesh, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera,
-  PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute, type BufferGeometry, type Light, type Texture,
+  AmbientLight, BackSide, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, OrthographicCamera,
+  PerspectiveCamera, PlaneGeometry, PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute,
+  type BufferGeometry, type Light, type Texture,
 } from "three";
 import { MATERIAL_PARAMS, materialLooks, physical, type Material } from "../document/materials";
-import { isGeometry, type Vec3 } from "../document/nodes";
+import { isGeometry, type LightNode, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
+import { transformMatrix } from "../document/transforms";
 import { geometryMatrix } from "../hierarchy/links";
 import { shownMesh } from "../hierarchy/world";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
 import { colorCube, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
-import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, sceneLightNodes, skyLight, threeLight } from "./lighting";
+import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, panelGlow, sceneLightNodes, skyLight, threeLight } from "./lighting";
 import { bumpScale, shadedGeometry } from "../viewports/objects";
 
 export const SHADOW_MAP_SIZE = 2048;
@@ -157,6 +160,11 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
       if (light instanceof SpotLight || light instanceof DirectionalLight) root.add(light.target);
       if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius, node.params, options.maxShadowSize);
       disposables.push(light);
+      if (node.kind === "area" && bool(node.params, "visible")) {
+        const face = panelFace(node);
+        root.add(face);
+        disposables.push(face.geometry, face.material);
+      }
     }
   } else {
     const key = new DirectionalLight(0xffffff), fill = new DirectionalLight(0xffffff);
@@ -168,6 +176,18 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
 }
 
 const skyRgb = (sky: NonNullable<Scene["environment"]["sky"]>, z: number) => skyColor(sky, z).map((channel) => channel / 255) as [number, number, number];
+
+/**
+ * An area light's face as renders see it: its panel glowing on the side it shines to. It casts no shadow, and the
+ * Path Tracer, which shines the light from the panel itself, leaves it out (its user data says `panel`).
+ */
+function panelFace(node: LightNode): Mesh<PlaneGeometry, MeshBasicMaterial> {
+  const face = new Mesh(new PlaneGeometry(num(node.params, "width"), num(node.params, "length")), new MeshBasicMaterial({ color: panelGlow(node), side: BackSide }));
+  face.matrixAutoUpdate = false;
+  face.matrix.copy(transformMatrix(node.transform));
+  face.userData.panel = true;
+  return face;
+}
 
 /**
  * Shadow maps of the light's Shadow Map Size (within what the renderer holds), softened across its Sample
@@ -197,4 +217,10 @@ function castShadows(light: Light, center: Vector3, radius: number, params: Para
   camera.near = Math.max(radius * 2e-3, distance - radius);
   camera.far = distance + radius;
   camera.updateProjectionMatrix();
+  // An area light's spot spans a half turn, too wide for one shadow map: its map sees as wide as the objects need, under a half turn.
+  if (light instanceof SpotLight && light.angle >= Math.PI / 2) {
+    const aim = light.target.position.clone().sub(light.position).normalize(), toward = center.clone().sub(light.position);
+    const off = distance > 0 ? Math.acos(Math.min(1, Math.max(-1, aim.dot(toward) / distance))) : 0;
+    light.shadow.focus = Math.min(0.9, (off + (distance > radius ? Math.asin(radius / distance) : Math.PI / 2)) / light.angle);
+  }
 }

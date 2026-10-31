@@ -3,6 +3,8 @@
  * surface facing the light fully, so lights have an intensity of π times the multiplier (three.js divides
  * diffuse light by π); the ambient light likewise. Classic lights do not fade unless their Decay says so,
  * and then only beyond Decay Start. A sky that lights the scene shows in viewports as a hemisphere light.
+ * An area light is a spot light from the middle of its panel whose light fades out across a half turn, as a
+ * panel's falls with the angle; the Path Tracer shines it from the panel itself.
  */
 import { AmbientLight, Color, DirectionalLight, Group, HemisphereLight, Object3D, PointLight, SpotLight, Vector3, type Light } from "three";
 import type { LightNode, Vec3 } from "../document/nodes";
@@ -33,25 +35,31 @@ export function aimDefaultLight(light: DirectionalLight, frame: { right: Vec3; u
   light.intensity = at.intensity;
 }
 
-/** The power of the distance a light's brightness falls with: 0 for none, 1 for Inverse, 2 for Inverse Square. */
+/** The power of the distance a light's brightness falls with: 0 for none, 1 for Inverse, 2 for Inverse Square, as an area light's always does. */
 export function decayExponent(node: LightNode): number {
+  if (node.kind === "area") return 2;
   const decay = text(node.params, "decay");
   return decay === "inverse_square" ? 2 : decay === "inverse" ? 1 : 0;
+}
+
+/** A light's intensity as three.js takes it. three.js divides by the distance to the decay's power, so Decay Start to the same power keeps the full multiplier there. */
+export function lightIntensity(node: LightNode): number {
+  const exponent = decayExponent(node);
+  return num(node.params, "multiplier") * Math.PI * (exponent === 0 ? 1 : num(node.params, "decay_start") ** exponent);
 }
 
 /** One three.js light for a light that is on, aimed along its local -Z axis; undefined for a light that is off. */
 export function threeLight(node: LightNode): Light | undefined {
   if (!bool(node.params, "on")) return undefined;
   const color = hex(node.params, "color");
-  const exponent = decayExponent(node);
-  // three.js divides by the distance to this power, so Decay Start to the same power keeps the full multiplier there.
-  const intensity = num(node.params, "multiplier") * Math.PI * (exponent === 0 ? 1 : num(node.params, "decay_start") ** exponent);
+  const exponent = decayExponent(node), intensity = lightIntensity(node);
   const position = new Vector3(...node.transform.position);
   let light: Light;
   if (node.kind === "omni") {
     light = new PointLight(color, intensity, 0, exponent);
   } else {
-    const aimed = node.kind === "spot" ? spotLight(node, color, intensity, exponent) : new DirectionalLight(color, intensity);
+    const aimed = node.kind === "spot" ? spotLight(node, color, intensity, exponent)
+      : node.kind === "area" ? new SpotLight(color, intensity, 0, Math.PI / 2, 1, exponent) : new DirectionalLight(color, intensity);
     // A target one unit ahead; it joins the light, so its matrix follows the light's group.
     aimed.target = new Object3D();
     aimed.target.position.copy(position).add(new Vector3(0, 0, -1).applyQuaternion(rotationQuaternion(node.transform.rotation)));
@@ -67,6 +75,16 @@ function spotLight(node: LightNode, color: number, intensity: number, exponent: 
   const hotspot = Math.min(num(node.params, "hotspot"), falloff);
   // three.js takes the half-angle of the falloff cone and the share of it that fades, outside the hotspot.
   return new SpotLight(color, intensity, 0, (falloff * Math.PI) / 360, 1 - hotspot / falloff, exponent);
+}
+
+/**
+ * How brightly an area light's face glows, in linear light: its intensity over the panel's area as the light's
+ * scale makes it, so the panel gives as much light as the spot light that stands for it.
+ */
+export function panelGlow(node: LightNode): Color {
+  const [sx, sy] = node.transform.scale;
+  const area = num(node.params, "width") * num(node.params, "length") * Math.abs(sx * sy);
+  return new Color(hex(node.params, "color")).multiplyScalar(bool(node.params, "on") ? lightIntensity(node) / Math.max(area, 1e-12) : 0);
 }
 
 /** The ambient light renders and lit viewports use: the environment's colour at full strength. */

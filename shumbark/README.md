@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.37 is an R&D preview: you can build scenes from the standard
+Release 0.0.38 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -17,7 +17,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.37
+## What works in 0.0.38
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -149,7 +149,8 @@ to other programs.
   plane and mirrored operands cut as they show, and a boolean that would
   take more than a few seconds to work out stops and says so. Made at a
   frame where A is animated, A keeps its keys and their out-of-range types.
-- **Lights**: Target Spot, Free Spot, Target Direct, Free Direct and Omni
+- **Lights**: Target Spot, Free Spot, Target Direct, Free Direct, Target
+  Area, Free Area and Omni
   under Lights in the Create tab (or the Model menu). Click in a viewport to
   place a free one where you click, ten grid squares in front of the
   construction plane (or halfway to the eye, if that is nearer), shining
@@ -163,7 +164,15 @@ to other programs.
   also has Hotspot and Falloff, and a
   selected spot shows its cones. Omni and spot lights fade with distance
   only when their Decay (Attenuation) is Inverse or Inverse Square, and then
-  only beyond Decay Start. Hidden lights still shine. Once the scene has a
+  only beyond Decay Start. An area light shines from one side of its Width
+  by Length panel (Area Light Parameters), as a lit panel or a softbox does:
+  it gives as much light as an Inverse Square light lighting a white surface
+  fully at Decay Start, so a larger panel softens its shadows without giving
+  more light, and its light falls off with distance as a panel's does. Show
+  in Renders shows its glowing face where a render sees it (mirrors always
+  do). The viewports and the scanline renderer light with it as a spot light
+  shining across a half turn from the panel's middle; the Path Tracer shines
+  it from the whole panel. Hidden lights still shine. Once the scene has a
   light, or a sky that lights it, the viewports and renders use those
   instead of the default lights.
 - **Dummies**: Dummy under Helpers in the Create tab (or the Model menu).
@@ -437,10 +446,13 @@ to other programs.
   shape shows more or less height.
 - **Path Tracer** (Render Setup > Renderer): instead of the Scanline
   renderer, Render can trace the light through the scene, bouncing up to
-  Bounces times: every light casts shadows, softened by its Light Radius or
-  Spread, light bounces off surfaces onto others in their colour, glossy
-  surfaces reflect and highlight as the materials say, glass refracts and
-  its shadow lets light through, Diffuse Color and Bump maps show as they do
+  Bounces times: every light casts shadows, softened by its Light Radius,
+  Spread or panel, light bounces off surfaces onto others in their colour,
+  glossy surfaces reflect and highlight as the materials say, glass refracts
+  (frosted as its Glossiness is low, as in scanline renders), catches the
+  lights' highlights and lets light through its shadow, fog lies over
+  Perspective and camera views as in scanline renders, Diffuse Color and
+  Bump maps show as they do
   in the viewports, self-illuminated surfaces are lights too (a glowing
   panel lights a room, with soft shadows), and a sky that lights the scene
   lights it from the sky, the ambient light from everywhere. Noise filter
@@ -452,8 +464,11 @@ to other programs.
   refines in the Rendered Frame
   window, the samples so far and Stop under it, until it has its Samples
   per pixel or its Time limit; Stop keeps the picture, which Save Image
-  exports as for any render. The Studio stays usable while it traces. In
-  this preview it renders the current frame only, without fog.
+  exports as for any render. The Studio stays usable while it traces, and
+  the trace keeps its pace while the Studio is hidden or covered. A range of
+  frames (Time Output) traces each frame in turn to its samples or time,
+  each refining in the window; Cancel ends the frame under way, keeping it,
+  and renders no more.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
   (`.glb`, or `.gltf` with its data embedded), `.3ds` and SVG files. Choose the
   file in Branespace's dialog, check what it holds, pick its up axis (Y up

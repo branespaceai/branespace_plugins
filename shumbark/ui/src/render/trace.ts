@@ -4,7 +4,7 @@
  * in tiles so the Studio stays responsive: each batch of tiles waits for the graphics card to finish the last, and
  * batches grow or shrink with how long that takes. The maps decode first and join one texture array. The picture
  * it shows is the average so far, filtered when the noise filter is on, refreshed a few times a second, until it
- * has its samples, its time runs out or it is stopped.
+ * has its samples, its time runs out or it is stopped. A sequence traces every frame in one context.
  */
 import {
   DataArrayTexture, DataTexture, FloatType, GLSL3, HalfFloatType, LinearFilter, NearestFilter, RawShaderMaterial, RepeatWrapping, RGBAFormat,
@@ -19,17 +19,29 @@ import type { ViewState } from "../viewports/views";
 import { NODE_FLOATS } from "./bvh";
 import { RENDER_MAP_SIZE, RenderError, type RenderResult } from "./render";
 import { traceScene, type TraceScene } from "./traceScene";
-import { DISPLAY_SHADER, FILTER_SHADER, PREPARE_SHADER, TRACE_SHADER, VERTEX_SHADER } from "./traceShader";
+import { DATA_WIDTH, DISPLAY_SHADER, FILTER_SHADER, PREPARE_SHADER, TRACE_SHADER, VERTEX_SHADER } from "./traceShader";
 
-/** Texels a row of the data textures. */
-const DATA_WIDTH = 2048;
 /** Pixels a side of the tiles a pass draws, each a short job for the graphics card. */
 const TILE = 256;
 /** How often the picture refreshes while samples come in. */
 const SHOW_EVERY_MS = 250;
 /** The graphics card time a batch of tiles aims at, so the viewports keep their frames; and its most passes. */
-const BATCH_MS = 12;
+const BATCH_MS = 6;
 const MAX_PASSES = 16;
+/**
+ * Batches the graphics card has queued at once: while it works on one, the next waits, so it never stands idle
+ * while the trace waits for a timer to see that a batch is done. The viewports wait for about this many batches.
+ */
+const IN_FLIGHT = 2;
+/**
+ * A timer this many milliseconds late means the page's timers are slowed, as a hidden or covered page's are (to
+ * ten a second or fewer). The trace then waits for the graphics card itself after each batch and goes on by
+ * message, which is not slowed, until a timer keeps time again.
+ */
+const LATE_MS = 40;
+const CHECK_EVERY_MS = 500;
+/** While timers are slowed nobody is watching the viewports, so batches grow this many times larger, for fewer waits. */
+const SLOWED_GROWTH = 4;
 /** Maps one render holds, each a layer of RENDER_MAP_SIZE pixels a side. */
 const MAX_MAPS = 64;
 /** The noise filter's passes, their taps 1, 2, 4, 8 and 16 pixels apart. */
@@ -60,6 +72,8 @@ export interface TraceInput {
   readonly settings: Omit<RenderSettings, "extra">;
   /** Builds the hierarchy of triangles, in the compute worker where there is one. */
   readonly compute: Compute;
+  /** The frame's place in a sequence, so that each frame's samples fall differently. */
+  readonly frame?: number;
   onProgress(progress: TraceProgress): void;
 }
 
@@ -70,30 +84,66 @@ export function startTrace(input: TraceInput): PathTrace {
   canvas.width = width;
   canvas.height = height;
   let stopped = false;
-  const done = trace(input, canvas, () => stopped);
+  const done = (async () => {
+    const tracer = new PathTracer();
+    try {
+      return await tracer.trace(input, canvas, () => stopped);
+    } finally {
+      tracer.dispose();
+    }
+  })();
   return { canvas, stop: () => { stopped = true; }, done };
 }
 
-async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () => boolean): Promise<RenderResult> {
+/** One WebGL2 context for the Path Tracer with its decoded maps, kept for every frame of a sequence; a single trace makes and drops one. */
+export class PathTracer {
+  readonly #surface = document.createElement("canvas");
+  readonly #renderer: WebGLRenderer;
+  readonly #textures = new MapTextures({ size: RENDER_MAP_SIZE });
+  #failure: RenderError | undefined;
+
+  /** Throws a RenderError when the browser cannot create a WebGL2 context. */
+  constructor() {
+    try {
+      this.#renderer = new WebGLRenderer({ canvas: this.#surface, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false, powerPreference: "high-performance" });
+    } catch {
+      throw new RenderError("This browser could not create a WebGL2 context for the Path Tracer.");
+    }
+    this.#surface.addEventListener("webglcontextlost", () => { this.#failure = new RenderError("The graphics card stopped the Path Tracer; the scene may be too heavy for it."); });
+    this.#renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
+      const log = (gl.getShaderInfoLog(fragment) ?? "").trim().split("\n")[0] ?? "";
+      this.#failure = new RenderError(`The Path Tracer's shaders did not compile in this browser${log ? `: ${log.slice(0, 160)}` : "."}`);
+    };
+  }
+
+  /** Traces a picture into `canvas`, at the output size, until it has its samples, its time runs out or `stopped` says so. */
+  trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () => boolean): Promise<RenderResult> {
+    return trace(input, canvas, stopped, { surface: this.#surface, renderer: this.#renderer, textures: this.#textures, failure: () => this.#failure });
+  }
+
+  dispose(): void {
+    this.#textures.dispose();
+    this.#renderer.dispose();
+    this.#renderer.forceContextLoss();
+  }
+}
+
+interface TraceContext {
+  readonly surface: HTMLCanvasElement;
+  readonly renderer: WebGLRenderer;
+  readonly textures: MapTextures;
+  failure(): RenderError | undefined;
+}
+
+async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () => boolean, tracer: TraceContext): Promise<RenderResult> {
   const { settings } = input;
   const { width, height } = settings;
+  const { surface, renderer, textures } = tracer;
   const started = performance.now();
   const seconds = () => (performance.now() - started) / 1000;
-  const surface = document.createElement("canvas");
-  let renderer: WebGLRenderer;
-  try {
-    renderer = new WebGLRenderer({ canvas: surface, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false, powerPreference: "high-performance" });
-  } catch {
-    throw new RenderError("This browser could not create a WebGL2 context for the Path Tracer.");
-  }
   const disposables: { dispose(): void }[] = [];
-  const textures = new MapTextures({ size: RENDER_MAP_SIZE });
-  let failure: RenderError | undefined;
-  surface.addEventListener("webglcontextlost", () => { failure = new RenderError("The graphics card stopped the Path Tracer; the scene may be too heavy for it."); });
-  renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
-    const log = (gl.getShaderInfoLog(fragment) ?? "").trim().split("\n")[0] ?? "";
-    failure = new RenderError(`The Path Tracer's shaders did not compile in this browser${log ? `: ${log.slice(0, 160)}` : "."}`);
-  };
+  // Each frame of a sequence numbers its samples from its own start, a place no other frame reaches.
+  const firstSample = ((input.frame ?? 0) % 32768) * 65536;
   try {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (!renderer.extensions.has("EXT_color_buffer_float")) throw new RenderError("This browser cannot keep the Path Tracer's samples (it has no floating-point render targets).");
@@ -112,10 +162,11 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
     const bvh = await input.compute.run("bvh.build", { positions: traced.positions.slice() });
     if (stopped()) return finished();
     const data = (values: Float32Array, texels: number) => {
-      const rowWidth = Math.min(DATA_WIDTH, Math.max(1, texels)), rows = Math.max(1, Math.ceil(texels / rowWidth));
+      // Rows of one width, which the shader finds a texel's place in with a mask and a shift.
+      const rows = Math.max(1, Math.ceil(texels / DATA_WIDTH));
       if (rows > maxTexture) throw new RenderError("The scene has more triangles than the Path Tracer can hold in this browser.");
-      const texture = new DataTexture(new Float32Array(rowWidth * rows * 4), rowWidth, rows, RGBAFormat, FloatType);
-      (texture.image.data as Float32Array).set(values.subarray(0, rowWidth * rows * 4));
+      const texture = new DataTexture(new Float32Array(DATA_WIDTH * rows * 4), DATA_WIDTH, rows, RGBAFormat, FloatType);
+      (texture.image.data as Float32Array).set(values.subarray(0, DATA_WIDTH * rows * 4));
       texture.minFilter = texture.magFilter = NearestFilter;
       texture.generateMipmaps = false;
       texture.needsUpdate = true;
@@ -150,7 +201,8 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
         uPixelSize: uniform(traced.pixel.size), uPixelSpread: uniform(traced.pixel.spread),
         uEpsilon: uniform(traced.epsilon), uSky: uniform(sky ? 1 : 0), uZenith: uniform(sky?.zenith ?? [0, 0, 0]), uHorizon: uniform(sky?.horizon ?? [0, 0, 0]),
         uGround: uniform(sky?.ground ?? [0, 0, 0]), uSkyLight: uniform(sky?.light ?? 0), uBackground: uniform(traced.background), uAmbient: uniform(traced.ambient),
-        uTransparent: uniform(settings.transparent),
+        uTransparent: uniform(settings.transparent), uFog: uniform(traced.fog ? (traced.fog.exponential ? 2 : 1) : 0),
+        uFogColor: uniform(traced.fog?.color ?? [0, 0, 0]), uFogNear: uniform(traced.fog?.near ?? 0), uFogFar: uniform(traced.fog?.far ?? 1),
       },
     });
     const pass = (fragmentShader: string, uniforms: Record<string, IUniform>) => {
@@ -172,8 +224,11 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
 
     const tiles: [number, number, number, number][] = [];
     for (let y = 0; y < height; y += TILE) for (let x = 0; x < width; x += TILE) tiles.push([x, y, Math.min(TILE, width - x), Math.min(TILE, height - y)]);
-    let samples = 0, shown = 0, next = 0, batch = 1, issuedAt = 0, shownAt = -Infinity;
-    let fence: WebGLSync | null = null;
+    let samples = 0, shown = 0, next = 0, batch = 1, doneAt = 0, shownAt = -Infinity;
+    // The batches issued, oldest first, each with when it was issued.
+    const pending: { sync: WebGLSync; at: number }[] = [];
+    const channel = new MessageChannel(), probe = new Float32Array(4);
+    let slowed = false, checking = false, checkedAt = 0, last = write;
     const draw = (quad: FullScreenQuad, into: WebGLRenderTarget | null) => {
       renderer.setRenderTarget(into);
       quad.render(renderer);
@@ -202,51 +257,77 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
       input.onProgress({ phase: "tracing", samples, target: settings.samples, seconds: seconds() });
     };
     const over = () => samples >= settings.samples || stopped() || (settings.timeLimit > 0 && seconds() >= settings.timeLimit);
-    await new Promise<void>((resolve, reject) => {
-      // Timers rather than animation frames, which a covered or hidden window gets once a second at most.
-      const step = () => {
-        try {
-          if (failure) throw failure;
-          if (fence) {
-            if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return void setTimeout(step, 2);
-            gl.deleteSync(fence);
-            fence = null;
-            const took = performance.now() - issuedAt;
-            batch = took < BATCH_MS / 2 ? Math.min(tiles.length * MAX_PASSES, batch * 2) : took > BATCH_MS * 2 ? Math.max(1, batch >> 1) : batch;
-          }
-          if (samples === 1 || performance.now() - shownAt >= SHOW_EVERY_MS) show();
-          if (next === 0 && over()) return resolve();
-          for (let k = 0; k < batch && !(next === 0 && k > 0 && over()); k += 1) {
-            const [x, y, w, h] = tiles[next]!;
-            set(tracing, { uPrevious: read.textures[0], uPreviousAlbedo: read.textures[1], uPreviousGuide: read.textures[2], uSample: samples });
-            write.scissor.set(x, y, w, h);
-            write.scissorTest = true;
-            draw(traceQuad, write);
-            next += 1;
-            if (next === tiles.length) {
-              [read, write] = [write, read];
-              samples += 1;
-              next = 0;
-            }
-          }
-          fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          gl.flush();
-          issuedAt = performance.now();
-          setTimeout(step, 4);
-        } catch (error) {
-          reject(error instanceof Error ? error : new RenderError("The Path Tracer stopped."));
+    const issue = () => {
+      for (let k = 0; k < batch && !(next === 0 && k > 0 && over()); k += 1) {
+        const [x, y, w, h] = tiles[next]!;
+        set(tracing, { uPrevious: read.textures[0], uPreviousAlbedo: read.textures[1], uPreviousGuide: read.textures[2], uSample: firstSample + samples });
+        write.scissor.set(x, y, w, h);
+        write.scissorTest = true;
+        draw(traceQuad, write);
+        last = write;
+        next += 1;
+        if (next === tiles.length) {
+          [read, write] = [write, read];
+          samples += 1;
+          next = 0;
         }
-      };
-      step();
-    });
-    if (fence) gl.deleteSync(fence);
+      }
+      pending.push({ sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, at: performance.now() });
+      gl.flush();
+    };
+    try {
+      await new Promise<void>((resolve, reject) => {
+        // Timers rather than animation frames, which a covered or hidden window gets once a second at most.
+        const step = () => {
+          try {
+            const failure = tracer.failure();
+            if (failure) throw failure;
+            // Reading back a pixel the last batch drew waits until the graphics card has done it.
+            if (slowed && pending.length > 0) renderer.readRenderTargetPixels(last, 0, 0, 1, 1, probe);
+            while (pending.length > 0 && gl.getSyncParameter(pending[0]!.sync, gl.SYNC_STATUS) === gl.SIGNALED) {
+              const { sync, at } = pending.shift()!;
+              gl.deleteSync(sync);
+              // A batch took from when it was issued, or from when the one before it was done, until now.
+              const now = performance.now(), took = now - Math.max(at, doneAt);
+              doneAt = now;
+              const aim = slowed ? BATCH_MS * SLOWED_GROWTH : BATCH_MS, most = tiles.length * MAX_PASSES * (slowed ? SLOWED_GROWTH : 1);
+              batch = took < aim / 2 ? Math.min(most, batch * 2) : took > aim * 2 ? Math.max(1, batch >> 1) : Math.min(most, batch);
+            }
+            if (samples === 1 || performance.now() - shownAt >= SHOW_EVERY_MS) show();
+            if (next === 0 && over()) return resolve();
+            while (pending.length < (slowed ? 1 : IN_FLIGHT) && !(next === 0 && over())) issue();
+            const planned = performance.now();
+            if (!slowed) {
+              setTimeout(() => {
+                slowed = performance.now() - planned > LATE_MS;
+                checkedAt = performance.now();
+                step();
+              }, 4);
+              return;
+            }
+            channel.port2.postMessage(null);
+            if (checking || planned - checkedAt < CHECK_EVERY_MS) return;
+            checking = true;
+            setTimeout(() => {
+              checking = false;
+              checkedAt = performance.now();
+              slowed = checkedAt - planned > LATE_MS;
+            }, 4);
+          } catch (error) {
+            reject(error instanceof Error ? error : new RenderError("The Path Tracer stopped."));
+          }
+        };
+        channel.port1.onmessage = step;
+        step();
+      });
+    } finally {
+      channel.port1.close();
+      for (const { sync } of pending.splice(0)) gl.deleteSync(sync);
+    }
     show();
     return finished(samples);
   } finally {
     for (const item of disposables.reverse()) item.dispose();
-    textures.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
   }
 
   function finished(samples = 0): RenderResult {

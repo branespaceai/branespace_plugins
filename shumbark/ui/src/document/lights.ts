@@ -7,14 +7,16 @@ import { amount, choice, color, count, flag, length, num, type ParamSpec, type P
 import { isParticleKind, PARTICLE_TYPES, particleParams, type ParticleKind } from "../geometry/particles/systems";
 import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
 
-export const LIGHT_KINDS = ["omni", "spot", "directional"] as const;
+export const LIGHT_KINDS = ["omni", "spot", "directional", "area"] as const;
 export type LightKind = (typeof LIGHT_KINDS)[number];
 
-export const LIGHT_LABELS: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "Free Spot", directional: "Free Direct" };
-/** Name prefixes for new lights: Omni001, FSpot001, FDirect001. */
-export const LIGHT_PREFIXES: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "FSpot", directional: "FDirect" };
+export const LIGHT_LABELS: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "Free Spot", directional: "Free Direct", area: "Free Area" };
+/** Name prefixes for new lights: Omni001, FSpot001, FDirect001, FArea001. */
+export const LIGHT_PREFIXES: Readonly<Record<LightKind, string>> = { omni: "Omni", spot: "FSpot", directional: "FDirect", area: "FArea" };
 /** How light kinds are stored in a scene file. */
-export const LIGHT_FILE_KINDS: Readonly<Record<LightKind, string>> = { omni: "omni_light", spot: "spot_light", directional: "directional_light" };
+export const LIGHT_FILE_KINDS: Readonly<Record<LightKind, string>> = {
+  omni: "omni_light", spot: "spot_light", directional: "directional_light", area: "area_light",
+};
 
 /** A light that is off gives no light; hidden lights still shine, as in the classic modeller. */
 const shared: readonly ParamSpec[] = [
@@ -36,6 +38,17 @@ const spread = amount("spread", "Spread (degrees)", 0, 0, 20);
 /** A spot light's hotspot stays at least this many degrees inside its falloff. */
 const SPOT_GAP = 0.5;
 const cone: readonly ParamSpec[] = [amount("hotspot", "Hotspot (degrees)", 43, 0.5, 180 - 2 * SPOT_GAP), amount("falloff", "Falloff (degrees)", 45, 0.5 + SPOT_GAP, 180 - SPOT_GAP)];
+/**
+ * An area light shines from one side of its Width by Length panel, its local -Z side, as a lit panel does. It
+ * gives as much light as an Inverse Square light lighting a white surface fully at Decay Start, so a larger
+ * panel softens its shadows without giving more light, and its light falls off with distance as a panel's does.
+ * Show in Renders draws the panel's glowing face where a render sees it. Decay Start begins as far as a click
+ * places a light from the grid (ten squares), so a new area light lights what is below it fully.
+ */
+const panel: readonly ParamSpec[] = [
+  { ...length("width", "Width", 40), min: 1e-3 }, { ...length("length", "Length", 40), min: 1e-3 }, { ...decay[1]!, default: 100 },
+  flag("visible", "Show in Renders", true),
+];
 
 /** Parameters under a rollout title, as the Command Panel shows them. */
 export interface ParamGroup {
@@ -49,11 +62,13 @@ export const LIGHT_GROUPS: Readonly<Record<LightKind, readonly ParamGroup[]>> = 
   omni: [general, attenuation, shadowGroup(ball)],
   spot: [general, { title: "Spotlight Parameters", specs: cone }, attenuation, shadowGroup(ball)],
   directional: [general, shadowGroup(spread)],
+  area: [general, { title: "Area Light Parameters", specs: panel }, { title: "Shadow Parameters", specs: shadow }],
 };
 export const LIGHT_PARAMS: Readonly<Record<LightKind, readonly ParamSpec[]>> = {
   omni: LIGHT_GROUPS.omni.flatMap((group) => group.specs),
   spot: LIGHT_GROUPS.spot.flatMap((group) => group.specs),
   directional: LIGHT_GROUPS.directional.flatMap((group) => group.specs),
+  area: LIGHT_GROUPS.area.flatMap((group) => group.specs),
 };
 
 /** After `changed` was set, moves the other cone angle so the hotspot stays inside the falloff, as the classic spot light does. */
@@ -89,13 +104,14 @@ export const targetName = (owner: string) => `${owner.slice(0, 113)}.Target`;
 export const isLightKind = (value: string): value is LightKind => (LIGHT_KINDS as readonly string[]).includes(value);
 
 /** Target lights and cameras: a drag runs from where one stands to the target it looks at, made with it. */
-export const AIMED_KINDS = ["target_spot", "target_direct", "target_camera"] as const;
+export const AIMED_KINDS = ["target_spot", "target_direct", "target_area", "target_camera"] as const;
 export type AimedKind = (typeof AIMED_KINDS)[number];
 export const isAimedKind = (value: string): value is AimedKind => (AIMED_KINDS as readonly string[]).includes(value);
-/** What each makes besides its target, and its name prefix: Spot001, Direct001, Camera001. */
+/** What each makes besides its target, and its name prefix: Spot001, Direct001, Area001, Camera001. */
 export const AIMED: Readonly<Record<AimedKind, { readonly base: LightKind | typeof CAMERA_KIND; readonly label: string; readonly prefix: string }>> = {
   target_spot: { base: "spot", label: "Target Spot", prefix: "Spot" },
   target_direct: { base: "directional", label: "Target Direct", prefix: "Direct" },
+  target_area: { base: "area", label: "Target Area", prefix: "Area" },
   target_camera: { base: CAMERA_KIND, label: "Target Camera", prefix: CAMERA_PREFIX },
 };
 

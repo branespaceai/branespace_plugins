@@ -41,7 +41,7 @@ const CATEGORIES: readonly { readonly id: Category; readonly label: string; read
   { id: "compound", label: "Compound", kinds: [LOFT_KIND, BOOLEAN_KIND] },
   { id: "particles", label: "Particles", kinds: PARTICLE_KINDS },
   // In the classic order: each target kind before its free one.
-  { id: "lights", label: "Lights", kinds: ["target_spot", "spot", "target_direct", "directional", "omni"] },
+  { id: "lights", label: "Lights", kinds: ["target_spot", "spot", "target_direct", "directional", "target_area", "area", "omni"] },
   { id: "cameras", label: "Cameras", kinds: ["target_camera", CAMERA_KIND] },
   { id: "helpers", label: "Helpers", kinds: [DUMMY_KIND] },
   { id: "warps", label: "Space Warps", kinds: WARP_KINDS },

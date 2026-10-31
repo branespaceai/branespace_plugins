@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createPlayback } from "../animation/playback";
-import { frameCanvas, frameFileName, renderSequence, type RenderedFrame } from "../animation/sequence";
+import { frameCanvas, frameFileName, renderSequence, type RenderedFrame, type SequenceRenderer } from "../animation/sequence";
 import { encodeWebm } from "../animation/video";
 import { zipStored } from "../animation/zip";
 import { TimeBar } from "../animation/TimeBar";
@@ -36,7 +36,7 @@ import { followHostAppearance } from "../platform/host/appearance";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../platform/host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
-import { startTrace, type PathTrace, type TraceProgress } from "../render/trace";
+import { PathTracer, startTrace, type PathTrace, type TraceProgress } from "../render/trace";
 import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
 import { isGroupHead, openMembers, selectionUnits, unitOf } from "../hierarchy/groups";
 import { alignNodes, arrayNodes, mirrorNodes, snapshotNodes, spaceNodes, transformCenter, type AlignSpec } from "../hierarchy/arrange";
@@ -235,11 +235,8 @@ export function App(props: { view?: BraneView }) {
     const label = viewLabel(slot);
     const settings = session.scene().render;
     tracing?.stop();
-    if (settings.renderer === "path_tracer") {
-      if (settings.timeOutput !== "single") return setNotice("The Path Tracer renders the current frame only in this preview: choose Single in Render Setup, or Scanline for a range.");
-      return traceRender(slot, state, label, settings);
-    }
-    if (settings.timeOutput !== "single") return renderRange(slot, state, label);
+    if (settings.timeOutput !== "single") return renderRange(slot, state, label, settings.renderer === "path_tracer");
+    if (settings.renderer === "path_tracer") return traceRender(slot, state, label, settings);
     setNotice(`Rendering ${label}…`);
     // A frame first, so the status shows before the render holds the page.
     requestAnimationFrame(() => setTimeout(() => {
@@ -274,8 +271,33 @@ export function App(props: { view?: BraneView }) {
       failed(error);
     });
   };
-  /** Renders the frames Render Setup asks for; a viewport looking through a camera follows the camera's keys. */
-  const renderRange = (slot: number, state: ViewState, label: string) => {
+  /** The Path Tracer as a sequence's renderer: each frame refines in the Rendered Frame window as it traces. */
+  const frameTracer = (label: string, total: number, drawn: readonly RenderedFrame[]): SequenceRenderer => {
+    let tracer: PathTracer | undefined;
+    return {
+      render: (scene, view, viewportAspect, settings, index) => {
+        tracer ??= new PathTracer();
+        const canvas = document.createElement("canvas");
+        canvas.width = settings.width;
+        canvas.height = settings.height;
+        setRendering({
+          result: { canvas, width: settings.width, height: settings.height, milliseconds: 0, supersample: 1, transparent: settings.transparent },
+          label, frames: [...drawn], total, running: true, shown: drawn.length, trace: { phase: "preparing", samples: 0, target: settings.samples, seconds: 0 },
+        });
+        setFrameOpen(true);
+        return tracer.trace({
+          scene, view, viewportAspect, settings, compute, frame: index,
+          onProgress: (trace) => setRendering((current) => (current?.result.canvas === canvas ? { ...current, trace } : current)),
+        }, canvas, () => stopSequence);
+      },
+      dispose: () => tracer?.dispose(),
+    };
+  };
+  /**
+   * Renders the frames Render Setup asks for; a viewport looking through a camera follows the camera's keys. The
+   * Path Tracer refines each frame in the window until it has its samples or time; Cancel keeps the one under way.
+   */
+  const renderRange = (slot: number, state: ViewState, label: string, traced: boolean) => {
     const stored = session.stored();
     const frames = renderFrames(stored.render, stored.time, session.frame());
     const camera = cameras.cameraOf(slot)?.id;
@@ -285,19 +307,24 @@ export function App(props: { view?: BraneView }) {
       return node?.type === "camera" ? cameraView(inWorld(scene, node), aspect) : state;
     };
     stopSequence = false;
-    setNotice(`Rendering ${frames.length} frames of ${label}…`);
+    setNotice(`${traced ? "Path tracing" : "Rendering"} ${frames.length} frames of ${label}…`);
     const drawn: RenderedFrame[] = [];
     requestAnimationFrame(() => setTimeout(() => {
       void renderSequence({
         stored, frames, viewAt, viewportAspect: aspect, settings: stored.render, cancelled: () => stopSequence,
+        ...(traced ? { renderer: frameTracer(label, frames.length, drawn) } : {}),
         onFrame: (frame, result, index) => {
           drawn.push(frame);
-          setRendering({ result, label, frames: [...drawn], total: frames.length, running: index + 1 < frames.length && !stopSequence, shown: drawn.length - 1 });
+          setRendering({
+            result, label, frames: [...drawn], total: frames.length, running: index + 1 < frames.length && !stopSequence, shown: drawn.length - 1,
+            ...(traced ? { trace: { phase: "done", samples: result.samples ?? 0, target: stored.render.samples, seconds: result.milliseconds / 1000 } } : {}),
+          });
           setFrameOpen(true);
         },
       }).then((done) => {
         setRendering((current) => current && { ...current, running: false });
-        setNotice(stopSequence && done.length < frames.length ? `Rendering stopped after ${done.length} of ${frames.length} frames.` : `Rendered ${done.length} frames of ${label}.`);
+        setNotice(stopSequence && done.length < frames.length ? `Rendering stopped after ${done.length} of ${frames.length} frames.`
+          : `${traced ? "Path traced" : "Rendered"} ${done.length} frames of ${label}.`);
       }, (error: unknown) => {
         setRendering((current) => current && { ...current, running: false });
         failed(error);
@@ -843,7 +870,7 @@ export function App(props: { view?: BraneView }) {
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
         onSave={saveImage} onClose={() => { tracing?.stop(); setFrameOpen(false); }}
-        trace={shown().trace ? { ...shown().trace!, onStop: () => tracing?.stop() } : undefined}
+        trace={shown().trace ? { ...shown().trace!, ...(shown().frames ? {} : { onStop: () => tracing?.stop() }) } : undefined}
         sequence={shown().frames ? {
           count: shown().frames!.length, total: shown().total ?? shown().frames!.length, running: shown().running === true,
           shown: shown().shown ?? 0, frame: shown().frames![shown().shown ?? 0]?.frame ?? 0,

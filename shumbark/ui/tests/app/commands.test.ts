@@ -77,7 +77,8 @@ describe("main menu", () => {
     expect(["tools.mirror", "tools.array", "tools.align", "tools.snapshot", "tools.spacing", "tools.named_sets"].map((id) => all.get(id)?.enabled))
       .toEqual([false, false, false, false, false, true]);
     expect(items(studioMenus({ ...state, hasSelection: true }, actions)).get("tools.array")?.enabled).toBe(true);
-    expect(["model.target_spot", "model.target_direct", "model.target_camera"].map((id) => all.get(id)?.label)).toEqual(["Target Spot Light", "Target Direct Light", "Target Camera"]);
+    expect(["model.target_spot", "model.target_direct", "model.target_area", "model.area", "model.target_camera"].map((id) => all.get(id)?.label))
+      .toEqual(["Target Spot Light", "Target Direct Light", "Target Area Light", "Free Area Light", "Target Camera"]);
   });
 
   it("offers lights, cameras, materials and rendering", () => {

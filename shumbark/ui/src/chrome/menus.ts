@@ -223,7 +223,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
     { id: "model", label: "Model", entries: [
       ...PRIMITIVE_KINDS.map((kind) => item(`model.${kind}`, PRIMITIVES[kind].label, true, () => actions.create(kind), undefined, state.creating === kind)),
       separator,
-      ...(["target_spot", "spot", "target_direct", "directional", "omni"] as const).map((kind) => item(`model.${kind}`, `${placeLabel(kind)} Light`, true, () => actions.create(kind), undefined, state.creating === kind)),
+      ...(["target_spot", "spot", "target_direct", "directional", "target_area", "area", "omni"] as const).map((kind) => item(`model.${kind}`, `${placeLabel(kind)} Light`, true, () => actions.create(kind), undefined, state.creating === kind)),
       ...(["target_camera", CAMERA_KIND] as const satisfies readonly PlaceKind[]).map((kind) => item(`model.${kind}`, placeLabel(kind), true, () => actions.create(kind), undefined, state.creating === kind)),
       item("model.camera_from_view", "Create Camera From View", state.activeView === "perspective", actions.cameraFromView, key("camera_from_view")),
       item("model.dummy", placeLabel(DUMMY_KIND), true, () => actions.create(DUMMY_KIND), undefined, state.creating === DUMMY_KIND),

@@ -1,7 +1,8 @@
 /**
  * The scene as the Path Tracer reads it: every rendered triangle in world space with its corners' normals and
- * texture coordinates and its surface, the maps the surfaces wear, how brightly each triangle glows, the lights
- * with their sizes, what lies behind, the camera with its lens and a distance to nudge rays off surfaces. It
+ * texture coordinates and its surface, the maps the surfaces wear, how brightly each triangle glows (area
+ * lights' panels among them), the other lights with their sizes, what lies behind and the fog before it, the
+ * camera with its lens and a distance to nudge rays off surfaces. It
  * comes from the render scene the scanline renderer draws, so both agree on the geometry, the surfaces three.js's
  * physical material makes of each material and its maps, the lights and the framing.
  */
@@ -9,13 +10,14 @@ import {
   AmbientLight, Color, DirectionalLight, Matrix3, Mesh, MeshPhysicalMaterial, PerspectiveCamera, PointLight, SpotLight, Vector3, type BufferAttribute, type Matrix4,
   type Object3D, type Texture,
 } from "three";
-import type { Vec3 } from "../document/nodes";
+import type { LightNode, Vec3 } from "../document/nodes";
 import type { RenderSettings, Scene, Units } from "../document/scene";
-import { num } from "../geometry/objects/params";
+import { rotationQuaternion, transformMatrix } from "../document/transforms";
+import { bool, num } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
 import { horizontalFov } from "../viewports/cameraViews";
 import { cameraFrame, type ViewState } from "../viewports/views";
-import { sceneLightNodes, skyLight } from "./lighting";
+import { panelGlow, sceneLightNodes, skyLight } from "./lighting";
 import { renderCamera } from "./render";
 import { buildRenderScene } from "./renderScene";
 
@@ -23,6 +25,11 @@ import { buildRenderScene } from "./renderScene";
 export const SURFACE_TEXELS = 6;
 export const LIGHT_TEXELS = 4;
 export const LIGHT_KINDS = { point: 0, spot: 1, directional: 2 } as const;
+/**
+ * A surface's flags: its glow takes its colour map's colour; it is a light's face, which shines on one side and is
+ * seen only from that side, and which shadows pass; the camera does not see it.
+ */
+export const SURFACE_FLAGS = { mapGlow: 1, face: 2, hidden: 4 } as const;
 /** Millimetres a scene unit is, for the lens; generic units count as inches, as the classic modeller's do. */
 const MILLIMETRES: Readonly<Record<Units, number>> = { generic: 25.4, millimeters: 1, centimeters: 10, meters: 1000, inches: 25.4, feet: 304.8 };
 /** The film the cameras' lenses are worked out for, in millimetres across, as the classic modeller's cameras assume. */
@@ -58,6 +65,8 @@ export interface TraceScene {
   readonly background: Vec3;
   /** Light from every direction in linear light: the ambient light, which surfaces receive where nothing blocks it. */
   readonly ambient: Vec3;
+  /** Fog over what a view with a viewpoint sees, as the scanline renderer draws it, its colour in linear light. */
+  readonly fog?: { readonly exponential: boolean; readonly color: Vec3; readonly near: number; readonly far: number };
   readonly cameraWorld: Matrix4;
   readonly projectionInverse: Matrix4;
   /**
@@ -76,8 +85,7 @@ export interface TraceScene {
  * the reflectance a dielectric has head on and its Specular Level (metal takes its reflectance from the mapped
  * colour in the shader); the light it gives off and its roughness; how much light it lets through, its index of
  * refraction, whether it is a thin pane (no thickness) and its metalness; then the layer of its Diffuse Color map
- * (-1 for none), the map's tiling and whether its glow takes the map's colour; and the layer, tiling and scale
- * of its Bump map.
+ * (-1 for none), the map's tiling and its flags (SURFACE_FLAGS); and the layer, tiling and scale of its Bump map.
  */
 export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture: Texture | null) => number = () => -1): number[] {
   const { color, metalness, specularIntensity: level, specularColor, ior } = material;
@@ -90,7 +98,7 @@ export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture:
     ...[specularColor.r, specularColor.g, specularColor.b].map((tint) => Math.min(dielectric * tint, 1) * level), level,
     emission.r, emission.g, emission.b, material.roughness,
     material.transmission, ior, material.transmission > 0 && material.thickness === 0 ? 1 : 0, metalness,
-    colorMap, ...tiling(material.map), colorMap >= 0 && material.emissiveMap ? 1 : 0,
+    colorMap, ...tiling(material.map), colorMap >= 0 && material.emissiveMap ? SURFACE_FLAGS.mapGlow : 0,
     bumpMap, ...tiling(material.bumpMap), bumpMap >= 0 ? material.bumpScale : 0,
   ];
 }
@@ -105,10 +113,12 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
   try {
     const camera = renderCamera(view, viewportAspect, settings.width / settings.height, built.bounds.center.length() + built.bounds.radius);
     built.scene.updateMatrixWorld(true);
+    const panels = sceneLightNodes(scene).filter((node) => node.kind === "area" && bool(node.params, "on"));
     const meshes: Mesh[] = [];
-    let total = 0;
+    let total = panels.length * 2;
     built.scene.traverse((object) => {
-      if (!(object instanceof Mesh)) return;
+      // An area light's face in the render scene is the scanline renderer's; here the panel itself shines.
+      if (!(object instanceof Mesh) || object.userData.panel) return;
       meshes.push(object);
       for (const group of groupsOf(object)) total += Math.floor(group.count / 3);
     });
@@ -121,8 +131,7 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
     const positions = new Float32Array(total * 9), normals = new Float32Array(total * 9), uvs = new Float32Array(total * 6), surfaceOf = new Uint32Array(total);
     const surfaces: number[] = [];
     const known = new Map<string, number>();
-    const surfaceIndex = (material: MeshPhysicalMaterial) => {
-      const values = surfaceValues(material, layerOf);
+    const surfaceIndex = (values: readonly number[]) => {
       const key = values.join(",");
       let index = known.get(key);
       if (index === undefined) {
@@ -143,7 +152,7 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
       toWorld.getNormalMatrix(mesh.matrixWorld);
       for (const group of groupsOf(mesh)) {
         const material = materials[group.materialIndex];
-        const surface = surfaceIndex(material instanceof MeshPhysicalMaterial ? material : new MeshPhysicalMaterial());
+        const surface = surfaceIndex(surfaceValues(material instanceof MeshPhysicalMaterial ? material : new MeshPhysicalMaterial(), layerOf));
         for (let corner = group.start; corner + 2 < group.start + group.count; corner += 3) {
           for (let k = 0; k < 3; k += 1) {
             const vertex = index ? index.getX(corner + k) : corner + k;
@@ -159,9 +168,24 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
         }
       }
     }
+    for (const node of panels) {
+      const surface = surfaceIndex(panelValues(panelGlow(node), !bool(node.params, "visible")));
+      const [corners, shine] = panelCorners(node);
+      // Wound so that each triangle's edges cross towards the side the panel shines to.
+      const flipped = corners[3]!.clone().sub(corners[0]!).cross(corners[2]!.clone().sub(corners[0]!)).dot(shine) < 0;
+      for (const order of flipped ? [[0, 2, 3], [0, 1, 2]] : [[0, 3, 2], [0, 2, 1]]) {
+        order.forEach((corner, k) => {
+          positions.set(corners[corner]!.toArray(), triangle * 9 + k * 3);
+          normals.set(shine.toArray(), triangle * 9 + k * 3);
+        });
+        surfaceOf[triangle] = surface;
+        triangle += 1;
+      }
+    }
     const surfaceData = new Float32Array(surfaces);
     const { lights, ambient } = lightValues(scene, built.scene);
     const { sky, background } = scene.environment;
+    const fog = view.kind === "ortho" ? undefined : scene.environment.fog;
     const lit = skyLight(scene);
     const lens = settings.depthOfField && view.kind === "perspective" ? lensOf(view.fov, viewportAspect, settings.fStop, view.distance, scene.units) : undefined;
     return {
@@ -169,6 +193,7 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
       lights: new Float32Array(lights),
       ...(sky ? { sky: { zenith: stored(sky.zenith), horizon: stored(sky.horizon), ground: stored(sky.ground), light: lit ? lit.light / 100 : 0 } } : {}),
       background: linear(background), ambient,
+      ...(fog ? { fog: { exponential: fog.type === "exponential", color: linear(fog.color), near: fog.near, far: fog.far } } : {}),
       cameraWorld: camera.matrixWorld.clone(), projectionInverse: camera.projectionMatrixInverse.clone(),
       pixel: camera instanceof PerspectiveCamera ? { size: 0, spread: (2 * Math.tan((camera.fov * Math.PI) / 360)) / settings.height }
         : { size: (camera.top - camera.bottom) / camera.zoom / settings.height, spread: 0 },
@@ -188,6 +213,18 @@ export function lensOf(verticalFov: number, viewportAspect: number, fStop: numbe
   const half = (horizontalFov(verticalFov, viewportAspect) * Math.PI) / 360;
   const focal = FILM_WIDTH / 2 / Math.tan(half);
   return { radius: focal / (2 * fStop) / MILLIMETRES[units], focus };
+}
+
+/** An area light's panel in the world, its corners round the way they go, and the way it shines. */
+function panelCorners(node: LightNode): [Vector3[], Vector3] {
+  const matrix = transformMatrix(node.transform), x = num(node.params, "width") / 2, y = num(node.params, "length") / 2;
+  const corners = [[-x, -y], [x, -y], [x, y], [-x, y]].map(([u, v]) => new Vector3(u, v, 0).applyMatrix4(matrix));
+  return [corners, new Vector3(0, 0, -1).applyQuaternion(rotationQuaternion(node.transform.rotation))];
+}
+
+/** An area light's face: black, giving off its glow on one side, hidden from the camera unless it shows in renders. */
+function panelValues(glow: Color, hidden: boolean): number[] {
+  return [0, 0, 0, 1, 0, 0, 0, 0, glow.r, glow.g, glow.b, 1, 0, 1, 0, 0, -1, 1, 1, SURFACE_FLAGS.face | (hidden ? SURFACE_FLAGS.hidden : 0), -1, 1, 1, 0];
 }
 
 /** Each triangle's area times the brightness of the light its surface gives off, or nothing when no surface glows. */
@@ -243,6 +280,8 @@ function lightValues(scene: Scene, root: Object3D): { lights: number[]; ambient:
     }
     if (!(object instanceof PointLight || object instanceof SpotLight || object instanceof DirectionalLight)) return;
     const node = nodes.get(object.name);
+    // An area light shines from its panel, glowing triangles of the scene.
+    if (node?.kind === "area") return;
     const color = object.color.clone().multiplyScalar(object.intensity);
     object.getWorldPosition(at);
     if (object instanceof DirectionalLight) {

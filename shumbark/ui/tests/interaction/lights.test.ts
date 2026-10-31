@@ -91,6 +91,12 @@ describe("placing lights and cameras", () => {
     expect(session.scene().nodes.map((node) => [node.type, node.name])).toEqual([["target", "Spot001.Target"], ["light", "Spot001"]]);
     expect(aimPrompt("target_spot")).toBe("Drag in a viewport from where a Target Spot stands to its target.");
     // Right-click while dragging drops the pair.
+    const panel = aimTool(context, "target_area");
+    panel.down(pointer(top, 60, 60));
+    panel.up(pointer(top, 60, 20));
+    expect(session.scene().nodes.slice(2).map((node) => [node.type, node.name, node.type === "light" ? node.kind : undefined]))
+      .toEqual([["target", "Area001.Target", undefined], ["light", "Area001", "area"]]);
+    session.undo();
     const dropped = aimTool(context, "target_direct");
     dropped.down(pointer(top, 120, 120));
     expect([dropped.cancel(), session.scene().nodes.length]).toEqual([true, 2]);

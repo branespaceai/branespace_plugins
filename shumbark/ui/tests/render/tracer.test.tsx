@@ -2,6 +2,7 @@ import { Color, MeshPhysicalMaterial } from "three";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
+import { renderSequence, type SequenceRenderer } from "../../src/animation/sequence";
 import { FrameBuffer, RenderSetupDialog } from "../../src/dialogs/RenderDialogs";
 import { assignMaterial, setEnvironment } from "../../src/document/edits";
 import { LIGHT_PARAMS } from "../../src/document/lights";
@@ -177,6 +178,13 @@ describe("the scene as the Path Tracer reads it", () => {
       [new Color(0x102030).r, new Color(0x102030).g, new Color(0x102030).b].map(round),
     ]);
   });
+
+  it("lays the fog over what views with a viewpoint see, in linear light, as the scanline renderer does", () => {
+    const foggy = setEnvironment({ ...newScene(), nodes: [box()] }, { background: 0, ambient: 0, fog: { type: "exponential", color: 0xb8bcc2, near: 10, far: 500 } });
+    const color = new Color(0xb8bcc2);
+    expect(trace(foggy).fog).toEqual({ exponential: true, color: [color.r, color.g, color.b], near: 10, far: 500 });
+    expect([traceScene(foggy, homeView("top", foggy.grid), 4 / 3, settings).fog, trace({ ...newScene(), nodes: [box()] }).fog]).toEqual([undefined, undefined]);
+  });
 });
 
 describe("Path Tracer settings and progress", () => {
@@ -225,5 +233,34 @@ describe("Path Tracer settings and progress", () => {
     button("Stop").click();
     setProgress({ phase: "done", samples: 20, target: 64, seconds: 5.25 });
     expect([stops, status(), document.querySelector(".sb-frame-note")?.textContent]).toEqual([1, undefined, "320 × 240 pixels, 20 samples a pixel in 5.3 s"]);
+  });
+
+  it("show a sequence's frame tracing with its place in the sequence and Cancel, and no Stop of its own", () => {
+    const canvas = document.createElement("canvas");
+    mount(() => <FrameBuffer result={{ canvas, width: 320, height: 240, milliseconds: 0, supersample: 1, transparent: false }} viewLabel="Camera001" canSave
+      onSave={() => undefined} onClose={() => undefined} trace={{ phase: "tracing", samples: 5, target: 64, seconds: 1.2 }}
+      sequence={{ count: 2, total: 5, running: true, shown: 2, frame: 0, onShow: () => undefined, onCancel: () => undefined, onSaveFrames: () => undefined, onSaveVideo: () => undefined }} />);
+    const statuses = [...document.querySelectorAll('.sb-frame-buffer [role="status"]')].map((item) => item.textContent);
+    expect([statuses, button("Stop"), button("Cancel") !== undefined]).toEqual([["Path tracing: 5 of 64 samples, 1 s", "Rendering frame 3 of 5…"], undefined, true]);
+  });
+
+  it("draw a sequence with the renderer given, which learns each frame's place and is disposed of at the end", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.toBlob = (done: BlobCallback) => done(new Blob(["png"], { type: "image/png" }));
+    const places: number[] = [];
+    let disposed = 0;
+    const renderer: SequenceRenderer = {
+      render: async (_scene, _view, _aspect, _settings, index) => {
+        places.push(index);
+        return { canvas, width: 4, height: 3, milliseconds: 1, supersample: 1, transparent: false, samples: 8 };
+      },
+      dispose: () => { disposed += 1; },
+    };
+    const scene = newScene();
+    const drawn = await renderSequence({
+      stored: scene, frames: [3, 4, 5], viewAt: () => homeView("perspective", scene.grid), viewportAspect: 1, settings: DEFAULT_RENDER,
+      onFrame: () => undefined, cancelled: () => false, renderer,
+    });
+    expect([drawn.map((item) => item.frame), places, disposed]).toEqual([[3, 4, 5], [0, 1, 2], 1]);
   });
 });

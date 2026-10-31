@@ -92,6 +92,9 @@ export const TOOL_ICONS = {
   target_direct: ["M3.5 9.5l8 8M9.5 3.5l8 8", "M11.5 17.5h-3.5M11.5 17.5V14M17.5 11.5H14M17.5 11.5V8", square(18, 18, 2.5)],
   directional: ["M3.5 9.5l8 8M9.5 3.5l8 8M3.5 3.5l14 14", "M11.5 17.5h-3.5M11.5 17.5V14M17.5 11.5H14M17.5 11.5V8M17.5 17.5H14M17.5 17.5V14"],
   omni: [ring(12, 12, 3.5), "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"],
+  // Area lights: a panel seen from below, shining down; the target one at a target.
+  target_area: ["M3 4.5h14l-2.5 4h-9Z", "M6.5 11.5 5 18M10 11.5v6", square(15.5, 15.5, 2)],
+  area: ["M3.5 4.5h17l-2.5 4h-12Z", "M7.5 11.5 6 19M12 11.5V20M16.5 11.5 18 19"],
   target_camera: ["M3 8h10v8H3Z", "M13 10.5 18 8v8l-5-2.5", square(19.5, 18.5, 2)],
   camera: ["M3 8h11v9H3Z", "M14 11l6-3v9l-6-3"],
   camera_from_view: ["M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4", "M7 10h6.5v5H7Z", "M13.5 11.5 17 10v5l-3.5-1.5"],

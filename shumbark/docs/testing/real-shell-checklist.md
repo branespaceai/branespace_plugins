@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.37)
+# Shumbark Studio 3D: real-Shell checklist (0.0.38)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.37.
+   0.0.38.
 
 ## A. What only the Shell shows
 
@@ -142,6 +142,15 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   Editor, Render Setup over Render. There is no Command Panel button (View
   > Command Panel hides it). Make a Ripple, select a plane, press Bind to
   Space Warp and click the Ripple: the plane ripples.
+- **0.0.38 Path Tracer: speed, area lights, frosted glass, fog, frames.**
+  Path trace the 0.0.35 scene and note the time; switch to another window
+  during a long trace and back: it went on at full pace. Click a Free Area
+  light above a teapot in Top: a rectangle with an arrow; scanline and Path
+  Tracer renders light the teapot about equally, the Path Tracer with soft
+  shadows and the panel glowing where it is in view. A sphere with Refraction
+  100 and Glossiness 30 renders frosted in both. With fog on, the two
+  renderers' pictures match. A range of 5 frames path traced: each frame
+  refines in turn; Cancel keeps the frame under way; Save Frames saves them.
 
 ## C. What to send back
 

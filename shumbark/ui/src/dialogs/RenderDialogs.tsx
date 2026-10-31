@@ -286,7 +286,8 @@ export interface FrameSequence {
  */
 export function FrameBuffer(props: {
   result: RenderResult; viewLabel: string; canSave: boolean; onSave(): void; onClose(): void; sequence?: FrameSequence;
-  trace?: TraceProgress & { onStop(): void };
+  /** A trace under way; a sequence's frames have no Stop of their own (Cancel stops the sequence). */
+  trace?: TraceProgress & { onStop?(): void };
 }) {
   let frame!: HTMLDivElement;
   createEffect(() => frame.replaceChildren(props.result.canvas));
@@ -299,11 +300,11 @@ export function FrameBuffer(props: {
       <Show when={props.trace?.phase !== "done" ? props.trace : undefined}>{(trace) => <>
         <span class="sb-frame-note" role="status">{trace().phase === "preparing" ? "Preparing the scene…"
           : `Path tracing: ${trace().samples} of ${trace().target} samples, ${Math.floor(trace().seconds)} s`}</span>
-        <Button variant="secondary" size="small" onClick={() => trace().onStop()}>Stop</Button>
+        <Show when={trace().onStop}>{(stop) => <Button variant="secondary" size="small" onClick={() => stop()()}>Stop</Button>}</Show>
       </>}</Show>
       <Show when={props.sequence}>{(sequence) =>
         <Show when={!sequence().running} fallback={<>
-          <span class="sb-frame-note" role="status">{`Rendering frame ${sequence().count} of ${sequence().total}…`}</span>
+          <span class="sb-frame-note" role="status">{`Rendering frame ${Math.min(sequence().count + 1, sequence().total)} of ${sequence().total}…`}</span>
           <Button variant="secondary" size="small" onClick={() => sequence().onCancel()}>Cancel</Button>
         </>}>
           <label class="sb-frame-pick">

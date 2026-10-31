@@ -210,7 +210,7 @@ describe("Command Panel", () => {
   it("switches the Create panel between geometry, lights and cameras", () => {
     const { root } = mount("create", "omni");
     const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
-    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Omni"]);
+    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Target Area", "Free Area", "Omni"]);
     expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters", "Attenuation", "Shadow Parameters"]);
     // The category is a dropdown, which names the one shown.
     const trigger = root.querySelector<HTMLButtonElement>(".sb-create-category [aria-label='Category']")!;
