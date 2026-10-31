@@ -9,10 +9,10 @@
  */
 import {
   AmbientLight, BackSide, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, LinearSRGBColorSpace, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, OrthographicCamera,
-  PerspectiveCamera, PlaneGeometry, PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector3, type BufferAttribute,
+  PerspectiveCamera, PlaneGeometry, PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector2, Vector3, type BufferAttribute,
   type BufferGeometry, type Light, type Texture,
 } from "three";
-import { MATERIAL_PARAMS, materialLooks, physical, type Material } from "../document/materials";
+import { MAP_AMOUNTS, MATERIAL_PARAMS, materialLooks, NORMAL_FLIP, physical, type Material } from "../document/materials";
 import { isGeometry, type LightNode, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
 import { transformMatrix } from "../document/transforms";
@@ -20,12 +20,15 @@ import { geometryMatrix } from "../hierarchy/links";
 import { shownMesh } from "../hierarchy/world";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
+import type { MapSlot } from "../textures/maps";
 import { colorCube, pictureAt, pictureCube, pictureScale, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
 import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, environmentPicture, panelGlow, sceneLightNodes, skyLight, threeLight } from "./lighting";
 import { bumpScale, shadedGeometry } from "../viewports/objects";
 
 export const SHADOW_MAP_SIZE = 2048;
+/** The most a shadow quality above 1 grows a shadow map to, pixels a side, unless the light asks for more: an omni light's is six maps. */
+export const SHADOW_GROWTH_LIMIT = { omni: 4096, other: 8192 } as const;
 /** Sky cube texels a face; a gradient needs few. */
 const SKY_SIZE = 128;
 
@@ -56,6 +59,8 @@ export interface RenderOptions {
   readonly transparent?: boolean;
   /** The largest shadow map the renderer holds, pixels a side. */
   readonly maxShadowSize?: number;
+  /** How many times its own size each light's shadow map is (see RenderSettings.shadowQuality). */
+  readonly shadowQuality?: number;
   /** The decoded maps. */
   readonly textures?: MapTextures;
 }
@@ -73,14 +78,18 @@ export interface SurfaceOptions {
  * colour. Reflection turns the surface into a mirror: its reflectance rises to 1 at full Reflection, sharp at
  * full Glossiness, while its diffuse colour gives way to what it reflects. Refraction lets light through,
  * bent by the index of refraction and tinted by the diffuse colour's hue at full brightness, so a grey
- * material makes clear glass.
+ * material makes clear glass, which absorbs light on its way through at an Absorption Depth. Maps fill
+ * three.js's channels: Glossiness as roughness and Metalness in place of their values, a Self-Illumination map
+ * colouring the glow, an Opacity map cutting the surface away where it is darker than half (its shadows too),
+ * and a Normal map, which three.js uses in place of a Bump map.
  */
 export function surfaceFor(material: Material | undefined, wireColor: number, options: SurfaceOptions = {}): MeshPhysicalMaterial {
   const params: ParamValues = material?.params ?? { ...defaults(MATERIAL_PARAMS), diffuse: `#${wireColor.toString(16).padStart(6, "0")}` };
   const look = physical(params);
   const transparent = look.opacity < 1;
-  const map = material ? options.textures?.channel(material, "diffuse") : undefined;
-  const bump = material ? options.textures?.channel(material, "bump") : undefined;
+  const channel = (slot: MapSlot) => (material ? options.textures?.channel(material, slot) : undefined);
+  const map = channel("diffuse"), bump = channel("bump"), normal = channel("normal");
+  const gloss = channel("glossiness"), metal = channel("metalness"), glow = channel("self_illumination"), cut = channel("opacity");
   // A Diffuse Color map already holds the colour under it.
   const base = new Color(map ? 0xffffff : look.color);
   const { reflection, refraction } = look;
@@ -89,17 +98,24 @@ export function surfaceFor(material: Material | undefined, wireColor: number, op
   const level = look.specularIntensity;
   const f90 = level + (1 - level) * reflection;
   const reflectance = f0 * level + (1 - f0 * level) * reflection;
-  const mirrors = reflection > 0 || refraction > 0 || look.metalness > 0;
+  const mirrors = reflection > 0 || refraction > 0 || look.metalness > 0 || metal !== undefined;
   const brightest = Math.max(base.r, base.g, base.b);
   const tint = brightest > 0 ? base.clone().multiplyScalar(1 / brightest) : new Color(0xffffff);
+  const strength = num(params, MAP_AMOUNTS.normal.key) / 100;
   return new MeshPhysicalMaterial({
     // Metals reflect in their own colour already, so only the rest gives way to the mirror.
-    color: base.clone().lerp(tint, refraction).multiplyScalar(1 - reflection * (1 - look.metalness)), roughness: look.roughness, metalness: look.metalness,
+    color: base.clone().lerp(tint, refraction).multiplyScalar(1 - reflection * (1 - look.metalness)),
+    roughness: gloss ? 1 : look.roughness, metalness: metal ? 1 : look.metalness, ...(gloss ? { roughnessMap: gloss } : {}), ...(metal ? { metalnessMap: metal } : {}),
     specularIntensity: f90, specularColor: new Color().setScalar(f90 > 0 ? reflectance / (f0 * f90) : 1),
-    emissive: base.clone().multiplyScalar(look.emissive), ...(map ? { map } : {}), ...(map && look.emissive > 0 ? { emissiveMap: map } : {}),
+    emissive: glow ? new Color(0xffffff) : base.clone().multiplyScalar(look.emissive), ...(map ? { map } : {}),
+    ...(glow ? { emissiveMap: glow } : map && look.emissive > 0 ? { emissiveMap: map } : {}),
     ...(bump && material ? { bumpMap: bump, bumpScale: bumpScale(material) } : {}),
+    ...(normal ? { normalMap: normal, normalScale: new Vector2(strength, bool(params, NORMAL_FLIP.key) ? -strength : strength) } : {}),
+    ...(cut ? { alphaMap: cut, alphaTest: look.opacity / 2 } : {}),
+    clearcoat: look.coat, clearcoatRoughness: look.coatRoughness, sheen: look.sheen, sheenColor: new Color(look.sheenColor), sheenRoughness: look.sheenRoughness,
     ...(mirrors && options.environment ? { envMap: options.environment } : {}),
     transmission: refraction, ior, thickness: refraction > 0 ? options.thickness ?? 0 : 0,
+    ...(refraction > 0 && look.absorptionDepth > 0 ? { attenuationColor: new Color(look.absorptionColor), attenuationDistance: look.absorptionDepth } : {}),
     opacity: look.opacity, transparent, depthWrite: !transparent, side: DoubleSide,
   });
 }
@@ -144,10 +160,15 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
     // Glass is as thick as half the object's thinnest side, so a flat pane bends nothing and a ball bends like a ball.
     const size = box.getSize(new Vector3());
     // One surface per look: a Multi/Sub-Object material's faces each draw with their sub-material.
-    // Under a picture every surface mirrors the scene's environment at its intensity, mirrors included.
-    const surfaces = looks.map((look) => surfaceFor(look, node.color, {
-      ...(options.textures ? { textures: options.textures } : {}), ...(pictured ? {} : { environment }), thickness: Math.min(size.x, size.y, size.z) / 2,
-    }));
+    // Under a picture every surface mirrors the scene's environment at its intensity, but those that reflect take
+    // the picture as their own, at the intensity it is kept at, for the reflections of the others to replace.
+    const surfaces = looks.map((look) => {
+      const surface = surfaceFor(look, node.color, {
+        ...(options.textures ? { textures: options.textures } : {}), ...(pictured ? {} : { environment }), thickness: Math.min(size.x, size.y, size.z) / 2,
+      });
+      if (pictured && look && physical(look.params).reflection > 0) Object.assign(surface, { envMap: environment, envMapIntensity: scale });
+      return surface;
+    });
     mesh.material = surfaces;
     mesh.castShadow = mesh.receiveShadow = options.shadows;
     root.add(mesh);
@@ -168,7 +189,7 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
       if (!light) continue;
       root.add(light);
       if (light instanceof SpotLight || light instanceof DirectionalLight) root.add(light.target);
-      if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius, node.params, options.maxShadowSize);
+      if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius, node.params, options.maxShadowSize, options.shadowQuality);
       disposables.push(light);
       if (node.kind === "area" && bool(node.params, "visible")) {
         const face = panelFace(node);
@@ -200,14 +221,17 @@ function panelFace(node: LightNode): Mesh<PlaneGeometry, MeshBasicMaterial> {
 }
 
 /**
- * Shadow maps of the light's Shadow Map Size (within what the renderer holds), softened across its Sample
- * Range, that cover the objects from where the light stands, with biases scaled to their size.
+ * Shadow maps of the light's Shadow Map Size times the render's shadow quality (grown at most to a limit the
+ * light's own size may pass, and within what the renderer holds), softened across its Sample Range, that cover
+ * the objects from where the light stands, with biases scaled to their size.
  */
-function castShadows(light: Light, center: Vector3, radius: number, params: ParamValues, maxSize = Infinity): void {
+function castShadows(light: Light, center: Vector3, radius: number, params: ParamValues, maxSize = Infinity, quality = 1): void {
   if (!(light instanceof DirectionalLight || light instanceof SpotLight || light instanceof PointLight)) return;
   light.castShadow = true;
   const shadow = light.shadow;
-  const size = Math.min(num(params, "shadow_map_size") || SHADOW_MAP_SIZE, maxSize);
+  const own = num(params, "shadow_map_size") || SHADOW_MAP_SIZE;
+  const grown = quality > 1 ? Math.min(own * quality, Math.max(own, light instanceof PointLight ? SHADOW_GROWTH_LIMIT.omni : SHADOW_GROWTH_LIMIT.other)) : own * quality;
+  const size = Math.min(Math.max(128, Math.round(grown)), maxSize);
   shadow.mapSize.set(size, size);
   shadow.radius = num(params, "sample_range");
   shadow.bias = -0.0002;

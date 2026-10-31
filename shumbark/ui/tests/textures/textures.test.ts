@@ -52,7 +52,7 @@ describe("procedural maps", () => {
     expect(Array.from(covered.subarray(0, 4))).toEqual([255, 0, 0, 255]);
     const half = bakeMap(checker, { size: 4, over: { color: 0xff0000, amount: 0.5 } });
     expect(Array.from(half.subarray(0, 4))).toEqual([128, 0, 0, 255]);
-    const height = bakeMap(map("bricks"), { size: 8, height: true });
+    const height = bakeMap(map("bricks"), { size: 8, levels: {} });
     for (let at = 0; at < height.length; at += 4) expect(new Set([height[at], height[at + 1], height[at + 2]]).size).toBe(1);
   });
 });
@@ -71,7 +71,7 @@ describe("maps in scene files", () => {
     const stored = { type: "bitmap", params: { u_tile: 2 }, image: { name: "bricks.png", media_type: "image/png", sha256: DIGEST } };
     const carried = mapFromJson(stored, "The map", new Map([[DIGEST, bytes]]));
     expect(carried.image).toEqual({ name: "bricks.png", mediaType: "image/png", sha256: DIGEST, bytes });
-    expect(mapToJson(carried)).toEqual({ ...stored, params: { u_tile: 2, v_tile: 1 } });
+    expect(mapToJson(carried)).toEqual({ ...stored, params: { u_tile: 2, v_tile: 1, mono: "intensity", invert: false } });
     expect(mapFromJson(stored, "The map").image).toEqual({ name: "bricks.png", mediaType: "image/png", sha256: DIGEST });
   });
 

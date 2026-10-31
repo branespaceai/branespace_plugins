@@ -1,19 +1,23 @@
 /**
  * The Path Tracer's shaders (GLSL ES 3.00). The trace shader adds one sample a pixel to the running sums: a ray
  * from the camera, jittered across the pixel (and across the lens for depth of field), bounces through the
- * scene's hierarchy of triangles. At each surface it reads the surface's maps (colour, and bump in texture space
- * as three.js's bump mapping does on screen), takes the light it gives off, then a shadow ray to a light or a
- * glowing triangle picked at random (a point on the light's ball, a direction within a direct light's spread, a
- * point on the triangle), the glow weighed against finding it by the bounce (multiple importance sampling), and
- * a new direction from the surface's diffuse and glossy reflection (three.js's physical terms, sampled by their
- * visible normals) or its glass (rough reflection and refraction about microfacets), opacity letting rays
- * through. Rays that leave see the sky or the background; after a diffuse bounce they gather the sky's light and
+ * scene's hierarchy of triangles. At each surface it reads the surface's maps as three.js does (colour, glow,
+ * roughness, metalness, an Opacity map's cut-outs, and a Normal or else a Bump map bending the normal in texture
+ * space), takes the light it gives off, then a shadow ray to a light or a glowing triangle picked at random (a
+ * point on the light's ball, a direction within a direct light's spread, a point on the triangle), the glow
+ * weighed against finding it by the bounce (multiple importance sampling), and a new direction from the
+ * surface's coat, glossy and diffuse reflection (three.js's physical terms with sheen, the light rough facets lose
+ * between them given back, sampled by their visible normals) or its glass (rough reflection and refraction about
+ * microfacets), opacity letting rays through and absorbing glass taking light by the way through it. Rays that
+ * leave see the sky or the background; after a diffuse bounce they gather the sky's light and
  * the ambient light instead. Fog lies over what the camera sees by its depth, as three.js's does. It also sums each pixel's
  * first surface colour and its normal and depth, which guide the noise filter: an edge-avoiding wavelet filter of
  * the light over the surface colour, as strong as the noise the samples' spread says is left. The display shader
  * applies the exposure and tone mapping three.js renders with and encodes sRGB. Data is read at texel centres.
  */
 import { ShaderChunk } from "three";
+import { SCATTER_SIZE } from "./energy";
+import { SURFACE_FLAGS, SURFACE_TEXELS } from "./traceScene";
 
 /** Texels a row of the data textures holds, a power of two: a texel's place is a mask and a shift away. */
 export const DATA_WIDTH = 2048;
@@ -36,7 +40,7 @@ float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 export const TRACE_SHADER = COMMON + /* glsl */ `
 layout(location = 1) out vec4 outAlbedo;
 layout(location = 2) out vec4 outGuide;
-uniform sampler2D uPrevious, uPreviousAlbedo, uPreviousGuide, uTriangles, uNormals, uUvs, uNodes, uSurfaces, uLights, uEmitters, uEnvironment, uEnvRows, uEnvColumns;
+uniform sampler2D uPrevious, uPreviousAlbedo, uPreviousGuide, uTriangles, uNormals, uUvs, uNodes, uSurfaces, uLights, uEmitters, uEnvironment, uEnvRows, uEnvColumns, uScatter;
 uniform sampler2DArray uMaps;
 uniform int uLightCount, uEmitterCount, uSample, uBounces, uSky, uFog;
 uniform mat4 uCameraWorld, uProjectionInverse;
@@ -52,27 +56,43 @@ float random() {
   return float((word >> 22u) ^ word) / 4294967296.0;
 }
 vec3 decoded(vec3 c) { return mix(pow(c * 0.9478672986 + 0.0521327014, vec3(2.4)), c * 0.0773993808, vec3(lessThanEqual(c, vec3(0.04045)))); }
+const int FACE = ${SURFACE_FLAGS.face}, HIDDEN = ${SURFACE_FLAGS.hidden}, MAPS = ${SURFACE_FLAGS.maps}, LAYERS = ${SURFACE_FLAGS.layers}, FLIP_GREEN = ${SURFACE_FLAGS.flipGreen};
+/** A map's layer (-1 for none), its tiling and a value of its own. */
+const vec4 NO_MAP = vec4(-1.0, 1.0, 1.0, 0.0);
 struct Surface {
   vec3 base; float opacity; vec3 f0; float level; vec3 emission; float roughness; float transmission; float ior; bool thin; float metal;
-  int colorMap; vec2 colorTile; bool glows; bool face; bool hidden; int bumpMap; vec2 bumpTile; float bump;
+  float coat; float coatRoughness; float sheenRoughness; int flags; bool face; bool hidden; vec3 sheen; vec3 absorption;
+  vec4 colorMap; vec4 bumpMap; vec4 roughMap; vec4 metalMap; vec4 normalMap; vec4 glowMap; vec4 cutMap;
 };
 Surface surfaceAt(int index) {
-  int at = index * 6;
-  vec4 a = texel(uSurfaces, at), b = texel(uSurfaces, at + 1), c = texel(uSurfaces, at + 2), d = texel(uSurfaces, at + 3), e = texel(uSurfaces, at + 4), f = texel(uSurfaces, at + 5);
+  int at = index * ${SURFACE_TEXELS};
+  vec4 a = texel(uSurfaces, at), b = texel(uSurfaces, at + 1), c = texel(uSurfaces, at + 2), d = texel(uSurfaces, at + 3), e = texel(uSurfaces, at + 4);
   int flags = int(e.w + 0.5);
-  return Surface(a.rgb, a.a, b.rgb, b.a, c.rgb, clamp(c.a, 0.0525, 1.0), d.x, max(d.y, 1.0), d.z > 0.5, d.w, int(e.x), e.yz, (flags & 1) != 0,
-    (flags & 2) != 0, (flags & 4) != 0, int(f.x), f.yz, f.w);
+  Surface s = Surface(a.rgb, a.a, b.rgb, b.a, c.rgb, clamp(c.a, 0.0525, 1.0), d.x, max(d.y, 1.0), d.z > 0.5, d.w, e.x, clamp(e.y, 0.0525, 1.0),
+    clamp(e.z, 0.07, 1.0), flags, (flags & FACE) != 0, (flags & HIDDEN) != 0, vec3(0.0), vec3(0.0), NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP);
+  // A coat, sheen and absorption, and maps, are read only where the surface has them.
+  if ((flags & LAYERS) != 0) { s.sheen = texel(uSurfaces, at + 5).rgb; s.absorption = texel(uSurfaces, at + 6).rgb; }
+  if ((flags & MAPS) != 0) {
+    s.colorMap = texel(uSurfaces, at + 7); s.bumpMap = texel(uSurfaces, at + 8); s.roughMap = texel(uSurfaces, at + 9); s.metalMap = texel(uSurfaces, at + 10);
+    s.normalMap = texel(uSurfaces, at + 11); s.glowMap = texel(uSurfaces, at + 12); s.cutMap = texel(uSurfaces, at + 13);
+  }
+  return s;
 }
+vec4 mapAt(vec4 map, vec2 uv) { return textureLod(uMaps, vec3(uv * map.yz, map.x), 0.0); }
 /** What a surface does with light at one point; while it acts as glass, eta is the index on the ray's side over the other's. */
-struct Look { vec3 diffuse; vec3 f0; float f90; vec3 glow; float roughness; float eta; bool thin; };
+struct Look {
+  vec3 diffuse; vec3 f0; float f90; vec3 glow; float roughness; float eta; bool thin; float coat; float coatRoughness; vec3 sheen; float sheenRoughness;
+};
 Look lookAt(Surface s, vec2 uv) {
   vec3 base = s.base, glow = s.emission;
-  if (s.colorMap >= 0) {
-    vec3 c = decoded(textureLod(uMaps, vec3(uv * s.colorTile, float(s.colorMap)), 0.0).rgb);
-    base *= c;
-    if (s.glows) glow *= c;
-  }
-  return Look(base * (1.0 - s.metal), mix(s.f0, base, s.metal), mix(s.level, 1.0, s.metal), glow, s.roughness, 0.0, s.thin);
+  float roughness = s.roughness, metal = s.metal;
+  // As three.js reads them: colours in sRGB, roughness from green, metalness from blue.
+  if (s.colorMap.x >= 0.0) base *= decoded(mapAt(s.colorMap, uv).rgb);
+  if (s.glowMap.x >= 0.0) glow *= decoded(mapAt(s.glowMap, uv).rgb);
+  if (s.roughMap.x >= 0.0) roughness = max(roughness * mapAt(s.roughMap, uv).g, 0.0525);
+  if (s.metalMap.x >= 0.0) metal *= mapAt(s.metalMap, uv).b;
+  return Look(base * (1.0 - metal), mix(s.f0, base, metal), mix(s.level, 1.0, metal), glow, roughness, 0.0, s.thin, s.coat, s.coatRoughness, s.sheen,
+    s.sheenRoughness);
 }
 vec2 uvAt(int triangle, vec2 at) {
   if (!uMapped) return vec2(0.0);
@@ -126,7 +146,7 @@ int closest(vec3 origin, vec3 direction, out float best, out vec2 at) {
   return found;
 }
 vec3 transmittance(vec3 origin, vec3 direction, float limit) {
-  vec3 inverse = inverseOf(direction), through = vec3(1.0);
+  vec3 inverse = inverseOf(direction), through = vec3(1.0), optical = vec3(0.0);
   int stack[32];
   int top = 1;
   stack[0] = 0;
@@ -140,19 +160,25 @@ vec3 transmittance(vec3 origin, vec3 direction, float limit) {
         float t; vec2 uv;
         int index = int(low.w) + i;
         if (!hitTriangle(index, origin, direction, limit, t, uv)) continue;
-        int surface = int(texel(uTriangles, index * 3).w);
-        // A light's face lets shadows through.
-        if ((int(texel(uSurfaces, surface * 6 + 4).w + 0.5) & 2) != 0) continue;
-        vec4 colour = texel(uSurfaces, surface * 6), glass = texel(uSurfaces, surface * 6 + 3);
+        int at = int(texel(uTriangles, index * 3).w) * ${SURFACE_TEXELS}, flags = int(texel(uSurfaces, at + 4).w + 0.5);
+        // A light's face lets shadows through, as does what an Opacity map cuts away.
+        if ((flags & FACE) != 0) continue;
+        if ((flags & MAPS) != 0) { vec4 cut = texel(uSurfaces, at + 13); if (cut.x >= 0.0 && mapAt(cut, uvAt(index, uv)).g < 0.5) continue; }
+        vec4 colour = texel(uSurfaces, at), glass = texel(uSurfaces, at + 3);
         through *= (1.0 - colour.a) + colour.a * glass.x * colour.rgb * (1.0 - glass.w);
         if (max(through.r, max(through.g, through.b)) < 1e-4) return vec3(0.0);
+        // Absorbing glass takes light by the way through it: from where the ray leaves it back to where it enters, in any order.
+        if ((flags & LAYERS) != 0 && glass.x > 0.0) {
+          vec3 e1 = texel(uTriangles, index * 3 + 1).xyz, e2 = texel(uTriangles, index * 3 + 2).xyz;
+          optical += texel(uSurfaces, at + 6).rgb * (dot(cross(e1, e2), direction) < 0.0 ? -t : t);
+        }
       }
     } else if (top < 31) {
       stack[top++] = int(low.w);
       stack[top++] = node + 1;
     }
   }
-  return through;
+  return through * exp(-max(optical, vec3(0.0)));
 }
 void basis(vec3 n, out vec3 t, out vec3 b) {
   float s = n.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (s + n.z), c = n.x * n.y * a;
@@ -172,24 +198,47 @@ float visibility(float alpha, float nv, float nl) {
 }
 float smith(float alpha, float nv) { float a2 = alpha * alpha; return 2.0 * nv / (nv + sqrt(a2 + (1.0 - a2) * nv * nv)); }
 vec3 schlick(vec3 f0, float f90, float cosine) { return f0 + (vec3(f90) - f0) * pow(1.0 - cosine, 5.0); }
+float coatFresnel(float cosine) { return 0.04 + 0.96 * pow(1.0 - cosine, 5.0); }
+/** The share of light GGX reflection this rough keeps at nv after one bounce off its facets (see energy.ts). */
+float kept(float roughness, float nv) { return texture(uScatter, (vec2(nv, roughness) * ${SCATTER_SIZE - 1}.0 + 0.5) / ${SCATTER_SIZE}.0).r; }
+/** Sheen's facets as three.js has them: Estevez and Kulla's distribution, Neubelt and Pettineo's visibility. */
+float charlie(float roughness, float nh) {
+  float inverse = 1.0 / (roughness * roughness), sin2h = max(1.0 - nh * nh, 0.0078125);
+  return (2.0 + inverse) * pow(sin2h, inverse * 0.5) / (2.0 * PI);
+}
+float neubelt(float nv, float nl) { return clamp(1.0 / (4.0 * (nl + nv - nl * nv)), 0.0, 1.0); }
+/**
+ * The light a surface reflects toward wo from wi: three.js's physical terms, the light rough reflection loses
+ * between its facets given back by its reflectance (Turquin's compensation), sheen over them and a coat over all.
+ */
 vec3 reflectance(Look l, vec3 n, vec3 wo, vec3 wi) {
   float nl = dot(n, wi), nv = dot(n, wo);
   if (nl <= 0.0 || nv <= 0.0) return vec3(0.0);
   vec3 h = normalize(wi + wo);
-  float alpha = l.roughness * l.roughness;
-  return l.diffuse / PI + schlick(l.f0, l.f90, max(dot(wo, h), 0.0)) * ggx(alpha, max(dot(n, h), 0.0)) * visibility(alpha, nv, nl);
+  float alpha = l.roughness * l.roughness, nh = max(dot(n, h), 0.0), vh = max(dot(wo, h), 0.0);
+  vec3 f = l.diffuse / PI + schlick(l.f0, l.f90, vh) * ggx(alpha, nh) * visibility(alpha, nv, nl) * (1.0 + l.f0 * (1.0 / kept(l.roughness, nv) - 1.0));
+  if (l.sheen != vec3(0.0)) f = f * (1.0 - 0.157 * max(l.sheen.r, max(l.sheen.g, l.sheen.b))) + l.sheen * charlie(l.sheenRoughness, nh) * neubelt(nv, nl);
+  if (l.coat > 0.0) {
+    float coatAlpha = l.coatRoughness * l.coatRoughness;
+    f = f * (1.0 - l.coat * coatFresnel(nv)) + l.coat * coatFresnel(vh) * ggx(coatAlpha, nh) * visibility(coatAlpha, nv, nl);
+  }
+  return f;
 }
-float glossChance(Look l, float nv) {
-  float gloss = luminance(schlick(l.f0, l.f90, nv)), matte = luminance(l.diffuse);
-  if (matte < 1e-4) return 1.0;
-  if (gloss < 1e-4) return 0.0;
-  return clamp(gloss / (gloss + matte), 0.1, 0.9);
+/** How often sampling picks the coat's reflection, the surface's own and its diffuse light (with sheen); each there gets a tenth at least. */
+vec3 lobes(Look l, float nv) {
+  float coated = l.coat * coatFresnel(nv), under = 1.0 - coated;
+  vec3 w = vec3(coated, luminance(schlick(l.f0, l.f90, nv)) * under, (luminance(l.diffuse) + luminance(l.sheen)) * under);
+  vec3 there = vec3(greaterThan(w, vec3(1e-4)));
+  if (there == vec3(0.0)) return vec3(0.0, 1.0, 0.0);
+  vec3 p = max(w / (w.x + w.y + w.z), 0.1) * there;
+  return p / (p.x + p.y + p.z);
 }
 float scatterPdf(Look l, vec3 n, vec3 wo, vec3 wi) {
   float nl = dot(n, wi), nv = max(dot(n, wo), 1e-6);
   if (nl <= 0.0) return 0.0;
-  float chance = glossChance(l, nv), alpha = l.roughness * l.roughness;
-  return chance * smith(alpha, nv) * ggx(alpha, max(dot(n, normalize(wi + wo)), 0.0)) / (4.0 * nv) + (1.0 - chance) * nl / PI;
+  vec3 p = lobes(l, nv);
+  float nh = max(dot(n, normalize(wi + wo)), 0.0), alpha = l.roughness * l.roughness, coatAlpha = l.coatRoughness * l.coatRoughness;
+  return (p.x * smith(coatAlpha, nv) * ggx(coatAlpha, nh) + p.y * smith(alpha, nv) * ggx(alpha, nh)) / (4.0 * nv) + p.z * nl / PI;
 }
 vec3 visibleNormal(vec3 v, float alpha) {
   vec3 vh = normalize(vec3(alpha * v.x, alpha * v.y, v.z));
@@ -242,15 +291,31 @@ vec3 bumped(Surface s, vec3 n, vec2 uv, vec3 e1, vec3 e2, vec2 d1, vec2 d2, floa
   float det = d1.x * d2.y - d2.x * d1.y;
   if (abs(det) < 1e-12) return n;
   vec3 pu = (e1 * d2.y - e2 * d1.y) / det, pv = (e2 * d1.x - e1 * d2.x) / det;
-  vec2 t = uv * s.bumpTile;
-  float layer = float(s.bumpMap), step = 1.0 / float(textureSize(uMaps, 0).x);
+  vec2 t = uv * s.bumpMap.yz;
+  float layer = s.bumpMap.x, step = 1.0 / float(textureSize(uMaps, 0).x);
   vec2 slope = vec2(
     textureLod(uMaps, vec3(t + vec2(step, 0.0), layer), 0.0).r - textureLod(uMaps, vec3(t - vec2(step, 0.0), layer), 0.0).r,
     textureLod(uMaps, vec3(t + vec2(0.0, step), layer), 0.0).r - textureLod(uMaps, vec3(t - vec2(0.0, step), layer), 0.0).r
-  ) / (2.0 * step) * s.bumpTile * s.bump * pixel;
+  ) / (2.0 * step) * s.bumpMap.yz * s.bumpMap.w * pixel;
   vec3 r1 = cross(pv, n), r2 = cross(n, pu);
   float area = dot(pu, r1) * facing;
   vec3 bent = abs(area) * n - sign(area) * (slope.x * r1 + slope.y * r2);
+  return dot(bent, bent) > 0.0 ? normalize(bent) : n;
+}
+/**
+ * The front's normal n bent by a Normal map, about the ways u and v grow along the surface scaled together, as
+ * three.js's tangent frame has them where meshes carry no tangents.
+ */
+vec3 normalMapped(Surface s, vec3 n, vec2 uv, vec3 e1, vec3 e2, vec2 d1, vec2 d2) {
+  float det = d1.x * d2.y - d2.x * d1.y;
+  if (abs(det) < 1e-12) return n;
+  vec3 pu = (e1 * d2.y - e2 * d1.y) / det, pv = (e2 * d1.x - e1 * d2.x) / det, r1 = cross(pv, n), r2 = cross(n, pu);
+  float area = dot(pu, r1);
+  if (abs(area) < 1e-30) return n;
+  vec3 tu = r1 / area, tv = r2 / area;
+  vec3 m = mapAt(s.normalMap, uv).xyz * 2.0 - 1.0;
+  m.xy *= s.normalMap.w * vec2(1.0, (s.flags & FLIP_GREEN) != 0 ? -1.0 : 1.0);
+  vec3 bent = (tu * m.x + tv * m.y) * inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-30)) + n * m.z;
   return dot(bent, bent) > 0.0 ? normalize(bent) : n;
 }
 vec3 skyAt(float z) {
@@ -365,7 +430,8 @@ void main() {
     origin = eye + normalize(uCameraWorld[0].xyz) * (r * cos(phi)) + normalize(uCameraWorld[1].xyz) * (r * sin(phi));
     direction = normalize(focused - origin);
   }
-  vec3 start = origin, radiance = vec3(0.0), throughput = vec3(1.0), albedo = vec3(1.0);
+  // The glass the path is inside: how much of the light each scene unit takes, by colour (none in the open).
+  vec3 start = origin, radiance = vec3(0.0), throughput = vec3(1.0), albedo = vec3(1.0), medium = vec3(0.0);
   vec4 guide = vec4(0.0);
   float alpha = 1.0, lastPdf = 0.0, travelled = 0.0, fog = 0.0;
   bool camera = true, diffused = false, sharp = true;
@@ -390,19 +456,28 @@ void main() {
     Surface s = surfaceAt(int(texel(uTriangles, hit * 3).w));
     vec3 point = origin + direction * t;
     travelled += t;
+    // Inside absorbing glass light loses what the glass takes in on the way, whatever it meets there.
+    throughput *= exp(-medium * t);
     vec4 edge1 = texel(uTriangles, hit * 3 + 1);
     vec3 e1 = edge1.xyz, e2 = texel(uTriangles, hit * 3 + 2).xyz, geometric = normalize(cross(e1, e2));
     vec3 shading = texel(uNormals, hit * 3).xyz * (1.0 - at.x - at.y) + texel(uNormals, hit * 3 + 1).xyz * at.x + texel(uNormals, hit * 3 + 2).xyz * at.y;
     shading = dot(shading, shading) > 1e-12 ? normalize(shading) : geometric;
     bool front = dot(shading, direction) < 0.0;
     vec3 n = front ? shading : -shading, g = dot(geometric, n) < 0.0 ? -geometric : geometric;
-    // A light's face is seen only from the side it shines to, and by the camera only where it shows in renders.
-    if ((s.face && (!front || (camera && s.hidden))) || random() >= s.opacity) { origin = point - g * uEpsilon; continue; }
     vec2 uv = uvAt(hit, at);
+    // A light's face is seen only from the side it shines to, and by the camera only where it shows in renders; an
+    // Opacity map cuts the surface away where it is darker than half.
+    if ((s.face && (!front || (camera && s.hidden))) || (s.cutMap.x >= 0.0 && mapAt(s.cutMap, uv).g < 0.5) || random() >= s.opacity) {
+      origin = point - g * uEpsilon;
+      continue;
+    }
     Look look = lookAt(s, uv);
-    if (s.bumpMap >= 0 && uMapped) {
+    if (uMapped && (s.normalMap.x >= 0.0 || s.bumpMap.x >= 0.0)) {
       vec4 a = texel(uUvs, hit * 2), b = texel(uUvs, hit * 2 + 1);
-      n = bumped(s, n, uv, e1, e2, a.zw - a.xy, b.xy - a.xy, front ? 1.0 : -1.0, uPixelSize + uPixelSpread * travelled);
+      vec2 d1 = a.zw - a.xy, d2 = b.xy - a.xy;
+      // As in three.js a Normal map takes the place of a Bump map, and seen from behind its normal turns round with the surface.
+      n = s.normalMap.x >= 0.0 ? normalMapped(s, shading, uv, e1, e2, d1, d2) * (front ? 1.0 : -1.0)
+        : bumped(s, n, uv, e1, e2, d1, d2, front ? 1.0 : -1.0, uPixelSize + uPixelSpread * travelled);
     }
     if (camera) {
       albedo = s.transmission > 0.5 || s.face ? vec3(1.0) : clamp(look.diffuse + look.f0, 0.0, 1.0);
@@ -423,17 +498,24 @@ void main() {
     // Glass as often as the surface lets light through: entering, the index of the outside over the glass's.
     if (random() < s.transmission) look.eta = s.thin || front ? 1.0 / s.ior : s.ior;
     radiance += throughput * direct(look, point, g, n, wo);
-    float nv = max(dot(n, wo), 1e-6), pdf;
-    bool glossy = look.eta > 0.0 || random() < glossChance(look, nv);
+    float nv = max(dot(n, wo), 1e-6), pdf, pick = random();
+    vec3 chance = lobes(look, nv);
+    // Glass, the coat's reflection or the surface's own, or else its diffuse light.
+    bool glossy = look.eta > 0.0 || pick < chance.x + chance.y;
     vec3 wi;
     if (glossy) {
       vec3 t1, t2;
       basis(n, t1, t2);
-      vec3 h = visibleNormal(vec3(dot(wo, t1), dot(wo, t2), dot(wo, n)), look.roughness * look.roughness);
+      float rough = look.eta <= 0.0 && pick < chance.x ? look.coatRoughness : look.roughness;
+      vec3 h = visibleNormal(vec3(dot(wo, t1), dot(wo, t2), dot(wo, n)), rough * rough);
       h = t1 * h.x + t2 * h.y + n * h.z;
       wi = reflect(-wo, h);
       // Glass lets through what its facet does not reflect: bent, or straight on through a thin pane.
-      if (look.eta > 0.0 && random() >= fresnel(dot(wo, h), look.eta)) wi = look.thin ? wi - 2.0 * dot(wi, n) * n : refract(-wo, h, look.eta);
+      if (look.eta > 0.0 && random() >= fresnel(dot(wo, h), look.eta)) {
+        wi = look.thin ? wi - 2.0 * dot(wi, n) * n : refract(-wo, h, look.eta);
+        // Bending in, the path enters the glass; bending out, it is in the open again.
+        if (!look.thin) medium = front ? s.absorption : vec3(0.0);
+      }
     } else {
       wi = around(n, sqrt(random()));
     }

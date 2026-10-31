@@ -12,13 +12,13 @@ import {
   RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3, type CubeTexture, type Matrix4, type Texture,
 } from "three";
 import { evaluateNode, nodeBounds } from "../document/evaluate";
-import { lookSlot, MAP_AMOUNTS, materialLooks, physical, type Material } from "../document/materials";
+import { lookSlot, MAP_AMOUNTS, materialLooks, NORMAL_FLIP, physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
 import { sameSky, type Scene, type Sky } from "../document/scene";
 import { geometryMatrix } from "../hierarchy/links";
 import { actedOn, worldMesh } from "../hierarchy/world";
 import { cornerNormals, faceCount, materialId, meshBounds, triangulateCorners, uniqueEdges, vertexCount, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
-import { num } from "../geometry/objects/params";
+import { bool, num } from "../geometry/objects/params";
 import { linePairs } from "../geometry/shapes/spline";
 import { MapTextures } from "../textures/cache";
 import { skyCube, STUDIO_SKY } from "../textures/environment";
@@ -293,22 +293,24 @@ function plainLook(color: number, target: MeshPhongMaterial): void {
   target.emissive.setHex(0);
   for (const slot of TEXTURE_SLOTS) setTexture(target, slot, undefined);
   setOpacity(target, 1);
+  target.alphaTest = 0;
 }
 
 const diffuse = new Color();
 const WHITE = new Color(0xffffff);
-const TEXTURE_SLOTS = ["map", "emissiveMap", "bumpMap", "envMap"] as const;
+const TEXTURE_SLOTS = ["map", "emissiveMap", "bumpMap", "normalMap", "alphaMap", "envMap"] as const;
 
 /** three.js bump scale for a material's Bump amount. */
 export const bumpScale = (material: Material) => (num(material.params, MAP_AMOUNTS.bump.key) / 100) * BUMP_SCALE;
 
 /**
  * A Phong approximation of a material: metals lose diffuse colour and tint their highlights; maps come from
- * `textures`, and reflections mirror `environment`.
+ * `textures` (all but Glossiness and Metalness, which only renders show), and reflections mirror `environment`.
  */
 export function phongLook(material: Material, target: MeshPhongMaterial, textures?: MapTextures, environment?: CubeTexture): void {
   const look = physical(material.params);
-  const map = textures?.channel(material, "diffuse");
+  const map = textures?.channel(material, "diffuse"), glow = textures?.channel(material, "self_illumination");
+  const normal = textures?.channel(material, "normal"), cut = textures?.channel(material, "opacity");
   diffuse.setHex(look.color);
   // A Diffuse Color map already holds the colour under it.
   const base = map ? WHITE : diffuse;
@@ -316,14 +318,23 @@ export function phongLook(material: Material, target: MeshPhongMaterial, texture
   target.specular.setScalar(look.specularIntensity * 0.5).lerp(diffuse.clone().multiplyScalar(look.specularIntensity), look.metalness);
   // The Blinn exponent that matches a GGX roughness, within what Phong shading shows well.
   target.shininess = Math.min(1000, Math.max(1, 2 / look.roughness ** 4 - 2));
-  target.emissive.copy(base).multiplyScalar(look.emissive);
+  // A Self-Illumination map gives the glow its colour; a Diffuse Color map tints the diffuse colour's.
+  if (glow) target.emissive.copy(WHITE);
+  else target.emissive.copy(base).multiplyScalar(look.emissive);
   setTexture(target, "map", map);
-  setTexture(target, "emissiveMap", look.emissive > 0 ? map : undefined);
+  setTexture(target, "emissiveMap", glow ?? (look.emissive > 0 ? map : undefined));
   setTexture(target, "bumpMap", textures?.channel(material, "bump"));
   target.bumpScale = bumpScale(material);
+  setTexture(target, "normalMap", normal);
+  const strength = num(material.params, MAP_AMOUNTS.normal.key) / 100;
+  target.normalScale.set(strength, bool(material.params, NORMAL_FLIP.key) ? -strength : strength);
   setTexture(target, "envMap", look.reflection > 0 ? environment : undefined);
   target.reflectivity = look.reflection;
-  setOpacity(target, look.opacity * (1 - SEE_THROUGH * look.refraction));
+  const opacity = look.opacity * (1 - SEE_THROUGH * look.refraction);
+  setOpacity(target, opacity);
+  // An Opacity map cuts the surface away where it is darker than half.
+  setTexture(target, "alphaMap", cut);
+  target.alphaTest = cut ? opacity / 2 : 0;
 }
 
 function setTexture(target: MeshPhongMaterial, slot: (typeof TEXTURE_SLOTS)[number], texture: Texture | undefined): void {

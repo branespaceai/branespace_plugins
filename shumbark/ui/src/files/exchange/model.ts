@@ -8,6 +8,7 @@
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { CAMERA_PARAMS, DUMMY_PARAMS, keepSpotCone, LIGHT_PARAMS, type LightKind } from "../../document/lights";
 import { MAX_MATERIALS, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, type Material } from "../../document/materials";
+import type { MapSlot, MaterialMap } from "../../textures/maps";
 import {
   COORDINATE_LIMIT, fileCoordinate, fileScale, IDENTITY, MAX_NODES, nextNodeId, nextNodeName, SCALE_RANGE, tidy, WIRE_COLORS,
   MAX_SPLINE_KNOTS, isObject, type CameraNode, type DummyNode, type LightNode, type MeshNode, type Modifier, type SceneNode, type SplineNode, type Transform, type Vec3,
@@ -19,7 +20,7 @@ import { matrixTransform, rotationDegrees, transformMatrix } from "../../documen
 import { DEFAULT_ENVELOPE, MAX_SKIN_BONES } from "../../hierarchy/skin";
 import { checkMesh, MAX_MESH_CORNERS, MAX_MESH_VERTICES, MeshDataError } from "../scene/meshes";
 import { defaults, fitParam, type ParamSpec, type ParamValue, type ParamValues } from "../../geometry/objects/params";
-import { faceCount, meshBounds, transformMesh, type PolyMesh } from "../../geometry/mesh/polymesh";
+import { faceCount, meshBounds, topologyKey, transformMesh, type PolyMesh } from "../../geometry/mesh/polymesh";
 import { SHAPE_PARAMS } from "../../geometry/shapes/parametric";
 import { knotCount, linesBounds, shapePolylines, transformShape, type Shape } from "../../geometry/shapes/spline";
 
@@ -69,6 +70,8 @@ export type ImportedObject = ImportedMesh | ImportedLight | ImportedCamera | Imp
 export interface ImportedMaterial {
   readonly name: string;
   readonly params: ParamValues;
+  /** Bitmap maps of the pictures the file carries. */
+  readonly maps?: Readonly<Partial<Record<MapSlot, MaterialMap>>>;
   /** Set for the stand-in materials exports write for objects without one: the object gets this wire colour instead. */
   readonly wireColor?: number;
 }
@@ -112,7 +115,10 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       if (materials.length >= MAX_MATERIALS) throw new ExchangeError(`A scene holds at most ${MAX_MATERIALS} materials.`);
       id = nextMaterialId(materials);
       const name = cleanName(source.name) ?? nextMaterialName(materials.map((material) => material.name));
-      materials.push({ id, name, params: fitAll(MATERIAL_PARAMS, source.params), extraParams: {}, extra: {} } satisfies Material);
+      // An absorption depth is a distance, so it scales with the model.
+      const depth = source.params.absorption_depth;
+      const params = typeof depth === "number" ? { ...source.params, absorption_depth: depth * options.scale } : source.params;
+      materials.push({ id, name, params: fitAll(MATERIAL_PARAMS, params), ...(source.maps ? { maps: source.maps } : {}), extraParams: {}, extra: {} } satisfies Material);
       materialIds.set(index, id);
     }
     return id;
@@ -142,10 +148,13 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       }
       const wire = object.material === undefined ? undefined : model.materials[object.material]?.wireColor;
       const material = object.material === undefined || wire !== undefined ? undefined : materialFor(object.material);
+      // Stored meshes keep no mapping coordinates: the file's ride on an Unwrap UVW above any Morph.
+      const { uvs, ...stored } = placed.mesh;
+      const morph = object.morph ? [morphModifier(object.morph, placed.baked)] : [];
       const node: MeshNode = {
-        type: "mesh", id, name: cleanName(object.name) ?? nextNodeName(nodes, "Object"), mesh: placed.mesh, transform: placed.transform,
+        type: "mesh", id, name: cleanName(object.name) ?? nextNodeName(nodes, "Object"), mesh: stored, transform: placed.transform,
         color: wire ?? WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, hidden: false, frozen: false,
-        modifiers: object.morph ? [morphModifier(object.morph, placed.baked)] : [], ...(material ? { material } : {}), ...link, extra: {},
+        modifiers: [...morph, ...(uvs ? [unwrapModifier(`m${morph.length + 1}`, uvs, stored)] : [])], ...(material ? { material } : {}), ...link, extra: {},
       };
       nodes.push(node);
       worlds[at] = placedAt(node.transform);
@@ -277,6 +286,10 @@ function morphModifier(morph: ImportedMorph, baked: Matrix4 | undefined): Modifi
     channels: morph.deltas.map((deltas, at) => ({ slot: at + 1, name: morph.names[at]!, deltas: turned(deltas) })),
   };
 }
+
+/** An Unwrap UVW holding a file's mapping coordinates for the faces of `mesh`. */
+const unwrapModifier = (id: string, uvs: Float32Array, mesh: PolyMesh): Modifier =>
+  ({ type: "modifier", id, kind: "unwrap", enabled: true, params: {}, extraParams: {}, extra: {}, uvs, uvsTopology: topologyKey(mesh) });
 
 /** A Morph's channel amounts from the file's weights at the sampled frames: keyed where they move, set where they hold. */
 function withWeightKeys(node: MeshNode, samples: readonly number[][], frames: readonly number[], start: number): MeshNode {
@@ -441,6 +454,9 @@ export class MeshAssembler {
   #starts = new Uint32Array(257);
   #corners = new Uint32Array(1024);
   #smoothing = new Uint32Array(256);
+  /** u and v a corner, once a face has them; faces without them get zeros. */
+  #uvs: Float32Array | undefined;
+  readonly #faceUvs: number[] = [];
   #vertexCount = 0;
   #faceCount = 0;
   #cornerCount = 0;
@@ -471,21 +487,32 @@ export class MeshAssembler {
     return this.#vertexCount++;
   }
 
-  /** Adds a face of vertex indices; repeated neighbours are dropped, and a face left with fewer than three corners is not added. */
-  face(corners: ArrayLike<number>, count: number, smoothing: number): boolean {
-    const face = this.#face;
+  /**
+   * Adds a face of vertex indices, with u and v for each corner where the file has them; repeated neighbours are
+   * dropped (with their coordinates), and a face left with fewer than three corners is not added.
+   */
+  face(corners: ArrayLike<number>, count: number, smoothing: number, uvs?: ArrayLike<number>): boolean {
+    const face = this.#face, faceUvs = this.#faceUvs;
     face.length = 0;
+    faceUvs.length = 0;
     for (let index = 0; index < count; index += 1) {
       const vertex = corners[index]!;
       if (vertex >= this.#vertexCount) throw new ExchangeError(`A face of ${this.name} refers to a vertex it does not have.`);
-      if (face.length === 0 || face[face.length - 1] !== vertex) face.push(vertex);
+      if (face.length > 0 && face[face.length - 1] === vertex) continue;
+      face.push(vertex);
+      if (uvs) faceUvs.push(uvs[index * 2]!, uvs[index * 2 + 1]!);
     }
-    if (face.length > 1 && face[0] === face[face.length - 1]) face.pop();
+    if (face.length > 1 && face[0] === face[face.length - 1]) { face.pop(); faceUvs.length = face.length * 2; }
     if (face.length < 3) return false;
     if (this.#cornerCount + face.length > MAX_MESH_CORNERS) throw new ExchangeError(`${this.name} has more polygon corners than this release can hold.`);
     if (this.#cornerCount + face.length > this.#corners.length) this.#corners = grow(this.#corners, this.#cornerCount + face.length);
     if (this.#faceCount + 2 > this.#starts.length) this.#starts = grow(this.#starts, this.#faceCount + 2);
     if (this.#faceCount + 1 > this.#smoothing.length) this.#smoothing = grow(this.#smoothing, this.#faceCount + 1);
+    if (uvs) {
+      const needed = (this.#cornerCount + face.length) * 2;
+      if (!this.#uvs || needed > this.#uvs.length) this.#uvs = this.#uvs ? grow(this.#uvs, needed) : new Float32Array(Math.max(needed, this.#corners.length * 2));
+      this.#uvs.set(faceUvs, this.#cornerCount * 2);
+    }
     this.#corners.set(face, this.#cornerCount);
     this.#cornerCount += face.length;
     this.#smoothing[this.#faceCount] = smoothing >>> 0;
@@ -498,8 +525,16 @@ export class MeshAssembler {
     return {
       positions: this.#positions.slice(0, this.#vertexCount * 3), faceStarts: this.#starts.slice(0, this.#faceCount + 1),
       faceVertices: this.#corners.slice(0, this.#cornerCount), smoothing: this.#smoothing.slice(0, this.#faceCount),
+      ...(this.#uvs ? { uvs: padded(this.#uvs, this.#cornerCount * 2) } : {}),
     };
   }
+}
+
+/** The first `length` values, zeros past the end. */
+function padded(array: Float32Array, length: number): Float32Array {
+  const out = new Float32Array(length);
+  out.set(array.subarray(0, Math.min(length, array.length)));
+  return out;
 }
 
 function grow<T extends Float32Array | Uint32Array>(array: T, needed: number): T {

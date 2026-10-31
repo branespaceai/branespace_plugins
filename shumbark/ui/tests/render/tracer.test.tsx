@@ -14,7 +14,7 @@ import { ComputeClient } from "../../src/platform/compute/client";
 import { buildBvh, closestHit, intersect, MAX_DEPTH, NODE_FLOATS } from "../../src/render/bvh";
 import { surfaceFor } from "../../src/render/renderScene";
 import { layout, type TraceProgress } from "../../src/render/trace";
-import { LIGHT_KINDS, lensOf, surfaceValues, traceScene } from "../../src/render/traceScene";
+import { LIGHT_KINDS, lensOf, SURFACE_FLAGS, SURFACE_TEXELS, surfaceValues, traceScene } from "../../src/render/traceScene";
 import { MapTextures } from "../../src/textures/cache";
 import { newMap } from "../../src/textures/maps";
 import { homeView, type PerspectiveState } from "../../src/viewports/views";
@@ -86,7 +86,9 @@ describe("the Path Tracer's hierarchy of triangles", () => {
 describe("the scene as the Path Tracer reads it", () => {
   it("works out surfaces as three.js's physical material does: plastic, metal and glass, a pane being thin", () => {
     const plastic = surfaceValues(new MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, specularIntensity: 0.5, ior: 1.5, roughness: 0.4 }));
-    expect(plastic.map(round)).toEqual([1, 1, 1, 1, 0.02, 0.02, 0.02, 0.5, 0, 0, 0, 0.4, 0, 1.5, 0, 0, -1, 1, 1, 0, -1, 1, 1, 0]);
+    // No coat or sheen (three.js's default roughnesses), no absorption and no maps.
+    const none = Array.from({ length: 7 }, () => [-1, 1, 1, 0]).flat();
+    expect(plastic.map(round)).toEqual([1, 1, 1, 1, 0.02, 0.02, 0.02, 0.5, 0, 0, 0, 0.4, 0, 1.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...none]);
     // Metal keeps its colour as the base, which the shader turns into its reflectance; the dielectric part stays as it was.
     const metal = surfaceValues(new MeshPhysicalMaterial({ color: 0xff0000, metalness: 1 }));
     expect([...metal.slice(0, 8), metal[15]].map(round)).toEqual([1, 0, 0, 1, 0.04, 0.04, 0.04, 1, 1]);
@@ -101,9 +103,10 @@ describe("the scene as the Path Tracer reads it", () => {
     for (const slot of ["diffuse", "bump"] as const) textures.channel(scene.materials[0]!, slot);
     await textures.ready();
     const traced = trace(scene, textures);
-    expect([traced.maps.length, traced.uvs.length, traced.surfaces.length / 24]).toEqual([2, 12 * 6, 1]);
+    expect([traced.maps.length, traced.uvs.length, traced.surfaces.length / (SURFACE_TEXELS * 4)]).toEqual([2, 12 * 6, 1]);
     // The checker tiles four times each way by default; the noise once; the bump at half of its full scale; the glow in the map's colour.
-    expect([...traced.surfaces.slice(16, 24)].map(round)).toEqual([0, 4, 4, 1, 1, 1, 1, 6]);
+    const surface = [...traced.surfaces].map(round);
+    expect([surface[19], surface.slice(28, 36), surface.slice(48, 52)]).toEqual([SURFACE_FLAGS.maps, [0, 4, 4, 0, 1, 1, 1, 6], [0, 4, 4, 0]]);
     expect([...traced.uvs].every((value) => value >= 0 && value <= 1)).toBe(true);
     textures.dispose();
   });
@@ -153,7 +156,7 @@ describe("the scene as the Path Tracer reads it", () => {
       ],
     };
     const traced = trace(scene);
-    expect([traced.positions.length / 9, traced.normals.length / 9, traced.surfaces.length / 24, traced.lights.length / 16]).toEqual([12, 12, 1, 3]);
+    expect([traced.positions.length / 9, traced.normals.length / 9, traced.surfaces.length / (SURFACE_TEXELS * 4), traced.lights.length / 16]).toEqual([12, 12, 1, 3]);
     expect([...traced.surfaceOf]).toEqual(new Array(12).fill(0));
     const normals = [...traced.normals];
     expect(Array.from({ length: 36 }, (_, corner) => round(Math.hypot(normals[corner * 3]!, normals[corner * 3 + 1]!, normals[corner * 3 + 2]!)))).toEqual(new Array(36).fill(1));

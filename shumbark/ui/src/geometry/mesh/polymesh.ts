@@ -248,12 +248,17 @@ export function transformMesh(mesh: PolyMesh, matrix: Matrix4): PolyMesh {
     positions[index] = clean(point.x); positions[index + 1] = clean(point.y); positions[index + 2] = clean(point.z);
   }
   if (new Matrix3().setFromMatrix4(matrix).determinant() >= 0) return { ...mesh, positions };
-  const faceVertices = new Uint32Array(mesh.faceVertices.length);
+  // A mirror turns each face round, so it still faces out; its corners' mapping coordinates turn with them.
+  const faceVertices = new Uint32Array(mesh.faceVertices.length), uvs = mesh.uvs && new Float32Array(mesh.uvs.length);
   for (let face = 0; face < faceCount(mesh); face += 1) {
     const start = mesh.faceStarts[face]!, end = mesh.faceStarts[face + 1]!;
-    for (let corner = start; corner < end; corner += 1) faceVertices[corner] = mesh.faceVertices[end - 1 - (corner - start)]!;
+    for (let corner = start; corner < end; corner += 1) {
+      const from = end - 1 - (corner - start);
+      faceVertices[corner] = mesh.faceVertices[from]!;
+      if (uvs) { uvs[corner * 2] = mesh.uvs![from * 2]!; uvs[corner * 2 + 1] = mesh.uvs![from * 2 + 1]!; }
+    }
   }
-  return { ...mesh, positions, faceVertices };
+  return { ...mesh, positions, faceVertices, ...(uvs ? { uvs } : {}) };
 }
 
 const topologies = new WeakMap<Uint32Array, { readonly starts: Uint32Array; readonly key: number }>();

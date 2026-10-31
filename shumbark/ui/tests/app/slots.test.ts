@@ -6,6 +6,7 @@ import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode, removeNodes } from "../../src/document/edits";
 import { type CameraNode, type GeometryNode } from "../../src/document/nodes";
 import { nodeFromJson } from "../../src/document/nodeJson";
+import { MATERIAL_PRESETS } from "../../src/document/presets";
 import { sceneFromJson, sceneToJson } from "../../src/document/scene";
 import { DocumentSession } from "../../src/app/session";
 import { fakeView } from "../support/support";
@@ -103,6 +104,21 @@ describe("Material Editor slots", () => {
     expect([session.scene().materials[0]!.name, session.undoLabel()]).toEqual(["Lacquer", "Rename Material #1"]);
     session.undo();
     expect(slots.current().material.name).toBe("Material #1");
+  });
+
+  it("fill a slot with a preset as one step, a default name taking the preset's and a name of one's own staying", () => {
+    const { session, slots } = setup();
+    const preset = (name: string) => MATERIAL_PRESETS.find((item) => item.name === name)!;
+    slots.applyPreset(preset("Clear Glass"));
+    expect([slots.current().material.name, slots.current().material.params.refraction, session.undoLabel()]).toEqual(["Clear Glass", 100, "Setup"]);
+    session.select(["n1"]);
+    slots.assign();
+    expect(slots.rename("Facade")).toBe(true);
+    slots.applyPreset(preset("Brick"));
+    const worn = session.scene().materials[0]!;
+    expect([worn.name, worn.params.refraction, worn.maps?.bump?.type, session.undoLabel()]).toEqual(["Facade", 0, "bricks", "Material Preset: Brick"]);
+    session.undo();
+    expect([session.scene().materials[0]!.params.refraction, slots.current().material.maps]).toEqual([100, undefined]);
   });
 
   it("put maps in channels as undo steps, edit their parameters, and refuse files that are not pictures", async () => {

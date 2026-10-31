@@ -1,10 +1,11 @@
 /**
  * Materials: one physically based model edited with the classic Standard controls (Diffuse, Specular Level,
- * Glossiness, Self-Illumination, Opacity) plus Metalness, Reflection, Refraction and an index of refraction,
- * and maps for the Diffuse Color and Bump channels. The scene keeps a library; objects name a material.
+ * Glossiness, Self-Illumination, Opacity) plus Metalness, Reflection, Refraction with an index of refraction
+ * and absorption, a clear coat and sheen, and maps for its channels from Diffuse Color to Normal. The scene
+ * keeps a library; objects name a material.
  * A Multi/Sub-Object material instead names a sub-material per material ID: faces show the one their ID picks.
  */
-import { amount, color, hex, num, readParams, ParamError, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
+import { amount, color, flag, hex, num, readParams, ParamError, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import type { MapImage } from "../textures/images";
 import { isMapType, MAP_SLOTS, MapError, mapFromJson, mapToJson, type MapSlot, type MaterialMap } from "../textures/maps";
 
@@ -39,18 +40,40 @@ export const BASIC_PARAMS: readonly ParamSpec[] = [
   amount("opacity", "Opacity", 100, 0, 100),
   amount("metalness", "Metalness", 0, 0, 100),
 ];
-/** Reflection makes the surface mirror-like; refraction makes it clear glass bending what is behind it by the IOR. */
+/**
+ * Reflection makes the surface mirror-like; refraction makes it clear glass bending what is behind it by the IOR,
+ * light inside it turning to the Absorption Color after the Absorption Depth in scene units (0 for none).
+ */
 export const OPTICS_PARAMS: readonly ParamSpec[] = [
   amount("reflection", "Reflection", 0, 0, 100),
   amount("refraction", "Refraction", 0, 0, 100),
   amount("ior", "Index of Refraction", 1.5, 1, 2.33),
+  color("absorption_color", "Absorption Color", "#ffffff"),
+  amount("absorption_depth", "Absorption Depth", 0, 0, 1e6),
+];
+/** A clear coat over the surface, as varnish or lacquer is; sheen, a fabric's soft light at grazing angles. */
+export const COAT_PARAMS: readonly ParamSpec[] = [
+  amount("coat", "Coat", 0, 0, 100),
+  amount("coat_glossiness", "Coat Glossiness", 90, 0, 100),
+  amount("sheen", "Sheen", 0, 0, 100),
+  color("sheen_color", "Sheen Color", "#ffffff"),
+  amount("sheen_glossiness", "Sheen Glossiness", 50, 0, 100),
 ];
 /** How strongly each channel's map shows. */
-export const MAP_AMOUNTS: Readonly<Record<MapSlot, ReturnType<typeof amount>>> = {
+export const MAP_AMOUNTS: Readonly<Record<MapSlot, ParamSpec>> = {
   diffuse: amount("diffuse_amount", "Diffuse Color Amount", 100, 0, 100),
+  glossiness: amount("glossiness_amount", "Glossiness Amount", 100, 0, 100),
+  metalness: amount("metalness_amount", "Metalness Amount", 100, 0, 100),
+  self_illumination: amount("self_illumination_amount", "Self-Illumination Amount", 100, 0, 100),
+  opacity: amount("opacity_amount", "Opacity Amount", 100, 0, 100),
   bump: amount("bump_amount", "Bump Amount", 30, 0, 100),
+  normal: amount("normal_amount", "Normal Amount", 100, 0, 100),
 };
-export const MATERIAL_PARAMS: readonly ParamSpec[] = [...BASIC_PARAMS, ...OPTICS_PARAMS, ...MAP_SLOTS.map((slot) => MAP_AMOUNTS[slot])];
+/** Some tools make Normal maps whose green points down. */
+export const NORMAL_FLIP = flag("normal_flip_green", "Flip Green (Y)", false);
+export const MATERIAL_PARAMS: readonly ParamSpec[] = [
+  ...BASIC_PARAMS, ...OPTICS_PARAMS, ...COAT_PARAMS, ...MAP_SLOTS.map((slot) => MAP_AMOUNTS[slot]), NORMAL_FLIP,
+];
 export const MAX_MATERIALS = 10000;
 
 export class MaterialError extends Error {}
@@ -207,6 +230,16 @@ export interface Physical {
   /** Clear, bending transmission, 0 to 1, and its index of refraction. */
   readonly refraction: number;
   readonly ior: number;
+  /** The colour light inside turns to after this many scene units, 0 for none. */
+  readonly absorptionColor: number;
+  readonly absorptionDepth: number;
+  /** A clear coat, 0 to 1, and its roughness. */
+  readonly coat: number;
+  readonly coatRoughness: number;
+  /** Sheen, 0 to 1, in its colour at its roughness. */
+  readonly sheen: number;
+  readonly sheenColor: number;
+  readonly sheenRoughness: number;
 }
 
 export function physical(params: ParamValues): Physical {
@@ -221,5 +254,9 @@ export function physical(params: ParamValues): Physical {
     reflection: num(params, "reflection") / 100,
     refraction: num(params, "refraction") / 100,
     ior: num(params, "ior") || 1.5,
+    absorptionColor: hex(params, "absorption_color"), absorptionDepth: num(params, "absorption_depth"),
+    coat: num(params, "coat") / 100, coatRoughness: Math.min(1, Math.max(0.03, 1 - num(params, "coat_glossiness") / 100)),
+    // three.js keeps sheen at least this rough.
+    sheen: num(params, "sheen") / 100, sheenColor: hex(params, "sheen_color"), sheenRoughness: Math.min(1, Math.max(0.07, 1 - num(params, "sheen_glossiness") / 100)),
   };
 }

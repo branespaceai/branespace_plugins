@@ -1,9 +1,9 @@
 /**
- * Material maps: what fills a material's Diffuse Color or Bump channel. A map is a bitmap (a picture the scene
- * file carries) or one of the procedural textures, each with its classic parameters and its U and V tiling.
+ * Material maps: what fills a material's channels, from Diffuse Color to Normal. A map is a bitmap (a picture the
+ * scene file carries) or one of the procedural textures, each with its classic parameters and its U and V tiling.
  * A scene file stores a map as its type, its parameters and, for bitmaps, the picture's name, type and digest.
  */
-import { amount, choice, color, count, readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
+import { amount, choice, color, count, flag, readParams, ParamError, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { imageName, isImageType, type MapImage } from "./images";
 
 export const MAP_TYPES = ["bitmap", "checker", "noise", "gradient", "bricks", "marble", "wood"] as const;
@@ -13,15 +13,33 @@ export const MAP_LABELS: Readonly<Record<MapType, string>> = {
 };
 export const isMapType = (value: unknown): value is MapType => typeof value === "string" && (MAP_TYPES as readonly string[]).includes(value);
 
-/** The channels a material's maps fill. */
-export const MAP_SLOTS = ["diffuse", "bump"] as const;
+/** The channels a material's maps fill, in the order the Maps rollout lists them. */
+export const MAP_SLOTS = ["diffuse", "glossiness", "metalness", "self_illumination", "opacity", "bump", "normal"] as const;
 export type MapSlot = (typeof MAP_SLOTS)[number];
-export const SLOT_LABELS: Readonly<Record<MapSlot, string>> = { diffuse: "Diffuse Color", bump: "Bump" };
+export const SLOT_LABELS: Readonly<Record<MapSlot, string>> = {
+  diffuse: "Diffuse Color", glossiness: "Glossiness", metalness: "Metalness", self_illumination: "Self-Illumination", opacity: "Opacity", bump: "Bump",
+  normal: "Normal",
+};
+/**
+ * The channels that read one level at each point rather than a colour: the map's brightness, or the channel of
+ * its picture a bitmap's Mono Channel names, inverted if it says so.
+ */
+export const LEVEL_SLOTS: ReadonlySet<MapSlot> = new Set(["glossiness", "metalness", "opacity", "bump"]);
+/** The bitmap parameters only those channels use. */
+export const LEVEL_PARAMS: ReadonlySet<string> = new Set(["mono", "invert"]);
+export const MONO_CHANNELS = ["intensity", "red", "green", "blue", "alpha"] as const;
+export type MonoChannel = (typeof MONO_CHANNELS)[number];
+/** The map types a channel takes: a Normal map's picture holds directions, which only a bitmap can carry. */
+export const slotTypes = (slot: MapSlot): readonly MapType[] => (slot === "normal" ? ["bitmap"] : MAP_TYPES);
 
 const tiling = (u: number, v = u): ParamSpec[] => [amount("u_tile", "U Tile", u, 0.001, 10000), amount("v_tile", "V Tile", v, 0.001, 10000)];
 
 export const MAP_PARAMS: Readonly<Record<MapType, readonly ParamSpec[]>> = {
-  bitmap: tiling(1),
+  bitmap: [
+    ...tiling(1),
+    choice("mono", "Mono Channel", [["intensity", "RGB"], ["red", "Red"], ["green", "Green"], ["blue", "Blue"], ["alpha", "Alpha"]], "intensity"),
+    flag("invert", "Invert", false),
+  ],
   checker: [color("color1", "Color 1", "#1e1e1e"), color("color2", "Color 2", "#e6e6e6"), ...tiling(4)],
   noise: [
     color("color1", "Color 1", "#1e1e1e"), color("color2", "Color 2", "#e6e6e6"),

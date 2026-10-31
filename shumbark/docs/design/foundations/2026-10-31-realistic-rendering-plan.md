@@ -1,7 +1,8 @@
 # Shumbark Studio 3D: a plan for more realistic rendering, materials and lights
 
 Date: 2026-10-31. Mode: R&D. Status: the owner accepted the recommended
-D1 to D9 the same day and started 0.0.41, which builds its first release.
+D1 to D9 the same day; 0.0.41 builds its first release and 0.0.42 its
+second (see the releases' design notes).
 Written after 0.0.40 (`caab74a` on `codex/shumbark-rnd`), when the owner
 asked for more realistic rendering, materials and lights next, the bundle
 budget question included.
@@ -93,7 +94,17 @@ what it adds is opt-in, and old files open unchanged.
   emissive textures (and the clearcoat, sheen, transmission and volume
   extensions where present) become the matching channels and layers on
   import, and export writes them back.
-- Estimate: 20 to 30 KB.
+- **Material presets** (the owner's idea, added after 0.0.41): a library in
+  the Material Editor, each preset shown as a small sample rendered by the
+  slot renderer, which fills the current slot as one undo step: clear and
+  frosted glass, water, diamond, chrome, gold, copper, brushed aluminium,
+  mirror, polished marble, car paint, glossy and matte plastic, rubber,
+  glazed ceramic, varnished wood, concrete, brick and velvet.
+- **Render quality presets** (the owner's idea): Draft, Low, Medium, High
+  and Extra High in Render Setup, filling in samples, bounces, the noise
+  filter, antialiasing, ambient occlusion and a shadow quality that scales
+  every light's shadow map at render time; editing a value shows Custom.
+- Estimate: 30 to 45 KB with the presets.
 
 ### 0.0.43: Light units, light profiles and renderer finesse
 
@@ -107,16 +118,37 @@ what it adds is opt-in, and old files open unchanged.
   converged), a clamp on rare very bright paths (fireflies) that spares
   direct light, where today's clamps each sample's whole light, and a
   check of the noise filter against the new materials.
-- **Scanline**: area lights' shadows softened by the panel (percentage-
-  closer soft shadows), glare round highlights for both renderers.
+- **Scanline**: shadows that soften with a light's size and distance and
+  sharpen where objects touch (percentage-closer soft shadows), for area
+  lights, sized lights and the sun; shadow offsets measured in real
+  distances; a finer sun shadow map for large scenes; glare round
+  highlights for both renderers. The quality presets move from sample
+  counts to noise thresholds once adaptive sampling is in.
 - Estimate: 20 to 30 KB.
+
+### 0.0.44: Caustics, light shafts and dispersion
+
+- **Caustics** (D10) by light tracing: paths from the lights through glass
+  and mirrors, each hit on a matte surface splatted onto the picture where
+  the camera sees it, refining with the rest. It catches caustics seen
+  directly, not those seen in a mirror (photon mapping would, at the cost of
+  a grid of hits rebuilt in the worker each pass). Glass shadows then stop
+  passing light straight through.
+- **Light that scatters in fog** (volume light, light shafts).
+- **Dispersion**: glass splitting light by colour, rainbow caustics with it.
+
+### 0.0.45: Subsurface scattering and more materials
+
+- **Subsurface scattering**: light travelling under the surface of marble,
+  wax, skin, milk or jade, traced inside the mesh by the Path Tracer and
+  approximated in the scanline renderer.
+- **Seamless 3D marble and wood** (solid textures rather than flat tiles),
+  brushed metal (anisotropy), and thin-film sheen (soap bubbles, oil).
 
 ### Later, if wanted
 
-Light that scatters in fog (volume light, god rays); subsurface scattering
-(skin, wax, marble, milk); Material Editor sample slots path traced;
-OpenEXR pictures; motion blur for sequences. Caustics stay out: a path
-tracer finds them slowly, and they need another method.
+Material Editor sample slots path traced; OpenEXR pictures; motion blur for
+sequences; photon mapping for caustics seen in mirrors.
 
 ## The bundle budget (D1)
 
@@ -178,6 +210,12 @@ the raise, so a larger bundle's cost is known rather than assumed.
 - **D9 Path Tracer**: speed and noise first: adaptive sampling and the
   finer firefly clamp (recommended); or volume light first, or subsurface
   scattering first.
+- **D10 Caustics** (0.0.44): light tracing (recommended: fits WebGL2, sharp,
+  refines like the rest; misses caustics seen in mirrors) or progressive
+  photon mapping (catches those too; more code, slower).
+
+The owner asked for the presets, the shadow work, the caustics and the
+material additions above to be added after 0.0.41, and started 0.0.42.
 
 ## How each release would be checked
 

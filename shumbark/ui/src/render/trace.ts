@@ -7,8 +7,8 @@
  * has its samples, its time runs out or it is stopped. A sequence traces every frame in one context.
  */
 import {
-  ClampToEdgeWrapping, DataArrayTexture, DataTexture, DataUtils, FloatType, GLSL3, HalfFloatType, LinearFilter, NearestFilter, RawShaderMaterial, RepeatWrapping,
-  RGBAFormat, UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type IUniform, type Texture,
+  ClampToEdgeWrapping, DataArrayTexture, DataTexture, DataUtils, FloatType, GLSL3, HalfFloatType, LinearFilter, NearestFilter, RawShaderMaterial, RedFormat,
+  RepeatWrapping, RGBAFormat, UnsignedByteType, WebGLRenderer, WebGLRenderTarget, type IUniform, type Texture,
 } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { exposureScale, type RenderSettings, type Scene, type ToneMapping } from "../document/scene";
@@ -18,6 +18,7 @@ import { pictureScale } from "../textures/environment";
 import { MAP_SLOTS } from "../textures/maps";
 import type { ViewState } from "../viewports/views";
 import { NODE_FLOATS } from "./bvh";
+import { SCATTER_SIZE, scatterTable } from "./energy";
 import { RENDER_MAP_SIZE, RenderError, type RenderResult } from "./render";
 import { traceScene, type TraceScene } from "./traceScene";
 import { DATA_WIDTH, DISPLAY_SHADER, FILTER_SHADER, PREPARE_SHADER, TRACE_SHADER, VERTEX_SHADER } from "./traceShader";
@@ -202,6 +203,11 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
       picture.needsUpdate = true;
       disposables.push(picture);
     }
+    // What rough reflection keeps after one bounce, in half floats blended between cells.
+    const scatter = new DataTexture(Uint16Array.from(scatterTable(), (value) => DataUtils.toHalfFloat(value)), SCATTER_SIZE, SCATTER_SIZE, RedFormat, HalfFloatType);
+    scatter.minFilter = scatter.magFilter = LinearFilter;
+    scatter.needsUpdate = true;
+    disposables.push(scatter);
     const count = bvh.order.length;
     const tracing = new RawShaderMaterial({
       glslVersion: GLSL3, vertexShader: VERTEX_SHADER, fragmentShader: TRACE_SHADER, depthTest: false, depthWrite: false,
@@ -222,6 +228,7 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
         uExposure: uniform(exposureScale(settings)), uEnv: uniform(picture !== null), uEnvironment: uniform(picture),
         uEnvRows: uniform(environment ? table(environment.tables.rows) : null), uEnvColumns: uniform(environment ? table(environment.tables.columns) : null),
         uEnvGrid: uniform([environment?.tables.width ?? 1, environment?.tables.height ?? 1]), uEnvTurn: uniform(environment?.turn ?? 0), uEnvStrength: uniform((environment?.strength ?? 0) * scale),
+        uScatter: uniform(scatter),
       },
     });
     const pass = (fragmentShader: string, uniforms: Record<string, IUniform>) => {

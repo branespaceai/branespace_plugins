@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.0.41"
+VERSION = "0.0.42"
 PLUGIN_ID = "ai.branespace.shumbark"
 PLUGIN_NAME = "Shumbark Studio 3D"
 VIEW_TYPE_ID = "shumbark.studio.workspace.v1"

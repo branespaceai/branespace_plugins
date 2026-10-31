@@ -2,8 +2,10 @@
  * glTF 2.0 output, as .glb or as .gltf with its data embedded. Each exported object is a node with its own
  * transform, under the exported object it hangs from or else under one root node that turns the scene's Z up
  * into glTF's Y up; dummies and group heads are nodes without a mesh, and scene units count as meters.
- * Meshes carry positions, normals from the smoothing groups, and their triangles; materials become
- * metallic-roughness materials (objects without one get one in their wire colour); cameras become
+ * Meshes carry positions, normals from the smoothing groups, and their triangles, and texture coordinates (v
+ * running down the pictures, as glTF has it) where their material wears textures; materials become
+ * metallic-roughness materials with the pictures of their bitmaps that glTF reads as they are, PNG or JPEG, and the
+ * extensions for a coat, sheen, refraction and absorption (objects without one get one in their wire colour); cameras become
  * perspective cameras. Lights are left out, as glTF lights fade with distance and Studio lights do not.
  * Objects that move over the time segment get one animation, sampled at every frame. A skinned mesh is a node of
  * its own at the top, its vertices where the skin bound them, with the four bones that move each vertex most. A
@@ -11,11 +13,12 @@
  * targets named in the mesh's extras), its amounts as the mesh's weights, keyed ones in the animation.
  */
 import { Color, Matrix3, Matrix4, Quaternion, Vector3 } from "three";
-import { MATERIAL_PARAMS, physical, type Material } from "../../document/materials";
+import { MAP_AMOUNTS, MATERIAL_PARAMS, NORMAL_FLIP, physical, type Material } from "../../document/materials";
 import type { Transform } from "../../document/nodes";
 import { rotationQuaternion } from "../../document/transforms";
-import { cornerNormals, transformMesh, triangulateCorners, type PolyMesh } from "../../geometry/mesh/polymesh";
-import { defaults } from "../../geometry/objects/params";
+import { cornerNormals, meshBounds, transformMesh, triangulateCorners, type PolyMesh } from "../../geometry/mesh/polymesh";
+import { bool, defaults, num, text } from "../../geometry/objects/params";
+import type { MapSlot, MaterialMap } from "../../textures/maps";
 import type { ExportMorph, ExportScene } from "./model";
 
 type Json = Record<string, unknown>;
@@ -23,14 +26,17 @@ type Json = Record<string, unknown>;
 /** Marks the root node that only turns the scene's axes, so reading the file back does not make it a dummy. */
 export const AXES_MARK = "shumbark_axes";
 
-interface MeshData { positions: Float32Array; normals: Float32Array; sources: number[]; firsts: number[]; indices: Uint32Array; min: number[]; max: number[] }
+interface MeshData {
+  positions: Float32Array; normals: Float32Array; uvs?: Float32Array; sources: number[]; firsts: number[]; indices: Uint32Array; min: number[]; max: number[];
+}
 
 /**
- * Positions and normals per distinct (vertex, normal) pair, the mesh vertex each came from and its first corner,
- * and the triangles over them.
+ * Positions and normals per distinct (vertex, normal) pair, or (vertex, normal, texture coordinates) where `mapped`
+ * and the mesh has them, the mesh vertex each came from and its first corner, and the triangles over them.
  */
-function meshData(mesh: PolyMesh): MeshData {
-  const normal = cornerNormals(mesh);
+function meshData(mesh: PolyMesh, mapped = false): MeshData {
+  const normal = cornerNormals(mesh), uv = mapped ? mesh.uvs : undefined;
+  const uvs: number[] = [];
   const corners = mesh.faceVertices.length;
   const positions: number[] = [], normals: number[] = [], sources: number[] = [], firsts: number[] = [];
   const slot = new Int32Array(corners);
@@ -39,12 +45,15 @@ function meshData(mesh: PolyMesh): MeshData {
   for (let corner = 0; corner < corners; corner += 1) {
     const vertex = mesh.faceVertices[corner]!;
     const nx = normal[corner * 3]!, ny = normal[corner * 3 + 1]!, nz = normal[corner * 3 + 2]!;
+    // glTF's v runs down its pictures; the Studio's maps read them with v running up.
+    const u = uv ? uv[corner * 2]! : 0, v = uv ? 1 - uv[corner * 2 + 1]! : 0;
     const seen = byVertex.get(vertex) ?? [];
-    let found = seen.find((out) => normals[out * 3] === nx && normals[out * 3 + 1] === ny && normals[out * 3 + 2] === nz);
+    let found = seen.find((out) => normals[out * 3] === nx && normals[out * 3 + 1] === ny && normals[out * 3 + 2] === nz && (!uv || (uvs[out * 2] === u && uvs[out * 2 + 1] === v)));
     if (found === undefined) {
       found = positions.length / 3;
       positions.push(mesh.positions[vertex * 3]!, mesh.positions[vertex * 3 + 1]!, mesh.positions[vertex * 3 + 2]!);
       normals.push(nx, ny, nz);
+      if (uv) uvs.push(u, v);
       sources.push(vertex);
       firsts.push(corner);
       seen.push(found);
@@ -55,7 +64,7 @@ function meshData(mesh: PolyMesh): MeshData {
   const triangles = triangulateCorners(mesh);
   const indices = new Uint32Array(triangles.length);
   for (let at = 0; at < triangles.length; at += 1) indices[at] = slot[triangles[at]!]!;
-  return { positions: new Float32Array(positions), normals: new Float32Array(normals), sources, firsts, indices, ...bounds(positions) };
+  return { positions: new Float32Array(positions), normals: new Float32Array(normals), ...(uv ? { uvs: new Float32Array(uvs) } : {}), sources, firsts, indices, ...bounds(positions) };
 }
 
 /** The least and most of each axis, as the 32-bit floats a file holds. */
@@ -98,17 +107,44 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   };
   const bytesOf = (array: Float32Array | Uint16Array | Uint32Array) => new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
 
+  // Each picture goes once, as a texture any material may reference with its own tiling; glTF takes PNG and JPEG.
+  const images: Json[] = [], textures: Json[] = [], pictures = new Map<string, number>(), used = new Set<string>();
+  const textureOf = (map: MaterialMap): Json | undefined => {
+    const image = map.image;
+    if (!image?.bytes || (image.mediaType !== "image/png" && image.mediaType !== "image/jpeg")) return undefined;
+    let index = pictures.get(image.sha256);
+    if (index === undefined) {
+      images.push({ name: image.name, mimeType: image.mediaType, bufferView: append(image.bytes) });
+      textures.push({ source: images.length - 1 });
+      index = textures.length - 1;
+      pictures.set(image.sha256, index);
+    }
+    const u = num(map.params, "u_tile"), v = num(map.params, "v_tile");
+    if (u === 1 && v === 1) return { index };
+    used.add("KHR_texture_transform");
+    return { index, extensions: { KHR_texture_transform: { scale: [u, v] } } };
+  };
   const materials: Json[] = [];
-  const materialSlots = new Map<string, number>();
-  const materialFor = (material: Material | undefined, color: number): number => {
+  const materialSlots = new Map<string, number>(), mapped = new Set<number>();
+  /** The glTF material of a Studio material (or wire colour); `mesh`, the first object wearing it, gives its thickness. */
+  const materialFor = (material: Material | undefined, color: number, mesh?: PolyMesh): number => {
     const key = material ? `m:${material.id}` : `c:${color}`;
     let index = materialSlots.get(key);
     if (index === undefined) {
       index = materials.length;
-      materials.push(gltfMaterial(material, color));
+      const made = gltfMaterial(material, color, { texture: textureOf, thickness: () => (mesh ? halfSmallest(mesh) : 0) });
+      materials.push(made.json);
+      for (const name of Object.keys((made.json.extensions as Json | undefined) ?? {})) used.add(name);
+      if (made.textured) mapped.add(index);
       materialSlots.set(key, index);
     }
     return index;
+  };
+  /** Texture coordinates as an accessor, where the data has them. */
+  const writeUvs = (data: MeshData): Json => {
+    if (!data.uvs) return {};
+    accessors.push({ bufferView: append(bytesOf(data.uvs), 34962), componentType: 5126, count: data.uvs.length / 2, type: "VEC2" });
+    return { TEXCOORD_0: accessors.length - 1 };
   };
 
   const meshes: Json[] = [];
@@ -139,26 +175,28 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   /** The glTF mesh of an exported mesh, shared by objects with the same polygons and material; undefined without triangles. */
   const meshFor = (index: number, offset: Matrix4 | undefined): number | undefined => {
     const object = scene.meshes[index]!;
-    const material = materialFor(object.material, object.color);
     if (object.morph) {
       // The mesh the Morph receives, its targets its own: never shared.
-      const data = meshData(offset ? transformMesh(object.morph.base, offset) : object.morph.base);
+      const base = offset ? transformMesh(object.morph.base, offset) : object.morph.base;
+      const material = materialFor(object.material, object.color, base);
+      const data = meshData(base, mapped.has(material));
       if (data.indices.length === 0) return undefined;
       const first = writeVertices(data), morph = morphed(object.morph, data, offset)!;
-      meshes.push({ name: object.name, primitives: [{ attributes: { POSITION: first, NORMAL: first + 1 }, indices: first + 2, material, mode: 4, targets: morph.targets }], ...morph.json });
+      meshes.push({ name: object.name, primitives: [{ attributes: { POSITION: first, NORMAL: first + 1, ...writeUvs(data) }, indices: first + 2, material, mode: 4, targets: morph.targets }], ...morph.json });
       return meshes.length - 1;
     }
     // Geometry apart from its pivot is written where it sits, so the node stays the pivot.
     const polygons = offset ? transformMesh(object.mesh, offset) : object.mesh;
+    const material = materialFor(object.material, object.color, polygons);
     let byMaterial = meshSlots.get(polygons);
     if (!byMaterial) { byMaterial = new Map(); meshSlots.set(polygons, byMaterial); }
     let mesh = byMaterial.get(material);
     if (mesh === undefined) {
-      const data = meshData(polygons);
+      const data = meshData(polygons, mapped.has(material));
       if (data.indices.length === 0) return undefined;
       const first = writeVertices(data);
       mesh = meshes.length;
-      meshes.push({ name: object.name, primitives: [{ attributes: { POSITION: first, NORMAL: first + 1 }, indices: first + 2, material, mode: 4 }] });
+      meshes.push({ name: object.name, primitives: [{ attributes: { POSITION: first, NORMAL: first + 1, ...writeUvs(data) }, indices: first + 2, material, mode: 4 }] });
       byMaterial.set(material, mesh);
     }
     return mesh;
@@ -206,7 +244,8 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
     // that ignore a skinned node's own transform, as glTF asks, and those that apply it then show the same thing.
     const object = scene.meshes[scene.nodes[skin.node]!.mesh!]!;
     const bound = Y_UP.clone().multiply(skin.bind);
-    const data = meshData(transformMesh(skin.mesh, bound));
+    const placed = transformMesh(skin.mesh, bound), material = materialFor(object.material, object.color, placed);
+    const data = meshData(placed, mapped.has(material));
     if (data.indices.length === 0) continue;
     const count = data.positions.length / 3;
     const joints = new Uint16Array(count * 4), weights = new Float32Array(count * 4);
@@ -223,7 +262,7 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
     const first = accessors.length - 5;
     const morph = morphed(object.morph, data, bound);
     meshes.push({ name: object.name, primitives: [{
-      attributes: { POSITION: first, NORMAL: first + 1, JOINTS_0: first + 2, WEIGHTS_0: first + 3 }, indices: first + 4, material: materialFor(object.material, object.color), mode: 4,
+      attributes: { POSITION: first, NORMAL: first + 1, JOINTS_0: first + 2, WEIGHTS_0: first + 3, ...writeUvs(data) }, indices: first + 4, material, mode: 4,
       ...(morph ? { targets: morph.targets } : {}),
     }], ...morph?.json });
     // Each bone's inverse bind matrix takes the bound vertices from the glTF world into the bone's own space.
@@ -244,11 +283,11 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
   const json: Json = {
     asset: { version: "2.0", generator: scene.generator },
     scene: 0, scenes: [{ name: scene.name, nodes: [0, ...tops] }], nodes,
-    ...(meshes.length ? { meshes } : {}), ...(materials.length ? { materials } : {}), ...(cameras.length ? { cameras } : {}),
+    ...(meshes.length ? { meshes } : {}), ...(materials.length ? { materials } : {}), ...(images.length ? { textures, images } : {}), ...(cameras.length ? { cameras } : {}),
     ...(skins.length ? { skins } : {}), ...(animations.length ? { animations } : {}),
     ...(accessors.length ? { accessors, bufferViews } : {}),
     ...(length ? { buffers: [{ byteLength: length, ...(binary ? {} : { uri: `data:application/octet-stream;base64,${base64(bin)}` }) }] } : {}),
-    ...(materials.some((material) => "extensions" in material) ? { extensionsUsed: ["KHR_materials_specular"] } : {}),
+    ...(used.size ? { extensionsUsed: [...used] } : {}),
   };
   return { text: JSON.stringify(json), bin };
 }
@@ -327,24 +366,73 @@ function trs(transform: Transform): Json {
   };
 }
 
-/** A metallic-roughness material from a Studio material, or from a wire colour with the default values. */
-function gltfMaterial(material: Material | undefined, wireColor: number): Json {
+/** What a material needs from the file being written: a texture for a bitmap, and how thick the object wearing it is. */
+interface MaterialContext {
+  /** The reference to a texture of the bitmap's picture with its tiling, or undefined where the file cannot carry it. */
+  texture(map: MaterialMap): Json | undefined;
+  /** Half the smallest side of the first object wearing the material, as the renderers take a refractive object's thickness. */
+  thickness(): number;
+}
+
+const round = (value: number) => Math.round(value * 1e6) / 1e6;
+/** glTF colours are linear; three.js keeps colours linear once set from sRGB hex. */
+const linear = (hex: number, scale = 1) => { const color = new Color(hex).multiplyScalar(scale); return [round(color.r), round(color.g), round(color.b)]; };
+
+/**
+ * A metallic-roughness material from a Studio material, or from a wire colour with the default values, and whether it
+ * wears textures. The bitmaps glTF reads as they are go as textures: a Diffuse Color map at full amount (its alpha as a
+ * mask where the Opacity map reads it), Glossiness and Metalness maps reading one picture's green inverted and its blue
+ * as imports make them (their amounts as the factors), a Normal map whose green points up, and a Self-Illumination map.
+ * A coat, sheen, refraction with its index, and absorption go as glTF's extensions.
+ */
+function gltfMaterial(material: Material | undefined, wireColor: number, context?: MaterialContext): { json: Json; textured: boolean } {
   const params = material?.params ?? { ...defaults(MATERIAL_PARAMS), diffuse: `#${wireColor.toString(16).padStart(6, "0")}` };
   const look = physical(params);
-  // glTF colours are linear; three.js keeps colours linear once set from sRGB hex.
-  const color = new Color(look.color);
-  const round = (value: number) => Math.round(value * 1e6) / 1e6;
-  return {
+  const color = linear(look.color);
+  const amount = (slot: MapSlot) => num(params, MAP_AMOUNTS[slot].key) / 100;
+  const bitmap = (slot: MapSlot) => { const map = material?.maps?.[slot]; return map?.type === "bitmap" && map.image?.bytes ? map : undefined; };
+  const texture = (map: MaterialMap | undefined) => (map && context ? context.texture(map) : undefined);
+  const reads = (map: MaterialMap | undefined, mono: string, invert: boolean) => map !== undefined && text(map.params, "mono") === mono && bool(map.params, "invert") === invert;
+  const diffuse = bitmap("diffuse"), gloss = bitmap("glossiness"), metal = bitmap("metalness"), cut = bitmap("opacity"), normal = bitmap("normal");
+  const base = amount("diffuse") >= 1 ? texture(diffuse) : undefined;
+  const packed = reads(gloss, "green", true) && (metal ? reads(metal, "blue", false) && metal.image!.sha256 === gloss!.image!.sha256 : look.metalness === 0);
+  const roughMetal = packed ? texture(gloss) : undefined;
+  const bent = bool(params, NORMAL_FLIP.key) ? undefined : texture(normal);
+  const glow = texture(bitmap("self_illumination"));
+  // A cut-out reading the base colour picture's alpha cuts below half of its blend over opaque: glTF's cutoff.
+  const mask = base && reads(cut, "alpha", false) && cut!.image!.sha256 === diffuse!.image!.sha256;
+  const extensions: Record<string, Json> = {};
+  if (look.specularIntensity !== 1) extensions.KHR_materials_specular = { specularFactor: round(look.specularIntensity) };
+  if (look.coat > 0) extensions.KHR_materials_clearcoat = { clearcoatFactor: round(look.coat), clearcoatRoughnessFactor: round(look.coatRoughness) };
+  if (look.sheen > 0) extensions.KHR_materials_sheen = { sheenColorFactor: linear(look.sheenColor, look.sheen), sheenRoughnessFactor: round(look.sheenRoughness) };
+  if (look.refraction > 0) {
+    extensions.KHR_materials_transmission = { transmissionFactor: round(look.refraction) };
+    if (look.ior !== 1.5) extensions.KHR_materials_ior = { ior: round(look.ior) };
+    if (look.absorptionDepth > 0 && context) {
+      extensions.KHR_materials_volume = { thicknessFactor: round(context.thickness()), attenuationColor: linear(look.absorptionColor), attenuationDistance: round(look.absorptionDepth) };
+    }
+  }
+  const json: Json = {
     name: material?.name ?? `Color #${wireColor.toString(16).padStart(6, "0")}`,
     pbrMetallicRoughness: {
-      baseColorFactor: [round(color.r), round(color.g), round(color.b), round(look.opacity)],
-      metallicFactor: round(look.metalness), roughnessFactor: round(look.roughness),
+      baseColorFactor: [...(base ? [1, 1, 1] : color), round(look.opacity)],
+      metallicFactor: round(roughMetal ? (metal ? amount("metalness") : 0) : look.metalness), roughnessFactor: round(roughMetal ? amount("glossiness") : look.roughness),
+      ...(base ? { baseColorTexture: base } : {}), ...(roughMetal ? { metallicRoughnessTexture: roughMetal } : {}),
     },
-    ...(look.emissive > 0 ? { emissiveFactor: [round(color.r * look.emissive), round(color.g * look.emissive), round(color.b * look.emissive)] } : {}),
-    ...(look.opacity < 1 ? { alphaMode: "BLEND" } : {}),
+    ...(bent ? { normalTexture: { ...bent, ...(amount("normal") !== 1 ? { scale: round(amount("normal")) } : {}) } } : {}),
+    ...(glow ? { emissiveTexture: glow, emissiveFactor: new Array(3).fill(round(amount("self_illumination"))) }
+      : look.emissive > 0 ? { emissiveFactor: color.map((channel) => round(channel * look.emissive)) } : {}),
+    ...(mask ? { alphaMode: "MASK", alphaCutoff: round(Math.max(0, 1 - 0.5 / Math.max(0.5, amount("opacity")))) } : look.opacity < 1 ? { alphaMode: "BLEND" } : {}),
     doubleSided: true,
-    ...(look.specularIntensity !== 1 ? { extensions: { KHR_materials_specular: { specularFactor: round(look.specularIntensity) } } } : {}),
+    ...(Object.keys(extensions).length ? { extensions } : {}),
   };
+  return { json, textured: Boolean(base || roughMetal || bent || glow) };
+}
+
+/** Half the smallest side of the box round a mesh. */
+function halfSmallest(mesh: PolyMesh): number {
+  const { min, max } = meshBounds(mesh);
+  return Math.max(0, Math.min(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
 }
 
 function base64(bytes: Uint8Array): string {

@@ -7,6 +7,7 @@ import { createEffect, createSignal, untrack } from "solid-js";
 import { assignMaterial, geometry, removeMaterial, setMaterialName, setMaterialParam, updateMaterial } from "../document/edits";
 import { DEFAULT_SUB_COUNT, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, withMap, withMapParam, withSub, withSubCount, type Material } from "../document/materials";
 import { isGeometry, validName } from "../document/nodes";
+import { presetMaterial, type MaterialPreset } from "../document/presets";
 import type { Scene } from "../document/scene";
 import type { DocumentSession } from "./session";
 import { defaults, type ParamValue } from "../geometry/objects/params";
@@ -146,6 +147,16 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
       const material = session.scene().materials.find((item) => item.id === node.material);
       if (!material) return notify(`${node.name} has no material.`);
       replace(active(), { material, inScene: true });
+    },
+    /**
+     * Fills the slot's material with a preset, as one step: the preset's values over the defaults and its maps in
+     * place of the material's. A material still named "Material #n" takes the preset's name; one named otherwise keeps its own.
+     */
+    applyPreset: (preset: MaterialPreset) => {
+      update(active(), `Material Preset: ${preset.name}`, (material) => {
+        const filled = presetMaterial(preset, material.id, /^Material #\d+$/.test(material.name) ? preset.name : material.name);
+        return { ...filled, extraParams: material.extraParams, extra: material.extra };
+      });
     },
     /** A fresh default material in the slot; a scene material it showed stays on its objects. */
     reset: () => replace(active(), draft(freshName())),

@@ -24,14 +24,15 @@ import { renderCamera } from "./render";
 import { buildRenderScene } from "./renderScene";
 
 /** Texels of four floats each record takes in the shader's data textures. */
-export const SURFACE_TEXELS = 6;
+export const SURFACE_TEXELS = 14;
 export const LIGHT_TEXELS = 4;
 export const LIGHT_KINDS = { point: 0, spot: 1, directional: 2 } as const;
 /**
- * A surface's flags: its glow takes its colour map's colour; it is a light's face, which shines on one side and is
- * seen only from that side, and which shadows pass; the camera does not see it.
+ * A surface's flags: it is a light's face, which shines on one side and is seen only from that side, and which
+ * shadows pass; the camera does not see it; it wears maps; it has a coat, sheen or absorption; its Normal map's
+ * green points down.
  */
-export const SURFACE_FLAGS = { mapGlow: 1, face: 2, hidden: 4 } as const;
+export const SURFACE_FLAGS = { face: 1, hidden: 2, maps: 4, layers: 8, flipGreen: 16 } as const;
 /** Millimetres a scene unit is, for the lens; generic units count as inches, as the classic modeller's do. */
 const MILLIMETRES: Readonly<Record<Units, number>> = { generic: 25.4, millimeters: 1, centimeters: 10, meters: 1000, inches: 25.4, feet: 304.8 };
 /** The film the cameras' lenses are worked out for, in millimetres across, as the classic modeller's cameras assume. */
@@ -85,25 +86,36 @@ export interface TraceScene {
 }
 
 /**
- * A surface's six texels, three.js's physical material's terms before its maps: the base colour and opacity;
- * the reflectance a dielectric has head on and its Specular Level (metal takes its reflectance from the mapped
- * colour in the shader); the light it gives off and its roughness; how much light it lets through, its index of
- * refraction, whether it is a thin pane (no thickness) and its metalness; then the layer of its Diffuse Color map
- * (-1 for none), the map's tiling and its flags (SURFACE_FLAGS); and the layer, tiling and scale of its Bump map.
+ * A surface's fourteen texels, three.js's physical material's terms before its maps: the base colour and
+ * opacity; the reflectance a dielectric has head on and its Specular Level (metal takes its reflectance from the
+ * mapped colour in the shader); the light it gives off and its roughness; how much light it lets through, its
+ * index of refraction, whether it is a thin pane (no thickness) and its metalness; its coat and the coat's
+ * roughness, its sheen's roughness and its flags (SURFACE_FLAGS); its sheen's colour; how much of the light
+ * inside it each scene unit takes, by colour; then each map's layer (-1 for none) and tiling with a value of its
+ * own: Diffuse Color, Bump (its scale), roughness, metalness, Normal (its scale), the glow and the Opacity map.
  */
 export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture: Texture | null) => number = () => -1): number[] {
   const { color, metalness, specularIntensity: level, specularColor, ior } = material;
   const dielectric = ((ior - 1) / (ior + 1)) ** 2;
   const emission = material.emissive.clone().multiplyScalar(material.emissiveIntensity);
-  const tiling = (texture: Texture | null) => (texture ? [texture.repeat.x, texture.repeat.y] : [1, 1]);
-  const colorMap = layerOf(material.map), bumpMap = layerOf(material.bumpMap);
+  const map = (texture: Texture | null, own = 0) => [layerOf(texture), ...(texture ? [texture.repeat.x, texture.repeat.y, own] : [1, 1, 0])];
+  const maps = [
+    map(material.map), map(material.bumpMap, material.bumpScale), map(material.roughnessMap), map(material.metalnessMap),
+    map(material.normalMap, material.normalScale.x), map(material.emissiveMap), map(material.alphaMap),
+  ];
+  // Light inside absorbing glass falls to its colour after its distance: by e to the minus this much a scene unit.
+  const distance = material.attenuationDistance, absorbs = material.transmission > 0 && material.thickness > 0 && distance > 0 && Number.isFinite(distance);
+  const absorption = [material.attenuationColor.r, material.attenuationColor.g, material.attenuationColor.b].map((channel) => (absorbs ? -Math.log(Math.max(channel, 1e-4)) / distance : 0));
+  const sheen = material.sheenColor.clone().multiplyScalar(material.sheen);
+  const flags = (maps.some(([layer]) => layer! >= 0) ? SURFACE_FLAGS.maps : 0) | (material.clearcoat > 0 || material.sheen > 0 || absorbs ? SURFACE_FLAGS.layers : 0)
+    | (material.normalMap && material.normalScale.y < 0 ? SURFACE_FLAGS.flipGreen : 0);
   return [
     color.r, color.g, color.b, material.transparent ? material.opacity : 1,
     ...[specularColor.r, specularColor.g, specularColor.b].map((tint) => Math.min(dielectric * tint, 1) * level), level,
     emission.r, emission.g, emission.b, material.roughness,
     material.transmission, ior, material.transmission > 0 && material.thickness === 0 ? 1 : 0, metalness,
-    colorMap, ...tiling(material.map), colorMap >= 0 && material.emissiveMap ? SURFACE_FLAGS.mapGlow : 0,
-    bumpMap, ...tiling(material.bumpMap), bumpMap >= 0 ? material.bumpScale : 0,
+    material.clearcoat, material.clearcoatRoughness, material.sheenRoughness, flags,
+    sheen.r, sheen.g, sheen.b, 0, ...absorption, 0, ...maps.flat(),
   ];
 }
 
@@ -232,7 +244,10 @@ function panelCorners(node: LightNode): [Vector3[], Vector3] {
 
 /** An area light's face: black, giving off its glow on one side, hidden from the camera unless it shows in renders. */
 function panelValues(glow: Color, hidden: boolean): number[] {
-  return [0, 0, 0, 1, 0, 0, 0, 0, glow.r, glow.g, glow.b, 1, 0, 1, 0, 0, -1, 1, 1, SURFACE_FLAGS.face | (hidden ? SURFACE_FLAGS.hidden : 0), -1, 1, 1, 0];
+  return [
+    0, 0, 0, 1, 0, 0, 0, 0, glow.r, glow.g, glow.b, 1, 0, 1, 0, 0, 0, 1, 1, SURFACE_FLAGS.face | (hidden ? SURFACE_FLAGS.hidden : 0),
+    0, 0, 0, 0, 0, 0, 0, 0, ...Array.from({ length: 7 }, () => [-1, 1, 1, 0]).flat(),
+  ];
 }
 
 /** Each triangle's area times the brightness of the light its surface gives off, or nothing when no surface glows. */

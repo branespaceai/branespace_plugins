@@ -7,7 +7,8 @@ import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
 import { addModifier, setModifierParam } from "../../src/document/stack";
 import { BOX_MAPPING, cornerUVs, mapMesh } from "../../src/geometry/mesh/mapping";
-import { faceCount, faceNormal, type PolyMesh } from "../../src/geometry/mesh/polymesh";
+import { Matrix4 } from "three";
+import { faceCount, faceNormal, transformMesh, type PolyMesh } from "../../src/geometry/mesh/polymesh";
 import { defaults } from "../../src/geometry/objects/params";
 import { PRIMITIVES, primitiveMesh } from "../../src/geometry/objects/primitives";
 
@@ -16,6 +17,14 @@ const uv = (uvs: Float32Array, corner: number) => [uvs[corner * 2]!, uvs[corner 
 const faceUs = (mesh: PolyMesh, uvs: Float32Array, face: number) => Array.from({ length: mesh.faceStarts[face + 1]! - mesh.faceStarts[face]! }, (_, at) => uvs[(mesh.faceStarts[face]! + at) * 2]!);
 
 describe("mapping coordinates", () => {
+  it("stay with their corners when a mirror turns the faces round", () => {
+    const plane = mapMesh(primitive("plane", { length: 20, width: 40, length_segments: 1, width_segments: 1 }), BOX_MAPPING);
+    const mirrored = transformMesh(plane, new Matrix4().makeScale(-1, 1, 1));
+    // Each vertex keeps the coordinates it had, at whichever corner of its face it now stands.
+    const byVertex = (mesh: PolyMesh) => Array.from(mesh.faceVertices, (vertex, corner) => `${vertex}:${uv(mesh.uvs!, corner).join(",")}`).sort();
+    expect([Array.from(mirrored.faceVertices), byVertex(mirrored)]).toEqual([Array.from(plane.faceVertices).reverse(), byVertex(plane)]);
+  });
+
   it("project a plane flat and tile it", () => {
     const plane = primitive("plane", { length: 20, width: 40, length_segments: 1, width_segments: 1 });
     const uvs = cornerUVs(plane, { type: "planar", axis: 2, uTile: 2, vTile: 3 });

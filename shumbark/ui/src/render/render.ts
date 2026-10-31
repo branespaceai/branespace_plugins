@@ -109,7 +109,8 @@ export class FrameRenderer {
       renderer.toneMappingExposure = exposureScale(settings);
       renderer.setClearColor(0x000000, settings.transparent ? 0 : 1);
       const built = buildRenderScene(scene, {
-        shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture, textures,
+        shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture,
+        shadowQuality: settings.shadowQuality, textures,
       });
       // three.js tilts bumps with the height across a pixel; a supersampled pixel is smaller, so its bumps grow to match.
       if (factor > 1) built.scene.traverse((object) => { if (object instanceof Mesh) for (const surface of [object.material].flat()) if (surface.bumpMap) surface.bumpScale *= factor; });

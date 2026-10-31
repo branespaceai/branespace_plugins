@@ -120,6 +120,8 @@ export interface RenderSettings {
   readonly occlusionRadius?: number;
   /** In percent. */
   readonly occlusionStrength: number;
+  /** How many times its own Shadow Map Size each light's shadow map is in scanline renders (SHADOW_QUALITIES). */
+  readonly shadowQuality: number;
   readonly renderer: Renderer;
   /** The Path Tracer's samples a pixel, the seconds it may take (0 for no limit) and how many times light may bounce. */
   readonly samples: number;
@@ -138,6 +140,7 @@ export interface RenderSettings {
 }
 export const DEFAULT_RENDER: RenderSettings = {
   width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, physicalCamera: false, ev: 15, occlusion: true, occlusionStrength: 100,
+  shadowQuality: 1,
   renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
 };
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
@@ -147,6 +150,7 @@ export const EV_RANGE = { min: -6, max: 24 } as const;
 export const exposureScale = (render: Pick<RenderSettings, "exposure" | "physicalCamera" | "ev">) => 2 ** render.exposure / (render.physicalCamera ? 1.2 * 2 ** render.ev : 1);
 export const OCCLUSION_RADIUS_RANGE = { min: 1e-3, max: 1e7 } as const;
 export const OCCLUSION_STRENGTH_RANGE = { min: 0, max: 100 } as const;
+export const SHADOW_QUALITIES = [0.5, 1, 2, 4] as const;
 export const EVERY_NTH_RANGE = { min: 1, max: 1000 } as const;
 export const SAMPLES_RANGE = { min: 1, max: 65536 } as const;
 export const TIME_LIMIT_RANGE = { min: 0, max: 86400 } as const;
@@ -154,7 +158,7 @@ export const BOUNCES_RANGE = { min: 1, max: 32 } as const;
 export const F_STOP_RANGE = { min: 0.5, max: 64 } as const;
 const RENDER_KEYS = [
   "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "physicalCamera", "ev", "occlusion", "occlusionRadius", "occlusionStrength",
-  "renderer", "samples", "timeLimit", "bounces", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
+  "shadowQuality", "renderer", "samples", "timeLimit", "bounces", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
 ] as const;
 
 /** The frames Render draws, in order. */
@@ -255,7 +259,7 @@ function renderToJson(render: RenderSettings): Record<string, unknown> {
   return {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
     tone_mapping: render.toneMapping, exposure: render.exposure, physical_camera: render.physicalCamera, ev: render.ev, ambient_occlusion: render.occlusion,
-    ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength,
+    ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength, shadow_quality: render.shadowQuality,
     renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces,
     denoise: render.denoise, depth_of_field: render.depthOfField, f_stop: render.fStop, time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
   };
@@ -410,6 +414,8 @@ function renderFromJson(value: unknown): RenderSettings {
   const toneMapping = item.tone_mapping ?? DEFAULT_RENDER.toneMapping;
   if (!(TONE_MAPPINGS as readonly unknown[]).includes(toneMapping)) throw new SceneError("The render's tone mapping is not one this release knows.");
   const radius = item.ao_radius === undefined ? undefined : number(item, "ao_radius", 1, OCCLUSION_RADIUS_RANGE, "The ambient occlusion radius");
+  const shadowQuality = item.shadow_quality ?? DEFAULT_RENDER.shadowQuality;
+  if (!(SHADOW_QUALITIES as readonly unknown[]).includes(shadowQuality)) throw new SceneError(`The render's shadow quality must be one of ${SHADOW_QUALITIES.join(", ")}.`);
   const renderer = item.renderer ?? DEFAULT_RENDER.renderer;
   if (!(RENDERERS as readonly unknown[]).includes(renderer)) throw new SceneError("The render's renderer is not one this release knows.");
   const whole = (key: string, fallback: number, range: { readonly min: number; readonly max: number }, what: string) => {
@@ -437,6 +443,7 @@ function renderFromJson(value: unknown): RenderSettings {
     physicalCamera: flag("physical_camera", DEFAULT_RENDER.physicalCamera), ev: number(item, "ev", DEFAULT_RENDER.ev, EV_RANGE, "The camera's EV"),
     occlusion: flag("ambient_occlusion", DEFAULT_RENDER.occlusion), ...(radius === undefined ? {} : { occlusionRadius: radius }),
     occlusionStrength: number(item, "ao_strength", DEFAULT_RENDER.occlusionStrength, OCCLUSION_STRENGTH_RANGE, "The ambient occlusion strength"),
+    shadowQuality: shadowQuality as number,
     renderer: renderer as Renderer, samples: whole("samples", DEFAULT_RENDER.samples, SAMPLES_RANGE, "The Path Tracer's samples"),
     timeLimit: number(item, "time_limit", DEFAULT_RENDER.timeLimit, TIME_LIMIT_RANGE, "The Path Tracer's time limit"),
     bounces: whole("bounces", DEFAULT_RENDER.bounces, BOUNCES_RANGE, "The Path Tracer's bounces"),
@@ -445,7 +452,7 @@ function renderFromJson(value: unknown): RenderSettings {
     timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
     extra: extraOf(item, [
       "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "physical_camera", "ev", "ambient_occlusion", "ao_radius", "ao_strength",
-      "renderer", "samples", "time_limit", "bounces", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
+      "shadow_quality", "renderer", "samples", "time_limit", "bounces", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
     ]),
   };
 }

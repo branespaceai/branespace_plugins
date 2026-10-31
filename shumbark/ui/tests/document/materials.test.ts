@@ -62,7 +62,10 @@ describe("lights and cameras in scene files", () => {
 
 describe("materials", () => {
   it("map the classic controls onto physically based values", () => {
-    expect(physical(red.params)).toEqual({ color: 0xc83c28, roughness: 0.7, metalness: 0, specularIntensity: 0.3, emissive: 0, opacity: 1, reflection: 0, refraction: 0, ior: 1.5 });
+    expect(physical(red.params)).toEqual({
+      color: 0xc83c28, roughness: 0.7, metalness: 0, specularIntensity: 0.3, emissive: 0, opacity: 1, reflection: 0, refraction: 0, ior: 1.5,
+      absorptionColor: 0xffffff, absorptionDepth: 0, coat: 0, coatRoughness: expect.closeTo(0.1, 6), sheen: 0, sheenColor: 0xffffff, sheenRoughness: 0.5,
+    });
     expect(physical({ ...red.params, glossiness: 100, opacity: 25 })).toMatchObject({ roughness: 0.03, opacity: 0.25 });
     expect(physical({ ...red.params, reflection: 40, refraction: 100, ior: 2 })).toMatchObject({ reflection: 0.4, refraction: 1, ior: 2 });
     expect(materialFromJson({ id: "mat2", name: "Gold", params: { metalness: 100, anisotropy: 0.5 } })).toMatchObject({ params: { metalness: 100, diffuse: "#969696" }, extraParams: { anisotropy: 0.5 } });
@@ -141,14 +144,14 @@ describe("render settings and fog in scene files", () => {
   it("read and write every render setting, an unset occlusion radius staying automatic", () => {
     const { extra: _, ...defaults } = DEFAULT_RENDER;
     const settings = {
-      ...defaults, transparent: true, toneMapping: "agx" as const, exposure: -1.5, physicalCamera: true, ev: 13.5, occlusion: false, occlusionStrength: 60,
+      ...defaults, transparent: true, toneMapping: "agx" as const, exposure: -1.5, physicalCamera: true, ev: 13.5, occlusion: false, occlusionStrength: 60, shadowQuality: 2,
       renderer: "path_tracer" as const, samples: 1024, timeLimit: 90.5, bounces: 12,
     };
     const scene = setRenderSettings(newScene(), { ...settings, occlusionRadius: 12 });
     const json = sceneToJson(scene);
     expect(json.render).toEqual({
       width: 640, height: 480, shadows: true, antialias: true, transparent: true, tone_mapping: "agx", exposure: -1.5, physical_camera: true, ev: 13.5,
-      ambient_occlusion: false, ao_radius: 12, ao_strength: 60,
+      ambient_occlusion: false, ao_radius: 12, ao_strength: 60, shadow_quality: 2,
       renderer: "path_tracer", samples: 1024, time_limit: 90.5, bounces: 12, denoise: true, depth_of_field: false, f_stop: 2.8, time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
     });
     expect(sceneFromJson(json).render).toEqual(scene.render);
@@ -159,6 +162,7 @@ describe("render settings and fog in scene files", () => {
     expect(() => sceneFromJson({ ...base, render: { exposure: 11 } })).toThrow(/exposure must be from -10 to 10/);
     expect(() => sceneFromJson({ ...base, render: { ev: 30 } })).toThrow(/EV must be from -6 to 24/);
     expect(() => sceneFromJson({ ...base, render: { ao_radius: 0 } })).toThrow(/occlusion radius/);
+    expect(() => sceneFromJson({ ...base, render: { shadow_quality: 3 } })).toThrow(/shadow quality must be one of 0.5, 1, 2, 4/);
     expect(sceneFromJson(base).render).toMatchObject({ renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8 });
     expect(() => sceneFromJson({ ...base, render: { f_stop: 0.1 } })).toThrow(/f-stop must be from 0.5 to 64/);
     expect(() => sceneFromJson({ ...base, render: { denoise: "yes" } })).toThrow(/denoise must be true or false/);

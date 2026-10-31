@@ -4,11 +4,12 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.41 is an R&D preview: you can build scenes from the standard
+Release 0.0.42 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
-with maps, reflections and glass, light them with lights and a sky, place
+with maps in every channel, reflections, glass, coats and sheen (or pick ready-made ones), light them with
+lights and a sky, place
 cameras and aim them at targets, link objects into hierarchies, groups and
 bone chains you pose with IK and skin meshes to, spray particles and
 ripple surfaces with space warps, send objects along paths, animate them with
@@ -17,7 +18,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.41
+## What works in 0.0.42
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -212,9 +213,19 @@ to other programs.
   with C; wheel zoom, pan and arc rotate then move the camera, one undo
   step per drag. A selected camera shows its field of view.
 - **Materials**: the Material Editor (M) has six sample slots and the
-  rollouts Basic Parameters (Diffuse colour, Specular Level, Glossiness,
-  Self-Illumination, Opacity and Metalness), Reflection and Refraction, and
-  Maps. Assign to Selection puts the active slot's material on
+  rollouts Presets, Basic Parameters (Diffuse colour, Specular Level,
+  Glossiness, Self-Illumination, Opacity and Metalness), Reflection and
+  Refraction (with an Absorption Color that light inside glass or water
+  turns to after the Absorption Depth, in scene units), Coat and Sheen, and
+  Maps. Coat lays a clear varnish over the surface, with its own Coat
+  Glossiness; Sheen gives cloth a soft light at grazing angles in its Sheen
+  Color. Presets fills the slot's material with one of twenty ready-made
+  ones, each shown as a swatch: Clear and Frosted Glass, Water, Diamond,
+  Chrome, Mirror, Gold, Copper, Brushed Aluminium, Car Paint, Glossy and
+  Matte Plastic, Rubber, Wall Paint, Glazed Ceramic, Polished Marble,
+  Varnished Wood, Concrete, Brick and Velvet, as one undo step; a material
+  still named "Material #n" takes the preset's name, one you named keeps
+  yours. Assign to Selection puts the active slot's material on
   the selected objects; Get from Selection takes an object's material into
   the slot. Slots whose material is in the scene have white corners, and
   editing them changes the objects at once, as an undo step. Materials >
@@ -232,11 +243,21 @@ to other programs.
   selects by them (Select ID); the Material modifier gives a whole object
   one ID. Extrusions, MeshSmooth and booleans keep the IDs of the faces
   they come from; exports carry one part per sub-material.
-- **Maps**: the Diffuse Color and Bump channels each take a Bitmap or a
-  procedural Checker, Noise, Gradient, Bricks, Marble or Wood map, with its
-  own parameters and U and V tiling, and an amount for how strongly it
-  shows. A bitmap's picture (PNG, JPEG, WebP, GIF, BMP or AVIF) is chosen
-  in Branespace's dialog and kept, as chosen, inside the scene file.
+- **Maps**: the Diffuse Color, Glossiness, Metalness, Self-Illumination,
+  Opacity, Bump and Normal channels each take a Bitmap or a procedural
+  Checker, Noise, Gradient, Bricks, Marble or Wood map (Normal a bitmap
+  only), with its own parameters and U and V tiling, and an amount for how
+  strongly it shows. Glossiness and Metalness maps set those values, white
+  full, blended with the material's own below full amount; a
+  Self-Illumination map colours the glow; an Opacity map cuts the surface
+  away where it is darker than half, its shadows too, as leaves and fences
+  need; a Normal map bends the surface by the directions its picture holds
+  (Flip Green (Y) for maps whose green points down) and takes the place of a Bump
+  map. A bitmap in a channel that reads levels can read one channel of its
+  picture (Mono Channel) and Invert it. Glossiness and Metalness maps show
+  in renders and the sample slots, the others in the viewports too. A
+  bitmap's picture (PNG, JPEG, WebP, GIF, BMP or AVIF) is chosen in
+  Branespace's dialog and kept, as chosen, inside the scene file.
   Objects come with mapping coordinates: primitives their natural ones and
   editable meshes a box projection. The UVW Map modifier sets planar,
   cylindrical (with caps), spherical or box mapping with tiling instead;
@@ -456,7 +477,12 @@ to other programs.
   its frames on a slider and saves them all as PNG images in one ZIP
   archive (Save Frames) or as a WebM video at the scene's frame rate (Save
   Video, VP9 or VP8, where the browser can encode video). A viewport looking through a camera follows the
-  camera's keys. Render Setup (F10) also sets the output size, shadows,
+  camera's keys. Render Setup's Quality (Draft, Low, Medium, High or Extra
+  High) fills the settings that trade time for quality: the Path Tracer's
+  samples, bounces and noise filter, and the scanline renderer's
+  antialiasing, ambient occlusion and Shadow maps, which make every light's
+  shadow map half, double or four times the size it sets; changing one of
+  them shows Custom. Render Setup (F10) also sets the output size, shadows,
   antialiasing (up to four times the pixels each way, as the size allows),
   a transparent background, tone mapping (None, Neutral, AgX or Filmic)
   with an exposure in stops, a camera exposure in EV (at ISO 100) for
@@ -479,9 +505,10 @@ to other programs.
   glossy surfaces reflect and highlight as the materials say, glass refracts
   (frosted as its Glossiness is low, as in scanline renders), catches the
   lights' highlights and lets light through its shadow, fog lies over
-  Perspective and camera views as in scanline renders, Diffuse Color and
-  Bump maps show as they do
-  in the viewports, self-illuminated surfaces are lights too (a glowing
+  Perspective and camera views as in scanline renders, maps in every
+  channel, coats and sheen show as they do there, absorbing glass and water
+  darken by how far light travels inside them, rough metals keep the light
+  that bounces between their facets, self-illuminated surfaces are lights too (a glowing
   panel lights a room, with soft shadows), and a sky that lights the scene
   lights it from the sky, the ambient light from everywhere. Noise filter
   (on at first) smooths the noise left in the picture, guided by the
@@ -505,7 +532,10 @@ to other programs.
   one undo step. Polygons stay polygons, smoothing comes from the file's
   smoothing groups or normals, objects keep the transforms the file gives
   them, and glTF and `.3ds` materials, lights (`.3ds`) and cameras come
-  along. glTF objects keep the tree they hang in; a node with nothing of
+  along. glTF materials bring their textures as bitmap maps (base colour,
+  metal and roughness, normals, glow and alpha masks), their texture
+  coordinates on an Unwrap UVW, and their clear coat, sheen, transmission,
+  volume and index of refraction. glTF objects keep the tree they hang in; a node with nothing of
   its own to show but something hanging from it, or with several parts,
   becomes a dummy. glTF's first animation keys the objects it moves from the
   time segment's start, at the scene's frame rate (every few frames for a
@@ -513,8 +543,9 @@ to other programs.
   still set rather than keyed; skinned meshes come with their bones (dummies
   where nothing else stands for them) and their weights; and morph targets
   become a Morph's channels, with their names, weights and how the weights
-  move. Textures, other animations, data in separate files and compressed
-  glTF geometry are left out, as is an animation channel, skin or morph
+  move. Other animations, data in separate files (pictures among them),
+  compressed geometry and textures, and ambient occlusion maps are left
+  out, as is an animation channel, skin or morph
   target the file holds in a form that cannot be read, and the dialog says
   what was. An SVG drawing's
   paths, rectangles, circles, ellipses, lines and polygons become editable
@@ -525,7 +556,11 @@ to other programs.
   data embedded), OBJ or binary STL, of the shown objects or the shown
   selected ones, through Branespace's export dialog. glTF keeps transforms,
   links (dummies and group heads become nodes of their own; geometry apart
-  from its pivot is written where it sits), materials (without their maps),
+  from its pivot is written where it sits), materials (with the PNG and
+  JPEG bitmaps glTF reads as they are: base colour, metal and roughness as
+  imports make them, normals, glow and alpha masks, with texture
+  coordinates; and coats, sheen, transmission, volume and index of
+  refraction),
   cameras, how the objects move over the time segment (sampled at every
   frame, or every few frames for a segment of more than 10,000), skins (the
   mesh where it was bound, its bones and each vertex's four strongest

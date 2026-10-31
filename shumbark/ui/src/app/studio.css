@@ -223,6 +223,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-material-name .br-input { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
 .sb-material-state { color: var(--br-text-muted); font-size: 11px; }
 .sb-material-rollouts { display: grid; }
+.sb-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.sb-preset {
+  display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; padding: 3px 2px; border: 1px solid transparent; border-radius: 3px;
+  background: none; color: var(--br-text); font: inherit; font-size: 10px; line-height: 1.15; text-align: center; cursor: pointer;
+}
+.sb-preset:hover, .sb-preset:focus-visible { border-color: var(--br-border); background: color-mix(in srgb, var(--br-text) 8%, transparent); }
+.sb-preset canvas { display: block; width: 44px; height: 44px; border-radius: 2px; }
 .sb-map-channel { display: grid; gap: 3px; }
 .sb-map-channel + .sb-map-channel { margin-top: 6px; }
 .sb-map-choice { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px; align-items: center; font-size: 12px; }

@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.41)
+# Shumbark Studio 3D: real-Shell checklist (0.0.42)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.41.
+   0.0.42.
 
 ## A. What only the Shell shows
 
@@ -173,6 +173,14 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   for an .hdr file, which then shows behind the objects, lights them and
   shows in the chrome sphere in both renderers. An Omni of Kelvin 3000
   lights warmer.
+- **0.0.42 Physical materials and presets.** In the Material Editor open
+  Presets and click Gold, then Assign to Selection on a sphere: it renders
+  gold in both renderers. Put a Checker in a material's Opacity channel:
+  the object renders with square holes, and its shadow too. In Render
+  Setup choose Quality Draft, then Extra High: the samples, antialiasing
+  and Shadow maps change, and editing one shows Custom. Import a glTF file
+  with textures: its pictures show the right way up in the viewports and
+  both renderers.
 
 ## C. What to send back
 

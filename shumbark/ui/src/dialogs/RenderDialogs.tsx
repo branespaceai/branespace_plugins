@@ -5,9 +5,10 @@ import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
   BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EV_RANGE, EVERY_NTH_RANGE, EXPOSURE_RANGE, F_STOP_RANGE, FOG_RANGE, HDRI_ROTATION_RANGE, HDRI_STRENGTH_RANGE,
-  OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS,
+  OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SHADOW_QUALITIES, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS,
   TONE_MAPPINGS, type Environment, type FogType, type Hdri, type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
+import { QUALITY, QUALITY_LABELS, QUALITY_LEVELS, qualityOf, type QualityLevel } from "../document/presets";
 import type { HdrImage } from "../textures/hdr";
 import type { RenderResult } from "../render/render";
 import type { TraceProgress } from "../render/trace";
@@ -24,6 +25,9 @@ const SKY_LABELS: Readonly<Record<"zenith" | "horizon" | "ground", string>> = { 
 const TONE_OPTIONS = TONE_MAPPINGS.map((value) => ({ value, label: TONE_MAPPING_LABELS[value] }));
 const RENDERER_OPTIONS = RENDERERS.map((value) => ({ value, label: RENDERER_LABELS[value] }));
 const FOG_OPTIONS = [{ value: "linear", label: "Linear" }, { value: "exponential", label: "Exponential" }];
+const QUALITY_OPTIONS = [...QUALITY_LEVELS.map((value) => ({ value, label: QUALITY_LABELS[value] })), { value: "custom", label: "Custom" }];
+const SHADOW_LABELS: Readonly<Record<(typeof SHADOW_QUALITIES)[number], string>> = { 0.5: "Half size", 1: "As each light sets", 2: "Double size", 4: "Four times the size" };
+const SHADOW_OPTIONS = SHADOW_QUALITIES.map((value) => ({ value: String(value), label: SHADOW_LABELS[value] }));
 /** A typed number within `range`, or undefined. */
 const within = (text: string, range: Range): number | undefined => {
   const value = Number(text);
@@ -43,9 +47,10 @@ function Check(props: { label: string; checked: boolean; onChange(checked: boole
 }
 
 /**
- * The renderer, the frames to render, output size, transparency, tone mapping and exposure, with the scanline
- * renderer's shadows, antialiasing and ambient occlusion or the Path Tracer's samples, time limit and bounces;
- * Render applies them and renders the active viewport.
+ * The renderer and its quality, the frames to render, output size, transparency, tone mapping and exposure, with
+ * the scanline renderer's shadows, antialiasing and ambient occlusion or the Path Tracer's samples, time limit and
+ * bounces; Render applies them and renders the active viewport. A quality level fills both renderers' settings
+ * that trade time for quality; the level shows Custom once the renderer's own no longer match one.
  */
 export function RenderSetupDialog(props: {
   initial: Settings; time: Pick<TimeSettings, "start" | "end">; viewLabel: string; onApply(settings: Settings, render: boolean): void; onClose(): void;
@@ -72,6 +77,20 @@ export function RenderSetupDialog(props: {
   const [physicalCamera, setPhysicalCamera] = createSignal(initial.physicalCamera);
   const [ev, setEv] = createSignal(String(initial.ev));
   const [occlusion, setOcclusion] = createSignal(initial.occlusion);
+  const [shadowQuality, setShadowQuality] = createSignal(initial.shadowQuality);
+  const quality = () => qualityOf({
+    renderer: renderer(), samples: Number(samples()), bounces: Number(bounces()), denoise: denoise(), antialias: antialias(), occlusion: occlusion(), shadowQuality: shadowQuality(),
+  }) ?? "custom";
+  const chooseQuality = (value: string) => {
+    const level = QUALITY[value as QualityLevel];
+    if (!level) return;
+    setSamples(String(level.samples));
+    setBounces(String(level.bounces));
+    setDenoise(level.denoise);
+    setAntialias(level.antialias);
+    setOcclusion(level.occlusion);
+    setShadowQuality(level.shadowQuality);
+  };
   const [radius, setRadius] = createSignal(initial.occlusionRadius === undefined ? "" : String(initial.occlusionRadius));
   const [strength, setStrength] = createSignal(String(initial.occlusionStrength));
   const [error, setError] = createSignal<string>();
@@ -103,7 +122,7 @@ export function RenderSetupDialog(props: {
     props.onApply({
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
       physicalCamera: physicalCamera(), ev: camera ?? initial.ev,
-      occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share,
+      occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share, shadowQuality: shadowQuality(),
       renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth, denoise: denoise(), depthOfField: depthOfField(), fStop: stop,
       timeOutput: timeOutput(), rangeStart: from, rangeEnd: to, everyNth: nth,
     }, render);
@@ -120,6 +139,10 @@ export function RenderSetupDialog(props: {
       <label class="sb-field">
         <span class="br-label">Renderer</span>
         <Choice label="Renderer" options={RENDERER_OPTIONS} value={renderer()} onChange={(value) => setRenderer(value as Renderer)} />
+      </label>
+      <label class="sb-field">
+        <span class="br-label">Quality</span>
+        <Choice label="Quality" options={QUALITY_OPTIONS} value={quality()} onChange={chooseQuality} />
       </label>
       <div class="sb-field">
         <span class="br-label">Time output</span>
@@ -167,6 +190,12 @@ export function RenderSetupDialog(props: {
         <Show when={timeOutput() !== "single"}><p class="sb-dialog-note">Each frame of a range traces to its samples or its time in turn.</p></Show>
       </>}>
         <Check label="Shadows (lights with Cast Shadows on)" checked={shadows()} onChange={setShadows} />
+        <Show when={shadows()}>
+          <label class="sb-field">
+            <span class="br-label">Shadow maps</span>
+            <Choice label="Shadow maps" options={SHADOW_OPTIONS} value={String(shadowQuality())} onChange={(value) => setShadowQuality(Number(value))} />
+          </label>
+        </Show>
         <Check label="Antialiasing" checked={antialias()} onChange={setAntialias} />
       </Show>
       <Check label="Transparent background" checked={transparent()} onChange={setTransparent} />

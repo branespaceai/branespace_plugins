@@ -1,8 +1,9 @@
 import { Button } from "@brane-uikit";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { SLOT_COUNT, type MaterialSlots } from "../app/materialSlots";
-import { BASIC_PARAMS, DEFAULT_SUB_COUNT, OPTICS_PARAMS, type Material } from "../document/materials";
+import { BASIC_PARAMS, COAT_PARAMS, DEFAULT_SUB_COUNT, OPTICS_PARAMS, type Material } from "../document/materials";
 import { isGeometry } from "../document/nodes";
+import { MATERIAL_PRESETS, presetMaterial } from "../document/presets";
 import type { DocumentSession } from "../app/session";
 import { Parameters } from "../panel/Parameters";
 import { Rollout } from "../panel/Rollout";
@@ -12,17 +13,18 @@ import { MaterialMaps } from "./MaterialMaps";
 import { MultiMaterial } from "./MultiMaterial";
 import { Tip } from "../chrome/Tip";
 
-/** CSS pixels per sample slot. */
+/** CSS pixels per sample slot, and per preset's swatch. */
 const SLOT_SIZE = 84;
+const SWATCH_SIZE = 44;
 
 /**
- * The Material Editor: six sample slots, the active slot's name, Basic Parameters, reflection and refraction
- * and maps, and the buttons that take materials from objects and put them on objects. Slots showing scene
- * materials are marked in the corners.
+ * The Material Editor: six sample slots, the active slot's name, presets, Basic Parameters, reflection and
+ * refraction, coat and sheen, and maps, and the buttons that take materials from objects and put them on objects.
+ * Slots showing scene materials are marked in the corners. Each preset shows a swatch the slots' renderer draws once.
  */
 export function MaterialEditor(props: { session: DocumentSession; slots: MaterialSlots; onClose(): void }) {
   const { session, slots } = props;
-  const pixels = Math.round(SLOT_SIZE * Math.min(2, window.devicePixelRatio || 1));
+  const pixels = Math.round(SLOT_SIZE * Math.min(2, window.devicePixelRatio || 1)), swatch = Math.round(SWATCH_SIZE * Math.min(2, window.devicePixelRatio || 1));
   const canvases: HTMLCanvasElement[] = [];
   const drawn: (Material | undefined)[] = [];
   const [problem, setProblem] = createSignal<string>();
@@ -93,12 +95,26 @@ export function MaterialEditor(props: { session: DocumentSession; slots: Materia
     </div>
     <div class="sb-material-rollouts">
       <Show when={!current().material.subs} fallback={<MultiMaterial session={session} slots={slots} />}>
+      <Rollout title="Presets" closed>
+        <div class="sb-presets" role="group" aria-label="Material presets">
+          <For each={MATERIAL_PRESETS}>{(preset) =>
+            <Tip type="button" class="sb-preset" tip={`Fill the slot's material with ${preset.name}, as one step`} onClick={() => slots.applyPreset(preset)}>
+              <canvas ref={(element) => queueMicrotask(() => preview?.draw(presetMaterial(preset), element))} width={swatch} height={swatch} aria-hidden="true" />
+              <span>{preset.name}</span>
+            </Tip>}
+          </For>
+        </div>
+      </Rollout>
       <Rollout title="Basic Parameters">
         <Parameters session={session} specs={BASIC_PARAMS} values={current().material.params} lengthRate={1}
           change={slots.change()} remember={slots.remember} />
       </Rollout>
       <Rollout title="Reflection and Refraction">
         <Parameters session={session} specs={OPTICS_PARAMS} values={current().material.params} lengthRate={1}
+          change={slots.change()} remember={slots.remember} />
+      </Rollout>
+      <Rollout title="Coat and Sheen">
+        <Parameters session={session} specs={COAT_PARAMS} values={current().material.params} lengthRate={1}
           change={slots.change()} remember={slots.remember} />
       </Rollout>
       <MaterialMaps session={session} slots={slots} />

@@ -1,14 +1,20 @@
 /**
  * glTF 2.0, as .glb or as .gltf with its data embedded: meshes (triangles, strips and fans) under their node
- * transforms, metallic-roughness materials as Studio materials, and perspective cameras. glTF is Y up and
- * measured in meters. The first animation moves the nodes it names, skinned meshes come with their bones (as
- * dummies where nothing else stands for them) and their weights, and morph targets become a Morph's channels with
- * their weights and how those move. Data in separate files, compressed or quantized geometry, textures and lights
- * are not read; an animation channel, a skin or morph targets the reader cannot read are left out with a note.
- * Each primitive becomes an object of its own, as it has one material.
+ * transforms, metallic-roughness materials as Studio materials with their textures as bitmap maps (and the clear
+ * coat, sheen, transmission, volume and IOR extensions), and perspective cameras. glTF is Y up and measured in
+ * meters. The first texture coordinates come with their meshes, as an Unwrap UVW's, v turned up as the Studio's
+ * maps read it. The first animation moves the nodes it names, skinned meshes come with their bones (as dummies
+ * where nothing else stands for them) and their weights, and morph targets become a Morph's channels with their
+ * weights and how those move. Data in separate files, compressed or quantized geometry, compressed textures and
+ * lights are not read; an animation channel, a skin or morph targets the reader cannot read are left out with a
+ * note. Each primitive becomes an object of its own, as it has one material.
  */
 import { Color, LinearSRGBColorSpace, Matrix4, Quaternion, Vector3 } from "three";
 import { MAX_NODES } from "../../document/nodes";
+import type { ParamValue, ParamValues } from "../../geometry/objects/params";
+import { hexDigest, imageName, imageType, MAX_IMAGE_BYTES, type MapImage } from "../../textures/images";
+import { newMap, type MapSlot, type MaterialMap } from "../../textures/maps";
+import { sha256Portable } from "../scene/sha256";
 import { MORPH_CHANNELS } from "../../geometry/modifiers/morph";
 import type { PolyMesh } from "../../geometry/mesh/polymesh";
 import { AXES_MARK } from "./gltfWrite";
@@ -22,11 +28,18 @@ const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
 const MAX_DEPTH = 64;
 /** Required extensions that change only how materials look, which an import may leave out. */
-const IGNORABLE = new Set(["KHR_materials_emissive_strength", "KHR_materials_specular", "KHR_materials_ior", "KHR_materials_unlit", "KHR_texture_transform", "KHR_lights_punctual"]);
+const IGNORABLE = new Set([
+  "KHR_materials_emissive_strength", "KHR_materials_specular", "KHR_materials_ior", "KHR_materials_unlit", "KHR_texture_transform", "KHR_lights_punctual",
+  "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_transmission", "KHR_materials_volume",
+]);
 const COMPONENT_BYTES: Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_SIZES: Readonly<Record<string, number>> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 
 type Json = Readonly<Record<string, unknown>>;
+
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+/** A linear colour, as glTF keeps them, as the sRGB hex a Studio material holds. */
+const linearHex = (rgb: readonly number[]) => `#${new Color().setRGB(clamp(rgb[0]!), clamp(rgb[1]!), clamp(rgb[2]!), LinearSRGBColorSpace).getHexString()}`;
 
 export const isGlb = (bytes: Uint8Array) => bytes.length >= 12 && dataView(bytes).getUint32(0, true) === GLB_MAGIC;
 const dataView = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -126,6 +139,7 @@ class GltfReader {
   readonly #objects: ImportedObject[] = [];
   readonly #notes = new Set<string>();
   readonly #buffers = new Map<number, Uint8Array>();
+  readonly #images = new Map<number, MapImage | undefined>();
   readonly #primitives = new Map<string, Built | undefined>();
   /** The nodes the first animation moves, and those whose morph weights it moves; how long it runs; the nodes skins bend with; the object each node became. */
   readonly #moving = new Map<number, Moves>();
@@ -175,9 +189,6 @@ class GltfReader {
       this.#objects[object] = { ...this.#objects[object]!, skin: { ...skin, joints: bones as number[] } } as ImportedObject;
     }
     const materials = list(this.json.materials, "The material list").map((value) => this.#material(record(value, "A material")));
-    if (list(this.json.textures, "The texture list").length > 0 || list(this.json.images, "The image list").length > 0) {
-      this.#notes.add("Textures were left out; materials keep their colours.");
-    }
     if (list(this.json.extensionsUsed, "The extensions used").includes("KHR_lights_punctual")) this.#notes.add("Lights were left out.");
     // A clip of one moment still poses what it names.
     return { format, objects: this.#objects, materials, up: "y", notes: [...this.#notes], ...(this.#moving.size || this.#weighing.size ? { duration: this.#duration } : {}) };
@@ -452,6 +463,7 @@ class GltfReader {
     const count = positions.length / 3;
     const moves = this.#targets(primitive, count);
     const normals = attributes.NORMAL === undefined ? undefined : this.#floats(attributes.NORMAL, "Normals");
+    const texcoords = attributes.TEXCOORD_0 === undefined ? undefined : this.#texcoords(attributes.TEXCOORD_0, count);
     const indices = primitive.indices === undefined ? Uint32Array.from({ length: count }, (_, at) => at) : this.#indices(primitive.indices, count);
     const mesh = new MeshAssembler(name);
     const welder = new VertexWelder(mesh);
@@ -478,14 +490,16 @@ class GltfReader {
       welded[vertex] = at;
       return at;
     };
-    const face = [0, 0, 0];
+    const face = [0, 0, 0], uv = new Float32Array(6);
     const a = new Vector3(), b = new Vector3(), c = new Vector3();
     const add = (i: number, j: number, k: number) => {
       a.fromArray(positions, i * 3); b.fromArray(positions, j * 3); c.fromArray(positions, k * 3);
       const n = b.sub(a).cross(c.sub(a));
       const flat = !normals || [i, j, k].every((v) => follows(n.x, n.y, n.z, normals[v * 3]!, normals[v * 3 + 1]!, normals[v * 3 + 2]!));
       face[0] = weld(i); face[1] = weld(j); face[2] = weld(k);
-      mesh.face(face, 3, flat ? 0 : 1);
+      // glTF's v runs down its pictures; the Studio's maps read them with v running up.
+      if (texcoords) [i, j, k].forEach((vertex, corner) => { uv[corner * 2] = texcoords[vertex * 2]!; uv[corner * 2 + 1] = 1 - texcoords[vertex * 2 + 1]!; });
+      mesh.face(face, 3, flat ? 0 : 1, texcoords ? uv : undefined);
     };
     if (mode === 4) for (let at = 0; at + 2 < indices.length; at += 3) add(indices[at]!, indices[at + 1]!, indices[at + 2]!);
     else if (mode === 5) for (let at = 0; at + 2 < indices.length; at += 1) {
@@ -502,6 +516,18 @@ class GltfReader {
       return out;
     });
     return { mesh: built, welded, primitive, ...(perVertex.length ? { moves: perVertex } : {}) };
+  }
+
+  /** A primitive's first texture coordinates, u and v a vertex; none, with a note, when they cannot be read. */
+  #texcoords(index: unknown, count: number): Float32Array | undefined {
+    try {
+      const values = this.#components(index, "Texture coordinates", "VEC2");
+      if (values && values.length === count * 2 && values.every(Number.isFinite)) return values;
+    } catch (error) {
+      if (!(error instanceof ExchangeError)) throw error;
+    }
+    this.#notes.add("Texture coordinates the reader could not read were left out.");
+    return undefined;
   }
 
   /** A primitive's morph targets as how far each glTF vertex moves; none, with a note, when they cannot be read. */
@@ -629,27 +655,139 @@ class GltfReader {
   #material(material: Json): ImportedMaterial {
     const pbr = record(material.pbrMetallicRoughness ?? {}, "A material's metallic-roughness values");
     const base = numbers(pbr.baseColorFactor ?? [1, 1, 1, 1], 4, "A base colour");
-    const metallic = number(pbr.metallicFactor ?? 1, "A metallic factor");
-    const roughness = number(pbr.roughnessFactor ?? 1, "A roughness factor");
+    const metallic = clamp(number(pbr.metallicFactor ?? 1, "A metallic factor"));
+    const roughness = clamp(number(pbr.roughnessFactor ?? 1, "A roughness factor"));
     const emissive = numbers(material.emissiveFactor ?? [0, 0, 0], 3, "An emissive colour");
     const extensions = record(material.extensions ?? {}, "A material's extensions");
-    const specular = number(record(extensions.KHR_materials_specular ?? {}, "A specular extension").specularFactor ?? 1, "A specular factor");
-    const clamp = (value: number) => Math.min(1, Math.max(0, value));
+    const extension = (key: string) => (extensions[key] === undefined ? undefined : record(extensions[key], `A material's ${key}`));
+    const specular = number(extension("KHR_materials_specular")?.specularFactor ?? 1, "A specular factor");
     const color = new Color().setRGB(clamp(base[0]!), clamp(base[1]!), clamp(base[2]!), LinearSRGBColorSpace);
     const brightest = Math.max(base[0]!, base[1]!, base[2]!, 1e-6);
     const name = typeof material.name === "string" ? material.name : "";
     const diffuse = `#${color.getHexString()}`;
     // Studio exports give objects without a material one named after their wire colour; that colour comes back as the wire colour.
     const wire = /^Color (#[0-9a-f]{6})$/i.exec(name)?.[1]?.toLowerCase();
-    return {
-      name, ...(wire === diffuse ? { wireColor: Number.parseInt(wire.slice(1), 16) } : {}),
-      params: {
-        diffuse, metalness: clamp(metallic) * 100, glossiness: (1 - clamp(roughness)) * 100,
-        specular_level: clamp(specular) * 100, opacity: material.alphaMode === "BLEND" ? clamp(base[3]!) * 100 : 100,
-        // Studio materials glow in their own colour, by a share of it.
-        self_illumination: clamp(Math.max(...emissive) / brightest) * 100,
-      },
+    const params: Record<string, ParamValue> = {
+      diffuse, metalness: metallic * 100, glossiness: (1 - roughness) * 100,
+      specular_level: clamp(specular) * 100, opacity: material.alphaMode === "BLEND" ? clamp(base[3]!) * 100 : 100,
+      // Studio materials glow in their own colour, by a share of it.
+      self_illumination: clamp(Math.max(...emissive) / brightest) * 100,
     };
+    const coat = extension("KHR_materials_clearcoat"), sheen = extension("KHR_materials_sheen"), volume = extension("KHR_materials_volume");
+    if (coat) {
+      params.coat = clamp(number(coat.clearcoatFactor ?? 0, "A clear coat")) * 100;
+      params.coat_glossiness = (1 - clamp(number(coat.clearcoatRoughnessFactor ?? 0, "A clear coat's roughness"))) * 100;
+    }
+    const tint = sheen ? numbers(sheen.sheenColorFactor ?? [0, 0, 0], 3, "A sheen colour") : [0, 0, 0];
+    if (sheen && Math.max(...tint) > 0) {
+      Object.assign(params, { sheen: 100, sheen_color: linearHex(tint), sheen_glossiness: (1 - clamp(number(sheen.sheenRoughnessFactor ?? 0, "A sheen's roughness"))) * 100 });
+    }
+    const transmission = extension("KHR_materials_transmission");
+    if (transmission) params.refraction = clamp(number(transmission.transmissionFactor ?? 0, "A transmission")) * 100;
+    const ior = extension("KHR_materials_ior");
+    if (ior) params.ior = number(ior.ior ?? 1.5, "An index of refraction");
+    // Light inside turns to the attenuation colour after its distance, as an Absorption Depth has it.
+    const distance = volume?.attenuationDistance === undefined ? Infinity : number(volume.attenuationDistance, "An attenuation distance");
+    if (volume && distance > 0 && Number.isFinite(distance)) {
+      Object.assign(params, { absorption_color: linearHex(numbers(volume.attenuationColor ?? [1, 1, 1], 3, "An attenuation colour")), absorption_depth: distance });
+    }
+    const maps = this.#maps(material, pbr, params, { metallic, roughness, emissive: clamp(Math.max(...emissive)) });
+    return { name, ...(wire === diffuse ? { wireColor: Number.parseInt(wire.slice(1), 16) } : {}), params, ...(Object.keys(maps).length ? { maps } : {}) };
+  }
+
+  /**
+   * A material's textures as bitmap maps, each factor folded into its amount: the base colour; roughness and metalness
+   * from one picture's green and blue (Glossiness reads green inverted and blends down from full, so its roughness is
+   * the factor times green); normals at their scale; the glow at the brightest emissive factor; and where the alpha is
+   * a mask, the base colour's alpha cutting the surface away, as near the cutoff as an Opacity map's half allows.
+   */
+  #maps(material: Json, pbr: Json, params: Record<string, ParamValue>, factors: { metallic: number; roughness: number; emissive: number }): Partial<Record<MapSlot, MaterialMap>> {
+    const maps: Partial<Record<MapSlot, MaterialMap>> = {};
+    const bitmap = (info: unknown, extra: ParamValues = {}): MaterialMap | undefined => {
+      const texture = this.#texture(info);
+      const map = newMap("bitmap");
+      return texture && { ...map, params: { ...map.params, u_tile: texture.tile[0], v_tile: texture.tile[1], ...extra }, image: texture.image };
+    };
+    const color = bitmap(pbr.baseColorTexture);
+    if (color) maps.diffuse = color;
+    if (color && material.alphaMode === "MASK") {
+      const cutoff = material.alphaCutoff === undefined ? 0.5 : clamp(number(material.alphaCutoff, "An alpha cutoff"));
+      if (cutoff > 0.5) this.#notes.add("Alpha cutoffs above one half cut at one half.");
+      maps.opacity = { ...color, params: { ...color.params, mono: "alpha" } };
+      params.opacity_amount = Math.min(100, 50 / Math.max(0.5, 1 - cutoff));
+    }
+    const gloss = bitmap(pbr.metallicRoughnessTexture, { mono: "green", invert: true });
+    if (gloss) {
+      maps.glossiness = gloss;
+      maps.metalness = { ...gloss, params: { ...gloss.params, mono: "blue", invert: false } };
+      Object.assign(params, { glossiness: 100, glossiness_amount: factors.roughness * 100, metalness: 0, metalness_amount: factors.metallic * 100 });
+    }
+    const normal = bitmap(material.normalTexture);
+    if (normal) {
+      maps.normal = normal;
+      params.normal_amount = clamp(number(record(material.normalTexture, "A normal texture").scale ?? 1, "A normal scale")) * 100;
+    }
+    const glow = bitmap(material.emissiveTexture);
+    if (glow) {
+      maps.self_illumination = glow;
+      Object.assign(params, { self_illumination: 0, self_illumination_amount: factors.emissive * 100 });
+    }
+    if (material.occlusionTexture !== undefined) this.#notes.add("Ambient occlusion textures were left out.");
+    return maps;
+  }
+
+  /** A texture reference's picture and its tiling; undefined, with a note, where this release cannot take it. */
+  #texture(info: unknown): { image: MapImage; tile: [number, number] } | undefined {
+    if (info === undefined) return undefined;
+    const reference = record(info, "A texture reference");
+    const textures = list(this.json.textures, "The texture list");
+    const texture = record(textures[integer(reference.index, "A texture index", textures.length - 1)], "A texture");
+    const transform = record(record(reference.extensions ?? {}, "A texture reference's extensions").KHR_texture_transform ?? {}, "A texture transform");
+    if ((transform.texCoord ?? reference.texCoord ?? 0) !== 0) { this.#notes.add("Textures on a second set of texture coordinates were left out."); return undefined; }
+    // WebP pictures may stand in an extension; compressed GPU textures cannot be read.
+    const source = texture.source ?? record(record(texture.extensions ?? {}, "A texture's extensions").EXT_texture_webp ?? {}, "A WebP texture").source;
+    if (source === undefined) { this.#notes.add("Textures in compressed forms were left out."); return undefined; }
+    const image = this.#image(integer(source, "A texture's picture", list(this.json.images, "The image list").length - 1));
+    if (!image) return undefined;
+    const offset = transform.offset === undefined ? [0, 0] : numbers(transform.offset, 2, "A texture's offset");
+    if (offset.some((value) => value !== 0) || (transform.rotation !== undefined && number(transform.rotation, "A texture's turn") !== 0)) {
+      this.#notes.add("Texture offsets and turns were left out; their tiling was kept.");
+    }
+    const scale = transform.scale === undefined ? [1, 1] : numbers(transform.scale, 2, "A texture's scale");
+    const tile = (value: number) => Math.min(10000, Math.max(0.001, Math.abs(value)));
+    return { image, tile: [tile(scale[0]!), tile(scale[1]!)] };
+  }
+
+  /** A picture the file carries, read once however many textures show it; undefined, with a note, where it cannot be read. */
+  #image(index: number): MapImage | undefined {
+    if (this.#images.has(index)) return this.#images.get(index);
+    const image = record(list(this.json.images, "The image list")[index], "An image");
+    let bytes: Uint8Array | undefined;
+    if (image.bufferView !== undefined) bytes = this.#view(image.bufferView, "A picture");
+    else if (typeof image.uri === "string" && image.uri.startsWith("data:")) {
+      try {
+        bytes = dataUri(image.uri);
+      } catch {
+        this.#notes.add("Textures whose embedded pictures could not be read were left out.");
+      }
+    } else this.#notes.add("Textures kept in separate files were left out: export the file as .glb, or with its pictures embedded.");
+    const mediaType = bytes && imageType(bytes);
+    if (bytes && (!mediaType || bytes.length > MAX_IMAGE_BYTES)) this.#notes.add("Textures in picture formats this release cannot read, or too large, were left out.");
+    const named = typeof image.name === "string" && image.name.trim() ? image.name : `Texture ${index + 1}`;
+    const found = bytes && mediaType && bytes.length <= MAX_IMAGE_BYTES ? { name: imageName(named), mediaType, sha256: hexDigest(sha256Portable(bytes)), bytes } : undefined;
+    this.#images.set(index, found);
+    return found;
+  }
+
+  /** A buffer view's bytes, copied out of their buffer. */
+  #view(value: unknown, what: string): Uint8Array {
+    const views = list(this.json.bufferViews, "The buffer view list");
+    const view = record(views[integer(value, "A buffer view index", views.length - 1)], "A buffer view");
+    const buffer = this.#buffer(view.buffer);
+    const start = view.byteOffset === undefined ? 0 : integer(view.byteOffset, "A buffer view's offset", 2 ** 53);
+    const size = integer(view.byteLength, "A buffer view's length", 2 ** 53);
+    if (start + size > buffer.length) throw new ExchangeError(`${what} reaches past the end of its data.`);
+    return buffer.slice(start, start + size);
   }
 }
 

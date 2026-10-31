@@ -59,14 +59,17 @@ export function imageName(name: string): string {
   return (base || "image").slice(0, 120);
 }
 
-/** The picture, upside down as textures read it and at most MAX_TEXTURE_PIXELS on a side. */
-export async function decodeImage(image: MapImage, maxPixels = MAX_TEXTURE_PIXELS): Promise<ImageBitmap> {
+/**
+ * The picture, upside down as textures read it and at most MAX_TEXTURE_PIXELS on a side; as `data` its values
+ * as stored, without colour management, as levels and directions need.
+ */
+export async function decodeImage(image: MapImage, maxPixels = MAX_TEXTURE_PIXELS, data = false): Promise<ImageBitmap> {
   if (!image.bytes) throw new ImageError(`${image.name} is missing from the scene file.`);
   if (typeof createImageBitmap !== "function") throw new ImageError("This browser cannot draw pictures here.");
   const blob = new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mediaType });
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none" });
+    bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", ...(data ? { colorSpaceConversion: "none" as const } : {}) });
   } catch {
     throw new ImageError(`This browser cannot draw ${image.name}.`);
   }

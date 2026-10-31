@@ -1,16 +1,20 @@
 import { Button } from "@brane-uikit";
 import { For, Show } from "solid-js";
 import type { MaterialSlots } from "../app/materialSlots";
-import { MAP_AMOUNTS } from "../document/materials";
+import { MAP_AMOUNTS, NORMAL_FLIP } from "../document/materials";
 import type { DocumentSession } from "../app/session";
 import { Parameters } from "../panel/Parameters";
 import { Rollout } from "../panel/Rollout";
-import { isMapType, MAP_LABELS, MAP_PARAMS, MAP_SLOTS, MAP_TYPES, SLOT_LABELS } from "../textures/maps";
+import { isMapType, LEVEL_PARAMS, LEVEL_SLOTS, MAP_LABELS, MAP_PARAMS, MAP_SLOTS, SLOT_LABELS, slotTypes, type MapSlot, type MapType } from "../textures/maps";
 import { Choice } from "./Choice";
 import { Tip } from "../chrome/Tip";
 
 const NONE = "none";
-const TYPE_OPTIONS = [{ value: NONE, label: "None" }, ...MAP_TYPES.map((type) => ({ value: type, label: MAP_LABELS[type] }))];
+const typeOptions = (slot: MapSlot) => [{ value: NONE, label: "None" }, ...slotTypes(slot).map((type) => ({ value: type, label: MAP_LABELS[type] }))];
+/** A channel's own controls: how strongly its map shows, and for Normal maps which way their green points. */
+const channelParams = (slot: MapSlot) => (slot === "normal" ? [MAP_AMOUNTS.normal, NORMAL_FLIP] : [MAP_AMOUNTS[slot]]);
+/** A map's parameters as a channel uses them: a bitmap's Mono Channel and Invert only where it reads levels. */
+const mapParams = (slot: MapSlot, type: MapType) => (LEVEL_SLOTS.has(slot) ? MAP_PARAMS[type] : MAP_PARAMS[type].filter((spec) => !LEVEL_PARAMS.has(spec.key)));
 
 /**
  * The Maps rollout: the map in each channel and how strongly it shows, then a rollout of each chosen map's
@@ -24,10 +28,10 @@ export function MaterialMaps(props: { session: DocumentSession; slots: MaterialS
       <For each={MAP_SLOTS}>{(slot) => <div class="sb-map-channel">
         <div class="sb-map-choice">
           <span>{SLOT_LABELS[slot]}:</span>
-          <Choice label={`${SLOT_LABELS[slot]} map`} options={TYPE_OPTIONS} value={material().maps?.[slot]?.type ?? NONE}
+          <Choice label={`${SLOT_LABELS[slot]} map`} options={typeOptions(slot)} value={material().maps?.[slot]?.type ?? NONE}
             onChange={(value) => slots.setMap(slot, isMapType(value) ? value : undefined)} />
         </div>
-        <Parameters session={session} specs={[MAP_AMOUNTS[slot]]} values={material().params} lengthRate={1} change={slots.change()} remember={slots.remember} />
+        <Parameters session={session} specs={channelParams(slot)} values={material().params} lengthRate={1} change={slots.change()} remember={slots.remember} />
       </div>}</For>
     </Rollout>
     <For each={MAP_SLOTS}>{(slot) =>
@@ -38,7 +42,7 @@ export function MaterialMaps(props: { session: DocumentSession; slots: MaterialS
             <Button variant="secondary" size="small" disabled={!session.can("open")} onClick={() => void slots.chooseImage(slot)}>Choose Picture…</Button>
           </div>
         </Show>
-        <Parameters session={session} specs={MAP_PARAMS[map().type]} values={map().params} lengthRate={1}
+        <Parameters session={session} specs={mapParams(slot, map().type)} values={map().params} lengthRate={1}
           change={slots.mapChange(slot)} remember={slots.mapRemember(slot)} />
       </Rollout>}</Show>}
     </For>
