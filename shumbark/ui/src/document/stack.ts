@@ -1,10 +1,13 @@
 /** Modifier stack edits: pure like every other edit, so each is one undo step. */
+import type { Matrix4 } from "three";
 import { topologyKey, type PolyMesh } from "../geometry/mesh/polymesh";
+import { latticeBox, movedLattice } from "../geometry/modifiers/ffd";
 import { channelKey, type MorphChannel } from "../geometry/modifiers/morph";
-import { MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
+import { FFD_SIDES, MODIFIER_KINDS, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { defaults, type ParamValue } from "../geometry/objects/params";
-import { updateNode } from "./edits";
-import { evaluateNode } from "./evaluate";
+import type { MaterialMap } from "../textures/maps";
+import { geometry, updateNode } from "./edits";
+import { evaluateNode, stackPoints } from "./evaluate";
 import { isShapeNode, MAX_MODIFIERS, nextModifierId, type GeometryNode, type Modifier } from "./nodes";
 import type { Scene } from "./scene";
 
@@ -102,6 +105,29 @@ export function removeMorphChannel(scene: Scene, id: string, modifierId: string,
     return { ...bare, modifiers, ...(Object.keys(next).length ? { animation: next } : {}) } as GeometryNode;
   });
 }
+
+/** An FFD's control points `indices` transformed by `matrix` in the object's own space, in the lattice fitted to what reaches it. */
+export function moveLatticePoints(scene: Scene, id: string, modifierId: string, indices: readonly number[], matrix: Matrix4): Scene {
+  const node = geometry(scene, id);
+  if (!node) return scene;
+  const box = latticeBox(stackPoints(node, modifierId));
+  return updateModifier(scene, id, modifierId, (modifier) => {
+    const sides = FFD_SIDES[modifier.kind];
+    return sides ? { ...modifier, lattice: movedLattice(box, sides, modifier.lattice, indices, matrix) } : modifier;
+  });
+}
+
+/** An FFD's control points back where its lattice puts them. */
+export const resetLattice = (scene: Scene, id: string, modifierId: string): Scene =>
+  updateModifier(scene, id, modifierId, (modifier) => { const { lattice, ...rest } = modifier; return lattice ? rest : modifier; });
+
+/** A Displace's map, or none. */
+export const setModifierMap = (scene: Scene, id: string, modifierId: string, map: MaterialMap | undefined): Scene =>
+  updateModifier(scene, id, modifierId, (modifier) => { const { map: old, ...rest } = modifier; return old === map ? modifier : map ? { ...rest, map } : rest; });
+
+export const setModifierMapParam = (scene: Scene, id: string, modifierId: string, key: string, value: ParamValue): Scene =>
+  updateModifier(scene, id, modifierId, (modifier) =>
+    (!modifier.map || modifier.map.params[key] === value ? modifier : { ...modifier, map: { ...modifier.map, params: { ...modifier.map.params, [key]: value } } }));
 
 /** The stack entry that stands for the object itself, below every modifier. */
 export const STACK_BASE = "base";

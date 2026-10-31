@@ -5,11 +5,12 @@
  */
 import { MAX_MATERIAL_ID, type PolyMesh } from "../geometry/mesh/polymesh";
 import { MORPH_CHANNELS, type MorphChannel } from "../geometry/modifiers/morph";
-import { isModifierKind, MODIFIERS } from "../geometry/modifiers/registry";
+import { FFD_SIDES, isModifierKind, MODIFIERS } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { uvsChecksum, uvsFromText, uvsToText } from "../geometry/uv/unwrap";
+import { MapError, mapFromJson, mapToJson } from "../textures/maps";
 import { isParticleKind, particleParams, type ParticleKind } from "../geometry/particles/systems";
 import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
 import { LOFT_PARAMS, type Curve, type Deformations } from "../geometry/shapes/loft";
@@ -45,7 +46,7 @@ const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden"
 const TARGET_KNOWN = new Set(["id", "name", "kind", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
 const CONTROLLER_KNOWN = new Set(["kind", "node", "params"]);
 const LIGHT_BY_FILE_KIND = new Map(LIGHT_KINDS.map((kind) => [LIGHT_FILE_KINDS[kind], kind]));
-const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params", "uvs", "uvs_topology", "uvs_checksum", "pins", "channels"]);
+const MODIFIER_KNOWN = new Set(["id", "kind", "enabled", "params", "uvs", "uvs_topology", "uvs_checksum", "pins", "channels", "lattice", "map"]);
 
 /** Read a node; `meshes` holds the file's MESH records by key, for editable meshes. */
 export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMesh> = new Map(), depth = 0): SceneNode {
@@ -195,6 +196,16 @@ function channelsFromJson(value: unknown): MorphChannel[] | undefined {
     out.push({ slot: slot as number, name, deltas });
   }
   return out.sort((a, b) => a.slot - b.slot);
+}
+
+/** An FFD's control points' moves from a file: base64 of little-endian 32-bit floats, three for each of its sides cubed control points. */
+function latticeFromJson(value: unknown, sides: number | undefined): Float32Array | undefined {
+  let bytes: Uint8Array | undefined;
+  try { bytes = fromBase64(value); } catch { return undefined; }
+  if (!sides || !bytes || bytes.length !== 12 * sides ** 3) return undefined;
+  const view = new DataView(bytes.buffer);
+  const moves = Float32Array.from({ length: bytes.length / 4 }, (_, at) => view.getFloat32(at * 4, true));
+  return moves.every((move) => Number.isFinite(move) && Math.abs(move) <= 1e3) ? moves : undefined;
 }
 
 /** A file's skin weights: {"bones": base64 of 16-bit numbers, "amounts": base64 of 32-bit floats}, four a vertex, little-endian. */
@@ -374,11 +385,20 @@ function modifiersFromJson(value: unknown, name: string): StackEntry[] {
       ? [...new Set(item.pins as number[])].sort((a, b) => a - b) : undefined;
     const channels = item.channels === undefined ? undefined : channelsFromJson(item.channels);
     if (item.channels !== undefined && !channels) throw new NodeError(`The Morph channels of a modifier on ${name} are malformed.`);
+    const lattice = item.lattice === undefined ? undefined : latticeFromJson(item.lattice, FFD_SIDES[item.kind]);
+    if (item.lattice !== undefined && !lattice) throw new NodeError(`The FFD control points of a modifier on ${name} are malformed.`);
+    let map;
+    try {
+      map = item.map === undefined || item.kind !== "displace" ? undefined : mapFromJson(item.map, `The Displace map on ${name}`);
+    } catch (error) {
+      throw new NodeError(error instanceof MapError ? error.message : `The Displace map on ${name} is malformed.`);
+    }
     return {
-      ...(channels?.length ? { channels } : {}),
+      ...(channels?.length ? { channels } : {}), ...(lattice ? { lattice } : {}), ...(map ? { map } : {}),
       ...(uvs ? { uvs, ...(fingerprint === undefined ? {} : { uvsTopology: fingerprint }), ...(pins ? { pins } : {}) } : {}),
       type: "modifier", id: item.id, kind: item.kind, enabled: item.enabled !== false, params: read.params, extraParams: read.extra,
-      extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key))),
+      // A map on another kind of modifier is a newer release's, kept as it came.
+      extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key) || (key === "map" && !map))),
     };
   });
   if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new NodeError(`Two modifiers on ${name} share an id.`);
@@ -396,6 +416,7 @@ function modifierToJson(entry: StackEntry): Record<string, unknown> {
     ...(entry.channels?.length ? { channels: entry.channels.map((channel) => ({
       slot: channel.slot, name: channel.name, deltas: uvsToText(channel.deltas),
     })) } : {}),
+    ...(entry.lattice ? { lattice: uvsToText(entry.lattice) } : {}), ...(entry.map ? { map: mapToJson(entry.map) } : {}),
   };
 }
 

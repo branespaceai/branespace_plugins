@@ -76,6 +76,11 @@ export const TOOL_ICONS = {
   skew: ["M8 4h12l-4 16H4L8 4Z"],
   stretch: ["M7 3h10M7 21h10", "M8.5 3c0 5 2.5 6 2.5 9s-2.5 4-2.5 9M15.5 3c0 5-2.5 6-2.5 9s2.5 4 2.5 9"],
   spherify: ["M4 4h16v16H4Z", ring(12, 12, 6)],
+  // FFDs: a lattice of one, two or three cells a side, its top bulged by a control point.
+  ffd2: ["M5 6q7-3 14 0v13H5Z", dot(5, 6), dot(19, 6), dot(5, 19), dot(19, 19)],
+  ffd3: ["M5 6q7-3 14 0v13H5Z", "M12 4.5V19M5 12.5h14", dot(12, 4.5)],
+  ffd4: ["M5 6q7-3 14 0v13H5Z", "M9.7 4.7V19M14.3 4.7V19M5 10.5h14M5 14.8h14"],
+  displace: ["M3 20h18", "M3 15.5c2.2 0 2.8-6.5 5.5-6.5s3.3 6.5 5.5 6.5 2.8-3.5 4-3.5 2 3.5 3 3.5", "M8.5 6V2.5m-2 2 2-2 2 2"],
   morph: ["M3 4h10v10H3Z", ring(15, 15, 5.5)],
   meshsmooth: ["M12 3.5c3 0 8 2.5 8 5V15c0 2.5-5 5.5-8 5.5S4 17.5 4 15V8.5c0-2.5 5-5 8-5Z", "M4.5 8.5c2.5 2 5 3 7.5 3s5-1 7.5-3M12 11.5v9"],
   uvwmap: ["M3 3h12v12H3Z", "M3 9h12M9 3v12", "M3 20h12m-2-2 2 2-2 2", "M20 15V3m-2 2 2-2 2 2"],

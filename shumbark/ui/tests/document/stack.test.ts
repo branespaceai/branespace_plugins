@@ -1,11 +1,15 @@
 // @vitest-environment node
+import { Matrix4 } from "three";
 import { describe, expect, it } from "vitest";
 import { ComputeClient } from "../../src/platform/compute/client";
 import { MAX_MODIFIERS, type Modifier, type PrimitiveNode } from "../../src/document/nodes";
 import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
-import { addModifier, moveModifier, removeModifier, setModifierEnabled, setModifierParam } from "../../src/document/stack";
+import {
+  addModifier, moveLatticePoints, moveModifier, removeModifier, resetLattice, setModifierEnabled, setModifierMap, setModifierMapParam, setModifierParam,
+} from "../../src/document/stack";
 import { decodeSceneFile, encodeSceneFile } from "../../src/files/scene/sceneFile";
+import { newMap } from "../../src/textures/maps";
 
 const box = (extra: Record<string, unknown> = {}) => nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", ...extra }) as PrimitiveNode;
 const sceneOf = (node: PrimitiveNode): Scene => ({ ...newScene(), nodes: [node] });
@@ -34,6 +38,33 @@ describe("modifier stack edits", () => {
     const foreign = sceneOf(box({ modifiers: [{ id: "m1", kind: "lattice", control: 3 }] }));
     expect(setModifierEnabled(foreign, "n1", "m1", false)).toBe(foreign);
     expect(stack(foreign)).toEqual(["m1:?lattice"]);
+  });
+});
+
+describe("FFD and Displace entries", () => {
+  const entry = (scene: Scene, index: number) => (scene.nodes[0] as PrimitiveNode).modifiers[index] as Modifier;
+
+  it("move and reset an FFD's control points, and set a Displace's map and its parameters, each edit one step", () => {
+    let scene = sceneOf(box({ params: { length: 20, width: 20, height: 20 }, modifiers: [{ id: "m1", kind: "ffd2" }, { id: "m2", kind: "displace" }] }));
+    // The box's top corner at +x +y, a 20-unit lattice's point 7, raised by 10: half the lattice.
+    scene = moveLatticePoints(scene, "n1", "m1", [7], new Matrix4().makeTranslation(0, 0, 10));
+    expect([...entry(scene, 0).lattice!.subarray(21, 24)]).toEqual([0, 0, 0.5]);
+    scene = setModifierMapParam(setModifierMap(scene, "n1", "m2", newMap("noise")), "n1", "m2", "size", 50);
+    expect([entry(scene, 1).map?.type, entry(scene, 1).map?.params.size]).toEqual(["noise", 50]);
+    expect(setModifierMapParam(scene, "n1", "m2", "size", 50)).toBe(scene);
+    const reset = resetLattice(scene, "n1", "m1");
+    expect([entry(reset, 0).lattice, resetLattice(reset, "n1", "m1")]).toEqual([undefined, reset]);
+    expect(entry(setModifierMap(scene, "n1", "m2", undefined), 1).map).toBeUndefined();
+    // Both live in files: the control points as base64 floats, the map as a material map is.
+    const node = scene.nodes[0] as PrimitiveNode;
+    expect(nodeFromJson(nodeToJson(node))).toEqual(node);
+  });
+
+  it("refuse control points that do not fit their lattice, and keep a map on another kind of modifier as it came", () => {
+    expect(() => box({ modifiers: [{ id: "m1", kind: "ffd3", lattice: "AAAA" }] })).toThrow(/FFD control points/);
+    expect(() => box({ modifiers: [{ id: "m1", kind: "bend", lattice: "AAAA" }] })).toThrow(/FFD control points/);
+    expect(() => box({ modifiers: [{ id: "m1", kind: "displace", map: { type: "plasma" } }] })).toThrow(/unknown type/);
+    expect(box({ modifiers: [{ id: "m1", kind: "bend", map: { type: "noise" } }] }).modifiers[0]).toMatchObject({ extra: { map: { type: "noise" } } });
   });
 });
 

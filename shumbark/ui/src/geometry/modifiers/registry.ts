@@ -4,11 +4,14 @@ import { faceCount, MAX_MATERIAL_ID, type PolyMesh } from "../mesh/polymesh";
 import { amount, angle, bool, choice, count, flag, length, num, text, type ParamSpec, type ParamValues } from "../objects/params";
 import { makeKnot, type Polyline, type Shape, type Vec3 } from "../shapes/spline";
 import { bevelLines, extrudeLines, latheLines, type Axis } from "../shapes/sweeps";
+import type { MaterialMap } from "../../textures/maps";
 import { bend, noise, skew, spherify, stretch, taper, twist } from "./deformers";
+import { displacePositions } from "./displace";
+import { ffdPositions } from "./ffd";
 import { MAX_SMOOTH_FACES, meshSmooth } from "./meshsmooth";
 import { MORPH_PARAMS } from "./morph";
 
-export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "morph", "meshsmooth", "uvwmap", "unwrap", "material", "extrude", "lathe", "bevel"] as const;
+export const MODIFIER_KINDS = ["bend", "taper", "twist", "noise", "skew", "stretch", "spherify", "ffd2", "ffd3", "ffd4", "displace", "morph", "meshsmooth", "uvwmap", "unwrap", "material", "extrude", "lathe", "bevel"] as const;
 export type ModifierKind = (typeof MODIFIER_KINDS)[number];
 
 /** What a modifier made of its input, with a note when it could not do all that was asked. */
@@ -17,13 +20,15 @@ export interface ModifierResult { readonly mesh: PolyMesh; readonly note?: strin
 export interface ShapeInput { readonly shape: Shape; readonly lines: readonly Polyline[] }
 /** What a modifier made of a shape: a shape again, or a mesh. */
 export type ShapeResult = { readonly shape: Shape; readonly note?: string } | ModifierResult;
+/** What a modifier keeps in its stack entry beside its parameters: an FFD's control points' moves, a Displace's map. */
+export interface ModifierData { readonly lattice?: Float32Array; readonly map?: MaterialMap }
 
 export interface ModifierType {
   readonly label: string;
   readonly params: readonly ParamSpec[];
-  readonly apply: (mesh: PolyMesh, params: ParamValues) => ModifierResult;
+  readonly apply: (mesh: PolyMesh, params: ParamValues, data?: ModifierData) => ModifierResult;
   /** What it does to a shape: deformers move its knots and handles, Extrude, Lathe and Bevel make meshes. Without it, a shape is filled flat first. */
-  readonly shape?: (input: ShapeInput, params: ParamValues) => ShapeResult;
+  readonly shape?: (input: ShapeInput, params: ParamValues, data?: ModifierData) => ShapeResult;
   /** Whether it works on shapes alone, so the Modifiers rollout offers it only above a shape. */
   readonly shapesOnly?: boolean;
 }
@@ -31,22 +36,27 @@ export interface ModifierType {
 const axis = (label: string) => choice("axis", label, [["x", "X"], ["y", "Y"], ["z", "Z"]], "z");
 const limits: readonly ParamSpec[] = [flag("limit", "Limit Effect", false), length("upper", "Upper Limit", 0), length("lower", "Lower Limit", 0, true)];
 
+/** The points a deformer moves on a shape: each knot, and the ends of a Bezier knot's handles after it. */
+export function shapePoints(shape: Shape): Float32Array {
+  const points: number[] = [];
+  for (const spline of shape.splines) {
+    for (const knot of spline.knots) {
+      points.push(...knot.point);
+      if (knot.type === "bezier" || knot.type === "bezier_corner") points.push(...knot.point.map((value, index) => value + knot.in[index]!), ...knot.point.map((value, index) => value + knot.out[index]!));
+    }
+  }
+  return new Float32Array(points);
+}
+
 /**
  * A deformer works on meshes and on shapes alike: a shape's knots and the ends of its Bezier handles move as
  * vertices would, so a bent shape is a shape still, and smooth knots stay smooth through their new places.
  */
-function deformer(apply: (mesh: PolyMesh, params: ParamValues) => PolyMesh): Pick<ModifierType, "apply" | "shape"> {
+function deformer(apply: (mesh: PolyMesh, params: ParamValues, data?: ModifierData) => PolyMesh): Pick<ModifierType, "apply" | "shape"> {
   return {
-    apply: (mesh, params) => ({ mesh: apply(mesh, params) }),
-    shape: ({ shape }, params) => {
-      const points: number[] = [];
-      for (const spline of shape.splines) {
-        for (const knot of spline.knots) {
-          points.push(...knot.point);
-          if (knot.type === "bezier" || knot.type === "bezier_corner") points.push(...knot.point.map((value, index) => value + knot.in[index]!), ...knot.point.map((value, index) => value + knot.out[index]!));
-        }
-      }
-      const moved = apply({ positions: new Float32Array(points), faceStarts: new Uint32Array(1), faceVertices: new Uint32Array(0), smoothing: new Uint32Array(0) }, params).positions;
+    apply: (mesh, params, data) => ({ mesh: apply(mesh, params, data) }),
+    shape: ({ shape }, params, data) => {
+      const moved = apply({ positions: shapePoints(shape), faceStarts: new Uint32Array(1), faceVertices: new Uint32Array(0), smoothing: new Uint32Array(0) }, params, data).positions;
       let at = 0;
       const next = (): Vec3 => { const point: Vec3 = [moved[at]!, moved[at + 1]!, moved[at + 2]!]; at += 3; return point; };
       const offset = (from: Vec3) => { const to = next(); return [to[0] - from[0], to[1] - from[1], to[2] - from[2]] as Vec3; };
@@ -63,6 +73,14 @@ const shapesOnly = (label: string) => ({
   shapesOnly: true, apply: (mesh: PolyMesh): ModifierResult => ({ mesh, note: `${label} works on shapes; below it the object is a mesh already, so it changes nothing.` }),
 });
 const caps: readonly ParamSpec[] = [flag("cap_start", "Cap Start", true), flag("cap_end", "Cap End", true)];
+/** A deformer of points alone, keeping the mesh as it was when the points stay. */
+const moving = (move: (positions: Float32Array, params: ParamValues, data?: ModifierData) => Float32Array) => deformer((mesh, params, data) => {
+  const positions = move(mesh.positions, params, data);
+  return positions === mesh.positions ? mesh : { ...mesh, positions };
+});
+/** An FFD's control points a side, by kind. */
+export const FFD_SIDES: Readonly<Partial<Record<ModifierKind, number>>> = { ffd2: 2, ffd3: 3, ffd4: 4 };
+const ffd = (sides: number): ModifierType => ({ label: `FFD ${sides}x${sides}x${sides}`, params: [], ...moving((positions, _, data) => ffdPositions(positions, sides, data?.lattice)) });
 
 export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
   bend: { label: "Bend", ...deformer(bend), params: [angle("angle", "Angle", 0), angle("direction", "Direction", 0), axis("Bend Axis"), ...limits] },
@@ -80,6 +98,12 @@ export const MODIFIERS: Readonly<Record<ModifierKind, ModifierType>> = {
     amount("stretch", "Stretch", 0, -10, 10), amount("amplify", "Amplify", 0, -10, 10), axis("Stretch Axis"), ...limits,
   ] },
   spherify: { label: "Spherify", ...deformer(spherify), params: [amount("percent", "Percent", 100, 0, 100)] },
+  // Their control points' moves live in the entry (see geometry/modifiers/ffd.ts).
+  ffd2: ffd(2), ffd3: ffd(3), ffd4: ffd(4),
+  displace: { label: "Displace", ...moving((positions, params, data) => displacePositions(positions, params, data?.map)), params: [
+    length("strength", "Strength", 0, true), amount("decay", "Decay", 0, 0, 10), flag("luminance_center", "Luminance Center", false), amount("center", "Center", 0.5, 0, 1),
+    choice("mapping", "Mapping", [["planar", "Planar"], ["cylindrical", "Cylindrical"], ["spherical", "Spherical"], ["shrink_wrap", "Shrink Wrap"]], "planar"), axis("Alignment"),
+  ] },
   // Its channels live in the entry (see document/evaluate.ts and morph.ts); alone it changes nothing.
   morph: { label: "Morph", params: MORPH_PARAMS, apply: (mesh) => ({ mesh }) },
   meshsmooth: { label: "MeshSmooth", params: [count("iterations", "Iterations", 1, 0, 4), flag("smooth", "Smooth Result", true)],

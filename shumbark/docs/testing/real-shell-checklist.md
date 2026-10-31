@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.39)
+# Shumbark Studio 3D: real-Shell checklist (0.0.40)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.39.
+   0.0.40.
 
 ## A. What only the Shell shows
 
@@ -157,6 +157,13 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   Scanline render shows the small sphere's shadow on the large one, as a
   Path Tracer render does; so does an Omni with Cast Shadows in the spot's
   place.
+- **0.0.40 FFD and Displace.** Select a sphere, add FFD 3x3x3 in the
+  Modifiers rollout and choose Control Points (or press 1): an orange
+  lattice with blue points fits the sphere. Click the top middle point and
+  drag it up with Move: the sphere's top follows smoothly, Undo takes it
+  back and Reset puts every point back. Give a plane of many segments
+  Displace with Strength 15 and Map Noise: it turns bumpy; Checker raises
+  square blocks.
 
 ## C. What to send back
 

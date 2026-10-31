@@ -8,7 +8,7 @@ import { BOX_MAPPING, mapMesh } from "../geometry/mesh/mapping";
 import { unwrapResult } from "../geometry/uv/unwrap";
 import { morphMesh } from "../geometry/modifiers/morph";
 import { faceCount, meshBounds, vertexCount, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
-import { MODIFIERS, type ModifierType } from "../geometry/modifiers/registry";
+import { MODIFIERS, shapePoints, type ModifierData, type ModifierType } from "../geometry/modifiers/registry";
 import { bool, num, text, type ParamValues } from "../geometry/objects/params";
 import { booleanMesh, type BooleanOperation } from "../geometry/mesh/csg";
 import { transformMatrix } from "./transforms";
@@ -125,16 +125,16 @@ function withMapping(mesh: PolyMesh, node?: GeometryNode): PolyMesh {
   return out;
 }
 
-function applyModifier(type: ModifierType, value: Value, params: ParamValues, nodeParams: ParamValues): { value: Value; note: string | undefined } {
+function applyModifier(type: ModifierType, value: Value, params: ParamValues, nodeParams: ParamValues, data: ModifierData): { value: Value; note: string | undefined } {
   if ("shape" in value) {
     if (!type.shape) {
-      const result = type.apply(fillLines(value.lines), params);
+      const result = type.apply(fillLines(value.lines), params, data);
       return { value: { mesh: result.mesh }, note: result.note };
     }
-    const result = type.shape(value, params);
+    const result = type.shape(value, params, data);
     return { value: "shape" in result ? withLines(result.shape, nodeParams) : { mesh: result.mesh }, note: result.note };
   }
-  const result = type.apply(value.mesh, params);
+  const result = type.apply(value.mesh, params, data);
   return { value: { mesh: result.mesh }, note: result.note };
 }
 
@@ -177,7 +177,7 @@ export function evaluateNode(node: GeometryNode): Evaluation {
       current = { mesh: result.mesh };
       note = result.note;
     }
-    else if (entry.enabled) ({ value: current, note } = applyModifier(MODIFIERS[entry.kind], current, entry.params, "params" in node ? node.params : {}));
+    else if (entry.enabled) ({ value: current, note } = applyModifier(MODIFIERS[entry.kind], current, entry.params, "params" in node ? node.params : {}, entry));
     values.push(current);
     notes.push(note);
   }
@@ -201,15 +201,21 @@ const meshOf = (value: Value): PolyMesh => {
   return mesh.uvs ? mesh : withMapping(mesh);
 };
 
-/**
- * The mesh the stack hands modifier `modifierId` of `node`, with its mapping coordinates. It is read from the chain
- * the whole stack keeps, so asking leaves that chain in place.
- */
-export function stackInput(node: GeometryNode, modifierId: string): PolyMesh {
+/** What the stack hands modifier `modifierId` of `node`, read from the chain the whole stack keeps, so asking leaves that chain in place. */
+function valueBefore(node: GeometryNode, modifierId: string): Value {
   const index = node.modifiers.findIndex((entry) => entry.id === modifierId);
-  if (index <= 0) return meshOf(baseValue(node));
+  if (index <= 0) return baseValue(node);
   evaluateNode(node);
-  return meshOf(chains.get(node.id)!.values[index - 1]!);
+  return chains.get(node.id)!.values[index - 1]!;
+}
+
+/** The mesh the stack hands modifier `modifierId` of `node`, with its mapping coordinates. */
+export const stackInput = (node: GeometryNode, modifierId: string): PolyMesh => meshOf(valueBefore(node, modifierId));
+
+/** The points a deformer there moves: the mesh's vertices, or a shape's knots and handle ends. */
+export function stackPoints(node: GeometryNode, modifierId: string): Float32Array {
+  const value = valueBefore(node, modifierId);
+  return "shape" in value ? shapePoints(value.shape) : value.mesh.positions;
 }
 
 const tubes = new WeakMap<readonly Polyline[], { readonly params: ParamValues; readonly mesh: PolyMesh }>();

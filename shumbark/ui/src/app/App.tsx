@@ -537,7 +537,8 @@ export function App(props: { view?: BraneView }) {
       case "cycle_plane": return editing.cyclePlane();
       case "clone": return actions.cloneSelection();
       // A selected shape takes 1, 2 and 3 for its vertices, segments and splines.
-      case "sub_vertex": return shapeSelected() ? editing.splines.toggleLevel("vertex") : editing.subs.toggleLevel("vertex");
+      // An FFD that is the current stack entry takes 1 for its control points.
+      case "sub_vertex": return editing.lattice.available() ? editing.lattice.toggle() : shapeSelected() ? editing.splines.toggleLevel("vertex") : editing.subs.toggleLevel("vertex");
       case "sub_edge": return shapeSelected() ? editing.splines.toggleLevel("segment") : editing.subs.toggleLevel("edge");
       case "sub_spline": return shapeSelected() ? editing.splines.toggleLevel("spline") : undefined;
       case "sub_polygon": return shapeSelected() ? undefined : editing.subs.toggleLevel("polygon");
@@ -745,7 +746,7 @@ export function App(props: { view?: BraneView }) {
       <ToolBox groups={toolBox()} onHelp={setHelp} />
       <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()} checker={checkered()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay()}
+        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay() ?? editing.lattice.overlay()}
         onHover={editing.hover} gizmo={editing.gizmo()}
         cameras={sceneCameras()} cameraSlots={cameras.slots()} onCamera={(slot, id) => cameras.show(slot, id)}
         onEditIdleCancel={() => { if (editing.waiting()) choose({ kind: "select" }); }}
@@ -765,7 +766,7 @@ export function App(props: { view?: BraneView }) {
         pivotMode={editing.pivotMode()} onPivotMode={editing.setPivotMode} pivotCommands={editing}
         onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
-        subs={editing.subs} splines={editing.splines} onCollapse={editing.collapseStack}
+        subs={editing.subs} splines={editing.splines} lattice={editing.lattice} onCollapse={editing.collapseStack}
         onSplineTool={(kind) => choose(editing.mainTool().kind === kind ? { kind: "select" } : { kind })} splineTool={editing.mainTool().kind}
         loft={{ ...editing.loft, picking: () => { const current = editing.mainTool(); return current.kind === "pick" ? current.purpose : undefined; },
           editCurve: (loft, kind) => setCurve({ loft, kind }) }} motion={editing.motion}

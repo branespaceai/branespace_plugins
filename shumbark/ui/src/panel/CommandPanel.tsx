@@ -15,6 +15,7 @@ import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import { isParticleKind, PARTICLE_KINDS } from "../geometry/particles/systems";
 import { isWarpKind, WARP_KINDS } from "../geometry/particles/warps";
+import type { LatticeEditing } from "../app/lattice";
 import type { SplineEditing } from "../app/splines";
 import type { SubObjects } from "../app/subobjects";
 import { EditMeshRollouts } from "./EditMesh";
@@ -102,9 +103,10 @@ export interface CommandPanelProps {
   onCreationParams(kind: CreateKind, params: ParamValues): void;
   /** Change per pixel for length spinners. */
   lengthRate: number;
-  /** Sub-object editing of editable meshes and splines. */
+  /** Sub-object editing of editable meshes and splines, and of FFDs' control points. */
   subs: SubObjects;
   splines: SplineEditing;
+  lattice?: LatticeEditing;
   /** The main tool, which is Refine or Attach while an editable spline waits for clicks, and choosing them. */
   splineTool: string;
   onSplineTool(kind: "refine" | "attach_shape"): void;
@@ -215,7 +217,7 @@ export function CommandPanel(props: CommandPanelProps) {
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />}
                 editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />}
                 editLoft={() => <LoftRollouts session={session} node={shape() as LoftNode} commands={props.loft} lengthRate={props.lengthRate} />}
-                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined} morph={props.morph}
+                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined} morph={props.morph} lattice={props.lattice}
                 editBoolean={() => <BooleanRollouts session={session} node={shape() as BooleanNode} commands={props.booleans} lengthRate={props.lengthRate} />} />
               <Show when={shape().type !== "shape" && shape().type !== "spline" && shape().type !== "particles"}>
                 <SkinRollout session={session} node={shape()} commands={props.skin} lengthRate={props.lengthRate} />

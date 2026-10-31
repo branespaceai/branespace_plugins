@@ -16,6 +16,7 @@ import { type WarpKind } from "../geometry/particles/warps";
 import { type Deformations } from "../geometry/shapes/loft";
 import { type ShapeKind } from "../geometry/shapes/parametric";
 import { type Shape, type Spline } from "../geometry/shapes/spline";
+import type { MaterialMap } from "../textures/maps";
 import { type Motion, type NodeAnimation } from "./animation";
 import { type LightKind } from "./lights";
 
@@ -84,6 +85,10 @@ export interface Modifier {
   readonly pins?: readonly number[];
   /** A Morph's channels, by slot. */
   readonly channels?: readonly MorphChannel[];
+  /** An FFD's control points' moves, x, y and z each as fractions of its lattice's box; absent until one moves. */
+  readonly lattice?: Float32Array;
+  /** The map a Displace pushes by; absent, every point goes the whole Strength. */
+  readonly map?: MaterialMap;
 }
 
 /** A modifier of a kind this release does not know: kept verbatim and skipped when the stack is evaluated. */

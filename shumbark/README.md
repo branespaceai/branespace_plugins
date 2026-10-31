@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.39 is an R&D preview: you can build scenes from the standard
+Release 0.0.40 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -17,7 +17,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.39
+## What works in 0.0.40
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -75,13 +75,23 @@ to other programs.
   turn or scale along it, which also makes it the constraint. Handles a
   view sees edge-on are left out of it.
 - **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
-  Stretch, Spherify, Morph, MeshSmooth and UVW Map, and Extrude, Lathe and Bevel
-  for shapes, with their classic parameters. A new
+  Stretch, Spherify, FFD 2x2x2, FFD 3x3x3, FFD 4x4x4, Displace, Morph,
+  MeshSmooth and UVW Map, and Extrude, Lathe and Bevel for shapes, with
+  their classic parameters. A new
   modifier goes just above the current stack entry; switch modifiers off,
   move them up or down, or remove them, and pick any entry, the object at
   the bottom included, to edit its parameters. Deformers work along an
   axis through the object's pivot, optionally within limits; MeshSmooth
-  subdivides up to four times and stops before a million faces.
+  subdivides up to four times and stops before a million faces. An FFD
+  fits a lattice of control points, 2, 3 or 4 a side, to the object as it
+  reaches the modifier: choose Control Points (1, or the button in its
+  rollout) to pick them as you pick vertices and move, rotate or scale
+  them, and the object bends smoothly inside the lattice; Reset puts them
+  back. Displace pushes the object by the brightness of a procedural map,
+  or the whole Strength without one, from a Planar, Cylindrical,
+  Spherical or Shrink Wrap gizmo fitted to the object, with Decay and
+  Luminance Center; the map's own rollout sets its parameters and tiling.
+  Both work on shapes too, which stay shapes.
 - **Editable meshes**: choose Vertex, Edge, Polygon or Element (1, 2, 4, 5,
   or the Selection rollout in the Modify panel) and a parametric object
   becomes an editable mesh in one undo step, ready to edit; Convert to
@@ -599,6 +609,7 @@ bar shows when there are some.
 | Clone the selection | Ctrl+V (⌘V on a Mac) |
 | Vertex, Edge, Polygon, Element (editable meshes) | 1, 2, 4, 5 |
 | Vertex, Segment, Spline (shapes) | 1, 2, 3 |
+| Control Points (an FFD that is the current stack entry) | 1 |
 | Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
 | Select by Name | H |
 | Delete the selection | Delete |

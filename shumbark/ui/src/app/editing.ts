@@ -41,6 +41,7 @@ import {
   type CloneRequest, type Constraint, type PivotMode, type PointerTool, type ToolContext, type TransformMode, type ViewportPointer,
 } from "../interaction/tools";
 import type { GizmoHandle, GizmoState } from "../viewports/gizmo";
+import { createLatticeEditing } from "./lattice";
 import { ATTACH_SHAPE_PROMPT, createSplineEditing, REFINE_PROMPT } from "./splines";
 import { createSubObjects } from "./subobjects";
 
@@ -143,8 +144,9 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const interrupt = () => pointerTool().cancel();
   const subs = createSubObjects(session, prompt, interrupt);
   const splines = createSplineEditing(session, prompt, interrupt);
-  /** Sub-object editing in progress: of an editable mesh, or of an editable spline. */
-  const subContext = () => subs.context() ?? splines.context();
+  const lattice = createLatticeEditing(session, stack, prompt, interrupt);
+  /** Sub-object editing in progress: of an editable mesh, an editable spline, or an FFD's control points. */
+  const subContext = () => subs.context() ?? splines.context() ?? lattice.context();
   const [gizmoHover, setGizmoHover] = createSignal<GizmoHandle>();
   /** The transform gizmo, while Move, Rotate or Scale is on and something is selected. */
   const gizmo = createMemo((): GizmoState | undefined => {
@@ -164,6 +166,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     // Creating objects ends sub-object editing, as in the classic modeller.
     if (next.kind === "create" && subs.level()) subs.setLevel(undefined);
     if (next.kind === "create" && splines.level()) splines.setLevel(undefined);
+    if (next.kind === "create") lattice.stop();
     setMainTool(next);
     const tool = next.kind === "select" ? selectTool(context) : next.kind === "link" ? linkTool(context)
       : next.kind === "attach" ? attachTool(context, () => choose({ kind: "select" }))
@@ -289,7 +292,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   };
 
   return {
-    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, subContext, stack,
+    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, lattice, subContext, stack,
     /** Pick Path and Pick Target, and which of them waits for a click. */
     motion: {
       pick: pickSource,
@@ -349,6 +352,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     hover: (pointer: ViewportPointer | undefined) => {
       subs.hover(pointer);
       splines.hover(pointer);
+      lattice.hover(pointer);
       const shown = gizmo();
       const handle = shown && pointer ? gizmoHandleAt(shown, pointer) : undefined;
       if (handle !== gizmoHover()) setGizmoHover(handle);
@@ -470,7 +474,8 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     },
     setParams: (kind: CreateKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
     /** Delete takes the selected sub-objects while a sub-object level is chosen, otherwise the selected objects. */
-    deleteSelection: () => (subs.context() ? subs.deleteItems() : splines.context() ? splines.deleteItems() : deleteObjects()),
+    deleteSelection: () => (subs.context() ? subs.deleteItems() : splines.context() ? splines.deleteItems()
+      : lattice.context() ? prompt("An FFD's control points stay; Reset puts them back where the lattice puts them.") : deleteObjects()),
     // A particle system's particles come and go with the frames; Snapshot (Mesh) keeps them as they stand.
     convertToMesh: onSelection((ids) => {
       const kept = ids.filter((id) => session.scene().nodes.find((node) => node.id === id)?.type !== "particles");
@@ -523,12 +528,17 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       const frozen = flagged("frozen");
       if (frozen.length > 0) session.apply("Unfreeze All", (scene) => setFlag(scene, frozen, "frozen", false));
     },
-    selectAll: () => { interrupt(); if (subs.context()) subs.selectAll(); else if (splines.context()) splines.selectAll(); else session.select(session.scene().nodes.map((node) => node.id)); },
-    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else if (splines.context()) splines.selectNone(); else session.select([]); },
+    selectAll: () => {
+      interrupt();
+      if (subs.context()) subs.selectAll(); else if (splines.context()) splines.selectAll(); else if (lattice.context()) lattice.selectAll();
+      else session.select(session.scene().nodes.map((node) => node.id));
+    },
+    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else if (splines.context()) splines.selectNone(); else if (lattice.context()) lattice.selectNone(); else session.select([]); },
     selectInvert: () => {
       interrupt();
       if (subs.context()) return subs.selectInvert();
       if (splines.context()) return splines.selectInvert();
+      if (lattice.context()) return lattice.selectInvert();
       const current = new Set(session.selection());
       session.select(session.scene().nodes.filter((node) => !current.has(node.id)).map((node) => node.id));
     },

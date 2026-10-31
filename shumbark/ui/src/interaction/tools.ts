@@ -161,14 +161,25 @@ export interface SplineSubContext {
   readonly items: ReadonlySet<number>;
   select(items: Iterable<number>): void;
 }
-export type SubContext = MeshSubContext | SplineSubContext;
+/** An FFD's control points, picked and moved as the vertices of a mesh of points standing where its lattice puts them. */
+export interface LatticeSubContext {
+  readonly kind: "lattice";
+  readonly node: MeshNode;
+  readonly matrix: Matrix4;
+  readonly level: "point";
+  readonly items: ReadonlySet<number>;
+  select(items: Iterable<number>): void;
+  /** The scene with control points `indices` transformed by `local`, in the object's own space. */
+  transform(scene: Scene, indices: readonly number[], local: Matrix4): Scene;
+}
+export type SubContext = MeshSubContext | SplineSubContext | LatticeSubContext;
 
-const SUB_NOUNS: Readonly<Record<SubLevel | SplineLevel, readonly [string, string]>> = {
+const SUB_NOUNS: Readonly<Record<SubLevel | SplineLevel | "point", readonly [string, string]>> = {
   vertex: ["Vertex", "Vertices"], edge: ["Edge", "Edges"], polygon: ["Polygon", "Polygons"], element: ["Polygon", "Polygons"],
-  segment: ["Segment", "Segments"], spline: ["Spline", "Splines"],
+  segment: ["Segment", "Segments"], spline: ["Spline", "Splines"], point: ["Control Point", "Control Points"],
 };
 /** "Vertex" or "4 Vertices": how undo steps and prompts name sub-objects. */
-export const subObjects = (level: SubLevel | SplineLevel, count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
+export const subObjects = (level: SubLevel | SplineLevel | "point", count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
 
 /** What a click at the pointer names among the sub-objects being edited, or what a region takes in. */
 export function subObjectHits(sub: SubContext, pointer: ViewportPointer, region?: Region): number[] {
@@ -176,7 +187,8 @@ export function subObjectHits(sub: SubContext, pointer: ViewportPointer, region?
   if (sub.kind === "spline") {
     return region ? regionSplineItems(sub.node, sub.level, pointer.camera, pointer.size, region, sub.matrix) : pickSplineItems(sub.node, sub.level, { ...pointer, ortho }, sub.matrix);
   }
-  return region ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, region, sub.matrix) : pickSubObjects(sub.node, sub.level, { ...pointer, ortho }, sub.matrix);
+  const level = sub.kind === "lattice" ? "vertex" : sub.level;
+  return region ? regionSubObjects(sub.node, level, pointer.camera, pointer.size, region, sub.matrix) : pickSubObjects(sub.node, level, { ...pointer, ortho }, sub.matrix);
 }
 
 /** The points the selected sub-objects move, in the object's own space: mesh vertices, or spline knots. */
@@ -185,7 +197,7 @@ export function subObjectPoints(sub: SubContext, items: ReadonlySet<number> = su
     const knots = selectedKnots(sub.node.shape, sub.level, items);
     return { indices: knots, points: knots.flatMap((knot) => { const at = locateKnot(sub.node.shape, knot); return at ? [new Vector3(...sub.node.shape.splines[at.spline]!.knots[at.knot]!.point)] : []; }) };
   }
-  const vertices = selectedVertices(sub.node.mesh, sub.level, items);
+  const vertices = selectedVertices(sub.node.mesh, sub.kind === "lattice" ? "vertex" : sub.level, items);
   return { indices: [...vertices], points: [...vertices].map((vertex) => new Vector3().fromArray(sub.node.mesh.positions, vertex * 3)) };
 }
 
@@ -289,8 +301,11 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     readonly center: Vec3 | undefined;
     readonly pivots?: PivotMode;
     readonly gesture: Gesture;
-    /** Sub-object editing: the node, the vertices or knots that move, and its matrix and inverse. */
-    readonly sub?: { readonly id: string; readonly spline: boolean; readonly vertices: readonly number[]; readonly matrix: Matrix4; readonly inverse: Matrix4 };
+    /** Sub-object editing: the node, the vertices, knots or control points that move, and its matrix and inverse. */
+    readonly sub?: {
+      readonly id: string; readonly spline: boolean; readonly vertices: readonly number[]; readonly matrix: Matrix4; readonly inverse: Matrix4;
+      readonly lattice?: LatticeSubContext["transform"];
+    };
     /** A spline knot's handle pulled out: where its end began in the world. */
     readonly handle?: HandleHit & { readonly from: Vector3 };
     moving: boolean;
@@ -323,7 +338,8 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor: center,
       sources: [], ids: [], clone: false, center,
       gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? indices.length : items.size)}`),
-      sub: { id: sub.node.id, spline: sub.kind === "spline", vertices: indices, matrix, inverse: matrix.clone().invert() }, moving: false,
+      sub: { id: sub.node.id, spline: sub.kind === "spline", vertices: indices, matrix, inverse: matrix.clone().invert(), ...(sub.kind === "lattice" ? { lattice: sub.transform } : {}) },
+      moving: false,
     };
     return true;
   };
@@ -436,6 +452,8 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       // Sub-objects take the same world-space change, carried into the object's own space.
       const onVertices = (world: Matrix4) => {
         const local = sub!.inverse.clone().multiply(world).multiply(sub!.matrix);
+        const { lattice } = sub!;
+        if (lattice) return (base: Scene) => lattice(base, sub!.vertices, local);
         return sub!.spline ? (base: Scene) => editSpline(base, sub!.id, (shape) => transformKnots(shape, sub!.vertices, local))
           : (base: Scene) => editMesh(base, sub!.id, (mesh) => transformVertices(mesh, Uint32Array.from(sub!.vertices), local));
       };

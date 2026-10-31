@@ -4,27 +4,34 @@ import { hasKeyAt } from "../document/animation";
 import { instancesOf, makeUnique, setParam } from "../document/edits";
 import { evaluateNode, stackInput } from "../document/evaluate";
 import type { StackEntries } from "../app/editing";
+import type { LatticeEditing } from "../app/lattice";
 import { SPLINE_LABELS, SPLINE_LEVELS } from "../app/splines";
 import { SUB_LABELS, SUB_LEVELS } from "../app/subobjects";
 import type { GeometryNode, Modifier, ShapeNode, SplineNode, StackEntry } from "../document/nodes";
 import type { DocumentSession } from "../app/session";
-import { moveModifier, offeredModifiers, removeModifier, setModifierEnabled, setModifierParam, setUnwrapUvs, STACK_BASE } from "../document/stack";
+import {
+  moveModifier, offeredModifiers, removeModifier, resetLattice, setModifierEnabled, setModifierMap, setModifierMapParam, setModifierParam, setUnwrapUvs, STACK_BASE,
+} from "../document/stack";
 import type { SubLevel } from "../geometry/mesh/editing";
 import { flattenMapping } from "../geometry/uv/unwrap";
 import type { SplineLevel } from "../geometry/shapes/editing";
 import { SHAPE_PARAMS, shapeGroups, SHAPES } from "../geometry/shapes/parametric";
-import { MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
+import { FFD_SIDES, MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { MorphRollout, type MorphCommands } from "./MorphPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
 import { Tip } from "../chrome/Tip";
+import { Choice } from "../dialogs/Choice";
+import { isMapType, MAP_LABELS, MAP_PARAMS, MAP_TYPES, newMap } from "../textures/maps";
 
 const BASE = STACK_BASE;
 /** A shape's parameters: its kind's own and the Rendering and Interpolation ones; an editable spline has those alone. */
 const shapeSpecs = (node: ShapeNode | SplineNode) => (node.type === "shape" ? SHAPES[node.kind].params : SHAPE_PARAMS);
 const entryLabel = (entry: StackEntry) => (entry.type === "modifier" ? MODIFIERS[entry.kind].label : `Unknown: ${entry.kind}`);
+/** The maps a Displace can push by: the procedural ones, whose brightness it reads at once. */
+const DISPLACE_MAPS = [{ value: "none", label: "None" }, ...MAP_TYPES.filter((type) => type !== "bitmap").map((type) => ({ value: type, label: MAP_LABELS[type] }))];
 
 /**
  * The Modify tab's Modifiers, Modifier Stack and Parameters rollouts. The current stack entry is where new
@@ -45,6 +52,8 @@ export function ModifierRollouts(props: {
   onEditUvws?: (modifierId: string) => void;
   /** A Morph's Pick Object. */
   morph?: MorphCommands;
+  /** An FFD's Control Points level. */
+  lattice?: LatticeEditing;
   /** What a boolean shows when its base entry is current: its operands and operation. */
   editBoolean?: () => JSX.Element;
   /** Collapse bakes the stack into an editable mesh, or an editable spline where it ends in a shape. */
@@ -177,8 +186,17 @@ export function ModifierRollouts(props: {
           </Rollout>}
         </For>}
       </Show>
-    </>}>{(modifier) =>
+    </>}>{(modifier) => <>
       <Rollout title={`${MODIFIERS[modifier().kind].label} Parameters`}>
+        <Show when={FFD_SIDES[modifier().kind]}>
+          <div class="sb-object-types">
+            <Tip as={Button} variant="secondary" size="small" class="sb-object-type" aria-pressed={props.lattice?.on() ?? false} data-active={props.lattice?.on() ? "" : undefined}
+              tip="Pick and move the lattice's control points (1)" disabled={!props.lattice} onClick={() => props.lattice?.toggle()}>Control Points</Tip>
+            <Tip as={Button} variant="secondary" size="small" class="sb-object-type" tip="Put every control point back where the lattice puts it" disabled={!modifier().lattice}
+              onClick={() => props.session.apply(`Reset ${MODIFIERS[modifier().kind].label}`, (scene) => resetLattice(scene, props.node.id, modifier().id))}>Reset</Tip>
+          </div>
+          <p class="sb-panel-note">The lattice fits the object as it reaches the modifier; moving its control points bends the object inside it.</p>
+        </Show>
         <Show when={modifier().kind === "unwrap"}>
           <div class="sb-stack-actions">
             <Button variant="secondary" size="small" disabled={!props.onEditUvws} onClick={() => props.onEditUvws?.(modifier().id)}>Edit UVWs…</Button>
@@ -194,7 +212,21 @@ export function ModifierRollouts(props: {
             keyed={(key) => hasKeyAt(props.node.animation?.modifiers?.[modifier().id]?.[key], props.session.frame())} />}>
           <MorphRollout session={props.session} node={props.node} modifier={modifier()} commands={props.morph} lengthRate={props.lengthRate} />
         </Show>
-      </Rollout>}
+        <Show when={modifier().kind === "displace"}>
+          <div class="sb-map-choice">
+            <span>Map:</span>
+            <Choice label="Displace map" options={DISPLACE_MAPS} value={modifier().map?.type ?? "none"}
+              onChange={(value) => props.session.apply("Change Displace Map", (scene) => setModifierMap(scene, props.node.id, modifier().id, isMapType(value) ? newMap(value) : undefined))} />
+          </div>
+        </Show>
+      </Rollout>
+      <Show when={modifier().kind === "displace" && modifier().map}>{(map) =>
+        <Rollout title={`Map: ${MAP_LABELS[map().type]}`}>
+          <Parameters session={props.session} specs={MAP_PARAMS[map().type]} values={map().params} lengthRate={1}
+            change={(scene, key, value) => setModifierMapParam(scene, props.node.id, modifier().id, key, value)} />
+        </Rollout>}
+      </Show>
+    </>}
     </Show>
   </>;
 }
