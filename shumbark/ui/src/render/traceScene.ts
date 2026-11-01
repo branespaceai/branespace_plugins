@@ -11,10 +11,11 @@ import {
   type Object3D, type Texture,
 } from "three";
 import type { LightNode, Vec3 } from "../document/nodes";
-import type { RenderSettings, Scene, Units } from "../document/scene";
+import { METRES_PER_UNIT, type RenderSettings, type Scene, type Units } from "../document/scene";
 import { rotationQuaternion, transformMatrix } from "../document/transforms";
 import { bool, num } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
+import { PROFILE_PHI, PROFILE_THETA, profileGrid, type ProfileGrid } from "../textures/ies";
 import { pictureTables, type EnvironmentPicture, type EnvironmentTables } from "../textures/environment";
 import { SUN_SPREAD } from "./daylight";
 import { horizontalFov } from "../viewports/cameraViews";
@@ -25,7 +26,7 @@ import { buildRenderScene } from "./renderScene";
 
 /** Texels of four floats each record takes in the shader's data textures. */
 export const SURFACE_TEXELS = 14;
-export const LIGHT_TEXELS = 4;
+export const LIGHT_TEXELS = 5;
 export const LIGHT_KINDS = { point: 0, spot: 1, directional: 2 } as const;
 /**
  * A surface's flags: it is a light's face, which shines on one side and is seen only from that side, and which
@@ -33,8 +34,6 @@ export const LIGHT_KINDS = { point: 0, spot: 1, directional: 2 } as const;
  * green points down.
  */
 export const SURFACE_FLAGS = { face: 1, hidden: 2, maps: 4, layers: 8, flipGreen: 16 } as const;
-/** Millimetres a scene unit is, for the lens; generic units count as inches, as the classic modeller's do. */
-const MILLIMETRES: Readonly<Record<Units, number>> = { generic: 25.4, millimeters: 1, centimeters: 10, meters: 1000, inches: 25.4, feet: 304.8 };
 /** The film the cameras' lenses are worked out for, in millimetres across, as the classic modeller's cameras assume. */
 const FILM_WIDTH = 36;
 
@@ -63,6 +62,10 @@ export interface TraceScene {
   readonly glow: Float32Array;
   /** LIGHT_TEXELS × 4 floats a light (see `lightValues`). */
   readonly lights: Float32Array;
+  /** The light profiles the lights shine by, PROFILE_PHI rows of PROFILE_THETA values each; empty when none does. */
+  readonly profiles: Float32Array;
+  /** How often direct light is sought from glowing triangles and from the picture round the scene; the other lights take the rest (see `lightPicks`). */
+  readonly picks: { readonly glow: number; readonly env: number };
   readonly sky?: TraceSky;
   /** A picture round the scene (a Daylight's sky or an HDRI) in place of the sky and the background, with tables for choosing its brightest ways. */
   readonly environment?: { readonly picture: EnvironmentPicture; readonly turn: number; readonly strength: number; readonly tables: EnvironmentTables };
@@ -122,7 +125,7 @@ export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture:
 type TraceSettings = Pick<RenderSettings, "width" | "height" | "transparent" | "depthOfField" | "fStop">;
 
 /** Builds the Path Tracer's view of the scene, framed as `view` shows it in a viewport of `viewportAspect`; `textures` holds the decoded maps. */
-const picked = new WeakMap<EnvironmentPicture, EnvironmentTables>();
+const picked = new WeakMap<EnvironmentPicture, EnvironmentTables & { readonly mean: number }>();
 export function traceScene(scene: Scene, view: ViewState, viewportAspect: number, settings: TraceSettings, textures?: MapTextures): TraceScene {
   const built = buildRenderScene(scene, {
     shadows: false, cubes: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, ...(textures ? { textures } : {}),
@@ -186,7 +189,7 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
       }
     }
     for (const node of panels) {
-      const surface = surfaceIndex(panelValues(panelGlow(node), !bool(node.params, "visible")));
+      const surface = surfaceIndex(panelValues(panelGlow(node, scene.units), !bool(node.params, "visible")));
       const [corners, shine] = panelCorners(node);
       // Wound so that each triangle's edges cross towards the side the panel shines to.
       const flipped = corners[3]!.clone().sub(corners[0]!).cross(corners[2]!.clone().sub(corners[0]!)).dot(shine) < 0;
@@ -200,16 +203,23 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
       }
     }
     const surfaceData = new Float32Array(surfaces);
-    const { lights, ambient } = lightValues(scene, built.scene);
+    const radius = Math.max(built.bounds.radius, 1e-3), profiles: ProfileGrid[] = [];
+    const { lights, ambient, reach } = lightValues(scene, built.scene, radius, profiles);
     const { sky, background } = scene.environment;
     const fog = view.kind === "ortho" ? undefined : scene.environment.fog;
     const lit = skyLight(scene), pictured = environmentPicture(scene);
     let tables = pictured && picked.get(pictured.picture);
-    if (pictured && !tables) { tables = pictureTables(pictured.picture); picked.set(pictured.picture, tables); }
+    if (pictured && !tables) { tables = { ...pictureTables(pictured.picture), mean: meanLight(pictured.picture) }; picked.set(pictured.picture, tables); }
+    const glow = glowOf(positions, surfaceOf, surfaceData);
+    // Each kind's light on what lies a scene radius away: glowing faces give π times their area and brightness, over the sphere round them.
+    const picks = lightPicks(glow.length > 0 ? glow.reduce((sum, value) => sum + value, 0) / (4 * radius * radius) : undefined,
+      pictured && tables ? Math.PI * pictured.strength * tables.mean : undefined, reach);
+    picks.lights.forEach((share, index) => { lights[index * LIGHT_TEXELS * 4 + 14] = picks.lights.slice(0, index + 1).reduce((sum, value) => sum + value, 0); lights[index * LIGHT_TEXELS * 4 + 15] = share; });
+    if (picks.lights.length > 0) lights[(picks.lights.length - 1) * LIGHT_TEXELS * 4 + 14] = 1;
     const lens = settings.depthOfField && view.kind === "perspective" ? lensOf(view.fov, viewportAspect, settings.fStop, view.distance, scene.units) : undefined;
     return {
-      positions, normals, uvs: maps.length > 0 ? uvs : new Float32Array(0), surfaceOf, surfaces: surfaceData, maps, glow: glowOf(positions, surfaceOf, surfaceData),
-      lights: new Float32Array(lights),
+      positions, normals, uvs: maps.length > 0 ? uvs : new Float32Array(0), surfaceOf, surfaces: surfaceData, maps, glow,
+      lights: new Float32Array(lights), profiles: profileValues(profiles), picks: { glow: picks.glow, env: picks.env },
       ...(sky ? { sky: { zenith: stored(sky.zenith), horizon: stored(sky.horizon), ground: stored(sky.ground), light: lit ? lit.light / 100 : 0 } } : {}),
       ...(pictured && tables ? { environment: { ...pictured, tables } } : {}),
       background: linear(background), ambient,
@@ -234,7 +244,44 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
 export function lensOf(verticalFov: number, viewportAspect: number, fStop: number, focus: number, units: Units): { radius: number; focus: number } {
   const half = (horizontalFov(verticalFov, viewportAspect) * Math.PI) / 360;
   const focal = FILM_WIDTH / 2 / Math.tan(half);
-  return { radius: focal / (2 * fStop) / MILLIMETRES[units], focus };
+  return { radius: focal / (2 * fStop) / (METRES_PER_UNIT[units] * 1000), focus };
+}
+
+/**
+ * How often direct light is sought from glowing triangles, from the picture round the scene and from each of the
+ * other lights: in step with the light each gives (`glow` and `env` absent where there are none), a quarter of
+ * the time evenly, so that a light that is weak overall but near something still lights it without much noise.
+ */
+export function lightPicks(glow: number | undefined, env: number | undefined, lights: readonly number[]): { glow: number; env: number; lights: number[] } {
+  const shares = (weights: readonly number[]) => {
+    const total = weights.reduce((sum, value) => sum + value, 0);
+    return weights.map((value) => (total > 0 ? 0.75 * (value / total) + 0.25 / weights.length : 1 / weights.length));
+  };
+  const kinds = [glow, env, lights.length > 0 ? lights.reduce((sum, value) => sum + value, 0) : undefined];
+  const present = kinds.flatMap((value, index) => (value === undefined ? [] : [index]));
+  const kindShares = shares(present.map((index) => Math.max(0, kinds[index]!)));
+  const share = (index: number) => kindShares[present.indexOf(index)] ?? 0;
+  return { glow: share(0), env: share(1), lights: lights.length > 0 ? shares(lights.map((value) => Math.max(0, value))) : [] };
+}
+
+/** A picture's mean brightness over the sphere, each row weighed by the band of sky it covers. */
+function meanLight(picture: EnvironmentPicture): number {
+  let total = 0, weights = 0;
+  for (let row = 0; row < picture.height; row += 1) {
+    const weight = Math.sin(((row + 0.5) / picture.height) * Math.PI);
+    for (let at = row * picture.width * 3; at < (row + 1) * picture.width * 3; at += 3) {
+      total += (0.2126 * picture.data[at]! + 0.7152 * picture.data[at + 1]! + 0.0722 * picture.data[at + 2]!) * weight;
+    }
+    weights += weight * picture.width;
+  }
+  return weights > 0 ? total / weights : 0;
+}
+
+/** The profiles' grids one after another, or nothing. */
+function profileValues(profiles: readonly ProfileGrid[]): Float32Array {
+  const values = new Float32Array(profiles.length * PROFILE_THETA * PROFILE_PHI);
+  profiles.forEach((profile, index) => values.set(profile.values, index * PROFILE_THETA * PROFILE_PHI));
+  return values;
 }
 
 /** An area light's panel in the world, its corners round the way they go, and the way it shines. */
@@ -288,14 +335,18 @@ const linear = (hex: number): Vec3 => {
 };
 
 /**
- * The render scene's lights, four texels each: where an omni or spot light stands (or the direction a direct
+ * The render scene's lights, five texels each: where an omni or spot light stands (or the direction a direct
  * light comes from) and its kind; its colour times its intensity, and its Light Radius (or half its Spread in
- * radians); a spot light's aim and the power of the distance its light falls with; the cosines of its falloff and
- * hotspot half-angles. Ambient lights become light from every direction, in radiance.
+ * radians); a spot light's aim, or the way down of its light profile, and the power of the distance its light
+ * falls with; the cosines of its falloff and hotspot half-angles, then its running chance of being picked and its
+ * own (filled in by `traceScene`); its profile's way across at 0° and its place in `profiles` (-1 for none).
+ * Ambient lights become light from every direction, in radiance. `reach` is each light's light on what lies
+ * `radius` away, which picks it.
  */
-function lightValues(scene: Scene, root: Object3D): { lights: number[]; ambient: Vec3 } {
+function lightValues(scene: Scene, root: Object3D, radius: number, profiles: ProfileGrid[]): { lights: number[]; ambient: Vec3; reach: number[] } {
   const nodes = new Map(sceneLightNodes(scene).map((node) => [node.id, node]));
-  const lights: number[] = [];
+  const lights: number[] = [], reach: number[] = [];
+  const brightness = (color: Color) => 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
   const ambient = new Color(0, 0, 0);
   const at = new Vector3(), aim = new Vector3();
   root.traverse((object) => {
@@ -312,17 +363,32 @@ function lightValues(scene: Scene, root: Object3D): { lights: number[]; ambient:
     if (object instanceof DirectionalLight) {
       const toward = at.clone().sub(object.target.getWorldPosition(aim)).normalize();
       const half = node ? ((node.kind === "sun" ? SUN_SPREAD : num(node.params, "spread")) * Math.PI) / 360 : 0;
-      lights.push(toward.x, toward.y, toward.z, LIGHT_KINDS.directional, color.r, color.g, color.b, half, 0, 0, 0, 0, -1, -1, 0, 0);
+      lights.push(toward.x, toward.y, toward.z, LIGHT_KINDS.directional, color.r, color.g, color.b, half, 0, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, -1);
+      reach.push(brightness(color));
       return;
     }
-    const radius = node ? num(node.params, "light_radius") : 0;
+    const size = node ? num(node.params, "light_radius") : 0, falls = radius ** object.decay;
     if (object instanceof SpotLight) {
       object.target.getWorldPosition(aim).sub(at).normalize();
-      lights.push(at.x, at.y, at.z, LIGHT_KINDS.spot, color.r, color.g, color.b, radius, aim.x, aim.y, aim.z, object.decay,
-        Math.cos(object.angle), Math.cos(object.angle * (1 - object.penumbra)), 0, 0);
+      const [outer, inner] = [Math.cos(object.angle), Math.cos(object.angle * (1 - object.penumbra))];
+      lights.push(at.x, at.y, at.z, LIGHT_KINDS.spot, color.r, color.g, color.b, size, aim.x, aim.y, aim.z, object.decay, outer, inner, 0, 0, 0, 0, 0, -1);
+      // A spot light's cone holds this share of the sphere, its falloff half of it.
+      reach.push((brightness(color) / falls) * ((1 - (outer + inner) / 2) / 2));
       return;
     }
-    lights.push(at.x, at.y, at.z, LIGHT_KINDS.point, color.r, color.g, color.b, radius, 0, 0, 0, object.decay, -1, -1, 0, 0);
+    // A light profile points the way the light looks (its local -Z), its 0° across along its local +X.
+    const grid = node && (node.kind === "omni" || node.kind === "spot") ? profileGrid(node.profile) : undefined;
+    let place = -1;
+    if (grid && node) {
+      place = profiles.indexOf(grid) >= 0 ? profiles.indexOf(grid) : profiles.push(grid) - 1;
+      const turn = rotationQuaternion(node.transform.rotation);
+      aim.set(0, 0, -1).applyQuaternion(turn);
+      const across = new Vector3(1, 0, 0).applyQuaternion(turn);
+      lights.push(at.x, at.y, at.z, LIGHT_KINDS.point, color.r, color.g, color.b, size, aim.x, aim.y, aim.z, object.decay, -1, -1, 0, 0, across.x, across.y, across.z, place);
+    } else {
+      lights.push(at.x, at.y, at.z, LIGHT_KINDS.point, color.r, color.g, color.b, size, 0, 0, 0, object.decay, -1, -1, 0, 0, 0, 0, 0, -1);
+    }
+    reach.push((brightness(color) / falls) * (grid ? grid.flux / (4 * Math.PI) : 1));
   });
-  return { lights, ambient: [ambient.r, ambient.g, ambient.b] };
+  return { lights, ambient: [ambient.r, ambient.g, ambient.b], reach };
 }

@@ -11,6 +11,8 @@ import { readParams, ParamError, type ParamSpec } from "../geometry/objects/para
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { uvsChecksum, uvsFromText, uvsToText } from "../geometry/uv/unwrap";
+import { imageName } from "../textures/images";
+import type { LightProfile } from "../textures/ies";
 import { MapError, mapFromJson, mapToJson } from "../textures/maps";
 import { isParticleKind, particleParams, type ParticleKind } from "../geometry/particles/systems";
 import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
@@ -43,6 +45,8 @@ const LOFT_KNOWN = new Set([...KNOWN, "path", "sections", "deformations"]);
 const BOOLEAN_KNOWN = new Set([...KNOWN, "operands"]);
 const MAX_SPLINES = 100000;
 const PLAIN_KNOWN = new Set(["id", "name", "kind", "params", "transform", "hidden", "frozen", "parent", "animation", "motion", "instance", "ik"]);
+/** Omni and spot lights may also carry a light profile. */
+const PROFILED_KNOWN = new Set([...PLAIN_KNOWN, "profile"]);
 const GROUP_KNOWN = new Set(["id", "name", "kind", "open", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
 const TARGET_KNOWN = new Set(["id", "name", "kind", "transform", "hidden", "frozen", "parent", "animation", "motion", "ik"]);
 const CONTROLLER_KNOWN = new Set(["kind", "node", "params"]);
@@ -86,9 +90,10 @@ export function nodeFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMes
   if (light || isCamera || isDummy || isBone || warp) {
     const specs = light ? LIGHT_PARAMS[light] : isCamera ? CAMERA_PARAMS : isBone ? BONE_PARAMS : warp ? WARP_TYPES[warp].params : DUMMY_PARAMS;
     const read = readStoredParams(specs, item.params, name);
-    const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !PLAIN_KNOWN.has(key)));
+    const profiled = light === "omni" || light === "spot";
+    const extra = Object.fromEntries(Object.entries(item).filter(([key]) => !(profiled ? PROFILED_KNOWN : PLAIN_KNOWN).has(key)));
     const keyed = { ...placed, ...readAnimation(item.animation, name, specs, [], placed.motion), ...instanceFromJson(item.instance, name), params: read.params, extraParams: read.extra, extra };
-    return light ? { type: "light", ...keyed, kind: light } : isCamera ? { type: "camera", ...keyed } : isBone ? { type: "bone", ...keyed }
+    return light ? { type: "light", ...keyed, kind: light, ...(profiled && item.profile !== undefined ? { profile: profileFromJson(item.profile, name) } : {}) } : isCamera ? { type: "camera", ...keyed } : isBone ? { type: "bone", ...keyed }
       : warp ? { type: "warp", ...keyed, kind: warp } : { type: "dummy", ...keyed };
   }
   if (typeof item.color !== "string" || !COLOR.test(item.color)) throw new NodeError(`Node ${name} has an invalid colour.`);
@@ -441,7 +446,10 @@ export function nodeToJson(node: SceneNode, meshKey?: (mesh: PolyMesh) => string
   if (node.type === "light" || node.type === "camera" || node.type === "dummy" || node.type === "bone" || node.type === "warp") {
     const kind = node.type === "light" ? LIGHT_FILE_KINDS[node.kind] : node.type === "camera" ? CAMERA_KIND : node.type === "bone" ? BONE_KIND : node.type === "warp" ? node.kind
       : DUMMY_KIND;
-    return { ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, ...placed, ...keys, ...instanceToJson(node) };
+    return {
+      ...node.extra, id: node.id, name: node.name, kind, params: { ...node.extraParams, ...node.params }, ...placed, ...keys, ...instanceToJson(node),
+      ...(node.type === "light" && node.profile ? { profile: { name: node.profile.name, sha256: node.profile.sha256 } } : {}),
+    };
   }
   const common = {
     transform, color: `#${node.color.toString(16).padStart(6, "0")}`, hidden: node.hidden, frozen: node.frozen,
@@ -559,6 +567,15 @@ const splinesToJson = (shape: Shape) => shape.splines.map((spline) => ({
 const transformToJson = (transform: Transform) => ({ position: [...transform.position], rotation: [...transform.rotation], scale: [...transform.scale] });
 
 /** A foreign node's transform as far as it can be read, so what hangs from it stands where it should; else none. */
+/** A light's profile as a file names it: its file name and the digest of the bytes an IMAG chunk carries, which the scene's reader adds. */
+function profileFromJson(value: unknown, name: string): LightProfile {
+  const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  if (typeof item.name !== "string" || imageName(item.name) !== item.name || typeof item.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(item.sha256)) {
+    throw new NodeError(`The light profile of ${name} is named in a malformed way.`);
+  }
+  return { name: item.name, sha256: item.sha256 };
+}
+
 export function foreignTransform(node: ForeignNode): Transform {
   try {
     return transformFromJson(node.raw.transform, node.name);

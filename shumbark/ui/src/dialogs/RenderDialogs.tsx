@@ -4,7 +4,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { canEncodeVideo } from "../animation/video";
 import { FRAME_LIMIT, type TimeSettings } from "../document/animation";
 import {
-  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EV_RANGE, EVERY_NTH_RANGE, EXPOSURE_RANGE, F_STOP_RANGE, FOG_RANGE, HDRI_ROTATION_RANGE, HDRI_STRENGTH_RANGE,
+  BOUNCES_RANGE, DEFAULT_FOG, DEFAULT_SKY, EV_RANGE, EVERY_NTH_RANGE, EXPOSURE_RANGE, F_STOP_RANGE, FOG_RANGE, GLARE_RANGE, HDRI_ROTATION_RANGE, HDRI_STRENGTH_RANGE, NOISE_THRESHOLD_RANGE,
   OCCLUSION_RADIUS_RANGE, OCCLUSION_STRENGTH_RANGE, RENDER_SIZE_RANGE, RENDERER_LABELS, RENDERERS, SAMPLES_RANGE, SHADOW_QUALITIES, SKY_LIGHT_RANGE, TIME_LIMIT_RANGE, TONE_MAPPING_LABELS,
   TONE_MAPPINGS, type Environment, type FogType, type Hdri, type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
@@ -60,6 +60,8 @@ export function RenderSetupDialog(props: {
   const [samples, setSamples] = createSignal(String(initial.samples));
   const [timeLimit, setTimeLimit] = createSignal(String(initial.timeLimit));
   const [bounces, setBounces] = createSignal(String(initial.bounces));
+  const [threshold, setThreshold] = createSignal(String(initial.noiseThreshold));
+  const [glare, setGlare] = createSignal(String(initial.glare));
   const [denoise, setDenoise] = createSignal(initial.denoise);
   const [depthOfField, setDepthOfField] = createSignal(initial.depthOfField);
   const [fStop, setFStop] = createSignal(String(initial.fStop));
@@ -79,12 +81,13 @@ export function RenderSetupDialog(props: {
   const [occlusion, setOcclusion] = createSignal(initial.occlusion);
   const [shadowQuality, setShadowQuality] = createSignal(initial.shadowQuality);
   const quality = () => qualityOf({
-    renderer: renderer(), samples: Number(samples()), bounces: Number(bounces()), denoise: denoise(), antialias: antialias(), occlusion: occlusion(), shadowQuality: shadowQuality(),
+    renderer: renderer(), samples: Number(samples()), noiseThreshold: Number(threshold()), bounces: Number(bounces()), denoise: denoise(), antialias: antialias(), occlusion: occlusion(), shadowQuality: shadowQuality(),
   }) ?? "custom";
   const chooseQuality = (value: string) => {
     const level = QUALITY[value as QualityLevel];
     if (!level) return;
     setSamples(String(level.samples));
+    setThreshold(String(level.noiseThreshold));
     setBounces(String(level.bounces));
     setDenoise(level.denoise);
     setAntialias(level.antialias);
@@ -139,6 +142,13 @@ export function RenderSetupDialog(props: {
       if (traced) return setError(`Bounces must be a whole number from ${BOUNCES_RANGE.min} to ${BOUNCES_RANGE.max}.`);
       depth = initial.bounces;
     }
+    let noise = within(threshold(), NOISE_THRESHOLD_RANGE);
+    if (noise === undefined) {
+      if (traced) return setError(`The noise threshold must be from ${NOISE_THRESHOLD_RANGE.min} (none) to ${NOISE_THRESHOLD_RANGE.max}.`);
+      noise = initial.noiseThreshold;
+    }
+    const spread = within(glare(), GLARE_RANGE);
+    if (spread === undefined) return setError(`Glare must be from ${GLARE_RANGE.min} to ${GLARE_RANGE.max} percent.`);
     let stop = within(fStop(), F_STOP_RANGE);
     if (stop === undefined) {
       if (traced && depthOfField()) return setError(`The f-stop must be from ${F_STOP_RANGE.min} to ${F_STOP_RANGE.max}.`);
@@ -148,7 +158,7 @@ export function RenderSetupDialog(props: {
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
       physicalCamera: physicalCamera(), ev: camera ?? initial.ev,
       occlusion: occlusion(), ...(reach === undefined ? {} : { occlusionRadius: reach }), occlusionStrength: share, shadowQuality: shadowQuality(),
-      renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth, denoise: denoise(), depthOfField: depthOfField(), fStop: stop,
+      renderer: renderer(), samples: count, timeLimit: seconds, bounces: depth, noiseThreshold: noise, glare: spread, denoise: denoise(), depthOfField: depthOfField(), fStop: stop,
       timeOutput: timeOutput(), rangeStart: from, rangeEnd: to, everyNth: nth,
     }, render);
   };
@@ -206,11 +216,15 @@ export function RenderSetupDialog(props: {
           <NumberField label="Bounces" value={bounces()} onInput={setBounces} range={BOUNCES_RANGE} step="1" />
         </div>
         <div class="sb-size-row">
+          <NumberField label="Noise threshold" value={threshold()} onInput={setThreshold} range={NOISE_THRESHOLD_RANGE} step="0.005" placeholder="None" />
+        </div>
+        <div class="sb-size-row">
           <Check label="Noise filter" checked={denoise()} onChange={setDenoise} />
           <Check label="Depth of field" checked={depthOfField()} onChange={setDepthOfField} />
           <Show when={depthOfField()}><NumberField label="F-stop" value={fStop()} onInput={setFStop} range={F_STOP_RANGE} step="0.1" /></Show>
         </div>
-        <p class="sb-dialog-note">Every light casts shadows, softened by its Light Radius or Spread; the image refines until it has its samples or its time (0 for no limit).
+        <p class="sb-dialog-note">Every light casts shadows, softened by its Light Radius or Spread; the image refines until it has its samples or its time (0 for no limit),
+          each pixel stopping once its noise is below the threshold (0 refines every pixel to its samples).
           The noise filter smooths what noise is left, less as samples come in; depth of field focuses a Perspective or camera view at its target.</p>
         <Show when={timeOutput() !== "single"}><p class="sb-dialog-note">Each frame of a range traces to its samples or its time in turn.</p></Show>
       </>}>
@@ -230,6 +244,7 @@ export function RenderSetupDialog(props: {
           <Choice label="Tone mapping" options={TONE_OPTIONS} value={toneMapping()} onChange={(value) => setToneMapping(value as ToneMapping)} />
         </label>
         <NumberField label="Exposure (stops)" value={exposure()} onInput={setExposure} range={EXPOSURE_RANGE} step="0.1" />
+        <NumberField label="Glare (percent)" value={glare()} onInput={setGlare} range={GLARE_RANGE} step="1" />
       </div>
       <div class="sb-size-row">
         <Check label="Camera exposure (EV at ISO 100)" checked={physicalCamera()} onChange={setPhysicalCamera} />
@@ -382,14 +397,15 @@ export function FrameBuffer(props: {
   let frame!: HTMLDivElement;
   createEffect(() => frame.replaceChildren(props.result.canvas));
   const size = () => `${props.result.width} × ${props.result.height} pixels`;
-  const note = () => (props.trace ? (props.trace.phase === "done" ? `${size()}, ${props.trace.samples} samples a pixel in ${props.trace.seconds.toFixed(1)} s` : size())
+  const note = () => (props.trace ? (props.trace.phase === "done"
+    ? `${size()}, ${props.trace.refining === undefined ? "" : "up to "}${props.trace.samples} samples a pixel in ${props.trace.seconds.toFixed(1)} s` : size())
     : `${size()} in ${Math.max(1, Math.round(props.result.milliseconds))} ms${props.result.supersample > 1 ? `, antialiased ${props.result.supersample}×` : ""}`);
   return <FloatingWindow title={`Rendered Frame: ${props.viewLabel}`} initial={{ x: 140, y: 88 }} class="sb-frame-buffer" onClose={props.onClose}
     footer={<>
       <span class="sb-frame-note">{note()}</span>
       <Show when={props.trace?.phase !== "done" ? props.trace : undefined}>{(trace) => <>
         <span class="sb-frame-note" role="status">{trace().phase === "preparing" ? "Preparing the scene…"
-          : `Path tracing: ${trace().samples} of ${trace().target} samples, ${Math.floor(trace().seconds)} s`}</span>
+          : `Path tracing: ${trace().samples} of ${trace().target} samples${trace().refining === undefined ? "" : `, ${Math.ceil(trace().refining! * 100)}% of pixels refining`}, ${Math.floor(trace().seconds)} s`}</span>
         <Show when={trace().onStop}>{(stop) => <Button variant="secondary" size="small" onClick={() => stop()()}>Stop</Button>}</Show>
       </>}</Show>
       <Show when={props.sequence}>{(sequence) =>

@@ -11,17 +11,22 @@ import type { Renderer, RenderSettings } from "./scene";
 export const QUALITY_LEVELS = ["draft", "low", "medium", "high", "extra_high"] as const;
 export type QualityLevel = (typeof QUALITY_LEVELS)[number];
 export const QUALITY_LABELS: Readonly<Record<QualityLevel, string>> = { draft: "Draft", low: "Low", medium: "Medium", high: "High", extra_high: "Extra High" };
-type Quality = Pick<RenderSettings, "samples" | "bounces" | "denoise" | "antialias" | "occlusion" | "shadowQuality">;
-/** Medium is how a new scene renders. */
+type Quality = Pick<RenderSettings, "samples" | "noiseThreshold" | "bounces" | "denoise" | "antialias" | "occlusion" | "shadowQuality">;
+/**
+ * Medium is how a new scene renders. The Path Tracer's levels are told by how little noise they leave, each
+ * pixel refining until its noise is below the threshold, with samples enough that few stop for want of them.
+ */
 export const QUALITY: Readonly<Record<QualityLevel, Quality>> = {
-  draft: { samples: 16, bounces: 3, denoise: true, antialias: false, occlusion: false, shadowQuality: 0.5 },
-  low: { samples: 64, bounces: 5, denoise: true, antialias: true, occlusion: false, shadowQuality: 0.5 },
-  medium: { samples: 256, bounces: 8, denoise: true, antialias: true, occlusion: true, shadowQuality: 1 },
-  high: { samples: 1024, bounces: 12, denoise: true, antialias: true, occlusion: true, shadowQuality: 2 },
-  extra_high: { samples: 4096, bounces: 16, denoise: true, antialias: true, occlusion: true, shadowQuality: 4 },
+  draft: { samples: 64, noiseThreshold: 0.08, bounces: 3, denoise: true, antialias: false, occlusion: false, shadowQuality: 0.5 },
+  low: { samples: 256, noiseThreshold: 0.04, bounces: 5, denoise: true, antialias: true, occlusion: false, shadowQuality: 0.5 },
+  medium: { samples: 1024, noiseThreshold: 0.02, bounces: 8, denoise: true, antialias: true, occlusion: true, shadowQuality: 1 },
+  high: { samples: 4096, noiseThreshold: 0.01, bounces: 12, denoise: true, antialias: true, occlusion: true, shadowQuality: 2 },
+  extra_high: { samples: 16384, noiseThreshold: 0.005, bounces: 16, denoise: true, antialias: true, occlusion: true, shadowQuality: 4 },
 };
 /** The settings each renderer's quality is told by. */
-const TOLD_BY: Readonly<Record<Renderer, readonly (keyof Quality)[]>> = { scanline: ["antialias", "occlusion", "shadowQuality"], path_tracer: ["samples", "bounces", "denoise"] };
+const TOLD_BY: Readonly<Record<Renderer, readonly (keyof Quality)[]>> = {
+  scanline: ["antialias", "occlusion", "shadowQuality"], path_tracer: ["samples", "noiseThreshold", "bounces", "denoise"],
+};
 
 /** The level whose settings the renderer's all match, or undefined for settings of one's own (Custom). */
 export function qualityOf(settings: Pick<RenderSettings, keyof Quality | "renderer">): QualityLevel | undefined {

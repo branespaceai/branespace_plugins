@@ -15,7 +15,10 @@ describe("render quality levels", () => {
       for (const renderer of ["scanline", "path_tracer"] as const) expect(qualityOf({ ...DEFAULT_RENDER, ...QUALITY[level], renderer })).toBe(level);
     }
     const samples = QUALITY_LEVELS.map((level) => QUALITY[level].samples), bounces = QUALITY_LEVELS.map((level) => QUALITY[level].bounces);
-    expect([samples, bounces.every((value, index) => index === 0 || value > bounces[index - 1]!)]).toEqual([[16, 64, 256, 1024, 4096], true]);
+    expect([samples, bounces.every((value, index) => index === 0 || value > bounces[index - 1]!)]).toEqual([[64, 256, 1024, 4096, 16384], true]);
+    // The Path Tracer's levels are told by the noise they leave, each half the last's (Draft's twice Low's).
+    expect(QUALITY_LEVELS.map((level) => QUALITY[level].noiseThreshold)).toEqual([0.08, 0.04, 0.02, 0.01, 0.005]);
+    expect([qualityOf({ ...DEFAULT_RENDER, renderer: "path_tracer", noiseThreshold: 0 }), qualityOf({ ...DEFAULT_RENDER, noiseThreshold: 0 })]).toEqual([undefined, "medium"]);
     // A setting of one's own is Custom for its renderer only.
     const own = { ...DEFAULT_RENDER, samples: 300 };
     expect([qualityOf({ ...own, renderer: "path_tracer" }), qualityOf(own)]).toEqual([undefined, "medium"]);

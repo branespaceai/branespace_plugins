@@ -15,6 +15,7 @@ import { MaterialEditor } from "../dialogs/MaterialEditor";
 import { UnwrapEditor } from "../dialogs/UnwrapEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
 import { readHdr } from "../textures/hdr";
+import { ProfileError, readProfile } from "../textures/ies";
 import { ImageError } from "../textures/images";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
@@ -244,6 +245,19 @@ export function App(props: { view?: BraneView }) {
       return image;
     } catch (error) {
       setNotice(`Could not use ${file.name}. ${error instanceof ImageError ? error.message : "The picture could not be read."}`);
+      return undefined;
+    }
+  };
+  /** Light Profile's Choose Profile: an IES file through the Branespace dialog, or undefined with the reason shown. */
+  const chooseProfile = async () => {
+    const file = await session.chooseFile({ prompt: "Choose an IES light profile in the Branespace dialog…", cancelled: "Choosing a profile cancelled." });
+    if (!file) return undefined;
+    try {
+      const profile = await readProfile(file.name, file.blob);
+      setNotice(`${profile.name} now shapes the light in renders.`);
+      return profile;
+    } catch (error) {
+      setNotice(`Could not use ${file.name}. ${error instanceof ProfileError ? error.message : "The profile could not be read."}`);
       return undefined;
     }
   };
@@ -783,7 +797,7 @@ export function App(props: { view?: BraneView }) {
       {/* The Command Panel is as wide as its splitter leaves it, up to all but the viewports' least. */}
       <Splitter orientation="vertical" class="sb-panel-splitter" label="Width of the Command Panel" value={panelWidth()} direction={-1}
         min={MIN_PANEL_WIDTH} max={Math.max(MIN_PANEL_WIDTH, window.innerWidth - 400)} onChange={setPanelWidth} onReset={() => setPanelWidth(PANEL_WIDTH)} />
-      <CommandPanel session={session} tab={panelTab()} width={panelWidth()} creating={editing.creating()} lastCreated={editing.lastCreated()} stack={editing.stack}
+      <CommandPanel session={session} tab={panelTab()} width={panelWidth()} creating={editing.creating()} lastCreated={editing.lastCreated()} stack={editing.stack} chooseProfile={chooseProfile}
         onTab={(tab) => {
           setPanelTab(tab);
           // Adjust Pivot belongs to the Hierarchy tab, as in the classic panel: leaving the tab ends it.

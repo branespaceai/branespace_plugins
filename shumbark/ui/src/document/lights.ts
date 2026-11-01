@@ -3,7 +3,7 @@
  * particle systems are placed by a click like them (their kinds live in geometry/particles). Lights and cameras
  * look along local -Z; a dummy is a box for other objects to hang from. Group heads are named here too.
  */
-import { amount, angle, choice, color, count, flag, length, num, type ParamSpec, type ParamValues } from "../geometry/objects/params";
+import { amount, angle, choice, color, count, flag, length, num, text, type ParamSpec, type ParamValues } from "../geometry/objects/params";
 import { isParticleKind, PARTICLE_TYPES, particleParams, type ParticleKind } from "../geometry/particles/systems";
 import { isWarpKind, WARP_TYPES, type WarpKind } from "../geometry/particles/warps";
 
@@ -20,12 +20,20 @@ export const LIGHT_FILE_KINDS: Readonly<Record<LightKind, string>> = {
 
 /**
  * A light that is off gives no light; hidden lights still shine, as in the classic modeller. Kelvin tints the
- * colour by a colour temperature: 6500 K leaves it as it is, lower is warmer and higher bluer.
+ * colour by a colour temperature: 6500 K leaves it as it is, lower is warmer and higher bluer. Units say how its
+ * strength is given: by the classic Multiplier, or as Intensity in real units, candela (the light of its
+ * brightest direction) or lumens (all the light it gives), and lux for a direct light (the light on a surface
+ * facing it), which the Multiplier then dims. A light in real units falls off with the square of the distance in
+ * metres, as a real one does, whatever its Decay, and a camera exposure (EV) shows it as a camera would.
  */
-const shared: readonly ParamSpec[] = [
-  flag("on", "On", true), color("color", "Color", "#ffffff"), amount("kelvin", "Kelvin", 6500, 1667, 25000), amount("multiplier", "Multiplier", 1, 0, 100),
-  flag("shadows", "Cast Shadows", false),
+const UNIT_CHOICES = [["multiplier", "Multiplier"], ["candela", "Candela"], ["lumens", "Lumens"]] as const;
+const DIRECT_UNIT_CHOICES = [["multiplier", "Multiplier"], ["lux", "Lux"]] as const;
+export const INTENSITY_LIMIT = 1e7;
+const sharedOf = (units: readonly (readonly [string, string])[]): readonly ParamSpec[] => [
+  flag("on", "On", true), color("color", "Color", "#ffffff"), amount("kelvin", "Kelvin", 6500, 1667, 25000), choice("units", "Units", units, "multiplier"),
+  { ...amount("intensity", "Intensity", 1000, 0, INTENSITY_LIMIT), step: 10 }, amount("multiplier", "Multiplier", 1, 0, 100), flag("shadows", "Cast Shadows", false),
 ];
+const shared = sharedOf(UNIT_CHOICES);
 
 /** Omni and spot lights can fade beyond Decay Start, with the distance or with its square; before it they shine at full strength. */
 export const DECAY_TYPES = [["none", "None"], ["inverse", "Inverse"], ["inverse_square", "Inverse Square"]] as const;
@@ -74,12 +82,13 @@ export interface ParamGroup {
   readonly specs: readonly ParamSpec[];
 }
 const general = { title: "General Parameters", specs: shared };
+const generalDirect = { title: "General Parameters", specs: sharedOf(DIRECT_UNIT_CHOICES) };
 const attenuation = { title: "Attenuation", specs: decay };
 const shadowGroup = (size: ParamSpec) => ({ title: "Shadow Parameters", specs: [...shadow, size] });
 export const LIGHT_GROUPS: Readonly<Record<LightKind, readonly ParamGroup[]>> = {
   omni: [general, attenuation, shadowGroup(ball)],
   spot: [general, { title: "Spotlight Parameters", specs: cone }, attenuation, shadowGroup(ball)],
-  directional: [general, shadowGroup(spread)],
+  directional: [generalDirect, shadowGroup(spread)],
   area: [general, { title: "Area Light Parameters", specs: panel }, { title: "Shadow Parameters", specs: shadow }],
   sun: [
     { title: "General Parameters", specs: sunGeneral }, { title: "Sun Position", specs: sunPlace }, { title: "Manual Position", specs: sunManual },
@@ -93,6 +102,34 @@ export const LIGHT_PARAMS: Readonly<Record<LightKind, readonly ParamSpec[]>> = {
   area: LIGHT_GROUPS.area.flatMap((group) => group.specs),
   sun: LIGHT_GROUPS.sun.flatMap((group) => group.specs),
 };
+
+/** Whether a light's strength is in real units: candela, lumens or lux. */
+export const inRealUnits = (params: ParamValues): boolean => ["candela", "lumens", "lux"].includes(text(params, "units"));
+
+/**
+ * Lumens a light gives for each candela of its brightest direction: the solid angle its light fills. An omni
+ * light's is all round (4π), a spot light's its cone, fading across the falloff as its light does, an area
+ * light's panel π (it shines from one side, less towards its edge), and a light profile's its own.
+ */
+export function lumensPerCandela(kind: LightKind, params: ParamValues, profileFlux?: number): number {
+  if (profileFlux !== undefined && (kind === "omni" || kind === "spot")) return profileFlux;
+  if (kind === "area") return Math.PI;
+  if (kind !== "spot") return 4 * Math.PI;
+  const half = (key: string) => Math.cos((num(params, key) * Math.PI) / 360);
+  return 2 * Math.PI * (1 - (half("falloff") + Math.max(half("hotspot"), half("falloff"))) / 2);
+}
+
+/** An Intensity as stored: within its range, to six figures. */
+export const fitIntensity = (value: number): number => Math.min(INTENSITY_LIMIT, Math.max(0, Number(value.toPrecision(6))));
+
+/** After `changed` was set: a change between candela and lumens keeps the light as bright, its Intensity converted. */
+export function keepLightUnits(kind: LightKind, before: ParamValues, params: ParamValues, changed: string, profileFlux?: number): ParamValues {
+  if (changed !== "units") return params;
+  const from = text(before, "units"), to = text(params, "units"), factor = lumensPerCandela(kind, params, profileFlux);
+  if (from === "candela" && to === "lumens") return { ...params, intensity: fitIntensity(num(params, "intensity") * factor) };
+  if (from === "lumens" && to === "candela") return { ...params, intensity: fitIntensity(num(params, "intensity") / factor) };
+  return params;
+}
 
 /** After `changed` was set, moves the other cone angle so the hotspot stays inside the falloff, as the classic spot light does. */
 export function keepSpotCone(params: ParamValues, changed: string): ParamValues {

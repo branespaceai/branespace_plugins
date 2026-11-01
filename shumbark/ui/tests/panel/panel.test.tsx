@@ -177,15 +177,15 @@ describe("Command Panel", () => {
     const { root, session } = mount("modify");
     session.apply("Create FSpot001", (scene) => addNode(scene, nodeFromJson({ id: "n2", kind: "spot_light", name: "FSpot001" })), ["n2"]);
     const titles = () => [...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""));
-    expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Transform"]);
+    expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Light Profile", "Transform"]);
     expect(root.querySelector('.sb-name-color input[type="color"]')).toBeNull();
     const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
-    // Kelvin, Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size, Sample Range and Light Radius, then the transform's nine.
-    expect(inputs.length).toBe(17);
-    inputs[2]!.focus();
-    inputs[2]!.value = "50";
-    inputs[2]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    inputs[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Kelvin, Intensity, Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size, Sample Range and Light Radius, then the transform's nine.
+    expect(inputs.length).toBe(18);
+    inputs[3]!.focus();
+    inputs[3]!.value = "50";
+    inputs[3]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    inputs[3]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     const spot = () => session.scene().nodes[1] as LightNode;
     expect([spot().params.hotspot, spot().params.falloff, session.undoLabel()]).toEqual([50, 50.5, "Change Hotspot (degrees)"]);
     const checks = [...root.querySelectorAll<HTMLLabelElement>(".sb-command-panel .sb-check")];

@@ -3,8 +3,8 @@
  * from the camera, jittered across the pixel (and across the lens for depth of field), bounces through the
  * scene's hierarchy of triangles. At each surface it reads the surface's maps as three.js does (colour, glow,
  * roughness, metalness, an Opacity map's cut-outs, and a Normal or else a Bump map bending the normal in texture
- * space), takes the light it gives off, then a shadow ray to a light or a glowing triangle picked at random (a
- * point on the light's ball, a direction within a direct light's spread, a point on the triangle), the glow
+ * space), takes the light it gives off, then a shadow ray to a light or a glowing triangle picked by its share of
+ * the light (a point on the light's ball, a direction within a direct light's spread, a point on the triangle), the glow
  * weighed against finding it by the bounce (multiple importance sampling), and a new direction from the
  * surface's coat, glossy and diffuse reflection (three.js's physical terms with sheen, the light rough facets lose
  * between them given back, sampled by their visible normals) or its glass (rough reflection and refraction about
@@ -16,11 +16,22 @@
  * applies the exposure and tone mapping three.js renders with and encodes sRGB. Data is read at texel centres.
  */
 import { ShaderChunk } from "three";
+import { GLARE_LEVELS } from "./glare";
 import { SCATTER_SIZE } from "./energy";
-import { SURFACE_FLAGS, SURFACE_TEXELS } from "./traceScene";
+import { PROFILE_PHI, PROFILE_THETA } from "../textures/ies";
+import { LIGHT_TEXELS, SURFACE_FLAGS, SURFACE_TEXELS } from "./traceScene";
 
 /** Texels a row of the data textures holds, a power of two: a texel's place is a mask and a shift away. */
 export const DATA_WIDTH = 2048;
+/**
+ * The most light, in the picture's range after exposure (1 is white), that a path brings in by way of a rough
+ * surface before the one the light reached it by: rarer paths are held there, which takes the brightest specks
+ * (fireflies) out of what diffuse surfaces gather by chance. Light seen directly or reflected straight back, and a
+ * surface's own direct light, are held only within half floats.
+ */
+export const FIREFLY_LIMIT = 16;
+/** Pixels a side of the blocks whose pixels still refining are counted together, for the trace to know when all have stopped. */
+export const REDUCE_BLOCK = 32;
 
 export const VERTEX_SHADER = /* glsl */ `in vec3 position;
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -40,11 +51,12 @@ float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 export const TRACE_SHADER = COMMON + /* glsl */ `
 layout(location = 1) out vec4 outAlbedo;
 layout(location = 2) out vec4 outGuide;
-uniform sampler2D uPrevious, uPreviousAlbedo, uPreviousGuide, uTriangles, uNormals, uUvs, uNodes, uSurfaces, uLights, uEmitters, uEnvironment, uEnvRows, uEnvColumns, uScatter;
+// Sixteen textures at most, as some graphics cards hold: the picture's tables share one, the light profiles the lights'.
+uniform sampler2D uPrevious, uPreviousAlbedo, uPreviousGuide, uStopped, uTriangles, uNormals, uUvs, uNodes, uSurfaces, uLights, uEmitters, uEnvironment, uEnvTables, uScatter;
 uniform sampler2DArray uMaps;
-uniform int uLightCount, uEmitterCount, uSample, uBounces, uSky, uFog;
+uniform int uLightCount, uEmitterCount, uSample, uBounces, uSky, uFog, uProfileStart, uEnvColumnsAt;
 uniform mat4 uCameraWorld, uProjectionInverse;
-uniform float uEpsilon, uSkyLight, uLensRadius, uFocus, uPixelSize, uPixelSpread, uFogNear, uFogFar, uExposure, uEnvTurn, uEnvStrength;
+uniform float uEpsilon, uSkyLight, uLensRadius, uFocus, uPixelSize, uPixelSpread, uFogNear, uFogFar, uExposure, uEnvTurn, uEnvStrength, uPickGlow, uPickEnv;
 uniform vec2 uEnvGrid;
 uniform vec3 uZenith, uHorizon, uGround, uBackground, uAmbient, uFogColor;
 uniform bool uTransparent, uPerspective, uMapped, uEnv;
@@ -341,7 +353,7 @@ vec3 envAt(vec3 d) { return texture(uEnvironment, envUv(d)).rgb * uEnvStrength; 
 float envPdf(vec3 d) {
   vec2 uv = envUv(d);
   int w = int(uEnvGrid.x), h = int(uEnvGrid.y), row = min(int(uv.y * uEnvGrid.y), h - 1), at = row * (w + 1) + min(int(uv.x * uEnvGrid.x), w - 1);
-  return (tableAt(uEnvRows, row + 1) - tableAt(uEnvRows, row)) * (tableAt(uEnvColumns, at + 1) - tableAt(uEnvColumns, at)) * float(w * h)
+  return (tableAt(uEnvTables, row + 1) - tableAt(uEnvTables, row)) * (tableAt(uEnvTables, uEnvColumnsAt + at + 1) - tableAt(uEnvTables, uEnvColumnsAt + at)) * float(w * h)
     / (2.0 * PI * PI * sqrt(max(1.0 - d.z * d.z, 1e-8)));
 }
 /** Where a cumulative table of count + 1 values from start first passes x. */
@@ -353,11 +365,25 @@ int search(sampler2D table, int start, int count, float x) {
   }
   return low;
 }
-/** How many kinds of light direct() chooses among. */
-int lightKinds() { return max(1, int(uLightCount > 0) + int(uEmitterCount > 0) + int(uEnv)); }
+/** A light profile's light in the direction away from it, by its way down and its way across at 0° (see textures/ies.ts). */
+float profileAt(float index, vec3 away, vec3 down, vec3 zero) {
+  float theta = acos(clamp(dot(away, down), -1.0, 1.0)), phi = atan(dot(away, cross(zero, down)), dot(away, zero) + 1e-12);
+  float u = theta / PI * ${PROFILE_THETA - 1}.0, v = (phi < 0.0 ? phi + 2.0 * PI : phi) / (2.0 * PI) * ${PROFILE_PHI - 1}.0;
+  int column = min(int(u), ${PROFILE_THETA - 2}), row = min(int(v), ${PROFILE_PHI - 2}), at = uProfileStart + (int(index) * ${PROFILE_PHI} + row) * ${PROFILE_THETA} + column;
+  // The profiles follow the lights, a value a texel, blended between the four round the way.
+  float a = texel(uLights, at).r, b = texel(uLights, at + 1).r, c = texel(uLights, at + ${PROFILE_THETA}).r, d = texel(uLights, at + ${PROFILE_THETA + 1}).r;
+  return mix(mix(a, b, u - float(column)), mix(c, d, u - float(column)), v - float(row));
+}
 vec3 pointLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo) {
-  int index = min(int(random() * float(uLightCount)), uLightCount - 1);
-  vec4 a = texel(uLights, index * 4), b = texel(uLights, index * 4 + 1), c = texel(uLights, index * 4 + 2), d = texel(uLights, index * 4 + 3);
+  // A light chosen by its running chance (see lightPicks).
+  float u = random();
+  int low = 0, high = uLightCount - 1;
+  while (low < high) {
+    int middle = (low + high) / 2;
+    if (texel(uLights, middle * ${LIGHT_TEXELS} + 3).z < u) low = middle + 1; else high = middle;
+  }
+  int index = low * ${LIGHT_TEXELS};
+  vec4 a = texel(uLights, index), b = texel(uLights, index + 1), c = texel(uLights, index + 2), d = texel(uLights, index + 3), e = texel(uLights, index + 4);
   vec3 wi = a.xyz;
   float reach = FAR, strength = 1.0, pdf;
   if (int(a.w) == 2) {
@@ -374,10 +400,11 @@ vec3 pointLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo) {
     wi = (target - point) / reach;
     strength = 1.0 / max(pow(reach, c.w), 0.01);
     if (int(a.w) == 1) strength *= smoothstep(d.x, d.y, dot(-wi, c.xyz));
+    if (e.w >= 0.0) strength *= profileAt(e.w, -wi, c.xyz, e.xyz);
   }
   vec3 f = bsdf(l, n, wo, wi, pdf);
   if (strength <= 0.0 || max(f.r, max(f.g, f.b)) <= 0.0) return vec3(0.0);
-  return b.rgb * strength * f * abs(dot(n, wi)) * transmittance(offset(point, g, wi), wi, reach) * float(uLightCount);
+  return b.rgb * strength * f * abs(dot(n, wi)) * transmittance(offset(point, g, wi), wi, reach) / (d.w * (1.0 - uPickGlow - uPickEnv));
 }
 vec3 glowLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo, float pick) {
   float u = random();
@@ -405,7 +432,7 @@ vec3 glowLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo, float pick) {
 }
 /** The picture's light from a way chosen by its brightness, weighed against the bounce that could find it. */
 vec3 envLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo, float pick) {
-  int w = int(uEnvGrid.x), h = int(uEnvGrid.y), row = search(uEnvRows, 0, h, random()), column = search(uEnvColumns, row * (w + 1), w, random());
+  int w = int(uEnvGrid.x), h = int(uEnvGrid.y), row = search(uEnvTables, 0, h, random()), column = search(uEnvTables, uEnvColumnsAt + row * (w + 1), w, random());
   vec2 uv = (vec2(float(column), float(row)) + vec2(random(), random())) / uEnvGrid;
   float phi = (uv.x - 0.5) * 2.0 * PI + uEnvTurn, theta = uv.y * PI, scatter;
   vec3 wi = vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
@@ -414,14 +441,26 @@ vec3 envLight(Look l, vec3 point, vec3 g, vec3 n, vec3 wo, float pick) {
   if (!(light > 0.0) || max(f.r, max(f.g, f.b)) <= 0.0) return vec3(0.0);
   return envAt(wi) * f * abs(dot(n, wi)) * (light / (light * light + scatter * scatter)) * transmittance(offset(point, g, wi), wi, FAR);
 }
+/** Direct light from glowing triangles, the picture round the scene or another light, each sought as often as its share (see lightPicks). */
 vec3 direct(Look l, vec3 point, vec3 g, vec3 n, vec3 wo) {
-  int kinds = lightKinds();
-  float pick = 1.0 / float(kinds), choice = random() * float(kinds);
-  if (uEmitterCount > 0) { if (choice < 1.0) return glowLight(l, point, g, n, wo, pick); choice -= 1.0; }
-  if (uEnv) { if (choice < 1.0) return envLight(l, point, g, n, wo, pick); choice -= 1.0; }
-  return uLightCount > 0 ? pointLight(l, point, g, n, wo) * float(kinds) : vec3(0.0);
+  float choice = random();
+  if (choice < uPickGlow) return glowLight(l, point, g, n, wo, uPickGlow);
+  if (choice < uPickGlow + uPickEnv) return envLight(l, point, g, n, wo, uPickEnv);
+  return uLightCount > 0 ? pointLight(l, point, g, n, wo) : vec3(0.0);
 }
+/** Light held at a limit, its colour kept. */
+vec3 held(vec3 v, float limit) { float most = max(v.r, max(v.g, v.b)); return most > limit ? v * (limit / most) : v; }
+/** Light on its way to the camera, exposed, and held at FIREFLY_LIMIT where it came by a rough surface before the last (see there). */
+vec3 exposed(vec3 light, bool rare) { return held(light * uExposure, rare ? ${FIREFLY_LIMIT}.0 : 65504.0); }
 void main() {
+  vec2 here = gl_FragCoord.xy / uSize;
+  // A pixel the noise threshold has stopped keeps its sums as they are.
+  if (texture(uStopped, here).r > 0.0) {
+    outColor = texture(uPrevious, here);
+    outAlbedo = texture(uPreviousAlbedo, here);
+    outGuide = texture(uPreviousGuide, here);
+    return;
+  }
   uvec2 pixel = uvec2(gl_FragCoord.xy);
   seed = hash(pixel.x ^ hash(pixel.y ^ hash(uint(uSample))));
   random();
@@ -440,7 +479,8 @@ void main() {
   vec4 guide = vec4(0.0);
   // segment: how far the path has come since it last scattered, through the faces and cut-outs it passed.
   float alpha = 1.0, lastPdf = 0.0, travelled = 0.0, segment = 0.0, fog = 0.0;
-  bool camera = true, diffused = false, sharp = true;
+  // rough: the path scattered off a rough surface before the last place it scattered; last: it did there.
+  bool camera = true, diffused = false, sharp = true, rough = false, last = false;
   int bounce = 0;
   for (int step = 0; step < 96; step++) {
     float t; vec2 at;
@@ -451,9 +491,9 @@ void main() {
       } else {
         if (uEnv) {
           vec3 seen = envAt(direction);
-          if (!sharp) { float light = envPdf(direction) / float(lightKinds()); seen *= lastPdf * lastPdf / (lastPdf * lastPdf + light * light); }
-          radiance += throughput * (seen + (diffused ? uAmbient : vec3(0.0)));
-        } else radiance += throughput * escape(direction, diffused);
+          if (!sharp) { float light = envPdf(direction) * uPickEnv; seen *= lastPdf * lastPdf / (lastPdf * lastPdf + light * light); }
+          radiance += exposed(throughput * (seen + (diffused ? uAmbient : vec3(0.0))), rough);
+        } else radiance += exposed(throughput * escape(direction, diffused), rough);
         // Fog hides what lies behind, as in the scanline renderer.
         if (camera) fog = 1.0;
       }
@@ -494,27 +534,28 @@ void main() {
     camera = false;
     vec3 glow = look.glow;
     if (edge1.w > 0.0 && !sharp) {
-      float light = edge1.w * segment * segment / max(abs(dot(geometric, direction)), 1e-6) / float(lightKinds());
+      float light = edge1.w * segment * segment / max(abs(dot(geometric, direction)), 1e-6) * uPickGlow;
       glow *= lastPdf * lastPdf / (lastPdf * lastPdf + light * light);
     }
-    radiance += throughput * glow;
+    radiance += exposed(throughput * glow, rough);
     // A light's face takes in what reaches it.
     if (s.face || bounce > uBounces) break;
     vec3 wo = -direction;
     if (dot(n, wo) <= 0.0) n = g;
     // Glass as often as the surface lets light through: entering, the index of the outside over the glass's.
     if (random() < s.transmission) look.eta = s.thin || front ? 1.0 / s.ior : s.ior;
-    radiance += throughput * direct(look, point, g, n, wo);
+    radiance += exposed(throughput * direct(look, point, g, n, wo), rough || last);
     float nv = max(dot(n, wo), 1e-6), pdf, pick = random();
     vec3 chance = lobes(look, nv);
     // Glass, the coat's reflection or the surface's own, or else its diffuse light.
     bool glossy = look.eta > 0.0 || pick < chance.x + chance.y;
     vec3 wi;
+    float lobe = 1.0;
     if (glossy) {
       vec3 t1, t2;
       basis(n, t1, t2);
-      float rough = look.eta <= 0.0 && pick < chance.x ? look.coatRoughness : look.roughness;
-      vec3 h = visibleNormal(vec3(dot(wo, t1), dot(wo, t2), dot(wo, n)), rough * rough);
+      lobe = look.eta <= 0.0 && pick < chance.x ? look.coatRoughness : look.roughness;
+      vec3 h = visibleNormal(vec3(dot(wo, t1), dot(wo, t2), dot(wo, n)), lobe * lobe);
       h = t1 * h.x + t2 * h.y + n * h.z;
       wi = reflect(-wo, h);
       // Glass lets through what its facet does not reflect: bent, or straight on through a thin pane.
@@ -529,6 +570,8 @@ void main() {
     vec3 f = bsdf(look, n, wo, wi, pdf);
     if (!(pdf > 0.0)) break;
     throughput *= f * abs(dot(n, wi)) / pdf;
+    rough = rough || last;
+    last = lobe > 0.1;
     origin = offset(point, g, wi);
     direction = wi;
     segment = 0.0;
@@ -543,37 +586,78 @@ void main() {
     }
   }
   if (any(isnan(radiance)) || any(isinf(radiance))) radiance = vec3(0.0);
-  if (uFog > 0) radiance = mix(radiance, uFogColor, fog);
-  // Exposed here, so every sum stays in the range half floats hold, whatever units the lights are in.
-  radiance = min(radiance * uExposure, vec3(64.0));
-  vec2 here = gl_FragCoord.xy / uSize;
+  // Exposed as it came in, so every sum stays in the range half floats hold, whatever units the lights are in.
+  if (uFog > 0) radiance = mix(radiance, uFogColor * uExposure, fog);
+  radiance = held(radiance, 65504.0);
   float brightness = luminance(radiance);
   outColor = texture(uPrevious, here) + vec4(radiance, alpha);
   outAlbedo = texture(uPreviousAlbedo, here) + vec4(albedo, brightness * brightness);
   outGuide = texture(uPreviousGuide, here) + guide;
 }`;
 
-/** The noise filter's first pass: the light over the surface colour, and the spread of its mean. */
-export const PREPARE_SHADER = COMMON + /* glsl */ `
-uniform sampler2D uSum, uAlbedoSum;
+/** Each pixel's samples: as many as the passes, or as many as it had when the noise threshold stopped it. */
+const SAMPLES = /* glsl */ `uniform sampler2D uStopped;
 uniform float uSamples;
+float samplesAt(vec2 at) { float stopped = texture(uStopped, at).r; return stopped > 0.0 ? stopped : uSamples; }
+`;
+
+/** The noise filter's first pass: the light over the surface colour, and the spread of its mean. */
+export const PREPARE_SHADER = COMMON + SAMPLES + /* glsl */ `
+uniform sampler2D uSum, uAlbedoSum;
 void main() {
   vec2 at = gl_FragCoord.xy / uSize;
-  vec4 sum = texture(uSum, at) / uSamples, albedo = texture(uAlbedoSum, at) / uSamples;
+  float n = samplesAt(at);
+  vec4 sum = texture(uSum, at) / n, albedo = texture(uAlbedoSum, at) / n;
   vec3 base = max(albedo.rgb, vec3(0.01));
   float mean = luminance(sum.rgb), scale = max(luminance(base), 0.01);
-  // The spread is held within half floats: an infinite one would make the sums of the pixels round it NaN.
-  outColor = vec4(sum.rgb / base, min(max(0.0, albedo.a - mean * mean) / uSamples / (scale * scale), 60000.0));
+  // Light and spread are held within half floats: an infinite spread would make the sums of the pixels round it NaN.
+  outColor = vec4(min(sum.rgb / base, vec3(65504.0)), min(max(0.0, albedo.a - mean * mean) / n / (scale * scale), 60000.0));
+}`;
+
+/**
+ * Which pixels stop: each that has not keeps refining until its noise and its neighbours' is below the
+ * threshold, the standard error of its mean brightness over the square root of that brightness, as eyes see
+ * noise; it then keeps the samples it had, stopped from then on.
+ */
+export const CONVERGE_SHADER = COMMON + SAMPLES + /* glsl */ `
+uniform sampler2D uSum, uAlbedoSum;
+uniform float uThreshold;
+float noiseAt(vec2 p) {
+  vec2 at = (clamp(p, vec2(0.0), uSize - 1.0) + 0.5) / uSize;
+  float n = samplesAt(at), mean = luminance(texture(uSum, at).rgb) / n, square = texture(uAlbedoSum, at).a / n;
+  return sqrt(max(square - mean * mean, 0.0) / n) / sqrt(mean + 1e-3);
+}
+void main() {
+  vec2 p = floor(gl_FragCoord.xy);
+  float stopped = texture(uStopped, (p + 0.5) / uSize).r, worst = 0.0;
+  if (stopped == 0.0) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) worst = max(worst, noiseAt(p + vec2(float(dx), float(dy))));
+  outColor = vec4(stopped > 0.0 ? stopped : worst < uThreshold ? uSamples : 0.0, 0.0, 0.0, 1.0);
+}`;
+
+/** How many pixels of each block of REDUCE_BLOCK a side still refine; uSize is the blocks', uFrom the picture's. */
+export const REDUCE_SHADER = COMMON + /* glsl */ `
+uniform sampler2D uStopped;
+uniform vec2 uFrom;
+void main() {
+  vec2 start = floor(gl_FragCoord.xy) * ${REDUCE_BLOCK}.0;
+  float refining = 0.0;
+  for (int y = 0; y < ${REDUCE_BLOCK}; y++) {
+    for (int x = 0; x < ${REDUCE_BLOCK}; x++) {
+      vec2 p = start + vec2(float(x), float(y));
+      if (p.x < uFrom.x && p.y < uFrom.y && texture(uStopped, (p + 0.5) / uFrom).r == 0.0) refining += 1.0;
+    }
+  }
+  outColor = vec4(refining, 0.0, 0.0, 1.0);
 }`;
 
 /** One pass of the edge-avoiding wavelet filter, its taps uStep pixels apart. */
-export const FILTER_SHADER = COMMON + /* glsl */ `
+export const FILTER_SHADER = COMMON + SAMPLES + /* glsl */ `
 uniform sampler2D uInput, uGuideSum;
-uniform float uSamples, uStep;
+uniform float uStep;
 vec3 normalOf(vec4 guide) { return dot(guide.xyz, guide.xyz) > 1e-8 ? normalize(guide.xyz) : vec3(0.0); }
 void main() {
   vec2 p = floor(gl_FragCoord.xy);
-  vec4 centre = texture(uInput, (p + 0.5) / uSize), guide = texture(uGuideSum, (p + 0.5) / uSize) / uSamples;
+  vec4 centre = texture(uInput, (p + 0.5) / uSize), guide = texture(uGuideSum, (p + 0.5) / uSize) / samplesAt((p + 0.5) / uSize);
   vec3 normal = normalOf(guide);
   float sigma = 4.0 * sqrt(max(centre.a, 0.0)) + 1e-4, weights = 0.0, spread = 0.0;
   vec3 total = vec3(0.0);
@@ -581,7 +665,7 @@ void main() {
     for (int dx = -2; dx <= 2; dx++) {
       vec2 q = p + vec2(float(dx), float(dy)) * uStep;
       if (q.x < 0.0 || q.y < 0.0 || q.x >= uSize.x || q.y >= uSize.y) continue;
-      vec4 other = texture(uInput, (q + 0.5) / uSize), near = texture(uGuideSum, (q + 0.5) / uSize) / uSamples;
+      vec4 other = texture(uInput, (q + 0.5) / uSize), near = texture(uGuideSum, (q + 0.5) / uSize) / samplesAt((q + 0.5) / uSize);
       vec3 otherNormal = normalOf(near);
       float w = (dx == 0 ? 0.375 : abs(dx) == 1 ? 0.25 : 0.0625) * (dy == 0 ? 0.375 : abs(dy) == 1 ? 0.25 : 0.0625);
       w *= exp(-abs(luminance(other.rgb) - luminance(centre.rgb)) / sigma);
@@ -599,17 +683,21 @@ void main() {
 }`;
 
 /** None, Neutral, AgX and Filmic, as the display shader numbers them. */
-export const DISPLAY_SHADER = COMMON + ShaderChunk.tonemapping_pars_fragment + ShaderChunk.colorspace_pars_fragment + /* glsl */ `
-uniform sampler2D uSum, uAlbedoSum, uFiltered;
-uniform float uSamples;
+export const DISPLAY_SHADER = COMMON + SAMPLES + ShaderChunk.tonemapping_pars_fragment + ShaderChunk.colorspace_pars_fragment + /* glsl */ `
+uniform sampler2D uSum, uAlbedoSum, uFiltered, uGlared;
 uniform int uToneMapping;
-uniform bool uDenoised;
+uniform bool uDenoised, uLinear;
+uniform float uGlare;
 void main() {
   vec2 at = gl_FragCoord.xy / uSize;
-  vec4 sum = texture(uSum, at) / uSamples;
-  vec3 color = uDenoised ? texture(uFiltered, at).rgb * max(texture(uAlbedoSum, at).rgb / uSamples, vec3(0.01)) : sum.rgb;
+  float n = samplesAt(at);
+  vec4 sum = texture(uSum, at) / n;
+  vec3 color = uDenoised ? texture(uFiltered, at).rgb * max(texture(uAlbedoSum, at).rgb / n, vec3(0.01)) : sum.rgb;
   float alpha = clamp(sum.a, 0.0, 1.0);
   color = alpha > 0.0 ? color / alpha : vec3(0.0);
+  // The light as it is, for glare to spread (see glare.ts); then with its share of the spread light.
+  if (uLinear) { outColor = vec4(min(color, vec3(65504.0)), 1.0); return; }
+  if (uGlare > 0.0) color = mix(color, texture(uGlared, at).rgb / ${GLARE_LEVELS}.0, uGlare);
   color = uToneMapping == 1 ? NeutralToneMapping(color) : uToneMapping == 2 ? AgXToneMapping(color) : uToneMapping == 3 ? ACESFilmicToneMapping(color) : LinearToneMapping(color);
   outColor = sRGBTransferOETF(vec4(color, alpha));
 }`;

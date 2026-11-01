@@ -8,23 +8,26 @@
  * shows in renders adds its glowing face.
  */
 import {
-  AmbientLight, BackSide, Box3, Color, DirectionalLight, DoubleSide, Fog, FogExp2, LinearSRGBColorSpace, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, OrthographicCamera,
-  PerspectiveCamera, PlaneGeometry, PointLight, Scene as ThreeScene, Sphere, SpotLight, SRGBColorSpace, Vector2, Vector3, type BufferAttribute,
-  type BufferGeometry, type Light, type Texture,
+  AmbientLight, BackSide, Box3, Color, DataTexture, DataUtils, DirectionalLight, DoubleSide, Fog, FogExp2, HalfFloatType, LinearFilter, LinearSRGBColorSpace, Mesh,
+  MeshBasicMaterial, MeshPhysicalMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, PointLight, RedFormat, Scene as ThreeScene, Sphere, SpotLight,
+  SRGBColorSpace, Vector2, Vector3, Vector4, type BufferAttribute, type BufferGeometry, type Camera, type Light, type Texture,
 } from "three";
 import { MAP_AMOUNTS, MATERIAL_PARAMS, materialLooks, NORMAL_FLIP, physical, type Material } from "../document/materials";
 import { isGeometry, type LightNode, type Vec3 } from "../document/nodes";
-import type { Scene } from "../document/scene";
-import { transformMatrix } from "../document/transforms";
+import type { Scene, Units } from "../document/scene";
+import { rotationQuaternion, transformMatrix } from "../document/transforms";
 import { geometryMatrix } from "../hierarchy/links";
 import { shownMesh } from "../hierarchy/world";
 import { bool, defaults, num, type ParamValues } from "../geometry/objects/params";
 import type { MapTextures } from "../textures/cache";
+import { PROFILE_THETA, profileGrid, type ProfileGrid } from "../textures/ies";
 import type { MapSlot } from "../textures/maps";
 import { colorCube, pictureAt, pictureCube, pictureScale, skyColor, skyCube } from "../textures/environment";
 import { sceneBounds } from "../viewports/extents";
 import { aimDefaultLight, ambientLight, DEFAULT_LIGHTING, environmentPicture, panelGlow, sceneLightNodes, skyLight, threeLight } from "./lighting";
 import { bumpScale, shadedGeometry } from "../viewports/objects";
+import { SUN_SPREAD } from "./daylight";
+import { patchSurface, pointLightOrder, shadowSoftness, type ProfileUniforms } from "./softShadows";
 
 export const SHADOW_MAP_SIZE = 2048;
 /** The most a shadow quality above 1 grows a shadow map to, pixels a side, unless the light asks for more: an omni light's is six maps. */
@@ -41,8 +44,9 @@ export interface Reflective {
 
 export interface RenderScene {
   readonly scene: ThreeScene;
-  /** A sphere around everything that renders, for camera ranges. */
+  /** A sphere around everything that renders, for camera ranges, and the box round it (empty without objects). */
   readonly bounds: Sphere;
+  readonly box: Box3;
   readonly reflective: readonly Reflective[];
   /** What lies behind the objects, which reflections see even when the render leaves it out. */
   readonly behind: Color | Texture;
@@ -149,7 +153,7 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
     root.environmentIntensity = pictured ? scale : lit!.light / 100;
   }
   const materials = new Map(scene.materials.map((material) => [material.id, material]));
-  const reflective: Reflective[] = [];
+  const reflective: Reflective[] = [], physicals: MeshPhysicalMaterial[] = [];
   for (const node of scene.nodes) {
     if (!isGeometry(node) || node.hidden) continue;
     const shown = shownMesh(scene, node);
@@ -173,6 +177,7 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
       return surface;
     });
     mesh.material = surfaces;
+    physicals.push(...surfaces);
     mesh.castShadow = mesh.receiveShadow = options.shadows;
     root.add(mesh);
     disposables.push(geometry, ...surfaces);
@@ -188,14 +193,14 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   if (lights.length > 0 || lit || pictured) {
     root.add(ambientLight(scene));
     for (const node of lights) {
-      const light = threeLight(node);
+      const light = threeLight(node, scene.units, true);
       if (!light) continue;
       root.add(light);
       if (light instanceof SpotLight || light instanceof DirectionalLight) root.add(light.target);
-      if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius, node.params, options.maxShadowSize, options.shadowQuality);
+      if (options.shadows && bool(node.params, "shadows")) castShadows(light, bounds.center, radius, node.params, lightSize(node), options.maxShadowSize, options.shadowQuality);
       disposables.push(light);
       if (node.kind === "area" && bool(node.params, "visible")) {
-        const face = panelFace(node);
+        const face = panelFace(node, scene.units);
         root.add(face);
         disposables.push(face.geometry, face.material);
       }
@@ -206,7 +211,84 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
     aimDefaultLight(fill, options.frame, "fill");
     root.add(new AmbientLight(0xffffff, DEFAULT_LIGHTING.ambient), key, fill);
   }
-  return { scene: root, bounds: new Sphere(bounds.center, radius), reflective, behind, dispose: () => { for (const item of disposables) item.dispose(); } };
+  const profiles = profileUniforms(root, lights, disposables);
+  for (const surface of physicals) patchSurface(surface, profiles);
+  return {
+    scene: root, bounds: new Sphere(bounds.center, radius), box: box ? new Box3(new Vector3(...box.min), new Vector3(...box.max)) : new Box3(), reflective, behind,
+    dispose: () => { for (const item of disposables) item.dispose(); },
+  };
+}
+
+/**
+ * The light profiles the render's point lights shine by, in the order three.js numbers them, each with its way
+ * down and its way across at 0° in the world (its local -Z and +X); none when no light has one.
+ */
+function profileUniforms(root: ThreeScene, lights: readonly LightNode[], disposables: { dispose(): void }[]): ProfileUniforms | undefined {
+  const nodes = new Map(lights.map((node) => [node.id, node]));
+  const points = pointLightOrder(root.children.filter((child): child is PointLight => child instanceof PointLight));
+  const grids: ProfileGrid[] = [], down: Vector4[] = [], zero: Vector3[] = [];
+  for (const light of points) {
+    const node = nodes.get(light.name), grid = node && (node.kind === "omni" || node.kind === "spot") ? profileGrid(node.profile) : undefined;
+    if (!node || !grid) { down.push(new Vector4(0, 0, 0, -1)); zero.push(new Vector3()); continue; }
+    const turn = rotationQuaternion(node.transform.rotation), place = grids.indexOf(grid) >= 0 ? grids.indexOf(grid) : grids.push(grid) - 1;
+    const way = new Vector3(0, 0, -1).applyQuaternion(turn);
+    down.push(new Vector4(way.x, way.y, way.z, place));
+    zero.push(new Vector3(1, 0, 0).applyQuaternion(turn));
+  }
+  if (grids.length === 0) return undefined;
+  const values = new Uint16Array(grids.length * grids[0]!.values.length);
+  grids.forEach((grid, index) => values.set(Array.from(grid.values, (value) => DataUtils.toHalfFloat(value)), index * grid.values.length));
+  const texture = new DataTexture(values, PROFILE_THETA, values.length / PROFILE_THETA, RedFormat, HalfFloatType);
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  disposables.push(texture);
+  return { shumbarkProfiles: { value: texture }, shumbarkProfileDown: { value: down }, shumbarkProfileZero: { value: zero } };
+}
+
+/** How large a light is to its shadow: a radius in scene units, or for a direct light the tangent of half the angle it spans (see softShadows.ts). */
+function lightSize(node: LightNode): number {
+  if (node.kind === "sun") return Math.tan((SUN_SPREAD * Math.PI) / 360);
+  if (node.kind === "directional") return Math.tan((num(node.params, "spread") * Math.PI) / 360);
+  if (node.kind !== "area") return num(node.params, "light_radius");
+  const [sx, sy] = node.transform.scale;
+  // A disc of the panel's area.
+  return Math.sqrt((num(node.params, "width") * num(node.params, "length") * Math.abs(sx * sy)) / Math.PI);
+}
+
+/**
+ * Fits each direct light's shadow map, a Daylight's sun among them, to what the camera sees of the objects: across
+ * the light, to the part of the scene within the view; along it, to all of the scene, so that what lies out of view
+ * still casts its shadow into it. A large scene's sun shadows then keep their detail where the camera looks.
+ * Scenes with reflections keep the whole scene, which reflections may show.
+ */
+export function fitSunShadows(built: RenderScene, camera: Camera): void {
+  if (built.box.isEmpty() || built.reflective.length > 0) return;
+  const { min, max } = built.box;
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z));
+  camera.updateMatrixWorld();
+  const depth = (point: Vector3) => -point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+  const deepest = Math.max(...corners.map(depth));
+  // The view's edges from its near plane to as deep as the objects reach.
+  const view = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([x, y]) => {
+    const near = new Vector3(x, y, -1).unproject(camera), far = new Vector3(x, y, 1).unproject(camera);
+    const [from, to] = [depth(near), depth(far)];
+    return [near, near.clone().lerp(far, to > from ? Math.min(1, Math.max(0, (deepest - from) / (to - from))) : 1)];
+  });
+  built.scene.traverse((object) => {
+    if (!(object instanceof DirectionalLight) || !object.castShadow) return;
+    const lens = object.shadow.camera as OrthographicCamera;
+    lens.position.copy(object.position);
+    lens.lookAt(object.target.position);
+    lens.updateMatrixWorld();
+    const across = (points: readonly Vector3[]) => new Box3().setFromPoints(points.map((point) => point.clone().applyMatrix4(lens.matrixWorldInverse)));
+    const whole = across(corners), seen = across(view);
+    const [left, right, bottom, top] = [Math.max(whole.min.x, seen.min.x), Math.min(whole.max.x, seen.max.x), Math.max(whole.min.y, seen.min.y), Math.min(whole.max.y, seen.max.y)];
+    if (!(right > left && top > bottom)) return;
+    const pad = Math.max(right - left, top - bottom) * 0.02;
+    Object.assign(lens, { left: left - pad, right: right + pad, bottom: bottom - pad, top: top + pad });
+    lens.updateProjectionMatrix();
+    soften(object, Number(object.userData.shadowSize ?? 0), Number(object.userData.sampleRange ?? 0), 0);
+  });
 }
 
 const skyRgb = (sky: NonNullable<Scene["environment"]["sky"]>, z: number) => skyColor(sky, z).map((channel) => channel / 255) as [number, number, number];
@@ -215,8 +297,8 @@ const skyRgb = (sky: NonNullable<Scene["environment"]["sky"]>, z: number) => sky
  * An area light's face as renders see it: its panel glowing on the side it shines to. It casts no shadow, and the
  * Path Tracer, which shines the light from the panel itself, leaves it out (its user data says `panel`).
  */
-function panelFace(node: LightNode): Mesh<PlaneGeometry, MeshBasicMaterial> {
-  const face = new Mesh(new PlaneGeometry(num(node.params, "width"), num(node.params, "length")), new MeshBasicMaterial({ color: panelGlow(node), side: BackSide }));
+function panelFace(node: LightNode, units: Units): Mesh<PlaneGeometry, MeshBasicMaterial> {
+  const face = new Mesh(new PlaneGeometry(num(node.params, "width"), num(node.params, "length")), new MeshBasicMaterial({ color: panelGlow(node, units), side: BackSide }));
   face.matrixAutoUpdate = false;
   face.matrix.copy(transformMatrix(node.transform));
   face.userData.panel = true;
@@ -225,20 +307,18 @@ function panelFace(node: LightNode): Mesh<PlaneGeometry, MeshBasicMaterial> {
 
 /**
  * Shadow maps of the light's Shadow Map Size times the render's shadow quality (grown at most to a limit the
- * light's own size may pass, and within what the renderer holds), softened across its Sample Range, that cover
- * the objects from where the light stands, with biases scaled to their size.
+ * light's own size may pass, and within what the renderer holds) that cover the objects from where the light
+ * stands, softened by the light's size or else across its Sample Range (see softShadows.ts).
  */
-function castShadows(light: Light, center: Vector3, radius: number, params: ParamValues, maxSize = Infinity, quality = 1): void {
+function castShadows(light: Light, center: Vector3, radius: number, params: ParamValues, size: number, maxSize = Infinity, quality = 1): void {
   if (!(light instanceof DirectionalLight || light instanceof SpotLight || light instanceof PointLight)) return;
   light.castShadow = true;
   const shadow = light.shadow;
   const own = num(params, "shadow_map_size") || SHADOW_MAP_SIZE;
   const grown = quality > 1 ? Math.min(own * quality, Math.max(own, light instanceof PointLight ? SHADOW_GROWTH_LIMIT.omni : SHADOW_GROWTH_LIMIT.other)) : own * quality;
-  const size = Math.min(Math.max(128, Math.round(grown)), maxSize);
-  shadow.mapSize.set(size, size);
-  shadow.radius = num(params, "sample_range");
-  shadow.bias = -0.0002;
-  shadow.normalBias = (radius * 2 * 1.5) / size;
+  const pixels = Math.min(Math.max(128, Math.round(grown)), maxSize);
+  shadow.mapSize.set(pixels, pixels);
+  const sampleRange = num(params, "sample_range");
   if (light instanceof DirectionalLight) {
     // Only its direction matters, so the shadow camera stands back from the objects along it.
     const direction = light.target.position.clone().sub(light.position).normalize();
@@ -247,6 +327,7 @@ function castShadows(light: Light, center: Vector3, radius: number, params: Para
     const camera = shadow.camera as OrthographicCamera;
     Object.assign(camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: radius * 0.5, far: radius * 3.5 });
     camera.updateProjectionMatrix();
+    soften(light, size, sampleRange, 0);
     return;
   }
   const toward = center.clone().sub(light.position), distance = toward.length();
@@ -267,4 +348,28 @@ function castShadows(light: Light, center: Vector3, radius: number, params: Para
   camera.near = Math.max(radius * 2e-3, nearest);
   camera.far = distance + radius;
   camera.updateProjectionMatrix();
+  soften(light, size, sampleRange, Math.max(distance, radius));
+}
+
+/**
+ * A light's shadow softness for its size (see softShadows.ts), and its shadow offsets in real distances: each point
+ * steps a map texel off its surface, as wide as a texel is where the objects are (`reach` from a spot or omni
+ * light; a direct light's are one size everywhere), and its depth comes half a texel nearer the light, so that a
+ * nearby near plane does not push shadows away from what casts them.
+ */
+function soften(light: DirectionalLight | SpotLight | PointLight, size: number, sampleRange: number, reach: number): void {
+  Object.assign(light.userData, { shadowSize: size, sampleRange });
+  const shadow = light.shadow, camera = shadow.camera, pixels = shadow.mapSize.x;
+  shadow.radius = shadowSoftness(light, size, sampleRange);
+  if (camera instanceof OrthographicCamera) {
+    const texel = (camera.right - camera.left) / pixels;
+    shadow.normalBias = texel;
+    shadow.bias = (-0.5 * texel) / (camera.far - camera.near);
+    return;
+  }
+  const lens = camera as PerspectiveCamera, at = Math.max(reach, lens.near);
+  const texel = (light instanceof SpotLight ? 2 * at * Math.tan(light.angle * light.shadow.focus) : 2 * at) / pixels;
+  shadow.normalBias = texel;
+  // A point light's depth offset is a share of the distance (see softShadows.ts); a perspective depth changes by near × far / ((far - near) × distance²) a unit.
+  shadow.bias = light instanceof PointLight ? -1 / pixels : (-0.5 * texel * lens.near * lens.far) / ((lens.far - lens.near) * at * at);
 }

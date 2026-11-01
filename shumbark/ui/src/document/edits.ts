@@ -1,10 +1,11 @@
 /** Pure scene edits; each returns a new scene and shares every node it does not change. */
-import type { ParamValue } from "../geometry/objects/params";
+import { text, type ParamValue } from "../geometry/objects/params";
 import { releaseFor, targetsOf, withTargets } from "../hierarchy/controllers";
 import { dropEmptyGroups, relink } from "../hierarchy/linking";
 import { ancestorsOf, parentOf } from "../hierarchy/links";
 import { skinWithout } from "../hierarchy/skin";
-import { keepSpotCone, targetName } from "./lights";
+import { profileGrid, type LightProfile } from "../textures/ies";
+import { fitIntensity, keepLightUnits, keepSpotCone, targetName } from "./lights";
 import { namedMaterials, type Material } from "./materials";
 import {
   isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type LoftNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
@@ -176,7 +177,24 @@ export function setParam(scene: Scene, id: string, key: string, value: ParamValu
   return updateObject(scene, id, (node) => {
     if (node.type === "mesh" || node.type === "group" || node.type === "target" || node.params[key] === value) return node;
     const params = { ...node.params, [key]: value };
-    return { ...node, params: node.type === "light" && node.kind === "spot" ? keepSpotCone(params, key) : params };
+    if (node.type !== "light") return { ...node, params };
+    const coned = node.kind === "spot" ? keepSpotCone(params, key) : params;
+    return { ...node, params: keepLightUnits(node.kind, node.params, coned, key, profileGrid(node.profile)?.flux) };
+  });
+}
+
+/**
+ * Gives an omni or spot light a light profile, or takes its profile away. A light in candela or lumens takes the
+ * profile's own intensity in them, so that it shines as the fixture the file measured.
+ */
+export function setLightProfile(scene: Scene, id: string, profile: LightProfile | undefined): Scene {
+  return updateObject(scene, id, (node) => {
+    if (node.type !== "light" || (node.kind !== "omni" && node.kind !== "spot") || node.profile?.sha256 === profile?.sha256) return node;
+    const { profile: _, ...rest } = node;
+    if (!profile) return rest;
+    const grid = profileGrid(profile), units = text(node.params, "units");
+    const intensity = !grid ? undefined : units === "candela" ? grid.peak : units === "lumens" ? grid.peak * grid.flux : undefined;
+    return { ...rest, profile, ...(intensity === undefined ? {} : { params: { ...node.params, intensity: fitIntensity(intensity) } }) };
   });
 }
 

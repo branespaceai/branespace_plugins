@@ -4,12 +4,12 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.43 is an R&D preview: you can build scenes from the standard
+Release 0.0.44 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
 with maps in every channel, reflections, glass, coats and sheen (or pick ready-made ones), light them with
-lights and a sky, place
+lights in real units, real fixtures' light profiles and a sky, place
 cameras and aim them at targets, link objects into hierarchies, groups and
 bone chains you pose with IK and skin meshes to, spray particles and
 ripple surfaces with space warps, send objects along paths, animate them with
@@ -18,7 +18,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.43
+## What works in 0.0.44
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -169,12 +169,20 @@ to other programs.
   into it; drag for a target one, from where it stands to the target on the
   plane that it then always shines at. Each has
   On, Color, Kelvin (a colour temperature that tints the colour: 6500
-  leaves it as it is, lower is warmer), Multiplier and Cast Shadows
-  (General Parameters) and, for
-  renders, Shadow Map Size and Sample Range (Shadow Parameters), which
-  softens shadow edges, and, for the Path Tracer, Light Radius (omni and
-  spot) or Spread in degrees (direct): the size the light shines from,
-  which softens its shadows as a real lamp's or the sun's; a spot light
+  leaves it as it is, lower is warmer), Units, Intensity, Multiplier and
+  Cast Shadows (General Parameters). Units give its strength by the classic
+  Multiplier, or as Intensity in real units: candela (the light of its
+  brightest direction) or lumens (all the light it gives; a spot light's
+  go into its cone), or lux for a direct light, which the Multiplier then
+  dims. A light in real units falls off with the square of the distance in
+  metres, whatever its Decay, as a real one does, and a camera exposure
+  (EV) shows it as a camera would; changing between candela and lumens
+  keeps it as bright. For renders each light also has Shadow Map Size and
+  Sample Range (Shadow Parameters), which softens shadow edges, and Light
+  Radius (omni and spot) or Spread in degrees (direct): the size the light
+  shines from, which softens its shadows in both renderers as a real
+  lamp's or the sun's do, sharp where objects touch and softer further
+  away (area lights and the sun soften by their own size); a spot light
   also has Hotspot and Falloff, and a
   selected spot shows its cones. Omni and spot lights fade with distance
   only when their Decay (Attenuation) is Inverse or Inverse Square, and then
@@ -197,7 +205,15 @@ to other programs.
   background colour or the environment's sky. The first Daylight in a
   scene sets Render Setup to a camera exposure of EV 15 and AgX tone
   mapping, as a sunny day needs, and the viewports follow that exposure.
-  The Path Tracer shines the sun from its half-degree disc. Hidden lights
+  The Path Tracer shines the sun from its half-degree disc. Omni and spot
+  lights can shine by a light profile (Light Profile > Choose Profile…):
+  an IES file of a real fixture, chosen through the Branespace dialog and
+  saved in the scene, which shapes the light in renders as the fixture
+  measured it. Its brightest direction gets the light's intensity, a light
+  in candela or lumens takes the file's own, and on a spot light the
+  profile takes the place of the cone; the viewports show the light
+  without it. This release reads type C photometry, which nearly every
+  luminaire's file has, and leaves a lamp's tilt out. Hidden lights
   still shine. Once the scene has a
   light, or a sky that lights it, the viewports and renders use those
   instead of the default lights.
@@ -482,14 +498,15 @@ to other programs.
   Video, VP9 or VP8, where the browser can encode video). A viewport looking through a camera follows the
   camera's keys. Render Setup's Quality (Draft, Low, Medium, High or Extra
   High) fills the settings that trade time for quality: the Path Tracer's
-  samples, bounces and noise filter, and the scanline renderer's
+  noise threshold, samples, bounces and noise filter, and the scanline renderer's
   antialiasing, ambient occlusion and Shadow maps, which make every light's
   shadow map half, double or four times the size it sets; changing one of
   them shows Custom. Render Setup (F10) also sets the output size, shadows,
   antialiasing (up to four times the pixels each way, as the size allows),
   a transparent background, tone mapping (None, Neutral, AgX or Filmic)
   with an exposure in stops, a camera exposure in EV (at ISO 100) for
-  light in real units, and ambient occlusion, which darkens creases
+  light in real units, Glare (a share of the light, in percent, spreading
+  round bright light as it does in a lens; 0 for none), and ambient occlusion, which darkens creases
   and contacts within a radius (worked out from the scene's size unless
   you set one) at a strength. Environment (8) sets the background colour,
   a sky (its zenith, horizon and ground colours), which can light the
@@ -502,7 +519,10 @@ to other programs.
   camera renders (linear from Near to Far, or exponential towards Far, its
   colour behind the objects), and the ambient light. Both are saved with
   the scene. A render keeps the width the viewport shows, so another output
-  shape shows more or less height.
+  shape shows more or less height. A direct light's or a Daylight's shadow
+  map in scanline renders covers what the camera sees of the scene, so
+  large scenes keep the detail of their sun shadows (scenes with
+  reflections keep a map of all of it).
 - **Path Tracer** (Render Setup > Renderer): instead of the Scanline
   renderer, Render can trace the light through the scene, bouncing up to
   Bounces times: every light casts shadows, softened by its Light Radius,
@@ -523,7 +543,14 @@ to other programs.
   as inches, so open the stop or work closer for more blur). The picture
   refines in the Rendered Frame
   window, the samples so far and Stop under it, until it has its Samples
-  per pixel or its Time limit; Stop keeps the picture, which Save Image
+  per pixel or its Time limit, each pixel stopping once the noise left in
+  it is below the Noise threshold (Medium's 0.02; 0 refines every pixel to
+  its samples, as scenes from before 0.0.44 do), the window showing how
+  many pixels still refine. It seeks light from each light as often as its
+  share of the light, so a sun beside a few lamps gets most of the shadow
+  rays, and it holds back the rare bright specks (fireflies) that diffuse
+  surfaces gather by way of others, while light seen directly and each
+  surface's own direct light stay as bright as they are. Stop keeps the picture, which Save Image
   exports as for any render. The Studio stays usable while it traces, and
   the trace keeps its pace while the Studio is hidden or covered. A range of
   frames (Time Output) traces each frame in turn to its samples or time,

@@ -1,10 +1,13 @@
 import { Button, Tabs } from "@brane-uikit";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { createLabel, type CreateKind, type StackEntries } from "../app/editing";
-import { object, setColor, setName, setParam } from "../document/edits";
+import { object, setColor, setLightProfile, setName, setParam } from "../document/edits";
 import { hasKeyAt } from "../document/animation";
 import { AIMED, BONE_KIND, BONE_PARAMS, CAMERA_KIND, DUMMY_KIND, isAimedKind, isLightKind, isPlaceKind, placeGroups, type ParamGroup } from "../document/lights";
-import { BOOLEAN_KIND, isGeometry, LOFT_KIND, validName, type GeometryNode, type BooleanNode, type GroupNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode } from "../document/nodes";
+import {
+  BOOLEAN_KIND, isGeometry, LOFT_KIND, validName, type GeometryNode, type BooleanNode, type GroupNode, type LightNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode,
+} from "../document/nodes";
+import { profileGrid, type LightProfile } from "../textures/ies";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { INTERPOLATION_PARAMS, isShapeKind, LINE_KIND, LINE_PARAMS, RENDERING_PARAMS, SHAPE_KINDS, SHAPES, shapeGroups } from "../geometry/shapes/parametric";
@@ -132,6 +135,8 @@ export interface CommandPanelProps {
   skin?: SkinCommands;
   /** A Morph's Pick Object. */
   morph?: MorphCommands;
+  /** Light Profile's Choose Profile: an IES file, or undefined when none was read. */
+  chooseProfile?(): Promise<LightProfile | undefined>;
 }
 
 /** The Command Panel's Create, Modify, Hierarchy and Motion tabs, with the classic rollouts. */
@@ -210,6 +215,9 @@ export function CommandPanel(props: CommandPanelProps) {
                     keyed={(key) => hasKeyAt(node().animation?.params?.[key], session.frame())} />
                 </Rollout>}
               </For>
+              <Show when={node().type === "light" && ["omni", "spot"].includes((node() as LightNode).kind) ? node() as LightNode : undefined}>{(light) =>
+                <Rollout title="Light Profile"><ProfileRollout session={session} light={light()} choose={props.chooseProfile} /></Rollout>}
+              </Show>
             </>}>{(shape) => <>
               <Rollout title="Name and Color"><NameAndColor session={session} node={shape()} /></Rollout>
               <ModifierRollouts session={session} node={shape()} stack={props.stack} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
@@ -241,6 +249,30 @@ export function CommandPanel(props: CommandPanelProps) {
       </Tabs.Content>
     </Tabs>
   </aside>;
+}
+
+/**
+ * An omni or spot light's light profile: its file's name, Choose Profile and Remove. The profile shapes the light
+ * in renders as the fixture it measured: its brightest direction gets the light's intensity.
+ */
+function ProfileRollout(props: { session: DocumentSession; light: LightNode; choose?: () => Promise<LightProfile | undefined> }) {
+  const name = () => {
+    const profile = props.light.profile;
+    return !profile ? "None" : !profile.bytes ? `${profile.name} (not in the scene file)` : profileGrid(profile) ? profile.name : `${profile.name} (cannot be read)`;
+  };
+  const pick = async () => {
+    const id = props.light.id, profile = await props.choose?.();
+    if (profile) props.session.apply("Choose Light Profile", (scene) => setLightProfile(scene, id, profile));
+  };
+  return <div class="sb-parameters">
+    <span class="sb-bitmap-name">{name()}</span>
+    <div class="sb-object-types" role="group" aria-label="Light Profile">
+      <Button variant="secondary" size="small" disabled={!props.choose} onClick={() => void pick()}>Choose Profile…</Button>
+      <Button variant="secondary" size="small" disabled={!props.light.profile}
+        onClick={() => { const id = props.light.id; props.session.apply("Remove Light Profile", (scene) => setLightProfile(scene, id, undefined)); }}>Remove</Button>
+    </div>
+    <p class="sb-panel-note">An IES file shapes the light in renders as the fixture it measured; on a spot light it takes the place of the cone. Viewports show the light without it.</p>
+  </div>;
 }
 
 /** The object's name and colour (lights and cameras have no colour); without an object (the next one to create) both wait for one. */

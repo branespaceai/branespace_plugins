@@ -112,3 +112,23 @@ describe("Render Setup", () => {
     expect(applied.map((settings) => [settings.timeOutput, settings.rangeStart])).toEqual([["single", initial.rangeStart]]);
   });
 });
+
+describe("Render Setup's noise threshold and glare", () => {
+  it("applies the Path Tracer's noise threshold and either renderer's glare as typed", () => {
+    const applied: { noiseThreshold: number; glare: number; samples: number }[] = [];
+    const { extra: _, ...initial } = DEFAULT_RENDER;
+    const root = document.body.appendChild(document.createElement("div"));
+    dispose = render(() => <RenderSetupDialog initial={{ ...initial, renderer: "path_tracer" }} time={{ start: 0, end: 100 }} viewLabel="Perspective"
+      onApply={(settings) => applied.push(settings)} onClose={() => undefined} />, root);
+    const field = (label: string) => [...document.querySelectorAll<HTMLLabelElement>("label.sb-field")].find((item) => item.querySelector(".br-label")?.textContent === label)?.querySelector("input");
+    const type = (label: string, value: string) => { const input = field(label)!; input.value = value; input.dispatchEvent(new InputEvent("input", { bubbles: true })); };
+    expect([field("Noise threshold")?.value, field("Glare (percent)")?.value]).toEqual(["0.02", "0"]);
+    type("Noise threshold", "0.03");
+    type("Glare (percent)", "25");
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Render")!.click();
+    expect(applied.map((settings) => [settings.noiseThreshold, settings.glare, settings.samples])).toEqual([[0.03, 25, 1024]]);
+    type("Glare (percent)", "101");
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Render")!.click();
+    expect(document.querySelector(".sb-form-error")?.textContent).toBe("Glare must be from 0 to 100 percent.");
+  });
+});

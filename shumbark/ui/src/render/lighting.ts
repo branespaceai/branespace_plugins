@@ -6,15 +6,20 @@
  * An area light is a spot light from the middle of its panel whose light fades out across a half turn, as a
  * panel's falls with the angle; the Path Tracer shines it from the panel itself. A Daylight's sun is a direct
  * light in lux, and its sky a picture round the scene (see daylight.ts); a Kelvin other than 6500 tints a light.
+ * Lights in real units are in candela (lux for a direct light) over the square of a scene unit in metres, as
+ * three.js measures distances in scene units; renders shine a light with a light profile from a point, the
+ * profile shaping its light (see softShadows.ts), while viewports show it as if it had none.
  */
 import { AmbientLight, Color, DirectionalLight, Group, HemisphereLight, LinearSRGBColorSpace, Object3D, PointLight, SpotLight, Vector3, type Light } from "three";
+import { inRealUnits, lumensPerCandela } from "../document/lights";
 import type { LightNode, Vec3 } from "../document/nodes";
-import { sameSky, type Scene, type Sky } from "../document/scene";
+import { METRES_PER_UNIT, sameSky, type Scene, type Sky, type Units } from "../document/scene";
 import { rotationQuaternion } from "../document/transforms";
 import { inWorld } from "../hierarchy/links";
 import { bool, hex, num, text, type ParamValues } from "../geometry/objects/params";
 import type { EnvironmentPicture } from "../textures/environment";
 import { hdrPicture } from "../textures/hdr";
+import { profileGrid } from "../textures/ies";
 import { kelvinColor, skyPicture, sunLight } from "./daylight";
 
 /** The scene's lights, each where the scene's links put it. */
@@ -41,15 +46,25 @@ export function aimDefaultLight(light: DirectionalLight, frame: { right: Vec3; u
 
 /** The power of the distance a light's brightness falls with: 0 for none, 1 for Inverse, 2 for Inverse Square, as an area light's always does. */
 export function decayExponent(node: LightNode): number {
-  if (node.kind === "area") return 2;
+  if (node.kind === "area" || inRealUnits(node.params)) return 2;
   const decay = text(node.params, "decay");
   return decay === "inverse_square" ? 2 : decay === "inverse" ? 1 : 0;
 }
 
-/** A light's intensity as three.js takes it. three.js divides by the distance to the decay's power, so Decay Start to the same power keeps the full multiplier there. */
-export function lightIntensity(node: LightNode): number {
+/**
+ * A light's intensity as three.js takes it. three.js divides by the distance to the decay's power, so Decay Start
+ * to the same power keeps the full multiplier there. In real units: lux as it is; candela, or lumens over the
+ * solid angle the light fills, over the square of a scene unit in metres; the Multiplier dims either.
+ */
+export function lightIntensity(node: LightNode, units: Units = "generic"): number {
+  const multiplier = num(node.params, "multiplier"), unit = text(node.params, "units");
+  if (unit === "lux") return num(node.params, "intensity") * multiplier;
+  if (unit === "candela" || unit === "lumens") {
+    const value = num(node.params, "intensity") * multiplier, metres = METRES_PER_UNIT[units];
+    return (unit === "candela" ? value : value / lumensPerCandela(node.kind, node.params, profileGrid(node.profile)?.flux)) / (metres * metres);
+  }
   const exponent = decayExponent(node);
-  return num(node.params, "multiplier") * Math.PI * (exponent === 0 ? 1 : num(node.params, "decay_start") ** exponent);
+  return multiplier * Math.PI * (exponent === 0 ? 1 : num(node.params, "decay_start") ** exponent);
 }
 
 /** A light's colour in linear light: its Color tinted by its Kelvin. */
@@ -57,9 +72,10 @@ const tinted = (node: LightNode) => new Color(hex(node.params, "color")).multipl
 
 /**
  * One three.js light for a light that is on, aimed along its local -Z axis; undefined for a light that is off.
- * A Daylight shines along its sun's way, in lux, in the colour the air leaves it.
+ * A Daylight shines along its sun's way, in lux, in the colour the air leaves it. With `profiled` (renders) a
+ * light whose profile can be read is a point light, which the profile shapes in place of a spot light's cone.
  */
-export function threeLight(node: LightNode): Light | undefined {
+export function threeLight(node: LightNode, units: Units = "generic", profiled = false): Light | undefined {
   if (!bool(node.params, "on")) return undefined;
   const position = new Vector3(...node.transform.position);
   if (node.kind === "sun") {
@@ -72,9 +88,9 @@ export function threeLight(node: LightNode): Light | undefined {
     return light;
   }
   const color = tinted(node);
-  const exponent = decayExponent(node), intensity = lightIntensity(node);
+  const exponent = decayExponent(node), intensity = lightIntensity(node, units);
   let light: Light;
-  if (node.kind === "omni") {
+  if (node.kind === "omni" || (profiled && profileGrid(node.profile))) {
     light = new PointLight(color, intensity, 0, exponent);
   } else {
     const aimed = node.kind === "spot" ? spotLight(node, color, intensity, exponent)
@@ -100,10 +116,10 @@ function spotLight(node: LightNode, color: Color, intensity: number, exponent: n
  * How brightly an area light's face glows, in linear light: its intensity over the panel's area as the light's
  * scale makes it, so the panel gives as much light as the spot light that stands for it.
  */
-export function panelGlow(node: LightNode): Color {
+export function panelGlow(node: LightNode, units: Units = "generic"): Color {
   const [sx, sy] = node.transform.scale;
   const area = num(node.params, "width") * num(node.params, "length") * Math.abs(sx * sy);
-  return tinted(node).multiplyScalar(bool(node.params, "on") ? lightIntensity(node) / Math.max(area, 1e-12) : 0);
+  return tinted(node).multiplyScalar(bool(node.params, "on") ? lightIntensity(node, units) / Math.max(area, 1e-12) : 0);
 }
 
 /** The ambient light renders and lit viewports use: the environment's colour at full strength. */
@@ -151,6 +167,7 @@ export class SceneLights {
   #sky: Sky | undefined;
   #pictured: object | undefined;
   #scale = 1;
+  #units: Units | undefined;
 
   /** Whether the scene has lights of its own, a sky that lights it among them, which then replace the default lighting. */
   get active(): boolean { return this.#lights.length > 0 || this.#sky !== undefined || this.#pictured !== undefined; }
@@ -164,7 +181,8 @@ export class SceneLights {
     const lights = sceneLightNodes(scene);
     const sky = skyLight(scene), pictured = environmentPicture(scene), scale = viewportScale(scene);
     if (lights.length === this.#lights.length && lights.every((node, index) => node === this.#lights[index]) && scene.environment.ambient === this.#ambient
-      && sameSky(sky, this.#sky) && pictured?.picture === this.#pictured && scale === this.#scale) return false;
+      && sameSky(sky, this.#sky) && pictured?.picture === this.#pictured && scale === this.#scale && scene.units === this.#units) return false;
+    this.#units = scene.units;
     this.#lights = lights;
     this.#ambient = scene.environment.ambient;
     this.#sky = sky;
@@ -176,7 +194,7 @@ export class SceneLights {
     if (pictured) this.root.add(pictureLight(pictured.picture, pictured.strength * scale));
     else if (sky) this.root.add(hemisphereLight(sky));
     for (const node of lights) {
-      const light = threeLight(node);
+      const light = threeLight(node, scene.units);
       if (!light) continue;
       light.intensity *= scale;
       this.root.add(light);

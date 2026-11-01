@@ -188,6 +188,16 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   window: the range stops and the window stays closed. With an FFD as the
   current stack entry press 2: the Studio says the FFD has only its Control
   Points.
+- **0.0.44 Light units, light profiles and renderer finesse.** Give an Omni
+  Units Lumens and Intensity 1600, turn on Camera exposure at EV 8 in
+  Render Setup and render: the light is as bright as a 100 W bulb's. Choose
+  an IES file in its Light Profile rollout: both renderers shape its light
+  as the fixture's. Give a light a Light Radius of a tenth of its distance
+  and render with the scanline renderer: shadows are sharp where objects
+  touch and soften away from them. Path trace with Quality Medium: the
+  window shows the share of pixels still refining, falling as the picture
+  clears. Set Glare to 30 on an overexposed render:
+  bright light spreads round itself in both renderers.
 
 ## C. What to send back
 

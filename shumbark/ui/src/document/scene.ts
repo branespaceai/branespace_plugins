@@ -18,6 +18,8 @@ export const SCENE_FORMAT = "shumbark.scene";
 export const SCENE_VERSION = 3;
 export const UNITS = ["generic", "millimeters", "centimeters", "meters", "inches", "feet"] as const;
 export type Units = (typeof UNITS)[number];
+/** Metres a scene unit is, for light in real units and camera lenses; generic units count as inches, as the classic modeller's do. */
+export const METRES_PER_UNIT: Readonly<Record<Units, number>> = { generic: 0.0254, millimeters: 0.001, centimeters: 0.01, meters: 1, inches: 0.0254, feet: 0.3048 };
 export const UNIT_LABELS: Record<Units, string> = {
   generic: "Generic units", millimeters: "Millimeters", centimeters: "Centimeters",
   meters: "Meters", inches: "Inches", feet: "Feet",
@@ -127,6 +129,13 @@ export interface RenderSettings {
   readonly samples: number;
   readonly timeLimit: number;
   readonly bounces: number;
+  /**
+   * The Path Tracer stops refining a pixel once the noise left in it is below this share of its brightness's
+   * square root (see trace.ts), up to its samples; 0 refines every pixel to its samples.
+   */
+  readonly noiseThreshold: number;
+  /** How strongly bright light glares round itself, as it spreads in a lens, in percent: 0 for none (see glare.ts). */
+  readonly glare: number;
   /** Whether the Path Tracer smooths the noise left in its picture, and blurs what lies off its focus at this f-stop. */
   readonly denoise: boolean;
   readonly depthOfField: boolean;
@@ -141,7 +150,7 @@ export interface RenderSettings {
 export const DEFAULT_RENDER: RenderSettings = {
   width: 640, height: 480, shadows: true, antialias: true, transparent: false, toneMapping: "none", exposure: 0, physicalCamera: false, ev: 15, occlusion: true, occlusionStrength: 100,
   shadowQuality: 1,
-  renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
+  renderer: "scanline", samples: 1024, timeLimit: 0, bounces: 8, noiseThreshold: 0.02, glare: 0, denoise: true, depthOfField: false, fStop: 2.8, timeOutput: "single", rangeStart: 0, rangeEnd: 100, everyNth: 1, extra: {},
 };
 export const RENDER_SIZE_RANGE = { min: 16, max: 4096 } as const;
 export const EXPOSURE_RANGE = { min: -10, max: 10 } as const;
@@ -156,9 +165,11 @@ export const SAMPLES_RANGE = { min: 1, max: 65536 } as const;
 export const TIME_LIMIT_RANGE = { min: 0, max: 86400 } as const;
 export const BOUNCES_RANGE = { min: 1, max: 32 } as const;
 export const F_STOP_RANGE = { min: 0.5, max: 64 } as const;
+export const NOISE_THRESHOLD_RANGE = { min: 0, max: 1 } as const;
+export const GLARE_RANGE = { min: 0, max: 100 } as const;
 const RENDER_KEYS = [
   "width", "height", "shadows", "antialias", "transparent", "toneMapping", "exposure", "physicalCamera", "ev", "occlusion", "occlusionRadius", "occlusionStrength",
-  "shadowQuality", "renderer", "samples", "timeLimit", "bounces", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
+  "shadowQuality", "renderer", "samples", "timeLimit", "bounces", "noiseThreshold", "glare", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
 ] as const;
 
 /** The frames Render draws, in order. */
@@ -260,7 +271,7 @@ function renderToJson(render: RenderSettings): Record<string, unknown> {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
     tone_mapping: render.toneMapping, exposure: render.exposure, physical_camera: render.physicalCamera, ev: render.ev, ambient_occlusion: render.occlusion,
     ...(render.occlusionRadius === undefined ? {} : { ao_radius: render.occlusionRadius }), ao_strength: render.occlusionStrength, shadow_quality: render.shadowQuality,
-    renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces,
+    renderer: render.renderer, samples: render.samples, time_limit: render.timeLimit, bounces: render.bounces, noise_threshold: render.noiseThreshold, glare: render.glare,
     denoise: render.denoise, depth_of_field: render.depthOfField, f_stop: render.fStop, time_output: render.timeOutput, range_start: render.rangeStart, range_end: render.rangeEnd, every_nth: render.everyNth,
   };
 }
@@ -275,7 +286,7 @@ export function sceneFromJson(value: unknown, meshes: ReadonlyMap<string, PolyMe
   if (!Array.isArray(item.nodes) || item.nodes.length > MAX_NODES) throw new SceneError("The scene's node list is malformed.");
   let nodes: SceneNode[];
   try {
-    nodes = item.nodes.map((node) => nodeFromJson(node, meshes));
+    nodes = item.nodes.map((node) => withProfileBytes(nodeFromJson(node, meshes), images));
   } catch (error) {
     throw new SceneError(error instanceof NodeError ? error.message : "A scene node is malformed.");
   }
@@ -367,6 +378,12 @@ function environmentFromJson(value: unknown, images: ReadonlyMap<string, Uint8Ar
   };
 }
 
+/** A light with the bytes the file carries for its profile, by their digest; without them it shines as if it had none. */
+function withProfileBytes(node: SceneNode, images: ReadonlyMap<string, Uint8Array>): SceneNode {
+  const bytes = node.type === "light" && node.profile ? images.get(node.profile.sha256) : undefined;
+  return bytes && node.type === "light" ? { ...node, profile: { ...node.profile!, bytes } } : node;
+}
+
 /** An HDRI from a file; `images` holds the file's pictures by digest. */
 function hdriFromJson(item: Record<string, unknown>, images: ReadonlyMap<string, Uint8Array>): Hdri {
   const image = record(item.image, "The HDRI's picture");
@@ -447,12 +464,14 @@ function renderFromJson(value: unknown): RenderSettings {
     renderer: renderer as Renderer, samples: whole("samples", DEFAULT_RENDER.samples, SAMPLES_RANGE, "The Path Tracer's samples"),
     timeLimit: number(item, "time_limit", DEFAULT_RENDER.timeLimit, TIME_LIMIT_RANGE, "The Path Tracer's time limit"),
     bounces: whole("bounces", DEFAULT_RENDER.bounces, BOUNCES_RANGE, "The Path Tracer's bounces"),
+    // Files from before the noise threshold trace every pixel to its samples, as they did; and show no glare.
+    noiseThreshold: number(item, "noise_threshold", 0, NOISE_THRESHOLD_RANGE, "The Path Tracer's noise threshold"), glare: number(item, "glare", 0, GLARE_RANGE, "The render's glare"),
     denoise: flag("denoise", DEFAULT_RENDER.denoise), depthOfField: flag("depth_of_field", DEFAULT_RENDER.depthOfField),
     fStop: number(item, "f_stop", DEFAULT_RENDER.fStop, F_STOP_RANGE, "The depth of field's f-stop"),
     timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
     extra: extraOf(item, [
       "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "physical_camera", "ev", "ambient_occlusion", "ao_radius", "ao_strength",
-      "shadow_quality", "renderer", "samples", "time_limit", "bounces", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
+      "shadow_quality", "renderer", "samples", "time_limit", "bounces", "noise_threshold", "glare", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
     ]),
   };
 }

@@ -14,7 +14,7 @@ import { ComputeClient } from "../../src/platform/compute/client";
 import { buildBvh, closestHit, intersect, MAX_DEPTH, NODE_FLOATS } from "../../src/render/bvh";
 import { surfaceFor } from "../../src/render/renderScene";
 import { layout, type TraceProgress } from "../../src/render/trace";
-import { LIGHT_KINDS, lensOf, SURFACE_FLAGS, SURFACE_TEXELS, surfaceValues, traceScene } from "../../src/render/traceScene";
+import { LIGHT_KINDS, LIGHT_TEXELS, lensOf, SURFACE_FLAGS, SURFACE_TEXELS, surfaceValues, traceScene } from "../../src/render/traceScene";
 import { MapTextures } from "../../src/textures/cache";
 import { newMap } from "../../src/textures/maps";
 import { homeView, type PerspectiveState } from "../../src/viewports/views";
@@ -156,14 +156,17 @@ describe("the scene as the Path Tracer reads it", () => {
       ],
     };
     const traced = trace(scene);
-    expect([traced.positions.length / 9, traced.normals.length / 9, traced.surfaces.length / (SURFACE_TEXELS * 4), traced.lights.length / 16]).toEqual([12, 12, 1, 3]);
+    expect([traced.positions.length / 9, traced.normals.length / 9, traced.surfaces.length / (SURFACE_TEXELS * 4), traced.lights.length / (LIGHT_TEXELS * 4)]).toEqual([12, 12, 1, 3]);
     expect([...traced.surfaceOf]).toEqual(new Array(12).fill(0));
     const normals = [...traced.normals];
     expect(Array.from({ length: 36 }, (_, corner) => round(Math.hypot(normals[corner * 3]!, normals[corner * 3 + 1]!, normals[corner * 3 + 2]!)))).toEqual(new Array(36).fill(1));
-    const lights = Array.from({ length: 3 }, (_, index) => [...traced.lights.slice(index * 16, index * 16 + 16)].map(round));
+    const stride = LIGHT_TEXELS * 4, lights = Array.from({ length: 3 }, (_, index) => [...traced.lights.slice(index * stride, (index + 1) * stride)].map(round));
     const byKind = (kind: number) => lights.find((light) => light[3] === kind)!;
     // An inverse-square omni at Decay Start shines at its multiplier: π times 10² before it falls with the distance squared.
-    expect(byKind(LIGHT_KINDS.point)).toEqual([0, 0, 100, 0, ...new Array(3).fill(round(Math.PI * 100)), 5, 0, 0, 0, 2, -1, -1, 0, 0]);
+    expect(byKind(LIGHT_KINDS.point).slice(0, 14)).toEqual([0, 0, 100, 0, ...new Array(3).fill(round(Math.PI * 100)), 5, 0, 0, 0, 2, -1, -1]);
+    expect(byKind(LIGHT_KINDS.point).slice(16)).toEqual([0, 0, 0, -1]);
+    // Each light's running chance of being picked, the last ending at 1, and its own chance between them.
+    expect([lights.map((light) => light[14]).at(-1), Math.abs(lights.reduce((sum, light) => sum + light[15]!, 0) - 1) < 1e-3, lights[0]![14] === lights[0]![15]]).toEqual([1, true, true]);
     expect(byKind(LIGHT_KINDS.directional).slice(0, 8)).toEqual([0, 0, 1, 2, round(Math.PI), round(Math.PI), round(Math.PI), round(Math.PI / 180)]);
     expect(byKind(LIGHT_KINDS.spot).slice(8, 14)).toEqual([0, 0, -1, 0, round(Math.cos(Math.PI / 9)), round(Math.cos(Math.PI / 12))]);
     expect([traced.sky, traced.ambient, traced.epsilon > 0]).toEqual([undefined, [0, 0, 0], true]);
@@ -172,7 +175,7 @@ describe("the scene as the Path Tracer reads it", () => {
 
   it("lights a scene without lights from the camera's side with a glow from everywhere, and a sky that lights it from the sky", () => {
     const unlit = trace({ ...newScene(), nodes: [box()] });
-    expect([unlit.lights.length / 16, unlit.lights[3], unlit.lights[19], unlit.ambient.map(round)]).toEqual([2, LIGHT_KINDS.directional, LIGHT_KINDS.directional, new Array(3).fill(round(0.75 / Math.PI))]);
+    expect([unlit.lights.length / (LIGHT_TEXELS * 4), unlit.lights[3], unlit.lights[LIGHT_TEXELS * 4 + 3], unlit.ambient.map(round)]).toEqual([2, LIGHT_KINDS.directional, LIGHT_KINDS.directional, new Array(3).fill(round(0.75 / Math.PI))]);
     const sky = { ...DEFAULT_SKY, light: 50 };
     const lit = trace(setEnvironment({ ...newScene(), nodes: [box()] }, { background: 0x102030, ambient: 0x404040, sky }));
     const ambient = new Color(0x404040);

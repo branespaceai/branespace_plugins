@@ -16,6 +16,7 @@ import { type WarpKind } from "../geometry/particles/warps";
 import { type Deformations } from "../geometry/shapes/loft";
 import { type ShapeKind } from "../geometry/shapes/parametric";
 import { type Shape, type Spline } from "../geometry/shapes/spline";
+import type { LightProfile } from "../textures/ies";
 import type { MaterialMap } from "../textures/maps";
 import { type Motion, type NodeAnimation } from "./animation";
 import { type LightKind } from "./lights";
@@ -298,6 +299,8 @@ export interface LightNode {
   readonly name: string;
   readonly kind: LightKind;
   readonly params: ParamValues;
+  /** An omni or spot light's light profile, which shapes its light as a real fixture's (see textures/ies.ts). */
+  readonly profile?: LightProfile;
   readonly transform: Transform;
   readonly hidden: boolean;
   readonly frozen: boolean;

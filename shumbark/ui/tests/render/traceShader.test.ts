@@ -42,7 +42,7 @@ describe("the Path Tracer's shaders", () => {
   });
 
   it("keep the noise filter's spread within half floats, and taps that weigh nothing out of its sums", () => {
-    expect(PREPARE_SHADER).toContain("min(max(0.0, albedo.a - mean * mean) / uSamples / (scale * scale), 60000.0)");
+    expect(PREPARE_SHADER).toContain("min(max(0.0, albedo.a - mean * mean) / n / (scale * scale), 60000.0)");
     const skip = FILTER_SHADER.indexOf("if (!(w > 0.0)) continue;");
     expect(skip).toBeGreaterThan(0);
     expect(skip).toBeLessThan(FILTER_SHADER.indexOf("total += other.rgb * w;"));

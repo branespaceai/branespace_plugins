@@ -21,7 +21,7 @@ describe("lights and cameras in scene files", () => {
     const spot = nodeFromJson({ id: "n1", kind: "spot_light", name: "FSpot001", params: { multiplier: 2, barn_doors: true }, transform: { position: [0, 0, 100] }, gobo: "x" }) as LightNode;
     expect(spot).toMatchObject({ type: "light", kind: "spot", hidden: false, frozen: false, extraParams: { barn_doors: true }, extra: { gobo: "x" } });
     expect(spot.params).toEqual({
-      on: true, color: "#ffffff", kelvin: 6500, multiplier: 2, shadows: false, hotspot: 43, falloff: 45, decay: "none", decay_start: 40, shadow_map_size: 2048, sample_range: 4, light_radius: 0,
+      on: true, color: "#ffffff", kelvin: 6500, units: "multiplier", intensity: 1000, multiplier: 2, shadows: false, hotspot: 43, falloff: 45, decay: "none", decay_start: 40, shadow_map_size: 2048, sample_range: 4, light_radius: 0,
     });
     expect(nodeToJson(spot)).toMatchObject({ kind: "spot_light", gobo: "x", params: { barn_doors: true, multiplier: 2 } });
     expect(nodeFromJson(nodeToJson(spot))).toEqual(spot);
@@ -55,7 +55,8 @@ describe("lights and cameras in scene files", () => {
     expect(() => sceneFromJson({ ...base, nodes: [{ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", material: "mat9" }] })).toThrow(/material of Box001 is missing/);
     expect(() => sceneFromJson({ ...base, nodes: [], render: { width: 8 } })).toThrow(/render width/);
     expect(() => sceneFromJson({ ...base, nodes: [], environment: { ambient: "grey" } })).toThrow(/ambient colour/);
-    expect(sceneFromJson({ ...base, nodes: [], render: { height: 720, motion_blur: true } }).render).toEqual({ ...DEFAULT_RENDER, height: 720, extra: { motion_blur: true } });
+    // Settings from before the noise threshold trace every pixel to its samples, as they did.
+    expect(sceneFromJson({ ...base, nodes: [], render: { height: 720, motion_blur: true } }).render).toEqual({ ...DEFAULT_RENDER, noiseThreshold: 0, height: 720, extra: { motion_blur: true } });
     expect(() => sceneFromJson({ ...base, nodes: [], materials: [{ id: "mat1", name: "A" }, { id: "mat1", name: "B" }] })).toThrow(/share an id/);
   });
 });
@@ -152,7 +153,8 @@ describe("render settings and fog in scene files", () => {
     expect(json.render).toEqual({
       width: 640, height: 480, shadows: true, antialias: true, transparent: true, tone_mapping: "agx", exposure: -1.5, physical_camera: true, ev: 13.5,
       ambient_occlusion: false, ao_radius: 12, ao_strength: 60, shadow_quality: 2,
-      renderer: "path_tracer", samples: 1024, time_limit: 90.5, bounces: 12, denoise: true, depth_of_field: false, f_stop: 2.8, time_output: "single", range_start: 0, range_end: 100, every_nth: 1,
+      renderer: "path_tracer", samples: 1024, time_limit: 90.5, bounces: 12, noise_threshold: 0.02, glare: 0, denoise: true, depth_of_field: false, f_stop: 2.8, time_output: "single",
+      range_start: 0, range_end: 100, every_nth: 1,
     });
     expect(sceneFromJson(json).render).toEqual(scene.render);
     expect("occlusionRadius" in setRenderSettings(scene, settings).render).toBe(false);
@@ -163,7 +165,7 @@ describe("render settings and fog in scene files", () => {
     expect(() => sceneFromJson({ ...base, render: { ev: 30 } })).toThrow(/EV must be from -6 to 24/);
     expect(() => sceneFromJson({ ...base, render: { ao_radius: 0 } })).toThrow(/occlusion radius/);
     expect(() => sceneFromJson({ ...base, render: { shadow_quality: 3 } })).toThrow(/shadow quality must be one of 0.5, 1, 2, 4/);
-    expect(sceneFromJson(base).render).toMatchObject({ renderer: "scanline", samples: 256, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8 });
+    expect(sceneFromJson(base).render).toMatchObject({ renderer: "scanline", samples: 1024, noiseThreshold: 0.02, glare: 0, timeLimit: 0, bounces: 8, denoise: true, depthOfField: false, fStop: 2.8 });
     expect(() => sceneFromJson({ ...base, render: { f_stop: 0.1 } })).toThrow(/f-stop must be from 0.5 to 64/);
     expect(() => sceneFromJson({ ...base, render: { denoise: "yes" } })).toThrow(/denoise must be true or false/);
     expect(() => sceneFromJson({ ...base, render: { renderer: "radiosity" } })).toThrow(/renderer is not one/);

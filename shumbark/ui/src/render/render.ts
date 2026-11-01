@@ -5,7 +5,7 @@
  * fit a fixed pixel budget. Renders keep the width the viewport shows, so a different output shape adds or
  * loses height. A render waits for its maps' pictures to decode first.
  */
-import { ACESFilmicToneMapping, AgXToneMapping, DoubleSide, LinearToneMapping, Mesh, NeutralToneMapping, PCFShadowMap, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
+import { ACESFilmicToneMapping, AgXToneMapping, BasicShadowMap, DoubleSide, LinearToneMapping, Mesh, NeutralToneMapping, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -16,8 +16,9 @@ import { MAP_SLOTS } from "../textures/maps";
 import { horizontalFov, verticalFov } from "../viewports/cameraViews";
 import { viewCamera, type ViewCamera } from "../viewports/camera";
 import { cameraFrame, type ViewState } from "../viewports/views";
+import { GLARE_SHARE, GlarePass } from "./glare";
 import { captureReflections } from "./reflections";
-import { buildRenderScene, type RenderScene } from "./renderScene";
+import { buildRenderScene, fitSunShadows, type RenderScene } from "./renderScene";
 
 /** Procedural maps in renders, pixels a side. */
 export const RENDER_MAP_SIZE = 1024;
@@ -117,7 +118,8 @@ export class FrameRenderer {
       renderer.setPixelRatio(1);
       renderer.setSize(drawWidth, drawHeight, false);
       renderer.shadowMap.enabled = settings.shadows;
-      renderer.shadowMap.type = PCFShadowMap;
+      // Plain depths, which softShadows.ts softens by each light's size.
+      renderer.shadowMap.type = BasicShadowMap;
       renderer.toneMapping = TONE_MAPPERS[settings.toneMapping];
       renderer.toneMappingExposure = exposureScale(settings);
       renderer.setClearColor(0x000000, settings.transparent ? 0 : 1);
@@ -129,6 +131,7 @@ export class FrameRenderer {
       if (factor > 1) built.scene.traverse((object) => { if (object instanceof Mesh) for (const surface of [object.material].flat()) if (surface.bumpMap) surface.bumpScale *= factor; });
       disposables.push(built, captureReflections(renderer, built));
       const camera = renderCamera(view, viewportAspect, width / height, built.bounds.center.length() + built.bounds.radius);
+      if (settings.shadows) fitSunShadows(built, camera);
       // The scene renders into a buffer that keeps light above white; ambient occlusion darkens it, and the
       // output pass maps it to the screen's range with the tone mapping and exposure.
       const composer = new EffectComposer(renderer);
@@ -147,6 +150,11 @@ export class FrameRenderer {
         occlusion.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4 * factor, rings: 2, samples: 16 });
         occlusion.blendIntensity = settings.occlusionStrength / 100;
         composer.addPass(occlusion);
+      }
+      if (settings.glare > 0) {
+        const glare = new GlarePass(drawWidth, drawHeight, (settings.glare / 100) * GLARE_SHARE);
+        disposables.push(glare);
+        composer.addPass(glare);
       }
       const output = new OutputPass();
       output.material.fragmentShader = heldOutput(output.material.fragmentShader);

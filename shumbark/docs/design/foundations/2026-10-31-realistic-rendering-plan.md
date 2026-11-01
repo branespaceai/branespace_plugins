@@ -8,7 +8,8 @@ viewport after it (D11 open). The review ran on 2026-11-01 and the owner
 committed its fixes as 0.0.43 on their own
 (`releases-0.0.41-0.0.50/2026-11-01-review-fixes-0.0.43.md`), so the
 releases after it moved up one: where D6 and D8 say 0.0.43, the light work
-is now 0.0.44.
+is now 0.0.44, built on 2026-11-01
+(`releases-0.0.41-0.0.50/2026-11-01-light-units-finesse-0.0.44.md`).
 Written after 0.0.40 (`caab74a` on `codex/shumbark-rnd`), when the owner
 asked for more realistic rendering, materials and lights next, the bundle
 budget question included.
