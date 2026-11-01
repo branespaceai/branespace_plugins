@@ -50,6 +50,11 @@ uniform vec3 uZenith, uHorizon, uGround, uBackground, uAmbient, uFogColor;
 uniform bool uTransparent, uPerspective, uMapped, uEnv;
 const float PI = 3.141592653589793, FAR = 1e30;
 uint seed;
+/** An integer hash (Wellons' lowbias32), so that each pixel and each sample starts a stream of its own. */
+uint hash(uint value) {
+  value ^= value >> 16u; value *= 0x7feb352du; value ^= value >> 15u; value *= 0x846ca68bu; value ^= value >> 16u;
+  return value;
+}
 float random() {
   seed = seed * 747796405u + 2891336453u;
   uint word = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
@@ -418,7 +423,7 @@ vec3 direct(Look l, vec3 point, vec3 g, vec3 n, vec3 wo) {
 }
 void main() {
   uvec2 pixel = uvec2(gl_FragCoord.xy);
-  seed = (pixel.x * 1973u + pixel.y * 9277u + uint(uSample) * 26699u) | 1u;
+  seed = hash(pixel.x ^ hash(pixel.y ^ hash(uint(uSample))));
   random();
   vec2 ndc = (floor(gl_FragCoord.xy) + vec2(random(), random())) / uSize * 2.0 - 1.0;
   vec4 near = uProjectionInverse * vec4(ndc, -1.0, 1.0), far = uProjectionInverse * vec4(ndc, 1.0, 1.0);
@@ -433,7 +438,8 @@ void main() {
   // The glass the path is inside: how much of the light each scene unit takes, by colour (none in the open).
   vec3 start = origin, radiance = vec3(0.0), throughput = vec3(1.0), albedo = vec3(1.0), medium = vec3(0.0);
   vec4 guide = vec4(0.0);
-  float alpha = 1.0, lastPdf = 0.0, travelled = 0.0, fog = 0.0;
+  // segment: how far the path has come since it last scattered, through the faces and cut-outs it passed.
+  float alpha = 1.0, lastPdf = 0.0, travelled = 0.0, segment = 0.0, fog = 0.0;
   bool camera = true, diffused = false, sharp = true;
   int bounce = 0;
   for (int step = 0; step < 96; step++) {
@@ -456,6 +462,7 @@ void main() {
     Surface s = surfaceAt(int(texel(uTriangles, hit * 3).w));
     vec3 point = origin + direction * t;
     travelled += t;
+    segment += t;
     // Inside absorbing glass light loses what the glass takes in on the way, whatever it meets there.
     throughput *= exp(-medium * t);
     vec4 edge1 = texel(uTriangles, hit * 3 + 1);
@@ -487,7 +494,7 @@ void main() {
     camera = false;
     vec3 glow = look.glow;
     if (edge1.w > 0.0 && !sharp) {
-      float light = edge1.w * t * t / max(abs(dot(geometric, direction)), 1e-6) / float(lightKinds());
+      float light = edge1.w * segment * segment / max(abs(dot(geometric, direction)), 1e-6) / float(lightKinds());
       glow *= lastPdf * lastPdf / (lastPdf * lastPdf + light * light);
     }
     radiance += throughput * glow;
@@ -524,6 +531,7 @@ void main() {
     throughput *= f * abs(dot(n, wi)) / pdf;
     origin = offset(point, g, wi);
     direction = wi;
+    segment = 0.0;
     lastPdf = pdf;
     sharp = false;
     if (!glossy) diffused = true;
@@ -554,7 +562,8 @@ void main() {
   vec4 sum = texture(uSum, at) / uSamples, albedo = texture(uAlbedoSum, at) / uSamples;
   vec3 base = max(albedo.rgb, vec3(0.01));
   float mean = luminance(sum.rgb), scale = max(luminance(base), 0.01);
-  outColor = vec4(sum.rgb / base, max(0.0, albedo.a - mean * mean) / uSamples / (scale * scale));
+  // The spread is held within half floats: an infinite one would make the sums of the pixels round it NaN.
+  outColor = vec4(sum.rgb / base, min(max(0.0, albedo.a - mean * mean) / uSamples / (scale * scale), 60000.0));
 }`;
 
 /** One pass of the edge-avoiding wavelet filter, its taps uStep pixels apart. */
@@ -579,6 +588,8 @@ void main() {
       w *= dot(normal, normal) > 0.0 && dot(otherNormal, otherNormal) > 0.0 ? pow(max(0.0, dot(normal, otherNormal)), 64.0)
         : float(dot(normal, normal) == dot(otherNormal, otherNormal));
       if (guide.w > 0.0 && near.w > 0.0) w *= exp(-abs(guide.w - near.w) / (0.02 * guide.w * uStep + 1e-6));
+      // A tap that weighs nothing adds nothing, even where its values do not hold.
+      if (!(w > 0.0)) continue;
       total += other.rgb * w;
       spread += other.a * w * w;
       weights += w;

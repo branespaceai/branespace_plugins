@@ -153,6 +153,8 @@ export function createSplineEditing(session: DocumentSession, prompt: (text: str
       return sub && { kind: "spline", node: sub.node, matrix: sub.matrix, level: sub.level, items: sub.items, hovered: hovered() };
     },
     toggleLevel: editLevel,
+    /** Ends the level without a word, as when an FFD's control points take over. */
+    stop: () => setState(undefined),
     selectAll: () => { const sub = context(); if (sub) sub.select(allItems(sub.node.shape, sub.level)); },
     selectNone: () => context()?.select([]),
     selectInvert: () => { const sub = context(); if (sub) sub.select(allItems(sub.node.shape, sub.level).filter((item) => !sub.items.has(item))); },

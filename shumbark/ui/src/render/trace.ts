@@ -61,7 +61,7 @@ export interface TraceProgress {
 export interface PathTrace {
   /** The picture so far at the output size; it changes in place as samples come in. */
   readonly canvas: HTMLCanvasElement;
-  /** Ends at the end of the batch under way, keeping the samples it has. */
+  /** Ends at the end of the batch under way, keeping the samples it has (the first pass, if under way, is finished). */
   stop(): void;
   /** The finished picture, once the samples or the time are used up or the trace is stopped. */
   readonly done: Promise<RenderResult>;
@@ -283,8 +283,10 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
       input.onProgress({ phase: "tracing", samples, target: settings.samples, seconds: seconds() });
     };
     const over = () => samples >= settings.samples || stopped() || (settings.timeLimit > 0 && seconds() >= settings.timeLimit);
+    // Stopped, it ends with the batch under way, whole passes kept, once it has a pass to show.
+    const halted = () => stopped() && samples > 0;
     const issue = () => {
-      for (let k = 0; k < batch && !(next === 0 && k > 0 && over()); k += 1) {
+      for (let k = 0; k < batch && !halted() && !(next === 0 && k > 0 && over()); k += 1) {
         const [x, y, w, h] = tiles[next]!;
         set(tracing, { uPrevious: read.textures[0], uPreviousAlbedo: read.textures[1], uPreviousGuide: read.textures[2], uSample: firstSample + samples });
         write.scissor.set(x, y, w, h);
@@ -320,8 +322,8 @@ async function trace(input: TraceInput, canvas: HTMLCanvasElement, stopped: () =
               batch = took < aim / 2 ? Math.min(most, batch * 2) : took > aim * 2 ? Math.max(1, batch >> 1) : Math.min(most, batch);
             }
             if (samples === 1 || performance.now() - shownAt >= SHOW_EVERY_MS) show();
-            if (next === 0 && over()) return resolve();
-            while (pending.length < (slowed ? 1 : IN_FLIGHT) && !(next === 0 && over())) issue();
+            if ((next === 0 && over()) || halted()) return resolve();
+            while (pending.length < (slowed ? 1 : IN_FLIGHT) && !halted() && !(next === 0 && over())) issue();
             const planned = performance.now();
             if (!slowed) {
               setTimeout(() => {

@@ -69,12 +69,23 @@ export const occlusionRadius = (settings: Pick<RenderSettings, "occlusionRadius"
   settings.occlusionRadius ?? Math.max(1e-3, built.bounds.radius * 2 * AUTOMATIC_OCCLUSION);
 
 /** One WebGL context with its map textures, kept for every frame of a sequence; a single render makes and drops one. */
+/** three.js's output shader reads the rendered picture with this line. */
+const OUTPUT_READ = "gl_FragColor = texture2D( tDiffuse, vUv );";
+/**
+ * three.js's output shader with the light it reads held at the largest half float: the picture is rendered into
+ * half floats, where light above 65,504 is infinite, which Neutral and Filmic tone mapping turn black.
+ */
+export const heldOutput = (shader: string): string => shader.replace(OUTPUT_READ, `${OUTPUT_READ}\n\t\t\tgl_FragColor.rgb = min( gl_FragColor.rgb, vec3( 65504.0 ) );`);
+const LOST = "The graphics card stopped the render; the scene or its shadow maps may be too heavy for it.";
+
 export class FrameRenderer {
   readonly #surface = document.createElement("canvas");
   readonly #renderer: WebGLRenderer;
   readonly #textures: MapTextures;
   readonly #limit: number;
   readonly #maxTexture: number;
+  /** Set when the graphics card takes the context away: a render then draws nothing. */
+  #lost = false;
 
   /** Throws a RenderError when the browser cannot create a WebGL2 context. */
   constructor() {
@@ -83,6 +94,7 @@ export class FrameRenderer {
     } catch {
       throw new RenderError("This browser could not create a WebGL2 context to render with.");
     }
+    this.#surface.addEventListener("webglcontextlost", () => { this.#lost = true; });
     const gl = this.#renderer.getContext();
     const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number>;
     this.#maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
@@ -94,6 +106,7 @@ export class FrameRenderer {
     const start = performance.now();
     const { width, height } = settings;
     const renderer = this.#renderer, textures = this.#textures;
+    if (this.#lost) throw new RenderError(LOST);
     if (width > this.#limit || height > this.#limit) throw new RenderError(`This browser renders at most ${this.#limit} pixels on a side.`);
     for (const material of scene.materials) for (const slot of MAP_SLOTS) textures.channel(material, slot);
     await textures.ready();
@@ -136,9 +149,11 @@ export class FrameRenderer {
         composer.addPass(occlusion);
       }
       const output = new OutputPass();
+      output.material.fragmentShader = heldOutput(output.material.fragmentShader);
       disposables.push(output);
       composer.addPass(output);
       composer.render();
+      if (this.#lost) throw new RenderError(LOST);
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;

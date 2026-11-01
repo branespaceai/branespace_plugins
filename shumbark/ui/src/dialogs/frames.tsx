@@ -1,5 +1,5 @@
 import { DialogWindow as UikitDialogWindow, type DialogWindowProps } from "@brane-uikit";
-import { For } from "solid-js";
+import { For, onCleanup, onMount } from "solid-js";
 
 /** A window's edges and corners, by compass point. */
 export type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -33,7 +33,7 @@ export function moveRect(start: Rect, dx: number, dy: number, bounds: Size = fra
   return { ...start, x: clamp(start.x + dx, 0, Math.max(0, bounds.width - 120)), y: clamp(start.y + dy, 0, Math.max(0, bounds.height - 40)) };
 }
 
-/** Follows a press of the primary button to its release, the pointer captured by `element`, reporting how far it went. */
+/** Follows a press of the primary button to its release or a lost capture, the pointer captured by `element`, reporting how far it went. */
 export function follow(event: PointerEvent, element: Element, moved: (dx: number, dy: number) => void) {
   const { pointerId, clientX, clientY } = event;
   try { element.setPointerCapture(pointerId); } catch { /* not capturable; moves still arrive while over it */ }
@@ -43,10 +43,13 @@ export function follow(event: PointerEvent, element: Element, moved: (dx: number
     element.removeEventListener("pointermove", move as EventListener);
     element.removeEventListener("pointerup", end as EventListener);
     element.removeEventListener("pointercancel", end as EventListener);
+    element.removeEventListener("lostpointercapture", end as EventListener);
   };
   element.addEventListener("pointermove", move as EventListener);
   element.addEventListener("pointerup", end as EventListener);
   element.addEventListener("pointercancel", end as EventListener);
+  // The pointer taken elsewhere ends the drag as a release would, so that the window does not follow it on.
+  element.addEventListener("lostpointercapture", end as EventListener);
 }
 
 /** Thin handles along a window's edges and corners, under the pointer's resize cursors. */
@@ -69,10 +72,16 @@ const rectOf = (element: Element): Rect => { const box = element.getBoundingClie
  */
 export function DialogWindow(props: DialogWindowProps) {
   let content: HTMLDivElement | undefined;
+  /** Where the window was put once moved or resized; until then the UIKit centres it. */
+  let placed: Rect | undefined;
   const place = (rect: Rect) => {
     if (!content) return;
+    placed = rect;
     Object.assign(content.style, { position: "fixed", left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px`, maxHeight: "none", margin: "0" });
   };
+  // A frame that grows smaller takes a moved or resized window along, its title bar in reach.
+  const keep = () => { if (placed) place(resizeRect(moveRect(placed, 0, 0), "se", 0, 0)); };
+  onMount(() => { window.addEventListener("resize", keep); onCleanup(() => window.removeEventListener("resize", keep)); });
   const resize = (edge: Edge, event: PointerEvent) => {
     if (!content) return;
     const start = rectOf(content);

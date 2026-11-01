@@ -122,7 +122,10 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
     const u = num(map.params, "u_tile"), v = num(map.params, "v_tile");
     if (u === 1 && v === 1) return { index };
     used.add("KHR_texture_transform");
-    return { index, extensions: { KHR_texture_transform: { scale: [u, v] } } };
+    // glTF's v runs down from the picture's top and the Studio's tiles start at its bottom: an offset of 1 less the
+    // tiling in v shows the rows the Studio shows where they do not fall whole.
+    const shift = Number.isInteger(v) ? 0 : 1 - v;
+    return { index, extensions: { KHR_texture_transform: { ...(shift ? { offset: [0, shift] } : {}), scale: [u, v] } } };
   };
   const materials: Json[] = [];
   const materialSlots = new Map<string, number>(), mapped = new Set<number>();
@@ -274,7 +277,8 @@ function build(scene: ExportScene, binary: boolean): { text: string; bin: Uint8A
     holders.set(skin.node, nodes.length);
     nodes.push({ name: object.name, mesh: meshes.length - 1, skin: skins.length - 1 });
   }
-  const animations = scene.animation ? [animationJson(scene, append, accessors, bytesOf, holders)] : [];
+  const animation = scene.animation && animationJson(scene, append, accessors, bytesOf, holders);
+  const animations = animation ? [animation] : [];
   const pad = (4 - (length % 4)) % 4;
   if (pad) { chunks.push(new Uint8Array(pad)); length += pad; }
   const bin = new Uint8Array(length);
@@ -321,14 +325,18 @@ function glb(text: string, bin: Uint8Array): Blob {
  * node has none; weights go to the node holding the mesh (`holders`, for skinned meshes standing at the top).
  */
 function animationJson(scene: ExportScene, append: (data: Uint8Array, target?: number) => number, accessors: Json[],
-  bytesOf: (array: Float32Array) => Uint8Array, holders: ReadonlyMap<number, number>): Json {
+  bytesOf: (array: Float32Array) => Uint8Array, holders: ReadonlyMap<number, number>): Json | undefined {
   const { times, tracks, weights } = scene.animation!;
-  accessors.push({ bufferView: append(bytesOf(Float32Array.from(times))), componentType: 5126, count: times.length, type: "SCALAR", min: [Math.fround(times[0]!)], max: [Math.fround(times.at(-1)!)] });
-  const input = accessors.length - 1;
+  // The times are written with the first channel: an animation with none is left out, as glTF asks.
+  let input: number | undefined;
+  const timesAccessor = () => input ??= accessors.push({
+    bufferView: append(bytesOf(Float32Array.from(times))), componentType: 5126, count: times.length, type: "SCALAR", min: [Math.fround(times[0]!)], max: [Math.fround(times.at(-1)!)],
+  }) - 1;
   const samplers: Json[] = [], channels: Json[] = [];
   const add = (node: number, path: string, values: Float32Array, type: string) => {
+    const from = timesAccessor();
     accessors.push({ bufferView: append(bytesOf(values)), componentType: 5126, count: times.length, type });
-    samplers.push({ input, output: accessors.length - 1, interpolation: "LINEAR" });
+    samplers.push({ input: from, output: accessors.length - 1, interpolation: "LINEAR" });
     channels.push({ sampler: samplers.length - 1, target: { node: node + 1, path } });
   };
   const varies = (values: Float32Array, size: number) => values.some((value, at) => Math.abs(value - values[at % size]!) > 1e-6 * Math.max(1, Math.abs(value)));
@@ -349,11 +357,12 @@ function animationJson(scene: ExportScene, append: (data: Uint8Array, target?: n
     if (scene.nodes[node]!.camera === undefined && varies(scale, 3)) add(node, "scale", scale, "VEC3");
   }
   for (const { node, values } of weights ?? []) {
+    const from = timesAccessor();
     accessors.push({ bufferView: append(bytesOf(values)), componentType: 5126, count: values.length, type: "SCALAR" });
-    samplers.push({ input, output: accessors.length - 1, interpolation: "LINEAR" });
+    samplers.push({ input: from, output: accessors.length - 1, interpolation: "LINEAR" });
     channels.push({ sampler: samplers.length - 1, target: { node: holders.get(node) ?? node + 1, path: "weights" } });
   }
-  return { name: scene.name, samplers, channels };
+  return channels.length ? { name: scene.name, samplers, channels } : undefined;
 }
 
 function trs(transform: Transform): Json {

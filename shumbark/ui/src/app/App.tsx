@@ -138,6 +138,10 @@ export function App(props: { view?: BraneView }) {
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
   const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
   const [panelWidth, setPanelWidth] = createSignal(PANEL_WIDTH);
+  // A frame that grows smaller takes the Command Panel's width down with it, as far as its splitter lets it go.
+  const fitPanel = () => setPanelWidth((width) => Math.max(MIN_PANEL_WIDTH, Math.min(width, window.innerWidth - 400)));
+  window.addEventListener("resize", fitPanel);
+  onCleanup(() => window.removeEventListener("resize", fitPanel));
   const [toolDialog, setToolDialog] = createSignal<ToolDialog>();
   const [cloneMode, setCloneMode] = createSignal<CloneMode>("copy");
   const editing = createEditing(session, setNotice, { cloneOptions: (request) => setToolDialog({ kind: "clone", request }) });
@@ -211,6 +215,8 @@ export function App(props: { view?: BraneView }) {
   }>();
   let stopSequence = false;
   let tracing: PathTrace | undefined;
+  /** A scanline render or a range under way, from Render until it ends: one at a time. */
+  let busy = false;
   const [frameOpen, setFrameOpen] = createSignal(false);
   const sceneCameras = () => session.scene().nodes.filter((node): node is CameraNode => node.type === "camera");
   const viewLabel = (slot: number) => cameras.cameraOf(slot)?.name ?? VIEW_LABELS[viewType(cameras.shown()[slot]!)];
@@ -244,7 +250,7 @@ export function App(props: { view?: BraneView }) {
   const render = () => {
     editing.interrupt();
     playback.stop();
-    if (rendering()?.running) return setNotice("A rendering is in progress; cancel it in the Rendered Frame window first.");
+    if (rendering()?.running || busy) return setNotice("A rendering is in progress; cancel it in the Rendered Frame window first.");
     const slot = active();
     const state = cameras.shown()[slot]!;
     const label = viewLabel(slot);
@@ -253,13 +259,14 @@ export function App(props: { view?: BraneView }) {
     if (settings.timeOutput !== "single") return renderRange(slot, state, label, settings.renderer === "path_tracer");
     if (settings.renderer === "path_tracer") return traceRender(slot, state, label, settings);
     setNotice(`Rendering ${label}…`);
+    busy = true;
     // A frame first, so the status shows before the render holds the page.
     requestAnimationFrame(() => setTimeout(() => {
       void renderImage(session.scene(), state, aspects()[slot] ?? 1, settings).then((result) => {
         setRendering({ result, label });
         setFrameOpen(true);
         setNotice(`Rendered ${label} at ${result.width} × ${result.height} pixels.`);
-      }, failed);
+      }, failed).finally(() => { busy = false; });
     }, 0));
   };
   /** Path traces the active viewport, the picture refining in the Rendered Frame window until Stop or the window closes. */
@@ -322,6 +329,7 @@ export function App(props: { view?: BraneView }) {
       return node?.type === "camera" ? cameraView(inWorld(scene, node), aspect) : state;
     };
     stopSequence = false;
+    busy = true;
     setNotice(`${traced ? "Path tracing" : "Rendering"} ${frames.length} frames of ${label}…`);
     const drawn: RenderedFrame[] = [];
     requestAnimationFrame(() => setTimeout(() => {
@@ -334,7 +342,8 @@ export function App(props: { view?: BraneView }) {
             result, label, frames: [...drawn], total: frames.length, running: index + 1 < frames.length && !stopSequence, shown: drawn.length - 1,
             ...(traced ? { trace: { phase: "done", samples: result.samples ?? 0, target: stored.render.samples, seconds: result.milliseconds / 1000 } } : {}),
           });
-          setFrameOpen(true);
+          // Closed while the range ran, the window stays closed.
+          if (!stopSequence) setFrameOpen(true);
         },
       }).then((done) => {
         setRendering((current) => current && { ...current, running: false });
@@ -343,7 +352,7 @@ export function App(props: { view?: BraneView }) {
       }, (error: unknown) => {
         setRendering((current) => current && { ...current, running: false });
         failed(error);
-      });
+      }).finally(() => { busy = false; });
     }, 0));
   };
   const showFrame = (index: number) => {
@@ -524,6 +533,8 @@ export function App(props: { view?: BraneView }) {
     },
   };
 
+  /** What keys 2 to 5 say while an FFD is the current stack entry: they would make the object an editable mesh, the FFD baked in. */
+  const ffdLevels = () => setNotice("An FFD has one level, its Control Points (1); choose the object below it in the stack for the object's own.");
   const shapeSelected = () => {
     const ids = session.selection();
     const node = ids.length === 1 ? session.scene().nodes.find((item) => item.id === ids[0]) : undefined;
@@ -552,12 +563,12 @@ export function App(props: { view?: BraneView }) {
       case "cycle_plane": return editing.cyclePlane();
       case "clone": return actions.cloneSelection();
       // A selected shape takes 1, 2 and 3 for its vertices, segments and splines.
-      // An FFD that is the current stack entry takes 1 for its control points.
+      // An FFD that is the current stack entry takes 1 for its control points, and has no other level.
       case "sub_vertex": return editing.lattice.available() ? editing.lattice.toggle() : shapeSelected() ? editing.splines.toggleLevel("vertex") : editing.subs.toggleLevel("vertex");
-      case "sub_edge": return shapeSelected() ? editing.splines.toggleLevel("segment") : editing.subs.toggleLevel("edge");
-      case "sub_spline": return shapeSelected() ? editing.splines.toggleLevel("spline") : undefined;
-      case "sub_polygon": return shapeSelected() ? undefined : editing.subs.toggleLevel("polygon");
-      case "sub_element": return shapeSelected() ? undefined : editing.subs.toggleLevel("element");
+      case "sub_edge": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? editing.splines.toggleLevel("segment") : editing.subs.toggleLevel("edge");
+      case "sub_spline": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? editing.splines.toggleLevel("spline") : undefined;
+      case "sub_polygon": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? undefined : editing.subs.toggleLevel("polygon");
+      case "sub_element": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? undefined : editing.subs.toggleLevel("element");
       case "delete": return actions.deleteSelection();
       case "select_all": return actions.selectAll();
       case "select_none": return actions.selectNone();
@@ -722,7 +733,7 @@ export function App(props: { view?: BraneView }) {
     session.apply(`Import ${name}`, () => placed.scene, placed.ids);
     closeDialog();
     actions.zoomExtentsAll();
-    setNotice(`Imported ${placed.ids.length} object${placed.ids.length === 1 ? "" : "s"} from ${name}.`);
+    setNotice(`Imported ${placed.ids.length} object${placed.ids.length === 1 ? "" : "s"} from ${name}.${placed.notes.map((note) => ` ${note}`).join("")}`);
     return undefined;
   };
   const exportScene = (selectedOnly: boolean) =>
@@ -877,7 +888,7 @@ export function App(props: { view?: BraneView }) {
       </Match>
     </Switch>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
-    <Show when={trackView()}><TrackView session={session} onClose={() => setTrackView(false)} /></Show>
+    <Show when={trackView()}><TrackView session={session} undo={actions.undo} redo={actions.redo} onClose={() => setTrackView(false)} /></Show>
     <Show when={unwrap()} keyed>{(open) =>
       <UnwrapEditor session={session} nodeId={open.node} modifierId={open.modifier} checker={checkered().has(open.node)}
         onChecker={(on) => setChecker(open.node, on)} onClose={() => setUnwrap(undefined)} />}
@@ -885,7 +896,8 @@ export function App(props: { view?: BraneView }) {
     <Show when={curve()}>{(open) => <CurveWindow session={session} loft={open().loft} kind={open().kind} onClose={() => setCurve(undefined)} />}</Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
-        onSave={saveImage} onClose={() => { tracing?.stop(); setFrameOpen(false); }}
+        // Closing the window stops a trace, and a range under way, keeping what they have.
+        onSave={saveImage} onClose={() => { tracing?.stop(); if (busy) stopSequence = true; setFrameOpen(false); }}
         trace={shown().trace ? { ...shown().trace!, ...(shown().frames ? {} : { onStop: () => tracing?.stop() }) } : undefined}
         sequence={shown().frames ? {
           count: shown().frames!.length, total: shown().total ?? shown().frames!.length, running: shown().running === true,

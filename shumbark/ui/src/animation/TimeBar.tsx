@@ -58,8 +58,10 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     session.setFrame(frameAt(event));
     event.preventDefault();
   };
-  const onTrackMove = (event: PointerEvent) => { if (scrubbing === event.pointerId) session.setFrame(frameAt(event)); };
-  const onTrackUp = (event: PointerEvent) => { if (scrubbing === event.pointerId) scrubbing = undefined; };
+  // The track takes a key mark's drag too, the pointer captured on it: the marks are made again as their keys move.
+  const onTrackMove = (event: PointerEvent) => { if (scrubbing === event.pointerId) session.setFrame(frameAt(event)); else onMarkMove(event); };
+  const onTrackUp = (event: PointerEvent) => { if (scrubbing === event.pointerId) scrubbing = undefined; onMarkUp(event); };
+  const onTrackCancel = (event: PointerEvent) => { if (scrubbing === event.pointerId) scrubbing = undefined; onMarkCancel(event); };
 
   // A key mark drags the selection's keys at its frame; the move is one undo step.
   let dragging: { readonly pointerId: number; readonly from: number; readonly ids: readonly string[]; readonly gesture: Gesture } | undefined;
@@ -70,7 +72,7 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     playback.stop();
     const ids = session.selection();
     dragging = { pointerId: event.pointerId, from: frame, ids, gesture: session.gesture(`Move Keys at Frame ${frame}`) };
-    capture(event);
+    try { track.setPointerCapture(event.pointerId); } catch { /* not capturable; moves over the track still reach it */ }
   };
   const onMarkMove = (event: PointerEvent) => {
     const drag = dragging;
@@ -81,6 +83,12 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
   const onMarkUp = (event: PointerEvent) => {
     if (dragging?.pointerId !== event.pointerId) return;
     dragging.gesture.commit();
+    dragging = undefined;
+  };
+  /** A drag the browser takes away leaves the keys where they were. */
+  const onMarkCancel = (event: PointerEvent) => {
+    if (dragging?.pointerId !== event.pointerId) return;
+    dragging.gesture.cancel();
     dragging = undefined;
   };
   const keysAt = (frame: number, label: string, edit: (ids: readonly string[]) => Parameters<DocumentSession["apply"]>[1]) => {
@@ -109,7 +117,7 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     </div>
     <div class="sb-time-track" ref={track} role="slider" tabindex="0" aria-label="Time slider" aria-valuemin={time().start} aria-valuemax={time().end}
       aria-valuenow={session.frame()} aria-valuetext={`Frame ${session.frame()} of ${time().end}`}
-      onPointerDown={onTrackDown} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}
+      onPointerDown={onTrackDown} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackCancel}
       onKeyDown={(event) => {
         if (!onTrack(event)) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -128,7 +136,7 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
           <Tip as={(trigger: Record<string, unknown>) => <ContextMenu.Trigger as="span" {...trigger} />}
             class="sb-key-mark" style={{ left: place(frame) }} data-current={frame === session.frame() ? "" : undefined}
             tip={`Keys at frame ${frame}: drag to move them, right-click for more`} placement="top"
-            onPointerDown={onMarkDown(frame)} onPointerMove={onMarkMove} onPointerUp={onMarkUp} onPointerCancel={onMarkUp} />
+            onPointerDown={onMarkDown(frame)} />
           <ContextMenu.Portal>
             <ContextMenu.Content class="br-popup br-menu sb-menu" aria-label={`Keys at frame ${frame}`}>
               <ContextMenu.Item class="br-menu-item sb-menu-item" textValue="Delete Keys"

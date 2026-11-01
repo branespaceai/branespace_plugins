@@ -177,6 +177,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-name-kind { margin-inline-start: auto; color: var(--br-text-muted); font-size: 11px; }
 .sb-name-actions { display: flex; gap: 4px; }
 .sb-name-color > .sb-name-input:only-child { grid-column: 1 / -1; }
+/* A floating window takes the keyboard when pressed, as a window does, without a ring of its own. */
+.sb-floating:focus { outline: none; }
 .sb-floating {
   position: fixed; z-index: 40; display: flex; flex-direction: column; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
   overflow: hidden; color: var(--br-text); background: var(--br-popup); border: 1px solid var(--br-border-strong);

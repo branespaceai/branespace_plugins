@@ -3,7 +3,7 @@
  * and splitting polygons off into an object.
  */
 import { extractFaces } from "../geometry/mesh/editing";
-import { faceCount, type PolyMesh } from "../geometry/mesh/polymesh";
+import { faceCount, topologyKey, type PolyMesh } from "../geometry/mesh/polymesh";
 import { SHAPE_PARAMS } from "../geometry/shapes/parametric";
 import type { Shape } from "../geometry/shapes/spline";
 import { fillLines } from "../geometry/shapes/sweeps";
@@ -11,7 +11,7 @@ import { updateNode, updateNodes } from "./edits";
 import { actedOn, worldMesh } from "../hierarchy/world";
 import { evaluateNode } from "./evaluate";
 import { placementKeys } from "./keying";
-import { nextNodeId, nextNodeName, WIRE_COLORS, type GeometryNode, type MeshNode, type SplineNode } from "./nodes";
+import { nextNodeId, nextNodeName, WIRE_COLORS, type GeometryNode, type MeshNode, type Modifier, type SplineNode } from "./nodes";
 import type { Scene } from "./scene";
 
 /**
@@ -44,9 +44,13 @@ export function collapseNodes(scene: Scene, ids: readonly string[], mesh = false
       const params = Object.fromEntries(SHAPE_PARAMS.map((spec) => [spec.key, node.type === "shape" || node.type === "spline" ? node.params[spec.key] ?? spec.default : spec.default]));
       return { type: "spline", ...kept(node), shape: evaluation.shape.shape, params, extraParams: {} } satisfies SplineNode;
     }
-    // Stored meshes keep no mapping coordinates (see PolyMesh.uvs).
-    const { uvs: _, ...baked } = worldMesh(scene, node, evaluation.shape ? fillLines(evaluation.shape.lines) : evaluation.mesh);
-    return { type: "mesh", ...kept(node), mesh: baked } satisfies MeshNode;
+    // Stored meshes keep no mapping coordinates (see PolyMesh.uvs): those a UVW Map or Unwrap UVW gave stay on an
+    // Unwrap UVW over the collapsed mesh, as an import's do; other mapping the mesh works out again by itself.
+    const { uvs, ...baked } = worldMesh(scene, node, evaluation.shape ? fillLines(evaluation.shape.lines) : evaluation.mesh);
+    const mapped = node.modifiers.some((entry) => entry.type === "modifier" && entry.enabled && (entry.kind === "uvwmap" || entry.kind === "unwrap"));
+    const modifiers: Modifier[] = mapped && uvs
+      ? [{ type: "modifier", id: "m1", kind: "unwrap", enabled: true, params: {}, extraParams: {}, extra: {}, uvs, uvsTopology: topologyKey(baked) }] : [];
+    return { type: "mesh", ...kept(node), mesh: baked, modifiers } satisfies MeshNode;
   });
 }
 

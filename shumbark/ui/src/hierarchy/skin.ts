@@ -153,7 +153,8 @@ export function skinWithout(skin: Skin, keep: (bone: Skin["bones"][number]) => b
   if (kept.every(Boolean)) return skin;
   const bones = skin.bones.filter((_, index) => kept[index]);
   const { weights, ...rest } = skin;
-  if (!weights) return { ...rest, bones };
+  // With no bone left the weights would name bones that are not there.
+  if (!weights || bones.length === 0) return { ...rest, bones };
   let next = 0;
   const renumber = kept.map((on) => (on ? next++ : -1));
   const from = weights.bones, to = new Uint16Array(from.length), amounts = new Float32Array(from.length);

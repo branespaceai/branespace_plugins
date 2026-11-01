@@ -43,6 +43,9 @@ export function uvsChecksum(uvs: Float32Array): number {
   return hash >>> 0;
 }
 
+/** How far from the origin mapping coordinates may lie in a scene file. */
+export const UV_LIMIT = 1e6;
+
 /** Coordinates from a file, or undefined unless they are pairs of finite numbers within a million of the origin. */
 export function uvsFromText(value: unknown): Float32Array | undefined {
   if (typeof value !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return undefined;
@@ -50,7 +53,7 @@ export function uvsFromText(value: unknown): Float32Array | undefined {
   if (bytes.length % 8 !== 0) return undefined;
   const view = new DataView(bytes.buffer);
   const uvs = Float32Array.from({ length: bytes.length / 4 }, (_, index) => view.getFloat32(index * 4, true));
-  return uvs.every((item) => Number.isFinite(item) && Math.abs(item) <= 1e6) ? uvs : undefined;
+  return uvs.every((item) => Number.isFinite(item) && Math.abs(item) <= UV_LIMIT) ? uvs : undefined;
 }
 
 const corners = (mesh: PolyMesh, face: number) => ({ start: mesh.faceStarts[face]!, end: mesh.faceStarts[face + 1]! });

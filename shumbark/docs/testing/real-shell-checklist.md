@@ -1,4 +1,4 @@
-# Shumbark Studio 3D: real-Shell checklist (0.0.42)
+# Shumbark Studio 3D: real-Shell checklist (0.0.43)
 
 The harness (`rd/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
@@ -12,7 +12,7 @@ Have ready: a small OBJ or glTF file and a PNG picture.
 
 1. Install, enable and activate the plugin, then open **+ View** >
    **Installed modules** > **Shumbark Studio 3D**. Help > About should say
-   0.0.42.
+   0.0.43.
 
 ## A. What only the Shell shows
 
@@ -181,6 +181,13 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   and Shadow maps change, and editing one shows Custom. Import a glTF file
   with textures: its pictures show the right way up in the viewports and
   both renderers.
+- **0.0.43 Review fixes.** Open Edit UVWs on an object with an Unwrap UVW,
+  click in its view and press Delete: the object stays. In the Material
+  Editor type in Glossiness and press Escape: the field goes back and the
+  window stays open. Render a range of frames and close the Rendered Frame
+  window: the range stops and the window stays closed. With an FFD as the
+  current stack entry press 2: the Studio says the FFD has only its Control
+  Points.
 
 ## C. What to send back
 

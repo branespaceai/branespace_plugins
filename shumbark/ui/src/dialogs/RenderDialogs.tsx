@@ -9,7 +9,7 @@ import {
   TONE_MAPPINGS, type Environment, type FogType, type Hdri, type Renderer, type RenderSettings, type Sky, type TimeOutput, type ToneMapping,
 } from "../document/scene";
 import { QUALITY, QUALITY_LABELS, QUALITY_LEVELS, qualityOf, type QualityLevel } from "../document/presets";
-import type { HdrImage } from "../textures/hdr";
+import { hdrUnreadable, type HdrImage } from "../textures/hdr";
 import type { RenderResult } from "../render/render";
 import type { TraceProgress } from "../render/trace";
 import { Choice } from "./Choice";
@@ -103,22 +103,47 @@ export function RenderSetupDialog(props: {
     if (stops === undefined) return setError(`Exposure must be from ${EXPOSURE_RANGE.min} to ${EXPOSURE_RANGE.max} stops.`);
     const camera = within(ev(), EV_RANGE);
     if (physicalCamera() && camera === undefined) return setError(`The camera's EV must be from ${EV_RANGE.min} to ${EV_RANGE.max}.`);
-    const reach = radius().trim() === "" ? undefined : within(radius(), OCCLUSION_RADIUS_RANGE);
-    if (radius().trim() !== "" && reach === undefined) return setError("The occlusion radius must be a positive distance, or empty to let the render choose.");
-    const share = within(strength(), OCCLUSION_STRENGTH_RANGE);
-    if (share === undefined) return setError(`The occlusion strength must be from ${OCCLUSION_STRENGTH_RANGE.min} to ${OCCLUSION_STRENGTH_RANGE.max} percent.`);
-    const frames = { min: -FRAME_LIMIT, max: FRAME_LIMIT };
-    const from = within(rangeStart(), frames), to = within(rangeEnd(), frames), nth = within(everyNth(), EVERY_NTH_RANGE);
-    if (from === undefined || to === undefined || !Number.isInteger(from) || !Number.isInteger(to) || to < from) {
-      return setError("The range must run from a whole frame to the same or a later one.");
+    // A field the current choices hide cannot be put right, so one that holds no valid value keeps the one it came with.
+    const occluding = renderer() === "scanline" && occlusion(), traced = renderer() === "path_tracer";
+    let reach = radius().trim() === "" ? undefined : within(radius(), OCCLUSION_RADIUS_RANGE);
+    if (radius().trim() !== "" && reach === undefined) {
+      if (occluding) return setError("The occlusion radius must be a positive distance, or empty to let the render choose.");
+      reach = initial.occlusionRadius;
     }
-    if (nth === undefined || !Number.isInteger(nth)) return setError(`Every Nth frame must be a whole number from ${EVERY_NTH_RANGE.min} to ${EVERY_NTH_RANGE.max}.`);
-    const count = within(samples(), SAMPLES_RANGE), seconds = within(timeLimit(), TIME_LIMIT_RANGE), depth = within(bounces(), BOUNCES_RANGE);
-    if (count === undefined || !Number.isInteger(count)) return setError(`Samples must be a whole number from ${SAMPLES_RANGE.min} to ${SAMPLES_RANGE.max}.`);
-    if (seconds === undefined) return setError(`The time limit must be from ${TIME_LIMIT_RANGE.min} (none) to ${TIME_LIMIT_RANGE.max} seconds.`);
-    if (depth === undefined || !Number.isInteger(depth)) return setError(`Bounces must be a whole number from ${BOUNCES_RANGE.min} to ${BOUNCES_RANGE.max}.`);
-    const stop = within(fStop(), F_STOP_RANGE);
-    if (stop === undefined) return setError(`The f-stop must be from ${F_STOP_RANGE.min} to ${F_STOP_RANGE.max}.`);
+    let share = within(strength(), OCCLUSION_STRENGTH_RANGE);
+    if (share === undefined) {
+      if (occluding) return setError(`The occlusion strength must be from ${OCCLUSION_STRENGTH_RANGE.min} to ${OCCLUSION_STRENGTH_RANGE.max} percent.`);
+      share = initial.occlusionStrength;
+    }
+    const frames = { min: -FRAME_LIMIT, max: FRAME_LIMIT };
+    let from = within(rangeStart(), frames), to = within(rangeEnd(), frames), nth = within(everyNth(), EVERY_NTH_RANGE);
+    if (from === undefined || to === undefined || !Number.isInteger(from) || !Number.isInteger(to) || to < from) {
+      if (timeOutput() === "range") return setError("The range must run from a whole frame to the same or a later one.");
+      from = initial.rangeStart;
+      to = initial.rangeEnd;
+    }
+    if (nth === undefined || !Number.isInteger(nth)) {
+      if (timeOutput() !== "single") return setError(`Every Nth frame must be a whole number from ${EVERY_NTH_RANGE.min} to ${EVERY_NTH_RANGE.max}.`);
+      nth = initial.everyNth;
+    }
+    let count = within(samples(), SAMPLES_RANGE), seconds = within(timeLimit(), TIME_LIMIT_RANGE), depth = within(bounces(), BOUNCES_RANGE);
+    if (count === undefined || !Number.isInteger(count)) {
+      if (traced) return setError(`Samples must be a whole number from ${SAMPLES_RANGE.min} to ${SAMPLES_RANGE.max}.`);
+      count = initial.samples;
+    }
+    if (seconds === undefined) {
+      if (traced) return setError(`The time limit must be from ${TIME_LIMIT_RANGE.min} (none) to ${TIME_LIMIT_RANGE.max} seconds.`);
+      seconds = initial.timeLimit;
+    }
+    if (depth === undefined || !Number.isInteger(depth)) {
+      if (traced) return setError(`Bounces must be a whole number from ${BOUNCES_RANGE.min} to ${BOUNCES_RANGE.max}.`);
+      depth = initial.bounces;
+    }
+    let stop = within(fStop(), F_STOP_RANGE);
+    if (stop === undefined) {
+      if (traced && depthOfField()) return setError(`The f-stop must be from ${F_STOP_RANGE.min} to ${F_STOP_RANGE.max}.`);
+      stop = initial.fStop;
+    }
     props.onApply({
       width: size[0]!, height: size[1]!, shadows: shadows(), antialias: antialias(), transparent: transparent(), toneMapping: toneMapping(), exposure: stops,
       physicalCamera: physicalCamera(), ev: camera ?? initial.ev,
@@ -290,7 +315,7 @@ export function EnvironmentDialog(props: {
       <Show when={mode() === "color"}>{colorRow("Background color", background, setBackground)}</Show>
       <Show when={mode() === "hdri"}>
         <div class="sb-bitmap">
-          <span class="sb-bitmap-name">{hdri() ? (hdri()!.bytes ? hdri()!.name : `${hdri()!.name} (not in the scene file)`) : "No picture yet"}</span>
+          <span class="sb-bitmap-name">{hdri() ? (hdri()!.bytes ? (hdrUnreadable(hdri()!) ? `${hdri()!.name} (cannot be read)` : hdri()!.name) : `${hdri()!.name} (not in the scene file)`) : "No picture yet"}</span>
           <Button variant="secondary" size="small" disabled={!props.chooseHdri} onClick={() => void props.chooseHdri?.().then((image) => image && setHdri(image))}>Choose Picture…</Button>
         </div>
         <div class="sb-size-row">

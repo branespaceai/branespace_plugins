@@ -99,4 +99,16 @@ describe("mapping through the stack", () => {
     expect(collapsed.mesh.uvs).toBeUndefined();
     expect(evaluateNode(collapsed).mesh.uvs?.length).toBe(collapsed.mesh.faceVertices.length * 2);
   });
+
+  it("keep what a UVW Map or Unwrap UVW gave on an Unwrap UVW when the stack collapses", () => {
+    const mapped = withModifier(sphere(), "uvwmap");
+    const before = Array.from(evaluateNode(mapped).mesh.uvs!);
+    const collapsed = collapseNodes({ ...newScene(), nodes: [mapped] }, ["n1"]).nodes[0] as MeshNode;
+    expect(collapsed.mesh.uvs).toBeUndefined();
+    expect(collapsed.modifiers.map((entry) => entry.kind)).toEqual(["unwrap"]);
+    expect(Array.from(evaluateNode(collapsed).mesh.uvs!)).toEqual(before);
+    // Collapsed again, it keeps them still.
+    const again = collapseNodes({ ...newScene(), nodes: [collapsed] }, ["n1"]).nodes[0] as MeshNode;
+    expect(Array.from(evaluateNode(again).mesh.uvs!)).toEqual(before);
+  });
 });

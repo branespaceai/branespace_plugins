@@ -7,6 +7,9 @@
 import { Vector3, type Matrix4 } from "three";
 import type { Vec3 } from "../shapes/spline";
 
+/** How far a control point may move, in sizes of the lattice's box: a flat object's box is a hundredth of its longest side deep. */
+export const LATTICE_MOVE_LIMIT = 1e6;
+
 /** The box a lattice fits: its corner and size, a flat side given a hundredth of the longest so the lattice keeps some depth. */
 export interface LatticeBox { readonly min: Vec3; readonly size: Vec3 }
 
@@ -87,7 +90,10 @@ export function movedLattice(box: LatticeBox, sides: number, moves: Float32Array
   for (const index of indices) {
     if (index < 0 || index >= sides ** 3) continue;
     point.fromArray(points, index * 3).applyMatrix4(matrix);
-    for (let axis = 0; axis < 3; axis += 1) out[index * 3 + axis] += (point.getComponent(axis) - points[index * 3 + axis]!) / box.size[axis];
+    for (let axis = 0; axis < 3; axis += 1) {
+      const move = out[index * 3 + axis]! + (point.getComponent(axis) - points[index * 3 + axis]!) / box.size[axis];
+      out[index * 3 + axis] = Math.min(LATTICE_MOVE_LIMIT, Math.max(-LATTICE_MOVE_LIMIT, move));
+    }
   }
   return out;
 }

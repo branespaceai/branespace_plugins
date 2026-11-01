@@ -27,6 +27,19 @@ describe("window frames as numbers", () => {
 
 describe("window frames on screen", () => {
   let dispose: (() => void) | undefined;
+  it("stop following the pointer once its capture is lost, as to a release elsewhere", () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    dispose = render(() => <FloatingWindow title="Track View" initial={{ x: 100, y: 80 }} onClose={() => undefined}><p>Keys</p></FloatingWindow>, root);
+    const floating = root.querySelector<HTMLElement>(".sb-floating")!, header = floating.querySelector(".sb-floating-header")!;
+    floating.getBoundingClientRect = () => box(100, 80, 300, 200);
+    const send = (type: string, x: number) => header.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 90, pointerId: 7, button: 0, buttons: 1 }));
+    send("pointerdown", 150);
+    send("pointermove", 250);
+    expect(floating.style.left).toBe("200px");
+    send("lostpointercapture", 250);
+    send("pointermove", 450);
+    expect(floating.style.left).toBe("200px");
+  });
   afterEach(() => { dispose?.(); dispose = undefined; document.body.textContent = ""; });
   const mount = (view: () => ReturnType<typeof Splitter>) => {
     const root = document.body.appendChild(document.createElement("div"));

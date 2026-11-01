@@ -55,11 +55,13 @@ export function CurveWindow(props: { session: DocumentSession; loft: string; kin
     drag.gesture.update((scene) => setDeformation(scene, props.loft, props.kind, { points: next }));
   };
   const onUp = () => { drag?.gesture.commit(); drag = undefined; };
+  /** A drag the browser takes away leaves the curve as it was. */
+  const onCancel = () => { drag?.gesture.cancel(); drag = undefined; };
   const point = () => points()[Math.min(selected(), points().length - 1)];
   return <FloatingWindow title={`${label}: ${loft()?.name ?? "Loft"}`} initial={{ x: 200, y: 90 }} class="sb-curve-window" onClose={props.onClose}>
     <Show when={loft()} fallback={<p class="sb-panel-note">The loft is gone.</p>}>
       <svg class="sb-curve-plot" width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${label} curve`}
-        onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
         <line class="sb-curve-axis" x1={PAD} x2={WIDTH - PAD} y1={toY(props.kind === "scale" ? 100 : 0)} y2={toY(props.kind === "scale" ? 100 : 0)} />
         <polyline class="sb-curve-line" points={points().map(([x, y]) => `${toX(x)},${toY(y)}`).join(" ")} />
         <For each={points()}>{([x, y], index) =>

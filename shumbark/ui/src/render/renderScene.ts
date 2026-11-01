@@ -63,6 +63,8 @@ export interface RenderOptions {
   readonly shadowQuality?: number;
   /** The decoded maps. */
   readonly textures?: MapTextures;
+  /** False when nothing needs a cube of the picture the scene is lit by, as the Path Tracer reads the picture itself. */
+  readonly cubes?: boolean;
 }
 
 export interface SurfaceOptions {
@@ -126,8 +128,9 @@ export function buildRenderScene(scene: Scene, options: RenderOptions): RenderSc
   const { sky, background, fog } = scene.environment;
   // A Daylight's sky or an HDRI takes the place of the background colour and the sky, as a cube of half floats.
   const pictured = environmentPicture(scene), scale = pictured ? pictureScale(pictured.picture, pictured.strength) : 1;
-  const environment = pictured ? pictureCube(pictured.picture, Math.min(512, Math.max(32, pictured.picture.width / 4)), pictured.turn, pictured.strength / scale)
-    : sky ? skyCube(sky, SKY_SIZE) : colorCube(background);
+  const environment = pictured && options.cubes !== false
+    ? pictureCube(pictured.picture, Math.min(512, Math.max(32, Math.round(pictured.picture.width / 4))), pictured.turn, pictured.strength / scale)
+    : sky && !pictured ? skyCube(sky, SKY_SIZE) : colorCube(background);
   disposables.push(environment);
   // As in the classic renderer, fog shows only where there is a viewpoint to measure from, and it hides what lies behind.
   const fogged = options.orthographic ? undefined : fog;

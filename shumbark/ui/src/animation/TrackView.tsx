@@ -27,7 +27,13 @@ const wholeKeys = (refs: readonly KeyRef[]): KeyRef[] => [...new Map(refs.map((r
  * moves the current frame. The toolbar sets the selected keys' tangents, opens Key Info, deletes keys and
  * zooms to fit; Delete deletes the selected keys too. Every edit is an undo step of its own.
  */
-export function TrackView(props: { session: DocumentSession; onClose(): void }) {
+export function TrackView(props: {
+  session: DocumentSession;
+  /** The Studio's undo and redo, which first drop a creation or a drag under way. */
+  undo?(): void;
+  redo?(): void;
+  onClose(): void;
+}) {
   const { session } = props;
   const [mode, setMode] = createSignal<Mode>("keys");
   const [tool, setTool] = createSignal<KeyTool>("move");
@@ -150,8 +156,9 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     const modifier = event.metaKey || event.ctrlKey;
     let handled = true;
-    if (modifier && event.code === "KeyZ") { if (event.shiftKey) session.redo(); else session.undo(); }
-    else if (modifier && event.code === "KeyY") session.redo();
+    const undo = () => (props.undo ? props.undo() : session.undo()), redo = () => (props.redo ? props.redo() : session.redo());
+    if (modifier && event.code === "KeyZ") { if (event.shiftKey) redo(); else undo(); }
+    else if (modifier && event.code === "KeyY") redo();
     else if (!modifier && (event.key === "Delete" || event.key === "Backspace")) remove();
     else handled = false;
     if (handled) { event.preventDefault(); event.stopPropagation(); }

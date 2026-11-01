@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.42 is an R&D preview: you can build scenes from the standard
+Release 0.0.43 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -18,7 +18,7 @@ sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces, and bring models in from and out
 to other programs.
 
-## What works in 0.0.42
+## What works in 0.0.43
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -86,7 +86,8 @@ to other programs.
   subdivides up to four times and stops before a million faces. An FFD
   fits a lattice of control points, 2, 3 or 4 a side, to the object as it
   reaches the modifier: choose Control Points (1, or the button in its
-  rollout) to pick them as you pick vertices and move, rotate or scale
+  rollout; an FFD has no other level, so 2 to 5 only say so) to pick them
+  as you pick vertices and move, rotate or scale
   them, and the object bends smoothly inside the lattice; Reset puts them
   back. Displace pushes the object by the brightness of a procedural map,
   or the whole Strength without one, from a Planar, Cylindrical,
@@ -264,7 +265,9 @@ to other programs.
   deformers above it keep its coordinates, and MeshSmooth goes back to box
   mapping.
 - **Unwrap UVW** (a modifier): lays a map onto a complex model by hand.
-  It passes on the mapping it receives until you edit it. Flatten Mapping
+  It passes on the mapping it receives until you edit it. Collapse and
+  Convert to Editable Mesh keep the mapping a UVW Map or Unwrap UVW gave,
+  on an Unwrap UVW over the new mesh. Flatten Mapping
   (in the modifier's rollout or the window) cuts the mesh into charts of
   faces within Angle of each other, lays each flat and packs them into the
   0-1 square with Spacing between them. Edit UVWs opens a window that draws
@@ -492,7 +495,9 @@ to other programs.
   a sky (its zenith, horizon and ground colours), which can light the
   scene at a level, or an HDRI: a Radiance .hdr picture of a place, chosen
   through the Branespace dialog, turned and scaled, which lights the scene
-  (the Path Tracer picks its bright parts most). Reflections mirror what
+  (the Path Tracer picks its bright parts most, a small sun among them); a
+  picture this release cannot read shows as none, and Environment says
+  so. Reflections mirror what
   it shows. It also sets fog for Perspective and
   camera renders (linear from Near to Far, or exponential towards Far, its
   colour behind the objects), and the ambient light. Both are saved with
@@ -522,8 +527,9 @@ to other programs.
   exports as for any render. The Studio stays usable while it traces, and
   the trace keeps its pace while the Studio is hidden or covered. A range of
   frames (Time Output) traces each frame in turn to its samples or time,
-  each refining in the window; Cancel ends the frame under way, keeping it,
-  and renders no more.
+  each refining in the window; Cancel, or closing the window, ends the
+  frame under way, keeping it (one stopped before its first sample is left
+  out), and renders no more.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
   (`.glb`, or `.gltf` with its data embedded), `.3ds` and SVG files. Choose the
   file in Branespace's dialog, check what it holds, pick its up axis (Y up
@@ -539,15 +545,16 @@ to other programs.
   its own to show but something hanging from it, or with several parts,
   becomes a dummy. glTF's first animation keys the objects it moves from the
   time segment's start, at the scene's frame rate (every few frames for a
-  clip of more than 10,000; the segment grows to hold it), what it holds
+  clip of more than 10,000; the segment grows to hold it, up to frame
+  1,000,000), what it holds
   still set rather than keyed; skinned meshes come with their bones (dummies
   where nothing else stands for them) and their weights; and morph targets
   become a Morph's channels, with their names, weights and how the weights
   move. Other animations, data in separate files (pictures among them),
-  compressed geometry and textures, and ambient occlusion maps are left
-  out, as is an animation channel, skin or morph
-  target the file holds in a form that cannot be read, and the dialog says
-  what was. An SVG drawing's
+  compressed geometry and textures, ambient occlusion maps, and texture
+  offsets, turns and mirroring are left out, as is an animation channel,
+  skin or morph target the file holds in a form that cannot be read or
+  that reaches beyond the scene's limits, and the Studio says what was. An SVG drawing's
   paths, rectangles, circles, ellipses, lines and polygons become editable
   splines, lying on the ground (Z up) or standing up (Y up), one SVG unit to
   one scene unit at a scale of 1; text, pictures and `<use>` copies are

@@ -126,13 +126,12 @@ export interface EnvironmentTables { readonly width: number; readonly height: nu
 export function pictureTables(picture: EnvironmentPicture): EnvironmentTables {
   const width = Math.min(256, picture.width), height = Math.min(128, picture.height);
   const columns = new Float32Array(height * (width + 1)), rows = new Float32Array(height + 1);
+  const brightness = cellBrightness(picture, width, height);
   for (let row = 0; row < height; row += 1) {
     const solid = Math.sin(((row + 0.5) / height) * Math.PI);
     let sum = 0;
     for (let column = 0; column < width; column += 1) {
-      // A cell's brightness: the picture's light at its middle (the picture may be finer than the grid).
-      const [r, g, b] = pictureAt(picture, ...cellDirection(column, row, width, height));
-      sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) * solid + 1e-9;
+      sum += brightness[row * width + column]! * solid + 1e-9;
       columns[row * (width + 1) + column + 1] = sum;
     }
     for (let column = 1; column <= width; column += 1) columns[row * (width + 1) + column]! /= sum;
@@ -143,8 +142,21 @@ export function pictureTables(picture: EnvironmentPicture): EnvironmentTables {
   return { width, height, rows, columns };
 }
 
-/** The direction through the middle of cell (column, row) of a width by height grid over an environment picture. */
-function cellDirection(column: number, row: number, width: number, height: number): [number, number, number] {
-  const phi = ((column + 0.5) / width - 0.5) * 2 * Math.PI, theta = ((row + 0.5) / height) * Math.PI;
-  return [Math.sin(theta) * Math.cos(phi), Math.sin(theta) * Math.sin(phi), Math.cos(theta)];
+/**
+ * The mean brightness of the picture's pixels under each cell of a width by height grid over it, rows from the
+ * top: a cell covers several pixels of a fine picture, and a sun a few pixels across must count for its light.
+ */
+function cellBrightness(picture: EnvironmentPicture, width: number, height: number): Float64Array {
+  const { width: across, height: down, data } = picture;
+  const sums = new Float64Array(width * height), counts = new Float64Array(width * height);
+  for (let y = 0; y < down; y += 1) {
+    const row = Math.min(height - 1, Math.floor((y * height) / down));
+    for (let x = 0; x < across; x += 1) {
+      const cell = row * width + Math.min(width - 1, Math.floor((x * width) / across)), at = (y * across + x) * 3;
+      sums[cell]! += 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
+      counts[cell]! += 1;
+    }
+  }
+  for (let cell = 0; cell < sums.length; cell += 1) sums[cell]! /= Math.max(1, counts[cell]!);
+  return sums;
 }

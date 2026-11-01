@@ -60,9 +60,9 @@ describe("FFD and Displace entries", () => {
     expect(nodeFromJson(nodeToJson(node))).toEqual(node);
   });
 
-  it("refuse control points that do not fit their lattice, and keep a map on another kind of modifier as it came", () => {
+  it("refuse control points that do not fit their lattice, and keep a map or control points on another kind of modifier as they came", () => {
     expect(() => box({ modifiers: [{ id: "m1", kind: "ffd3", lattice: "AAAA" }] })).toThrow(/FFD control points/);
-    expect(() => box({ modifiers: [{ id: "m1", kind: "bend", lattice: "AAAA" }] })).toThrow(/FFD control points/);
+    expect(box({ modifiers: [{ id: "m1", kind: "bend", lattice: "AAAA" }] }).modifiers[0]).toMatchObject({ extra: { lattice: "AAAA" } });
     expect(() => box({ modifiers: [{ id: "m1", kind: "displace", map: { type: "plasma" } }] })).toThrow(/unknown type/);
     expect(box({ modifiers: [{ id: "m1", kind: "bend", map: { type: "noise" } }] }).modifiers[0]).toMatchObject({ extra: { map: { type: "noise" } } });
   });

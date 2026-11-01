@@ -103,9 +103,11 @@
 .sb-tool-box .sb-bar-button.br-button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; flex-basis: 30px; }
 .sb-tool-box .sb-tool-icon.br-icon { width: 20px; height: 20px; }
 
-/* Tooltips: the UIKit's, a little tighter and never in the pointer's way; a key after the name, the pointer
-   gestures under it. */
-.sb-tip.br-tooltip { padding: 4px 8px; font-size: 12px; line-height: 16px; pointer-events: none; }
+/* Tooltips: the UIKit's, a little tighter and never in the pointer's way (Kobalte sets the content's pointer
+   events inline, which only an important rule outweighs); a key after the name, the pointer gestures under it. */
+.sb-tip.br-tooltip { padding: 4px 8px; font-size: 12px; line-height: 16px; pointer-events: none !important; }
+/* Kobalte holds the tooltip in a positioner above the popup layer, which must not catch the pointer either. */
+[data-popper-positioner]:has(> .sb-tip) { pointer-events: none; }
 .sb-tip-text { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
 .sb-tip-key { color: var(--br-text-muted); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sb-tip-details {

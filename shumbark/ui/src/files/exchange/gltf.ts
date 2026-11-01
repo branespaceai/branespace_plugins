@@ -11,9 +11,11 @@
  */
 import { Color, LinearSRGBColorSpace, Matrix4, Quaternion, Vector3 } from "three";
 import { MAX_NODES } from "../../document/nodes";
+import { UV_LIMIT } from "../../geometry/uv/unwrap";
 import type { ParamValue, ParamValues } from "../../geometry/objects/params";
 import { hexDigest, imageName, imageType, MAX_IMAGE_BYTES, type MapImage } from "../../textures/images";
 import { newMap, type MapSlot, type MaterialMap } from "../../textures/maps";
+import { MAX_MESH_VERTICES } from "../scene/meshes";
 import { sha256Portable } from "../scene/sha256";
 import { MORPH_CHANNELS } from "../../geometry/modifiers/morph";
 import type { PolyMesh } from "../../geometry/mesh/polymesh";
@@ -32,6 +34,8 @@ const IGNORABLE = new Set([
   "KHR_materials_emissive_strength", "KHR_materials_specular", "KHR_materials_ior", "KHR_materials_unlit", "KHR_texture_transform", "KHR_lights_punctual",
   "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_transmission", "KHR_materials_volume",
 ]);
+/** Required extensions the reader reads: WebP pictures, which a file without a fallback picture must require. */
+const READABLE = new Set(["EXT_texture_webp"]);
 const COMPONENT_BYTES: Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_SIZES: Readonly<Record<string, number>> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 
@@ -49,7 +53,7 @@ export function readGltf(bytes: Uint8Array, fallbackName: string): ImportedModel
   const { json, bin } = binary ? splitGlb(bytes) : { json: parseJson(new TextDecoder().decode(bytes)), bin: undefined };
   const asset = record(json.asset, "The asset description");
   if (typeof asset.version !== "string" || !/^2\./.test(asset.version)) throw new ExchangeError("Only glTF 2.0 files can be imported.");
-  const required = list(json.extensionsRequired, "The required extensions").map(String).filter((name) => !IGNORABLE.has(name));
+  const required = list(json.extensionsRequired, "The required extensions").map(String).filter((name) => !IGNORABLE.has(name) && !READABLE.has(name));
   if (required.length > 0) throw new ExchangeError(`The file needs ${required.join(", ")}, which this release cannot read.`);
   return new GltfReader(json, bin, fallbackName).read(binary ? "glTF binary (GLB)" : "glTF");
 }
@@ -137,6 +141,8 @@ function component(view: DataView, at: number, type: number, normalized: boolean
 
 class GltfReader {
   readonly #objects: ImportedObject[] = [];
+  /** Elements declared by accessors without data, which cost a file nothing (see #accessor). */
+  #unbacked = 0;
   readonly #notes = new Set<string>();
   readonly #buffers = new Map<number, Uint8Array>();
   readonly #images = new Map<number, MapImage | undefined>();
@@ -327,6 +333,8 @@ class GltfReader {
     }
     const children = list(node.children, "A node's children");
     const hang = (object: ImportedObject, from: number | undefined) => {
+      // Nodes may share meshes, so a small file can make many objects: no more than a scene holds.
+      if (this.#objects.length >= MAX_NODES) throw new ExchangeError(`The file makes more than ${MAX_NODES} objects.`);
       this.#objects.push(from === undefined ? object : { ...object, parent: from });
       return this.#objects.length - 1;
     };
@@ -522,7 +530,12 @@ class GltfReader {
   #texcoords(index: unknown, count: number): Float32Array | undefined {
     try {
       const values = this.#components(index, "Texture coordinates", "VEC2");
-      if (values && values.length === count * 2 && values.every(Number.isFinite)) return values;
+      if (values && values.length === count * 2 && values.every(Number.isFinite)) {
+        // A scene file keeps coordinates within a million of the origin, and v turns into 1 - v on the way in.
+        if (values.every((value) => Math.abs(value) <= UV_LIMIT - 1)) return values;
+        this.#notes.add("Texture coordinates beyond a million were left out.");
+        return undefined;
+      }
     } catch (error) {
       if (!(error instanceof ExchangeError)) throw error;
     }
@@ -617,7 +630,12 @@ class GltfReader {
     const size = typeof accessor.type === "string" ? TYPE_SIZES[accessor.type] : undefined;
     if (!bytes || !size) throw new ExchangeError("An accessor has an unknown type.");
     const element = bytes * size;
-    if (accessor.bufferView === undefined) return { view: undefined, offset: 0, stride: element, count, type: accessor.type as string, componentType, sparse };
+    if (accessor.bufferView === undefined) {
+      // Elements without data cost the file nothing, so all of a file's together may be only as many as a mesh's vertices.
+      this.#unbacked += count;
+      if (this.#unbacked > MAX_MESH_VERTICES) throw new ExchangeError("The file's accessors declare more elements without data than a model can hold.");
+      return { view: undefined, offset: 0, stride: element, count, type: accessor.type as string, componentType, sparse };
+    }
     const views = list(this.json.bufferViews, "The buffer view list");
     const bufferView = record(views[integer(accessor.bufferView, "A buffer view index", views.length - 1)], "A buffer view");
     const buffer = this.#buffer(bufferView.buffer);
@@ -750,10 +768,14 @@ class GltfReader {
     const image = this.#image(integer(source, "A texture's picture", list(this.json.images, "The image list").length - 1));
     if (!image) return undefined;
     const offset = transform.offset === undefined ? [0, 0] : numbers(transform.offset, 2, "A texture's offset");
-    if (offset.some((value) => value !== 0) || (transform.rotation !== undefined && number(transform.rotation, "A texture's turn") !== 0)) {
-      this.#notes.add("Texture offsets and turns were left out; their tiling was kept.");
-    }
     const scale = transform.scale === undefined ? [1, 1] : numbers(transform.scale, 2, "A texture's scale");
+    const turn = transform.rotation === undefined ? 0 : number(transform.rotation, "A texture's turn");
+    // A Studio map's tiles start at the bottom of its picture and glTF's at the top: they show the same rows where
+    // u's offset is whole pictures and v's whole pictures less its tiling (as the Studio's exports write it).
+    const whole = (value: number) => Math.abs(value - Math.round(value)) < 1e-6;
+    if (turn !== 0 || scale.some((value) => value <= 0) || !whole(offset[0]!) || !whole(offset[1]! + scale[1]!)) {
+      this.#notes.add("Texture offsets, turns and mirroring were left out, and tiling by part of a picture in v may show it shifted.");
+    }
     const tile = (value: number) => Math.min(10000, Math.max(0.001, Math.abs(value)));
     return { image, tile: [tile(scale[0]!), tile(scale[1]!)] };
   }

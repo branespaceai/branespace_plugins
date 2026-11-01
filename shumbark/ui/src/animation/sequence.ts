@@ -38,6 +38,8 @@ export async function renderSequence(options: SequenceOptions): Promise<Rendered
       if (options.cancelled()) break;
       const scene = sceneAt(options.stored, frame);
       const result = await renderer.render(scene, options.viewAt(scene, frame), options.viewportAspect, options.settings, index);
+      // A frame cancelled before its first sample holds no picture, and is no frame of the sequence.
+      if (options.cancelled() && result.samples === 0) break;
       const rendered = { frame, png: await pngOf(result.canvas) };
       done.push(rendered);
       options.onFrame(rendered, result, index);

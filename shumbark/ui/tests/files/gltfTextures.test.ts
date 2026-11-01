@@ -8,6 +8,7 @@ import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { exportText, gatherExport } from "../../src/files/exchange/formats";
 import { readGltf } from "../../src/files/exchange/gltf";
+import { gltfText } from "../../src/files/exchange/gltfWrite";
 import { placeModel } from "../../src/files/exchange/model";
 import { sha256Portable } from "../../src/files/scene/sha256";
 import { faceCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
@@ -15,6 +16,7 @@ import { defaults } from "../../src/geometry/objects/params";
 import { shownMesh } from "../../src/hierarchy/world";
 import { hexDigest, type MapImage } from "../../src/textures/images";
 import { newMap, type MaterialMap } from "../../src/textures/maps";
+import { Kit } from "../support/gltfKit";
 
 type Json = Record<string, unknown>;
 
@@ -33,36 +35,6 @@ function cornerUvs(mesh: PolyMesh): [string, string][] {
     for (let corner = start; corner < end; corner += 1) out.set(`${key(at(corner))}|${key(n.map((value) => value / size))}`, key([mesh.uvs![corner * 2]!, mesh.uvs![corner * 2 + 1]!]));
   }
   return [...out].sort(([x], [y]) => (x < y ? -1 : 1));
-}
-
-/** A .gltf file with its data embedded, built from arrays and pictures. */
-class Kit {
-  readonly chunks: Uint8Array[] = [];
-  length = 0;
-  readonly bufferViews: Json[] = [];
-  readonly accessors: Json[] = [];
-  view(bytes: Uint8Array): number {
-    const pad = (4 - (this.length % 4)) % 4;
-    if (pad) { this.chunks.push(new Uint8Array(pad)); this.length += pad; }
-    this.bufferViews.push({ buffer: 0, byteOffset: this.length, byteLength: bytes.byteLength });
-    this.chunks.push(bytes);
-    this.length += bytes.byteLength;
-    return this.bufferViews.length - 1;
-  }
-  floats(values: number[], type: "VEC2" | "VEC3", extra: Json = {}): number {
-    const data = new Float32Array(values);
-    this.accessors.push({ bufferView: this.view(new Uint8Array(data.buffer)), componentType: 5126, count: values.length / (type === "VEC2" ? 2 : 3), type, ...extra });
-    return this.accessors.length - 1;
-  }
-  bytes(rest: Json): Uint8Array {
-    const bin = new Uint8Array(this.length);
-    let at = 0;
-    for (const chunk of this.chunks) { bin.set(chunk, at); at += chunk.byteLength; }
-    let text = "";
-    for (const byte of bin) text += String.fromCharCode(byte);
-    const json = { asset: { version: "2.0" }, buffers: [{ byteLength: this.length, uri: `data:application/octet-stream;base64,${btoa(text)}` }], bufferViews: this.bufferViews, accessors: this.accessors, ...rest };
-    return new TextEncoder().encode(JSON.stringify(json));
-  }
 }
 
 /** One textured triangle in a file whose material uses every texture and extension the reader takes. */
@@ -162,5 +134,69 @@ describe("glTF textures out", () => {
     const placed = placeModel(newScene(), back, { up: "z", scale: 1 }).scene;
     const box = scene.nodes[0]!, imported = placed.nodes.find((node) => node.type === "mesh") as MeshNode;
     expect(cornerUvs(evaluateNode(imported).mesh)).toEqual(cornerUvs(shownMesh(scene, box as never)!));
+  });
+});
+
+describe("morph targets on a textured model", () => {
+  it("come in with the Unwrap UVW under the Morph, and go out again as targets with their coordinates", () => {
+    const kit = new Kit();
+    const position = kit.floats([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], "VEC3", { min: [0, 0, 0], max: [1, 1, 0] });
+    const uv = kit.floats([0, 1, 1, 1, 1, 0, 0, 0], "VEC2");
+    const lift = kit.floats([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1], "VEC3", { min: [0, 0, 0], max: [0, 0, 1] });
+    const indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
+    kit.accessors.push({ bufferView: kit.view(new Uint8Array(indices.buffer)), componentType: 5123, count: 6, type: "SCALAR" });
+    const model = readGltf(kit.bytes({
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "Face" }],
+      meshes: [{ weights: [0.5], extras: { targetNames: ["Lift"] }, primitives: [{ attributes: { POSITION: position, TEXCOORD_0: uv }, indices: 3, targets: [{ POSITION: lift }], material: 0 }] }],
+      images: [{ bufferView: kit.view(png(1)), mimeType: "image/png" }], textures: [{ source: 0 }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    }), "test");
+    const scene = placeModel(newScene(), model, { up: model.up, scale: 1 }).scene;
+    expect((scene.nodes[0] as MeshNode).modifiers.map((entry) => entry.kind)).toEqual(["unwrap", "morph"]);
+    const json = JSON.parse(gltfText(gatherExport(scene, { generator: "test", stored: scene }))) as { meshes: { primitives: { attributes: Json; targets?: unknown[] }[]; weights?: number[] }[] };
+    const [primitive] = json.meshes[0]!.primitives;
+    expect(primitive!.targets?.length).toBe(1);
+    expect(primitive!.attributes.TEXCOORD_0).toBeDefined();
+    expect(json.meshes[0]!.weights).toEqual([0.5]);
+  });
+});
+
+describe("tiling across glTF's v, which runs down its pictures", () => {
+  const frac = (value: number) => value - Math.floor(value);
+  /** How far apart two rows of a repeating picture are. */
+  const apart = (a: number, b: number) => Math.min(frac(a - b), frac(b - a));
+  // Rows from the picture's top: glTF samples at v times the scale plus the offset; the Studio counts its tiles from the bottom.
+  const gltfRow = (v: number, scale: number, offset: number) => frac(v * scale + offset);
+  const studioRow = (v: number, tile: number) => 1 - frac(v * tile);
+
+  it("goes out with the offset that shows the Studio's rows, and comes back as the same tiling without a note", () => {
+    const bytes = png(2);
+    const material: Material = {
+      id: "mat1", name: "Tiled", extraParams: {}, extra: {}, params: defaults(MATERIAL_PARAMS),
+      maps: { diffuse: { ...newMap("bitmap"), params: { ...newMap("bitmap").params, v_tile: 0.5 }, image: { name: "p.png", mediaType: "image/png", sha256: digest(bytes), bytes } } },
+    };
+    const scene: Scene = assignMaterial({ ...newScene(), nodes: [nodeFromJson({ id: "n1", kind: "plane", name: "Plane001", color: "#1a9a70" })] }, ["n1"], material);
+    const text = gltfText(gatherExport(scene, { generator: "test" }));
+    const transform = JSON.parse(text).materials[0].pbrMetallicRoughness.baseColorTexture.extensions.KHR_texture_transform as { scale: number[]; offset?: number[] };
+    expect(transform).toEqual({ offset: [0, 0.5], scale: [1, 0.5] });
+    const uvs = shownMesh(scene, scene.nodes[0] as never)!.uvs!;
+    // The file holds 1 - v for each corner.
+    for (let corner = 0; corner < uvs.length / 2; corner += 1) expect(apart(studioRow(uvs[corner * 2 + 1]!, 0.5), gltfRow(1 - uvs[corner * 2 + 1]!, 0.5, 0.5))).toBeLessThan(1e-6);
+    const back = readGltf(new TextEncoder().encode(text), "test");
+    expect(back.notes.filter((note) => note.startsWith("Texture offsets"))).toEqual([]);
+    expect(back.materials[0]!.maps?.diffuse?.params).toMatchObject({ u_tile: 1, v_tile: 0.5 });
+  });
+
+  it("says so when a file tiles part of a picture in v without that offset, whose rows then fall elsewhere", () => {
+    const kit = new Kit();
+    const position = kit.floats([0, 0, 0, 1, 0, 0, 0, 1, 0], "VEC3", { min: [0, 0, 0], max: [1, 1, 0] });
+    const model = readGltf(kit.bytes({
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: position, TEXCOORD_0: kit.floats([0, 0.5, 1, 0.2, 0, 0.9], "VEC2") }, material: 0 }] }],
+      images: [{ bufferView: kit.view(png(3)), mimeType: "image/png" }], textures: [{ source: 0 }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { scale: [1, 0.5] } } } } }],
+      extensionsUsed: ["KHR_texture_transform"],
+    }), "test");
+    expect(model.notes).toContain("Texture offsets, turns and mirroring were left out, and tiling by part of a picture in v may show it shifted.");
   });
 });

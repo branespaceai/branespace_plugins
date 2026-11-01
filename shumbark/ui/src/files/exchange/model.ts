@@ -13,7 +13,7 @@ import {
   COORDINATE_LIMIT, fileCoordinate, fileScale, IDENTITY, MAX_NODES, nextNodeId, nextNodeName, SCALE_RANGE, tidy, WIRE_COLORS,
   MAX_SPLINE_KNOTS, isObject, type CameraNode, type DummyNode, type LightNode, type MeshNode, type Modifier, type SceneNode, type SplineNode, type Transform, type Vec3,
 } from "../../document/nodes";
-import type { NodeAnimation, Track } from "../../document/animation";
+import { FRAME_LIMIT, type NodeAnimation, type Track } from "../../document/animation";
 import { channelKey, MORPH_PARAMS } from "../../geometry/modifiers/morph";
 import type { Scene } from "../../document/scene";
 import { matrixTransform, rotationDegrees, transformMatrix } from "../../document/transforms";
@@ -98,15 +98,21 @@ export function conversion(options: ImportOptions): Matrix4 {
   return turn.multiply(new Matrix4().makeScale(options.scale, options.scale, options.scale));
 }
 
-/** Adds the model's objects (and the materials they wear) to the scene; `ids` are the new objects, in file order. */
-export function placeModel(scene: Scene, model: ImportedModel, options: ImportOptions): { scene: Scene; ids: string[] } {
+/**
+ * Adds the model's objects (and the materials they wear) to the scene; `ids` are the new objects, in file order,
+ * and `notes` what the scene could not keep.
+ */
+export function placeModel(scene: Scene, model: ImportedModel, options: ImportOptions): { scene: Scene; ids: string[]; notes: string[] } {
   if (!(options.scale >= IMPORT_SCALE_RANGE.min && options.scale <= IMPORT_SCALE_RANGE.max)) throw new ExchangeError("The scale must be between 0.000001 and 1000000.");
   if (scene.nodes.length + model.objects.length > MAX_NODES) throw new ExchangeError(`A scene holds at most ${MAX_NODES} objects.`);
   const convert = conversion(options);
   const nodes = [...scene.nodes];
   const materials = [...scene.materials];
   const materialIds = new Map<number, string>();
-  const ids: string[] = [];
+  const ids: string[] = [], notes: string[] = [];
+  // Each object's node in `nodes`, and ids counted on from the scene's, rather than found by looking through every node.
+  const indices: number[] = [];
+  let nextId = Number(nextNodeId(nodes).slice(1));
   const materialFor = (index: number): string | undefined => {
     const source = model.materials[index];
     if (!source) return undefined;
@@ -123,13 +129,13 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
     }
     return id;
   };
-  const cameras: { node: Omit<CameraNode, "params">; params: ParamValues; world: Matrix4 }[] = [];
+  const cameras: { node: Omit<CameraNode, "params">; params: ParamValues; world: Matrix4; index: number }[] = [];
   // Each placed object's world matrix, for what hangs from it; meshes whose matrix went into their vertices (a shear).
   const worlds: Matrix4[] = [];
   const meshes: { mesh: PolyMesh; world: Matrix4 }[] = [];
   const baked = new Set<number>();
   for (const [at, object] of model.objects.entries()) {
-    const id = nextNodeId(nodes);
+    const id = `n${nextId++}`;
     if (object.parent !== undefined && !(Number.isSafeInteger(object.parent) && object.parent >= 0 && object.parent < at)) throw new ExchangeError("The file's objects hang from each other out of order.");
     const above = object.parent === undefined ? undefined : { id: ids[object.parent]!, world: worlds[object.parent]! };
     const link = above ? { parent: above.id } : {};
@@ -148,13 +154,18 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       }
       const wire = object.material === undefined ? undefined : model.materials[object.material]?.wireColor;
       const material = object.material === undefined || wire !== undefined ? undefined : materialFor(object.material);
-      // Stored meshes keep no mapping coordinates: the file's ride on an Unwrap UVW above any Morph.
+      // Stored meshes keep no mapping coordinates: the file's ride on an Unwrap UVW under any Morph, which keeps
+      // them, so that an export finds the Morph at the top of the stack.
       const { uvs, ...stored } = placed.mesh;
-      const morph = object.morph ? [morphModifier(object.morph, placed.baked)] : [];
+      const made = object.morph && morphModifier(object.morph, placed.baked);
+      // Moves beyond the scene's reach would keep the scene from opening again.
+      const fits = !made || made.channels!.every((channel) => channel.deltas.every((delta) => Math.abs(delta) <= COORDINATE_LIMIT));
+      if (!fits) notes.push(`The morph targets of ${object.name} move it beyond the scene's limits and were left out.`);
+      const morph = made && fits ? [made] : [];
       const node: MeshNode = {
         type: "mesh", id, name: cleanName(object.name) ?? nextNodeName(nodes, "Object"), mesh: stored, transform: placed.transform,
         color: wire ?? WIRE_COLORS[Number(id.slice(1)) % WIRE_COLORS.length]!, hidden: false, frozen: false,
-        modifiers: [...morph, ...(uvs ? [unwrapModifier(`m${morph.length + 1}`, uvs, stored)] : [])], ...(material ? { material } : {}), ...link, extra: {},
+        modifiers: [...(uvs ? [unwrapModifier(`m${morph.length + 1}`, uvs, stored)] : []), ...morph], ...(material ? { material } : {}), ...link, extra: {},
       };
       nodes.push(node);
       worlds[at] = placedAt(node.transform);
@@ -183,31 +194,37 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
         nodes.push(node);
       } else {
         const node = { type: "camera" as const, ...common, name: cleanName(object.name) ?? nextNodeName(nodes, "Camera") };
-        cameras.push({ node, world: worlds[at]!, params: { ...object.params, ...(typeof object.params.target_distance === "number" ? { target_distance: object.params.target_distance * options.scale } : {}) } });
+        cameras.push({ node, world: worlds[at]!, index: nodes.length, params: { ...object.params, ...(typeof object.params.target_distance === "number" ? { target_distance: object.params.target_distance * options.scale } : {}) } });
         nodes.push({ ...node, params: {} });
       }
     }
     ids.push(id);
+    indices.push(nodes.length - 1);
   }
   // A camera that came without a target distance looks at the middle of the imported geometry.
   const middle = importedMiddle(meshes);
-  for (const { node, params, world } of cameras) {
+  for (const { node, params, world, index } of cameras) {
     const distance = typeof params.target_distance === "number" ? params.target_distance
       : middle ? Math.max(1, new Vector3().setFromMatrixPosition(world).distanceTo(middle)) : undefined;
     const fitted = fitAll(CAMERA_PARAMS, distance === undefined ? params : { ...params, target_distance: distance });
-    const at = nodes.findIndex((item) => item.id === node.id);
-    nodes[at] = { ...node, params: fitted };
+    nodes[index] = { ...node, params: fitted };
   }
-  const placedNode = (at: number) => nodes.findIndex((item) => item.id === ids[at]);
+  const placedNode = (at: number) => indices[at]!;
   // Skins: bones by the objects their joints became, each bound where the inverse of its bind matrix stood, and the
   // file's weights; the envelopes, for vertices those leave without a bone, reach in step with the model's size.
   for (const [at, object] of model.objects.entries()) {
     if (object.kind !== "mesh" || !object.skin || baked.has(at)) continue;
     const index = placedNode(at), node = nodes[index] as MeshNode, { joints, inverse, bones, amounts } = object.skin;
     if (bones.length !== (node.mesh.positions.length / 3) * 4 || joints.length > MAX_SKIN_BONES) continue;
+    const binds = joints.map((_, bone) => [...convert.clone().multiply(inverse[bone]!.clone().invert()).elements]);
+    // A bind pose beyond the scene's reach would keep the scene from opening again.
+    if (!binds.every((bind) => bind.every((value) => Math.abs(value) <= COORDINATE_LIMIT))) {
+      notes.push(`The skin of ${object.name} is bound beyond the scene's limits and was left out.`);
+      continue;
+    }
     const size = worldSize(node.mesh, worlds[at]!);
     nodes[index] = { ...node, skin: {
-      bones: joints.map((joint, bone) => ({ node: ids[joint]!, bind: [...convert.clone().multiply(inverse[bone]!.clone().invert()).elements] })),
+      bones: joints.map((joint, bone) => ({ node: ids[joint]!, bind: binds[bone]! })),
       bind: [...worlds[at]!.elements], ...(size > 0 ? { inner: size / 50, outer: size / 12 } : DEFAULT_ENVELOPE), weights: { bones, amounts },
     } };
   }
@@ -217,18 +234,27 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
   let end = scene.time.end;
   if (model.duration !== undefined) {
     const { fps, start } = scene.time;
-    const length = Math.round(model.duration * fps), step = Math.max(1, Math.ceil(length / MAX_IMPORT_FRAMES));
+    // A clip runs at most to the last frame a scene keeps.
+    const whole = Math.round(model.duration * fps), length = Math.min(whole, FRAME_LIMIT - start);
+    if (length < whole) notes.push(`The animation was cut at frame ${FRAME_LIMIT.toLocaleString("en-US")}, the last a scene keeps.`);
+    const step = Math.max(1, Math.ceil(length / MAX_IMPORT_FRAMES));
     const frames = Array.from({ length: Math.floor(length / step) + 1 }, (_, at) => at * step);
     if (frames.at(-1) !== length) frames.push(length);
     const indexOf = model.objects.map((_, at) => placedNode(at));
     const moving = model.objects.map((object, at) => !baked.has(at) && "worldAt" in object && object.worldAt !== undefined && isObject(nodes[indexOf[at]!]!));
     const weighing = model.objects.map((object, at) => !baked.has(at) && object.kind === "mesh" && object.morph?.weightsAt !== undefined);
+    // Only what moves or is weighed, and what it hangs from, is placed at each frame.
+    const placing = model.objects.map(() => false);
+    model.objects.forEach((_, at) => {
+      if (moving[at] || weighing[at]) for (let up: number | undefined = at; up !== undefined && !placing[up]; up = model.objects[up]!.parent) placing[up] = true;
+    });
+    const active = placing.flatMap((on, at) => (on ? [at] : []));
     const series = model.objects.map((): Transform[] => []), weights = model.objects.map((): number[][] => []);
     const placedWorlds: Matrix4[] = [];
-    for (const frame of moving.some(Boolean) || weighing.some(Boolean) ? frames : []) {
+    for (const frame of active.length ? frames : []) {
       const t = frame / fps;
-      model.objects.forEach((object, at) => {
-        const node = nodes[indexOf[at]!]!;
+      for (const at of active) {
+        const object = model.objects[at]!, node = nodes[indexOf[at]!]!;
         const above = object.parent === undefined ? new Matrix4() : placedWorlds[object.parent]!;
         let transform = isObject(node) ? node.transform : IDENTITY;
         if (moving[at]) {
@@ -239,9 +265,9 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
         }
         placedWorlds[at] = above.clone().multiply(transformMatrix(transform));
         if (weighing[at]) weights[at]!.push((object as ImportedMesh).morph!.weightsAt!(t));
-      });
+      }
     }
-    model.objects.forEach((_, at) => {
+    for (const at of active) {
       const index = indexOf[at]!;
       let node = nodes[index]!;
       if (moving[at] && isObject(node)) {
@@ -250,10 +276,10 @@ export function placeModel(scene: Scene, model: ImportedModel, options: ImportOp
       }
       if (weighing[at] && node.type === "mesh") node = withWeightKeys(node, weights[at]!, frames, start);
       nodes[index] = node;
-    });
+    }
     if (moving.some(Boolean) || weighing.some(Boolean)) end = Math.max(end, start + length);
   }
-  return { scene: { ...scene, nodes, materials, ...(end === scene.time.end ? {} : { time: { ...scene.time, end } }) }, ids };
+  return { scene: { ...scene, nodes, materials, ...(end === scene.time.end ? {} : { time: { ...scene.time, end } }) }, ids, notes };
 }
 
 /** The diagonal of the box round a mesh as it stands in the world. */
@@ -293,7 +319,8 @@ const unwrapModifier = (id: string, uvs: Float32Array, mesh: PolyMesh): Modifier
 
 /** A Morph's channel amounts from the file's weights at the sampled frames: keyed where they move, set where they hold. */
 function withWeightKeys(node: MeshNode, samples: readonly number[][], frames: readonly number[], start: number): MeshNode {
-  const morph = node.modifiers[0];
+  const at = node.modifiers.findIndex((entry) => entry.type === "modifier" && entry.kind === "morph");
+  const morph = node.modifiers[at];
   if (morph?.type !== "modifier" || morph.kind !== "morph" || !morph.channels) return node;
   const tracks: Record<string, Track<ParamValue>> = {};
   let params = morph.params;
@@ -303,7 +330,7 @@ function withWeightKeys(node: MeshNode, samples: readonly number[][], frames: re
     if (!kept) params = { ...params, [channelKey(channel.slot)]: values[0]![0]! };
     else tracks[channelKey(channel.slot)] = kept.map((at) => ({ frame: start + frames[at]!, value: values[at]![0]!, inTangent: "linear", outTangent: "linear" }));
   });
-  const modifiers = [{ ...morph, params }, ...node.modifiers.slice(1)];
+  const modifiers = node.modifiers.map((entry, index) => (index === at ? { ...morph, params } : entry));
   if (Object.keys(tracks).length === 0) return { ...node, modifiers };
   return { ...node, modifiers, animation: { ...node.animation, modifiers: { ...node.animation?.modifiers, [morph.id]: tracks } } };
 }

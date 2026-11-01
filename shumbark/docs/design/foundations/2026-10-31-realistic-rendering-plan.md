@@ -2,7 +2,13 @@
 
 Date: 2026-10-31. Mode: R&D. Status: the owner accepted the recommended
 D1 to D9 the same day; 0.0.41 builds its first release and 0.0.42 its
-second (see the releases' design notes).
+second (see the releases' design notes). After 0.0.42 the owner added a
+review of 0.0.30 to 0.0.42 before the light work and a live path-traced
+viewport after it (D11 open). The review ran on 2026-11-01 and the owner
+committed its fixes as 0.0.43 on their own
+(`releases-0.0.41-0.0.50/2026-11-01-review-fixes-0.0.43.md`), so the
+releases after it moved up one: where D6 and D8 say 0.0.43, the light work
+is now 0.0.44.
 Written after 0.0.40 (`caab74a` on `codex/shumbark-rnd`), when the owner
 asked for more realistic rendering, materials and lights next, the bundle
 budget question included.
@@ -106,7 +112,30 @@ what it adds is opt-in, and old files open unchanged.
   every light's shadow map at render time; editing a value shows Custom.
 - Estimate: 30 to 45 KB with the presets.
 
-### 0.0.43: Light units, light profiles and renderer finesse
+### 0.0.43: A review of 0.0.30 to 0.0.42
+
+Added by the owner after 0.0.42. No review has read the code of 0.0.30 to
+0.0.42, the Path Tracer and this plan's releases among it; the last one
+read 0.0.26 to 0.0.28, and each of the last three (0.0.22, 0.0.26 and
+0.0.29) led to twenty or more fixes.
+
+- **What is read**: the change from `2bdaf9b` (0.0.28) to `5958fdc`
+  (0.0.42) under `ui/src`: 98 files, 6,112 lines added and 890 removed.
+  0.0.29's own fixes came in one commit with 0.0.30 to 0.0.32, so they are
+  read too.
+- **How**: as for 0.0.29, read-only reviews of a frozen copy of `5958fdc`,
+  three this time, split by area: the renderers and textures (about 2,350
+  changed lines); files, document and geometry (about 2,650); and the
+  interface (dialogs, panels, viewports, chrome, app and the rest, about
+  2,000). Each finding comes with a probe test that shows it on the frozen
+  copy.
+- **Fixes** make 0.0.43, before the light work, each with a regression
+  test that fails on `5958fdc`; a finding left unfixed is recorded with
+  the reason.
+- The real Shell, Safari and Firefox, and slower graphics cards stay
+  untried, as for every release so far.
+
+### 0.0.44: Light units, light profiles and renderer finesse
 
 - **Photometric lights** (D6): intensity in candela or lumens with colour
   temperature, as an option on each light; with Daylight's units and EV
@@ -126,7 +155,32 @@ what it adds is opt-in, and old files open unchanged.
   counts to noise thresholds once adaptive sampling is in.
 - Estimate: 20 to 30 KB.
 
-### 0.0.44: Caustics, light shafts and dispersion
+### 0.0.45: A live path-traced viewport
+
+Added by the owner after 0.0.42: materials and light judged as they are
+edited, without a Render each time.
+
+- **Path Traced shading** (D11): one viewport at a time, Perspective, a
+  camera or an orthographic view, shows the Path Tracer's picture in place
+  of its shading and refines it while the scene stands still, to Render
+  Setup's samples or time limit, with its noise filter. The gizmo and the
+  selection stay drawn over it, and the other viewports keep their
+  shading.
+- **Restarts that cost little**: a change to a material, a light, the sky
+  or the render settings sends only those again and starts the sums over,
+  keeping the hierarchy of triangles; while the view moves it traces at a
+  quarter of the resolution; moving or editing an object shows ordinary
+  shading while the drag lasts, then rebuilds the hierarchy in the worker
+  and traces again. Playback and scrubbing show ordinary shading too.
+- **Sharing the graphics card**: the trace keeps its own WebGL2 context, as
+  Render's does, and the short batches that leave the viewports their
+  frames; its picture reaches the viewport as a texture a few times a
+  second.
+- **Checked** by the time from an edit to the first picture and the
+  viewports' frame rate while it traces, on the three reference scenes.
+- Estimate: 5 to 10 KB.
+
+### 0.0.46: Caustics, light shafts and dispersion
 
 - **Caustics** (D10) by light tracing: paths from the lights through glass
   and mirrors, each hit on a matte surface splatted onto the picture where
@@ -137,7 +191,7 @@ what it adds is opt-in, and old files open unchanged.
 - **Light that scatters in fog** (volume light, light shafts).
 - **Dispersion**: glass splitting light by colour, rainbow caustics with it.
 
-### 0.0.45: Subsurface scattering and more materials
+### 0.0.47: Subsurface scattering and more materials
 
 - **Subsurface scattering**: light travelling under the surface of marble,
   wax, skin, milk or jade, traced inside the mesh by the Path Tracer and
@@ -210,12 +264,20 @@ the raise, so a larger bundle's cost is known rather than assumed.
 - **D9 Path Tracer**: speed and noise first: adaptive sampling and the
   finer firefly clamp (recommended); or volume light first, or subsurface
   scattering first.
-- **D10 Caustics** (0.0.44): light tracing (recommended: fits WebGL2, sharp,
+- **D10 Caustics** (0.0.46): light tracing (recommended: fits WebGL2, sharp,
   refines like the rest; misses caustics seen in mirrors) or progressive
   photon mapping (catches those too; more code, slower).
+- **D11 Live view** (0.0.45): Path Traced as a viewport's shading, one
+  viewport at a time, with the gizmo and selection over it (recommended:
+  you edit in the picture itself); or a floating window that follows the
+  active viewport (less work, as nothing is drawn over the picture, but it
+  takes room and edits happen in another view).
 
 The owner asked for the presets, the shadow work, the caustics and the
 material additions above to be added after 0.0.41, and started 0.0.42.
+After 0.0.42 the owner added the review and the live viewport; with the
+review's fixes committed as 0.0.43, the light work is 0.0.44, the live
+viewport 0.0.45, caustics 0.0.46 and subsurface scattering 0.0.47.
 
 ## How each release would be checked
 

@@ -3,7 +3,7 @@
  * change (the objects, or only their pivots or geometry), the selection rectangle and the Create panel's values,
  * with the commands that act on the selection: linking, grouping, pivots and editable splines among them.
  */
-import { createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal, on } from "solid-js";
 import { addLoftShape, booleanDepth, createBoolean, createLoft, setLoftPath, shapeOf, type BooleanMode, type LoftMode } from "../document/compound";
 import { cloneNodes, geometry, removeNodes, setFlag, type CloneMode } from "../document/edits";
 import type { MotionSlot } from "../document/animation";
@@ -145,8 +145,12 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const subs = createSubObjects(session, prompt, interrupt);
   const splines = createSplineEditing(session, prompt, interrupt);
   const lattice = createLatticeEditing(session, stack, prompt, interrupt);
-  /** Sub-object editing in progress: of an editable mesh, an editable spline, or an FFD's control points. */
-  const subContext = () => subs.context() ?? splines.context() ?? lattice.context();
+  // One sub-object level at a time: the control points end an editable mesh's or spline's own level, and
+  // choosing one of those ends the control points.
+  createEffect(on(lattice.on, (now) => { if (now) { subs.stop(); splines.stop(); } }, { defer: true }));
+  createEffect(on(() => subs.level() ?? splines.level(), (level) => { if (level) lattice.stop(); }, { defer: true }));
+  /** Sub-object editing in progress: of an FFD's control points, an editable mesh or an editable spline. */
+  const subContext = () => lattice.context() ?? subs.context() ?? splines.context();
   const [gizmoHover, setGizmoHover] = createSignal<GizmoHandle>();
   /** The transform gizmo, while Move, Rotate or Scale is on and something is selected. */
   const gizmo = createMemo((): GizmoState | undefined => {

@@ -125,7 +125,7 @@ type TraceSettings = Pick<RenderSettings, "width" | "height" | "transparent" | "
 const picked = new WeakMap<EnvironmentPicture, EnvironmentTables>();
 export function traceScene(scene: Scene, view: ViewState, viewportAspect: number, settings: TraceSettings, textures?: MapTextures): TraceScene {
   const built = buildRenderScene(scene, {
-    shadows: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, ...(textures ? { textures } : {}),
+    shadows: false, cubes: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, ...(textures ? { textures } : {}),
   });
   try {
     const camera = renderCamera(view, viewportAspect, settings.width / settings.height, built.bounds.center.length() + built.bounds.radius);
@@ -218,7 +218,9 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
       pixel: camera instanceof PerspectiveCamera ? { size: 0, spread: (2 * Math.tan((camera.fov * Math.PI) / 360)) / settings.height }
         : { size: (camera.top - camera.bottom) / camera.zoom / settings.height, spread: 0 },
       ...(lens ? { lens } : {}),
-      epsilon: Math.max(1e-6, built.bounds.radius * 1e-5),
+      // Rays leave a surface by a step that grows with the scene and with how far it stands from the origin, where
+      // 32-bit positions are coarser.
+      epsilon: Math.max(1e-6, built.bounds.radius * 1e-5, (built.bounds.center.length() + built.bounds.radius) * 1e-6),
     };
   } finally {
     built.dispose();

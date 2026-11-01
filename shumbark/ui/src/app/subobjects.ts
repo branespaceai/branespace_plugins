@@ -120,6 +120,8 @@ export function createSubObjects(session: DocumentSession, prompt: (text: string
       return sub && { node: sub.node, matrix: sub.matrix, level: sub.level, items: sub.items, hovered: hovered() };
     },
     toggleLevel: editLevel,
+    /** Ends the level without a word, as when an FFD's control points take over. */
+    stop: () => setState(undefined),
     selectAll: () => { const sub = context(); if (sub) sub.select(allSubObjects(sub.node.mesh, sub.level)); },
     selectNone: () => context()?.select([]),
     selectInvert: () => {

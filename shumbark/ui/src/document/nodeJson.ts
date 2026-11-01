@@ -5,6 +5,7 @@
  */
 import { MAX_MATERIAL_ID, type PolyMesh } from "../geometry/mesh/polymesh";
 import { MORPH_CHANNELS, type MorphChannel } from "../geometry/modifiers/morph";
+import { LATTICE_MOVE_LIMIT } from "../geometry/modifiers/ffd";
 import { FFD_SIDES, isModifierKind, MODIFIERS } from "../geometry/modifiers/registry";
 import { readParams, ParamError, type ParamSpec } from "../geometry/objects/params";
 import { isPrimitiveKind, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
@@ -205,7 +206,7 @@ function latticeFromJson(value: unknown, sides: number | undefined): Float32Arra
   if (!sides || !bytes || bytes.length !== 12 * sides ** 3) return undefined;
   const view = new DataView(bytes.buffer);
   const moves = Float32Array.from({ length: bytes.length / 4 }, (_, at) => view.getFloat32(at * 4, true));
-  return moves.every((move) => Number.isFinite(move) && Math.abs(move) <= 1e3) ? moves : undefined;
+  return moves.every((move) => Number.isFinite(move) && Math.abs(move) <= LATTICE_MOVE_LIMIT) ? moves : undefined;
 }
 
 /** A file's skin weights: {"bones": base64 of 16-bit numbers, "amounts": base64 of 32-bit floats}, four a vertex, little-endian. */
@@ -242,11 +243,13 @@ function skinFromJson(value: unknown, id: string, name: string): { skin?: Skin }
     && item.outer <= COORDINATE_LIMIT && bones?.every((bone) => bone !== null && typeof bone === "object" && typeof bone.node === "string" && ID.test(bone.node)
       && bone.node !== id && matrix(bone.bind));
   if (!valid) throw new NodeError(`The skin of ${name} is malformed.`);
-  const weights = item.weights === undefined ? undefined : skinWeightsFromJson(item.weights, bones!.length);
+  // 0.0.29 to 0.0.42 saved a file's weights on a skin that had lost all its bones, every share of them 0 of bone 0:
+  // they open, and weigh nothing.
+  const weights = item.weights === undefined ? undefined : skinWeightsFromJson(item.weights, Math.max(1, bones!.length));
   if (item.weights !== undefined && !weights) throw new NodeError(`The skin weights of ${name} are malformed.`);
   return { skin: {
     bind: item.bind as number[], inner: item.inner as number, outer: item.outer as number,
-    bones: (bones as { node: string; bind: number[] }[]).map((bone) => ({ node: bone.node, bind: bone.bind })), ...(weights ? { weights } : {}),
+    bones: (bones as { node: string; bind: number[] }[]).map((bone) => ({ node: bone.node, bind: bone.bind })), ...(weights && bones!.length > 0 ? { weights } : {}),
   } };
 }
 
@@ -383,10 +386,12 @@ function modifiersFromJson(value: unknown, name: string): StackEntry[] {
     // Pins name corners of the coordinates; ones that do not (left by a release that remapped them) are dropped.
     const pins = uvs && Array.isArray(item.pins) && item.pins.length > 0 && item.pins.every((corner) => Number.isInteger(corner) && corner >= 0 && corner < uvs.length / 2)
       ? [...new Set(item.pins as number[])].sort((a, b) => a - b) : undefined;
-    const channels = item.channels === undefined ? undefined : channelsFromJson(item.channels);
-    if (item.channels !== undefined && !channels) throw new NodeError(`The Morph channels of a modifier on ${name} are malformed.`);
-    const lattice = item.lattice === undefined ? undefined : latticeFromJson(item.lattice, FFD_SIDES[item.kind]);
-    if (item.lattice !== undefined && !lattice) throw new NodeError(`The FFD control points of a modifier on ${name} are malformed.`);
+    // Channels are a Morph's and control points an FFD's; on other kinds they are a newer release's, kept as they came.
+    const morph = item.kind === "morph", ffd = FFD_SIDES[item.kind] !== undefined;
+    const channels = item.channels === undefined || !morph ? undefined : channelsFromJson(item.channels);
+    if (item.channels !== undefined && morph && !channels) throw new NodeError(`The Morph channels of a modifier on ${name} are malformed.`);
+    const lattice = item.lattice === undefined || !ffd ? undefined : latticeFromJson(item.lattice, FFD_SIDES[item.kind]);
+    if (item.lattice !== undefined && ffd && !lattice) throw new NodeError(`The FFD control points of a modifier on ${name} are malformed.`);
     let map;
     try {
       map = item.map === undefined || item.kind !== "displace" ? undefined : mapFromJson(item.map, `The Displace map on ${name}`);
@@ -397,8 +402,9 @@ function modifiersFromJson(value: unknown, name: string): StackEntry[] {
       ...(channels?.length ? { channels } : {}), ...(lattice ? { lattice } : {}), ...(map ? { map } : {}),
       ...(uvs ? { uvs, ...(fingerprint === undefined ? {} : { uvsTopology: fingerprint }), ...(pins ? { pins } : {}) } : {}),
       type: "modifier", id: item.id, kind: item.kind, enabled: item.enabled !== false, params: read.params, extraParams: read.extra,
-      // A map on another kind of modifier is a newer release's, kept as it came.
-      extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key) || (key === "map" && !map))),
+      // A map, channels or control points on another kind of modifier are a newer release's, kept as they came.
+      extra: Object.fromEntries(Object.entries(item).filter(([key]) => !MODIFIER_KNOWN.has(key) || (key === "map" && !map)
+        || (key === "channels" && !morph) || (key === "lattice" && !ffd))),
     };
   });
   if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new NodeError(`Two modifiers on ${name} share an id.`);
