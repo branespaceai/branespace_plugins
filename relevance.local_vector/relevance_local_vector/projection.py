@@ -60,7 +60,7 @@ class Generation:
     exact_rerank_version: int
     rerank_rule_digest: str
     created_operation_id: str
-    inherited_state_materialized: int
+    base_inheritance_complete: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,7 +203,7 @@ def _generation(header, space):
         exact_rerank_version=descriptor["exact_rerank_version"],
         rerank_rule_digest=descriptor["rerank_rule_digest"],
         created_operation_id=header.publication.created_operation_id,
-        inherited_state_materialized=int(header.publication.inherited_state_materialized),
+        base_inheritance_complete=int(header.publication.base_inheritance_complete),
     )
 
 

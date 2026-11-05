@@ -51,8 +51,9 @@ large-corpus query performance.
 The worker receives one captured operation and source batch. Model calls occur
 outside database transactions. After a validated model response, vectors, lexical
 terms, progress and the recoverable receipt commit together. Incremental seeding
-copies eligible vectors from the exact Core-selected published generation without
-calling the model again. Core retains checkpoint and promotion authority.
+records logical inheritance in one transaction, without copying vector rows or
+calling the model again. It inherits eligible vectors from the exact Core-selected
+published generation. Core retains checkpoint and promotion authority.
 
 An uncertain operation remains uncertain. A lost response can recover its exact
 committed receipt; recovery cannot read source material, resolve model bindings

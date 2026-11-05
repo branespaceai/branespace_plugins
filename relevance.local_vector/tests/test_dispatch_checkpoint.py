@@ -10,6 +10,7 @@ import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from branespace.app.services.relevance.maintenance.worker_protocol import (
     RelevanceHostProjectionWorkerRequest,
@@ -17,19 +18,20 @@ from branespace.app.services.relevance.maintenance.worker_protocol import (
 from branespace.kernel.domain.relevance.host_projection_jobs import (
     RelevanceHostProjectionBaseGeneration,
     RelevanceHostProjectionOperation,
+    RelevanceHostProjectionRankingDescriptor,
 )
 from branespace.kernel.domain.substrate.objects import ObjectId
+from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    ProjectionBaseInheritance,
+    ProjectionStorageBinding,
+    ProjectionStorageUnavailable,
+    RecordVectorReference,
+)
 from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
     ProjectionOperationState as Operation,
 )
 from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
     ProjectionPublicationState as Publication,
-)
-from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
-    ProjectionSeedPage,
-    ProjectionStorageBinding,
-    ProjectionStorageUnavailable,
-    RecordVectorReference,
 )
 from support import (
     HostEmbeddingUnavailable,
@@ -42,7 +44,9 @@ from support import (
     worker_request,
 )
 
+from relevance_local_vector.constants import QUERY_PROVIDER_ID
 from relevance_local_vector.maintenance import maintain_host_projection
+from relevance_local_vector.projection import _generation
 from relevance_local_vector.validation import LocalVectorRelevanceError
 
 
@@ -53,9 +57,17 @@ class SelectedState:
         self.operations = {}
         self.generations = {}
         self.vectors = {}
+        self.inheritances = {}
+        self.inheritance_calls = 0
+        self.writer_calls = 0
         self.in_transaction = False
         self.fail_publication = False
         self.fail_receipt = False
+
+    def vector_count(self, job_id):
+        count = len(self.vectors.get(job_id, ()))
+        base_id = self.inheritances.get(job_id)
+        return count + (0 if base_id is None else self.vector_count(base_id))
 
 
 class SelectedView:
@@ -85,7 +97,7 @@ class SelectedView:
 
     def vector_count(self):
         self._check()
-        return len(self.owner.state.vectors.get(self.owner.binding.job_id, ()))
+        return self.owner.state.vector_count(self.owner.binding.job_id)
 
     def save_operation(self, record, *, previous):
         self._check(write=True)
@@ -114,17 +126,18 @@ class SelectedView:
             raise AssertionError("provider published outside captured batch")
         self.owner.state.vectors.setdefault(self.owner.binding.job_id, []).extend(vectors)
 
-    def seed_vectors(self, *, after_message_id=None, after_record=None):
+    def inherit_base(self):
         self._check(write=True)
-        assert after_message_id is None
-        base_id = self.owner.request.payload["base_generation"]["job_id"]
-        base = sorted(self.owner.state.vectors.get(base_id, ()), key=lambda item: item.source.key)
-        page = [item for item in base if after_record is None or item.source.key > after_record][
-            :32
-        ]
-        self.owner.state.vectors.setdefault(self.owner.binding.job_id, []).extend(page)
-        return ProjectionSeedPage(
-            None, len(page), len(page) < 32, None if not page else page[-1].source.key
+        bound = self.owner.binding
+        base = self.owner.request.payload["base_generation"]
+        self.owner.state.inheritance_calls += 1
+        self.owner.state.inheritances[bound.job_id] = base["job_id"]
+        return ProjectionBaseInheritance(
+            bound.job_id,
+            bound.operation.operation_id,
+            bound.operation.digest,
+            RelevanceHostProjectionBaseGeneration.from_payload(base).digest,
+            self.owner.state.vector_count(base["job_id"]),
         )
 
 
@@ -140,15 +153,28 @@ class SelectedStorage:
             view.active = False
 
     def with_transaction(self, work):
+        self.state.writer_calls += 1
         if self.state.in_transaction:
             raise AssertionError("nested selected-storage transaction")
-        backup = copy.deepcopy((self.state.operations, self.state.generations, self.state.vectors))
+        backup = copy.deepcopy(
+            (
+                self.state.operations,
+                self.state.generations,
+                self.state.vectors,
+                self.state.inheritances,
+            )
+        )
         self.state.in_transaction = True
         view = SelectedView(self, writable=True)
         try:
             return work(view)
         except BaseException:
-            self.state.operations, self.state.generations, self.state.vectors = backup
+            (
+                self.state.operations,
+                self.state.generations,
+                self.state.vectors,
+                self.state.inheritances,
+            ) = backup
             raise
         finally:
             self.state.in_transaction = False
@@ -566,9 +592,13 @@ class ConfirmedPriorDispatchRecoveryTests(unittest.TestCase):
         )
         text = "A new message.\nA second line with a literal \\n."
         fresh = WorkerContext(self.state, vectors={text: (1.0, 0.0, 0.0)})
+        before = self.state.writer_calls
         self.assertEqual(execute(successor, fresh)["coverage"], "lagging")
+        self.assertEqual(self.state.writer_calls - before, 1)
         self.assertEqual(fresh.embedding_calls, [])
-        self.assertEqual(len(self.state.vectors[identifier_uuid(10002)]), 2)
+        self.assertEqual(self.state.vector_count(identifier_uuid(10002)), 2)
+        self.assertNotIn(identifier_uuid(10002), self.state.vectors)
+        self.assertEqual(self.state.inheritance_calls, 1)
         later = worker_request(
             operation=905,
             operation_kind="apply",
@@ -579,7 +609,75 @@ class ConfirmedPriorDispatchRecoveryTests(unittest.TestCase):
         )
         self.assertEqual(execute(later, fresh)["indexed_through_revision"], 3)
         self.assertEqual(fresh.embedding_calls, [(text,)])
-        self.assertEqual(len(self.state.vectors[identifier_uuid(10002)]), 3)
+        self.assertEqual(self.state.vector_count(identifier_uuid(10002)), 3)
+        self.assertEqual(len(self.state.vectors[identifier_uuid(10002)]), 1)
+        self.assertEqual(self.state.inheritance_calls, 1)
+
+    def test_seed_rejects_foreign_receipt_without_completion_or_model_dispatch(self):
+        final = worker_request(operation=903, operation_kind="finalize", target_corpus_revision=2)
+        execute(self.next, self.context)
+        base = base_generation_from_worker(execute(final, self.context), job=10001)
+        successor = worker_request(
+            operation=904,
+            operation_kind="seed",
+            index_generation=2,
+            target_corpus_revision=3,
+            base_generation=base,
+        )
+        original = SelectedView.inherit_base
+        for field, value in (
+            ("target_job_id", identifier_uuid(99998)),
+            ("operation_id", identifier_uuid(99999)),
+            ("operation_digest", "sha256:" + "e" * 64),
+            ("base_generation_digest", "sha256:" + "f" * 64),
+            ("inherited_count", 1000001),
+        ):
+            with self.subTest(field=field):
+                state = copy.deepcopy(self.state)
+                fresh = WorkerContext(state)
+
+                def corrupt(view, *, field=field, value=value):
+                    return replace(original(view), **{field: value})
+
+                with (
+                    patch.object(SelectedView, "inherit_base", corrupt),
+                    self.assertRaises(LocalVectorRelevanceError),
+                ):
+                    execute(successor, fresh)
+                self.assertEqual(fresh.embedding_calls, [])
+                self.assertEqual(state.inheritance_calls, 1)
+                self.assertNotIn(identifier_uuid(10002), state.generations)
+                self.assertNotIn(identifier_uuid(10002), state.inheritances)
+                self.assertNotIn(identifier_uuid(904), state.operations)
+
+    def test_query_header_consumes_logical_inheritance_flag(self):
+        final = worker_request(operation=903, operation_kind="finalize", target_corpus_revision=2)
+        execute(self.next, self.context)
+        receipt = execute(final, self.context)
+        published = RelevanceHostProjectionBaseGeneration.from_payload(
+            base_generation_from_worker(receipt, job=10001)
+        )
+        payload = final.payload
+        header = SimpleNamespace(
+            promoted=published,
+            ranking=RelevanceHostProjectionRankingDescriptor.from_payload(
+                payload["ranking_descriptor"]
+            ),
+            publication=self.state.generations[identifier_uuid(10001)],
+            base=None,
+            provider_id=QUERY_PROVIDER_ID,
+            corpus_id=payload["corpus_id"],
+            source_authority_id=payload["source_authority_id"],
+            target_authority_id=payload["target_authority_id"],
+            source_plugin_id=payload["source_plugin_id"],
+            privacy_scope_digest=payload["privacy_scope_digest"],
+            tenant_scope_digest=payload["tenant_scope_digest"],
+            authority_binding_digest=payload["authority_binding_digest"],
+            provider_runtime_artifact_digest=payload["provider_runtime_artifact_digest"],
+        )
+        result = _generation(header, vector_space())
+        self.assertEqual(result.base_inheritance_complete, 0)
+        self.assertFalse(hasattr(result, "inherited_state_materialized"))
 
     def test_target_can_advance_after_a_settled_batch(self):
         self.state = SelectedState()

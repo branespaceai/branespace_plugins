@@ -6,6 +6,7 @@ from dataclasses import replace
 from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
     MessageLexicalTerm,
     MessageVector,
+    ProjectionBaseInheritance,
     ProjectionGenerationRecord,
     ProjectionOperationRecord,
     RecordVector,
@@ -70,45 +71,40 @@ def maintain_host_projection(request, context):
     if parsed.phase != "execute":
         failure()
     vector_space = _context_vector_space(context, ranking=parsed.ranking)
+    if parsed.operation_kind == "seed":
+        return storage.with_transaction(lambda state: _seed(state, parsed, bound, context))
     replay = storage.with_transaction(lambda state: _reserve(state, parsed, bound, context))
     if replay is not None:
         return replay
-    if parsed.operation_kind == "seed":
-        cursor, copied = None, 0
-        while True:
-            page = storage.with_transaction(
-                lambda state, cursor=cursor: state.seed_vectors(
-                    **(
-                        {"after_record": cursor}
-                        if bound.source_kind == "record"
-                        else {"after_message_id": cursor}
-                    )
-                )
-            )
-            copied += page.copied
-            if copied > MAX_INDEX_ITEMS:
-                failure()
-            if page.complete:
-                break
-            following = (
-                page.after_record if bound.source_kind == "record" else page.after_message_id
-            )
-            if following is None or following == cursor:
-                failure()
-            cursor = following
-        revision = parsed.base_generation.indexed_through_revision
-        receipt = _provider_receipt(
-            request=parsed,
-            readiness="indexing",
-            coverage="complete" if revision == parsed.canonical_corpus_revision else "lagging",
-            indexed_through_revision=revision,
-        )
-        return storage.with_transaction(
-            lambda state: _complete(state, parsed, receipt, inherited=True)
-        )
     if parsed.operation_kind == "apply":
         return _apply(parsed, context, vector_space)
     return storage.with_transaction(lambda state: _finalize(state, parsed))
+
+
+def _seed(state, parsed, bound, context):
+    replay = _reserve(state, parsed, bound, context)
+    if replay is not None:
+        return replay
+    inheritance = state.inherit_base()
+    if (
+        type(inheritance) is not ProjectionBaseInheritance
+        or inheritance.target_job_id != bound.job_id
+        or inheritance.operation_id != parsed.operation_id
+        or inheritance.operation_digest != parsed.operation_digest
+        or parsed.base_generation is None
+        or inheritance.base_generation_digest != parsed.base_generation.digest
+        or type(inheritance.inherited_count) is not int
+        or not 0 <= inheritance.inherited_count <= MAX_INDEX_ITEMS
+    ):
+        failure()
+    revision = parsed.base_generation.indexed_through_revision
+    receipt = _provider_receipt(
+        request=parsed,
+        readiness="indexing",
+        coverage="complete" if revision == parsed.canonical_corpus_revision else "lagging",
+        indexed_through_revision=revision,
+    )
+    return _complete(state, parsed, receipt, inherited=True)
 
 
 def _reserve(state, request, bound, context):
@@ -296,7 +292,7 @@ def _complete(state, request, receipt, *, inherited=False):
                 if receipt["readiness"] == "ready"
                 else Publication.BUILDING,
                 indexed_through_revision=receipt["indexed_through_revision"],
-                inherited_state_materialized=generation.inherited_state_materialized or inherited,
+                base_inheritance_complete=generation.base_inheritance_complete or inherited,
                 revision=generation.revision + 1,
             ),
             previous=generation,
