@@ -75,6 +75,9 @@ describe("viewport objects", () => {
     expect(objectLayers(homeDisplay("top"))).toEqual([OBJECT_LAYERS.wire, OBJECT_LAYERS.lines]);
     expect(objectLayers(homeDisplay("perspective"))).toEqual([OBJECT_LAYERS.smooth, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines]);
     expect(objectLayers({ wireframe: false, shaded: "facets", edgedFaces: true })).toEqual([OBJECT_LAYERS.facets, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines]);
+    // Path Traced shades smoothly until its picture shows; over the picture only the brackets, lines and edges.
+    const traced = { wireframe: false, shaded: "traced", edgedFaces: true } as const;
+    expect([objectLayers(traced), objectLayers(traced, true)]).toEqual([[OBJECT_LAYERS.smooth, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines], [OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines]]);
   });
 
   it("turn about X first, then Y, then Z, in world axes", () => {

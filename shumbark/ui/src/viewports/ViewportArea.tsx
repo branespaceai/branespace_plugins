@@ -4,6 +4,8 @@ import { Vector2 } from "three";
 import type { GridSettings, Scene } from "../document/scene";
 import type { Region } from "../interaction/picking";
 import { selectionKeys, type PointerTool, type ViewportPointer } from "../interaction/tools";
+import type { Compute } from "../platform/compute/client";
+import { liveLabel, LiveTrace, type LiveState } from "../render/liveTrace";
 import { viewCamera } from "./camera";
 import type { GizmoState } from "./gizmo";
 import type { Overlay } from "./overlay";
@@ -12,7 +14,7 @@ import { Splitter } from "../chrome/Splitter";
 import { dragZoomFactor, gestureFor, orbitView, panView, straightens, wheelFactor, zoomView, type NavigationMode } from "./navigation";
 import { ViewportRenderer, type RendererInfo } from "./renderer";
 import {
-  homeDisplay, SHADING_LABELS, SHADINGS, shadingOf, VIEW_LABELS, viewType, withShading,
+  homeDisplay, pathTraced, SHADING_LABELS, SHADINGS, shadingOf, VIEW_LABELS, viewType, withShading,
   type ViewDisplay, type ViewState, type ViewType,
 } from "./views";
 
@@ -64,6 +66,12 @@ export interface ViewportAreaProps {
   onStatus(text: string): void;
   /** With Auto Key on, the active viewport is framed in red, as the classic Animate button framed it. */
   autoKey?: boolean;
+  /** Builds the Path Tracer's hierarchy of triangles for a Path Traced viewport; without it none traces. */
+  compute?: Compute;
+  /** A gesture is under way, playback runs or a render does: a Path Traced viewport waits for them (see LiveRequest). */
+  gesturing?: boolean;
+  playing?: boolean;
+  rendering?: boolean;
 }
 
 const VIEW_CHOICES: readonly ViewType[] = ["top", "bottom", "front", "back", "left", "right", "perspective"];
@@ -177,6 +185,32 @@ export function ViewportArea(props: ViewportAreaProps) {
   createEffect(() => renderer?.setObjects(props.scene, props.selection, props.checker));
   createEffect(() => renderer?.setOverlay(props.overlay));
   createEffect(() => renderer?.setGizmo(props.gizmo));
+
+  // The viewport that path traces, while it shows: one at a time, none while another fills the area.
+  const liveSlot = createMemo(() => {
+    const slot = props.displays.findIndex(pathTraced);
+    return slot < 0 || (props.maximized !== undefined && props.maximized !== slot) ? undefined : slot;
+  });
+  const liveRect = () => rects().find((item) => item.slot === liveSlot());
+  const [liveState, setLiveState] = createSignal<LiveState>();
+  let live: LiveTrace | undefined;
+  let liveHost!: HTMLDivElement;
+  const endLive = () => { live?.dispose(); live = undefined; setLiveState(undefined); };
+  createEffect(() => {
+    const rect = liveRect(), view = rect ? props.views[rect.slot] : undefined;
+    if (!rect || !view || !props.compute || rect.width < 2 || rect.height < 2) return endLive();
+    if (!live) {
+      live = new LiveTrace(props.compute, setLiveState);
+      liveHost.replaceChildren(live.canvas);
+    }
+    live.update({
+      scene: props.scene, view, width: Math.round(rect.width), height: Math.round(rect.height),
+      gesturing: props.gesturing === true, playing: props.playing === true, rendering: props.rendering === true,
+    });
+  });
+  onCleanup(endLive);
+  createEffect(() => renderer?.setLive(liveState()?.showing ? liveSlot() : undefined));
+  createEffect(on(() => liveState()?.failure, (failure) => { if (failure) props.onStatus(`The Path Traced viewport stopped. ${failure}`); }, { defer: true }));
 
   const onPointerDown = (event: PointerEvent) => {
     if (splitting(event)) return;
@@ -299,6 +333,9 @@ export function ViewportArea(props: ViewportAreaProps) {
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onPointerLeave={endHover}
     onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
     onAuxClick={(event) => event.preventDefault()} onContextMenu={(event) => event.preventDefault()}>
+    {/* A Path Traced viewport's picture, under the canvas: drawn clear over it while it shows, else covering it. */}
+    <div class="sb-live" ref={liveHost} aria-hidden="true"
+      style={liveRect() ? { left: `${liveRect()!.x}px`, top: `${liveRect()!.y}px`, width: `${liveRect()!.width}px`, height: `${liveRect()!.height}px` } : {}} />
     <canvas class="sb-viewport-canvas" ref={canvas} aria-hidden="true" />
     <Show when={problem()}><p class="sb-viewport-problem" role="alert">{problem()}</p></Show>
     {/* Keyed by slot, so dragging a splitter moves the viewports' labels and borders instead of making them again. */}
@@ -321,6 +358,7 @@ export function ViewportArea(props: ViewportAreaProps) {
         <Show when={props.region?.slot === slot && props.region.line ? props.region.region : undefined}>{(line) =>
           <svg class="sb-link-line" aria-hidden="true"><line x1={line().x0} y1={line().y0} x2={line().x1} y2={line().y1} /></svg>}
         </Show>
+        <Show when={liveSlot() === slot ? liveState() : undefined}>{(state) => <span class="sb-live-status" role="status">{liveLabel(state())}</span>}</Show>
         <DropdownMenu placement="bottom-start" gutter={2}>
           <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="sb-viewport-label" aria-label={`${label()} viewport options`}>
             {label()}

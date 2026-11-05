@@ -65,11 +65,14 @@ interface Entry {
   checkered: boolean;
 }
 
-/** The object layers a viewport draws in its shading mode; shapes' lines show in all of them. */
-export function objectLayers(display: ViewDisplay): number[] {
+/**
+ * The object layers a viewport draws in its shading mode; shapes' lines show in all of them. Path Traced shades
+ * smoothly until its picture shows, and over the picture draws only the brackets, the lines and Edged Faces.
+ */
+export function objectLayers(display: ViewDisplay, overPicture = false): number[] {
   if (display.wireframe) return [OBJECT_LAYERS.wire, OBJECT_LAYERS.lines];
-  const shaded = display.shaded === "smooth" ? OBJECT_LAYERS.smooth : OBJECT_LAYERS.facets;
-  return display.edgedFaces ? [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines] : [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines];
+  const shaded = overPicture ? [] : [display.shaded === "facets" ? OBJECT_LAYERS.facets : OBJECT_LAYERS.smooth];
+  return display.edgedFaces ? [...shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines] : [...shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines];
 }
 
 const center = new Vector3();

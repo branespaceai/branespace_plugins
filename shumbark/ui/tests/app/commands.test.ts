@@ -69,7 +69,8 @@ describe("main menu", () => {
     expect(all.get("view.perspective")?.checked).toBe(true);
     expect(all.get("view.top")?.checked).toBe(false);
     expect(all.get("file.save")?.shortcut).toBe("Ctrl+S");
-    expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked]).toEqual([false, false]);
+    expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked, all.get("view.traced")?.checked]).toEqual([false, false, false]);
+    expect(items(studioMenus({ ...state, activeDisplay: { wireframe: false, shaded: "traced", edgedFaces: false } }, actions)).get("view.traced")?.checked).toBe(true);
   });
 
   it("offers the Tools menu for a selection, and target lights and cameras", () => {

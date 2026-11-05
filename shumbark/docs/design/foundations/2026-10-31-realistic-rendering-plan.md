@@ -4,12 +4,14 @@ Date: 2026-10-31. Mode: R&D. Status: the owner accepted the recommended
 D1 to D9 the same day; 0.0.41 builds its first release and 0.0.42 its
 second (see the releases' design notes). After 0.0.42 the owner added a
 review of 0.0.30 to 0.0.42 before the light work and a live path-traced
-viewport after it (D11 open). The review ran on 2026-11-01 and the owner
+viewport after it. The review ran on 2026-11-01 and the owner
 committed its fixes as 0.0.43 on their own
 (`releases-0.0.41-0.0.50/2026-11-01-review-fixes-0.0.43.md`), so the
 releases after it moved up one: where D6 and D8 say 0.0.43, the light work
 is now 0.0.44, built on 2026-11-01
-(`releases-0.0.41-0.0.50/2026-11-01-light-units-finesse-0.0.44.md`).
+(`releases-0.0.41-0.0.50/2026-11-01-light-units-finesse-0.0.44.md`). The
+owner chose D11's recommended viewport shading the same day, and 0.0.45
+built it (`releases-0.0.41-0.0.50/2026-11-01-live-viewport-0.0.45.md`).
 Written after 0.0.40 (`caab74a` on `codex/shumbark-rnd`), when the owner
 asked for more realistic rendering, materials and lights next, the bundle
 budget question included.

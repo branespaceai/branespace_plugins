@@ -139,6 +139,14 @@ describe("document session", () => {
     expect([host.calls.length, session.status()]).toEqual([1, "The export could not start. The image could not be encoded as PNG."]);
   });
 
+  it("says while a gesture is open, which a Path Traced viewport waits for", () => {
+    const session = new DocumentSession(compute);
+    const moving = session.gesture("Move");
+    const open = session.gesturing();
+    moving.commit();
+    expect([open, session.gesturing()]).toEqual([true, false]);
+  });
+
   it("only offers the file actions the view declares", () => {
     const session = new DocumentSession(compute, fakeView({ fileAccess: ["open"] }).view);
     expect([session.can("open"), session.can("save"), session.can("export")]).toEqual([true, false, false]);

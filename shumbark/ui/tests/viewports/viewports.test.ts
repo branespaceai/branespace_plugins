@@ -4,7 +4,10 @@ import { newScene } from "../../src/document/scene";
 import { gridLines, gridPlaneFor } from "../../src/viewports/grid";
 import { layoutSlots, toNdc } from "../../src/viewports/layout";
 import { orbitView, panView, wheelFactor, zoomView } from "../../src/viewports/navigation";
-import { cameraFrame, changeViewType, cross, homeView, MAX_PITCH, ORTHO_AXES, pixelsPerUnit, type Vec3, type ViewState } from "../../src/viewports/views";
+import {
+  cameraFrame, changeViewType, cross, homeDisplay, homeView, MAX_PITCH, ORTHO_AXES, pathTraced, pixelsPerUnit, SHADING_LABELS, SHADINGS, withDisplay, withShading,
+  type Vec3, type ViewState,
+} from "../../src/viewports/views";
 
 const grid = newScene().grid;
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -42,6 +45,19 @@ describe("views", () => {
     const perspective = changeViewType(top, "perspective");
     expect(pixelsPerUnit(perspective, 500)).toBeCloseTo(pixelsPerUnit(top, 500), 9);
     expect(changeViewType(perspective, "front")).toMatchObject({ kind: "ortho", type: "front", halfHeight: 100 });
+  });
+});
+
+describe("Path Traced shading", () => {
+  it("is a viewport's shading, kept under F3's wireframes, and one viewport's at a time", () => {
+    expect([SHADINGS.map((shading) => SHADING_LABELS[shading]).at(-1), pathTraced(homeDisplay("perspective"))]).toEqual(["Path Traced", false]);
+    const traced = withShading(homeDisplay("perspective"), "traced");
+    expect([pathTraced(traced), pathTraced({ ...traced, wireframe: true })]).toEqual([true, false]);
+    const displays = [homeDisplay("top"), { ...homeDisplay("front"), shaded: "traced" as const }, homeDisplay("left"), traced];
+    // Choosing it in the Top viewport gives the others smooth shading, the wireframe Front viewport's remembered style too.
+    const chosen = withDisplay(displays, 0, withShading(displays[0]!, "traced"));
+    expect(chosen.map((display) => `${display.wireframe ? "wire/" : ""}${display.shaded}`)).toEqual(["traced", "wire/smooth", "wire/smooth", "smooth"]);
+    expect(withDisplay(displays, 2, { ...displays[2]!, edgedFaces: true })[3]).toBe(traced);
   });
 });
 

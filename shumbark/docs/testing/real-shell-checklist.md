@@ -198,6 +198,14 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   window shows the share of pixels still refining, falling as the picture
   clears. Set Glare to 30 on an overexposed render:
   bright light spreads round itself in both renderers.
+- **0.0.45 A live path-traced viewport.** Choose Path Traced in the
+  Perspective viewport's label menu: the picture refines there, its samples
+  counted at its foot, with the selection and the Move gizmo drawn over it.
+  Drag a light's Multiplier spinner: the picture follows without going
+  back to ordinary shading. Orbit: it stays traced, coarser while you move.
+  Drag an object: the viewport shows ordinary shading until you let go.
+  Choose Path Traced in another viewport: the first goes back to Smooth +
+  Highlights. Watch the other viewports' frame rate while it traces.
 
 ## C. What to send back
 

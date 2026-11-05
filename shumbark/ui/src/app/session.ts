@@ -92,6 +92,11 @@ export class DocumentSession {
     this.#version();
     return this.#gesture ? undefined : this.#history.redoLabel;
   };
+  /** Whether a gesture is open: a drag, a creation or another change in progress. */
+  readonly gesturing: Accessor<boolean> = () => {
+    this.#version();
+    return this.#gesture !== undefined;
+  };
 
   /** Pass `view` only once the host is ready; otherwise call `connect` after the host's handshake. */
   constructor(private readonly compute: Compute, view?: BraneView) {

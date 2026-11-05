@@ -86,7 +86,12 @@ export interface TraceScene {
   readonly lens?: { readonly radius: number; readonly focus: number };
   /** How far rays start off the surface they leave, in scene units. */
   readonly epsilon: number;
+  /** How far what renders reaches from the origin, which places the render camera. */
+  readonly reach: number;
 }
+
+/** What of the traced scene follows the view: the camera, how wide its pixels are, its lens and the fog it sees. */
+type TraceView = Pick<TraceScene, "cameraWorld" | "projectionInverse" | "pixel" | "lens" | "fog">;
 
 /**
  * A surface's fourteen texels, three.js's physical material's terms before its maps: the base colour and
@@ -122,7 +127,7 @@ export function surfaceValues(material: MeshPhysicalMaterial, layerOf: (texture:
   ];
 }
 
-type TraceSettings = Pick<RenderSettings, "width" | "height" | "transparent" | "depthOfField" | "fStop">;
+export type TraceSettings = Pick<RenderSettings, "width" | "height" | "transparent" | "depthOfField" | "fStop">;
 
 /** Builds the Path Tracer's view of the scene, framed as `view` shows it in a viewport of `viewportAspect`; `textures` holds the decoded maps. */
 const picked = new WeakMap<EnvironmentPicture, EnvironmentTables & { readonly mean: number }>();
@@ -131,7 +136,7 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
     shadows: false, cubes: false, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, ...(textures ? { textures } : {}),
   });
   try {
-    const camera = renderCamera(view, viewportAspect, settings.width / settings.height, built.bounds.center.length() + built.bounds.radius);
+    const reach = built.bounds.center.length() + built.bounds.radius;
     built.scene.updateMatrixWorld(true);
     const panels = sceneLightNodes(scene).filter((node) => node.kind === "area" && bool(node.params, "on"));
     const meshes: Mesh[] = [];
@@ -204,38 +209,57 @@ export function traceScene(scene: Scene, view: ViewState, viewportAspect: number
     }
     const surfaceData = new Float32Array(surfaces);
     const radius = Math.max(built.bounds.radius, 1e-3), profiles: ProfileGrid[] = [];
-    const { lights, ambient, reach } = lightValues(scene, built.scene, radius, profiles);
+    const { lights, ambient, reach: shines } = lightValues(scene, built.scene, radius, profiles);
     const { sky, background } = scene.environment;
-    const fog = view.kind === "ortho" ? undefined : scene.environment.fog;
     const lit = skyLight(scene), pictured = environmentPicture(scene);
     let tables = pictured && picked.get(pictured.picture);
     if (pictured && !tables) { tables = { ...pictureTables(pictured.picture), mean: meanLight(pictured.picture) }; picked.set(pictured.picture, tables); }
     const glow = glowOf(positions, surfaceOf, surfaceData);
     // Each kind's light on what lies a scene radius away: glowing faces give π times their area and brightness, over the sphere round them.
     const picks = lightPicks(glow.length > 0 ? glow.reduce((sum, value) => sum + value, 0) / (4 * radius * radius) : undefined,
-      pictured && tables ? Math.PI * pictured.strength * tables.mean : undefined, reach);
+      pictured && tables ? Math.PI * pictured.strength * tables.mean : undefined, shines);
     picks.lights.forEach((share, index) => { lights[index * LIGHT_TEXELS * 4 + 14] = picks.lights.slice(0, index + 1).reduce((sum, value) => sum + value, 0); lights[index * LIGHT_TEXELS * 4 + 15] = share; });
     if (picks.lights.length > 0) lights[(picks.lights.length - 1) * LIGHT_TEXELS * 4 + 14] = 1;
-    const lens = settings.depthOfField && view.kind === "perspective" ? lensOf(view.fov, viewportAspect, settings.fStop, view.distance, scene.units) : undefined;
     return {
       positions, normals, uvs: maps.length > 0 ? uvs : new Float32Array(0), surfaceOf, surfaces: surfaceData, maps, glow,
       lights: new Float32Array(lights), profiles: profileValues(profiles), picks: { glow: picks.glow, env: picks.env },
       ...(sky ? { sky: { zenith: stored(sky.zenith), horizon: stored(sky.horizon), ground: stored(sky.ground), light: lit ? lit.light / 100 : 0 } } : {}),
       ...(pictured && tables ? { environment: { ...pictured, tables } } : {}),
-      background: linear(background), ambient,
-      ...(fog ? { fog: { exponential: fog.type === "exponential", color: linear(fog.color), near: fog.near, far: fog.far } } : {}),
-      cameraWorld: camera.matrixWorld.clone(), projectionInverse: camera.projectionMatrixInverse.clone(),
-      pixel: camera instanceof PerspectiveCamera ? { size: 0, spread: (2 * Math.tan((camera.fov * Math.PI) / 360)) / settings.height }
-        : { size: (camera.top - camera.bottom) / camera.zoom / settings.height, spread: 0 },
-      ...(lens ? { lens } : {}),
+      background: linear(background), ambient, ...traceView(scene, view, viewportAspect, settings, reach),
       // Rays leave a surface by a step that grows with the scene and with how far it stands from the origin, where
       // 32-bit positions are coarser.
-      epsilon: Math.max(1e-6, built.bounds.radius * 1e-5, (built.bounds.center.length() + built.bounds.radius) * 1e-6),
+      epsilon: Math.max(1e-6, built.bounds.radius * 1e-5, reach * 1e-6), reach,
     };
   } finally {
     built.dispose();
   }
 }
+
+/** The camera for `view` in a viewport of `viewportAspect`, framed for the output, with its pixels, lens and fog. */
+function traceView(scene: Scene, view: ViewState, viewportAspect: number, settings: TraceSettings, reach: number): TraceView {
+  const camera = renderCamera(view, viewportAspect, settings.width / settings.height, reach);
+  const fog = view.kind === "ortho" ? undefined : scene.environment.fog;
+  const lens = settings.depthOfField && view.kind === "perspective" ? lensOf(view.fov, viewportAspect, settings.fStop, view.distance, scene.units) : undefined;
+  return {
+    cameraWorld: camera.matrixWorld.clone(), projectionInverse: camera.projectionMatrixInverse.clone(),
+    pixel: camera instanceof PerspectiveCamera ? { size: 0, spread: (2 * Math.tan((camera.fov * Math.PI) / 360)) / settings.height }
+      : { size: (camera.top - camera.bottom) / camera.zoom / settings.height, spread: 0 },
+    ...(lens ? { lens } : {}),
+    ...(fog ? { fog: { exponential: fog.type === "exponential", color: linear(fog.color), near: fog.near, far: fog.far } } : {}),
+  };
+}
+
+/**
+ * The traced scene seen from another view or at another size: only what follows the view is worked out again, so
+ * the Path Tracer sends nothing else again. Where the light follows the view too (see `lightFollowsView`), another
+ * view needs the scene traced again.
+ */
+export function retraced(traced: TraceScene, scene: Scene, view: ViewState, viewportAspect: number, settings: TraceSettings): TraceScene {
+  return { ...traced, lens: undefined, fog: undefined, ...traceView(scene, view, viewportAspect, settings, traced.reach) };
+}
+
+/** Whether the scene's light follows the view, as the default lights of a scene without lights, sky light or picture do. */
+export const lightFollowsView = (scene: Scene): boolean => sceneLightNodes(scene).length === 0 && !skyLight(scene) && !environmentPicture(scene);
 
 /**
  * The lens of a camera on a 36 mm film with this view's horizontal field of view, opened to `fStop`: its radius

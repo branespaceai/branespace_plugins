@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.44 is an R&D preview: you can build scenes from the standard
+Release 0.0.45 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -15,10 +15,10 @@ bone chains you pose with IK and skin meshes to, spray particles and
 ripple surfaces with space warps, send objects along paths, animate them with
 keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, path trace them
-with light that bounces between surfaces, and bring models in from and out
-to other programs.
+with light that bounces between surfaces (also live in a viewport as you
+work), and bring models in from and out to other programs.
 
-## What works in 0.0.44
+## What works in 0.0.45
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -623,6 +623,20 @@ to other programs.
   Perspective shaded, with default lights that follow each view until the
   scene has lights. Objects show their material, or else their colour, and
   a sky that lights the scene shows as light from above and the ground.
+- **Path Traced viewport** (a viewport's label menu, or View > Path
+  Traced): one viewport at a time shows the Path Tracer's picture in place
+  of its shading, refining while the scene stands still to Render Setup's
+  samples, time limit or noise threshold, with its noise filter, exposure
+  and glare; the line at its foot says how far it has come. The selection's
+  brackets, the transform gizmo and the icons of lights and cameras stay
+  drawn over it, so you can work in the picture. A change to a material, a
+  light, the sky or Render Setup starts it over at once; while changes keep
+  coming, as when you drag a spinner or move the view, it traces a quarter
+  of the pixels, and the whole picture once they stop. While you move
+  objects or change their shape the viewport shows its ordinary shading,
+  and the picture comes back when you let go. Playback shows ordinary
+  shading too, and a render pauses it. The picture has a pixel for each of
+  the viewport's screen points, so a larger viewport takes longer.
 - **Main menu**: File, Edit, Tools, Group, View, Model, Animation,
   Materials, Rendering and Help, a line a row; a menu longer than the room
   under it scrolls. Once a menu is open, moving the pointer over another title

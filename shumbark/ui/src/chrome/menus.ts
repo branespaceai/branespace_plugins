@@ -4,7 +4,7 @@ import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import { PARTICLE_KINDS } from "../geometry/particles/systems";
 import { WARP_KINDS } from "../geometry/particles/warps";
 import type { CreateKind } from "../app/editing";
-import { VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
+import { pathTraced, VIEW_LABELS, type ViewDisplay, type ViewType } from "../viewports/views";
 import { shortcutLabel, type Command } from "../app/keys";
 
 export interface MenuItem {
@@ -125,6 +125,7 @@ export interface MenuActions {
   setActiveView(type: ViewType): void;
   toggleWireframe(): void;
   toggleEdgedFaces(): void;
+  togglePathTraced(): void;
   shortcuts(): void;
   systemCheck(): void;
   about(): void;
@@ -207,6 +208,7 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       separator,
       item("view.wireframe", "Wireframe", true, actions.toggleWireframe, key("toggle_wireframe"), state.activeDisplay.wireframe),
       item("view.edged", "Edged Faces", true, actions.toggleEdgedFaces, key("toggle_edged_faces"), state.activeDisplay.edgedFaces),
+      item("view.traced", "Path Traced", true, actions.togglePathTraced, undefined, pathTraced(state.activeDisplay)),
       separator,
       item("view.maximize", "Maximize Active Viewport", true, actions.toggleMaximize, key("toggle_maximize"), state.maximized),
       item("view.grid", "Show Home Grid", true, actions.toggleGrid, key("toggle_grid"), state.gridVisible),

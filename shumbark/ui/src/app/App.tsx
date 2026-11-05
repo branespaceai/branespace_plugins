@@ -52,7 +52,7 @@ import { ToolBox, TopBars } from "../chrome/Toolbars";
 import { navigationGestures, shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolState } from "../chrome/bars";
 import { offeredModifiers } from "../document/stack";
 import {
-  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, VIEW_LABELS, viewType, type ViewDisplay, type ViewState, type ViewType,
+  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, pathTraced, VIEW_LABELS, viewType, withDisplay, withShading, type ViewDisplay, type ViewState, type ViewType,
 } from "../viewports/views";
 import { createCameraSlots } from "./cameraSlots";
 import { copyText } from "./clipboard";
@@ -219,6 +219,8 @@ export function App(props: { view?: BraneView }) {
   /** A scanline render or a range under way, from Render until it ends: one at a time. */
   let busy = false;
   const [frameOpen, setFrameOpen] = createSignal(false);
+  /** Whether a path traced render or a range traces, which a Path Traced viewport waits for. */
+  const rendered = () => { const current = rendering(); return current?.running === true || (current?.trace !== undefined && current.trace.phase !== "done"); };
   const sceneCameras = () => session.scene().nodes.filter((node): node is CameraNode => node.type === "camera");
   const viewLabel = (slot: number) => cameras.cameraOf(slot)?.name ?? VIEW_LABELS[viewType(cameras.shown()[slot]!)];
 
@@ -230,7 +232,7 @@ export function App(props: { view?: BraneView }) {
     setViews(views().map((state) => homeView(viewType(state), session.scene().grid)));
   };
   const setView = (slot: number, state: ViewState) => setViews((list) => list.map((item, index) => (index === slot ? state : item)));
-  const setDisplay = (slot: number, display: ViewDisplay) => setDisplays((list) => list.map((item, index) => (index === slot ? display : item)));
+  const setDisplay = (slot: number, display: ViewDisplay) => setDisplays((list) => withDisplay(list, slot, display));
   const activeDisplay = () => displays()[active()] ?? homeDisplay(viewType(views()[active()]!));
   /** Another view type for a viewport; one looking through a camera keeps what the camera saw. */
   const changeView = (slot: number, type: ViewType) => setView(slot, changeViewType(cameras.release(slot) ?? views()[slot]!, type));
@@ -500,6 +502,7 @@ export function App(props: { view?: BraneView }) {
     setActiveView: (type) => changeView(active(), type),
     toggleWireframe: () => setDisplay(active(), { ...activeDisplay(), wireframe: !activeDisplay().wireframe }),
     toggleEdgedFaces: () => setDisplay(active(), { ...activeDisplay(), edgedFaces: !activeDisplay().edgedFaces }),
+    togglePathTraced: () => setDisplay(active(), withShading(activeDisplay(), pathTraced(activeDisplay()) ? "smooth" : "traced")),
     shortcuts: () => setDialog({ kind: "shortcuts" }),
     systemCheck: () => setDialog({ kind: "system" }),
     about: () => setDialog({ kind: "about" }),
@@ -793,7 +796,8 @@ export function App(props: { view?: BraneView }) {
         onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
-        onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()} />
+        onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()}
+        compute={compute} gesturing={session.gesturing()} playing={playback.playing()} rendering={rendered()} />
       {/* The Command Panel is as wide as its splitter leaves it, up to all but the viewports' least. */}
       <Splitter orientation="vertical" class="sb-panel-splitter" label="Width of the Command Panel" value={panelWidth()} direction={-1}
         min={MIN_PANEL_WIDTH} max={Math.max(MIN_PANEL_WIDTH, window.innerWidth - 400)} onChange={setPanelWidth} onReset={() => setPanelWidth(PANEL_WIDTH)} />
