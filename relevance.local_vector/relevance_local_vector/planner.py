@@ -331,7 +331,7 @@ def _describe_ranking(
         vector_space_digest=vector_space.digest,
         dimensions=vector_space.dimensions,
         use_hnsw=False,
-        native_index=candidates[0] if candidates else None,
+        native_index=candidates[0] if candidates and upper_bound > 0 else None,
     )
 
 

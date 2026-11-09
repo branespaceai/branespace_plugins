@@ -137,6 +137,63 @@ def _invoke(
 
 
 class LocalVectorPlannerTests(unittest.TestCase):
+    def test_empty_construction_seals_exact_then_positive_construction_seals_native(self):
+        from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+            NativeVectorIndexCapability,
+        )
+
+        from relevance_local_vector.constants import NATIVE_HNSW_ALGORITHM_ID
+
+        for algorithm, expected in (
+            ("ivf", NATIVE_IVF_ALGORITHM_ID),
+            ("hnsw", NATIVE_HNSW_ALGORITHM_ID),
+        ):
+            with self.subTest(algorithm=algorithm):
+                capability = NativeVectorIndexCapability(
+                    f"synthetic.{algorithm}.v1",
+                    digest("a"),
+                    algorithm,
+                    "float32",
+                    "cosine",
+                    "unit_l2",
+                    1,
+                    2000,
+                )
+                zero = replace(
+                    _ranking_request(
+                        phase=RelevanceHostProjectionPlannerPhase.DESCRIBE_RANKING,
+                        upper_bound=0,
+                    ),
+                    storage_index_capabilities=(capability,),
+                )
+                empty = _invoke(zero).ranking_descriptor
+                self.assertEqual(empty.algorithm_id, EXACT_ALGORITHM_ID)
+                self.assertEqual(
+                    empty,
+                    _invoke(
+                        replace(
+                            zero,
+                            storage_index_capabilities=(),
+                        )
+                    ).ranking_descriptor,
+                )
+                positive = _invoke(replace(zero, source_item_upper_bound=1)).ranking_descriptor
+                self.assertEqual(positive.algorithm_id, expected)
+                self.assertEqual(positive.index_kind_id, capability.index_kind_id)
+                self.assertEqual(positive.index_kind_digest, capability.index_kind_digest)
+                self.assertNotEqual(empty.digest, positive.digest)
+                self.assertEqual(empty.projection_space_digest, positive.projection_space_digest)
+                for descriptor in (empty, positive):
+                    revalidate = replace(
+                        zero,
+                        phase=RelevanceHostProjectionPlannerPhase.REVALIDATE_RANKING,
+                        source_item_upper_bound=None,
+                        expected_ranking_descriptor=descriptor,
+                    )
+                    self.assertEqual(_invoke(revalidate).ranking_descriptor, descriptor)
+                with self.assertRaises(LocalVectorRelevanceError):
+                    _invoke(replace(revalidate, storage_index_capabilities=()))
+
     def test_selects_exact_configured_embedding_target(self) -> None:
         other = _target(
             manifest="d",
@@ -267,9 +324,14 @@ class LocalVectorPlannerTests(unittest.TestCase):
             [{**cap.payload, "representation": "float16"}],
             [{**cap.payload, "minimum_dimensions": True}],
         ):
-            raw = {**request.payload, "storage_index_capabilities": values}
-            with self.subTest(count=len(values)), self.assertRaises(LocalVectorRelevanceError):
-                plan_host_projection(raw, _context(request))
+            for count in (0, 1):
+                observed = replace(request, source_item_upper_bound=count)
+                raw = {**observed.payload, "storage_index_capabilities": values}
+                with (
+                    self.subTest(bound=count, count=len(values)),
+                    self.assertRaises(LocalVectorRelevanceError),
+                ):
+                    plan_host_projection(raw, _context(observed))
 
     def test_describe_rejects_too_large_source(self) -> None:
         oversized = _ranking_request(

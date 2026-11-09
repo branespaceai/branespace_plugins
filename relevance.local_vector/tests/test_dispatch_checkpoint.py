@@ -22,6 +22,7 @@ from branespace.kernel.domain.relevance.host_projection_jobs import (
 )
 from branespace.kernel.domain.substrate.objects import ObjectId
 from branespace.plugin_api.contracts.relevance.projection_storage_v1 import (
+    MessageVectorCandidate,
     ProjectionBaseInheritance,
     ProjectionStorageBinding,
     ProjectionStorageUnavailable,
@@ -121,8 +122,17 @@ class SelectedView:
             raise ProjectionStorageUnavailable("Fixture vector publication failed.")
         if not 1 <= len(vectors) <= 32:
             raise AssertionError("provider exceeded publication batch")
-        expected = set(self.owner.binding.record_sources)
-        if any(value.source not in expected for value in vectors):
+        message = self.owner.binding.source_kind == "message"
+        expected = set(
+            self.owner.binding.message_sources if message else self.owner.binding.record_sources
+        )
+        actual = (
+            MessageVectorCandidate(value.message_id, value.content_object_id, value.image_facet)
+            if message
+            else value.source
+            for value in vectors
+        )
+        if any(value not in expected for value in actual):
             raise AssertionError("provider published outside captured batch")
         self.owner.state.vectors.setdefault(self.owner.binding.job_id, []).extend(vectors)
 
@@ -226,7 +236,7 @@ class WorkerContext:
         )
 
 
-def execute(request, context):
+def execute(request, context, *, message_sources=None):
     """Capture one exact host operation, then invoke the real provider worker."""
     payload = request.payload
     kind = payload["operation_kind"]
@@ -251,24 +261,28 @@ def execute(request, context):
     )
     payload["operation_digest"] = operation.digest
     sealed = RelevanceHostProjectionWorkerRequest(payload)
-    sources = tuple(
-        RecordVectorReference(
-            item["target"]["brane_id"],
-            item["target"]["version_brane_id"],
-            ObjectId.from_bytes(item["document_text"].encode()),
-            item["facet"]["facet_id"],
-            item["facet"]["facet_declaration_digest"],
+    sources = (
+        ()
+        if message_sources is not None
+        else tuple(
+            RecordVectorReference(
+                item["target"]["brane_id"],
+                item["target"]["version_brane_id"],
+                ObjectId.from_bytes(item["document_text"].encode()),
+                item["facet"]["facet_id"],
+                item["facet"]["facet_declaration_digest"],
+            )
+            for item in payload.get("items", ())
         )
-        for item in payload.get("items", ())
     )
     binding = ProjectionStorageBinding(
         identifier_uuid(10000 + payload["target_generation"]["generation"]),
         operation,
         sealed.digest,
         payload["phase"],
-        (),
+        () if message_sources is None else message_sources,
         sources,
-        "record",
+        "record" if message_sources is None else "message",
     )
     context.projection_storage = SelectedStorage(context.state, sealed, binding)
     return run_worker(sealed, context)
@@ -326,6 +340,18 @@ class DispatchCheckpointTests(unittest.TestCase):
         with self.assertRaises(LocalVectorRelevanceError):
             execute(self.request, context)
         self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_live_proof_never_rewrites_an_existing_unknown_terminal(self):
+        context = WorkerContext(self.state, mode="failed")
+        with self.assertRaises(HostEmbeddingUnavailable):
+            execute(self.request, context)
+        outcome = self.recover()
+        before = copy.deepcopy(self.state.operations)
+        with patch.object(SelectedView, "no_entry_confirmed", return_value=True, create=True) as proof:
+            self.assertEqual(self.recover(), outcome)
+        proof.assert_not_called()
+        self.assertEqual(self.state.operations, before)
+        self.assertEqual(outcome["outcome"], "outcome_unknown")
 
     def test_vector_publication_failure_after_embedding_preserves_unknown(self):
         self.state.fail_publication = True
@@ -502,6 +528,24 @@ class ConfirmedPriorDispatchRecoveryTests(unittest.TestCase):
         execute(first, context)
         self.assertEqual(self.recover()["outcome"], "not_committed")
         self.assertEqual(context.embedding_calls, [("one",)])
+
+    def test_live_no_entry_proof_still_requires_every_prior_completed_receipt(self):
+        key = self.first.payload["operation_id"]
+        original = self.state.operations[key]
+        self.state.operations[key] = replace(
+            original, state=Operation.EFFECT_UNRESOLVED,
+            recovery_request_digest="sha256:" + "f" * 64, response_utf8=b"{}",
+        )
+        context = WorkerContext(self.state, mode="failed")
+        with self.assertRaises(HostEmbeddingUnavailable):
+            execute(self.next, context)
+        prior = self.state.operations[key]
+        with patch.object(SelectedView, "no_entry_confirmed", return_value=True, create=True) as proof:
+            outcome = self.recover()
+        proof.assert_called_once_with()
+        self.assertEqual(outcome["outcome"], "outcome_unknown")
+        self.assertEqual(self.state.operations[key], prior)
+        self.assertEqual(context.embedding_calls, [("two",)])
 
     def test_prior_receipt_identity_corruption_cannot_supply_abort_proof(self):
         key = self.first.payload["operation_id"]

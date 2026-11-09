@@ -242,20 +242,31 @@ def _document(row, header, space, facet, *, lexical_only=False):
             "facet": facet,
             "presentable_parent": target,
             "source_lineage": [],
-            "evidence": {
-                "evidence_type_id": "relevance.material.v1",
-                "evidence_digest": canonical_digest(
-                    {
-                        "target": target,
-                        "content_object_id": row.content_object_id.value,
-                        "facet": facet,
-                    }
-                ),
-            },
+            "evidence": (
+                {
+                    "evidence_type_id": "relevance.material.raster_image.v1",
+                    "evidence_digest": row.image_facet.material_evidence_digest,
+                }
+                if not lexical_only and row.image_facet is not None
+                else {
+                    "evidence_type_id": "relevance.material.v1",
+                    "evidence_digest": canonical_digest(
+                        {
+                            "target": target,
+                            "content_object_id": row.content_object_id.value,
+                            "facet": facet,
+                        }
+                    ),
+                }
+            ),
         },
         vector=() if lexical_only else decode_f32(row.vector_f32le, dimensions=space.dimensions),
-        lexical={term.token: term.count for term in row.lexical_terms},
-        candidate=MessageVectorCandidate(row.message_id, row.content_object_id),
+        lexical=None
+        if not lexical_only and row.image_facet is not None
+        else {term.token: term.count for term in row.lexical_terms},
+        candidate=MessageVectorCandidate(
+            row.message_id, row.content_object_id, None if lexical_only else row.image_facet
+        ),
     )
 
 
@@ -344,21 +355,36 @@ def read_documents(context, generation, target_classes):
             unavailable()
         if header.corpus_id == "kernel.domain_records":
             return _record_documents(view, header, space, target_classes)
-        facet = _message_facet(header, target_classes)
-        if facet is None:
-            return ()
+        facets = {
+            item.facet_id: {"source_plugin_id": header.source_plugin_id, **dict(item.payload)}
+            for item in header.facets.declarations
+        }
         count = view.vector_count()
         if count > EXACT_SCAN_LIMIT:
             unavailable()
-        cursor, documents = None, []
-        while len(documents) < count:
-            rows = view.vectors(after_message_id=cursor)
-            if not rows or len(documents) + len(rows) > count:
+        cursor, scanned, documents = None, 0, []
+        while scanned < count:
+            rows = view.vector_facets(after=cursor)
+            if not rows or scanned + len(rows) > count:
                 unavailable()
-            documents.extend(_document(row, header, space, facet) for row in rows)
-            if cursor == rows[-1].message_id:
+            for row in rows:
+                facet = facets.get(row.key[1])
+                if facet is None or (
+                    row.image_facet is not None
+                    and row.image_facet.facet_declaration_digest
+                    != facet["facet_declaration_digest"]
+                ):
+                    unavailable()
+                target_class = {
+                    **facet,
+                    "brane_type_id": "core.message",
+                    "version_brane_type_id": "core.message",
+                }
+                if target_class in target_classes:
+                    documents.append(_document(row, header, space, facet))
+            if cursor == rows[-1].key:
                 unavailable()
-            cursor = rows[-1].message_id
+            cursor, scanned = rows[-1].key, scanned + len(rows)
         return tuple(sorted(documents, key=lambda item: item.key))
 
     return context.projection_storage.with_snapshot(read)

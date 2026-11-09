@@ -175,10 +175,25 @@ def _apply(request, context, vector_space):
     references = _source_references(request.items, storage.binding)
     vectors = ()
     if request.items:
-        response = context.embed_documents(
-            text_inputs=tuple(item["document_text"] for item in request.items),
-            before_dispatch=lambda: storage.with_transaction(_dispatch),
-        )
+
+        def before_dispatch():
+            storage.with_transaction(_dispatch)
+
+        if any("document_material" in item for item in request.items):
+            response = context.embed_materials(
+                inputs=tuple(
+                    item.get(
+                        "document_material", {"type": "text", "text": item.get("document_text")}
+                    )
+                    for item in request.items
+                ),
+                before_dispatch=before_dispatch,
+            )
+        else:
+            response = context.embed_documents(
+                text_inputs=tuple(item["document_text"] for item in request.items),
+                before_dispatch=before_dispatch,
+            )
         embedding = parse_embedding_response(response, expected_count=len(request.items))
         if (
             embedding.vector_space_digest != vector_space.digest
@@ -192,12 +207,18 @@ def _apply(request, context, vector_space):
         ):
             terms = tuple(
                 MessageLexicalTerm(token, count)
-                for token, count in sorted(lexical_features(item["document_text"]).items())
+                for token, count in sorted(lexical_features(item.get("document_text", "")).items())
             )
             values.append(
                 RecordVector(reference, raw, terms)
                 if storage.binding.source_kind == "record"
-                else MessageVector(reference.message_id, reference.content_object_id, raw, terms)
+                else MessageVector(
+                    reference.message_id,
+                    reference.content_object_id,
+                    raw,
+                    terms,
+                    reference.image_facet,
+                )
             )
         vectors = tuple(values)
     revision = request.indexed_through_revision
@@ -221,12 +242,29 @@ def _apply(request, context, vector_space):
 
 def _source_references(items, binding):
     if binding.source_kind == "message":
-        sources = {value.message_id: value for value in binding.message_sources}
-        keys = tuple(item["target"]["brane_id"] for item in items)
-        if binding.record_sources or any(
-            item["facet"]["facet_id"] != "message.text" for item in items
-        ):
+        sources = {value.key: value for value in binding.message_sources}
+        keys = tuple((item["target"]["brane_id"], item["facet"]["facet_id"]) for item in items)
+        if binding.record_sources:
             failure()
+        for key, item in zip(keys, items, strict=True):
+            reference = sources.get(key)
+            if reference is None:
+                failure()
+            image = reference.image_facet
+            if image is None:
+                if "document_text" not in item or "document_material" in item:
+                    failure()
+            elif (
+                "document_text" in item
+                or item.get("document_material", {}).get("type") != "raster_image"
+                or item["facet"]["facet_declaration_digest"] != image.facet_declaration_digest
+                or item["evidence"]
+                != {
+                    "evidence_type_id": "relevance.material.raster_image.v1",
+                    "evidence_digest": image.material_evidence_digest,
+                }
+            ):
+                failure()
     elif binding.source_kind == "record":
         sources = {
             (
@@ -254,7 +292,7 @@ def _source_references(items, binding):
         len(sources) != len(items)
         or len(set(keys)) != len(keys)
         or any(
-            key not in sources or "document_text" not in item
+            key not in sources or (binding.source_kind == "record" and "document_text" not in item)
             for key, item in zip(keys, items, strict=True)
         )
     ):
@@ -369,7 +407,10 @@ def _recover(state, request, bound):
         return _validate_provider_recovery_outcome(
             json.loads(previous.response_utf8), request=request
         )
-    can_abort = (previous is None or not previous.embedding_was_dispatched) and (
+    proof = getattr(state, "no_entry_confirmed", None)
+    live_no_entry = (previous is not None and previous.state is Operation.EMBEDDING_DISPATCHED
+                     and callable(proof) and proof() is True)
+    can_abort = (previous is None or not previous.embedding_was_dispatched or live_no_entry) and (
         _earlier_receipts_complete(state, request)
     )
     outcome = _provider_recovery_outcome(

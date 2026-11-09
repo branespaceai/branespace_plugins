@@ -89,11 +89,14 @@ fallback.
 
 The pure planner receives validated native index capabilities for supported text
 message scopes in the selected store. These are inert facts, without SQL,
-credentials or DDL callbacks. An admitted IVF or HNSW capability selects the distinct
+credentials or DDL callbacks. A sealed zero eligible-item bound selects the existing
+bounded exact recipe. Positive bounds with an admitted IVF or HNSW capability select the distinct
 `relevance.local_vector.hybrid_native_ivf.v1` or
 `relevance.local_vector.hybrid_native_hnsw.v1` recipe and captures the adapter's
-exact index identity. Stores without a native profile use the declared bounded
-exact recipe. A known native profile incompatible with the selected model is
+exact index identity. Fresh maintenance construction recounts eligible items;
+a changed recipe gets a new generation under the existing currentness and recovery fences.
+Stores without a native profile use the declared bounded exact recipe.
+A known native profile incompatible with the selected model is
 rejected before embedding; it cannot silently switch algorithms. A captured native recipe requires the same capability on revalidation;
 it cannot silently become an exact scan. Core invokes the trusted adapter before
 model dispatch and before generation finalization. The plugin never performs DDL.
