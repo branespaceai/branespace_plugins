@@ -8,7 +8,8 @@
  */
 import { createSignal, type Accessor } from "solid-js";
 import type { Compute } from "../platform/compute/client";
-import { decodeSceneFile, describeScene, encodeSceneFile, sceneFileName, SCENE_MEDIA_TYPE } from "../files/scene/sceneFile";
+import { sceneDescription } from "../changes/description";
+import { decodeSceneFile, encodeSceneFile, sceneFileName, SCENE_MEDIA_TYPE } from "../files/scene/sceneFile";
 import type { ContainerChunk } from "../files/scene/chunks";
 import type { BraneView, FileActionOutcome } from "../platform/host/view";
 import { sceneAt } from "../document/animation";
@@ -76,6 +77,8 @@ export class DocumentSession {
   #preserved: readonly ContainerChunk[] = [];
   #view: BraneView | undefined;
   #held: Scene | undefined;
+  /** The document as a change set under review found it; while it is set, nothing may change the document. */
+  #review: DocState | undefined;
 
   /** Unsaved: the scene differs from what the last save or download wrote, or a gesture is changing it. */
   readonly dirty: Accessor<boolean> = () => {
@@ -96,6 +99,12 @@ export class DocumentSession {
   readonly gesturing: Accessor<boolean> = () => {
     this.#version();
     return this.#gesture !== undefined;
+  };
+
+  /** Whether a change set is under review, when the scene shown may be what it would make and nothing can be edited. */
+  readonly reviewing: Accessor<boolean> = () => {
+    this.#version();
+    return this.#review !== undefined;
   };
 
   /** Pass `view` only once the host is ready; otherwise call `connect` after the host's handshake. */
@@ -131,6 +140,7 @@ export class DocumentSession {
    * selection. A gesture that is still open is recorded first.
    */
   apply(label: string, update: (scene: Scene) => Scene, selection?: readonly string[], options?: EditOptions): boolean {
+    if (this.#locked()) return false;
     this.#closeGesture(true);
     const base = this.#history.value.scene;
     return this.#record(label, keepDerived(base, applyAtFrame(base, this.#keying(options), update)), selection ?? this.selection());
@@ -148,6 +158,7 @@ export class DocumentSession {
 
   /** Starts a gesture, recording any gesture that is still open; `selection` applies while it runs. */
   gesture(label: string, selection?: readonly string[], options?: EditOptions): Gesture {
+    if (this.#locked()) return NO_GESTURE;
     this.#closeGesture(true);
     // The frame and Auto Key hold for the whole gesture.
     const gesture = { label, base: this.#history.value, keying: this.#keying(options) };
@@ -165,6 +176,7 @@ export class DocumentSession {
 
   /** Selecting is not an undo step of its own, but every undo step brings back the selection it had. */
   select(ids: readonly string[]): void {
+    if (this.#locked()) return;
     const selection = selectable(this.scene(), ids);
     this.#setSelection(selection);
     if (!this.#gesture) this.#history.replace({ scene: this.#history.value.scene, selection });
@@ -172,6 +184,7 @@ export class DocumentSession {
 
   /** Keeps the scene as it is now, in memory only, so Fetch can bring it back. */
   hold(): void {
+    if (this.#locked()) return;
     this.#closeGesture(true);
     this.#held = this.#history.value.scene;
     this.#setHolding(true);
@@ -181,7 +194,7 @@ export class DocumentSession {
   /** Brings back the held scene as one undo step, so even a Fetch can be taken back. */
   fetchHeld(): boolean {
     const held = this.#held;
-    if (!held) return false;
+    if (!held || this.#locked()) return false;
     const changed = this.apply("Fetch", () => held, []);
     this.#setStatus(changed ? "Fetched the held scene." : "The scene is already as it was held.");
     return changed;
@@ -189,6 +202,7 @@ export class DocumentSession {
 
   /** Takes back the last step; an open gesture is cancelled instead. */
   undo(): boolean {
+    if (this.#locked()) return false;
     if (this.#gesture) {
       this.#closeGesture(false);
       return true;
@@ -201,7 +215,7 @@ export class DocumentSession {
   }
 
   redo(): boolean {
-    if (this.#gesture) return false;
+    if (this.#locked() || this.#gesture) return false;
     const label = this.#history.redoLabel;
     if (!this.#history.redo()) return false;
     this.#show(this.#history.value);
@@ -210,7 +224,7 @@ export class DocumentSession {
   }
 
   newDocument(): void {
-    if (this.busy()) return;
+    if (this.busy() || this.#locked()) return;
     this.#forgetTarget();
     this.#preserved = [];
     this.#reset(newScene());
@@ -281,11 +295,45 @@ export class DocumentSession {
   save(): Promise<void> { return this.#write(this.#target ? "save" : "save_as"); }
   saveAs(): Promise<void> { return this.#write("save_as"); }
 
-  /** Exports a readable JSON description of the scene; the document's file and state are unchanged. */
+  /** The scene described for an agent, as it stands at the current frame. */
+  describe(): string { return sceneDescription(this.#history.value.scene, this.frame()); }
+
+  /** Exports that description as a text file, which more models take than JSON; the document's file and state are unchanged. */
   exportDescription(): Promise<void> {
-    const scene = this.#history.value.scene;
-    return this.exportFile(this.exportName(".scene.json"), "application/json",
-      () => new Blob([JSON.stringify(describeScene(scene), null, 2), "\n"], { type: "application/json" }));
+    return this.exportFile(this.exportName(".description.txt"), "text/plain", () => new Blob([this.describe(), "\n"], { type: "text/plain" }));
+  }
+
+  /**
+   * Begins reviewing a change set: until endReview nothing can change the document, though time and the views can
+   * still move. Says whether it began.
+   */
+  beginReview(): boolean {
+    if (this.busy() || this.#review) return false;
+    this.#closeGesture(true);
+    this.#review = this.#history.value;
+    this.#bump();
+    return true;
+  }
+
+  /** Shows what `update` would make of the scene as it stands at this frame, or with none the scene itself. Nothing is recorded. */
+  showReview(update?: (scene: Scene) => Scene): void {
+    const review = this.#review;
+    if (!review) return;
+    this.#setScene(update ? keepDerived(review.scene, applyAtFrame(review.scene, { frame: this.frame(), autoKey: false }, update)) : review.scene);
+  }
+
+  /** Ends the review, showing the document as it was. */
+  endReview(): void {
+    if (!this.#review) return;
+    this.#review = undefined;
+    this.#show(this.#history.value);
+  }
+
+  /** Whether a review forbids changing the document just now; the status line says so. */
+  #locked(): boolean {
+    if (!this.#review) return false;
+    this.#setStatus("Close Apply Changes to edit the scene.");
+    return true;
   }
 
   /** Exports a file the Studio makes, such as a rendered image; the document's file and state are unchanged. */
@@ -342,7 +390,7 @@ export class DocumentSession {
   }
 
   #begin(action: FileAction, prompt?: string): BraneView | undefined {
-    if (this.busy()) return undefined;
+    if (this.busy() || this.#locked()) return undefined;
     const needed = action === "save_as" ? "save" : action;
     if (!this.#view || !this.can(needed)) {
       this.#setStatus("Files are available only when Branespace opens the Studio.");
@@ -408,6 +456,7 @@ export class DocumentSession {
   #bump(): void { this.#setVersion((version) => version + 1); }
 }
 
+const NO_GESTURE: Gesture = { update: () => undefined, commit: () => undefined, cancel: () => undefined, isOpen: () => false };
 const IMPORT_PROMPTS = { prompt: "Choose a file to import in the Branespace dialog…", cancelled: "Import cancelled." } as const;
 
 /** Memory undo steps may hold in edited meshes and pictures before the oldest steps go. */

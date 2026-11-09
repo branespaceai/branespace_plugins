@@ -60,7 +60,7 @@ function placement(context: ToolContext, pointer: ViewportPointer, height: numbe
  * A scene taking its first Daylight while its camera still takes classic light: renders then expose as a camera
  * does at EV 15, a sunny day, and roll bright light off with AgX in place of no tone mapping.
  */
-const daylit = (scene: Scene): Scene => (scene.render.physicalCamera ? scene
+export const daylit = (scene: Scene): Scene => (scene.render.physicalCamera ? scene
   : { ...scene, render: { ...scene.render, physicalCamera: true, ev: 15, toneMapping: scene.render.toneMapping === "none" ? "agx" : scene.render.toneMapping } });
 
 export function placeTool(context: ToolContext, kind: Exclude<PlaceKind, AimedKind>): PointerTool {

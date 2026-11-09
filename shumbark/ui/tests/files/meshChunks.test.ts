@@ -8,7 +8,8 @@ import { buildPrimitive } from "../../src/geometry/objects/primitives";
 import { readContainer } from "../../src/files/scene/chunks";
 import { decodeMeshRecords, encodeMeshRecords, groupMeshRecords, MESH_CHUNK } from "../../src/files/scene/meshes";
 import { FLAG_ANCILLARY, FLAG_COPY_SAFE } from "../../src/files/scene/payload";
-import { decodeSceneFile, describeScene, encodeSceneFile } from "../../src/files/scene/sceneFile";
+import { sceneDescription } from "../../src/changes/description";
+import { decodeSceneFile, encodeSceneFile } from "../../src/files/scene/sceneFile";
 
 const compute = new ComputeClient();
 const cube = buildPrimitive("box", { length: 10, width: 10, height: 10, length_segments: 1, width_segments: 1, height_segments: 1 });
@@ -29,7 +30,7 @@ describe("editable meshes in files", () => {
     // Copies that shared one mesh share it again after opening.
     const [first, second] = opened.nodes as MeshNode[];
     expect(first!.mesh).toBe(second!.mesh);
-    expect(describeScene(scene)).toMatchObject({ meshes: { mesh1: { vertices: 8, faces: 6 } } });
+    expect(JSON.parse(sceneDescription(scene, 0)).objects[0]).toMatchObject({ mesh: { vertices: 8, faces: 6 } });
   });
 
   it("split large mesh sets across chunks and refuse malformed records", () => {

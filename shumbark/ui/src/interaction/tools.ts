@@ -108,6 +108,9 @@ export interface PointerTool {
   engaged(): boolean;
 }
 
+/** What a press does while nothing may change: the viewports still navigate. */
+export const IDLE_TOOL: PointerTool = { down: () => false, move: () => undefined, up: () => undefined, cancel: () => false, engaged: () => false };
+
 export interface ToolContext {
   readonly session: DocumentSession;
   readonly snapping: () => boolean;

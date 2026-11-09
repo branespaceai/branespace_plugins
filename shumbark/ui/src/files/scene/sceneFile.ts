@@ -14,6 +14,7 @@ import { hexDigest, MAX_IMAGE_BYTES } from "../../textures/images";
 import { hasUnknownFlags, readContainer, writeContainer, ContainerError, type ContainerChunk } from "./chunks";
 import { decodeMeshRecords, encodeMeshRecords, groupMeshRecords, MAX_MESH_CHUNK_BYTES, MESH_CHUNK, MeshDataError } from "./meshes";
 import { FLAG_ANCILLARY, FLAG_COPY_SAFE, PayloadError } from "./payload";
+import { sha256Portable } from "./sha256";
 
 export const SCENE_CHUNK = "SCNE";
 export const IMAGE_CHUNK = "IMAG";
@@ -64,13 +65,29 @@ export async function encodeSceneFile(scene: Scene, preserved: readonly Containe
   return writeContainer([...chunks, ...preserved]);
 }
 
-/** The scene as readable JSON for Export: editable meshes appear as their vertex and face counts. */
-export function describeScene(scene: Scene): Record<string, unknown> {
+const meshDigests = new WeakMap<PolyMesh, Uint8Array>();
+const revisions = new WeakMap<Scene, string>();
+
+/**
+ * A digest of what the scene is: the SHA-256 of its JSON and of its meshes' bytes, as the JSON only names a mesh.
+ * What a change set says it was written against is compared with this.
+ */
+export function sceneRevision(scene: Scene): string {
+  const known = revisions.get(scene);
+  if (known) return known;
   const keys = meshKeys(scene);
-  const json = sceneToJson(scene, (mesh) => keys.get(mesh)!);
-  if (keys.size === 0) return json;
-  const meshes = Object.fromEntries([...keys].map(([mesh, key]) => [key, { vertices: mesh.positions.length / 3, faces: mesh.faceStarts.length - 1 }]));
-  return { ...json, meshes };
+  const json = new TextEncoder().encode(JSON.stringify(sceneToJson(scene, (mesh) => keys.get(mesh)!)));
+  const digests = [...keys.keys()].map((mesh) => {
+    let digest = meshDigests.get(mesh);
+    if (!digest) { digest = sha256Portable(encodeMeshRecords([["mesh", mesh]])); meshDigests.set(mesh, digest); }
+    return digest;
+  });
+  const all = new Uint8Array(json.byteLength + digests.length * 32);
+  all.set(json);
+  digests.forEach((digest, index) => all.set(digest, json.byteLength + index * 32));
+  const revision = hexDigest(sha256Portable(all));
+  revisions.set(scene, revision);
+  return revision;
 }
 
 export async function decodeSceneFile(file: Blob, compute: Compute): Promise<SceneFile> {

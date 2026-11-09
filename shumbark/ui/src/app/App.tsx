@@ -29,6 +29,7 @@ import { isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, type Camer
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
 import { formatLength, renderFrames, type RenderSettings, type Scene } from "../document/scene";
 import { DocumentSession } from "./session";
+import { ApplyChangesWindow } from "../changes/ApplyChangesWindow";
 import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../files/exchange/formats";
 import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../files/exchange/model";
 import { PRIMITIVES } from "../geometry/objects/primitives";
@@ -57,7 +58,7 @@ import {
 import { createCameraSlots } from "./cameraSlots";
 import { copyText } from "./clipboard";
 import { createEditing, type MainTool } from "./editing";
-import type { CloneRequest } from "../interaction/tools";
+import { IDLE_TOOL, type CloneRequest } from "../interaction/tools";
 import type { Constraint } from "../interaction/constraints";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
 import { MenuBar } from "../chrome/MenuBar";
@@ -81,6 +82,9 @@ interface Preview {
 type ToolDialog = { kind: "clone"; request: CloneRequest } | { kind: "snapshot" | "named_sets" }
   | { kind: "mirror" | "array"; preview: Preview } | { kind: "align" | "spacing"; preview: Preview; other: string };
 const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
+const LOOKING_COMMANDS: ReadonlySet<Command> = new Set<Command>([
+  "toggle_wireframe", "toggle_edged_faces", "toggle_maximize", "toggle_grid", "zoom_extents_all", "play", "previous_frame", "next_frame", "go_to_start", "go_to_end",
+]);
 
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
 
@@ -188,6 +192,7 @@ export function App(props: { view?: BraneView }) {
   const materials = createMaterialSlots(session, setNotice);
   const [materialEditor, setMaterialEditor] = createSignal(false);
   const [trackView, setTrackView] = createSignal(false);
+  const [changes, setChanges] = createSignal(false);
   /** The loft deformation curve open in its window, if any. */
   const [curve, setCurve] = createSignal<{ loft: string; kind: "scale" | "twist" }>();
   const [unwrap, setUnwrap] = createSignal<{ node: string; modifier: string }>();
@@ -408,6 +413,7 @@ export function App(props: { view?: BraneView }) {
     save: () => { void session.save(); },
     saveAs: () => { void session.saveAs(); },
     exportDescription: () => { void session.exportDescription(); },
+    applyChanges: () => { editing.interrupt(); playback.stop(); setChanges(true); },
     importModel: () => {
       editing.interrupt();
       void (async () => {
@@ -619,6 +625,8 @@ export function App(props: { view?: BraneView }) {
     if (prevented || event.isComposing || dialog() || toolDialog()) return;
     const command = commandFor(event, mac);
     if (!command || isTypingTarget(event.target, command)) return;
+    // While a change set is under review the keys move the views and time, and nothing else.
+    if (session.reviewing() && !LOOKING_COMMANDS.has(command) && !command.startsWith("view_")) return;
     event.preventDefault();
     // Holding , or . steps on through the frames.
     if (!event.repeat || command === "previous_frame" || command === "next_frame") runCommand(command);
@@ -780,7 +788,7 @@ export function App(props: { view?: BraneView }) {
   /** Select by Name lists objects as they hang; a closed group's members are its group, shown as [Name]. */
   const nameEntries = () => treeOrder(session.scene()).flatMap(({ node, depth }) => isObject(node) && !node.hidden && !node.frozen && unitOf(session.scene(), node.id) === node.id
     ? [{ id: node.id, name: node.type === "group" ? `[${node.name}]` : node.name, kind: kindLabel(node), depth }] : []);
-  return <div class="sb-studio" data-hidden={hiddenBars()}>
+  return <div class="sb-studio" data-hidden={hiddenBars()} data-reviewing={session.reviewing() ? "" : undefined}>
     <header class="sb-top">
       <MenuBar menus={menus()} />
       <TopBars status={statusGroups()} shelf={shelves()} onHelp={setHelp} />
@@ -789,8 +797,8 @@ export function App(props: { view?: BraneView }) {
       <ToolBox groups={toolBox()} onHelp={setHelp} />
       <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()} checker={checkered()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay() ?? editing.lattice.overlay()}
-        onHover={editing.hover} gizmo={editing.gizmo()}
+        tool={tool()} editTool={session.reviewing() ? IDLE_TOOL : editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay() ?? editing.lattice.overlay()}
+        onHover={editing.hover} gizmo={session.reviewing() ? undefined : editing.gizmo()}
         cameras={sceneCameras()} cameraSlots={cameras.slots()} onCamera={(slot, id) => cameras.show(slot, id)}
         onEditIdleCancel={() => { if (editing.waiting()) choose({ kind: "select" }); }}
         onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}
@@ -905,6 +913,9 @@ export function App(props: { view?: BraneView }) {
           onRemove={(name) => session.apply(`Delete Named Selection Set ${name}`, (scene) => removeSelectionSet(scene, name))} />
       </Match>
     </Switch>
+    <Show when={changes()}>
+      <ApplyChangesWindow session={session} canOpen={connected() !== undefined && session.can("open")} interrupt={editing.interrupt} onNotice={setNotice} onClose={() => setChanges(false)} />
+    </Show>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
     <Show when={trackView()}><TrackView session={session} undo={actions.undo} redo={actions.redo} onClose={() => setTrackView(false)} /></Show>
     <Show when={unwrap()} keyed>{(open) =>

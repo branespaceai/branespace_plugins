@@ -172,6 +172,12 @@ const RENDER_KEYS = [
   "shadowQuality", "renderer", "samples", "timeLimit", "bounces", "noiseThreshold", "glare", "denoise", "depthOfField", "fStop", "timeOutput", "rangeStart", "rangeEnd", "everyNth",
 ] as const;
 
+/** The render settings as scene files name them. */
+export const RENDER_FILE_KEYS = [
+  "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "physical_camera", "ev", "ambient_occlusion", "ao_radius", "ao_strength",
+  "shadow_quality", "renderer", "samples", "time_limit", "bounces", "noise_threshold", "glare", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
+] as const;
+
 /** The frames Render draws, in order. */
 export function renderFrames(render: Pick<RenderSettings, "timeOutput" | "rangeStart" | "rangeEnd" | "everyNth">, time: Pick<TimeSettings, "start" | "end">, current: number): number[] {
   if (render.timeOutput === "single") return [current];
@@ -256,7 +262,7 @@ export const sameRenderSettings = (a: Omit<RenderSettings, "extra">, b: Omit<Ren
 export const sameRender = (a: RenderSettings, b: RenderSettings) =>
   sameRenderSettings(a, b) && Object.keys(a.extra).length === 0 && Object.keys(b.extra).length === 0;
 
-function environmentToJson(environment: Environment): Record<string, unknown> {
+export function environmentToJson(environment: Environment): Record<string, unknown> {
   const { sky, fog, hdri } = environment;
   return {
     ...environment.extra, background: toHex(environment.background), ambient: toHex(environment.ambient),
@@ -266,7 +272,7 @@ function environmentToJson(environment: Environment): Record<string, unknown> {
   };
 }
 
-function renderToJson(render: RenderSettings): Record<string, unknown> {
+export function renderToJson(render: RenderSettings): Record<string, unknown> {
   return {
     ...render.extra, width: render.width, height: render.height, shadows: render.shadows, antialias: render.antialias, transparent: render.transparent,
     tone_mapping: render.toneMapping, exposure: render.exposure, physical_camera: render.physicalCamera, ev: render.ev, ambient_occlusion: render.occlusion,
@@ -350,7 +356,7 @@ function timeOf(value: unknown): TimeSettings {
   }
 }
 
-function environmentFromJson(value: unknown, images: ReadonlyMap<string, Uint8Array>): Environment {
+export function environmentFromJson(value: unknown, images: ReadonlyMap<string, Uint8Array>): Environment {
   if (value === undefined) return DEFAULT_ENVIRONMENT;
   const item = record(value, "The environment");
   const colour = (from: Record<string, unknown>, key: string, fallback: number, what: string) => {
@@ -413,7 +419,7 @@ function number(item: Record<string, unknown>, key: string, fallback: number, ra
   return raw;
 }
 
-function renderFromJson(value: unknown): RenderSettings {
+export function renderFromJson(value: unknown): RenderSettings {
   if (value === undefined) return DEFAULT_RENDER;
   const item = record(value, "The render settings");
   const size = (key: "width" | "height") => {
@@ -469,10 +475,7 @@ function renderFromJson(value: unknown): RenderSettings {
     denoise: flag("denoise", DEFAULT_RENDER.denoise), depthOfField: flag("depth_of_field", DEFAULT_RENDER.depthOfField),
     fStop: number(item, "f_stop", DEFAULT_RENDER.fStop, F_STOP_RANGE, "The depth of field's f-stop"),
     timeOutput: timeOutput as TimeOutput, rangeStart, rangeEnd, everyNth: everyNth as number,
-    extra: extraOf(item, [
-      "width", "height", "shadows", "antialias", "transparent", "tone_mapping", "exposure", "physical_camera", "ev", "ambient_occlusion", "ao_radius", "ao_strength",
-      "shadow_quality", "renderer", "samples", "time_limit", "bounces", "noise_threshold", "glare", "denoise", "depth_of_field", "f_stop", "time_output", "range_start", "range_end", "every_nth",
-    ]),
+    extra: extraOf(item, RENDER_FILE_KEYS),
   };
 }
 

@@ -6,9 +6,10 @@
  */
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import type { Key, NodeAnimation, Track } from "../document/animation";
-import { fileCoordinate, fileScale, tidy, type ObjectNode, type SceneNode, type Transform, type Vec3 } from "../document/nodes";
+import { foreignTransform } from "../document/nodeJson";
+import { fileCoordinate, fileScale, tidy, type ForeignNode, type ObjectNode, type SceneNode, type Transform, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import { nearestDegrees, rotationQuaternion } from "../document/transforms";
+import { matrixTransform, nearestDegrees, rotationQuaternion, transformMatrix } from "../document/transforms";
 import { ancestorsOf, childrenOf, dependsOn, heightOf, isWithin, MAX_LINK_DEPTH, nodeById, parentMatrix, parentOf, worldMatrix } from "./links";
 
 const isIdentity = (matrix: Matrix4) => matrix.elements.every((value, index) => Math.abs(value - (index % 5 === 0 ? 1 : 0)) < 1e-12);
@@ -75,6 +76,13 @@ const withParent = <N extends ObjectNode>(node: N, parent: string | undefined): 
   return rest as N;
 };
 
+/** An object from a newer release under another parent, where it stands, its raw fields otherwise as they were. */
+function foreignMoved(node: ForeignNode, change: Matrix4, parent: string | undefined): ForeignNode {
+  const { parent: _, ...raw } = node.raw;
+  const standing = transformMatrix(foreignTransform(node));
+  return { ...node, raw: { ...raw, ...(parent === undefined ? {} : { parent }), transform: matrixTransform(change.clone().multiply(standing), foreignTransform(node).rotation) } };
+}
+
 /**
  * Gives each object in `moves` its new parent (undefined for none), each kept where it stands. Every change is
  * worked out from the scene as given, so objects can change parents together. A group left without members goes.
@@ -83,7 +91,7 @@ export function relink(scene: Scene, moves: ReadonlyMap<string, string | undefin
   if (moves.size === 0) return scene;
   const left = new Set<string>();
   const nodes = scene.nodes.map((node): SceneNode => {
-    if (node.type === "foreign" || !moves.has(node.id)) return node;
+    if (!moves.has(node.id)) return node;
     const parent = moves.get(node.id), was = parentOf(node);
     if (parent === was) return node;
     if (was !== undefined) left.add(was);
@@ -91,7 +99,7 @@ export function relink(scene: Scene, moves: ReadonlyMap<string, string | undefin
     const after = parent === undefined ? undefined : worldMatrix(scene, parent);
     const change = after ? after.clone().invert() : new Matrix4();
     if (before) change.multiply(before);
-    return withParent(rebase(node, change), parent);
+    return node.type === "foreign" ? foreignMoved(node, change, parent) : withParent(rebase(node, change), parent);
   });
   return nodes.every((node, index) => node === scene.nodes[index]) ? scene : dropEmptyGroups({ ...scene, nodes }, left);
 }

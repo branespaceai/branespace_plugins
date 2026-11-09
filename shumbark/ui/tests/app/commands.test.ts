@@ -116,5 +116,7 @@ describe("main menu", () => {
     const readOnly = items(studioMenus({ ...state, canSave: false, canExport: false }, actions));
     expect([readOnly.get("file.open")?.enabled, readOnly.get("file.save")?.enabled, readOnly.get("file.export")?.enabled]).toEqual([true, false, false]);
     expect(readOnly.get("file.scene")?.enabled).toBe(true);
+    // A change set can be pasted where files cannot be opened, though not during a file action.
+    expect([readOnly.get("file.apply_changes")?.enabled, busy.get("file.apply_changes")?.enabled]).toEqual([true, false]);
   });
 });

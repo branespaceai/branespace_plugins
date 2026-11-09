@@ -206,6 +206,15 @@ Have ready: a small OBJ or glTF file and a PNG picture.
   Drag an object: the viewport shows ordinary shading until you let go.
   Choose Path Traced in another viewport: the first goes back to Smooth +
   Highlights. Watch the other viewports' frame rate while it traces.
+- **0.0.46 Change sets.** With the `shumbark-scenes` skill installed beside the
+  Studio, choose File > Apply Changes… and press Copy Scene Description: the
+  text pastes into a conversation (a sandboxed frame must allow this). Ask the
+  agent for a warm afternoon and paste its answer whole into the window with
+  an ordinary paste: Review lists its changes in plain words. Untick a group:
+  the viewports follow, Path Traced too. Try to edit the scene: nothing
+  changes, while orbiting does. Close the window: the scene is as it was.
+  Review again and Apply: one undo step, and Undo takes it back. Choose File…
+  takes a change-set file through Branespace's dialog.
 
 ## C. What to send back
 

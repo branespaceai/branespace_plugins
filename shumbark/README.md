@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.45 is an R&D preview: you can build scenes from the standard
+Release 0.0.46 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -16,9 +16,10 @@ ripple surfaces with space warps, send objects along paths, animate them with
 keys and shape the animation in Track View, render images and frame
 sequences with soft shadows, ambient occlusion and fog, path trace them
 with light that bounces between surfaces (also live in a viewport as you
-work), and bring models in from and out to other programs.
+work), bring models in from and out to other programs, and review and apply
+changes an agent proposes for a scene.
 
-## What works in 0.0.45
+## What works in 0.0.46
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -637,6 +638,20 @@ work), and bring models in from and out to other programs.
   and the picture comes back when you let go. Playback shows ordinary
   shading too, and a render pauses it. The picture has a pixel for each of
   the viewport's screen points, so a larger viewport takes longer.
+- **Working with an agent** (File > Apply Changes…): Branespace's agent, with
+  the `shumbark-scenes` skill installed, never changes a scene itself. Copy
+  the scene's description for it (the window's Copy Scene Description, or File
+  > Export Scene Description for a text file), and it answers with a change
+  set: plain data saying what should change and why. Paste that into the
+  window or choose its file. The window lists every change in plain words,
+  group by group, from comparing the scene before and after, flags what is not
+  as the agent read it or what was limited to its range, and says why a group
+  cannot apply. Show Result shows the scene with and without what is ticked,
+  in every viewport, Path Traced too; until the window closes nothing else can
+  change the scene, while you can still look around and move in time. Apply
+  makes what is ticked one undo step and sets no animation keys. A change set
+  holds data only, and the description holds names and values but no meshes or
+  pictures.
 - **Main menu**: File, Edit, Tools, Group, View, Model, Animation,
   Materials, Rendering and Help, a line a row; a menu longer than the room
   under it scrolls. Once a menu is open, moving the pointer over another title

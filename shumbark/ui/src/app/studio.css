@@ -372,3 +372,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-unwrap-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: center; margin: 0; padding: 4px 6px 6px; border: 1px solid var(--br-border); border-radius: 3px; }
 /* Each field has a row to itself, so its label shows whole; the buttons and the checkbox share theirs. */
 .sb-unwrap-group > .sb-spinner { grid-column: 1 / -1; }
+
+/* Apply Changes: while a change set is under review only the views and time can be used. */
+.sb-studio[data-reviewing] :is(.sb-top, .sb-tool-box, .sb-command-panel, .sb-floating:not(.sb-changes)) { pointer-events: none; opacity: 0.55; }
+.sb-changes { width: 460px; }
+.sb-changes-heading { margin: 0; font-size: 13px; font-weight: 600; }
+.sb-changes-copy { display: flex; gap: 8px; align-items: center; }
+.sb-changes-paste { width: 100%; box-sizing: border-box; min-height: 120px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; resize: vertical; }
+.sb-changes-group { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--br-border); }
+.sb-changes-group[data-off] .sb-changes-lines { opacity: 0.55; }
+.sb-changes-title { font-weight: 600; }
+.sb-changes-flag { margin: 0; color: var(--br-warning, #d9a441); font-size: 12px; }
+.sb-changes-lines { display: grid; gap: 2px; margin: 0; padding: 0 0 0 20px; font-size: 12px; overflow-wrap: anywhere; }
+.sb-changes-show { margin-inline-end: auto; }

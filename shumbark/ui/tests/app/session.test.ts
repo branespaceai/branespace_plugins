@@ -4,6 +4,7 @@ import { ComputeClient } from "../../src/platform/compute/client";
 import { newScene } from "../../src/document/scene";
 import { DocumentSession } from "../../src/app/session";
 import { decodeSceneFile, encodeSceneFile, SCENE_MEDIA_TYPE } from "../../src/files/scene/sceneFile";
+import type { FileActionOutcome } from "../../src/platform/host/view";
 import { fakeView } from "../support/support";
 
 const compute = new ComputeClient();
@@ -114,7 +115,7 @@ describe("document session", () => {
     expect([session.scene().name, session.fileName(), session.dirty()]).toEqual(["Untitled", undefined, false]);
   });
 
-  it("exports a JSON description without touching the document's file or state", async () => {
+  it("exports the scene's description as text without touching the document's file or state", async () => {
     const host = fakeView();
     const session = new DocumentSession(compute, host.view);
     rename(session, "Lamp");
@@ -122,9 +123,70 @@ describe("document session", () => {
     await session.exportDescription();
     const call = host.calls[0]!;
     expect(call.action).toBe("export");
-    expect(call.snapshot).toMatchObject({ name: "Lamp.scene.json", mediaType: "application/json" });
-    expect(JSON.parse(await call.snapshot!.blob.text())).toMatchObject({ format: "shumbark.scene", name: "Lamp" });
-    expect([session.dirty(), session.fileName(), session.status()]).toEqual([true, undefined, "Downloaded the export Lamp.scene.json."]);
+    expect(call.snapshot).toMatchObject({ name: "Lamp.description.txt", mediaType: "text/plain" });
+    expect(JSON.parse(await call.snapshot!.blob.text())).toMatchObject({ format: "shumbark.description", scene: { name: "Lamp" } });
+    expect([session.dirty(), session.fileName(), session.status()]).toEqual([true, undefined, "Downloaded the export Lamp.description.txt."]);
+  });
+
+  it("refuses every change while a change set is under review, and shows its result without recording it", async () => {
+    const host = fakeView();
+    const session = new DocumentSession(compute, host.view);
+    rename(session, "Base");
+    expect(session.beginReview()).toBe(true);
+    expect(session.reviewing()).toBe(true);
+    expect(session.beginReview()).toBe(false);
+    session.showReview((scene) => ({ ...scene, name: "Proposed" }));
+    expect(session.scene().name).toBe("Proposed");
+    expect(session.undoLabel()).toBe("Rename");
+    expect(session.apply("Other", (scene) => ({ ...scene, name: "Other" }))).toBe(false);
+    const gesture = session.gesture("Drag");
+    gesture.update((scene) => ({ ...scene, name: "Dragged" }));
+    gesture.commit();
+    expect(gesture.isOpen()).toBe(false);
+    expect([session.undo(), session.redo(), session.fetchHeld()]).toEqual([false, false, false]);
+    session.hold();
+    expect(session.holding()).toBe(false);
+    session.newDocument();
+    await session.save();
+    await session.saveAs();
+    await session.open();
+    expect(host.calls).toEqual([]);
+    expect(session.scene().name).toBe("Proposed");
+    expect(session.status()).toMatch(/Close Apply Changes/);
+    // Time can still be moved through.
+    session.setFrame(5);
+    expect(session.frame()).toBe(5);
+    session.endReview();
+    expect([session.reviewing(), session.scene().name, session.undoLabel()]).toEqual([false, "Base", "Rename"]);
+    expect(session.apply("Later", (scene) => ({ ...scene, name: "Later" }))).toBe(true);
+  });
+
+  it("shows the scene itself when a review shows no result, and starts no review during a file action", async () => {
+    const host = fakeView();
+    const session = new DocumentSession(compute, host.view);
+    rename(session, "Base");
+    session.beginReview();
+    session.showReview((scene) => ({ ...scene, name: "Proposed" }));
+    session.showReview();
+    expect(session.scene().name).toBe("Base");
+    session.endReview();
+    let finish: (outcome: FileActionOutcome) => void = () => undefined;
+    host.view.files.open = () => new Promise((resolve) => { finish = resolve; });
+    const opening = session.open();
+    expect(session.beginReview()).toBe(false);
+    finish({ outcome: "cancelled" });
+    await opening;
+    expect(session.beginReview()).toBe(true);
+  });
+
+  it("records an open gesture before a review begins, and writes the description of what is recorded", () => {
+    const session = new DocumentSession(compute);
+    const gesture = session.gesture("Drag");
+    gesture.update((scene) => ({ ...scene, name: "Dragged" }));
+    session.beginReview();
+    expect(session.undoLabel()).toBe("Drag");
+    session.showReview((scene) => ({ ...scene, name: "Proposed" }));
+    expect(JSON.parse(session.describe()).scene.name).toBe("Dragged");
   });
 
   it("exports a rendered image under the scene's name, and reports a failed encoding", async () => {
