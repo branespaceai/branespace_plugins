@@ -40,6 +40,10 @@ with a concrete proposal, never as silent design constraints.
   without third-party product marks.
 - `rd/` holds disposable R&D tooling. It is never a runtime artifact and
   grants nothing.
+- `catalog.json` (sidecar schema 2) declares the Registry text and
+  `registry/preview.webp`, the screenshot Core shows in plugin details. Keep
+  it a still image within Core's limits (512 KiB, 4,096 pixels per side,
+  4,194,304 pixels in all); it is never a runtime artifact.
 
 ## Development
 
@@ -51,9 +55,9 @@ cd ui && npm run build:check && npm test
 python3.14 -I -B scripts/verify.py --ruff /path/to/ruff
 ```
 
-The gate includes `tests/test_core.py`, which runs Core's own manifest and
-v5 asset validators read-only from a Core checkout beside this repository
-(or `BRANESPACE_CORE_ROOT`) and skips when none is present.
+The gate includes `tests/test_core.py`, which runs Core's own manifest, v5
+asset and catalog preview checks read-only from a Core checkout beside this
+repository (or `BRANESPACE_CORE_ROOT`) and skips when none is present.
 
 Exercise the Studio in `rd/harness/studio.html` for fast loops and in the
 real Shell at milestones (install, enable, activate, then "+ View"). Bump

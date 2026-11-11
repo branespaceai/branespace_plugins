@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 import unittest
 
 from tests.support import IGNORED_DIRECTORIES, PLUGIN_ID, ROOT
@@ -8,6 +9,10 @@ from tests.support import IGNORED_DIRECTORIES, PLUGIN_ID, ROOT
 LINE_LIMIT = 1000
 ENTRY_LIMIT = 15
 COUNTED_SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".css", ".md", ".html", ".toml", ".json"}
+ALT = (
+    "Shumbark Studio 3D in four viewports, with a path-traced copper teapot, glass sphere, "
+    "gold ring and red block on marble"
+)
 
 
 def tracked_directories():
@@ -53,12 +58,23 @@ class StructureTests(unittest.TestCase):
         raw = (ROOT / "catalog.json").read_bytes()
         self.assertLessEqual(len(raw), 8192)
         value = json.loads(raw)
-        self.assertEqual(sorted(value), ["description", "plugin_id", "schema_version", "summary"])
-        self.assertEqual(value["schema_version"], 1)
+        self.assertEqual(
+            sorted(value), ["description", "plugin_id", "preview", "schema_version", "summary"]
+        )
+        self.assertEqual(value["schema_version"], 2)
         self.assertEqual(value["plugin_id"], PLUGIN_ID)
         self.assertLessEqual(len(value["summary"].encode()), 512)
         self.assertLessEqual(len(value["description"].encode()), 4096)
-        for text in (value["summary"], value["description"]):
+        # The preview follows Core's sidecar rules: a plain relative path and trimmed one-line alt.
+        self.assertEqual(value["preview"], {"path": "registry/preview.webp", "alt": ALT})
+        self.assertLessEqual(len(ALT.encode()), 256)
+        self.assertEqual(ALT, ALT.strip())
+        self.assertFalse(any(unicodedata.category(char) == "Cc" for char in ALT))
+        image = ROOT / "registry" / "preview.webp"
+        self.assertFalse(image.parent.is_symlink() or image.is_symlink())
+        self.assertTrue(image.is_file())
+        self.assertLessEqual(image.stat().st_size, 524_288)
+        for text in (value["summary"], value["description"], ALT):
             self.assertTrue(text.strip())
             self.assertFalse(any(ord(char) < 32 and char not in "\n\t" for char in text))
             # Public catalog text describes the style without third-party product marks.
