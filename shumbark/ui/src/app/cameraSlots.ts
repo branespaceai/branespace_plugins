@@ -6,7 +6,7 @@
 import { createEffect, createMemo, createSignal, type Accessor } from "solid-js";
 import { updateObject } from "../document/edits";
 import type { CameraNode } from "../document/nodes";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "./session";
 import { inWorld } from "../hierarchy/links";
 import { cameraView, viewedCameraIn } from "../viewports/cameraViews";
 import type { PerspectiveState, ViewState } from "../viewports/views";

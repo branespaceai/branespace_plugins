@@ -2,11 +2,12 @@
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { sceneAt } from "../../src/document/animation";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode, cloneNodes, removeNodes } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
-import { newScene, type Scene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { type ForeignNode, type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
+import { DocumentSession } from "../../src/app/session";
 import { linkNodes } from "../../src/hierarchy/linking";
 import { worldMatrix } from "../../src/hierarchy/links";
 
@@ -63,6 +64,18 @@ describe("linking", () => {
     expect(both.ids.map((id) => node(both.scene, id).parent)).toEqual(["n1", both.ids[0]]);
     const one = cloneNodes(scene, ["n3"]);
     expect(node(one.scene, one.ids[0]!).parent).toBe("n2");
+  });
+
+  it("keeps an object from a newer release where it stands when its parent goes, in a file that opens again", () => {
+    const raw = { id: "n3", name: "Future", kind: "hologram", parent: "n2", transform: { position: [1, 0, 0] }, charge: 9 };
+    const scene = sceneOf(box("n1", { position: [0, 0, 10] }), box("n2", { position: [5, 0, 0] }, { parent: "n1" }), { type: "foreign", id: "n3", name: "Future", kind: "hologram", raw });
+    const moved = removeNodes(scene, new Set(["n2"])).nodes.find((item) => item.id === "n3") as ForeignNode;
+    expect(moved.raw).toMatchObject({ parent: "n1", charge: 9, transform: { position: [6, 0, 0] } });
+    const gone = removeNodes(scene, new Set(["n1", "n2"]));
+    const free = gone.nodes.find((item) => item.id === "n3") as ForeignNode;
+    expect(free.raw.parent).toBeUndefined();
+    expect(free.raw.transform).toMatchObject({ position: [6, 0, 10] });
+    expect(() => sceneFromJson(JSON.parse(JSON.stringify(sceneToJson(gone))))).not.toThrow();
   });
 
   it("never keys a link, even with Auto Key on", () => {

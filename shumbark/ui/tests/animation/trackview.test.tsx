@@ -1,10 +1,11 @@
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
 import { TrackView } from "../../src/animation/TrackView";
-import { ComputeClient } from "../../src/compute/client";
-import { nodeFromJson, type ObjectNode } from "../../src/document/nodes";
-import { DocumentSession } from "../../src/document/session";
-import { trackOf } from "../../src/document/tracks";
+import { ComputeClient } from "../../src/platform/compute/client";
+import { type ObjectNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { DocumentSession } from "../../src/app/session";
+import { trackOf } from "../../src/animation/tracks";
 
 let disposers: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposers) dispose(); disposers = []; document.body.innerHTML = ""; });
@@ -21,6 +22,20 @@ const setup = () => {
   return session;
 };
 const position = { node: "n1", kind: "transform", channel: "position" } as const;
+
+describe("Track View's undo and redo", () => {
+  it("are the Studio's own, which first drop a creation or a drag under way", () => {
+    const session = new DocumentSession(new ComputeClient());
+    const calls: string[] = [];
+    const root = document.body.appendChild(document.createElement("div"));
+    disposers.push(render(() => <TrackView session={session} undo={() => calls.push("undo")} redo={() => calls.push("redo")} onClose={() => undefined} />, root));
+    const content = document.querySelector(".sb-track-content")!;
+    for (const init of [{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true, code: "KeyY" }] as const) {
+      content.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "z", code: "KeyZ", ...init }));
+    }
+    expect(calls).toEqual(["undo", "redo", "redo"]);
+  });
+});
 const stored = (session: DocumentSession) => session.stored().nodes[0] as ObjectNode;
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;
 const marks = () => [...document.querySelectorAll<SVGRectElement>(".sb-dope-key")];

@@ -1,14 +1,15 @@
 import { Button } from "@brane-uikit";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { RANGE_LABELS, RANGE_TYPES, TANGENT_LABELS, TANGENTS, valueNumbers, type RangeType, type Tangent } from "../document/animation";
-import type { DocumentSession } from "../document/session";
-import { deleteKeyRefs, keyAt, keyId, pathId, rangeKey, setKeyTangentsOf, setRangeTypes, trackOf, trackRows, type KeyRef, type TrackPath, type TrackRow } from "../document/tracks";
+import type { DocumentSession } from "../app/session";
+import { deleteKeyRefs, keyAt, keyId, pathId, rangeKey, setKeyTangentsOf, setRangeTypes, trackOf, trackRows, type KeyRef, type TrackPath, type TrackRow } from "./tracks";
 import { Choice } from "../dialogs/Choice";
 import { FloatingWindow } from "../dialogs/FloatingWindow";
 import { CurveEditor, curvesOf } from "./CurveEditor";
 import { DopeSheet, type KeyTool, type SelectMode } from "./DopeSheet";
 import { along, at, fit, marks, pan, zoom, type Span } from "./editGeometry";
 import { KeyInfo } from "./KeyInfo";
+import { Tip } from "../chrome/Tip";
 
 const ROW = 20;
 const RULER = 22;
@@ -26,7 +27,13 @@ const wholeKeys = (refs: readonly KeyRef[]): KeyRef[] => [...new Map(refs.map((r
  * moves the current frame. The toolbar sets the selected keys' tangents, opens Key Info, deletes keys and
  * zooms to fit; Delete deletes the selected keys too. Every edit is an undo step of its own.
  */
-export function TrackView(props: { session: DocumentSession; onClose(): void }) {
+export function TrackView(props: {
+  session: DocumentSession;
+  /** The Studio's undo and redo, which first drop a creation or a drag under way. */
+  undo?(): void;
+  redo?(): void;
+  onClose(): void;
+}) {
   const { session } = props;
   const [mode, setMode] = createSignal<Mode>("keys");
   const [tool, setTool] = createSignal<KeyTool>("move");
@@ -149,8 +156,9 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     const modifier = event.metaKey || event.ctrlKey;
     let handled = true;
-    if (modifier && event.code === "KeyZ") { if (event.shiftKey) session.redo(); else session.undo(); }
-    else if (modifier && event.code === "KeyY") session.redo();
+    const undo = () => (props.undo ? props.undo() : session.undo()), redo = () => (props.redo ? props.redo() : session.redo());
+    if (modifier && event.code === "KeyZ") { if (event.shiftKey) redo(); else undo(); }
+    else if (modifier && event.code === "KeyY") redo();
     else if (!modifier && (event.key === "Delete" || event.key === "Backspace")) remove();
     else handled = false;
     if (handled) { event.preventDefault(); event.stopPropagation(); }
@@ -172,20 +180,20 @@ export function TrackView(props: { session: DocumentSession; onClose(): void }) 
         </div>
         <Show when={mode() === "keys"}>
           <div class="sb-choice-buttons" role="group" aria-label="Key tool">
-            <button type="button" class="sb-choice-button" aria-pressed={tool() === "move"} onClick={() => setTool("move")} title="Drag keys to move them; Shift copies">Move Keys</button>
-            <button type="button" class="sb-choice-button" aria-pressed={tool() === "scale"} onClick={() => setTool("scale")} title="Drag keys to scale their times about the current frame">Scale Keys</button>
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={tool() === "move"} onClick={() => setTool("move")} tip="Drag keys to move them; Shift copies">Move Keys</Tip>
+            <Tip as="button" type="button" class="sb-choice-button" aria-pressed={tool() === "scale"} onClick={() => setTool("scale")} tip="Drag keys to scale their times about the current frame">Scale Keys</Tip>
           </div>
         </Show>
         <div class="sb-choice-buttons" role="group" aria-label="Tangents of the selected keys">
           <For each={TANGENTS}>{(tangent) =>
-            <button type="button" class="sb-choice-button" title={`${TANGENT_LABELS[tangent]} In and Out tangents`} onClick={() => setTangents(tangent)}>{TANGENT_LABELS[tangent]}</button>}
+            <Tip as="button" type="button" class="sb-choice-button" tip={`${TANGENT_LABELS[tangent]} In and Out tangents`} onClick={() => setTangents(tangent)}>{TANGENT_LABELS[tangent]}</Tip>}
           </For>
         </div>
         <Button variant="secondary" size="small" onClick={openInfo}>Key Info…</Button>
         <Button variant="secondary" size="small" onClick={remove}>Delete</Button>
         <Button variant="secondary" size="small" onClick={zoomExtents}>Zoom Extents</Button>
-        <Button variant="secondary" size="small" aria-pressed={ranging()} onClick={() => setRanging(!ranging())}
-          title="What the chosen tracks do before their first key and after their last">Out-of-Range Types</Button>
+        <Tip as={Button} variant="secondary" size="small" aria-pressed={ranging()} onClick={() => setRanging(!ranging())}
+          tip="What the chosen tracks do before their first key and after their last">Out-of-Range Types</Tip>
         <label class="sb-check"><input type="checkbox" checked={selectedOnly()} onChange={(event) => setSelectedOnly(event.currentTarget.checked)} /><span>Selected objects only</span></label>
       </div>
       <Show when={ranging()}>

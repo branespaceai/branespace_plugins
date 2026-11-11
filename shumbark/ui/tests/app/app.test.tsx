@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import { App } from "../../src/app/App";
-import { ComputeClient } from "../../src/compute/client";
-import { decodeSceneFile } from "../../src/format/sceneFile";
+import { ComputeClient } from "../../src/platform/compute/client";
+import { addNode } from "../../src/document/edits";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { newScene } from "../../src/document/scene";
+import { decodeSceneFile, encodeSceneFile } from "../../src/files/scene/sceneFile";
 import { fakeView } from "../support/support";
 
 let dispose: (() => void) | undefined;
@@ -40,6 +43,36 @@ describe("Studio", () => {
     const blob = calls.find((call) => call.action === "save")!.snapshot!.blob;
     expect((await decodeSceneFile(blob, new ComputeClient())).scene.name).toBe("Untitled");
     expect(root.querySelector(".sb-document")?.textContent).toBe("Untitled.shumbark");
+  });
+
+  it("closes Edit UVWs and its checker when another document opens, and undoes from inside the window", async () => {
+    const { root, push } = mount();
+    const prompt = () => root.querySelector(".sb-prompt")?.textContent;
+    const key = (target: EventTarget, init: KeyboardEventInit) => target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    const file = (kind: string, name: string) => encodeSceneFile(addNode(newScene(), nodeFromJson({ id: "n1", kind, name, color: "#1a9a70",
+      modifiers: [{ id: "m1", kind: "unwrap", params: {} }] })), [], new ComputeClient());
+    await vi.waitFor(() => expect(prompt()).toBe("Ready."));
+    push({ outcome: "opened", name: "a.shumbark", mediaType: "application/vnd.branespace.shumbark", target: "t1", blob: await file("box", "Box001") });
+    key(window, { key: "o", code: "KeyO", ctrlKey: true });
+    await vi.waitFor(() => expect(prompt()).toBe("Opened a.shumbark."));
+    key(window, { key: "a", code: "KeyA", ctrlKey: true });
+    [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "Modify")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.startsWith("Edit UVWs"))!.click();
+    const tool = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".sb-unwrap-editor button")].find((item) => item.textContent === label)!;
+    const undo = () => root.querySelector('[data-id="edit.undo"]')?.getAttribute("aria-label");
+    tool("Flatten Mapping").focus();
+    tool("Flatten Mapping").click();
+    expect(undo()).toBe("Undo Flatten Mapping (Box001)");
+    key(document.activeElement!, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(undo()).not.toBe("Undo Flatten Mapping (Box001)");
+    tool("Checker").click();
+    // Another document whose object has the same ids: the window does not carry over to it.
+    push({ outcome: "opened", name: "b.shumbark", mediaType: "application/vnd.branespace.shumbark", target: "t2", blob: await file("sphere", "Sphere001") });
+    key(window, { key: "o", code: "KeyO", ctrlKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Discard Changes")?.click();
+    await vi.waitFor(() => expect(prompt()).toBe("Opened b.shumbark."));
+    expect(document.querySelector(".sb-unwrap-editor")).toBeNull();
   });
 
   it("works without a host and says that files need Branespace", async () => {

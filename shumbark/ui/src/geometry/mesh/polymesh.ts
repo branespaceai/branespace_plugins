@@ -3,7 +3,7 @@
  * 3ds Max-style smoothing-group bits. Triangles, visible edges and normals are derived from it, so
  * the wireframe shows polygons rather than the triangulation.
  */
-import { ShapeUtils, Vector2 } from "three";
+import { Matrix3, ShapeUtils, Vector2, Vector3, type Matrix4 } from "three";
 
 export interface PolyMesh {
   /** x, y, z per vertex. */
@@ -234,4 +234,46 @@ export function mirrorZ(mesh: PolyMesh): PolyMesh {
   const faceVertices = mesh.faceVertices.slice();
   for (let face = 0; face < faceCount(mesh); face += 1) faceVertices.subarray(mesh.faceStarts[face]!, mesh.faceStarts[face + 1]!).reverse();
   return { ...mesh, positions, faceVertices };
+}
+
+/** The mesh with `matrix` applied to its vertices; a mirroring matrix also reverses each face, so faces keep facing out. */
+export function transformMesh(mesh: PolyMesh, matrix: Matrix4): PolyMesh {
+  if (matrix.elements.every((value, index) => value === (index % 5 === 0 ? 1 : 0))) return mesh;
+  const positions = new Float32Array(mesh.positions.length);
+  const point = new Vector3();
+  // Turns leave float noise such as 1e-16 where a coordinate is zero, and negative zeros.
+  const clean = (value: number) => { const rounded = Math.round(value * 1e9) / 1e9; return rounded === 0 ? 0 : rounded; };
+  for (let index = 0; index < positions.length; index += 3) {
+    point.fromArray(mesh.positions, index).applyMatrix4(matrix);
+    positions[index] = clean(point.x); positions[index + 1] = clean(point.y); positions[index + 2] = clean(point.z);
+  }
+  if (new Matrix3().setFromMatrix4(matrix).determinant() >= 0) return { ...mesh, positions };
+  // A mirror turns each face round, so it still faces out; its corners' mapping coordinates turn with them.
+  const faceVertices = new Uint32Array(mesh.faceVertices.length), uvs = mesh.uvs && new Float32Array(mesh.uvs.length);
+  for (let face = 0; face < faceCount(mesh); face += 1) {
+    const start = mesh.faceStarts[face]!, end = mesh.faceStarts[face + 1]!;
+    for (let corner = start; corner < end; corner += 1) {
+      const from = end - 1 - (corner - start);
+      faceVertices[corner] = mesh.faceVertices[from]!;
+      if (uvs) { uvs[corner * 2] = mesh.uvs![from * 2]!; uvs[corner * 2 + 1] = mesh.uvs![from * 2 + 1]!; }
+    }
+  }
+  return { ...mesh, positions, faceVertices, ...(uvs ? { uvs } : {}) };
+}
+
+const topologies = new WeakMap<Uint32Array, { readonly starts: Uint32Array; readonly key: number }>();
+/**
+ * A 32-bit fingerprint of a mesh's faces (how many, and which vertices each goes round, in order), the same for the
+ * same faces however the vertices move: what per-corner data such as Unwrap UVW's coordinates were made for.
+ */
+export function topologyKey(mesh: PolyMesh): number {
+  const known = topologies.get(mesh.faceVertices);
+  if (known?.starts === mesh.faceStarts) return known.key;
+  let hash = 0x811c9dc5;
+  const mix = (value: number) => { hash = Math.imul(hash ^ value, 0x01000193); };
+  for (const start of mesh.faceStarts) mix(start);
+  for (const vertex of mesh.faceVertices) mix(vertex);
+  const key = hash >>> 0;
+  topologies.set(mesh.faceVertices, { starts: mesh.faceStarts, key });
+  return key;
 }

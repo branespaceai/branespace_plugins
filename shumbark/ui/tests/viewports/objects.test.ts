@@ -2,7 +2,8 @@
 import { Color, type Group, type LineSegments, type LineBasicMaterial, type Mesh, type MeshPhongMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { setParam, setTransform } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
+import { type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { primitiveMesh } from "../../src/geometry/objects/primitives";
 import { sceneBounds, zoomExtents } from "../../src/viewports/extents";
@@ -74,6 +75,9 @@ describe("viewport objects", () => {
     expect(objectLayers(homeDisplay("top"))).toEqual([OBJECT_LAYERS.wire, OBJECT_LAYERS.lines]);
     expect(objectLayers(homeDisplay("perspective"))).toEqual([OBJECT_LAYERS.smooth, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines]);
     expect(objectLayers({ wireframe: false, shaded: "facets", edgedFaces: true })).toEqual([OBJECT_LAYERS.facets, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines]);
+    // Path Traced shades smoothly until its picture shows; over the picture only the brackets, lines and edges.
+    const traced = { wireframe: false, shaded: "traced", edgedFaces: true } as const;
+    expect([objectLayers(traced), objectLayers(traced, true)]).toEqual([[OBJECT_LAYERS.smooth, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines], [OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines]]);
   });
 
   it("turn about X first, then Y, then Z, in world axes", () => {

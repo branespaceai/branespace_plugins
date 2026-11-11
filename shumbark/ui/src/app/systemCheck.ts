@@ -1,7 +1,7 @@
 /** Help > System Check: measured facts about this browser, the host and the compute seam. */
-import type { ComputeClient } from "../compute/client";
+import type { ComputeClient } from "../platform/compute/client";
 import type { InfoRow } from "../dialogs/InfoDialogs";
-import type { BraneView } from "../host/view";
+import type { BraneView } from "../platform/host/view";
 import type { RendererInfo } from "../viewports/renderer";
 
 const ROUND_TRIP_BYTES = 1024 * 1024;
@@ -27,6 +27,8 @@ export async function runSystemCheck(input: SystemCheckInput): Promise<InfoRow[]
     rows.push({ label: "Largest texture", value: `${renderer.maxTextureSize} px` });
     rows.push({ label: "Multisampling", value: `Up to ${renderer.maxSamples} samples` });
   }
+  rows.push({ label: "Path Tracer", value: pathTracerReady() });
+  rows.push({ label: "WebGPU", value: await webGpu() });
   rows.push({ label: "Compression", value: typeof CompressionStream === "function" ? "Available (deflate)" : "Not available" });
   rows.push({ label: "SHA-256", value: globalThis.crypto?.subtle ? "Available" : "Not available" });
   rows.push({ label: "Compute round trip", value: await roundTrip(input.compute) });
@@ -41,9 +43,30 @@ async function computeContext(compute: ComputeClient): Promise<string> {
     const found = await compute.run("probe.capabilities", {});
     const yes = (value: boolean) => (value ? "yes" : "no");
     return `${found.secureContext ? "Secure context" : "Not a secure context"}: WebCrypto ${yes(found.webCrypto)}, WebGPU ${yes(found.webGpu)}, `
-      + `deflate ${yes(found.compression)}, OffscreenCanvas ${yes(found.offscreenCanvas)}`;
+      + `deflate ${yes(found.compression)}, OffscreenCanvas ${yes(found.offscreenCanvas)}, WebGL2 ${yes(found.webGl2)}`;
   } catch (error) {
     return `Failed: ${error instanceof Error ? error.message : "unknown error"}`;
+  }
+}
+
+/** Whether a WebGL2 context here can render into floating-point targets, which the Path Tracer keeps its samples in. */
+function pathTracerReady(): string {
+  const context = document.createElement("canvas").getContext("webgl2");
+  if (!context) return "Not available: no WebGL2";
+  const ready = context.getExtension("EXT_color_buffer_float") !== null;
+  context.getExtension("WEBGL_lose_context")?.loseContext();
+  return ready ? "Ready (floating-point render targets)" : "Not available: no floating-point render targets";
+}
+
+/** Whether the page offers WebGPU and an adapter for it; nothing in the Studio uses it yet. */
+async function webGpu(): Promise<string> {
+  const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  if (!gpu) return "Not available on this page";
+  try {
+    const adapter = await Promise.race([gpu.requestAdapter(), new Promise((resolve) => setTimeout(() => resolve("timeout"), 2000))]);
+    return adapter === "timeout" ? "Present; no adapter within 2 s" : adapter ? "Available, with an adapter" : "Present, but no adapter";
+  } catch (error) {
+    return `Present; the adapter failed: ${error instanceof Error ? error.message : "unknown error"}`;
   }
 }
 

@@ -7,7 +7,7 @@
 import { Vector3 } from "three";
 import { addNode } from "../document/edits";
 import { fileCoordinate, nextNodeId, nextNodeName, tidy, WIRE_COLORS, type SplineNode, type Vec3 } from "../document/nodes";
-import type { Gesture } from "../document/session";
+import type { Gesture } from "../app/session";
 import { fitParam, text } from "../geometry/objects/params";
 import { LINE_KIND, SHAPE_PARAMS } from "../geometry/shapes/parametric";
 import { makeKnot, type Knot, type KnotType } from "../geometry/shapes/spline";

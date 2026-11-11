@@ -1,4 +1,5 @@
 import { createEffect, createSignal, on, onCleanup } from "solid-js";
+import { Tip } from "../chrome/Tip";
 
 export type SpinnerDrag = { readonly phase: "start" } | { readonly phase: "move"; readonly value: number } | { readonly phase: "end"; readonly keep: boolean };
 
@@ -113,10 +114,10 @@ export function Spinner(props: SpinnerProps) {
           }
         }} />
     </label>
-    <span class="sb-spinner-arrows" aria-hidden="true" title="Click to step, drag to change, right-click to reset"
+    <Tip as="span" class="sb-spinner-arrows" aria-hidden="true" tip="Click to step, drag to change, right-click to reset"
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={() => endDrag(false)} onContextMenu={(event) => event.preventDefault()}>
       <span class="sb-spinner-up" /><span class="sb-spinner-down" />
-    </span>
+    </Tip>
   </div>;
 }

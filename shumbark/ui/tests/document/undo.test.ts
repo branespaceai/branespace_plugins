@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode, removeNodes, setParam } from "../../src/document/edits";
 import { History } from "../../src/document/history";
-import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
-import { DocumentSession } from "../../src/document/session";
+import { type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { DocumentSession } from "../../src/app/session";
 import { fakeView } from "../support/support";
 
 const compute = new ComputeClient();

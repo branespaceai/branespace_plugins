@@ -3,7 +3,9 @@
  * matrices); each vertex then follows the bones whose envelopes reach it from there to where they stand now,
  * weighted fully within Inner of a bone's segment (its pivot to its end), fading to nothing at Outer, and
  * following the nearest bone alone when none reaches it. This is the classic linear blend of envelopes, so a
- * sharply bent joint pinches a little. Any object can serve as a bone; a missing one stays where it was bound.
+ * sharply bent joint pinches a little. Any object can serve as a bone; a missing one stays where it was bound. A
+ * skin imported from a file keeps the file's own weights, four bones a vertex, in place of the envelopes; a vertex
+ * whose bones all went (its four shares nothing) is weighed by the envelopes.
  */
 import { Matrix4, Vector3 } from "three";
 import { isGeometry, type BoneNode, type GeometryNode, type Skin, type Vec3 } from "../document/nodes";
@@ -46,18 +48,28 @@ const distanceToSegment = (point: Vector3, from: Vector3, to: Vector3) => {
 
 const weighed = new WeakMap<PolyMesh, { skin: Skin; key: string; weights: Float32Array }>();
 
-/** Per vertex, per bone (vertex-major), the share each bone moves it by; each vertex's shares add up to 1. */
+/** Whether a file's four shares of a vertex are all nothing, so the envelopes weigh it. */
+const orphan = (amounts: Float32Array, vertex: number) => amounts[vertex * 4]! + amounts[vertex * 4 + 1]! + amounts[vertex * 4 + 2]! + amounts[vertex * 4 + 3]! <= 0;
+
+/**
+ * Per vertex, per bone (vertex-major), the share each bone moves it by; each vertex's shares add up to 1. Weights
+ * from a file go first while they are as many as the mesh's vertices; the envelopes give them otherwise, and to
+ * any vertex the file's weights leave without a bone.
+ */
 export function skinWeights(scene: Scene, mesh: PolyMesh, skin: Skin): Float32Array {
-  const placed = segments(scene, skin);
-  const key = placed.map(({ to }) => to.toArray().join(",")).join(";");
+  const count = mesh.positions.length / 3, bones = skin.bones.length;
+  const own = skin.weights?.amounts.length === count * 4 ? skin.weights : undefined;
+  const orphans = own ? Array.from({ length: count }, (_, vertex) => vertex).filter((vertex) => orphan(own.amounts, vertex)) : undefined;
+  const placed = own && orphans!.length === 0 ? [] : segments(scene, skin);
+  const key = `${own ? "file;" : ""}${placed.map(({ to }) => to.toArray().join(",")).join(";")}`;
   const known = weighed.get(mesh);
   if (known?.skin === skin && known.key === key) return known.weights;
-  const count = mesh.positions.length / 3, bones = placed.length;
   const weights = new Float32Array(count * bones);
+  if (own) for (let at = 0; at < count * 4; at += 1) weights[Math.floor(at / 4) * bones + own.bones[at]!]! += own.amounts[at]!;
   const bind = matrix(skin.bind);
   const point = new Vector3();
   const falloff = Math.max(1e-9, skin.outer - skin.inner);
-  for (let vertex = 0; vertex < count; vertex += 1) {
+  for (const vertex of orphans ?? Array.from({ length: count }, (_, at) => at)) {
     point.fromArray(mesh.positions, vertex * 3).applyMatrix4(bind);
     let total = 0, nearest = 0, best = Infinity;
     for (let bone = 0; bone < bones; bone += 1) {
@@ -75,7 +87,8 @@ export function skinWeights(scene: Scene, mesh: PolyMesh, skin: Skin): Float32Ar
   return weights;
 }
 
-const bent = new WeakMap<PolyMesh, { inputs: readonly unknown[]; mesh: PolyMesh }>();
+// By mesh, then node: copies of a skinned object share its mesh but have bones of their own.
+const bent = new WeakMap<PolyMesh, Map<string, { inputs: readonly unknown[]; mesh: PolyMesh }>>();
 
 /** `mesh` (what `node`'s stack makes) bent by its skin as the bones stand in `scene`; itself without a skin or bones. */
 export function skinMesh(scene: Scene, node: GeometryNode, mesh: PolyMesh): PolyMesh {
@@ -83,8 +96,10 @@ export function skinMesh(scene: Scene, node: GeometryNode, mesh: PolyMesh): Poly
   if (!skin || skin.bones.length === 0 || mesh.positions.length === 0) return mesh;
   const now = geometryMatrix(scene, node.id);
   const worlds = skin.bones.map((bone) => (nodeById(scene, bone.node) ? worldMatrix(scene, bone.node) : undefined));
-  const inputs = [skin, now, ...worlds];
-  const known = bent.get(mesh);
+  // Where a bone ends (its Length, or its first child bone) sets how far its pull reaches (see skinWeights).
+  const ends = skin.bones.map((bone) => { const owner = nodeById(scene, bone.node); return owner?.type === "bone" ? boneEnd(scene, owner) : undefined; });
+  const inputs = [skin, now, ...worlds, ...ends];
+  const known = bent.get(mesh)?.get(node.id);
   if (known && known.inputs.length === inputs.length && known.inputs.every((input, index) => input === inputs[index])) return known.mesh;
   const weights = skinWeights(scene, mesh, skin);
   // Each bone carries a vertex from where the mesh was bound, through its own move, back into the mesh's space now.
@@ -110,7 +125,8 @@ export function skinMesh(scene: Scene, node: GeometryNode, mesh: PolyMesh): Poly
     positions[vertex * 3] = px; positions[vertex * 3 + 1] = py; positions[vertex * 3 + 2] = pz;
   }
   const result: PolyMesh = { ...mesh, positions };
-  bent.set(mesh, { inputs, mesh: result });
+  if (!bent.has(mesh)) bent.set(mesh, new Map());
+  bent.get(mesh)!.set(node.id, { inputs, mesh: result });
   return result;
 }
 
@@ -128,8 +144,40 @@ export const addSkinBone = (scene: Scene, id: string, bone: string): Scene => up
   return { ...node, skin: { ...node.skin, bones: [...node.skin.bones, { node: bone, bind: [...worldMatrix(scene, bone).elements] }] } };
 });
 
+/**
+ * The skin without the bones `keep` turns down. A file's weights on them go to each vertex's other bones in
+ * proportion; a vertex left with none keeps four shares of nothing, so the envelopes weigh it.
+ */
+export function skinWithout(skin: Skin, keep: (bone: Skin["bones"][number]) => boolean): Skin {
+  const kept = skin.bones.map(keep);
+  if (kept.every(Boolean)) return skin;
+  const bones = skin.bones.filter((_, index) => kept[index]);
+  const { weights, ...rest } = skin;
+  // With no bone left the weights would name bones that are not there.
+  if (!weights || bones.length === 0) return { ...rest, bones };
+  let next = 0;
+  const renumber = kept.map((on) => (on ? next++ : -1));
+  const from = weights.bones, to = new Uint16Array(from.length), amounts = new Float32Array(from.length);
+  for (let vertex = 0; vertex < from.length / 4; vertex += 1) {
+    let sum = 0;
+    for (let slot = vertex * 4; slot < vertex * 4 + 4; slot += 1) {
+      const bone = renumber[from[slot]!] ?? -1;
+      if (bone >= 0) { to[slot] = bone; amounts[slot] = weights.amounts[slot]!; sum += amounts[slot]!; }
+    }
+    if (sum > 0) for (let slot = vertex * 4; slot < vertex * 4 + 4; slot += 1) amounts[slot]! /= sum;
+  }
+  return { ...rest, bones, weights: { bones: to, amounts } };
+}
+
 export const removeSkinBone = (scene: Scene, id: string, bone: string): Scene =>
-  update(scene, id, (node) => (node.skin ? { ...node, skin: { ...node.skin, bones: node.skin.bones.filter((item) => item.node !== bone) } } : node));
+  update(scene, id, (node) => (node.skin ? { ...node, skin: skinWithout(node.skin, (item) => item.node !== bone) } : node));
+
+/** The file's weights dropped: the envelopes weigh the vertices from now on. */
+export const useEnvelopes = (scene: Scene, id: string): Scene => update(scene, id, (node) => {
+  if (!node.skin?.weights) return node;
+  const { weights: _, ...skin } = node.skin;
+  return { ...node, skin };
+});
 
 /** The envelopes' reach changed; Outer never comes inside Inner. */
 export const setEnvelope = (scene: Scene, id: string, inner: number, outer: number): Scene =>

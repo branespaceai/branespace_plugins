@@ -3,14 +3,15 @@ import { Group, HemisphereLight, LineBasicMaterial, LineSegments, MeshPhongMater
 import { describe, expect, it } from "vitest";
 import { assignMaterial, setEnvironment, setMaterialParam, setParam } from "../../src/document/edits";
 import { MATERIAL_PARAMS } from "../../src/document/materials";
-import { nodeFromJson, type CameraNode, type LightNode } from "../../src/document/nodes";
+import { type CameraNode, type LightNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { DEFAULT_SKY, newScene, type Scene } from "../../src/document/scene";
 import { rotationQuaternion } from "../../src/document/transforms";
 import { defaults } from "../../src/geometry/objects/params";
 import { renderCamera } from "../../src/render/render";
 import { cameraParamsFor, cameraPlacement, cameraView, horizontalFov, verticalFov, viewedCamera } from "../../src/viewports/cameraViews";
 import { coneLines, iconLines, SceneIcons, CAMERA_ICON_COLOR, LIGHT_ICON_COLOR } from "../../src/viewports/icons";
-import { SceneLights, threeLight } from "../../src/viewports/lighting";
+import { SceneLights, threeLight } from "../../src/render/lighting";
 import { SceneObjects, SELECTION_COLOR } from "../../src/viewports/objects";
 import { cameraFrame, homeView, type PerspectiveState } from "../../src/viewports/views";
 

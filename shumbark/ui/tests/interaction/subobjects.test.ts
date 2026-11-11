@@ -1,13 +1,16 @@
 // @vitest-environment node
 import { Matrix4, Vector2 } from "three";
-import { createSpecs } from "../../src/app/editing";
+import { createSpecs, createStackEntries } from "../../src/app/editing";
+import { createLatticeEditing } from "../../src/app/lattice";
+import { evaluateNode } from "../../src/document/evaluate";
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
-import { nodeFromJson, type MeshNode } from "../../src/document/nodes";
+import { type GeometryNode, type MeshNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { edgeKey, type SubLevel } from "../../src/geometry/mesh/editing";
 import { defaults } from "../../src/geometry/objects/params";
 import { createSubObjects } from "../../src/app/subobjects";
@@ -113,5 +116,40 @@ describe("hovering sub-objects", () => {
     subs.hover(at(100, 100));
     subs.setLevel(undefined);
     expect([subs.hovered().size, subs.overlay()]).toEqual([0, undefined]);
+  });
+});
+
+describe("FFD control points", () => {
+  it("pick and move as one undo step that bends the object, and stop when another stack entry is chosen", () => {
+    const session = new DocumentSession(new ComputeClient());
+    const box = nodeFromJson({ id: "n1", kind: "box", name: "Box001", color: "#1a9a70", params: { length: 20, width: 20, height: 20 }, modifiers: [{ id: "m1", kind: "ffd2" }] });
+    session.apply("Setup", (scene) => addNode(scene, box), ["n1"]);
+    const stack = createStackEntries(session);
+    const lattice = createLatticeEditing(session, stack, () => undefined, () => false);
+    expect([lattice.available(), lattice.on()]).toEqual([true, false]);
+    lattice.toggle();
+    // Eight control points, joined by the twelve edges of the lattice.
+    const shown = lattice.overlay();
+    expect([lattice.context()?.node.mesh.positions.length, shown && shown.kind !== "spline" ? shown.wires?.length : 0]).toEqual([24, 24]);
+    const context: ToolContext = {
+      session, snapping: () => false, angleSnapping: () => false, constraint: () => "z", grid: () => grid,
+      creationParams: (kind) => defaults(createSpecs(kind)), prompt: () => undefined, region: () => undefined, subObject: () => lattice.context(),
+    };
+    // In Top the lattice's top corner at +x +y hides the bottom one under it, and is the one picked.
+    const select = selectTool(context);
+    select.down(at(110, 90));
+    select.up(at(110, 90));
+    expect([...lattice.context()!.items]).toEqual([7]);
+    const move = transformTool(context, "move");
+    expect(move.down(at(110, 90))).toBe(true);
+    move.move(at(110, 70));
+    move.up(at(110, 70));
+    const node = () => session.scene().nodes[0] as GeometryNode;
+    const positions = evaluateNode(node()).mesh.positions;
+    const has = (x: number, y: number, z: number) => Array.from({ length: positions.length / 3 }, (_, index) => index).some((index) =>
+      [x, y, z].every((value, axis) => Math.abs(positions[index * 3 + axis]! - value) < 1e-4));
+    expect([has(10, 10, 40), has(10, 10, 20), has(-10, -10, 0), session.undoLabel()]).toEqual([true, false, true, "Move Control Point"]);
+    stack.choose(node(), "base");
+    expect([lattice.context(), lattice.available()]).toEqual([undefined, false]);
   });
 });

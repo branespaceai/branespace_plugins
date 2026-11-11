@@ -10,6 +10,7 @@
  * animated value as it stands then; files store the keys. The parameters of the Motion panel's controllers
  * (a path's % Along Path, a Look At's Roll) key the same way.
  */
+import { morphSpecs } from "../geometry/modifiers/morph";
 import { MODIFIERS } from "../geometry/modifiers/registry";
 import { amount, angle, choice, fitParam, flag, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { PRIMITIVES } from "../geometry/objects/primitives";
@@ -90,7 +91,9 @@ export function paramSpecs(node: ObjectNode): readonly ParamSpec[] {
   }
 }
 
-export const modifierSpecs = (entry: StackEntry | undefined): readonly ParamSpec[] => (entry?.type === "modifier" ? MODIFIERS[entry.kind].params : []);
+/** A modifier's parameters, a Morph's channels named after their targets. */
+export const modifierSpecs = (entry: StackEntry | undefined): readonly ParamSpec[] =>
+  (entry?.type !== "modifier" ? [] : entry.kind === "morph" ? morphSpecs(entry.channels) : MODIFIERS[entry.kind].params);
 
 /**
  * Controllers the Motion panel assigns besides keys. The Path controller stands an object % Along Path of a

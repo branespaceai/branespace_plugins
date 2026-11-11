@@ -1,20 +1,24 @@
 import { Button, Tabs } from "@brane-uikit";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
-import { createLabel, type CreateKind } from "../app/editing";
-import { object, setColor, setName, setParam } from "../document/edits";
+import { createLabel, type CreateKind, type StackEntries } from "../app/editing";
+import { object, setColor, setLightProfile, setName, setParam } from "../document/edits";
 import { hasKeyAt } from "../document/animation";
 import { AIMED, BONE_KIND, BONE_PARAMS, CAMERA_KIND, DUMMY_KIND, isAimedKind, isLightKind, isPlaceKind, placeGroups, type ParamGroup } from "../document/lights";
-import { BOOLEAN_KIND, isGeometry, LOFT_KIND, validName, type GeometryNode, type BooleanNode, type GroupNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode } from "../document/nodes";
+import {
+  BOOLEAN_KIND, isGeometry, LOFT_KIND, validName, type GeometryNode, type BooleanNode, type GroupNode, type LightNode, type LoftNode, type MeshNode, type ObjectNode, type TargetNode,
+} from "../document/nodes";
+import { profileGrid, type LightProfile } from "../textures/ies";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
 import { LOFT_PARAMS } from "../geometry/shapes/loft";
 import { INTERPOLATION_PARAMS, isShapeKind, LINE_KIND, LINE_PARAMS, RENDERING_PARAMS, SHAPE_KINDS, SHAPES, shapeGroups } from "../geometry/shapes/parametric";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { selectionUnits } from "../hierarchy/groups";
 import type { PivotMode } from "../interaction/tools";
 import type { ParamValues } from "../geometry/objects/params";
 import { PRIMITIVE_KINDS, PRIMITIVES } from "../geometry/objects/primitives";
 import { isParticleKind, PARTICLE_KINDS } from "../geometry/particles/systems";
 import { isWarpKind, WARP_KINDS } from "../geometry/particles/warps";
+import type { LatticeEditing } from "../app/lattice";
 import type { SplineEditing } from "../app/splines";
 import type { SubObjects } from "../app/subobjects";
 import { EditMeshRollouts } from "./EditMesh";
@@ -24,10 +28,12 @@ import { BooleanCreation, BooleanRollouts, type BooleanCommands } from "./Boolea
 import { LoftCreation, LoftRollouts, type LoftCommands } from "./LoftPanel";
 import { ModifierRollouts } from "./ModifierStack";
 import { MotionPanel, type MotionCommands } from "./MotionPanel";
+import type { MorphCommands } from "./MorphPanel";
 import { SkinRollout, type SkinCommands } from "./SkinPanel";
 import { WarpRollout, type WarpCommands } from "./WarpPanel";
 import { Parameters } from "./Parameters";
 import { Rollout } from "./Rollout";
+import { Choice } from "../dialogs/Choice";
 import { TransformRollout } from "./TransformRollout";
 
 export type PanelTab = "create" | "modify" | "hierarchy" | "motion";
@@ -39,12 +45,14 @@ const CATEGORIES: readonly { readonly id: Category; readonly label: string; read
   { id: "compound", label: "Compound", kinds: [LOFT_KIND, BOOLEAN_KIND] },
   { id: "particles", label: "Particles", kinds: PARTICLE_KINDS },
   // In the classic order: each target kind before its free one.
-  { id: "lights", label: "Lights", kinds: ["target_spot", "spot", "target_direct", "directional", "omni"] },
+  { id: "lights", label: "Lights", kinds: ["target_spot", "spot", "target_direct", "directional", "target_area", "area", "omni", "sun"] },
   { id: "cameras", label: "Cameras", kinds: ["target_camera", CAMERA_KIND] },
   { id: "helpers", label: "Helpers", kinds: [DUMMY_KIND] },
   { id: "warps", label: "Space Warps", kinds: WARP_KINDS },
   { id: "systems", label: "Systems", kinds: [BONE_KIND] },
 ];
+/** The Create panel's categories in its dropdown, in the classic order. */
+const CATEGORY_OPTIONS = CATEGORIES.map(({ id, label }) => ({ value: id, label }));
 const categoryOf = (kind: CreateKind): Category => (isAimedKind(kind) ? categoryOf(AIMED[kind].base) : isLightKind(kind) ? "lights" : kind === CAMERA_KIND ? "cameras" : kind === DUMMY_KIND ? "helpers"
   : kind === BONE_KIND ? "systems" : isParticleKind(kind) ? "particles" : isWarpKind(kind) ? "warps"
   : kind === LINE_KIND || isShapeKind(kind) ? "shapes" : kind === LOFT_KIND || kind === BOOLEAN_KIND ? "compound" : "geometry");
@@ -85,6 +93,8 @@ const BONE_GROUPS: readonly ParamGroup[] = [{ title: "Bone Parameters", specs: B
 
 export interface CommandPanelProps {
   session: DocumentSession;
+  /** Its width in pixels, as the splitter beside it sets it; the stylesheet's otherwise. */
+  width?: number;
   tab: PanelTab;
   onTab(tab: PanelTab): void;
   /** The kind the creation tool makes while it is on. */
@@ -96,9 +106,10 @@ export interface CommandPanelProps {
   onCreationParams(kind: CreateKind, params: ParamValues): void;
   /** Change per pixel for length spinners. */
   lengthRate: number;
-  /** Sub-object editing of editable meshes and splines. */
+  /** Sub-object editing of editable meshes and splines, and of FFDs' control points. */
   subs: SubObjects;
   splines: SplineEditing;
+  lattice?: LatticeEditing;
   /** The main tool, which is Refine or Attach while an editable spline waits for clicks, and choosing them. */
   splineTool: string;
   onSplineTool(kind: "refine" | "attach_shape"): void;
@@ -112,6 +123,8 @@ export interface CommandPanelProps {
   motion: MotionCommands;
   /** Collapse an object's stack into an editable mesh. */
   onCollapse(id: string): void;
+  /** Each object's current stack entry, which the shelf's modifier buttons share. */
+  stack: StackEntries;
   /** What transforms change, as the Hierarchy tab's Adjust Pivot sets it, and its commands. */
   pivotMode: PivotMode;
   onPivotMode(mode: PivotMode): void;
@@ -120,6 +133,10 @@ export interface CommandPanelProps {
   ik?: IkCommands;
   /** The Skin rollout's Add Bone pick. */
   skin?: SkinCommands;
+  /** A Morph's Pick Object. */
+  morph?: MorphCommands;
+  /** Light Profile's Choose Profile: an IES file, or undefined when none was read. */
+  chooseProfile?(): Promise<LightProfile | undefined>;
 }
 
 /** The Command Panel's Create, Modify, Hierarchy and Motion tabs, with the classic rollouts. */
@@ -136,7 +153,7 @@ export function CommandPanel(props: CommandPanelProps) {
   const [category, setCategory] = createSignal<Category>(props.creating ? categoryOf(props.creating) : "geometry");
   createEffect(on(() => props.creating, (kind) => { if (kind) setCategory(categoryOf(kind)); }, { defer: true }));
   const kinds = () => CATEGORIES.find((entry) => entry.id === category())!.kinds;
-  return <aside class="sb-command-panel" aria-label="Command Panel">
+  return <aside class="sb-command-panel" aria-label="Command Panel" style={props.width === undefined ? undefined : { "flex-basis": `${props.width}px` }}>
     <Tabs class="br-tabs sb-panel-tabs" value={props.tab} onChange={(value) => props.onTab(value as PanelTab)}>
       <Tabs.List class="br-tab-list sb-panel-tab-list">
         <Tabs.Trigger class="br-tab" value="create">Create</Tabs.Trigger>
@@ -146,11 +163,8 @@ export function CommandPanel(props: CommandPanelProps) {
         <Tabs.Indicator class="br-tab-indicator" />
       </Tabs.List>
       <Tabs.Content class="sb-panel-content" value="create">
-        <div class="sb-categories" role="group" aria-label="Category">
-          <For each={CATEGORIES}>{(entry) =>
-            <Button variant="quiet" size="small" class="sb-category" aria-pressed={category() === entry.id}
-              data-active={category() === entry.id ? "" : undefined} onClick={() => setCategory(entry.id)}>{entry.label}</Button>}
-          </For>
+        <div class="sb-create-category">
+          <Choice label="Category" options={CATEGORY_OPTIONS} value={category()} onChange={(value) => setCategory(value as Category)} />
         </div>
         <Rollout title="Object Type">
           <div class="sb-object-types" role="group" aria-label="Object Type">
@@ -168,7 +182,7 @@ export function CommandPanel(props: CommandPanelProps) {
             : category() === "helpers" ? "Choose an object type, then click in a viewport."
             : category() === "systems" ? "Choose Bones, then click a joint at a time; right-click ends the chain."
             : category() === "particles" ? "Choose a particle system, then click in a viewport to place its emitter."
-            : category() === "warps" ? "Choose a space warp, then click in a viewport; bind objects to it in their Modify tab."
+            : category() === "warps" ? "Choose a space warp, then click in a viewport; bind objects to it with Bind to Space Warp, in the status line or their Modify tab."
             : "Choose an object type, then click in a viewport; a target one drags from where it stands to its target."}</p>}>{(kind) => <>
           <Rollout title={(isPlaceKind(kind()) && !isParticleKind(kind())) || kind() === BONE_KIND ? "Name" : "Name and Color"}>
             <NameAndColor session={session} node={created()} color={(!isPlaceKind(kind()) || isParticleKind(kind())) && kind() !== BONE_KIND} />
@@ -201,14 +215,17 @@ export function CommandPanel(props: CommandPanelProps) {
                     keyed={(key) => hasKeyAt(node().animation?.params?.[key], session.frame())} />
                 </Rollout>}
               </For>
+              <Show when={node().type === "light" && ["omni", "spot"].includes((node() as LightNode).kind) ? node() as LightNode : undefined}>{(light) =>
+                <Rollout title="Light Profile"><ProfileRollout session={session} light={light()} choose={props.chooseProfile} /></Rollout>}
+              </Show>
             </>}>{(shape) => <>
               <Rollout title="Name and Color"><NameAndColor session={session} node={shape()} /></Rollout>
-              <ModifierRollouts session={session} node={shape()} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
+              <ModifierRollouts session={session} node={shape()} stack={props.stack} lengthRate={props.lengthRate} onCollapse={() => props.onCollapse(shape().id)}
                 onEditLevel={(level) => props.subs.editLevel(level)} onSplineLevel={(level) => props.splines.editLevel(level)}
                 editMesh={() => <EditMeshRollouts session={session} node={shape() as MeshNode} subs={props.subs} lengthRate={props.lengthRate} />}
                 editSpline={() => <EditSplineRollouts splines={props.splines} lengthRate={props.lengthRate} tool={props.splineTool} onTool={props.onSplineTool} />}
                 editLoft={() => <LoftRollouts session={session} node={shape() as LoftNode} commands={props.loft} lengthRate={props.lengthRate} />}
-                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined}
+                onEditUvws={props.onEditUvws ? (modifierId) => props.onEditUvws!(shape().id, modifierId) : undefined} morph={props.morph} lattice={props.lattice}
                 editBoolean={() => <BooleanRollouts session={session} node={shape() as BooleanNode} commands={props.booleans} lengthRate={props.lengthRate} />} />
               <Show when={shape().type !== "shape" && shape().type !== "spline" && shape().type !== "particles"}>
                 <SkinRollout session={session} node={shape()} commands={props.skin} lengthRate={props.lengthRate} />
@@ -232,6 +249,30 @@ export function CommandPanel(props: CommandPanelProps) {
       </Tabs.Content>
     </Tabs>
   </aside>;
+}
+
+/**
+ * An omni or spot light's light profile: its file's name, Choose Profile and Remove. The profile shapes the light
+ * in renders as the fixture it measured: its brightest direction gets the light's intensity.
+ */
+function ProfileRollout(props: { session: DocumentSession; light: LightNode; choose?: () => Promise<LightProfile | undefined> }) {
+  const name = () => {
+    const profile = props.light.profile;
+    return !profile ? "None" : !profile.bytes ? `${profile.name} (not in the scene file)` : profileGrid(profile) ? profile.name : `${profile.name} (cannot be read)`;
+  };
+  const pick = async () => {
+    const id = props.light.id, profile = await props.choose?.();
+    if (profile) props.session.apply("Choose Light Profile", (scene) => setLightProfile(scene, id, profile));
+  };
+  return <div class="sb-parameters">
+    <span class="sb-bitmap-name">{name()}</span>
+    <div class="sb-object-types" role="group" aria-label="Light Profile">
+      <Button variant="secondary" size="small" disabled={!props.choose} onClick={() => void pick()}>Choose Profile…</Button>
+      <Button variant="secondary" size="small" disabled={!props.light.profile}
+        onClick={() => { const id = props.light.id; props.session.apply("Remove Light Profile", (scene) => setLightProfile(scene, id, undefined)); }}>Remove</Button>
+    </div>
+    <p class="sb-panel-note">An IES file shapes the light in renders as the fixture it measured; on a spot light it takes the place of the cone. Viewports show the light without it.</p>
+  </div>;
 }
 
 /** The object's name and colour (lights and cameras have no colour); without an object (the next one to create) both wait for one. */

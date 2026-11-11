@@ -1,0 +1,31 @@
+{
+  "id": "ai.branespace.skill.shumbark",
+  "name": "Shumbark Studio 3D scenes",
+  "version": "0.0.46",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "shumbark-scenes",
+      "description": "Propose changes to 3D scenes in Shumbark Studio 3D, as a change set the person reviews and applies in the Studio. Use when the user asks to light, restyle, lay out, block out or fix a scene in Shumbark Studio 3D, or asks about one: a warm afternoon, copper for the kettle, a table beside the sofa, why a render looks wrong. You never change a scene yourself: you read the scene's description and write plain JSON, which the person pastes into File > Apply Changes and accepts group by group. Needs no computer commands.",
+      "path": "skills/shumbark-scenes/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/shumbark-scenes/SKILL.md",
+    "skills/shumbark-scenes/change-sets.md",
+    "skills/shumbark-scenes/parameters.md",
+    "skills/shumbark-scenes/physical-values.md"
+  ]
+}

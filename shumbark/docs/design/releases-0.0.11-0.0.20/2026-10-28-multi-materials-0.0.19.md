@@ -1,7 +1,8 @@
 # Shumbark Studio 3D 0.0.19: Multi/Sub-Object materials
 
 Date: 2026-10-28. Mode: R&D. Status: built and verified as recorded below;
-committed with 0.0.16-0.0.21 as one commit on `codex/shumbark-rnd`.
+committed with 0.0.16-0.0.21 as one commit, `1f7288b`, on
+`codex/shumbark-rnd` and pushed to `main`.
 Plugin version 0.0.19 (never released). Core `a7f9e3c59`
 (ADR-153 bridge v5) as before; no Core change was needed. Built in the
 worktree on `codex/shumbark-rnd` after 0.0.18.

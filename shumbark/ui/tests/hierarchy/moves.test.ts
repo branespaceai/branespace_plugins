@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { nodeFromJson, type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { worldMatrix } from "../../src/hierarchy/links";
 import { rotateNodes, scaleNodes, translateNodes } from "../../src/hierarchy/moves";

@@ -2,13 +2,14 @@ import { Button } from "@brane-uikit";
 import { createSignal, For, Show } from "solid-js";
 import { object } from "../document/edits";
 import type { IkSettings, JointAxis, ObjectNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { selectionUnits } from "../hierarchy/groups";
 import { applyIk, ikChain, ikOf, setIk } from "../hierarchy/ik";
 import { childrenOf, nodeById, parentOf } from "../hierarchy/links";
 import type { PivotMode } from "../interaction/tools";
 import { Rollout } from "./Rollout";
 import { Spinner } from "./Spinner";
+import { Tip } from "../chrome/Tip";
 
 /** Bind Position's pick, and whether it waits for a click. */
 export interface IkCommands {
@@ -111,9 +112,9 @@ function IkRollouts(props: { session: DocumentSession; node: ObjectNode; command
       </div>
       <Spinner label="Start:" value={start()} min={-1e6} max={1e6} integer rate={1} onCommit={setStart} />
       <Spinner label="End:" value={end()} min={-1e6} max={1e6} integer rate={1} onCommit={setEnd} />
-      <Button variant="secondary" size="small" disabled={follow() === undefined || chain().length === 0}
-        title="Key the chain at every frame from Start to End, its end reaching for what it is bound to"
-        onClick={() => session.apply(`Apply IK to ${props.node.name}`, (scene) => applyIk(scene, props.node.id, start(), end()) ?? scene)}>Apply IK</Button>
+      <Tip as={Button} variant="secondary" size="small" disabled={follow() === undefined || chain().length === 0}
+        tip="Key the chain at every frame from Start to End, its end reaching for what it is bound to"
+        onClick={() => session.apply(`Apply IK to ${props.node.name}`, (scene) => applyIk(scene, props.node.id, start(), end()) ?? scene)}>Apply IK</Tip>
     </Rollout>
     <Rollout title="IK: Rotational Joints">
       <For each={AXES}>{(axis, index) =>

@@ -1,0 +1,13 @@
+[project]
+name = "branespace-skill-shumbark"
+version = "0.0.46"
+description = "Branespace skill: propose change sets for scenes in Shumbark Studio 3D (R&D)"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

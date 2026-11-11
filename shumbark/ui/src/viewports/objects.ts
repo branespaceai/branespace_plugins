@@ -8,17 +8,17 @@
  * are shown see-through. Shapes are lines in every shading mode, white while selected, without brackets.
  */
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, MixOperation, Vector3,
-  type CubeTexture, type Matrix4, type Texture,
+  BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshPhongMaterial, MixOperation, NearestFilter,
+  RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector3, type CubeTexture, type Matrix4, type Texture,
 } from "three";
 import { evaluateNode, nodeBounds } from "../document/evaluate";
-import { lookSlot, MAP_AMOUNTS, materialLooks, physical, type Material } from "../document/materials";
+import { lookSlot, MAP_AMOUNTS, materialLooks, NORMAL_FLIP, physical, type Material } from "../document/materials";
 import { isGeometry, type GeometryNode } from "../document/nodes";
 import { sameSky, type Scene, type Sky } from "../document/scene";
 import { geometryMatrix } from "../hierarchy/links";
 import { actedOn, worldMesh } from "../hierarchy/world";
-import { cornerNormals, faceCount, materialId, triangulateCorners, uniqueEdges, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
-import { num } from "../geometry/objects/params";
+import { cornerNormals, faceCount, materialId, meshBounds, triangulateCorners, uniqueEdges, vertexCount, type Bounds, type PolyMesh } from "../geometry/mesh/polymesh";
+import { bool, num } from "../geometry/objects/params";
 import { linePairs } from "../geometry/shapes/spline";
 import { MapTextures } from "../textures/cache";
 import { skyCube, STUDIO_SKY } from "../textures/environment";
@@ -61,13 +61,18 @@ interface Entry {
   readonly brackets: LineSegments<BufferGeometry, LineBasicMaterial>;
   /** A shape's lines, drawn whatever the shading. */
   readonly lines: LineSegments<BufferGeometry, LineBasicMaterial>;
+  /** Whether it shows the checker of Checker in Viewports. */
+  checkered: boolean;
 }
 
-/** The object layers a viewport draws in its shading mode; shapes' lines show in all of them. */
-export function objectLayers(display: ViewDisplay): number[] {
+/**
+ * The object layers a viewport draws in its shading mode; shapes' lines show in all of them. Path Traced shades
+ * smoothly until its picture shows, and over the picture draws only the brackets, the lines and Edged Faces.
+ */
+export function objectLayers(display: ViewDisplay, overPicture = false): number[] {
   if (display.wireframe) return [OBJECT_LAYERS.wire, OBJECT_LAYERS.lines];
-  const shaded = display.shaded === "smooth" ? OBJECT_LAYERS.smooth : OBJECT_LAYERS.facets;
-  return display.edgedFaces ? [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines] : [shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines];
+  const shaded = overPicture ? [] : [display.shaded === "facets" ? OBJECT_LAYERS.facets : OBJECT_LAYERS.smooth];
+  return display.edgedFaces ? [...shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.edges, OBJECT_LAYERS.lines] : [...shaded, OBJECT_LAYERS.brackets, OBJECT_LAYERS.lines];
 }
 
 const center = new Vector3();
@@ -100,8 +105,11 @@ export class SceneObjects {
   get reach(): number { return this.#reach; }
   get size(): number { return this.#entries.size; }
 
-  /** Brings the objects in line with the scene and says whether anything changed; an unchanged node costs one comparison. */
-  sync(scene: Scene, selection: readonly string[]): boolean {
+  /**
+   * Brings the objects in line with the scene and says whether anything changed; an unchanged node costs one
+   * comparison. The objects in `checker` show a checker in place of their materials.
+   */
+  sync(scene: Scene, selection: readonly string[], checker: ReadonlySet<string> = NONE): boolean {
     const selected = new Set(selection);
     const materials = new Map(scene.materials.map((material) => [material.id, material]));
     const shown = new Set<string>();
@@ -124,14 +132,16 @@ export class SceneObjects {
       // A skinned or warped mesh, or a particle system, changes as the scene does, whether or not its own node changed.
       const drawn = actedOn(node) ? worldMesh(scene, node, evaluateNode(node).mesh) : undefined;
       if (!entry) {
-        this.#entries.set(node.id, this.#create(node, matrix, looks, isSelected, drawn));
+        this.#entries.set(node.id, this.#create(node, matrix, looks, isSelected, drawn, checker.has(node.id)));
         changed = true;
         continue;
       }
-      if (entry.node === node && entry.matrix === matrix && entry.selected === isSelected && sameLooks(entry.looks, looks) && entry.drawn === drawn) continue;
+      const checkered = checker.has(node.id);
+      if (entry.node === node && entry.matrix === matrix && entry.selected === isSelected && sameLooks(entry.looks, looks) && entry.drawn === drawn && entry.checkered === checkered) continue;
       const previous = entry.node, regroup = entry.looks.length !== looks.length;
       entry.node = node;
       entry.selected = isSelected;
+      entry.checkered = checkered;
       entry.looks = looks;
       if (!sameBase(previous, node) || previous.modifiers !== node.modifiers || entry.drawn !== drawn || regroup) { entry.drawn = drawn; this.#setGeometry(entry); }
       if (entry.matrix !== matrix) {
@@ -163,13 +173,13 @@ export class SceneObjects {
     this.#environment.dispose();
   }
 
-  #create(node: GeometryNode, matrix: Matrix4, looks: readonly (Material | undefined)[], selected: boolean, drawn?: PolyMesh): Entry {
+  #create(node: GeometryNode, matrix: Matrix4, looks: readonly (Material | undefined)[], selected: boolean, drawn: PolyMesh | undefined, checkered: boolean): Entry {
     const shaded = new BufferGeometry();
     const lines = new BufferGeometry();
     const group = new Group();
     group.matrixAutoUpdate = false;
     const entry: Entry = {
-      node, drawn, matrix, looks, textures: [], selected, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, shaped: false, reach: 0, group,
+      node, drawn, matrix, looks, textures: [], selected, checkered, bounds: { min: [0, 0, 0], max: [0, 0, 0] }, shaped: false, reach: 0, group,
       smooth: new Mesh(shaded, [phong(false)]), facets: new Mesh(shaded, [phong(true)]),
       wire: new LineSegments(lines, new LineBasicMaterial()), edges: new LineSegments(lines, new LineBasicMaterial()),
       brackets: new LineSegments(new BufferGeometry(), this.#bracketMaterial),
@@ -206,7 +216,9 @@ export class SceneObjects {
     if (evaluation.shape) entry.lines.geometry.setAttribute("position", new BufferAttribute(linePairs(evaluation.shape.lines), 3));
     entry.lines.geometry.computeBoundingSphere();
     entry.shaped = evaluation.shape !== undefined;
-    entry.bounds = nodeBounds(entry.node) ?? { min: [0, 0, 0], max: [0, 0, 0] };
+    // A skinned mesh's or a particle system's brackets go round what the scene makes of it, as drawn.
+    const drawnBounds = entry.drawn && vertexCount(entry.drawn) > 0 ? meshBounds(entry.drawn) : undefined;
+    entry.bounds = (entry.drawn ? drawnBounds : nodeBounds(entry.node)) ?? { min: [0, 0, 0], max: [0, 0, 0] };
     entry.brackets.geometry.dispose();
     entry.brackets.geometry = bracketGeometry(entry.bounds);
     this.#measure(entry);
@@ -226,12 +238,13 @@ export class SceneObjects {
       while (list.length > entry.looks.length) list.pop()!.dispose();
       while (list.length < entry.looks.length) list.push(phong(flat));
       entry.looks.forEach((look, index) => {
-        const surface = node.frozen ? undefined : look;
+        const surface = node.frozen || entry.checkered ? undefined : look;
         if (surface) phongLook(surface, list[index]!, this.#textures, this.#environment);
-        else plainLook(color, list[index]!);
+        else plainLook(entry.checkered && !node.frozen ? 0xffffff : color, list[index]!);
+        if (entry.checkered && !node.frozen) setTexture(list[index]!, "map", checkerTexture());
       });
     }
-    entry.textures = node.frozen ? [] : entry.looks.flatMap((surface) => (surface ? MAP_SLOTS.flatMap((slot) => this.#textures.key(surface, slot) ?? []) : []));
+    entry.textures = node.frozen || entry.checkered ? [] : entry.looks.flatMap((surface) => (surface ? MAP_SLOTS.flatMap((slot) => this.#textures.key(surface, slot) ?? []) : []));
     entry.wire.material.color.setHex(selected ? SELECTION_COLOR : color);
     entry.lines.material.color.setHex(selected ? SELECTION_COLOR : color);
     if (selected) entry.edges.material.color.setHex(SELECTION_COLOR);
@@ -259,6 +272,23 @@ export class SceneObjects {
 const PLAIN = { shininess: 30, specular: 0x2a2a2a } as const;
 
 /** An object without a material: its wire colour with a soft highlight. */
+const NONE: ReadonlySet<string> = new Set();
+let checker: DataTexture | undefined;
+/** The checker of Checker in Viewports: eight dark and light squares a side over the 0-1 square, made once. */
+function checkerTexture(): DataTexture {
+  if (checker) return checker;
+  const data = new Uint8Array(16);
+  [0, 1, 1, 0].forEach((light, at) => data.set(light ? [235, 235, 235, 255] : [64, 64, 64, 255], at * 4));
+  checker = new DataTexture(data, 2, 2, RGBAFormat);
+  checker.magFilter = NearestFilter;
+  checker.minFilter = NearestFilter;
+  checker.wrapS = checker.wrapT = RepeatWrapping;
+  checker.repeat.set(4, 4);
+  checker.colorSpace = SRGBColorSpace;
+  checker.needsUpdate = true;
+  return checker;
+}
+
 function plainLook(color: number, target: MeshPhongMaterial): void {
   target.color.setHex(color);
   target.specular.setHex(PLAIN.specular);
@@ -266,22 +296,24 @@ function plainLook(color: number, target: MeshPhongMaterial): void {
   target.emissive.setHex(0);
   for (const slot of TEXTURE_SLOTS) setTexture(target, slot, undefined);
   setOpacity(target, 1);
+  target.alphaTest = 0;
 }
 
 const diffuse = new Color();
 const WHITE = new Color(0xffffff);
-const TEXTURE_SLOTS = ["map", "emissiveMap", "bumpMap", "envMap"] as const;
+const TEXTURE_SLOTS = ["map", "emissiveMap", "bumpMap", "normalMap", "alphaMap", "envMap"] as const;
 
 /** three.js bump scale for a material's Bump amount. */
 export const bumpScale = (material: Material) => (num(material.params, MAP_AMOUNTS.bump.key) / 100) * BUMP_SCALE;
 
 /**
  * A Phong approximation of a material: metals lose diffuse colour and tint their highlights; maps come from
- * `textures`, and reflections mirror `environment`.
+ * `textures` (all but Glossiness and Metalness, which only renders show), and reflections mirror `environment`.
  */
 export function phongLook(material: Material, target: MeshPhongMaterial, textures?: MapTextures, environment?: CubeTexture): void {
   const look = physical(material.params);
-  const map = textures?.channel(material, "diffuse");
+  const map = textures?.channel(material, "diffuse"), glow = textures?.channel(material, "self_illumination");
+  const normal = textures?.channel(material, "normal"), cut = textures?.channel(material, "opacity");
   diffuse.setHex(look.color);
   // A Diffuse Color map already holds the colour under it.
   const base = map ? WHITE : diffuse;
@@ -289,14 +321,23 @@ export function phongLook(material: Material, target: MeshPhongMaterial, texture
   target.specular.setScalar(look.specularIntensity * 0.5).lerp(diffuse.clone().multiplyScalar(look.specularIntensity), look.metalness);
   // The Blinn exponent that matches a GGX roughness, within what Phong shading shows well.
   target.shininess = Math.min(1000, Math.max(1, 2 / look.roughness ** 4 - 2));
-  target.emissive.copy(base).multiplyScalar(look.emissive);
+  // A Self-Illumination map gives the glow its colour; a Diffuse Color map tints the diffuse colour's.
+  if (glow) target.emissive.copy(WHITE);
+  else target.emissive.copy(base).multiplyScalar(look.emissive);
   setTexture(target, "map", map);
-  setTexture(target, "emissiveMap", look.emissive > 0 ? map : undefined);
+  setTexture(target, "emissiveMap", glow ?? (look.emissive > 0 ? map : undefined));
   setTexture(target, "bumpMap", textures?.channel(material, "bump"));
   target.bumpScale = bumpScale(material);
+  setTexture(target, "normalMap", normal);
+  const strength = num(material.params, MAP_AMOUNTS.normal.key) / 100;
+  target.normalScale.set(strength, bool(material.params, NORMAL_FLIP.key) ? -strength : strength);
   setTexture(target, "envMap", look.reflection > 0 ? environment : undefined);
   target.reflectivity = look.reflection;
-  setOpacity(target, look.opacity * (1 - SEE_THROUGH * look.refraction));
+  const opacity = look.opacity * (1 - SEE_THROUGH * look.refraction);
+  setOpacity(target, opacity);
+  // An Opacity map cuts the surface away where it is darker than half.
+  setTexture(target, "alphaMap", cut);
+  target.alphaTest = cut ? opacity / 2 : 0;
 }
 
 function setTexture(target: MeshPhongMaterial, slot: (typeof TEXTURE_SLOTS)[number], texture: Texture | undefined): void {

@@ -7,7 +7,7 @@ import { addNode, cloneNodes, type CloneMode } from "../document/edits";
 import { editMesh, editSpline } from "../document/editmesh";
 import { nextNodeId, nextNodeName, tidy, WIRE_COLORS, type MeshNode, type PrimitiveNode, type ShapeNode, type SplineNode, type Vec3 } from "../document/nodes";
 import type { GridSettings, Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { selectionUnits, unitOf } from "../hierarchy/groups";
 import { ikChain, solveIk } from "../hierarchy/ik";
 import { worldMatrix } from "../hierarchy/links";
@@ -81,10 +81,20 @@ export interface ViewportPointer {
   readonly point: Vector2;
   /** Add to the selection (Ctrl, or Command on a Mac); also keeps a base square while creating. */
   readonly add: boolean;
-  /** Take away from the selection (Alt). */
+  /** Take away from the selection (Ctrl or Command with Shift). */
   readonly subtract: boolean;
   /** Transform a copy instead of the selection (Shift). */
   readonly clone: boolean;
+}
+
+/**
+ * What the modifier keys of a press do to the selection. Alt belongs to viewport navigation (Alt-drags orbit, pan
+ * and zoom, as in Maya), so taking away from the selection is Ctrl (Command) with Shift; Ctrl alone adds, and a
+ * Ctrl-click on a selected object takes that one out.
+ */
+export function selectionKeys(press: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): Pick<ViewportPointer, "add" | "subtract" | "clone"> {
+  const command = press.ctrlKey || press.metaKey;
+  return { add: command && !press.shiftKey, subtract: command && press.shiftKey, clone: press.shiftKey && !command };
 }
 
 export interface PointerTool {
@@ -97,6 +107,9 @@ export interface PointerTool {
   /** Whether the tool wants every pointer move in its viewport, also with no button held (later creation steps). */
   engaged(): boolean;
 }
+
+/** What a press does while nothing may change: the viewports still navigate. */
+export const IDLE_TOOL: PointerTool = { down: () => false, move: () => undefined, up: () => undefined, cancel: () => false, engaged: () => false };
 
 export interface ToolContext {
   readonly session: DocumentSession;
@@ -151,14 +164,25 @@ export interface SplineSubContext {
   readonly items: ReadonlySet<number>;
   select(items: Iterable<number>): void;
 }
-export type SubContext = MeshSubContext | SplineSubContext;
+/** An FFD's control points, picked and moved as the vertices of a mesh of points standing where its lattice puts them. */
+export interface LatticeSubContext {
+  readonly kind: "lattice";
+  readonly node: MeshNode;
+  readonly matrix: Matrix4;
+  readonly level: "point";
+  readonly items: ReadonlySet<number>;
+  select(items: Iterable<number>): void;
+  /** The scene with control points `indices` transformed by `local`, in the object's own space. */
+  transform(scene: Scene, indices: readonly number[], local: Matrix4): Scene;
+}
+export type SubContext = MeshSubContext | SplineSubContext | LatticeSubContext;
 
-const SUB_NOUNS: Readonly<Record<SubLevel | SplineLevel, readonly [string, string]>> = {
+const SUB_NOUNS: Readonly<Record<SubLevel | SplineLevel | "point", readonly [string, string]>> = {
   vertex: ["Vertex", "Vertices"], edge: ["Edge", "Edges"], polygon: ["Polygon", "Polygons"], element: ["Polygon", "Polygons"],
-  segment: ["Segment", "Segments"], spline: ["Spline", "Splines"],
+  segment: ["Segment", "Segments"], spline: ["Spline", "Splines"], point: ["Control Point", "Control Points"],
 };
 /** "Vertex" or "4 Vertices": how undo steps and prompts name sub-objects. */
-export const subObjects = (level: SubLevel | SplineLevel, count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
+export const subObjects = (level: SubLevel | SplineLevel | "point", count: number) => (count === 1 ? SUB_NOUNS[level][0] : `${count} ${SUB_NOUNS[level][1]}`);
 
 /** What a click at the pointer names among the sub-objects being edited, or what a region takes in. */
 export function subObjectHits(sub: SubContext, pointer: ViewportPointer, region?: Region): number[] {
@@ -166,7 +190,8 @@ export function subObjectHits(sub: SubContext, pointer: ViewportPointer, region?
   if (sub.kind === "spline") {
     return region ? regionSplineItems(sub.node, sub.level, pointer.camera, pointer.size, region, sub.matrix) : pickSplineItems(sub.node, sub.level, { ...pointer, ortho }, sub.matrix);
   }
-  return region ? regionSubObjects(sub.node, sub.level, pointer.camera, pointer.size, region, sub.matrix) : pickSubObjects(sub.node, sub.level, { ...pointer, ortho }, sub.matrix);
+  const level = sub.kind === "lattice" ? "vertex" : sub.level;
+  return region ? regionSubObjects(sub.node, level, pointer.camera, pointer.size, region, sub.matrix) : pickSubObjects(sub.node, level, { ...pointer, ortho }, sub.matrix);
 }
 
 /** The points the selected sub-objects move, in the object's own space: mesh vertices, or spline knots. */
@@ -175,7 +200,7 @@ export function subObjectPoints(sub: SubContext, items: ReadonlySet<number> = su
     const knots = selectedKnots(sub.node.shape, sub.level, items);
     return { indices: knots, points: knots.flatMap((knot) => { const at = locateKnot(sub.node.shape, knot); return at ? [new Vector3(...sub.node.shape.splines[at.spline]!.knots[at.knot]!.point)] : []; }) };
   }
-  const vertices = selectedVertices(sub.node.mesh, sub.level, items);
+  const vertices = selectedVertices(sub.node.mesh, sub.kind === "lattice" ? "vertex" : sub.level, items);
   return { indices: [...vertices], points: [...vertices].map((vertex) => new Vector3().fromArray(sub.node.mesh.positions, vertex * 3)) };
 }
 
@@ -279,8 +304,11 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
     readonly center: Vec3 | undefined;
     readonly pivots?: PivotMode;
     readonly gesture: Gesture;
-    /** Sub-object editing: the node, the vertices or knots that move, and its matrix and inverse. */
-    readonly sub?: { readonly id: string; readonly spline: boolean; readonly vertices: readonly number[]; readonly matrix: Matrix4; readonly inverse: Matrix4 };
+    /** Sub-object editing: the node, the vertices, knots or control points that move, and its matrix and inverse. */
+    readonly sub?: {
+      readonly id: string; readonly spline: boolean; readonly vertices: readonly number[]; readonly matrix: Matrix4; readonly inverse: Matrix4;
+      readonly lattice?: LatticeSubContext["transform"];
+    };
     /** A spline knot's handle pulled out: where its end began in the world. */
     readonly handle?: HandleHit & { readonly from: Vector3 };
     moving: boolean;
@@ -313,7 +341,8 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       start: pointer, frame: constructionPlane(pointer.state), ray: viewRay(pointer.camera, ndc(pointer)), constraint, anchor: center,
       sources: [], ids: [], clone: false, center,
       gesture: context.session.gesture(`${VERBS[mode]} ${subObjects(sub.level, sub.level === "vertex" ? indices.length : items.size)}`),
-      sub: { id: sub.node.id, spline: sub.kind === "spline", vertices: indices, matrix, inverse: matrix.clone().invert() }, moving: false,
+      sub: { id: sub.node.id, spline: sub.kind === "spline", vertices: indices, matrix, inverse: matrix.clone().invert(), ...(sub.kind === "lattice" ? { lattice: sub.transform } : {}) },
+      moving: false,
     };
     return true;
   };
@@ -375,6 +404,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       return select.down(pointer);
     }
     let items = sub.items;
+    if (pointer.subtract) {
+      sub.select(new Set([...items].filter((item) => !hits.includes(item))));
+      return false;
+    }
     if (!hits.every((hit) => items.has(hit))) {
       items = new Set(pointer.add ? [...items, ...hits] : hits);
       sub.select(items);
@@ -402,8 +435,10 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       }
       if (session.selection().includes(hit)) {
         // Ctrl-clicking a selected object (or group) takes it out of the selection instead of transforming it.
-        if (pointer.add) { session.select(selectionUnits(session.scene(), session.selection()).filter((id) => id !== hit)); return false; }
+        if (pointer.add || pointer.subtract) { session.select(selectionUnits(session.scene(), session.selection()).filter((id) => id !== hit)); return false; }
       } else {
+        // Taking away what is not selected changes nothing.
+        if (pointer.subtract) return false;
         session.select(pointer.add ? [...session.selection(), hit] : [hit]);
       }
       return startObjects(pointer, context.constraint());
@@ -420,6 +455,8 @@ export function transformTool(context: ToolContext, mode: TransformMode): Pointe
       // Sub-objects take the same world-space change, carried into the object's own space.
       const onVertices = (world: Matrix4) => {
         const local = sub!.inverse.clone().multiply(world).multiply(sub!.matrix);
+        const { lattice } = sub!;
+        if (lattice) return (base: Scene) => lattice(base, sub!.vertices, local);
         return sub!.spline ? (base: Scene) => editSpline(base, sub!.id, (shape) => transformKnots(shape, sub!.vertices, local))
           : (base: Scene) => editMesh(base, sub!.id, (mesh) => transformVertices(mesh, Uint32Array.from(sub!.vertices), local));
       };

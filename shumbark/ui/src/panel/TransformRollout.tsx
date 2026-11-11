@@ -3,7 +3,7 @@ import { hasKeyAt } from "../document/animation";
 import { object, setTransform } from "../document/edits";
 import { COORDINATE_LIMIT, SCALE_RANGE, tidy, type ObjectNode, type Vec3 } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { nodeById } from "../hierarchy/links";
 import { Spinner, type SpinnerDrag } from "./Spinner";
 

@@ -2,10 +2,13 @@ import { createRoot, createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCameraSlots, WHEEL_SETTLE_MS } from "../../src/app/cameraSlots";
 import { createMaterialSlots } from "../../src/app/materialSlots";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode, removeNodes } from "../../src/document/edits";
-import { nodeFromJson, type CameraNode, type GeometryNode } from "../../src/document/nodes";
-import { DocumentSession } from "../../src/document/session";
+import { type CameraNode, type GeometryNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { MATERIAL_PRESETS } from "../../src/document/presets";
+import { sceneFromJson, sceneToJson } from "../../src/document/scene";
+import { DocumentSession } from "../../src/app/session";
 import { fakeView } from "../support/support";
 import { cameraView } from "../../src/viewports/cameraViews";
 import { orbitView, panView, zoomView } from "../../src/viewports/navigation";
@@ -103,6 +106,21 @@ describe("Material Editor slots", () => {
     expect(slots.current().material.name).toBe("Material #1");
   });
 
+  it("fill a slot with a preset as one step, a default name taking the preset's and a name of one's own staying", () => {
+    const { session, slots } = setup();
+    const preset = (name: string) => MATERIAL_PRESETS.find((item) => item.name === name)!;
+    slots.applyPreset(preset("Clear Glass"));
+    expect([slots.current().material.name, slots.current().material.params.refraction, session.undoLabel()]).toEqual(["Clear Glass", 100, "Setup"]);
+    session.select(["n1"]);
+    slots.assign();
+    expect(slots.rename("Facade")).toBe(true);
+    slots.applyPreset(preset("Brick"));
+    const worn = session.scene().materials[0]!;
+    expect([worn.name, worn.params.refraction, worn.maps?.bump?.type, session.undoLabel()]).toEqual(["Facade", 0, "bricks", "Material Preset: Brick"]);
+    session.undo();
+    expect([session.scene().materials[0]!.params.refraction, slots.current().material.maps]).toEqual([100, undefined]);
+  });
+
   it("put maps in channels as undo steps, edit their parameters, and refuse files that are not pictures", async () => {
     const host = fakeView();
     const session = new DocumentSession(new ComputeClient(), host.view);
@@ -149,5 +167,18 @@ describe("Material Editor slots", () => {
     session.select(["n2"]);
     slots.pick();
     expect(notes).toEqual(["Box n2 has no material."]);
+  });
+
+  it("bring a draft Multi/Sub-Object's sub-materials along when it is assigned, never naming itself", () => {
+    const { session, slots } = setup();
+    // Slot 2's material goes on Box n2; slot 1 becomes a Multi/Sub-Object naming it, then Box n2 loses it.
+    slots.choose(1); session.select(["n2"]); slots.assign();
+    slots.choose(0); slots.setSubCount(2); slots.setSub(0, { slot: 1 });
+    session.select(["n2"]); slots.removeFromSelection();
+    expect([session.scene().materials, slots.slots()[1]!.inScene]).toEqual([[], false]);
+    session.select(["n1"]); slots.assign();
+    const multi = session.scene().materials.find((item) => item.subs)!;
+    expect([multi.id, multi.subs![0]!.material, session.scene().materials.length, slots.slots()[1]!.inScene]).toEqual(["mat2", "mat1", 2, true]);
+    expect(sceneFromJson(sceneToJson(session.scene())).materials).toEqual(session.scene().materials);
   });
 });

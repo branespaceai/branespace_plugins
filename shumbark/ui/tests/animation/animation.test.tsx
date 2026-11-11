@@ -6,12 +6,12 @@ import { frameFileName } from "../../src/animation/sequence";
 import { rulerStep, TimeBar } from "../../src/animation/TimeBar";
 import { TimeConfigDialog } from "../../src/animation/TimeConfigDialog";
 import { crc32, zipStored } from "../../src/animation/zip";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { RenderSetupDialog } from "../../src/dialogs/RenderDialogs";
 import { DEFAULT_TIME, type TimeSettings } from "../../src/document/animation";
-import { nodeFromJson } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { DEFAULT_RENDER, renderFrames, type RenderSettings } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 
 let disposers: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposers) dispose(); disposers = []; document.body.innerHTML = ""; });
@@ -75,6 +75,17 @@ describe("the time bar", () => {
     expect(session.frame()).toBe(99);
     expect(rulerStep(100)).toBe(10);
     expect(rulerStep(37)).toBe(5);
+  });
+
+  it("names a key mark in a tooltip on hover and still opens its menu on a right-click", () => {
+    const session = sessionWithKeys();
+    const playback = createRoot((dispose) => { disposers.push(dispose); return createPlayback(session); });
+    mount(() => <TimeBar session={session} playback={playback} onTimeConfig={() => undefined} />);
+    const mark = document.querySelectorAll<HTMLElement>(".sb-key-mark")[1]!;
+    mark.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    expect([document.querySelector('[role="tooltip"]')?.textContent, mark.hasAttribute("title")]).toEqual(["Keys at frame 30: drag to move them, right-click for more", false]);
+    mark.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 10 }));
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toContain("Delete Keys");
   });
 
   it("steps to the selection's keys and leaves frames that are not keyed alone", () => {

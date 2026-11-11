@@ -1,13 +1,15 @@
 /**
  * The Text shape: lines of text as closed splines in the built-in font (Shumbark Sans, from DejaVu Sans; see
  * fontData.ts). Each glyph's TrueType contours of quadratic pieces become Bezier corner knots, a quadratic's
- * control point turned into the two cubic handles that trace it exactly. Size is the font's em in scene units;
+ * control point turned into the two cubic handles that trace it exactly; outlines that overlap (an accent laid across
+ * its letter) are joined first, as the font fills them (overlaps.ts). Size is the font's em in scene units;
  * Kerning adds space between characters and Leading between lines, after the font's own pair kerning. Lines
  * align left, centred or right, and the whole block stands centred on the pivot. Characters the font lacks show
  * as a question mark.
  */
 import { choice, length, num, text, type ParamSpec, type ParamValues } from "../objects/params";
 import { ASCENT, DESCENT, GLYPH_DATA, UNITS_PER_EM } from "./fontData";
+import { joinOverlaps, outlinePieces, type OutlinePiece } from "./overlaps";
 import { makeKnot, type Knot, type Shape, type Spline, type Vec3 } from "./spline";
 
 /** Characters a Text shape holds at most. */
@@ -18,7 +20,7 @@ export const TEXT_PARAMS: readonly ParamSpec[] = [
   choice("align", "Align", [["left", "Left"], ["center", "Center"], ["right", "Right"]], "center"),
 ];
 
-interface Glyph { readonly advance: number; readonly contours: readonly (readonly (readonly [number, number, boolean])[])[] }
+interface Glyph { readonly advance: number; readonly outlines: readonly (readonly OutlinePiece[])[] }
 let font: { glyphs: Map<number, Glyph>; kerning: Map<number, number> } | undefined;
 
 /** The glyphs and kerning pairs, decoded once from the generated data. */
@@ -37,7 +39,7 @@ function loaded(): NonNullable<typeof font> {
       const x = i16(), y = i16(), on = bytes[at++] === 1;
       return [x, y, on] as const;
     }));
-    glyphs.set(code, { advance, contours });
+    glyphs.set(code, { advance, outlines: contours.map(outlinePieces) });
   }
   const kerning = new Map<number, number>();
   for (let count = u32(); count > 0; count -= 1) { const left = u32(), right = u32(); kerning.set(left * 0x110000 + right, i16()); }
@@ -45,31 +47,30 @@ function loaded(): NonNullable<typeof font> {
   return font;
 }
 
-/** One TrueType contour as a closed spline, scaled by `scale` and moved by (`dx`, `dy`). */
-function contourSpline(points: readonly (readonly [number, number, boolean])[], scale: number, dx: number, dy: number): Spline | undefined {
-  if (points.length < 2) return undefined;
-  const place = ([x, y]: readonly [number, number, boolean]): [number, number] => [dx + x * scale, dy + y * scale];
-  // On-curve points, each with the control point of the piece that follows it (between two controls lies an on point).
-  const ons: { at: [number, number]; control?: [number, number] }[] = [];
-  const count = points.length;
-  let first = points.findIndex(([, , on]) => on);
-  const virtual = first < 0;
-  if (virtual) first = 0;
-  for (let step = 0; step < count; step += 1) {
-    const point = points[(first + step) % count]!, next = points[(first + step + 1) % count]!;
-    if (step === 0 && virtual) {
-      ons.push({ at: place([(point[0] + next[0]) / 2, (point[1] + next[1]) / 2, true]) });
-      continue;
-    }
-    if (point[2]) { ons.push({ at: place(point) }); continue; }
-    ons[ons.length - 1]!.control = place(point);
-    if (!next[2]) ons.push({ at: place([(point[0] + next[0]) / 2, (point[1] + next[1]) / 2, true]) });
+const joined = new WeakMap<Glyph, readonly (readonly OutlinePiece[])[]>();
+/** The glyph's outlines with their overlaps joined, worked out the first time the glyph is set. */
+function outlinesOf(glyph: Glyph): readonly (readonly OutlinePiece[])[] {
+  let outlines = joined.get(glyph);
+  if (!outlines) {
+    outlines = joinOverlaps(glyph.outlines);
+    joined.set(glyph, outlines);
   }
-  if (virtual) ons[ons.length - 1]!.control = place(points[0]!);
-  const knots: Knot[] = ons.map((own, index) => {
-    const before = ons[(index + ons.length - 1) % ons.length]!;
-    const third = (control: [number, number] | undefined): Vec3 => (control ? [((control[0] - own.at[0]) * 2) / 3, ((control[1] - own.at[1]) * 2) / 3, 0] : [0, 0, 0]);
-    return makeKnot("bezier_corner", [own.at[0], own.at[1], 0], third(before.control), third(own.control));
+  return outlines;
+}
+
+/** One outline as a closed spline, scaled by `scale` and moved by (`dx`, `dy`). */
+function outlineSpline(pieces: readonly OutlinePiece[], scale: number, dx: number, dy: number): Spline | undefined {
+  if (pieces.length < 2) return undefined;
+  const place = ([x, y]: readonly [number, number]): [number, number] => [dx + x * scale, dy + y * scale];
+  const knots: Knot[] = pieces.map((piece, index) => {
+    const before = pieces[(index + pieces.length - 1) % pieces.length]!;
+    const at = place(piece.a);
+    const third = (control: readonly [number, number] | undefined): Vec3 => {
+      if (!control) return [0, 0, 0];
+      const [x, y] = place(control);
+      return [((x - at[0]) * 2) / 3, ((y - at[1]) * 2) / 3, 0];
+    };
+    return makeKnot("bezier_corner", [at[0], at[1], 0], third(before.c), third(piece.c));
   });
   return { closed: true, knots };
 }
@@ -104,8 +105,8 @@ export function textShape(params: ParamValues): Shape {
     const start = align === "left" ? -widest / 2 : align === "right" ? widest / 2 - line.width : -line.width / 2;
     line.codes.forEach((code, index) => {
       const glyph = glyphs.get(code) ?? fallback;
-      for (const contour of glyph.contours) {
-        const spline = contourSpline(contour, scale, start + line.pens[index]!, top - row * lineHeight);
+      for (const outline of outlinesOf(glyph)) {
+        const spline = outlineSpline(outline, scale, start + line.pens[index]!, top - row * lineHeight);
         if (spline) splines.push(spline);
       }
     });

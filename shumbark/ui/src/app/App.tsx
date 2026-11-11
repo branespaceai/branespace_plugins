@@ -1,13 +1,12 @@
-import { Button } from "@brane-uikit";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createPlayback } from "../animation/playback";
-import { frameCanvas, frameFileName, renderSequence, type RenderedFrame } from "../animation/sequence";
+import { frameCanvas, frameFileName, renderSequence, type RenderedFrame, type SequenceRenderer } from "../animation/sequence";
 import { encodeWebm } from "../animation/video";
 import { zipStored } from "../animation/zip";
 import { TimeBar } from "../animation/TimeBar";
 import { TimeConfigDialog } from "../animation/TimeConfigDialog";
 import { TrackView } from "../animation/TrackView";
-import { ComputeClient } from "../compute/client";
+import { ComputeClient } from "../platform/compute/client";
 import { ExportDialog, ImportDialog, type ExportChoice } from "../dialogs/ExchangeDialogs";
 import { GroupDialog } from "../dialogs/GroupDialog";
 import { CurveWindow } from "../dialogs/CurveWindow";
@@ -15,28 +14,33 @@ import { AboutDialog, DiscardDialog, ShortcutsDialog, SystemCheckDialog, type In
 import { MaterialEditor } from "../dialogs/MaterialEditor";
 import { UnwrapEditor } from "../dialogs/UnwrapEditor";
 import { EnvironmentDialog, FrameBuffer, RenderSetupDialog } from "../dialogs/RenderDialogs";
+import { readHdr } from "../textures/hdr";
+import { ProfileError, readProfile } from "../textures/ies";
+import { ImageError } from "../textures/images";
 import { SceneSettingsDialog } from "../dialogs/SceneSettingsDialog";
 import { SelectByNameDialog } from "../dialogs/SelectByNameDialog";
 import {
   AlignDialog, ArrayDialog, CloneOptionsDialog, MirrorDialog, NamedSelectionsDialog, SnapshotDialog, SpacingDialog,
   type ArraySettings, type MirrorSettings, type SpacingSettings,
 } from "../dialogs/ToolDialogs";
-import { addNode, removeSelectionSet, setEnvironment, setRenderSettings, setSelectionSet, setSettings, type CloneMode } from "../document/edits";
+import { addNode, geometry, removeSelectionSet, setEnvironment, setRenderSettings, setSelectionSet, setSettings, type CloneMode } from "../document/edits";
 import { deleteKeys, keyFramesOf, setTime } from "../document/keying";
-import { isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
+import { isGeometry, isObject, isShapeNode, nextNodeId, nextNodeName, type CameraNode, type ObjectNode, type Vec3 } from "../document/nodes";
 import { CAMERA_PREFIX, GROUP_PREFIX, LIGHT_LABELS } from "../document/lights";
-import { formatLength, renderFrames, type Scene } from "../document/scene";
-import { DocumentSession } from "../document/session";
-import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../exchange/formats";
-import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../exchange/model";
+import { formatLength, renderFrames, type RenderSettings, type Scene } from "../document/scene";
+import { DocumentSession } from "./session";
+import { ApplyChangesWindow } from "../changes/ApplyChangesWindow";
+import { EXPORT_FORMATS, exportBlob, exportText, gatherExport, MAX_CLIPBOARD_CHARACTERS, readModel } from "../files/exchange/formats";
+import { ExchangeError, placeModel, type ImportedModel, type ImportOptions } from "../files/exchange/model";
 import { PRIMITIVES } from "../geometry/objects/primitives";
 import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { WARP_TYPES } from "../geometry/particles/warps";
 import { SHAPES } from "../geometry/shapes/parametric";
-import { followHostAppearance } from "../host/appearance";
-import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../host/view";
+import { followHostAppearance } from "../platform/host/appearance";
+import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../platform/host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
+import { PathTracer, startTrace, type PathTrace, type TraceProgress } from "../render/trace";
 import { cameraParamsFor, cameraPlacement, cameraView } from "../viewports/cameraViews";
 import { isGroupHead, openMembers, selectionUnits, unitOf } from "../hierarchy/groups";
 import { alignNodes, arrayNodes, mirrorNodes, snapshotNodes, spaceNodes, transformCenter, type AlignSpec } from "../hierarchy/arrange";
@@ -44,20 +48,24 @@ import { ancestorsOf, descendantsOf, inWorld, nodeById, parentOf, treeOrder } fr
 import { sceneBounds, zoomExtents } from "../viewports/extents";
 import type { SlotRect } from "../viewports/layout";
 import type { RendererInfo } from "../viewports/renderer";
-import { ViewportArea } from "../viewports/ViewportArea";
+import { ViewportArea, type DragTool } from "../viewports/ViewportArea";
+import { ToolBox, TopBars } from "../chrome/Toolbars";
+import { navigationGestures, shelfTabs, statusLineGroups, toolBoxGroups, type ToolActions, type ToolState } from "../chrome/bars";
+import { offeredModifiers } from "../document/stack";
 import {
-  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, VIEW_LABELS, viewType, type ViewDisplay, type ViewState, type ViewType,
+  changeViewType, DEFAULT_SLOTS, homeDisplay, homeView, pathTraced, VIEW_LABELS, viewType, withDisplay, withShading, type ViewDisplay, type ViewState, type ViewType,
 } from "../viewports/views";
 import { createCameraSlots } from "./cameraSlots";
 import { copyText } from "./clipboard";
-import { CONSTRAINT_LABELS, createEditing, type MainTool } from "./editing";
-import type { CloneRequest } from "../interaction/tools";
+import { createEditing, type MainTool } from "./editing";
+import { IDLE_TOOL, type CloneRequest } from "../interaction/tools";
 import type { Constraint } from "../interaction/constraints";
 import { commandFor, isMacPlatform, keyCode, shortcutLabel, type Command } from "./keys";
-import { MenuBar } from "./MenuBar";
+import { MenuBar } from "../chrome/MenuBar";
 import { createMaterialSlots } from "./materialSlots";
-import { studioMenus, type MenuActions } from "./menus";
-import { StatusBar, type NavigationTool } from "./StatusBar";
+import { BARS, studioMenus, type Bar, type MenuActions, type MenuState } from "../chrome/menus";
+import { StatusBar } from "../chrome/StatusBar";
+import { Splitter } from "../chrome/Splitter";
 import { runSystemCheck } from "./systemCheck";
 import { PRODUCT_NAME, VERSION } from "./version";
 
@@ -74,10 +82,17 @@ interface Preview {
 type ToolDialog = { kind: "clone"; request: CloneRequest } | { kind: "snapshot" | "named_sets" }
   | { kind: "mirror" | "array"; preview: Preview } | { kind: "align" | "spacing"; preview: Preview; other: string };
 const GENERATOR = `${PRODUCT_NAME} ${VERSION}`;
+const LOOKING_COMMANDS: ReadonlySet<Command> = new Set<Command>([
+  "toggle_wireframe", "toggle_edged_faces", "toggle_maximize", "toggle_grid", "zoom_extents_all", "play", "previous_frame", "next_frame", "go_to_start", "go_to_end",
+]);
 
 const homeViews = (scene: Scene, types: readonly ViewType[] = DEFAULT_SLOTS) => types.map((type) => homeView(type, scene.grid));
 
 /** How lists name an object's kind. */
+/** The Command Panel's width as the Studio opens, and the least its splitter leaves it. */
+const PANEL_WIDTH = 228;
+const MIN_PANEL_WIDTH = 180;
+
 function kindLabel(node: ObjectNode): string {
   if (node.type === "mesh") return "Editable Mesh";
   if (node.type === "spline") return "Editable Spline";
@@ -95,11 +110,13 @@ function kindLabel(node: ObjectNode): string {
   return PRIMITIVES[node.kind].label;
 }
 
-function isTypingTarget(target: EventTarget | null): boolean {
+function isTypingTarget(target: EventTarget | null, command: Command): boolean {
   if (!(target instanceof Element)) return false;
   if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return true;
-  // Menus, listboxes and dialogs handle their own keys (type-ahead, arrows, Escape).
-  return target.closest('[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"]') !== null;
+  // Menus, listboxes and dialogs handle their own keys (type-ahead, arrows, Escape). A floating window, which
+  // leaves the Studio in use, lets undo and redo through: what is done in it is undone like anything else.
+  const owner = target.closest('[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"]');
+  return owner !== null && !(owner.getAttribute("aria-modal") === "false" && (command === "undo" || command === "redo"));
 }
 
 /** Shumbark Studio 3D: the main menu and tools, four viewports, the Command Panel and the status bar. */
@@ -118,10 +135,18 @@ export function App(props: { view?: BraneView }) {
   const [active, setActive] = createSignal(3);
   const [maximized, setMaximized] = createSignal<number>();
   const [gridVisible, setGridVisible] = createSignal(true);
-  const [tool, setTool] = createSignal<NavigationTool>("select");
+  const [tool, setTool] = createSignal<DragTool>("select");
+  const [bars, setBars] = createSignal<Readonly<Record<Bar, boolean>>>({ status_line: true, shelf: true, tool_box: true, command_panel: true });
+  /** What the help line says while the pointer rests on a toolbar button. */
+  const [help, setHelp] = createSignal<string>();
   const [dialog, setDialog] = createSignal<Dialog>();
   const [notice, setNotice] = createSignal<string | undefined>(view ? "Connecting to Branespace…" : undefined);
   const [panelTab, setPanelTab] = createSignal<PanelTab>("create");
+  const [panelWidth, setPanelWidth] = createSignal(PANEL_WIDTH);
+  // A frame that grows smaller takes the Command Panel's width down with it, as far as its splitter lets it go.
+  const fitPanel = () => setPanelWidth((width) => Math.max(MIN_PANEL_WIDTH, Math.min(width, window.innerWidth - 400)));
+  window.addEventListener("resize", fitPanel);
+  onCleanup(() => window.removeEventListener("resize", fitPanel));
   const [toolDialog, setToolDialog] = createSignal<ToolDialog>();
   const [cloneMode, setCloneMode] = createSignal<CloneMode>("copy");
   const editing = createEditing(session, setNotice, { cloneOptions: (request) => setToolDialog({ kind: "clone", request }) });
@@ -167,15 +192,40 @@ export function App(props: { view?: BraneView }) {
   const materials = createMaterialSlots(session, setNotice);
   const [materialEditor, setMaterialEditor] = createSignal(false);
   const [trackView, setTrackView] = createSignal(false);
+  const [changes, setChanges] = createSignal(false);
   /** The loft deformation curve open in its window, if any. */
   const [curve, setCurve] = createSignal<{ loft: string; kind: "scale" | "twist" }>();
   const [unwrap, setUnwrap] = createSignal<{ node: string; modifier: string }>();
+  /** The objects Edit UVWs shows checkered in the viewports. */
+  const [checkered, setCheckered] = createSignal<ReadonlySet<string>>(new Set());
+  const setChecker = (id: string, on: boolean) => setCheckered((set) => {
+    if (set.has(id) === on) return set;
+    const next = new Set(set);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  });
+  /**
+   * The windows that edit one object, named by its id, close with each new or opened document, whose objects get
+   * the same ids again, and when their object leaves the scene; the Modify panel's stack entries start afresh too.
+   */
+  const forgetDocument = () => { setUnwrap(undefined); setCheckered(new Set<string>()); setCurve(undefined); editing.stack.reset(); };
+  createEffect(() => {
+    const scene = session.scene(), open = unwrap(), loft = curve();
+    const edited = open && nodeById(scene, open.node);
+    if (open && !(edited && isGeometry(edited) && edited.modifiers.some((entry) => entry.id === open.modifier))) setUnwrap(undefined);
+    if (loft && nodeById(scene, loft.loft)?.type !== "loft") setCurve(undefined);
+  });
   /** The last rendering; a rendered range also keeps its frames as PNGs and which of them shows. */
   const [rendering, setRendering] = createSignal<{
-    result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number;
+    result: RenderResult; label: string; frames?: readonly RenderedFrame[]; total?: number; running?: boolean; shown?: number; trace?: TraceProgress;
   }>();
   let stopSequence = false;
+  let tracing: PathTrace | undefined;
+  /** A scanline render or a range under way, from Render until it ends: one at a time. */
+  let busy = false;
   const [frameOpen, setFrameOpen] = createSignal(false);
+  /** Whether a path traced render or a range traces, which a Path Traced viewport waits for. */
+  const rendered = () => { const current = rendering(); return current?.running === true || (current?.trace !== undefined && current.trace.phase !== "done"); };
   const sceneCameras = () => session.scene().nodes.filter((node): node is CameraNode => node.type === "camera");
   const viewLabel = (slot: number) => cameras.cameraOf(slot)?.name ?? VIEW_LABELS[viewType(cameras.shown()[slot]!)];
 
@@ -187,32 +237,110 @@ export function App(props: { view?: BraneView }) {
     setViews(views().map((state) => homeView(viewType(state), session.scene().grid)));
   };
   const setView = (slot: number, state: ViewState) => setViews((list) => list.map((item, index) => (index === slot ? state : item)));
-  const setDisplay = (slot: number, display: ViewDisplay) => setDisplays((list) => list.map((item, index) => (index === slot ? display : item)));
+  const setDisplay = (slot: number, display: ViewDisplay) => setDisplays((list) => withDisplay(list, slot, display));
   const activeDisplay = () => displays()[active()] ?? homeDisplay(viewType(views()[active()]!));
   /** Another view type for a viewport; one looking through a camera keeps what the camera saw. */
   const changeView = (slot: number, type: ViewType) => setView(slot, changeViewType(cameras.release(slot) ?? views()[slot]!, type));
   const failed = (error: unknown) => setNotice(error instanceof RenderError ? error.message : "The render did not complete.");
+  /** Environment's Choose Picture: an .hdr file through the Branespace dialog, or undefined with the reason shown. */
+  const chooseHdri = async () => {
+    const file = await session.chooseFile({ prompt: "Choose an HDRI picture in the Branespace dialog…", cancelled: "Choosing a picture cancelled." });
+    if (!file) return undefined;
+    try {
+      const image = await readHdr(file.name, file.blob);
+      setNotice(`${image.name} is ready; Apply shows it behind the objects.`);
+      return image;
+    } catch (error) {
+      setNotice(`Could not use ${file.name}. ${error instanceof ImageError ? error.message : "The picture could not be read."}`);
+      return undefined;
+    }
+  };
+  /** Light Profile's Choose Profile: an IES file through the Branespace dialog, or undefined with the reason shown. */
+  const chooseProfile = async () => {
+    const file = await session.chooseFile({ prompt: "Choose an IES light profile in the Branespace dialog…", cancelled: "Choosing a profile cancelled." });
+    if (!file) return undefined;
+    try {
+      const profile = await readProfile(file.name, file.blob);
+      setNotice(`${profile.name} now shapes the light in renders.`);
+      return profile;
+    } catch (error) {
+      setNotice(`Could not use ${file.name}. ${error instanceof ProfileError ? error.message : "The profile could not be read."}`);
+      return undefined;
+    }
+  };
   const render = () => {
     editing.interrupt();
     playback.stop();
-    if (rendering()?.running) return setNotice("A rendering is in progress; cancel it in the Rendered Frame window first.");
+    if (rendering()?.running || busy) return setNotice("A rendering is in progress; cancel it in the Rendered Frame window first.");
     const slot = active();
     const state = cameras.shown()[slot]!;
     const label = viewLabel(slot);
     const settings = session.scene().render;
-    if (settings.timeOutput !== "single") return renderRange(slot, state, label);
+    tracing?.stop();
+    if (settings.timeOutput !== "single") return renderRange(slot, state, label, settings.renderer === "path_tracer");
+    if (settings.renderer === "path_tracer") return traceRender(slot, state, label, settings);
     setNotice(`Rendering ${label}…`);
+    busy = true;
     // A frame first, so the status shows before the render holds the page.
     requestAnimationFrame(() => setTimeout(() => {
       void renderImage(session.scene(), state, aspects()[slot] ?? 1, settings).then((result) => {
         setRendering({ result, label });
         setFrameOpen(true);
         setNotice(`Rendered ${label} at ${result.width} × ${result.height} pixels.`);
-      }, failed);
+      }, failed).finally(() => { busy = false; });
     }, 0));
   };
-  /** Renders the frames Render Setup asks for; a viewport looking through a camera follows the camera's keys. */
-  const renderRange = (slot: number, state: ViewState, label: string) => {
+  /** Path traces the active viewport, the picture refining in the Rendered Frame window until Stop or the window closes. */
+  const traceRender = (slot: number, state: ViewState, label: string, settings: RenderSettings) => {
+    setNotice(`Path tracing ${label}…`);
+    const run = startTrace({
+      scene: session.scene(), view: state, viewportAspect: aspects()[slot] ?? 1, settings, compute,
+      onProgress: (trace) => setRendering((current) => (current?.result.canvas === run.canvas ? { ...current, trace } : current)),
+    });
+    tracing = run;
+    setRendering({
+      result: { canvas: run.canvas, width: settings.width, height: settings.height, milliseconds: 0, supersample: 1, transparent: settings.transparent },
+      label, trace: { phase: "preparing", samples: 0, target: settings.samples, seconds: 0 },
+    });
+    setFrameOpen(true);
+    const ended = () => { if (tracing === run) tracing = undefined; };
+    void run.done.then((result) => {
+      ended();
+      setRendering((current) => (current?.result.canvas === run.canvas ? { ...current, result } : current));
+      setNotice(`Path traced ${label}: ${result.samples ?? 0} samples a pixel in ${(result.milliseconds / 1000).toFixed(1)} s.`);
+    }, (error: unknown) => {
+      ended();
+      setRendering((current) => (current?.result.canvas === run.canvas && current.trace ? { ...current, trace: { ...current.trace, phase: "done" } } : current));
+      failed(error);
+    });
+  };
+  /** The Path Tracer as a sequence's renderer: each frame refines in the Rendered Frame window as it traces. */
+  const frameTracer = (label: string, total: number, drawn: readonly RenderedFrame[]): SequenceRenderer => {
+    let tracer: PathTracer | undefined;
+    return {
+      render: (scene, view, viewportAspect, settings, index) => {
+        tracer ??= new PathTracer();
+        const canvas = document.createElement("canvas");
+        canvas.width = settings.width;
+        canvas.height = settings.height;
+        setRendering({
+          result: { canvas, width: settings.width, height: settings.height, milliseconds: 0, supersample: 1, transparent: settings.transparent },
+          label, frames: [...drawn], total, running: true, shown: drawn.length, trace: { phase: "preparing", samples: 0, target: settings.samples, seconds: 0 },
+        });
+        setFrameOpen(true);
+        return tracer.trace({
+          scene, view, viewportAspect, settings, compute, frame: index,
+          onProgress: (trace) => setRendering((current) => (current?.result.canvas === canvas ? { ...current, trace } : current)),
+        }, canvas, () => stopSequence);
+      },
+      dispose: () => tracer?.dispose(),
+    };
+  };
+  /**
+   * Renders the frames Render Setup asks for; a viewport looking through a camera follows the camera's keys. The
+   * Path Tracer refines each frame in the window until it has its samples or time; Cancel keeps the one under way.
+   */
+  const renderRange = (slot: number, state: ViewState, label: string, traced: boolean) => {
     const stored = session.stored();
     const frames = renderFrames(stored.render, stored.time, session.frame());
     const camera = cameras.cameraOf(slot)?.id;
@@ -222,23 +350,30 @@ export function App(props: { view?: BraneView }) {
       return node?.type === "camera" ? cameraView(inWorld(scene, node), aspect) : state;
     };
     stopSequence = false;
-    setNotice(`Rendering ${frames.length} frames of ${label}…`);
+    busy = true;
+    setNotice(`${traced ? "Path tracing" : "Rendering"} ${frames.length} frames of ${label}…`);
     const drawn: RenderedFrame[] = [];
     requestAnimationFrame(() => setTimeout(() => {
       void renderSequence({
         stored, frames, viewAt, viewportAspect: aspect, settings: stored.render, cancelled: () => stopSequence,
+        ...(traced ? { renderer: frameTracer(label, frames.length, drawn) } : {}),
         onFrame: (frame, result, index) => {
           drawn.push(frame);
-          setRendering({ result, label, frames: [...drawn], total: frames.length, running: index + 1 < frames.length && !stopSequence, shown: drawn.length - 1 });
-          setFrameOpen(true);
+          setRendering({
+            result, label, frames: [...drawn], total: frames.length, running: index + 1 < frames.length && !stopSequence, shown: drawn.length - 1,
+            ...(traced ? { trace: { phase: "done", samples: result.samples ?? 0, target: stored.render.samples, seconds: result.milliseconds / 1000 } } : {}),
+          });
+          // Closed while the range ran, the window stays closed.
+          if (!stopSequence) setFrameOpen(true);
         },
       }).then((done) => {
         setRendering((current) => current && { ...current, running: false });
-        setNotice(stopSequence && done.length < frames.length ? `Rendering stopped after ${done.length} of ${frames.length} frames.` : `Rendered ${done.length} frames of ${label}.`);
+        setNotice(stopSequence && done.length < frames.length ? `Rendering stopped after ${done.length} of ${frames.length} frames.`
+          : `${traced ? "Path traced" : "Rendered"} ${done.length} frames of ${label}.`);
       }, (error: unknown) => {
         setRendering((current) => current && { ...current, running: false });
         failed(error);
-      });
+      }).finally(() => { busy = false; });
     }, 0));
   };
   const showFrame = (index: number) => {
@@ -273,11 +408,12 @@ export function App(props: { view?: BraneView }) {
   };
 
   const actions: MenuActions = {
-    newScene: () => guard(() => { session.newDocument(); resetViews(); }),
-    open: () => guard(() => { void session.open().then((opened) => { if (opened) resetViews(); }); }),
+    newScene: () => guard(() => { session.newDocument(); resetViews(); forgetDocument(); }),
+    open: () => guard(() => { void session.open().then((opened) => { if (opened) { resetViews(); forgetDocument(); } }); }),
     save: () => { void session.save(); },
     saveAs: () => { void session.saveAs(); },
     exportDescription: () => { void session.exportDescription(); },
+    applyChanges: () => { editing.interrupt(); playback.stop(); setChanges(true); },
     importModel: () => {
       editing.interrupt();
       void (async () => {
@@ -372,6 +508,7 @@ export function App(props: { view?: BraneView }) {
     setActiveView: (type) => changeView(active(), type),
     toggleWireframe: () => setDisplay(active(), { ...activeDisplay(), wireframe: !activeDisplay().wireframe }),
     toggleEdgedFaces: () => setDisplay(active(), { ...activeDisplay(), edgedFaces: !activeDisplay().edgedFaces }),
+    togglePathTraced: () => setDisplay(active(), withShading(activeDisplay(), pathTraced(activeDisplay()) ? "smooth" : "traced")),
     shortcuts: () => setDialog({ kind: "shortcuts" }),
     systemCheck: () => setDialog({ kind: "system" }),
     about: () => setDialog({ kind: "about" }),
@@ -389,8 +526,38 @@ export function App(props: { view?: BraneView }) {
     },
     timeConfig: () => { editing.interrupt(); playback.stop(); setDialog({ kind: "time" }); },
     trackView: () => setTrackView((open) => !open),
+    toggleBar: (bar) => setBars((current) => ({ ...current, [bar]: !current[bar] })),
   };
 
+  /** The one selected object with geometry: what the shelf's modifier buttons add to. */
+  const modifiable = () => {
+    const ids = session.selection();
+    const node = ids.length === 1 ? nodeById(session.scene(), ids[0]!) : undefined;
+    return node && isGeometry(node) ? node : undefined;
+  };
+  /** Whether Bind to Space Warp waits for the click on a warp. */
+  const bindingWarp = () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_warp"; };
+  const toolActions: ToolActions = {
+    ...actions,
+    chooseTool: (kind) => choose({ kind }),
+    constrain: (axis) => editing.constrain(axis),
+    toggleSnap: () => editing.toggleSnap(),
+    toggleAngleSnap: () => editing.toggleAngleSnap(),
+    toggleIk: () => editing.toggleIk(),
+    pickWarp: () => editing.pickWarp(),
+    navigate: (next) => setTool((current) => (current === next ? "select" : next)),
+    addModifier: (kind) => {
+      // A creation step under way stops first, taking the object it was making with it; the modifier waits for an
+      // object chosen on purpose, rather than going to the one selected before.
+      if (editing.interrupt()) return setNotice("The object being made was dropped: select the object for the modifier, then add it.");
+      const node = modifiable();
+      if (!node) return setNotice("Select one object to add a modifier to.");
+      if (editing.stack.add(node, kind)) setPanelTab("modify");
+    },
+  };
+
+  /** What keys 2 to 5 say while an FFD is the current stack entry: they would make the object an editable mesh, the FFD baked in. */
+  const ffdLevels = () => setNotice("An FFD has one level, its Control Points (1); choose the object below it in the stack for the object's own.");
   const shapeSelected = () => {
     const ids = session.selection();
     const node = ids.length === 1 ? session.scene().nodes.find((item) => item.id === ids[0]) : undefined;
@@ -419,11 +586,12 @@ export function App(props: { view?: BraneView }) {
       case "cycle_plane": return editing.cyclePlane();
       case "clone": return actions.cloneSelection();
       // A selected shape takes 1, 2 and 3 for its vertices, segments and splines.
-      case "sub_vertex": return shapeSelected() ? editing.splines.toggleLevel("vertex") : editing.subs.toggleLevel("vertex");
-      case "sub_edge": return shapeSelected() ? editing.splines.toggleLevel("segment") : editing.subs.toggleLevel("edge");
-      case "sub_spline": return shapeSelected() ? editing.splines.toggleLevel("spline") : undefined;
-      case "sub_polygon": return shapeSelected() ? undefined : editing.subs.toggleLevel("polygon");
-      case "sub_element": return shapeSelected() ? undefined : editing.subs.toggleLevel("element");
+      // An FFD that is the current stack entry takes 1 for its control points, and has no other level.
+      case "sub_vertex": return editing.lattice.available() ? editing.lattice.toggle() : shapeSelected() ? editing.splines.toggleLevel("vertex") : editing.subs.toggleLevel("vertex");
+      case "sub_edge": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? editing.splines.toggleLevel("segment") : editing.subs.toggleLevel("edge");
+      case "sub_spline": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? editing.splines.toggleLevel("spline") : undefined;
+      case "sub_polygon": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? undefined : editing.subs.toggleLevel("polygon");
+      case "sub_element": return editing.lattice.available() ? ffdLevels() : shapeSelected() ? undefined : editing.subs.toggleLevel("element");
       case "delete": return actions.deleteSelection();
       case "select_all": return actions.selectAll();
       case "select_none": return actions.selectNone();
@@ -454,9 +622,11 @@ export function App(props: { view?: BraneView }) {
     const prevented = event.defaultPrevented;
     // F5 restricts moves to X here; it must never reload the Shell and drop unsaved work, even while typing.
     if (keyCode(event) === "F5" && !event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
-    if (prevented || event.isComposing || dialog() || toolDialog() || isTypingTarget(event.target)) return;
+    if (prevented || event.isComposing || dialog() || toolDialog()) return;
     const command = commandFor(event, mac);
-    if (!command) return;
+    if (!command || isTypingTarget(event.target, command)) return;
+    // While a change set is under review the keys move the views and time, and nothing else.
+    if (session.reviewing() && !LOOKING_COMMANDS.has(command) && !command.startsWith("view_")) return;
     event.preventDefault();
     // Holding , or . steps on through the frames.
     if (!event.repeat || command === "previous_frame" || command === "next_frame") runCommand(command);
@@ -478,6 +648,7 @@ export function App(props: { view?: BraneView }) {
       disposed = true;
       window.removeEventListener("keydown", onKeyDown);
       stopAppearance();
+      tracing?.stop();
       compute.dispose();
     });
   });
@@ -496,7 +667,7 @@ export function App(props: { view?: BraneView }) {
       hasGroups: scene.nodes.some((node) => node.type === "group"),
     };
   };
-  const menus = createMemo(() => studioMenus({
+  const menuState = createMemo((): MenuState => ({
     busy: session.busy() !== undefined,
     canOpen: connected() !== undefined && session.can("open"),
     canSave: connected() !== undefined && session.can("save"),
@@ -523,13 +694,32 @@ export function App(props: { view?: BraneView }) {
     playing: playback.playing(),
     selectionKeyed: selectionKeys().length > 0,
     keyedNow: selectionKeys().includes(session.frame()),
+    bars: bars(),
     mac,
-  }, actions));
+  }));
+  const menus = createMemo(() => studioMenus(menuState(), actions));
+  const toolState = createMemo((): ToolState => {
+    const node = modifiable();
+    const scene = session.scene(), units = selectionUnits(scene, session.selection());
+    return {
+      ...menuState(), tool: editing.mainTool().kind, constraint: editing.constraint(), snapping: editing.snapping(), angleSnapping: editing.angleSnapping(),
+      ik: editing.ikMode(), navigation: tool(), offered: new Set(node ? offeredModifiers(node, editing.stack.current(node)) : []),
+      // Bind to Space Warp takes the one selected object with geometry, as its pick does, and wants a warp to bind it to.
+      canBind: units.length === 1 && geometry(scene, units[0]) !== undefined && scene.nodes.some((item) => item.type === "warp"),
+      bindingWarp: bindingWarp(),
+    };
+  });
+  const statusGroups = createMemo(() => statusLineGroups(toolState(), toolActions));
+  const shelves = createMemo(() => shelfTabs(toolState(), toolActions));
+  const toolBox = createMemo(() => toolBoxGroups(toolState(), toolActions));
+  /** The bars View hides, which stay in place (their folds and tab kept) but take no room. */
+  const hiddenBars = () => BARS.filter((bar) => !bars()[bar]).join(" ") || undefined;
 
   const documentLabel = () => {
     const write = session.lastWrite();
     return session.fileName() ?? (write?.kind === "downloaded" ? `${write.name} (downloaded copy)` : `${session.scene().name} (not saved yet)`);
   };
+  const gestures = navigationGestures(mac);
   const shortcutRows = (): InfoRow[] => [
     ["Open a scene", shortcutLabel("open", mac)], ["Save", shortcutLabel("save", mac)], ["Save As", shortcutLabel("save_as", mac)],
     ["Undo", shortcutLabel("undo", mac)], ["Redo", shortcutLabel("redo", mac)],
@@ -539,15 +729,17 @@ export function App(props: { view?: BraneView }) {
     ["Vertex, Edge, Polygon, Element sub-objects (editable meshes)", "1, 2, 4, 5"],
     ["Vertex, Segment, Spline sub-objects (shapes)", "1, 2, 3"],
     ["Select All, None, Invert", [shortcutLabel("select_all", mac), shortcutLabel("select_none", mac), shortcutLabel("select_invert", mac)].join(", ")],
-    ["Select by Name", "H"], ["Add to or take from the selection", `${mac ? "⌘" : "Ctrl"} or Alt + click`],
+    ["Select by Name", "H"], ["Add to the selection (a click on a selected object takes it out)", `${mac ? "⌘" : "Ctrl"} + click or drag`],
+    ["Take from the selection", `${mac ? "⇧⌘" : "Ctrl+Shift"} + click or drag`],
     ["Square base while creating", `${mac ? "⌘" : "Ctrl"} + drag`], ["Cancel creating or moving", "Right-click or Esc"],
     ["Wireframe or shaded, active viewport", "F3"], ["Edged Faces, active viewport", "F4"],
     ["Maximize Viewport Toggle", shortcutLabel("toggle_maximize", mac)], ["Show or hide the home grid", "G"], ["Zoom Extents All", "Z"],
     ["Top, Front, Left, Perspective, Bottom view", "T, F, L, P, B"], ["Look through the selected camera", "C"],
     ["Create Camera From View", shortcutLabel("camera_from_view", mac)], ["Material Editor", "M"],
     ["Render the active viewport", [shortcutLabel("render", mac), "F9"].join(", ")], ["Render Setup", "F10"], ["Environment", "8"],
-    ["Leave Pan View or Arc Rotate", "Esc or right-click"],
-    ["Zoom", "Mouse wheel"], ["Pan", "Middle-button drag"], ["Arc Rotate (Perspective)", "Alt + middle-button drag"],
+    ["Leave Zoom, Pan View or Arc Rotate", "Esc or right-click"],
+    ["Zoom", [...gestures.zoom, `${mac ? "⌃⌥" : "Ctrl+Alt"} + middle-drag`].join("; ")], ["Pan", gestures.pan.join("; ")],
+    ["Arc Rotate (Perspective)", gestures.orbit.join("; ")], ["Keep a pan or an arc rotation to one direction", "Shift with a middle-button drag or a navigation tool's drag"],
   ].map(([label, value]) => ({ label: label!, value: value ?? "" }));
   const systemCheck = () => {
     const box = document.querySelector(".sb-viewports")?.getBoundingClientRect();
@@ -566,11 +758,11 @@ export function App(props: { view?: BraneView }) {
     session.apply(`Import ${name}`, () => placed.scene, placed.ids);
     closeDialog();
     actions.zoomExtentsAll();
-    setNotice(`Imported ${placed.ids.length} object${placed.ids.length === 1 ? "" : "s"} from ${name}.`);
+    setNotice(`Imported ${placed.ids.length} object${placed.ids.length === 1 ? "" : "s"} from ${name}.${placed.notes.map((note) => ` ${note}`).join("")}`);
     return undefined;
   };
   const exportScene = (selectedOnly: boolean) =>
-    gatherExport(session.scene(), { generator: GENERATOR, ...(selectedOnly ? { only: new Set(session.selection()) } : {}) });
+    gatherExport(session.scene(), { generator: GENERATOR, stored: session.stored(), ...(selectedOnly ? { only: new Set(session.selection()) } : {}) });
   const exportModel = (choice: ExportChoice) => {
     const scene = exportScene(choice.selectedOnly);
     const info = EXPORT_FORMATS[choice.format];
@@ -596,41 +788,28 @@ export function App(props: { view?: BraneView }) {
   /** Select by Name lists objects as they hang; a closed group's members are its group, shown as [Name]. */
   const nameEntries = () => treeOrder(session.scene()).flatMap(({ node, depth }) => isObject(node) && !node.hidden && !node.frozen && unitOf(session.scene(), node.id) === node.id
     ? [{ id: node.id, name: node.type === "group" ? `[${node.name}]` : node.name, kind: kindLabel(node), depth }] : []);
-  const toolButton = (label: string, title: string, pressed: () => boolean, run: () => void) =>
-    <Button variant="quiet" size="small" class="sb-tool-button" title={title} aria-pressed={pressed()}
-      data-active={pressed() ? "" : undefined} onClick={run}>{label}</Button>;
-  const tools = <div class="sb-tools" role="toolbar" aria-label="Main toolbar">
-    {toolButton("Link", "Select and Link: drag from an object to its new parent", () => editing.mainTool().kind === "link", actions.selectAndLink)}
-    {toolButton("Unlink", "Unlink Selection", () => false, () => actions.unlinkSelection())}
-    {toolButton("IK", "Interactive IK: moving the end of a chain turns its joints after it", editing.ikMode, () => editing.toggleIk())}
-    <span class="sb-tools-gap" aria-hidden="true" />
-    {toolButton("Select", "Select Object (Q)", () => editing.mainTool().kind === "select", () => choose({ kind: "select" }))}
-    {toolButton("Move", "Select and Move (W)", () => editing.mainTool().kind === "move", () => choose({ kind: "move" }))}
-    {toolButton("Rotate", "Select and Rotate (E)", () => editing.mainTool().kind === "rotate", () => choose({ kind: "rotate" }))}
-    {toolButton("Scale", "Select and Uniform Scale (R)", () => editing.mainTool().kind === "scale", () => choose({ kind: "scale" }))}
-    <span class="sb-tools-gap" aria-hidden="true" />
-    {(["x", "y", "z", "xy", "yz", "zx"] as const).map((axis, index) => toolButton(CONSTRAINT_LABELS[axis],
-      axis.length === 2 ? `Restrict to the ${CONSTRAINT_LABELS[axis]} plane (F8 goes round the planes)` : `Restrict to ${CONSTRAINT_LABELS[axis]} (F${5 + index})`,
-      () => editing.constraint() === axis, () => editing.constrain(axis)))}
-    <span class="sb-tools-gap" aria-hidden="true" />
-    {toolButton("Snap", "Snap to grid points (S)", editing.snapping, () => editing.toggleSnap())}
-    {toolButton("Angle", "Angle Snap, 5° steps (A)", editing.angleSnapping, () => editing.toggleAngleSnap())}
-  </div>;
-
-  return <div class="sb-studio">
-    <MenuBar menus={menus()} tools={tools} />
+  return <div class="sb-studio" data-hidden={hiddenBars()} data-reviewing={session.reviewing() ? "" : undefined}>
+    <header class="sb-top">
+      <MenuBar menus={menus()} />
+      <TopBars status={statusGroups()} shelf={shelves()} onHelp={setHelp} />
+    </header>
     <main class="sb-main">
-      <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()}
+      <ToolBox groups={toolBox()} onHelp={setHelp} />
+      <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()} checker={checkered()}
         grid={session.scene().grid} gridVisible={gridVisible()} active={active()} maximized={maximized()}
-        tool={tool()} editTool={editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay()}
-        onHover={editing.hover} gizmo={editing.gizmo()}
+        tool={tool()} editTool={session.reviewing() ? IDLE_TOOL : editing.pointerTool()} editMode={editing.mainTool().kind} region={editing.region()} overlay={editing.subs.overlay() ?? editing.splines.overlay() ?? editing.lattice.overlay()}
+        onHover={editing.hover} gizmo={session.reviewing() ? undefined : editing.gizmo()}
         cameras={sceneCameras()} cameraSlots={cameras.slots()} onCamera={(slot, id) => cameras.show(slot, id)}
         onEditIdleCancel={() => { if (editing.waiting()) choose({ kind: "select" }); }}
         onActivate={setActive} onView={(slot, state, wheel) => { if (!cameras.navigate(slot, state, wheel === true)) setView(slot, state); }}
         onViewDone={cameras.done} onToggleMaximize={actions.toggleMaximize} onTool={setTool}
         onViewType={changeView} onDisplay={setDisplay} onLayout={onLayout}
-        onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()} />
-      <CommandPanel session={session} tab={panelTab()} creating={editing.creating()} lastCreated={editing.lastCreated()}
+        onRenderer={(info) => { renderer = info; }} onStatus={setNotice} autoKey={session.autoKey()}
+        compute={compute} gesturing={session.gesturing()} playing={playback.playing()} rendering={rendered()} />
+      {/* The Command Panel is as wide as its splitter leaves it, up to all but the viewports' least. */}
+      <Splitter orientation="vertical" class="sb-panel-splitter" label="Width of the Command Panel" value={panelWidth()} direction={-1}
+        min={MIN_PANEL_WIDTH} max={Math.max(MIN_PANEL_WIDTH, window.innerWidth - 400)} onChange={setPanelWidth} onReset={() => setPanelWidth(PANEL_WIDTH)} />
+      <CommandPanel session={session} tab={panelTab()} width={panelWidth()} creating={editing.creating()} lastCreated={editing.lastCreated()} stack={editing.stack} chooseProfile={chooseProfile}
         onTab={(tab) => {
           setPanelTab(tab);
           // Adjust Pivot belongs to the Hierarchy tab, as in the classic panel: leaving the tab ends it.
@@ -639,19 +818,19 @@ export function App(props: { view?: BraneView }) {
         pivotMode={editing.pivotMode()} onPivotMode={editing.setPivotMode} pivotCommands={editing}
         onCreate={(kind) => choose(kind ? { kind: "create", object: kind } : { kind: "select" })}
         creationParams={editing.paramsFor} onCreationParams={editing.setParams} lengthRate={session.scene().grid.spacing / 10}
-        subs={editing.subs} splines={editing.splines} onCollapse={editing.collapseStack}
+        subs={editing.subs} splines={editing.splines} lattice={editing.lattice} onCollapse={editing.collapseStack}
         onSplineTool={(kind) => choose(editing.mainTool().kind === kind ? { kind: "select" } : { kind })} splineTool={editing.mainTool().kind}
         loft={{ ...editing.loft, picking: () => { const current = editing.mainTool(); return current.kind === "pick" ? current.purpose : undefined; },
           editCurve: (loft, kind) => setCurve({ loft, kind }) }} motion={editing.motion}
         ik={{ pickFollow: editing.pickFollow, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_follow"; } }}
         booleans={editing.booleans} onEditUvws={(node, modifier) => setUnwrap({ node, modifier })}
-        warps={{ pickWarp: editing.pickWarp, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_warp"; } }}
-        skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }} />
+        warps={{ pickWarp: editing.pickWarp, picking: bindingWarp }}
+        skin={{ pickBone: editing.pickSkinBone, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_bone"; } }}
+        morph={{ pickTarget: editing.pickMorphTarget, picking: () => { const current = editing.mainTool(); return current.kind === "pick" && current.purpose === "pick_morph"; } }} />
     </main>
     <TimeBar session={session} playback={playback} onTimeConfig={actions.timeConfig} onTrackView={actions.trackView} />
-    <StatusBar selectionLabel={selectionLabel()} status={notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
-      gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} tool={tool()}
-      maximized={maximized() !== undefined} onTool={setTool} onZoomExtentsAll={actions.zoomExtentsAll} onToggleMaximize={actions.toggleMaximize} />
+    <StatusBar selectionLabel={selectionLabel()} status={help() ?? notice() ?? session.status()} documentLabel={documentLabel()} dirty={session.dirty()}
+      gridLabel={`Grid = ${formatLength(session.scene().grid.spacing, session.scene().units)}`} />
     <Switch>
       <Match when={dialog()?.kind === "scene"}>
         <SceneSettingsDialog initial={{ name: session.scene().name, units: session.scene().units, grid: session.scene().grid }}
@@ -684,7 +863,7 @@ export function App(props: { view?: BraneView }) {
           onApply={(time) => { session.apply("Time Configuration", (scene) => setTime(scene, time)); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "environment"}>
-        <EnvironmentDialog initial={session.scene().environment} onClose={closeDialog}
+        <EnvironmentDialog initial={session.scene().environment} onClose={closeDialog} chooseHdri={chooseHdri}
           onApply={(environment) => { session.apply("Environment", (scene) => setEnvironment(scene, environment)); closeDialog(); }} />
       </Match>
       <Match when={dialog()?.kind === "discard"}>
@@ -734,15 +913,21 @@ export function App(props: { view?: BraneView }) {
           onRemove={(name) => session.apply(`Delete Named Selection Set ${name}`, (scene) => removeSelectionSet(scene, name))} />
       </Match>
     </Switch>
+    <Show when={changes()}>
+      <ApplyChangesWindow session={session} canOpen={connected() !== undefined && session.can("open")} interrupt={editing.interrupt} onNotice={setNotice} onClose={() => setChanges(false)} />
+    </Show>
     <Show when={materialEditor()}><MaterialEditor session={session} slots={materials} onClose={() => setMaterialEditor(false)} /></Show>
-    <Show when={trackView()}><TrackView session={session} onClose={() => setTrackView(false)} /></Show>
-    <Show when={unwrap()}>{(open) =>
-      <UnwrapEditor session={session} nodeId={open().node} modifierId={open().modifier} onClose={() => setUnwrap(undefined)} />}
+    <Show when={trackView()}><TrackView session={session} undo={actions.undo} redo={actions.redo} onClose={() => setTrackView(false)} /></Show>
+    <Show when={unwrap()} keyed>{(open) =>
+      <UnwrapEditor session={session} nodeId={open.node} modifierId={open.modifier} checker={checkered().has(open.node)}
+        onChecker={(on) => setChecker(open.node, on)} onClose={() => setUnwrap(undefined)} />}
     </Show>
     <Show when={curve()}>{(open) => <CurveWindow session={session} loft={open().loft} kind={open().kind} onClose={() => setCurve(undefined)} />}</Show>
     <Show when={frameOpen() ? rendering() : undefined}>{(shown) =>
       <FrameBuffer result={shown().result} viewLabel={shown().label} canSave={connected() !== undefined && session.can("export")}
-        onSave={saveImage} onClose={() => setFrameOpen(false)}
+        // Closing the window stops a trace, and a range under way, keeping what they have.
+        onSave={saveImage} onClose={() => { tracing?.stop(); if (busy) stopSequence = true; setFrameOpen(false); }}
+        trace={shown().trace ? { ...shown().trace!, ...(shown().frames ? {} : { onStop: () => tracing?.stop() }) } : undefined}
         sequence={shown().frames ? {
           count: shown().frames!.length, total: shown().total ?? shown().frames!.length, running: shown().running === true,
           shown: shown().shown ?? 0, frame: shown().frames![shown().shown ?? 0]?.frame ?? 0,

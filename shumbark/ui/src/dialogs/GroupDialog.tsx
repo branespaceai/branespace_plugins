@@ -1,4 +1,5 @@
-import { Button, DialogWindow, TextField } from "@brane-uikit";
+import { Button, TextField } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createSignal, Show } from "solid-js";
 import { validName } from "../document/nodes";
 

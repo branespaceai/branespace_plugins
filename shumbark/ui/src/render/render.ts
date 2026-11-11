@@ -5,19 +5,20 @@
  * fit a fixed pixel budget. Renders keep the width the viewport shows, so a different output shape adds or
  * loses height. A render waits for its maps' pictures to decode first.
  */
-import { ACESFilmicToneMapping, AgXToneMapping, DoubleSide, NeutralToneMapping, NoToneMapping, PCFShadowMap, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
+import { ACESFilmicToneMapping, AgXToneMapping, BasicShadowMap, DoubleSide, LinearToneMapping, Mesh, NeutralToneMapping, WebGLRenderer, type ToneMapping as ThreeToneMapping } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import type { RenderSettings, Scene, ToneMapping } from "../document/scene";
+import { exposureScale, type RenderSettings, type Scene, type ToneMapping } from "../document/scene";
 import { MapTextures } from "../textures/cache";
 import { MAP_SLOTS } from "../textures/maps";
 import { horizontalFov, verticalFov } from "../viewports/cameraViews";
 import { viewCamera, type ViewCamera } from "../viewports/camera";
 import { cameraFrame, type ViewState } from "../viewports/views";
+import { GLARE_SHARE, GlarePass } from "./glare";
 import { captureReflections } from "./reflections";
-import { buildRenderScene, type RenderScene } from "./renderScene";
+import { buildRenderScene, fitSunShadows, type RenderScene } from "./renderScene";
 
 /** Procedural maps in renders, pixels a side. */
 export const RENDER_MAP_SIZE = 1024;
@@ -26,8 +27,9 @@ export const SUPERSAMPLE_PIXELS = 3840 * 2160;
 /** An automatic occlusion radius is this share of the size of what renders. */
 export const AUTOMATIC_OCCLUSION = 0.04;
 
+/** No tone mapping clips at white, as three.js's linear mapping does; unlike none, it applies the exposure too. */
 const TONE_MAPPERS: Readonly<Record<ToneMapping, ThreeToneMapping>> = {
-  none: NoToneMapping, neutral: NeutralToneMapping, agx: AgXToneMapping, filmic: ACESFilmicToneMapping,
+  none: LinearToneMapping, neutral: NeutralToneMapping, agx: AgXToneMapping, filmic: ACESFilmicToneMapping,
 };
 
 export interface RenderResult {
@@ -40,6 +42,8 @@ export interface RenderResult {
   readonly supersample: number;
   /** Whether the background was left out. */
   readonly transparent: boolean;
+  /** The Path Tracer's samples a pixel; scanline renders have none. */
+  readonly samples?: number;
 }
 
 export class RenderError extends Error {}
@@ -66,12 +70,23 @@ export const occlusionRadius = (settings: Pick<RenderSettings, "occlusionRadius"
   settings.occlusionRadius ?? Math.max(1e-3, built.bounds.radius * 2 * AUTOMATIC_OCCLUSION);
 
 /** One WebGL context with its map textures, kept for every frame of a sequence; a single render makes and drops one. */
+/** three.js's output shader reads the rendered picture with this line. */
+const OUTPUT_READ = "gl_FragColor = texture2D( tDiffuse, vUv );";
+/**
+ * three.js's output shader with the light it reads held at the largest half float: the picture is rendered into
+ * half floats, where light above 65,504 is infinite, which Neutral and Filmic tone mapping turn black.
+ */
+export const heldOutput = (shader: string): string => shader.replace(OUTPUT_READ, `${OUTPUT_READ}\n\t\t\tgl_FragColor.rgb = min( gl_FragColor.rgb, vec3( 65504.0 ) );`);
+const LOST = "The graphics card stopped the render; the scene or its shadow maps may be too heavy for it.";
+
 export class FrameRenderer {
   readonly #surface = document.createElement("canvas");
   readonly #renderer: WebGLRenderer;
   readonly #textures: MapTextures;
   readonly #limit: number;
   readonly #maxTexture: number;
+  /** Set when the graphics card takes the context away: a render then draws nothing. */
+  #lost = false;
 
   /** Throws a RenderError when the browser cannot create a WebGL2 context. */
   constructor() {
@@ -80,6 +95,7 @@ export class FrameRenderer {
     } catch {
       throw new RenderError("This browser could not create a WebGL2 context to render with.");
     }
+    this.#surface.addEventListener("webglcontextlost", () => { this.#lost = true; });
     const gl = this.#renderer.getContext();
     const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number>;
     this.#maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
@@ -91,6 +107,7 @@ export class FrameRenderer {
     const start = performance.now();
     const { width, height } = settings;
     const renderer = this.#renderer, textures = this.#textures;
+    if (this.#lost) throw new RenderError(LOST);
     if (width > this.#limit || height > this.#limit) throw new RenderError(`This browser renders at most ${this.#limit} pixels on a side.`);
     for (const material of scene.materials) for (const slot of MAP_SLOTS) textures.channel(material, slot);
     await textures.ready();
@@ -101,15 +118,20 @@ export class FrameRenderer {
       renderer.setPixelRatio(1);
       renderer.setSize(drawWidth, drawHeight, false);
       renderer.shadowMap.enabled = settings.shadows;
-      renderer.shadowMap.type = PCFShadowMap;
+      // Plain depths, which softShadows.ts softens by each light's size.
+      renderer.shadowMap.type = BasicShadowMap;
       renderer.toneMapping = TONE_MAPPERS[settings.toneMapping];
-      renderer.toneMappingExposure = 2 ** settings.exposure;
+      renderer.toneMappingExposure = exposureScale(settings);
       renderer.setClearColor(0x000000, settings.transparent ? 0 : 1);
       const built = buildRenderScene(scene, {
-        shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture, textures,
+        shadows: settings.shadows, frame: cameraFrame(view), orthographic: view.kind === "ortho", transparent: settings.transparent, maxShadowSize: this.#maxTexture,
+        shadowQuality: settings.shadowQuality, textures,
       });
+      // three.js tilts bumps with the height across a pixel; a supersampled pixel is smaller, so its bumps grow to match.
+      if (factor > 1) built.scene.traverse((object) => { if (object instanceof Mesh) for (const surface of [object.material].flat()) if (surface.bumpMap) surface.bumpScale *= factor; });
       disposables.push(built, captureReflections(renderer, built));
       const camera = renderCamera(view, viewportAspect, width / height, built.bounds.center.length() + built.bounds.radius);
+      if (settings.shadows) fitSunShadows(built, camera);
       // The scene renders into a buffer that keeps light above white; ambient occlusion darkens it, and the
       // output pass maps it to the screen's range with the tone mapping and exposure.
       const composer = new EffectComposer(renderer);
@@ -129,10 +151,17 @@ export class FrameRenderer {
         occlusion.blendIntensity = settings.occlusionStrength / 100;
         composer.addPass(occlusion);
       }
+      if (settings.glare > 0) {
+        const glare = new GlarePass(drawWidth, drawHeight, (settings.glare / 100) * GLARE_SHARE);
+        disposables.push(glare);
+        composer.addPass(glare);
+      }
       const output = new OutputPass();
+      output.material.fragmentShader = heldOutput(output.material.fragmentShader);
       disposables.push(output);
       composer.addPass(output);
       composer.render();
+      if (this.#lost) throw new RenderError(LOST);
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;

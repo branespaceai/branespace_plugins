@@ -1,10 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { cloneNodes, instancesOf, makeUnique, removeNodes, removeSelectionSet, setParam, setSelectionSet, setTransform } from "../../src/document/edits";
-import { nodeFromJson, type ObjectNode, type PrimitiveNode, type SceneNode } from "../../src/document/nodes";
+import { type ObjectNode, type PrimitiveNode, type SceneNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson as nodeToJsonOf } from "../../src/document/nodeJson";
+import { setRangeTypes } from "../../src/animation/tracks";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { addModifier } from "../../src/document/stack";
 
 const box = (id: string) => nodeFromJson({ id, kind: "box", name: `Box${id.slice(1).padStart(3, "0")}`, color: "#1a9a70" });
@@ -63,5 +65,12 @@ describe("instances and references", () => {
     expect(makeUnique(unique, ["n1"])).toBe(unique);
     const three = cloneNodes(scene, ["n1"], "instance").scene;
     expect(instancesOf(removeNodes(three, new Set(["n2"])), "n1")).toEqual(["n3"]);
+  });
+
+  it("share the out-of-range types of the tracks they share", () => {
+    const animated = nodeFromJson({ ...nodeToJsonOf(box("n1")), animation: { params: { height: [[0, 10], [10, 30]] } } });
+    const session = sessionWith(cloneNodes(sceneOf(animated), ["n1"], "instance").scene);
+    session.apply("Loop", (scene) => setRangeTypes(scene, [{ node: "n1", kind: "param", key: "height" }], "loop", "loop"));
+    expect((node(session.scene(), "n2") as ObjectNode).animation?.ranges).toEqual({ "param/height": ["loop", "loop"] });
   });
 });

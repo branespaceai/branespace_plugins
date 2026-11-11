@@ -31,6 +31,20 @@ describe("Render Setup", () => {
     button("Render").click();
     expect(applied).toEqual([[{ ...initial, exposure: 1.5, transparent: true }, true]]);
   });
+
+  it("names the quality level the renderer's settings match, Custom once one of them is changed", () => {
+    const applied: Omit<RenderSettings, "extra">[] = [];
+    const { extra: _, ...initial } = DEFAULT_RENDER;
+    mount(() => <RenderSetupDialog initial={{ ...initial, shadowQuality: 2 }} time={{ start: 0, end: 100 }} viewLabel="Perspective" onApply={(settings) => applied.push(settings)} onClose={() => undefined} />);
+    const shown = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent;
+    // Shadow maps twice their size, antialiasing and occlusion: High for the scanline renderer.
+    expect([shown("Quality"), shown("Shadow maps")]).toEqual(["High", "Double size"]);
+    check("Antialiasing").click();
+    expect(shown("Quality")).toBe("Custom");
+    check("Antialiasing").click();
+    button("Apply").click();
+    expect([shown("Quality"), applied[0]?.shadowQuality]).toEqual(["High", 2]);
+  });
 });
 
 describe("Environment", () => {

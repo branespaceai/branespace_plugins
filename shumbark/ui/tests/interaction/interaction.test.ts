@@ -2,11 +2,12 @@
 import { createSpecs } from "../../src/app/editing";
 import { Ray, Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type PrimitiveNode } from "../../src/document/nodes";
+import { type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { defaults } from "../../src/geometry/objects/params";
 import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 import {
@@ -182,6 +183,22 @@ describe("pointer tools", () => {
     const positions = session.scene().nodes.map((node) => (node as PrimitiveNode).transform.position);
     expect(positions).toEqual([[10, 20, 0], [70, 20, 0]]);
     expect(session.undoLabel()).toBe("Move 2 Objects");
+  });
+
+  it("take an object out of the selection with Ctrl and Shift, a click or a region, moving nothing", () => {
+    const session = sessionWith(box("n1"), box("n2", 60));
+    session.select(["n1", "n2"]);
+    const move = transformTool(context(session), "move");
+    const shaded = { display: homeDisplay("perspective"), subtract: true };
+    // Pressing a selected object takes it out; an unselected one is left alone; neither press drags.
+    expect([move.down(pointer(top, 160, 100, shaded)), session.selection()]).toEqual([false, ["n1"]]);
+    expect([move.down(pointer(top, 160, 100, shaded)), session.selection()]).toEqual([false, ["n1"]]);
+    const select = selectTool(context(session));
+    session.select(["n1", "n2"]);
+    select.down(pointer(top, 130, 10, { subtract: true }));
+    select.move(pointer(top, 190, 190, { subtract: true }));
+    select.up(pointer(top, 190, 190, { subtract: true }));
+    expect([session.selection(), session.scene().nodes.map((node) => (node as PrimitiveNode).transform.position)]).toEqual([["n1"], [[0, 0, 0], [60, 0, 0]]]);
   });
 });
 

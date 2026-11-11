@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { render } from "solid-js/web";
 import { createSignal, Show } from "solid-js";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type LightNode, type PrimitiveNode } from "../../src/document/nodes";
-import { DocumentSession } from "../../src/document/session";
+import { type LightNode, type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
+import { DocumentSession } from "../../src/app/session";
 import { defaults, type ParamValues } from "../../src/geometry/objects/params";
-import { createSpecs, type CreateKind } from "../../src/app/editing";
+import { createSpecs, createStackEntries, type CreateKind } from "../../src/app/editing";
 import { createSubObjects } from "../../src/app/subobjects";
 import { createSplineEditing } from "../../src/app/splines";
 import { collapseNodes } from "../../src/document/editmesh";
@@ -30,12 +31,13 @@ function mount(tab: PanelTab, creating?: CreateKind) {
   const [params, setParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const subs = createSubObjects(session, () => undefined, () => false);
   const splines = createSplineEditing(session, () => undefined, () => false);
+  const stack = createStackEntries(session);
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated="n1"
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
-    subs={subs} splines={splines} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
+    subs={subs} splines={splines} stack={stack} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={() => undefined} onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
     pivotMode="objects" onPivotMode={() => undefined} pivotCommands={new Proxy({}, { get: () => () => undefined }) as PivotCommands} />, root);
   return { root, session, params, subs };
 }
@@ -175,15 +177,15 @@ describe("Command Panel", () => {
     const { root, session } = mount("modify");
     session.apply("Create FSpot001", (scene) => addNode(scene, nodeFromJson({ id: "n2", kind: "spot_light", name: "FSpot001" })), ["n2"]);
     const titles = () => [...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""));
-    expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Transform"]);
+    expect(titles()).toEqual(["Name", "General Parameters", "Spotlight Parameters", "Attenuation", "Shadow Parameters", "Light Profile", "Transform"]);
     expect(root.querySelector('.sb-name-color input[type="color"]')).toBeNull();
     const inputs = root.querySelectorAll<HTMLInputElement>(".sb-spinner-input");
-    // Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size and Sample Range, then the transform's nine.
-    expect(inputs.length).toBe(15);
-    inputs[1]!.focus();
-    inputs[1]!.value = "50";
-    inputs[1]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    inputs[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Kelvin, Intensity, Multiplier, Hotspot, Falloff, Decay Start, Shadow Map Size, Sample Range and Light Radius, then the transform's nine.
+    expect(inputs.length).toBe(18);
+    inputs[3]!.focus();
+    inputs[3]!.value = "50";
+    inputs[3]!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    inputs[3]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     const spot = () => session.scene().nodes[1] as LightNode;
     expect([spot().params.hotspot, spot().params.falloff, session.undoLabel()]).toEqual([50, 50.5, "Change Hotspot (degrees)"]);
     const checks = [...root.querySelectorAll<HTMLLabelElement>(".sb-command-panel .sb-check")];
@@ -208,10 +210,19 @@ describe("Command Panel", () => {
   it("switches the Create panel between geometry, lights and cameras", () => {
     const { root } = mount("create", "omni");
     const types = () => [...root.querySelectorAll(".sb-object-types button")].map((button) => button.textContent);
-    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Omni"]);
+    expect(types()).toEqual(["Target Spot", "Free Spot", "Target Direct", "Free Direct", "Target Area", "Free Area", "Omni", "Daylight"]);
     expect([...root.querySelectorAll(".sb-rollout-header")].map((title) => title.textContent?.replace(/^[−+]/, ""))).toEqual(["Object Type", "Name", "General Parameters", "Attenuation", "Shadow Parameters"]);
-    [...root.querySelectorAll<HTMLButtonElement>(".sb-categories button")].find((button) => button.textContent === "Cameras")!.click();
-    expect(types()).toEqual(["Target", "Free"]);
+    // The category is a dropdown, which names the one shown.
+    const trigger = root.querySelector<HTMLButtonElement>(".sb-create-category [aria-label='Category']")!;
+    expect(trigger.textContent).toBe("Lights");
+    const press = (target: Element, type: string) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: "mouse" }));
+    press(trigger, "pointerdown");
+    const options = [...document.querySelectorAll('[role="option"]')];
+    expect(options.map((option) => option.textContent)).toEqual(["Geometry", "Shapes", "Compound", "Particles", "Lights", "Cameras", "Helpers", "Space Warps", "Systems"]);
+    const cameras = options.find((option) => option.textContent === "Cameras")!;
+    press(cameras, "pointerdown");
+    press(cameras, "pointerup");
+    expect([types(), trigger.textContent]).toEqual([["Target", "Free"], "Cameras"]);
   });
 
   it("lets a parametric object's vertices, edges and polygons be edited from the Modify panel", () => {

@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { Color, CubeTexture, DirectionalLight, Fog, MixOperation, Sphere, SRGBColorSpace, Vector3, type FogExp2, type Group, type Mesh, type MeshPhongMaterial } from "three";
+import { Color, CubeTexture, DirectionalLight, Fog, MixOperation, PointLight, Sphere, SpotLight, SRGBColorSpace, Vector3, type FogExp2, type Group, type Mesh, type MeshPhongMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { assignMaterial, setEnvironment, updateMaterial } from "../../src/document/edits";
 import { MATERIAL_PARAMS, withMap, type Material } from "../../src/document/materials";
-import { nodeFromJson } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { DEFAULT_SKY, newScene, type Scene } from "../../src/document/scene";
 import { defaults } from "../../src/geometry/objects/params";
 import { occlusionRadius, supersampling } from "../../src/render/render";
@@ -93,6 +93,23 @@ describe("the world of a render", () => {
     const light = built.scene.children.find((child) => child instanceof DirectionalLight) as DirectionalLight;
     expect([light.castShadow, light.shadow.mapSize.x, light.shadow.radius]).toEqual([true, 2048, 7]);
     built.dispose();
+  });
+
+  it("keeps an object beside a spot or omni light in its shadow map, whose near plane lies across where the map looks", () => {
+    const ball = (id: string, radius: number, position: [number, number, number]) => nodeFromJson({ id, kind: "sphere", name: `Sphere ${id}`, color: "#1a9a70", params: { radius }, transform: { position } });
+    // A small ball beside the light, some 72 degrees from straight down, shadows a large one further on.
+    const balls = [ball("n1", 4, [34.5, -34.5, 48.3]), ball("n2", 18, [-32.1, 32.1, 17.7])];
+    const at = { position: [60, -60, 60] };
+    const spot = nodeFromJson({ id: "l1", kind: "spot_light", name: "FSpot001", params: { shadows: true, hotspot: 148, falloff: 150 }, transform: at });
+    const omni = nodeFromJson({ id: "l1", kind: "omni_light", name: "Omni001", params: { shadows: true }, transform: at });
+    // The small ball begins 7.7 below the spot light, and 21.5 out along the cube faces that see it from the omni light.
+    for (const [light, nearest] of [[spot, 7.7], [omni, 21.5]] as const) {
+      const scene: Scene = { ...newScene(), nodes: [...balls, light] };
+      const built = buildRenderScene(scene, { shadows: true, frame: perspective(scene) });
+      const shining = built.scene.children.find((child) => child instanceof SpotLight || child instanceof PointLight) as SpotLight | PointLight;
+      expect([shining.castShadow, shining.shadow.camera.near < nearest]).toEqual([true, true]);
+      built.dispose();
+    }
   });
 
   it("supersamples as much as fits, and works an occlusion radius out from the size of what renders", () => {

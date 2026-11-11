@@ -50,8 +50,8 @@ remain in place. Third-party code and assets retain their own licenses; this
 repository-wide declaration does not relicense them. Distributable plugin packages
 must carry the applicable license text and third-party notices.
 
-The approved source layout allows 62 tracked top-level entries: 59 plugin
-folders and the README.md, .gitignore and LICENSE metadata files. This includes
-provider.vllm under the owner's corrected 62-entry approval of 2026-10-26.
-This bounded root layout choice does not exempt plugin internals from their
-structural rules.
+The repository root is an approved exception to the limit of 15 entries per
+directory: it holds the plugin source folders beside the README.md, .gitignore
+and LICENSE metadata files. On 2026-11-10 the project owner approved that it
+grows with the catalog, to hundreds of plugin folders, with no fixed count.
+This exception does not exempt plugin internals from their structural rules.

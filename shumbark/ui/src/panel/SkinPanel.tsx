@@ -1,9 +1,9 @@
 import { Button } from "@brane-uikit";
 import { For, Show } from "solid-js";
 import type { GeometryNode } from "../document/nodes";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 import { nodeById } from "../hierarchy/links";
-import { addSkin, removeSkin, removeSkinBone, setEnvelope } from "../hierarchy/skin";
+import { addSkin, removeSkin, removeSkinBone, setEnvelope, useEnvelopes } from "../hierarchy/skin";
 import { Rollout } from "./Rollout";
 import { Spinner } from "./Spinner";
 
@@ -15,7 +15,8 @@ export interface SkinCommands {
 
 /**
  * The Modify tab's Skin rollout: Add Skin binds the object where it stands; its bones, each bound where it stood
- * when added; the envelopes' Inner and Outer reach; and Remove Skin.
+ * when added; Use Envelopes, for a skin that came with weights from a file; the envelopes' Inner and Outer reach;
+ * and Remove Skin.
  */
 export function SkinRollout(props: { session: DocumentSession; node: GeometryNode; commands?: SkinCommands; lengthRate: number }) {
   const { session } = props;
@@ -36,6 +37,10 @@ export function SkinRollout(props: { session: DocumentSession; node: GeometryNod
       </ul>
       <Show when={props.commands}>{(commands) =>
         <Button variant="secondary" size="small" aria-pressed={commands().picking()} onClick={() => commands().pickBone()}>Add Bone</Button>}
+      </Show>
+      <Show when={skin().weights}>
+        <p class="sb-panel-note">The vertices keep the weights the file gave them; the envelopes weigh them once the mesh has other vertices.</p>
+        <Button variant="quiet" size="small" onClick={() => apply("Use Envelopes for", (scene) => useEnvelopes(scene, props.node.id))}>Use Envelopes</Button>
       </Show>
       <Spinner label="Inner:" value={skin().inner} min={0} max={1e7} rate={props.lengthRate}
         onCommit={(inner) => apply("Envelope of", (scene) => setEnvelope(scene, props.node.id, inner, Math.max(inner, skin().outer)))} />

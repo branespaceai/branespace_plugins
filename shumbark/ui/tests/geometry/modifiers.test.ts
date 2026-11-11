@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { evaluateNode, UNKNOWN_MODIFIER_NOTE } from "../../src/document/evaluate";
-import { nodeFromJson, type Modifier, type PrimitiveNode } from "../../src/document/nodes";
+import { type Modifier, type PrimitiveNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { faceCount, meshBounds, signedVolume, uniqueEdges, vertexCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
 import { bend, noise, skew, spherify, stretch, taper, twist } from "../../src/geometry/modifiers/deformers";
 import { meshSmooth } from "../../src/geometry/modifiers/meshsmooth";

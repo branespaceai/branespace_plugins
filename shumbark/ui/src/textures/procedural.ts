@@ -5,7 +5,7 @@
  * three.js data textures read it.
  */
 import { hex, num, text, type ParamValues } from "../geometry/objects/params";
-import type { MaterialMap } from "./maps";
+import type { MaterialMap, MonoChannel } from "./maps";
 
 export const BAKE_SIZE = 512;
 
@@ -108,10 +108,33 @@ export function patternOf(map: MaterialMap): Pattern {
 }
 
 /**
- * The map's tile as RGBA pixels. Colour maps can be blended over a colour by an amount, as a material's
- * Diffuse Color map is over its diffuse colour; height maps (for Bump) carry the pattern's brightness.
+ * How a channel reads one level from each point of a map, 0 to 1: the channel of the picture `mono` names (its
+ * brightness by default), inverted or not; below full amount blended over `from`, the level the material's own
+ * parameter gives; and for Glossiness turned into roughness, one less the level, at least 0.03.
  */
-export function bakeMap(map: MaterialMap, options: { size?: number; height?: boolean; over?: { color: number; amount: number } } = {}): Uint8ClampedArray {
+export interface Levels {
+  readonly mono?: MonoChannel;
+  readonly invert?: boolean;
+  readonly blend?: { readonly from: number; readonly amount: number };
+  readonly rough?: boolean;
+}
+
+/** A pixel's level by `levels`, as a 0-255 channel. */
+export function levelOf(r: number, g: number, b: number, a: number, levels: Levels): number {
+  const mono = levels.mono ?? "intensity";
+  let value = (mono === "red" ? r : mono === "green" ? g : mono === "blue" ? b : mono === "alpha" ? a : 0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (levels.invert) value = 1 - value;
+  if (levels.blend) value = levels.blend.from + (value - levels.blend.from) * levels.blend.amount;
+  if (levels.rough) value = Math.max(0.03, 1 - value);
+  return Math.min(255, Math.max(0, value * 255));
+}
+
+/**
+ * The map's tile as RGBA pixels. Colour maps can be blended over a colour by an amount, as a material's
+ * Diffuse Color map is over its diffuse colour; channels that read levels (Bump among them) get one level a
+ * pixel in all three channels.
+ */
+export function bakeMap(map: MaterialMap, options: { size?: number; levels?: Levels; over?: { color: number; amount: number } } = {}): Uint8ClampedArray {
   const size = options.size ?? BAKE_SIZE;
   const pattern = patternOf(map);
   const under = options.over ? rgb(options.over.color) : undefined;
@@ -120,8 +143,8 @@ export function bakeMap(map: MaterialMap, options: { size?: number; height?: boo
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
       let value = pattern((x + 0.5) / size, (y + 0.5) / size);
-      if (options.height) {
-        const light = 0.2126 * value[0] + 0.7152 * value[1] + 0.0722 * value[2];
+      if (options.levels) {
+        const light = levelOf(value[0], value[1], value[2], 255, options.levels);
         value = [light, light, light];
       } else if (under) {
         value = mix(under, value, amount);

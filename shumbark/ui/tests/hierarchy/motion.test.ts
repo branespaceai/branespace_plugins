@@ -1,13 +1,14 @@
 // @vitest-environment node
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { sceneAt } from "../../src/document/animation";
 import { cloneNodes, removeNodes, setTransform } from "../../src/document/edits";
-import { nodeFromJson, type CameraNode, type ObjectNode, type PrimitiveNode, type SceneNode } from "../../src/document/nodes";
+import { type CameraNode, type ObjectNode, type PrimitiveNode, type SceneNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, SceneError, type Scene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
-import { trackRows } from "../../src/document/tracks";
+import { DocumentSession } from "../../src/app/session";
+import { trackRows } from "../../src/animation/tracks";
 import { controllerRefusal, removeController, setController, setControllerParam } from "../../src/hierarchy/controllers";
 import { linkNodes } from "../../src/hierarchy/linking";
 import { inWorld, worldMatrix } from "../../src/hierarchy/links";

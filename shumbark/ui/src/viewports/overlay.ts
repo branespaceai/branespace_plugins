@@ -2,8 +2,8 @@
  * The overlay for sub-object editing, drawn in every viewport whatever its shading: vertex ticks (selected ones
  * red), the mesh's edges with the selected ones red, or the selected polygons tinted red. A spline shows its
  * knots (each spline's first one larger, in white) with the handles of the selected Bezier knots in green, or its
- * segments with the selected segments or splines red. What a click would pick under the pointer shows in yellow
- * on top.
+ * segments with the selected segments or splines red. An FFD's control points show as vertex ticks joined by
+ * its lattice in orange. What a click would pick under the pointer shows in yellow on top.
  */
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
@@ -24,6 +24,7 @@ const HOVER = 0xffd400;
 const EDGE = 0xc8c8c8;
 const HANDLE = 0x5fd35f;
 const FIRST = 0xffffff;
+const LATTICE = 0xff8c1a;
 
 export interface MeshOverlay {
   readonly kind?: "mesh";
@@ -34,6 +35,8 @@ export interface MeshOverlay {
   readonly items: ReadonlySet<number>;
   /** What a click would pick under the pointer. */
   readonly hovered?: ReadonlySet<number>;
+  /** Lines between vertices, in pairs, drawn under the ticks: an FFD's lattice. */
+  readonly wires?: Uint32Array;
 }
 export interface SplineOverlay {
   readonly kind: "spline";
@@ -66,7 +69,8 @@ export class SubObjectOverlay {
       this.root.matrixWorldNeedsUpdate = true;
       if (overlay.kind === "spline") this.#add(...splineMarks(overlay.node, overlay.level, overlay.items));
       else {
-        const { node, level, items } = overlay;
+        const { node, level, items, wires } = overlay;
+        if (wires) this.#add(lines([...wires].flatMap((vertex) => [...node.mesh.positions.subarray(vertex * 3, vertex * 3 + 3)]), LATTICE));
         if (level === "vertex") this.#add(ticks(node.mesh, items));
         else if (level === "edge") this.#add(...edges(node.mesh, items));
         else this.#add(faces(node.mesh, items, PICKED, 0.45));

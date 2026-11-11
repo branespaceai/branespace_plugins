@@ -1,14 +1,16 @@
 /** Pure scene edits; each returns a new scene and shares every node it does not change. */
-import type { ParamValue } from "../geometry/objects/params";
+import { text, type ParamValue } from "../geometry/objects/params";
 import { releaseFor, targetsOf, withTargets } from "../hierarchy/controllers";
 import { dropEmptyGroups, relink } from "../hierarchy/linking";
 import { ancestorsOf, parentOf } from "../hierarchy/links";
-import { keepSpotCone, targetName } from "./lights";
+import { skinWithout } from "../hierarchy/skin";
+import { profileGrid, type LightProfile } from "../textures/ies";
+import { fitIntensity, keepLightUnits, keepSpotCone, targetName } from "./lights";
 import { namedMaterials, type Material } from "./materials";
 import {
-  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
+  isGeometry, isObject, nextNodeId, nextNodeName, type GeometryNode, type Instance, type LoftNode, type ObjectNode, type PrimitiveNode, type SceneNode, type Transform,
 } from "./nodes";
-import { sameFog, sameRenderSettings, sameSky, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
+import { sameEnvironment, sameRenderSettings, type Environment, type GridSettings, type RenderSettings, type Scene, type Units } from "./scene";
 
 export function setSettings(scene: Scene, settings: { name: string; units: Units; grid: GridSettings }): Scene {
   const { name, units, grid } = settings;
@@ -29,7 +31,6 @@ export function addNode(scene: Scene, node: SceneNode): Scene {
 export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
   if (!scene.nodes.some((node) => chosen.has(node.id))) return scene;
   const ids = withTargets(scene, chosen);
-  const release = releaseFor(scene, ids);
   const orphans = new Map<string, string | undefined>();
   const left = new Set<string>();
   for (const node of scene.nodes) {
@@ -44,7 +45,42 @@ export function removeNodes(scene: Scene, chosen: ReadonlySet<string>): Scene {
     if (parent !== undefined && !ids.has(parent)) left.add(parent);
   }
   const relinked = relink(scene, orphans);
-  return release(pruneMaterials(dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left)));
+  // Group heads the deletion leaves empty go too, so references are let go of against everything that went.
+  const remaining = dropEmptyGroups({ ...relinked, nodes: relinked.nodes.filter((node) => !ids.has(node.id)) }, left);
+  const kept = new Set(remaining.nodes.map((node) => node.id));
+  const gone = new Set(scene.nodes.map((node) => node.id).filter((id) => !kept.has(id)));
+  const selectionSets = remaining.selectionSets.map((set) => (set.nodes.some((id) => gone.has(id)) ? { ...set, nodes: set.nodes.filter((id) => !gone.has(id)) } : set));
+  return releaseFor(scene, gone)(pruneMaterials({ ...remaining, selectionSets, nodes: remaining.nodes.map((node) => forget(node, gone)) }));
+}
+
+/**
+ * `node` without its references to the deleted `ids`: the object an IK chain's end follows, skin bones, space warp
+ * bindings and the shapes a loft follows (it keeps its copies of them). Ids are given out again, so a reference left
+ * behind would reach a later object; named selection sets let go of them too (see removeNodes).
+ */
+function forget(node: SceneNode, ids: ReadonlySet<string>): SceneNode {
+  if (isObject(node) && node.ik?.follow !== undefined && ids.has(node.ik.follow)) {
+    const { follow: _, ...ik } = node.ik;
+    node = { ...node, ik } as SceneNode;
+  }
+  if (!isGeometry(node)) return node;
+  let next: GeometryNode = node;
+  if (next.skin?.bones.some((bone) => ids.has(bone.node))) next = { ...next, skin: skinWithout(next.skin, (bone) => !ids.has(bone.node)) };
+  if (next.warps?.some((id) => ids.has(id))) {
+    const warps = next.warps.filter((id) => !ids.has(id));
+    if (warps.length) next = { ...next, warps };
+    else { const { warps: _, ...rest } = next; next = rest as GeometryNode; }
+  }
+  if (next.type === "loft") {
+    const loose = <S extends { readonly node?: string }>(source: S): S => {
+      if (source.node === undefined || !ids.has(source.node)) return source;
+      const { node: _, ...rest } = source;
+      return rest as S;
+    };
+    const path = loose(next.path), sections = next.sections.map(loose);
+    if (path !== next.path || sections.some((section, index) => section !== (next as LoftNode).sections[index])) next = { ...next, path, sections };
+  }
+  return next;
 }
 
 /**
@@ -97,9 +133,9 @@ export function setMaterialName(scene: Scene, id: string, name: string): Scene {
 /** The environment's colours, sky and fog; leaving `sky` or `fog` out takes it away. */
 export function setEnvironment(scene: Scene, environment: Omit<Environment, "extra">): Scene {
   const current = scene.environment;
-  const { background, ambient, sky, fog } = environment;
-  if (background === current.background && ambient === current.ambient && sameSky(sky, current.sky) && sameFog(fog, current.fog)) return scene;
-  return { ...scene, environment: { extra: current.extra, background, ambient, ...(sky ? { sky } : {}), ...(fog ? { fog } : {}) } };
+  const { background, ambient, sky, fog, hdri } = environment;
+  const next = { background, ambient, ...(sky ? { sky } : {}), ...(fog ? { fog } : {}), ...(hdri ? { hdri } : {}) };
+  return sameEnvironment({ ...next, extra: {} }, { ...current, extra: {} }) ? scene : { ...scene, environment: { extra: current.extra, ...next } };
 }
 
 /** The render settings; leaving `occlusionRadius` out lets the render work the radius out. */
@@ -141,7 +177,24 @@ export function setParam(scene: Scene, id: string, key: string, value: ParamValu
   return updateObject(scene, id, (node) => {
     if (node.type === "mesh" || node.type === "group" || node.type === "target" || node.params[key] === value) return node;
     const params = { ...node.params, [key]: value };
-    return { ...node, params: node.type === "light" && node.kind === "spot" ? keepSpotCone(params, key) : params };
+    if (node.type !== "light") return { ...node, params };
+    const coned = node.kind === "spot" ? keepSpotCone(params, key) : params;
+    return { ...node, params: keepLightUnits(node.kind, node.params, coned, key, profileGrid(node.profile)?.flux) };
+  });
+}
+
+/**
+ * Gives an omni or spot light a light profile, or takes its profile away. A light in candela or lumens takes the
+ * profile's own intensity in them, so that it shines as the fixture the file measured.
+ */
+export function setLightProfile(scene: Scene, id: string, profile: LightProfile | undefined): Scene {
+  return updateObject(scene, id, (node) => {
+    if (node.type !== "light" || (node.kind !== "omni" && node.kind !== "spot") || node.profile?.sha256 === profile?.sha256) return node;
+    const { profile: _, ...rest } = node;
+    if (!profile) return rest;
+    const grid = profileGrid(profile), units = text(node.params, "units");
+    const intensity = !grid ? undefined : units === "candela" ? grid.peak : units === "lumens" ? grid.peak * grid.flux : undefined;
+    return { ...rest, profile, ...(intensity === undefined ? {} : { params: { ...node.params, intensity: fitIntensity(intensity) } }) };
   });
 }
 

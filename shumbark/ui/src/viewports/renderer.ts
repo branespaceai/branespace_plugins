@@ -1,6 +1,9 @@
-/** One WebGL2 context drawing every viewport through scissor rectangles, only when something changed. */
+/**
+ * One WebGL2 context drawing every viewport through scissor rectangles, only when something changed. A viewport
+ * showing the Path Tracer's live picture, which lies under the canvas, is drawn clear but for what lies over it.
+ */
 import {
-  AmbientLight, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments,
+  AmbientLight, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, MeshBasicMaterial,
   OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer,
 } from "three";
 import { viewCamera, type ViewCamera } from "./camera";
@@ -10,8 +13,8 @@ import { GIZMO_LAYER, TransformGizmo, type GizmoState } from "./gizmo";
 import { GroupBoxes } from "./groupBoxes";
 import { ICON_LAYER, SceneIcons } from "./icons";
 import type { SlotRect } from "./layout";
-import { aimDefaultLight, DEFAULT_LIGHTING, SceneLights } from "./lighting";
-import { objectLayers, SceneObjects } from "./objects";
+import { aimDefaultLight, DEFAULT_LIGHTING, SceneLights } from "../render/lighting";
+import { OBJECT_LAYERS, objectLayers, SceneObjects } from "./objects";
 import { OVERLAY_LAYER, SubObjectOverlay, type Overlay } from "./overlay";
 import { cameraFrame, homeDisplay, pixelsPerUnit, viewFrame, viewType, type ViewDisplay, type ViewState } from "./views";
 
@@ -49,6 +52,9 @@ export class ViewportRenderer {
   /** Default lighting follows each viewport's camera until the scene has lights, which then replace it, as in the classic modeller. */
   readonly #key = new DirectionalLight(0xffffff);
   readonly #fill = new DirectionalLight(0xffffff);
+  /** Draws the objects' depth alone, under what is drawn over a live picture. */
+  readonly #depthOnly = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
+  #live: number | undefined;
   #rects: readonly SlotRect[] = [];
   #states: readonly ViewState[] = [];
   #displays: readonly ViewDisplay[] = [];
@@ -110,9 +116,9 @@ export class ViewportRenderer {
     displays.forEach((display, slot) => { if (display !== previous[slot]) this.invalidate(slot); });
   }
 
-  /** Show the scene's objects, lights and cameras with the selection highlighted; redraws only when something visible changed. */
-  setObjects(scene: SceneDocument, selection: readonly string[]): void {
-    const objects = this.#objects.sync(scene, selection);
+  /** Show the scene's objects, lights and cameras with the selection highlighted (and `checker`'s objects checkered); redraws only when something visible changed. */
+  setObjects(scene: SceneDocument, selection: readonly string[], checker?: ReadonlySet<string>): void {
+    const objects = this.#objects.sync(scene, selection, checker);
     const icons = this.#icons.sync(scene, selection);
     const groups = this.#groups.sync(scene, selection);
     const lights = this.#lights.sync(scene);
@@ -128,6 +134,14 @@ export class ViewportRenderer {
   /** The transform gizmo, or none. */
   setGizmo(gizmo: GizmoState | undefined): void {
     if (this.#gizmo.sync(gizmo)) this.invalidate();
+  }
+
+  /** The viewport whose live Path Tracer picture shows under the canvas, or none. */
+  setLive(slot: number | undefined): void {
+    if (slot === this.#live) return;
+    if (this.#live !== undefined) this.invalidate(this.#live);
+    this.#live = slot;
+    if (slot !== undefined) this.invalidate(slot);
   }
 
   /** How far the shown objects extend from the origin; picking cameras use it to match the drawn ones. */
@@ -173,6 +187,7 @@ export class ViewportRenderer {
     this.#lights.dispose();
     this.#overlay.dispose();
     this.#gizmo.dispose();
+    this.#depthOnly.dispose();
     this.#renderer.dispose();
   }
 
@@ -199,17 +214,28 @@ export class ViewportRenderer {
       const state = this.#states[rect.slot];
       if (!this.#dirty.has(rect.slot) || !state || rect.width < 1 || rect.height < 1) continue;
       const y = this.#height - rect.y - rect.height;
+      const live = rect.slot === this.#live;
       renderer.setViewport(rect.x, y, rect.width, rect.height);
       renderer.setScissor(rect.x, y, rect.width, rect.height);
+      renderer.setClearAlpha(live ? 0 : 1);
       renderer.clear();
       const { camera, frame } = this.#camera(state, rect);
-      const plane = gridPlaneFor(viewType(state));
-      const grid = this.#grids.get(plane);
-      if (grid && this.#gridVisible) {
-        grid.minor.visible = pixelsPerUnit(state, rect.height) * this.#gridSpacing >= MIN_MINOR_SPACING_PX;
-        camera.layers.enable(PLANE_LAYERS[plane]);
+      if (live) {
+        // The objects' depth first, so that what lies behind them stays hidden over the picture too.
+        camera.layers.set(OBJECT_LAYERS.smooth);
+        this.#scene.overrideMaterial = this.#depthOnly;
+        renderer.render(this.#scene, camera);
+        this.#scene.overrideMaterial = null;
+        camera.layers.set(0);
+      } else {
+        const plane = gridPlaneFor(viewType(state));
+        const grid = this.#grids.get(plane);
+        if (grid && this.#gridVisible) {
+          grid.minor.visible = pixelsPerUnit(state, rect.height) * this.#gridSpacing >= MIN_MINOR_SPACING_PX;
+          camera.layers.enable(PLANE_LAYERS[plane]);
+        }
       }
-      for (const layer of objectLayers(this.#displays[rect.slot] ?? homeDisplay(viewType(state)))) camera.layers.enable(layer);
+      for (const layer of objectLayers(this.#displays[rect.slot] ?? homeDisplay(viewType(state)), live)) camera.layers.enable(layer);
       camera.layers.enable(ICON_LAYER);
       camera.layers.enable(OVERLAY_LAYER);
       camera.layers.enable(GIZMO_LAYER);

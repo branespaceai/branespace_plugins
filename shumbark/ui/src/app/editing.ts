@@ -3,15 +3,19 @@
  * change (the objects, or only their pivots or geometry), the selection rectangle and the Create panel's values,
  * with the commands that act on the selection: linking, grouping, pivots and editable splines among them.
  */
-import { createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal, on } from "solid-js";
 import { addLoftShape, booleanDepth, createBoolean, createLoft, setLoftPath, shapeOf, type BooleanMode, type LoftMode } from "../document/compound";
 import { cloneNodes, geometry, removeNodes, setFlag, type CloneMode } from "../document/edits";
 import type { MotionSlot } from "../document/animation";
 import { collapseNodes } from "../document/editmesh";
 import { BONE_KIND, BONE_PARAMS, isAimedKind, isPlaceKind, placeLabel, placeSpecs, type PlaceKind } from "../document/lights";
-import { BOOLEAN_KIND, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH } from "../document/nodes";
+import { evaluateNode, stackInput } from "../document/evaluate";
+import { BOOLEAN_KIND, isGeometry, isObject, isShapeNode, LOFT_KIND, MAX_BOOLEAN_DEPTH, type GeometryNode } from "../document/nodes";
+import { addModifierAbove, currentEntry, offeredModifiers, setMorphChannel } from "../document/stack";
 import { BOOLEAN_PARAMS } from "../geometry/mesh/csg";
-import type { DocumentSession } from "../document/session";
+import { freeSlot, MORPH_CHANNELS } from "../geometry/modifiers/morph";
+import { MODIFIERS, type ModifierKind } from "../geometry/modifiers/registry";
+import type { DocumentSession } from "./session";
 import { closeGroups, detachNodes, explodeNodes, groupNodes, isGroupHead, openGroups, selectionUnits, ungroupNodes } from "../hierarchy/groups";
 import { controllerRefusal, setController } from "../hierarchy/controllers";
 import { linkNodes } from "../hierarchy/linking";
@@ -37,6 +41,7 @@ import {
   type CloneRequest, type Constraint, type PivotMode, type PointerTool, type ToolContext, type TransformMode, type ViewportPointer,
 } from "../interaction/tools";
 import type { GizmoHandle, GizmoState } from "../viewports/gizmo";
+import { createLatticeEditing } from "./lattice";
 import { ATTACH_SHAPE_PROMPT, createSplineEditing, REFINE_PROMPT } from "./splines";
 import { createSubObjects } from "./subobjects";
 
@@ -93,6 +98,36 @@ export function constraintPrompt(constraint: Constraint): string {
     : `Moves and rotations follow the ${CONSTRAINT_LABELS[constraint]} axis.`;
 }
 
+/** Each object's current stack entry in the Modify panel, shared with the shelf's modifier buttons. */
+export interface StackEntries {
+  current(node: GeometryNode): string;
+  choose(node: GeometryNode, id: string): void;
+  /** Adds a modifier just above the current entry and makes it current, when it fits there. */
+  add(node: GeometryNode, kind: ModifierKind): boolean;
+  /** Back to the top of every stack, for a new or opened document, whose objects get the same ids again. */
+  reset(): void;
+}
+
+/** The entries start at the top of each stack; the one chosen stays current while it is there. */
+export function createStackEntries(session: DocumentSession): StackEntries {
+  const [entries, setEntries] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const choose = (node: GeometryNode, id: string) => setEntries(new Map(entries()).set(node.id, id));
+  return {
+    current: (node) => currentEntry(node, entries().get(node.id)),
+    choose,
+    reset: () => setEntries(new Map()),
+    add: (node, kind) => {
+      const current = currentEntry(node, entries().get(node.id));
+      if (!offeredModifiers(node, current).includes(kind)) return false;
+      const { modifierId } = addModifierAbove(session.scene(), node, kind, current);
+      if (!modifierId) return false;
+      session.apply(`Add ${MODIFIERS[kind].label}`, (scene) => addModifierAbove(scene, node, kind, current).scene);
+      choose(node, modifierId);
+      return true;
+    },
+  };
+}
+
 export function createEditing(session: DocumentSession, prompt: (text: string) => void, hooks: { cloneOptions?: (request: CloneRequest) => void } = {}) {
   const [mainTool, setMainTool] = createSignal<MainTool>({ kind: "select" });
   const [snapping, setSnapping] = createSignal(false);
@@ -101,6 +136,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const [constraint, setConstraint] = createSignal<Constraint>("xy");
   const [pivotMode, setPivotMode] = createSignal<PivotMode>("objects");
   const [region, setRegion] = createSignal<{ slot: number; region: Region; line?: boolean }>();
+  const stack = createStackEntries(session);
   const [params, setAllParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const [lastCreated, setLastCreated] = createSignal<string>();
   const paramsFor = (kind: CreateKind) => params()[kind] ?? defaults(createSpecs(kind));
@@ -108,8 +144,13 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   const interrupt = () => pointerTool().cancel();
   const subs = createSubObjects(session, prompt, interrupt);
   const splines = createSplineEditing(session, prompt, interrupt);
-  /** Sub-object editing in progress: of an editable mesh, or of an editable spline. */
-  const subContext = () => subs.context() ?? splines.context();
+  const lattice = createLatticeEditing(session, stack, prompt, interrupt);
+  // One sub-object level at a time: the control points end an editable mesh's or spline's own level, and
+  // choosing one of those ends the control points.
+  createEffect(on(lattice.on, (now) => { if (now) { subs.stop(); splines.stop(); } }, { defer: true }));
+  createEffect(on(() => subs.level() ?? splines.level(), (level) => { if (level) lattice.stop(); }, { defer: true }));
+  /** Sub-object editing in progress: of an FFD's control points, an editable mesh or an editable spline. */
+  const subContext = () => lattice.context() ?? subs.context() ?? splines.context();
   const [gizmoHover, setGizmoHover] = createSignal<GizmoHandle>();
   /** The transform gizmo, while Move, Rotate or Scale is on and something is selected. */
   const gizmo = createMemo((): GizmoState | undefined => {
@@ -129,6 +170,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     // Creating objects ends sub-object editing, as in the classic modeller.
     if (next.kind === "create" && subs.level()) subs.setLevel(undefined);
     if (next.kind === "create" && splines.level()) splines.setLevel(undefined);
+    if (next.kind === "create") lattice.stop();
     setMainTool(next);
     const tool = next.kind === "select" ? selectTool(context) : next.kind === "link" ? linkTool(context)
       : next.kind === "attach" ? attachTool(context, () => choose({ kind: "select" }))
@@ -254,7 +296,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
   };
 
   return {
-    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, subContext,
+    mainTool, choose, creating, pointerTool, interrupt, region, lastCreated, paramsFor, subs, splines, lattice, subContext, stack,
     /** Pick Path and Pick Target, and which of them waits for a click. */
     motion: {
       pick: pickSource,
@@ -314,6 +356,7 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     hover: (pointer: ViewportPointer | undefined) => {
       subs.hover(pointer);
       splines.hover(pointer);
+      lattice.hover(pointer);
       const shown = gizmo();
       const handle = shown && pointer ? gizmoHandleAt(shown, pointer) : undefined;
       if (handle !== gizmoHover()) setGizmoHover(handle);
@@ -342,6 +385,35 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
           if (skin.bones.some((bone) => bone.node === id)) return { done: false, problem: `${picked.name} is in the skin already.` };
           session.apply(`Add ${picked.name} to ${owner.name}`, (edited) => addSkinBone(edited, owner.id, id), [owner.id], { autoKey: false });
           return { done: false, problem: `Added ${picked.name}; click more bones, or right-click to stop.` };
+        },
+      } });
+    },
+    /**
+     * Pick Object: waits for a click on the object a new channel of the selected object's Morph blends towards. The
+     * channel keeps how far it moves each vertex, each mesh in its object's own space, so it needs as many vertices.
+     */
+    pickMorphTarget: (modifierId: string) => {
+      interrupt();
+      const current = mainTool();
+      if (current.kind === "pick" && current.purpose === "pick_morph") return choose(current.then);
+      const units = selectionUnits(session.scene(), session.selection());
+      const owner = units.length === 1 ? geometry(session.scene(), units[0]) : undefined;
+      if (!owner?.modifiers.some((entry) => entry.id === modifierId && entry.type === "modifier" && entry.kind === "morph")) return prompt("Select the object with the Morph first.");
+      choose({ kind: "pick", purpose: "pick_morph", then: current.kind === "pick" ? current.then : current, request: {
+        prompt: `Pick Object: click the object for ${owner.name} to morph towards, one with as many vertices; right-click or Esc stops.`,
+        take: (id) => {
+          const scene = session.scene();
+          const self = geometry(scene, owner.id), picked = nodeById(scene, id);
+          const entry = self?.modifiers.find((item) => item.id === modifierId);
+          if (!self || entry?.type !== "modifier") return { done: true, problem: "The Morph is gone." };
+          if (!picked || !isGeometry(picked) || id === owner.id) return { done: false, problem: "Click another object with a mesh." };
+          const base = stackInput(self, modifierId).positions, target = evaluateNode(picked).mesh.positions;
+          if (target.length !== base.length) return { done: false, problem: `${picked.name} has ${target.length / 3} vertices; ${owner.name} has ${base.length / 3} where its Morph takes them.` };
+          const slot = freeSlot(entry.channels);
+          if (slot === undefined) return { done: true, problem: `The Morph has all ${MORPH_CHANNELS} channels in use.` };
+          const deltas = Float32Array.from(target, (value, at) => value - base[at]!);
+          session.apply(`Pick ${picked.name} for ${owner.name}`, (edited) => setMorphChannel(edited, owner.id, modifierId, { slot, name: picked.name, deltas }), [owner.id], { autoKey: false });
+          return { done: true, problem: `Channel ${slot} blends ${owner.name} towards ${picked.name}: set how much of it in the Morph rollout.` };
         },
       } });
     },
@@ -406,8 +478,14 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
     },
     setParams: (kind: CreateKind, values: ParamValues) => setAllParams({ ...params(), [kind]: values }),
     /** Delete takes the selected sub-objects while a sub-object level is chosen, otherwise the selected objects. */
-    deleteSelection: () => (subs.context() ? subs.deleteItems() : splines.context() ? splines.deleteItems() : deleteObjects()),
-    convertToMesh: onSelection((ids) => { session.apply(`Convert ${describe(ids)} to Editable Mesh`, (scene) => collapseNodes(scene, ids, true)); }),
+    deleteSelection: () => (subs.context() ? subs.deleteItems() : splines.context() ? splines.deleteItems()
+      : lattice.context() ? prompt("An FFD's control points stay; Reset puts them back where the lattice puts them.") : deleteObjects()),
+    // A particle system's particles come and go with the frames; Snapshot (Mesh) keeps them as they stand.
+    convertToMesh: onSelection((ids) => {
+      const kept = ids.filter((id) => session.scene().nodes.find((node) => node.id === id)?.type !== "particles");
+      if (kept.length < ids.length) prompt("Particle systems are not converted; Tools > Snapshot with Mesh keeps their particles as a mesh.");
+      if (kept.length) session.apply(`Convert ${describe(kept)} to Editable Mesh`, (scene) => collapseNodes(scene, kept, true));
+    }),
     convertToSpline: () => splines.convert(),
     collapseStack: (id: string) => {
       interrupt();
@@ -454,12 +532,17 @@ export function createEditing(session: DocumentSession, prompt: (text: string) =
       const frozen = flagged("frozen");
       if (frozen.length > 0) session.apply("Unfreeze All", (scene) => setFlag(scene, frozen, "frozen", false));
     },
-    selectAll: () => { interrupt(); if (subs.context()) subs.selectAll(); else if (splines.context()) splines.selectAll(); else session.select(session.scene().nodes.map((node) => node.id)); },
-    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else if (splines.context()) splines.selectNone(); else session.select([]); },
+    selectAll: () => {
+      interrupt();
+      if (subs.context()) subs.selectAll(); else if (splines.context()) splines.selectAll(); else if (lattice.context()) lattice.selectAll();
+      else session.select(session.scene().nodes.map((node) => node.id));
+    },
+    selectNone: () => { interrupt(); if (subs.context()) subs.selectNone(); else if (splines.context()) splines.selectNone(); else if (lattice.context()) lattice.selectNone(); else session.select([]); },
     selectInvert: () => {
       interrupt();
       if (subs.context()) return subs.selectInvert();
       if (splines.context()) return splines.selectInvert();
+      if (lattice.context()) return lattice.selectInvert();
       const current = new Set(session.selection());
       session.select(session.scene().nodes.filter((node) => !current.has(node.id)).map((node) => node.id));
     },

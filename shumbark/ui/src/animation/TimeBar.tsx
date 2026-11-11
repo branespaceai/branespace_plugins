@@ -2,8 +2,9 @@ import { Button, ContextMenu } from "@brane-uikit";
 import { For, Show, type JSX } from "solid-js";
 import { TANGENT_LABELS, TANGENTS } from "../document/animation";
 import { deleteKeys, keyFramesOf, moveKeys, setKeyTangents } from "../document/keying";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import type { Playback } from "./playback";
+import { Tip } from "../chrome/Tip";
 
 /** The ruler's labelled step: a round number of frames, about a tenth of the segment. */
 export function rulerStep(length: number): number {
@@ -57,8 +58,10 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     session.setFrame(frameAt(event));
     event.preventDefault();
   };
-  const onTrackMove = (event: PointerEvent) => { if (scrubbing === event.pointerId) session.setFrame(frameAt(event)); };
-  const onTrackUp = (event: PointerEvent) => { if (scrubbing === event.pointerId) scrubbing = undefined; };
+  // The track takes a key mark's drag too, the pointer captured on it: the marks are made again as their keys move.
+  const onTrackMove = (event: PointerEvent) => { if (scrubbing === event.pointerId) session.setFrame(frameAt(event)); else onMarkMove(event); };
+  const onTrackUp = (event: PointerEvent) => { if (scrubbing === event.pointerId) scrubbing = undefined; onMarkUp(event); };
+  const onTrackCancel = (event: PointerEvent) => { if (scrubbing === event.pointerId) scrubbing = undefined; onMarkCancel(event); };
 
   // A key mark drags the selection's keys at its frame; the move is one undo step.
   let dragging: { readonly pointerId: number; readonly from: number; readonly ids: readonly string[]; readonly gesture: Gesture } | undefined;
@@ -69,7 +72,7 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     playback.stop();
     const ids = session.selection();
     dragging = { pointerId: event.pointerId, from: frame, ids, gesture: session.gesture(`Move Keys at Frame ${frame}`) };
-    capture(event);
+    try { track.setPointerCapture(event.pointerId); } catch { /* not capturable; moves over the track still reach it */ }
   };
   const onMarkMove = (event: PointerEvent) => {
     const drag = dragging;
@@ -82,18 +85,24 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     dragging.gesture.commit();
     dragging = undefined;
   };
+  /** A drag the browser takes away leaves the keys where they were. */
+  const onMarkCancel = (event: PointerEvent) => {
+    if (dragging?.pointerId !== event.pointerId) return;
+    dragging.gesture.cancel();
+    dragging = undefined;
+  };
   const keysAt = (frame: number, label: string, edit: (ids: readonly string[]) => Parameters<DocumentSession["apply"]>[1]) => {
     const ids = session.selection();
     session.apply(label, edit(ids));
   };
 
   const control = (label: string, title: string, path: string, run: () => void, pressed?: () => boolean) =>
-    <Button variant="quiet" size="small" class="sb-time-button" title={title} aria-label={label} aria-pressed={pressed?.()} onClick={run}>{glyph(path)}</Button>;
+    <Tip as={Button} variant="quiet" size="small" class="sb-time-button" tip={title} aria-label={label} aria-pressed={pressed?.()} onClick={run}>{glyph(path)}</Tip>;
 
   return <div class="sb-timebar" data-auto-key={session.autoKey() ? "" : undefined}>
     <div class="sb-time-controls" role="toolbar" aria-label="Animation">
-      <Button variant="quiet" size="small" class="sb-auto-key" title="Auto Key (N): edits key the current frame" aria-pressed={session.autoKey()}
-        data-active={session.autoKey() ? "" : undefined} onClick={() => session.setAutoKey(!session.autoKey())}>Auto Key</Button>
+      <Tip as={Button} variant="quiet" size="small" class="sb-auto-key" tip="Auto Key (N): edits key the current frame" aria-pressed={session.autoKey()}
+        data-active={session.autoKey() ? "" : undefined} onClick={() => session.setAutoKey(!session.autoKey())}>Auto Key</Tip>
       {control("Go to Start", "Go to Start (Home)", GLYPHS.start, playback.goToStart)}
       {control("Previous Frame", "Previous Frame (,)", GLYPHS.previous, playback.previousFrame)}
       <Show when={playback.playing()} fallback={control("Play", "Play (/)", GLYPHS.play, playback.play)}>
@@ -108,7 +117,7 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
     </div>
     <div class="sb-time-track" ref={track} role="slider" tabindex="0" aria-label="Time slider" aria-valuemin={time().start} aria-valuemax={time().end}
       aria-valuenow={session.frame()} aria-valuetext={`Frame ${session.frame()} of ${time().end}`}
-      onPointerDown={onTrackDown} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackUp}
+      onPointerDown={onTrackDown} onPointerMove={onTrackMove} onPointerUp={onTrackUp} onPointerCancel={onTrackCancel}
       onKeyDown={(event) => {
         if (!onTrack(event)) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -123,9 +132,11 @@ export function TimeBar(props: { session: DocumentSession; playback: Playback; o
       </For>
       <For each={marks()}>{(frame) =>
         <ContextMenu>
-          <ContextMenu.Trigger as="span" class="sb-key-mark" style={{ left: place(frame) }} data-current={frame === session.frame() ? "" : undefined}
-            title={`Keys at frame ${frame}: drag to move them, right-click for more`}
-            onPointerDown={onMarkDown(frame)} onPointerMove={onMarkMove} onPointerUp={onMarkUp} onPointerCancel={onMarkUp} />
+          {/* The mark is both the context menu's trigger and the tooltip's. */}
+          <Tip as={(trigger: Record<string, unknown>) => <ContextMenu.Trigger as="span" {...trigger} />}
+            class="sb-key-mark" style={{ left: place(frame) }} data-current={frame === session.frame() ? "" : undefined}
+            tip={`Keys at frame ${frame}: drag to move them, right-click for more`} placement="top"
+            onPointerDown={onMarkDown(frame)} />
           <ContextMenu.Portal>
             <ContextMenu.Content class="br-popup br-menu sb-menu" aria-label={`Keys at frame ${frame}`}>
               <ContextMenu.Item class="br-menu-item sb-menu-item" textValue="Delete Keys"

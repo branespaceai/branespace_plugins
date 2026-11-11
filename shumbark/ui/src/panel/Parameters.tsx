@@ -1,7 +1,7 @@
 import { For } from "solid-js";
 import type { Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
-import type { ParamSpec, ParamValue, ParamValues } from "../geometry/objects/params";
+import type { DocumentSession, Gesture } from "../app/session";
+import { cleanText, type ParamSpec, type ParamValue, type ParamValues } from "../geometry/objects/params";
 import { Spinner, type SpinnerDrag } from "./Spinner";
 
 export interface ParametersProps {
@@ -78,7 +78,11 @@ export function Parameters(props: ParametersProps) {
         return <label class="sb-text-row" data-keyed={props.keyed?.(spec.key) ? "" : undefined}>
           <span>{spec.label}:</span>
           <textarea class="br-input sb-text-param" rows={3} maxLength={spec.max ?? 1000} value={String(props.values[spec.key] ?? spec.default)}
-            onChange={(event) => { const value = event.currentTarget.value; if (value !== props.values[spec.key]) commit(spec, value); }}
+            onChange={(event) => {
+              const value = cleanText(spec, event.currentTarget.value);
+              if (value !== event.currentTarget.value) event.currentTarget.value = value;
+              if (value !== props.values[spec.key]) commit(spec, value);
+            }}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) event.currentTarget.blur(); }} />
         </label>;
       }

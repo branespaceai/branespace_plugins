@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
-import type { DocumentSession, Gesture } from "../document/session";
-import { keyId, moveKeyTimes, scaleKeyTimes, type KeyRef, type TrackRow } from "../document/tracks";
+import type { DocumentSession, Gesture } from "../app/session";
+import { keyId, moveKeyTimes, scaleKeyTimes, type KeyRef, type TrackRow } from "./tracks";
 import { along, at, type Span } from "./editGeometry";
 
 export type KeyTool = "move" | "scale";

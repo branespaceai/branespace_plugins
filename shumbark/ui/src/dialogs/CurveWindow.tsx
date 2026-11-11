@@ -2,7 +2,7 @@ import { Button } from "@brane-uikit";
 import { createSignal, For, Show } from "solid-js";
 import { setDeformation } from "../document/compound";
 import type { LoftNode } from "../document/nodes";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { FLAT_SCALE, FLAT_TWIST, type Curve } from "../geometry/shapes/loft";
 import { Spinner } from "../panel/Spinner";
 import { FloatingWindow } from "./FloatingWindow";
@@ -46,17 +46,22 @@ export function CurveWindow(props: { session: DocumentSession; loft: string; kin
   const onMove = (event: PointerEvent) => {
     if (!drag) return;
     const { low, high } = range();
-    const percent = ((event.clientX - drag.box.left - PAD) / (drag.box.width - 2 * PAD)) * 100;
-    const value = low + ((drag.box.bottom - PAD - event.clientY) / (drag.box.height - 2 * PAD)) * (high - low);
+    // The plot scales with its window: the pointer is measured in the plot's own units.
+    const x = ((event.clientX - drag.box.left) / Math.max(1, drag.box.width)) * WIDTH;
+    const y = ((event.clientY - drag.box.top) / Math.max(1, drag.box.height)) * HEIGHT;
+    const percent = ((x - PAD) / (WIDTH - 2 * PAD)) * 100;
+    const value = low + ((HEIGHT - PAD - y) / (HEIGHT - 2 * PAD)) * (high - low);
     const next = place(drag.base, drag.index, percent, value);
     drag.gesture.update((scene) => setDeformation(scene, props.loft, props.kind, { points: next }));
   };
   const onUp = () => { drag?.gesture.commit(); drag = undefined; };
+  /** A drag the browser takes away leaves the curve as it was. */
+  const onCancel = () => { drag?.gesture.cancel(); drag = undefined; };
   const point = () => points()[Math.min(selected(), points().length - 1)];
   return <FloatingWindow title={`${label}: ${loft()?.name ?? "Loft"}`} initial={{ x: 200, y: 90 }} class="sb-curve-window" onClose={props.onClose}>
     <Show when={loft()} fallback={<p class="sb-panel-note">The loft is gone.</p>}>
       <svg class="sb-curve-plot" width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${label} curve`}
-        onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
         <line class="sb-curve-axis" x1={PAD} x2={WIDTH - PAD} y1={toY(props.kind === "scale" ? 100 : 0)} y2={toY(props.kind === "scale" ? 100 : 0)} />
         <polyline class="sb-curve-line" points={points().map(([x, y]) => `${toX(x)},${toY(y)}`).join(" ")} />
         <For each={points()}>{([x, y], index) =>

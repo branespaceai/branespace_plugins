@@ -33,6 +33,8 @@ export function captureReflections(renderer: WebGLRenderer, built: RenderScene):
     for (const surface of mesh.material) {
       if (!surface.envMap) continue;
       surface.envMap = target.texture;
+      // The cube holds the light as the camera saw it, a picture round the scene at its full strength.
+      surface.envMapIntensity = 1;
       surface.needsUpdate = true;
     }
   }

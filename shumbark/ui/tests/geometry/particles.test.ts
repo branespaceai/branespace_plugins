@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { sceneAt } from "../../src/document/animation";
+import { removeNodes } from "../../src/document/edits";
 import { evaluateNode } from "../../src/document/evaluate";
-import { nodeFromJson, type GeometryNode, type SceneNode } from "../../src/document/nodes";
+import { type GeometryNode, type SceneNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
 import { faceCount, type PolyMesh } from "../../src/geometry/mesh/polymesh";
+import { gatherExport } from "../../src/files/exchange/formats";
 import { bindingRefusal, bindWarp, unbindWarp, worldMesh } from "../../src/hierarchy/world";
 
 /** One drop at a time (Count 1 over a Life of 100), straight down at 10 a frame from an emitter at the origin. */
@@ -47,6 +50,41 @@ describe("particle systems", () => {
     // A deflector off to the side is missed.
     const aside = { ...scene, nodes: scene.nodes.map((node) => (node.id === "n3" ? warp("n3", "deflector", { width: 10, length: 10 }, [500, 0, -50]) : node)) };
     expect(height(shown(aside, 10))).toBeCloseTo(-100 + 0.5, 3);
+  });
+
+  it("come to rest on a Deflector they can no longer leave, and show in exports", () => {
+    // One drop that lives 1000 frames, falling onto a deflector 50 below.
+    const resting = (bounce: number) => {
+      const scene = sceneOf(spray({ life: 1000 }), warp("n2", "gravity", { strength: 1 }), warp("n3", "deflector", { width: 1000, length: 1000, bounce }, [0, 0, -50]));
+      return bindWarp(bindWarp(scene, "n1", "n2"), "n1", "n3");
+    };
+    // At rest a drop points down on the deflector, its corners' mean half a unit above it.
+    for (const frame of [10, 500]) expect(height(shown(resting(0), frame))).toBeCloseTo(-49.5, 3);
+    expect(height(shown(resting(0.5), 500))).toBeCloseTo(-49.5, 2);
+    const exported = gatherExport(sceneAt(resting(0), 10), { generator: "test" });
+    expect(faceCount(exported.meshes.find((mesh) => mesh.name === "Spray001")!.mesh)).toBe(4);
+  });
+
+  it("slide off a Deflector's edge when Wind pushes them along it, and fall on from there", () => {
+    // Wind turned to blow along +X, as hard as Gravity pulls down, onto a 40 by 40 deflector 50 below.
+    const wind = nodeFromJson({ id: "n4", kind: "wind", name: "Wind001", params: { strength: 1 }, transform: { position: [0, 0, 0], rotation: [0, -90, 0] } });
+    const scene = sceneOf(spray({ life: 1000 }), warp("n2", "gravity", { strength: 1 }), warp("n3", "deflector", { width: 40, length: 40, bounce: 0 }, [0, 0, -50]), wind);
+    const bound = ["n2", "n3", "n4"].reduce((current, id) => bindWarp(current, "n1", id), scene);
+    // Sliding, the drop lies along the way it moves, on the deflector; past its edge it falls.
+    expect(Math.abs(height(shown(bound, 10)) + 50)).toBeLessThan(1);
+    expect(height(shown(bound, 100))).toBeLessThan(-200);
+  });
+
+  it("let go of a space warp that is deleted, so a later object with its id is not bound", () => {
+    const scene = bindWarp(sceneOf(spray(), warp("n2", "gravity", { strength: 1 })), "n1", "n2");
+    expect((removeNodes(scene, new Set(["n2"])).nodes[0] as GeometryNode).warps).toBeUndefined();
+  });
+
+  it("make each snowflake of twelve convex kites, six a side", () => {
+    const snow = nodeFromJson({ id: "n1", kind: "snow", name: "Snow001", color: "#ffffff", params: { count: 1, life: 100, speed: 1, flake_size: 4 } });
+    const flake = shown(sceneOf(snow), 10);
+    expect(faceCount(flake)).toBe(12);
+    expect(Array.from({ length: 12 }, (_, face) => flake.faceStarts[face + 1]! - flake.faceStarts[face]!)).toEqual(Array(12).fill(4));
   });
 
   it("move bound surfaces with Ripple, refuse bindings that do nothing, and round-trip through the file", () => {

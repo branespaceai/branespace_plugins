@@ -35,10 +35,11 @@ export const ORTHO_AXES: Record<OrthoType, { readonly right: Vec3; readonly up: 
   right: { right: [0, 1, 0], up: [0, 0, 1] },
 };
 
-export type ShadedStyle = "smooth" | "facets";
+/** "traced" shows the Path Tracer's picture, refining live (see render/liveTrace.ts), one viewport at a time. */
+export type ShadedStyle = "smooth" | "facets" | "traced";
 export type Shading = ShadedStyle | "wireframe";
-export const SHADINGS: readonly Shading[] = ["smooth", "facets", "wireframe"];
-export const SHADING_LABELS: Record<Shading, string> = { smooth: "Smooth + Highlights", facets: "Facets + Highlights", wireframe: "Wireframe" };
+export const SHADINGS: readonly Shading[] = ["smooth", "facets", "wireframe", "traced"];
+export const SHADING_LABELS: Record<Shading, string> = { smooth: "Smooth + Highlights", facets: "Facets + Highlights", wireframe: "Wireframe", traced: "Path Traced" };
 /**
  * How a viewport draws objects. It belongs to the viewport, not its camera, so switching the view keeps it;
  * the shaded style is remembered while the viewport shows wireframes, so F3 toggles back to it.
@@ -46,6 +47,11 @@ export const SHADING_LABELS: Record<Shading, string> = { smooth: "Smooth + Highl
 export interface ViewDisplay { readonly wireframe: boolean; readonly shaded: ShadedStyle; readonly edgedFaces: boolean }
 
 export const shadingOf = (display: ViewDisplay): Shading => (display.wireframe ? "wireframe" : display.shaded);
+export const pathTraced = (display: ViewDisplay | undefined): boolean => display?.shaded === "traced" && !display.wireframe;
+/** The viewports' displays with one changed; Path Traced in one gives the others smooth shading, as one viewport traces at a time. */
+export function withDisplay(displays: readonly ViewDisplay[], slot: number, display: ViewDisplay): ViewDisplay[] {
+  return displays.map((item, index) => (index === slot ? display : display.shaded === "traced" && item.shaded === "traced" ? { ...item, shaded: "smooth" } : item));
+}
 export function withShading(display: ViewDisplay, shading: Shading): ViewDisplay {
   return shading === "wireframe" ? { ...display, wireframe: true } : { ...display, wireframe: false, shaded: shading };
 }

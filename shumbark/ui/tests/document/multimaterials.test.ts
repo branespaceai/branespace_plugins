@@ -4,9 +4,10 @@ import { assignMaterial, removeMaterial } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
 import { evaluateNode } from "../../src/document/evaluate";
 import { lookSlot, MATERIAL_PARAMS, materialFromJson, materialLooks, materialToJson, withSub, withSubCount, type Material } from "../../src/document/materials";
-import { nodeFromJson, nodeToJson, type GeometryNode, type MeshNode } from "../../src/document/nodes";
+import { type GeometryNode, type MeshNode } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
-import { gatherExport } from "../../src/exchange/formats";
+import { gatherExport } from "../../src/files/exchange/formats";
 import { extrudeFaces, facesWithId, setFaceIds } from "../../src/geometry/mesh/editing";
 import { faceCount, materialId } from "../../src/geometry/mesh/polymesh";
 import { MODIFIERS } from "../../src/geometry/modifiers/registry";
@@ -52,7 +53,8 @@ describe("Multi/Sub-Object materials", () => {
     expect(materialLooks(multi, library).map((look) => look?.name)).toEqual(["Red", undefined, "Blue"]);
     expect([1, 2, 3, 4, 7].map((id) => lookSlot(id, 3))).toEqual([0, 1, 2, 0, 0]);
     expect(materialFromJson(materialToJson(multi))).toEqual(multi);
-    expect(() => materialFromJson({ ...materialToJson(multi), subs: [{ name: "x", material: "mat3" }] })).toThrow(/sub-materials of Multi/);
+    // A sub-material naming its own Multi/Sub-Object reads as none.
+    expect(materialFromJson({ ...materialToJson(multi), subs: [{ name: "x", material: "mat3" }] }).subs).toEqual([{ name: "x" }]);
     // Sub-materials no object wears stay while their Multi/Sub-Object is worn, and go with it.
     let scene: Scene = { ...newScene(), nodes: [box()], materials: [material("mat1", "Red"), material("mat2", "Blue")] };
     scene = assignMaterial(scene, ["n1"], multi);

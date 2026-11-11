@@ -2,7 +2,8 @@
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { addNode, setTransform } from "../../src/document/edits";
-import { nodeFromJson, nodeToJson, type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { type PrimitiveNode, type SceneNode, type Transform } from "../../src/document/nodes";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, SceneError, type Scene } from "../../src/document/scene";
 import { geometryMatrix, inWorld, linkProblem, topLevel, treeOrder, worldMatrix } from "../../src/hierarchy/links";
 

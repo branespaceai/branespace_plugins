@@ -13,37 +13,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   background: var(--br-canvas);
 }
 
-.sb-menubar {
-  display: flex; flex-wrap: wrap; gap: 2px; align-items: center; min-width: 0; padding: 3px 6px;
-  border-bottom: 1px solid var(--br-border); background: var(--br-surface);
-}
-.sb-menubar-menus { display: flex; align-items: center; min-width: 0; }
-.sb-menubar-trigger { min-width: 0; padding-inline: 10px; }
-.sb-menubar-trigger[data-expanded] { color: var(--br-text); background: var(--br-highlight); }
-.sb-tools { display: flex; gap: 2px; margin-inline-start: auto; }
-.sb-tool-button.br-button { min-width: 0; padding-inline: 8px; }
-.sb-tools-gap { width: 8px; }
-.sb-tool-button.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 30%, transparent); }
-.sb-menu { min-width: 240px; }
-.sb-menu-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-/* UIKit pushes a menu item's last child to the end; here the shortcut has its own grid column instead. */
-.sb-menu-item > * { margin-inline-start: 0; }
-.sb-menu-shortcut { justify-self: end; }
-.sb-menu-check { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; }
-.sb-menu-check .br-icon { width: 16px; height: 16px; }
-.sb-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-menu-shortcut { padding-left: 18px; color: var(--br-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-
+/* The tool box, the viewports and the Command Panel side by side; a hidden bar gives its room to the viewports. */
 .sb-main {
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 228px; gap: 4px; min-width: 0; min-height: 0;
+  position: relative; display: flex; gap: 4px; min-width: 0; min-height: 0;
   padding: 4px; background: color-mix(in srgb, var(--br-canvas) 80%, black);
 }
+/* The viewports keep a little room when the Command Panel is dragged wide; a narrow frame takes it from the panel. */
+.sb-main > .sb-viewports { flex: 1 1 0; width: auto; min-width: 160px; }
 .sb-viewports {
   position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--sb-viewport-frame);
   touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .sb-viewports[data-tool="pan"] { cursor: move; }
 .sb-viewports[data-tool="orbit"] { cursor: crosshair; }
+.sb-viewports[data-tool="zoom"] { cursor: zoom-in; }
 .sb-viewports[data-tool="select"][data-edit="create"],
 .sb-viewports[data-tool="select"][data-edit="refine"],
 .sb-viewports[data-tool="select"][data-edit="attach_shape"],
@@ -52,6 +35,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-link-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .sb-link-line line { stroke: #ffffff; stroke-width: 1; stroke-dasharray: 4 3; }
 .sb-viewport-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+/* A Path Traced viewport's picture lies under the canvas, which draws only what lies over it there. */
+.sb-live { position: absolute; overflow: hidden; pointer-events: none; }
+.sb-live > canvas { display: block; width: 100%; height: 100%; }
+.sb-live-status {
+  position: absolute; left: 6px; bottom: 4px; color: var(--sb-viewport-label); font-size: 11px; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.7); pointer-events: none;
+}
 .sb-viewport { position: absolute; box-sizing: border-box; border: 1px solid transparent; pointer-events: none; }
 .sb-viewport--active { border-color: var(--sb-viewport-active); }
 /* Auto Key frames the active viewport in red, as the classic Animate button did. */
@@ -92,21 +82,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   color: #e8e8e8; text-align: center; background: var(--sb-viewport-frame);
 }
 
-.sb-statusbar {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto auto; gap: 14px; align-items: center;
-  min-width: 0; padding: 3px 8px; border-top: 1px solid var(--br-border); background: var(--br-surface); font-size: 12px;
-}
-.sb-statusbar p { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-selection { color: var(--br-text-secondary); }
-.sb-document { display: flex; gap: 8px; align-items: baseline; color: var(--br-text-secondary); }
-.sb-document-name { overflow: hidden; text-overflow: ellipsis; }
-.sb-unsaved { color: var(--br-text); font-weight: 600; }
-.sb-grid-label { color: var(--br-text-secondary); font-variant-numeric: tabular-nums; }
-.sb-navigation { display: flex; gap: 2px; }
-.sb-nav-button.br-button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; flex: 0 0 28px; }
-.sb-nav-button.br-button[data-active] { color: var(--br-text); background: var(--br-highlight); }
-.sb-nav-button .br-icon { width: 18px; height: 18px; }
-
 .sb-form { display: grid; gap: 12px; }
 .sb-field { display: grid; gap: 4px; }
 .sb-field .br-input { width: 100%; box-sizing: border-box; }
@@ -119,7 +94,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The Command Panel: tabs over rollouts, spinners in the classic label-field-arrows layout. */
-.sb-command-panel { display: flex; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--br-border); background: var(--br-surface); }
+.sb-command-panel { display: flex; flex: 0 1 228px; min-width: 180px; min-height: 0; overflow: hidden; border: 1px solid var(--br-border); background: var(--br-surface); }
 .sb-panel-tabs { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 .sb-panel-tab-list { flex: none; gap: 2px; padding-inline: 4px; }
 /* Four tabs share the panel's width, as the classic panel's icons did. */
@@ -134,8 +109,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 }
 .sb-rollout-sign { color: var(--br-text-muted); }
 .sb-rollout-body { display: grid; gap: 4px; padding: 6px 2px 2px; }
-.sb-categories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin-bottom: 6px; }
-.sb-category.br-button { min-width: 0; justify-content: center; padding-inline: 2px; }
+/* The Create panel's category: a dropdown over its object types. */
+.sb-create-category { margin-bottom: 6px; }
+.sb-create-category .br-select { min-height: 28px; height: 28px; padding: 0 8px; font-size: 12.5px; }
+.sb-category.br-button { min-width: 0; justify-content: center; padding-inline: 2px; font-size: 12px; white-space: nowrap; }
 .sb-category.br-button[data-active] { color: var(--br-text); background: color-mix(in srgb, var(--br-accent) 24%, transparent); }
 .sb-object-types { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .sb-object-type.br-button { min-width: 0; justify-content: center; }
@@ -207,6 +184,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-name-kind { margin-inline-start: auto; color: var(--br-text-muted); font-size: 11px; }
 .sb-name-actions { display: flex; gap: 4px; }
 .sb-name-color > .sb-name-input:only-child { grid-column: 1 / -1; }
+/* A floating window takes the keyboard when pressed, as a window does, without a ring of its own. */
+.sb-floating:focus { outline: none; }
 .sb-floating {
   position: fixed; z-index: 40; display: flex; flex-direction: column; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
   overflow: hidden; color: var(--br-text); background: var(--br-popup); border: 1px solid var(--br-border-strong);
@@ -217,7 +196,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
   border-bottom: 1px solid var(--br-border); cursor: move; touch-action: none; user-select: none;
 }
 .sb-floating-title { margin: 0; font-size: 13px; font-weight: 600; }
-.sb-floating-body { display: grid; gap: 8px; min-height: 0; padding: 8px 10px 10px; overflow: auto; }
+.sb-floating-body { display: grid; flex: 1 1 auto; gap: 8px; min-height: 0; padding: 8px 10px 10px; overflow: auto; }
+/* Every window resizes from its edges and corners: thin handles just inside its frame, which clips the rest. The
+   modal ones move by their title bars too. */
+.sb-resize { position: absolute; z-index: 2; touch-action: none; }
+.sb-resize[data-edge="n"], .sb-resize[data-edge="s"] { left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.sb-resize[data-edge="e"], .sb-resize[data-edge="w"] { top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+/* The corners are rounded and clip what lies outside the curve, so their handles reach well inside it. */
+.sb-resize[data-edge="ne"], .sb-resize[data-edge="nw"], .sb-resize[data-edge="se"], .sb-resize[data-edge="sw"] { width: 16px; height: 16px; }
+.sb-resize[data-edge="n"], .sb-resize[data-edge="ne"], .sb-resize[data-edge="nw"] { top: 0; }
+.sb-resize[data-edge="s"], .sb-resize[data-edge="se"], .sb-resize[data-edge="sw"] { bottom: 0; }
+.sb-resize[data-edge="e"], .sb-resize[data-edge="ne"], .sb-resize[data-edge="se"] { right: 0; }
+.sb-resize[data-edge="w"], .sb-resize[data-edge="nw"], .sb-resize[data-edge="sw"] { left: 0; }
+.sb-resize[data-edge="ne"], .sb-resize[data-edge="sw"] { cursor: nesw-resize; }
+.sb-resize[data-edge="nw"], .sb-resize[data-edge="se"] { cursor: nwse-resize; }
+.sb-dialog .br-dialog-window__header { cursor: move; touch-action: none; user-select: none; }
 .sb-floating-footer { display: flex; flex: none; gap: 8px; align-items: center; justify-content: flex-end; padding: 6px 10px; border-top: 1px solid var(--br-border); }
 .sb-material-editor { width: 300px; }
 .sb-slots { display: grid; grid-template-columns: repeat(3, 84px); gap: 6px; justify-content: center; }
@@ -239,6 +232,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-material-name .br-input { height: 24px; min-height: 24px; padding: 0 6px; font-size: 12px; }
 .sb-material-state { color: var(--br-text-muted); font-size: 11px; }
 .sb-material-rollouts { display: grid; }
+.sb-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.sb-preset {
+  display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; padding: 3px 2px; border: 1px solid transparent; border-radius: 3px;
+  background: none; color: var(--br-text); font: inherit; font-size: 10px; line-height: 1.15; text-align: center; cursor: pointer;
+}
+.sb-preset:hover, .sb-preset:focus-visible { border-color: var(--br-border); background: color-mix(in srgb, var(--br-text) 8%, transparent); }
+.sb-preset canvas { display: block; width: 44px; height: 44px; border-radius: 2px; }
 .sb-map-channel { display: grid; gap: 3px; }
 .sb-map-channel + .sb-map-channel { margin-top: 6px; }
 .sb-map-choice { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px; align-items: center; font-size: 12px; }
@@ -250,6 +250,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 /* Track View: tracks on the left, a dope sheet or function curves under a time ruler on the right. */
 .sb-track-view { width: min(980px, calc(100vw - 32px)); }
 .sb-track-view .sb-floating-body { grid-template-rows: auto minmax(0, 1fr) auto; height: min(420px, calc(100vh - 140px)); }
+/* Resized, it gives the editor whatever height the window has. */
+.sb-track-view[data-sized] .sb-floating-body { height: auto; }
 .sb-track-content { display: contents; }
 .sb-track-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sb-track-toolbar .sb-choice-button { padding: 0 6px; }
@@ -295,6 +297,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 /* A render without its background shows over a checker, as alpha shows in the classic frame buffer. */
 .sb-frame[data-transparent] { background: repeating-conic-gradient(#3c3c3c 0 25%, #5c5c5c 0 50%) 0 0 / 16px 16px; }
 .sb-frame canvas { display: block; width: auto; height: auto; max-width: min(1200px, calc(100vw - 48px)); max-height: calc(100vh - 140px); }
+/* A resized frame buffer fits the picture in, keeping its shape. */
+.sb-frame-buffer[data-sized] .sb-floating-body { grid-template-rows: minmax(0, 1fr); }
+.sb-frame-buffer[data-sized] .sb-frame { height: 100%; min-height: 0; }
+.sb-frame-buffer[data-sized] .sb-frame canvas { max-width: 100%; max-height: 100%; }
 .sb-frame-note { margin-inline-end: auto; color: var(--br-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .sb-frame-pick { display: flex; gap: 6px; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .sb-frame-pick input { width: 140px; }
@@ -317,6 +323,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-loft-shape-name { grid-column: 1 / -1; overflow: hidden; color: var(--br-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .sb-deformation { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sb-skin-bone { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.sb-morph-channel { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
 .sb-joint { display: grid; grid-template-columns: auto auto; gap: 2px 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--br-border); font-size: 12px; }
 .sb-joint .sb-spinner, .sb-joint-axis { grid-column: 1 / -1; }
 .sb-joint-axis { color: var(--br-text-secondary); font-weight: 600; }
@@ -335,7 +342,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-motion-source { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; font-size: 12px; }
 .sb-motion-source > span { overflow: hidden; color: var(--br-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .sb-curve-window { width: 352px; }
-.sb-curve-plot { display: block; margin: 0 auto 6px; border: 1px solid var(--br-border); border-radius: 3px; background: var(--br-canvas); touch-action: none; }
+/* The curve takes the window's width, keeping its proportions. */
+.sb-curve-plot { display: block; width: 100%; height: auto; margin: 0 auto 6px; border: 1px solid var(--br-border); border-radius: 3px; background: var(--br-canvas); touch-action: none; }
 .sb-curve-axis { stroke: var(--br-border); stroke-dasharray: 3 3; }
 .sb-curve-line { fill: none; stroke: var(--br-accent); stroke-width: 1.5; }
 .sb-curve-point { fill: var(--br-surface); stroke: var(--br-text-secondary); cursor: grab; }
@@ -345,7 +353,35 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-sub-id { color: var(--br-text-secondary); text-align: right; }
 .sb-text-row { display: grid; gap: 4px; font-size: 12px; }
 .sb-text-param { width: 100%; min-height: 54px; resize: vertical; font: inherit; font-size: 12px; }
-.sb-unwrap-editor { width: 424px; }
-.sb-unwrap-view { display: block; margin: 0 auto 6px; border: 1px solid var(--br-border); border-radius: 3px; touch-action: none; cursor: crosshair; }
-.sb-unwrap-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 6px; }
-.sb-unwrap-flatten { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; align-items: center; }
+/* Edit UVWs: the view on the left, the tools in a column beside it, so the window stays as low as the view. The
+   view is a square as wide as its column; resized, the window gives it the height it has too, and the tools
+   scroll beside it when they need more. */
+.sb-unwrap-editor { width: 736px; }
+.sb-unwrap-body { display: grid; grid-template-columns: minmax(162px, 1fr) 302px; gap: 10px; align-items: start; }
+.sb-unwrap-viewer { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.sb-unwrap-editor[data-sized] .sb-floating-body { display: flex; flex-direction: column; }
+.sb-unwrap-editor[data-sized] .sb-unwrap-body { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.sb-unwrap-editor[data-sized] .sb-unwrap-tools { min-height: 0; overflow-y: auto; align-content: start; }
+.sb-stretch-legend { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--br-text-secondary); }
+.sb-stretch-ramp { flex: 1; height: 8px; border-radius: 2px; background: linear-gradient(to right, hsl(240 85% 50%), hsl(180 85% 50%), hsl(120 85% 50%), hsl(60 85% 50%), hsl(0 85% 50%)); }
+.sb-unwrap-view { display: block; flex: none; border: 1px solid var(--br-border); border-radius: 3px; touch-action: none; cursor: crosshair; }
+.sb-unwrap-tools { display: grid; gap: 6px; min-width: 0; }
+.sb-unwrap-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.sb-unwrap-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.sb-unwrap-tools .br-button { min-width: 0; padding-inline: 4px; white-space: nowrap; }
+.sb-unwrap-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: center; margin: 0; padding: 4px 6px 6px; border: 1px solid var(--br-border); border-radius: 3px; }
+/* Each field has a row to itself, so its label shows whole; the buttons and the checkbox share theirs. */
+.sb-unwrap-group > .sb-spinner { grid-column: 1 / -1; }
+
+/* Apply Changes: while a change set is under review only the views and time can be used. */
+.sb-studio[data-reviewing] :is(.sb-top, .sb-tool-box, .sb-command-panel, .sb-floating:not(.sb-changes)) { pointer-events: none; opacity: 0.55; }
+.sb-changes { width: 460px; }
+.sb-changes-heading { margin: 0; font-size: 13px; font-weight: 600; }
+.sb-changes-copy { display: flex; gap: 8px; align-items: center; }
+.sb-changes-paste { width: 100%; box-sizing: border-box; min-height: 120px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; resize: vertical; }
+.sb-changes-group { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--br-border); }
+.sb-changes-group[data-off] .sb-changes-lines { opacity: 0.55; }
+.sb-changes-title { font-weight: 600; }
+.sb-changes-flag { margin: 0; color: var(--br-warning, #d9a441); font-size: 12px; }
+.sb-changes-lines { display: grid; gap: 2px; margin: 0; padding: 0 0 0 20px; font-size: 12px; overflow-wrap: anywhere; }
+.sb-changes-show { margin-inline-end: auto; }

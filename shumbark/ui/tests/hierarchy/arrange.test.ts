@@ -2,7 +2,8 @@
 import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { sceneAt } from "../../src/document/animation";
-import { nodeFromJson, type ObjectNode, type SceneNode } from "../../src/document/nodes";
+import { type ObjectNode, type SceneNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene, type Scene } from "../../src/document/scene";
 import { alignNodes, arrayNodes, arrayTotal, mirrorNodes, snapshotFrames, snapshotNodes, spaceNodes, type ArraySpec } from "../../src/hierarchy/arrange";
 import { worldMatrix } from "../../src/hierarchy/links";

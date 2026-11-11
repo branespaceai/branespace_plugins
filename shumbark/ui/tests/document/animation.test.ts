@@ -1,17 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { setParam, setTransform } from "../../src/document/edits";
 import { translateNodes } from "../../src/hierarchy/moves";
-import { collapseNodes } from "../../src/document/editmesh";
+import { collapseNodes, detachFaces } from "../../src/document/editmesh";
 import {
   DEFAULT_TIME, keyFrames, keySlopes, nodeAt, paramAt, rangedValue, sceneAt, trackValue, withSlopes, withTangents, type RangeType, type Tangent, type Track,
 } from "../../src/document/animation";
-import { setRangeTypes } from "../../src/document/tracks";
+import { setRangeTypes } from "../../src/animation/tracks";
 import { applyAtFrame, deleteKeys, keyFramesOf, moveKeys, setKeyTangents, setTime } from "../../src/document/keying";
-import { nodeFromJson, nodeToJson, type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { type MeshNode, type ObjectNode, type PrimitiveNode, type Vec3 } from "../../src/document/nodes";
+import { bindWarp } from "../../src/hierarchy/world";
+import { nodeFromJson, nodeToJson } from "../../src/document/nodeJson";
 import { newScene, sceneFromJson, sceneToJson, type Scene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { addModifier, removeModifier, setModifierParam } from "../../src/document/stack";
 import { PRIMITIVES } from "../../src/geometry/objects/primitives";
 
@@ -137,6 +139,31 @@ describe("the scene at a frame", () => {
     expect([first(mesh).type, Object.keys(first(mesh).animation ?? {})]).toEqual(["mesh", ["position"]]);
   });
 
+  it("key edits at frame 0, where keyed values stand as stored, and keep keys when a mesh's stack collapses", () => {
+    const scene = sceneWith(box({ animation: { position: [[0, [0, 0, 0]], [20, [100, 0, 0]]], params: { height: [[0, 50], [20, 80]] } } }));
+    // At frame 0 the scene shown is the stored scene itself, keys and all.
+    expect(sceneAt(scene, 0)).toBe(scene);
+    for (const autoKey of [false, true]) {
+      const moved = applyAtFrame(scene, at(0, autoKey), moveTo([5, 0, 0]));
+      const tall = applyAtFrame(scene, at(0, autoKey), (shown) => setParam(shown, "n1", "height", 70));
+      expect([first(sceneAt(moved, 0)).transform.position[0], (first(sceneAt(tall, 0)) as PrimitiveNode).params.height]).toEqual([5, 70]);
+    }
+    const converted = applyAtFrame(scene, at(0, false), (shown) => collapseNodes(shown, ["n1"]));
+    expect([first(converted).type, Object.keys(first(converted).animation ?? {})]).toEqual(["mesh", ["position"]]);
+    // A keyed modifier removed at frame 0 takes its keys along, so the next one given its id starts clean.
+    let skewed = addModifier(scene, "n1", "skew", 0).scene;
+    const skew = (first(skewed) as PrimitiveNode).modifiers[0]!.id;
+    skewed = applyAtFrame(skewed, at(10, true), (shown) => setModifierParam(shown, "n1", skew, "amount", 30));
+    expect(first(applyAtFrame(skewed, at(0, false), (shown) => removeModifier(shown, "n1", skew))).animation?.modifiers).toBeUndefined();
+    // Collapsing an editable mesh's stack, or baking the Ripple it is bound to, keeps where it moves.
+    const bent = addModifier(converted, "n1", "bend", 0).scene;
+    const collapsed = applyAtFrame(bent, at(10, false), (shown) => collapseNodes(shown, ["n1"]));
+    expect([(first(collapsed) as MeshNode).modifiers, first(collapsed).animation?.position]).toEqual([[], first(converted).animation?.position]);
+    const rippled = bindWarp({ ...converted, nodes: [...converted.nodes, nodeFromJson({ id: "n2", kind: "ripple", name: "Ripple001" })] }, "n1", "n2");
+    const baked = applyAtFrame(rippled, at(10, false), (shown) => collapseNodes(shown, ["n1"], true));
+    expect([(first(baked) as MeshNode).warps, first(baked).animation?.position]).toEqual([undefined, first(converted).animation?.position]);
+  });
+
   it("delete, move and retime keys, a value left without keys keeping what it showed", () => {
     const scene = sceneWith(box({ animation: { position: [[0, [0, 0, 0]], [10, [10, 0, 0]], [20, [20, 0, 0]]] } }));
     expect(keyFramesOf(scene, ["n1"])).toEqual([0, 10, 20]);
@@ -160,7 +187,7 @@ describe("keys in scene files", () => {
     expect(sceneToJson(scene).time).toEqual({ fps: 24, start: -10, end: 240 });
     expect(Object.keys(sceneToJson(newScene()))).not.toContain("time");
     const compute = new ComputeClient();
-    const { decodeSceneFile, encodeSceneFile } = await import("../../src/format/sceneFile");
+    const { decodeSceneFile, encodeSceneFile } = await import("../../src/files/scene/sceneFile");
     expect((await decodeSceneFile(await encodeSceneFile(scene, [], compute), compute)).scene).toEqual(scene);
   });
 
@@ -203,5 +230,14 @@ describe("the session's frame", () => {
     expect(first(session.stored()).animation).toBeUndefined();
     session.apply("Time", (scene) => setTime(scene, { fps: 30, start: 0, end: 10 }));
     expect(session.frame()).toBe(10);
+  });
+
+  it("give a detached part the keys of where its mesh stands, not those of modifiers it does not have", () => {
+    let scene = applyAtFrame(sceneWith(box({ animation: { position: [[0, [0, 0, 0]], [20, [100, 0, 0]]] } })), at(0, false), (shown) => collapseNodes(shown, ["n1"]));
+    scene = addModifier(scene, "n1", "skew").scene;
+    scene = applyAtFrame(scene, at(20, true), (shown) => setModifierParam(shown, "n1", "m1", "amount", 50));
+    const { scene: parted, id } = detachFaces(scene, "n1", new Set([0, 1]));
+    const detached = parted.nodes.find((node) => node.id === id) as MeshNode;
+    expect([Object.keys(detached.animation ?? {}), detached.animation?.position]).toEqual([["position"], first(scene).animation?.position]);
   });
 });

@@ -1,5 +1,6 @@
 import "@brane-uikit/styles.css";
 import "./studio.css";
+import "../chrome/chrome.css";
 import { render } from "solid-js/web";
 import { App } from "./App";
 

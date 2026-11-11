@@ -4,19 +4,22 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.21 is an R&D preview: you can build scenes from the standard
+Release 0.0.46 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
-shape them with a modifier stack, edit them as meshes, give them materials
-with maps, reflections and glass, light them with lights and a sky, place
+shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
+with maps in every channel, reflections, glass, coats and sheen (or pick ready-made ones), light them with
+lights in real units, real fixtures' light profiles and a sky, place
 cameras and aim them at targets, link objects into hierarchies, groups and
 bone chains you pose with IK and skin meshes to, spray particles and
 ripple surfaces with space warps, send objects along paths, animate them with
 keys and shape the animation in Track View, render images and frame
-sequences with soft shadows, ambient occlusion and fog, and bring models in
-from and out to other programs.
+sequences with soft shadows, ambient occlusion and fog, path trace them
+with light that bounces between surfaces (also live in a viewport as you
+work), bring models in from and out to other programs, and review and apply
+changes an agent proposes for a scene.
 
-## What works in 0.0.21
+## What works in 0.0.46
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -27,10 +30,37 @@ from and out to other programs.
 - **Command Panel**: Create, Modify, Hierarchy and Motion tabs with Name and Color and the
   object's parameters as spinners. Click an arrow to step, drag on the
   arrows to change the value live, right-click them to reset, or type a
-  value. The Create tab keeps your values for the next object.
+  value. The Create tab chooses its category (Geometry to Systems) from a
+  dropdown and keeps your values for the next object. Drag the splitter
+  between the viewports and the panel to widen or narrow it (the arrow keys
+  move it too, and a double-click puts it back).
+- **Status line, shelf and tool box**: one band under the menus holds the
+  status line's groups of the commands used all the time (files, undo and
+  redo, linking, space warps and IK, the axis restrictions, snaps, and Track
+  View with the Material Editor and rendering) and the shelf; the small
+  handle before each group folds it away. The shelf's tabs, one for each
+  kind of work (Objects, Shapes, Modifiers, Lights & Cameras, Animation,
+  Effects, Tools and Rendering), choose the row of buttons under them, which
+  start creating an object, add a modifier to the selected object (opening
+  its Modify tab) or run a command. The status line's buttons, squares as
+  large as the shelf's, stand in two rows, which leaves the shelf's tabs the
+  room; every group fills both rows, its pairs one above the other (New and
+  Open, Save and Save As; Select and Link and Unlink Selection, Bind to
+  Space Warp and Interactive IK; Track View and the Material Editor, Render
+  Setup and Render). In frames narrower than about 1,050 pixels the shelf takes a
+  row of its own under them. Pressing a button with the pointer leaves the keyboard where it was,
+  so the Studio's keys go on working. The tool box down the viewports' left side holds Select, Move,
+  Rotate and Scale, Zoom Extents All, Zoom, Pan View and Arc Rotate, and Single
+  View and Four Views. Every button, and most other controls, names itself in
+  a tooltip the moment the pointer reaches it, with its key; the navigation
+  buttons' tooltips add their mouse gestures. While the pointer rests on a
+  button, the prompt says what it does too. View shows and hides the Status Line, Shelf, Tool Box and
+  Command Panel, which give their room to the viewports. Each bar is one
+  stop for Tab, and the arrow keys move along it.
 - **Selection**: click an object, drag a region, add with Ctrl (⌘ on a
-  Mac) and take away with Alt; Select All, None and Invert, Select by Name,
-  and Delete.
+  Mac; a Ctrl-click on a selected object takes it out) and take away with
+  Ctrl+Shift (⇧⌘); Select All, None and Invert, Select by Name, and Delete.
+  Alt belongs to navigation.
 - **Transforms**: Select and Move, Select and Rotate, and Select and
   Uniform Scale. Press on an object and drag; rotating and scaling follow
   the pointer up or down. Restrict moves and rotations to the view's X, Y
@@ -47,13 +77,24 @@ from and out to other programs.
   turn or scale along it, which also makes it the constraint. Handles a
   view sees edge-on are left out of it.
 - **Modifier stack** (Modify tab): Bend, Taper, Twist, Noise, Skew,
-  Stretch, Spherify, MeshSmooth and UVW Map, and Extrude, Lathe and Bevel
-  for shapes, with their classic parameters. A new
+  Stretch, Spherify, FFD 2x2x2, FFD 3x3x3, FFD 4x4x4, Displace, Morph,
+  MeshSmooth and UVW Map, and Extrude, Lathe and Bevel for shapes, with
+  their classic parameters. A new
   modifier goes just above the current stack entry; switch modifiers off,
   move them up or down, or remove them, and pick any entry, the object at
   the bottom included, to edit its parameters. Deformers work along an
   axis through the object's pivot, optionally within limits; MeshSmooth
-  subdivides up to four times and stops before a million faces.
+  subdivides up to four times and stops before a million faces. An FFD
+  fits a lattice of control points, 2, 3 or 4 a side, to the object as it
+  reaches the modifier: choose Control Points (1, or the button in its
+  rollout; an FFD has no other level, so 2 to 5 only say so) to pick them
+  as you pick vertices and move, rotate or scale
+  them, and the object bends smoothly inside the lattice; Reset puts them
+  back. Displace pushes the object by the brightness of a procedural map,
+  or the whole Strength without one, from a Planar, Cylindrical,
+  Spherical or Shrink Wrap gizmo fitted to the object, with Decay and
+  Luminance Center; the map's own rollout sets its parameters and tiling.
+  Both work on shapes too, which stay shapes.
 - **Editable meshes**: choose Vertex, Edge, Polygon or Element (1, 2, 4, 5,
   or the Selection rollout in the Modify panel) and a parametric object
   becomes an editable mesh in one undo step, ready to edit; Convert to
@@ -93,12 +134,14 @@ from and out to other programs.
   as shapes, and a mesh modifier above a shape fills it flat first.
 - **Text**: click to place it, centred where you click; its Text box takes
   several lines (Enter starts a line; the text is taken when you leave the
-  box), Size is the font's em, Kerning and Leading add space between
+  box, tabs and other control characters as spaces), Size is the font's em, Kerning and Leading add space between
   characters and lines, and Align sets the lines left, centred or right.
   The font is built in: Shumbark Sans, the outlines of DejaVu Sans 2.37 for
   Latin, Latin-1 and Latin Extended-A (Czech included), under the free
   Bitstream Vera and Arev licences (LICENSES/DejaVu-Fonts.txt); characters
-  it lacks show as a question mark. Extrude or Bevel it for solid letters.
+  it lacks show as a question mark. Extrude or Bevel it for solid letters;
+  a letter whose cedilla or ogonek crosses it (Ç, ş, ę, Ų and the like) is
+  one outline, so it fills and extrudes as one solid.
 - **Renderable shapes**: with Renderable on, a shape renders and exports as
   a tube Thickness across, with Sides sides turned by Angle.
 - **Lofts** (Create > Compound > Loft): select a shape for the path, choose
@@ -115,19 +158,64 @@ from and out to other programs.
   out of the scene, Copy leaves it. The operation (Union, Intersection,
   Subtraction A-B or B-A) can change or be keyed later in the Modify tab,
   and a boolean can be picked as an operand of the next. Operands should
-  be closed solids of at most 5,000 faces each.
-- **Lights**: Target Spot, Free Spot, Target Direct, Free Direct and Omni
+  be closed solids of at most 5,000 faces each; faces bent out of their
+  plane and mirrored operands cut as they show, and a boolean that would
+  take more than a few seconds to work out stops and says so. Made at a
+  frame where A is animated, A keeps its keys and their out-of-range types.
+- **Lights**: Target Spot, Free Spot, Target Direct, Free Direct, Target
+  Area, Free Area, Omni and Daylight
   under Lights in the Create tab (or the Model menu). Click in a viewport to
   place a free one where you click, ten grid squares in front of the
   construction plane (or halfway to the eye, if that is nearer), shining
   into it; drag for a target one, from where it stands to the target on the
   plane that it then always shines at. Each has
-  On, Color, Multiplier and Cast Shadows (General Parameters) and, for
-  renders, Shadow Map Size and Sample Range (Shadow Parameters), which
-  softens shadow edges; a spot light also has Hotspot and Falloff, and a
+  On, Color, Kelvin (a colour temperature that tints the colour: 6500
+  leaves it as it is, lower is warmer), Units, Intensity, Multiplier and
+  Cast Shadows (General Parameters). Units give its strength by the classic
+  Multiplier, or as Intensity in real units: candela (the light of its
+  brightest direction) or lumens (all the light it gives; a spot light's
+  go into its cone), or lux for a direct light, which the Multiplier then
+  dims. A light in real units falls off with the square of the distance in
+  metres, whatever its Decay, as a real one does, and a camera exposure
+  (EV) shows it as a camera would; changing between candela and lumens
+  keeps it as bright. For renders each light also has Shadow Map Size and
+  Sample Range (Shadow Parameters), which softens shadow edges, and Light
+  Radius (omni and spot) or Spread in degrees (direct): the size the light
+  shines from, which softens its shadows in both renderers as a real
+  lamp's or the sun's do, sharp where objects touch and softer further
+  away (area lights and the sun soften by their own size); a spot light
+  also has Hotspot and Falloff, and a
   selected spot shows its cones. Omni and spot lights fade with distance
   only when their Decay (Attenuation) is Inverse or Inverse Square, and then
-  only beyond Decay Start. Hidden lights still shine. Once the scene has a
+  only beyond Decay Start. An area light shines from one side of its Width
+  by Length panel (Area Light Parameters), as a lit panel or a softbox does:
+  it gives as much light as an Inverse Square light lighting a white surface
+  fully at Decay Start, so a larger panel softens its shadows without giving
+  more light, and its light falls off with distance as a panel's does. Show
+  in Renders shows its glowing face where a render sees it (mirrors always
+  do). The viewports and the scanline renderer light with it as a spot light
+  shining across a half turn from the panel's middle; the Path Tracer shines
+  it from the whole panel. A Daylight is the sun and the clear sky round
+  it in real units, the sun in lux and the sky in candela per square
+  metre. Place it anywhere (its icon shows the way its light goes): the
+  sun stands where a latitude, a month and day and an hour of solar time
+  put it, or where an azimuth and an altitude say (Manual), with north
+  along +Y turned by North Direction, and its light reddens and weakens
+  low in the sky as it crosses more air (Turbidity sets the haze). Its
+  Sky lights the scene and shows behind the objects in place of the
+  background colour or the environment's sky. The first Daylight in a
+  scene sets Render Setup to a camera exposure of EV 15 and AgX tone
+  mapping, as a sunny day needs, and the viewports follow that exposure.
+  The Path Tracer shines the sun from its half-degree disc. Omni and spot
+  lights can shine by a light profile (Light Profile > Choose Profile…):
+  an IES file of a real fixture, chosen through the Branespace dialog and
+  saved in the scene, which shapes the light in renders as the fixture
+  measured it. Its brightest direction gets the light's intensity, a light
+  in candela or lumens takes the file's own, and on a spot light the
+  profile takes the place of the cone; the viewports show the light
+  without it. This release reads type C photometry, which nearly every
+  luminaire's file has, and leaves a lamp's tilt out. Hidden lights
+  still shine. Once the scene has a
   light, or a sky that lights it, the viewports and renders use those
   instead of the default lights.
 - **Dummies**: Dummy under Helpers in the Create tab (or the Model menu).
@@ -143,9 +231,19 @@ from and out to other programs.
   with C; wheel zoom, pan and arc rotate then move the camera, one undo
   step per drag. A selected camera shows its field of view.
 - **Materials**: the Material Editor (M) has six sample slots and the
-  rollouts Basic Parameters (Diffuse colour, Specular Level, Glossiness,
-  Self-Illumination, Opacity and Metalness), Reflection and Refraction, and
-  Maps. Assign to Selection puts the active slot's material on
+  rollouts Presets, Basic Parameters (Diffuse colour, Specular Level,
+  Glossiness, Self-Illumination, Opacity and Metalness), Reflection and
+  Refraction (with an Absorption Color that light inside glass or water
+  turns to after the Absorption Depth, in scene units), Coat and Sheen, and
+  Maps. Coat lays a clear varnish over the surface, with its own Coat
+  Glossiness; Sheen gives cloth a soft light at grazing angles in its Sheen
+  Color. Presets fills the slot's material with one of twenty ready-made
+  ones, each shown as a swatch: Clear and Frosted Glass, Water, Diamond,
+  Chrome, Mirror, Gold, Copper, Brushed Aluminium, Car Paint, Glossy and
+  Matte Plastic, Rubber, Wall Paint, Glazed Ceramic, Polished Marble,
+  Varnished Wood, Concrete, Brick and Velvet, as one undo step; a material
+  still named "Material #n" takes the preset's name, one you named keeps
+  yours. Assign to Selection puts the active slot's material on
   the selected objects; Get from Selection takes an object's material into
   the slot. Slots whose material is in the scene have white corners, and
   editing them changes the objects at once, as an undo step. Materials >
@@ -155,35 +253,82 @@ from and out to other programs.
 - **Multi/Sub-Object materials**: the Material Editor's Multi/Sub-Object
   button turns the slot's material into one that shows a sub-material per
   material ID; Set Number says how many, and each ID takes a scene material
-  or another slot's (which then joins the scene). Faces whose ID is past the
-  last wrap round, and an ID with no material shows the wire colour. Every
-  face has an ID: a box's sides are 1 to 6, other objects 1. Edit Mesh sets
-  them on the selected polygons (Set ID) and selects by them (Select ID); the
-  Material modifier gives a whole object one ID. Extrusions, MeshSmooth and
-  booleans keep the IDs of the faces they come from; exports carry one part
-  per sub-material.
-- **Maps**: the Diffuse Color and Bump channels each take a Bitmap or a
-  procedural Checker, Noise, Gradient, Bricks, Marble or Wood map, with its
-  own parameters and U and V tiling, and an amount for how strongly it
-  shows. A bitmap's picture (PNG, JPEG, WebP, GIF, BMP or AVIF) is chosen
-  in Branespace's dialog and kept, as chosen, inside the scene file.
+  or another slot's (which then joins the scene); a Multi/Sub-Object that
+  joins the scene brings the sub-materials only the slots still hold. Faces
+  whose ID is past the last wrap round, and an ID with no material shows the
+  wire colour. Every face has an ID: a box's sides are 1 to 6, other
+  objects 1. Edit Mesh sets them on the selected polygons (Set ID) and
+  selects by them (Select ID); the Material modifier gives a whole object
+  one ID. Extrusions, MeshSmooth and booleans keep the IDs of the faces
+  they come from; exports carry one part per sub-material.
+- **Maps**: the Diffuse Color, Glossiness, Metalness, Self-Illumination,
+  Opacity, Bump and Normal channels each take a Bitmap or a procedural
+  Checker, Noise, Gradient, Bricks, Marble or Wood map (Normal a bitmap
+  only), with its own parameters and U and V tiling, and an amount for how
+  strongly it shows. Glossiness and Metalness maps set those values, white
+  full, blended with the material's own below full amount; a
+  Self-Illumination map colours the glow; an Opacity map cuts the surface
+  away where it is darker than half, its shadows too, as leaves and fences
+  need; a Normal map bends the surface by the directions its picture holds
+  (Flip Green (Y) for maps whose green points down) and takes the place of a Bump
+  map. A bitmap in a channel that reads levels can read one channel of its
+  picture (Mono Channel) and Invert it. Glossiness and Metalness maps show
+  in renders and the sample slots, the others in the viewports too. A
+  bitmap's picture (PNG, JPEG, WebP, GIF, BMP or AVIF) is chosen in
+  Branespace's dialog and kept, as chosen, inside the scene file.
   Objects come with mapping coordinates: primitives their natural ones and
   editable meshes a box projection. The UVW Map modifier sets planar,
   cylindrical (with caps), spherical or box mapping with tiling instead;
   deformers above it keep its coordinates, and MeshSmooth goes back to box
   mapping.
 - **Unwrap UVW** (a modifier): lays a map onto a complex model by hand.
-  It passes on the mapping it receives until you edit it. Flatten Mapping
+  It passes on the mapping it receives until you edit it. Collapse and
+  Convert to Editable Mesh keep the mapping a UVW Map or Unwrap UVW gave,
+  on an Unwrap UVW over the new mesh. Flatten Mapping
   (in the modifier's rollout or the window) cuts the mesh into charts of
   faces within Angle of each other, lays each flat and packs them into the
   0-1 square with Spacing between them. Edit UVWs opens a window that draws
-  the coordinates over the object's Diffuse Color map: click faces to select
-  them (Shift adds, Ctrl or Cmd takes away), drag across empty space to
-  select by area, drag selected faces to move them, and use Rotate, Mirror,
-  Scale and Planar Map on them; the wheel zooms and a middle or Alt drag
-  pans. Every change is one undo step and is saved in the scene. If the
-  faces below it change (a MeshSmooth added under it, say), the modifier
-  says so and Reset UVWs or Flatten Mapping starts again.
+  the coordinates over the object's Diffuse Color map, the seams (open
+  edges) in green. Select vertices, edges or faces: click one (Shift adds,
+  Ctrl or Cmd takes away) or drag across empty space to select by area, and
+  drag the selection to move it; vertices and edges carry every face that
+  shares them, while moved faces come away from the rest. Rotate, Mirror and
+  Scale turn the selection about its middle, Planar Map projects selected
+  faces flat, and Select Element grows the selection to whole islands. Weld
+  Selected joins the selected vertices of one model vertex across a seam;
+  Stitch Selected brings the island across a seam to the selected open
+  edges, turned and scaled to fit, and welds them; Relax evens out
+  stretching (the selection, or everything, by Iterations and Amount,
+  optionally keeping the boundary fixed). Break Selected cuts seams along a
+  run of selected shared edges, and Unfold lays islands flat (those the
+  selection touches, or all of them) keeping their angles, so a closed
+  surface opens along its cuts; it says when an island has no seam to open
+  from, or when faces fold over where too few seams are cut, or when an island
+  is too large to unfold at once (Break it into smaller ones). Pin Selected
+  keeps the selected vertices (drawn yellow) where they are when Unfold or
+  Relax runs: two pins or more on an island hold it in place and set its
+  size, one keeps its vertex where it was; Unpin Selected lets go. Checker
+  shows the object checkered in the viewports while the window is open, and
+  Stretch colours the faces by how far the mapping stretches them against
+  the mesh's own scale, from blue (even) to red (twice over or more). Save
+  Template saves the 0-1 square as a PNG to paint a texture over, at the
+  width and height you give, its faces left clear, filled grey or coloured
+  by their stretch, its edges white or black (the seams twice as thick), on
+  a clear, black or white background. The wheel
+  zooms and a middle or Alt drag pans. Every change is one undo step (undo
+  and redo work from inside the window too) and is saved in the scene, pins
+  included. If the faces below it change (a MeshSmooth added under it, or
+  other segments), the modifier says so and Reset UVWs or Flatten Mapping
+  starts again.
+- **Morph** (a modifier): blends the mesh towards other shapes of it, such
+  as a face's expressions. Pick Object, then click an object with as many
+  vertices as the mesh the Morph receives (a copy edited by its vertices,
+  say): it becomes a channel, named after it, which keeps how far it moves
+  each vertex, so the object it came from may go. Each channel's amount, in
+  percent from -100 to 200, adds its share of the move; amounts key like any
+  parameter, and Track View names them by their channels. Delete takes a
+  channel out, its keys with it. A channel made for a mesh with other
+  vertices is left out, and the modifier says so. Up to 100 channels.
 - **Reflection and refraction**: Reflection turns a surface into a mirror,
   sharp at full Glossiness and blurred below it. In renders, each
   reflective object mirrors the other objects and the environment, seen
@@ -210,8 +355,8 @@ from and out to other programs.
   Configuration sets the frame rate (NTSC, PAL, Film or a custom rate) and
   the active time segment. Keys and the time settings are saved with the
   scene.
-- **Track View** (Animation > Track View, or the button beside Time
-  Configuration): the animated objects and their tracks in a tree, beside a
+- **Track View** (Animation > Track View, or its button in the status line
+  or the Animation shelf): the animated objects and their tracks in a tree, beside a
   dope sheet of their keys or their function curves, under a time ruler you
   drag to change the current frame. In the dope sheet, click a key to
   select it (Ctrl or ⌘ adds or takes away) or drag across the lanes to
@@ -237,10 +382,10 @@ from and out to other programs.
   key and after their last: Constant, Cycle, Loop (blending back to the
   start), Ping Pong, Linear or Relative Repeat; Function Curves draws them
   past the keys, and they are saved with the keys.
-- **Hierarchies**: Select and Link (the Link button, or Edit > Select and
-  Link): press on an object, or on the selection, drag to the object it
-  should hang from and let go there; a line follows the pointer and the
-  status line names the parent under it. Unlink Selection lets the selected
+- **Hierarchies**: Select and Link (the status line's Link button, or Edit >
+  Select and Link): press on an object, or on the selection, drag to the
+  object it should hang from and let go there; a line follows the pointer
+  and the prompt names the parent under it. Unlink Selection lets the selected
   objects hang from nothing again. An object that hangs from another
   follows it wherever it moves, turns, scales or is animated to, in the
   viewports, renders and exports. Linking and unlinking keep each object
@@ -305,7 +450,7 @@ from and out to other programs.
   scene.
 - **Bones and IK**: Bones under Systems in the Create tab (or the Model
   menu) makes a chain a click at a time, each bone linked to the one before;
-  a right-click ends it. With IK on (the toolbar's IK button), moving the
+  a right-click ends it. With IK on (the status line's IK button), moving the
   end of a chain turns its joints after it, rigid parts that never stretch.
   The Hierarchy tab sets each joint's active and limited axes, marks
   terminators where chains end, binds a chain's end to an object to follow,
@@ -315,7 +460,12 @@ from and out to other programs.
   where it stands. Every vertex follows the bones whose envelopes reach it,
   fully within Inner of a bone and fading out by Outer, or the nearest bone
   alone; as the bones turn, by hand, by keys or by IK, the mesh bends with
-  them in the viewports, renders and exports.
+  them in the viewports, renders and exports. Collapsing or converting a
+  skinned (or rippled) object bakes what the viewports show, and deleting a
+  bone lets go of it. A skin imported from glTF keeps the file's weights in
+  place of the envelopes (a vertex whose bones all went follows the
+  envelopes, which an import sizes to the model); Use Envelopes goes back
+  to them.
 - **Particle systems** (Create > Particles): Spray and Snow. Click to
   place the emitter (it stands above the construction plane, emitting down
   its arrow); from Start on, Count particles are born over each Life frames
@@ -324,13 +474,20 @@ from and out to other programs.
   slim tetrahedra along their flight, Snow's flakes six-pointed stars that
   Tumble turns. Any frame shows at once, in viewports, renders, frame
   sequences and exports; particles start from where the emitter stands now.
+  Convert to Editable Mesh leaves a particle system as it is; Snapshot with
+  Mesh keeps its particles as they stand.
 - **Space warps** (Create > Space Warps): Gravity and Wind push bound
   particles along their arrow (Strength 1 is 0.1 units a frame per frame;
   Wind's Turbulence shakes each particle its own way), a Deflector bounces
-  them off its rectangle by Bounce, and Ripple and Wave lift the surfaces of
+  them off its rectangle by Bounce (particles that can no longer leave it
+  rest on it, sliding as the other forces push them, until they slide off
+  its edge), and Ripple and Wave
+  lift the surfaces of
   bound objects in rings or lines (Amplitude, Wave Length, Phase, Decay; key
-  Phase to make them run). Bind an object in its Modify tab's Space Warps
-  rollout with Bind to Space Warp, and Unbind it there.
+  Phase to make them run). Bind the selected object with Bind to Space Warp
+  (in the status line, or its Modify tab's Space Warps rollout) and a click
+  on the warp, and Unbind it in the rollout; deleting a space warp unbinds
+  what it acted on.
 - **Rendering** (Rendering menu): Render (Shift+Q or F9) draws the active
   viewport into the Rendered Frame window, with shadows from lights that
   cast them and smooth edges; Save Image exports a PNG, confirmed in
@@ -340,18 +497,67 @@ from and out to other programs.
   its frames on a slider and saves them all as PNG images in one ZIP
   archive (Save Frames) or as a WebM video at the scene's frame rate (Save
   Video, VP9 or VP8, where the browser can encode video). A viewport looking through a camera follows the
-  camera's keys. Render Setup (F10) also sets the output size, shadows,
+  camera's keys. Render Setup's Quality (Draft, Low, Medium, High or Extra
+  High) fills the settings that trade time for quality: the Path Tracer's
+  noise threshold, samples, bounces and noise filter, and the scanline renderer's
+  antialiasing, ambient occlusion and Shadow maps, which make every light's
+  shadow map half, double or four times the size it sets; changing one of
+  them shows Custom. Render Setup (F10) also sets the output size, shadows,
   antialiasing (up to four times the pixels each way, as the size allows),
   a transparent background, tone mapping (None, Neutral, AgX or Filmic)
-  with an exposure in stops, and ambient occlusion, which darkens creases
+  with an exposure in stops, a camera exposure in EV (at ISO 100) for
+  light in real units, Glare (a share of the light, in percent, spreading
+  round bright light as it does in a lens; 0 for none), and ambient occlusion, which darkens creases
   and contacts within a radius (worked out from the scene's size unless
-  you set one) at a strength. Environment (8) sets the background colour
-  or a sky (its zenith, horizon and ground colours), which reflections
-  mirror and which can light the scene at a level, fog for Perspective and
+  you set one) at a strength. Environment (8) sets the background colour,
+  a sky (its zenith, horizon and ground colours), which can light the
+  scene at a level, or an HDRI: a Radiance .hdr picture of a place, chosen
+  through the Branespace dialog, turned and scaled, which lights the scene
+  (the Path Tracer picks its bright parts most, a small sun among them); a
+  picture this release cannot read shows as none, and Environment says
+  so. Reflections mirror what
+  it shows. It also sets fog for Perspective and
   camera renders (linear from Near to Far, or exponential towards Far, its
   colour behind the objects), and the ambient light. Both are saved with
   the scene. A render keeps the width the viewport shows, so another output
-  shape shows more or less height.
+  shape shows more or less height. A direct light's or a Daylight's shadow
+  map in scanline renders covers what the camera sees of the scene, so
+  large scenes keep the detail of their sun shadows (scenes with
+  reflections keep a map of all of it).
+- **Path Tracer** (Render Setup > Renderer): instead of the Scanline
+  renderer, Render can trace the light through the scene, bouncing up to
+  Bounces times: every light casts shadows, softened by its Light Radius,
+  Spread or panel, light bounces off surfaces onto others in their colour,
+  glossy surfaces reflect and highlight as the materials say, glass refracts
+  (frosted as its Glossiness is low, as in scanline renders), catches the
+  lights' highlights and lets light through its shadow, fog lies over
+  Perspective and camera views as in scanline renders, maps in every
+  channel, coats and sheen show as they do there, absorbing glass and water
+  darken by how far light travels inside them, rough metals keep the light
+  that bounces between their facets, self-illuminated surfaces are lights too (a glowing
+  panel lights a room, with soft shadows), and a sky that lights the scene
+  lights it from the sky, the ambient light from everywhere. Noise filter
+  (on at first) smooths the noise left in the picture, guided by the
+  surfaces' colours, angles and depths and less as samples come in. Depth
+  of field blurs what lies off a Perspective or camera view's target, as a
+  36 mm film camera's lens does at the F-stop you set (generic units count
+  as inches, so open the stop or work closer for more blur). The picture
+  refines in the Rendered Frame
+  window, the samples so far and Stop under it, until it has its Samples
+  per pixel or its Time limit, each pixel stopping once the noise left in
+  it is below the Noise threshold (Medium's 0.02; 0 refines every pixel to
+  its samples, as scenes from before 0.0.44 do), the window showing how
+  many pixels still refine. It seeks light from each light as often as its
+  share of the light, so a sun beside a few lamps gets most of the shadow
+  rays, and it holds back the rare bright specks (fireflies) that diffuse
+  surfaces gather by way of others, while light seen directly and each
+  surface's own direct light stay as bright as they are. Stop keeps the picture, which Save Image
+  exports as for any render. The Studio stays usable while it traces, and
+  the trace keeps its pace while the Studio is hidden or covered. A range of
+  frames (Time Output) traces each frame in turn to its samples or time,
+  each refining in the window; Cancel, or closing the window, ends the
+  frame under way, keeping it (one stopped before its first sample is left
+  out), and renders no more.
 - **Import** (File > Import…): OBJ, STL (binary or text), glTF 2.0
   (`.glb`, or `.gltf` with its data embedded), `.3ds` and SVG files. Choose the
   file in Branespace's dialog, check what it holds, pick its up axis (Y up
@@ -360,10 +566,23 @@ from and out to other programs.
   one undo step. Polygons stay polygons, smoothing comes from the file's
   smoothing groups or normals, objects keep the transforms the file gives
   them, and glTF and `.3ds` materials, lights (`.3ds`) and cameras come
-  along. glTF objects keep the tree they hang in; a node with nothing of
+  along. glTF materials bring their textures as bitmap maps (base colour,
+  metal and roughness, normals, glow and alpha masks), their texture
+  coordinates on an Unwrap UVW, and their clear coat, sheen, transmission,
+  volume and index of refraction. glTF objects keep the tree they hang in; a node with nothing of
   its own to show but something hanging from it, or with several parts,
-  becomes a dummy. Textures, animation, data in separate files and compressed glTF
-  geometry are left out, and the dialog says what was. An SVG drawing's
+  becomes a dummy. glTF's first animation keys the objects it moves from the
+  time segment's start, at the scene's frame rate (every few frames for a
+  clip of more than 10,000; the segment grows to hold it, up to frame
+  1,000,000), what it holds
+  still set rather than keyed; skinned meshes come with their bones (dummies
+  where nothing else stands for them) and their weights; and morph targets
+  become a Morph's channels, with their names, weights and how the weights
+  move. Other animations, data in separate files (pictures among them),
+  compressed geometry and textures, ambient occlusion maps, and texture
+  offsets, turns and mirroring are left out, as is an animation channel,
+  skin or morph target the file holds in a form that cannot be read or
+  that reaches beyond the scene's limits, and the Studio says what was. An SVG drawing's
   paths, rectangles, circles, ellipses, lines and polygons become editable
   splines, lying on the ground (Z up) or standing up (Y up), one SVG unit to
   one scene unit at a scale of 1; text, pictures and `<use>` copies are
@@ -372,8 +591,17 @@ from and out to other programs.
   data embedded), OBJ or binary STL, of the shown objects or the shown
   selected ones, through Branespace's export dialog. glTF keeps transforms,
   links (dummies and group heads become nodes of their own; geometry apart
-  from its pivot is written where it sits), materials (without their maps)
-  and cameras, with Y up and one unit as one meter; an object exported
+  from its pivot is written where it sits), materials (with the PNG and
+  JPEG bitmaps glTF reads as they are: base colour, metal and roughness as
+  imports make them, normals, glow and alpha masks, with texture
+  coordinates; and coats, sheen, transmission, volume and index of
+  refraction),
+  cameras, how the objects move over the time segment (sampled at every
+  frame, or every few frames for a segment of more than 10,000), skins (the
+  mesh where it was bound, its bones and each vertex's four strongest
+  weights) and Morph targets (a Morph at the top of a stack goes as targets
+  on the mesh it receives, named, its amounts as the weights and keyed
+  amounts in the animation), with Y up and one unit as one meter; an object exported
   without its parent stands where it stands in the world. OBJ writes
   normals and smoothing groups, Y or Z up; STL writes triangles, Z up.
   Lights are not exported. A shape exports as a mesh once a modifier made
@@ -396,15 +624,58 @@ from and out to other programs.
   Perspective shaded, with default lights that follow each view until the
   scene has lights. Objects show their material, or else their colour, and
   a sky that lights the scene shows as light from above and the ground.
+- **Path Traced viewport** (a viewport's label menu, or View > Path
+  Traced): one viewport at a time shows the Path Tracer's picture in place
+  of its shading, refining while the scene stands still to Render Setup's
+  samples, time limit or noise threshold, with its noise filter, exposure
+  and glare; the line at its foot says how far it has come. The selection's
+  brackets, the transform gizmo and the icons of lights and cameras stay
+  drawn over it, so you can work in the picture. A change to a material, a
+  light, the sky or Render Setup starts it over at once; while changes keep
+  coming, as when you drag a spinner or move the view, it traces a quarter
+  of the pixels, and the whole picture once they stop. While you move
+  objects or change their shape the viewport shows its ordinary shading,
+  and the picture comes back when you let go. Playback shows ordinary
+  shading too, and a render pauses it. The picture has a pixel for each of
+  the viewport's screen points, so a larger viewport takes longer.
+- **Working with an agent** (File > Apply Changes…): Branespace's agent, with
+  the `shumbark-scenes` skill installed, never changes a scene itself. Copy
+  the scene's description for it (the window's Copy Scene Description, or File
+  > Export Scene Description for a text file), and it answers with a change
+  set: plain data saying what should change and why. Paste that into the
+  window or choose its file. The window lists every change in plain words,
+  group by group, from comparing the scene before and after, flags what is not
+  as the agent read it or what was limited to its range, and says why a group
+  cannot apply. Show Result shows the scene with and without what is ticked,
+  in every viewport, Path Traced too; until the window closes nothing else can
+  change the scene, while you can still look around and move in time. Apply
+  makes what is ticked one undo step and sets no animation keys. A change set
+  holds data only, and the description holds names and values but no meshes or
+  pictures.
 - **Main menu**: File, Edit, Tools, Group, View, Model, Animation,
-  Materials, Rendering and Help. Once a menu is open, moving the pointer over another title
+  Materials, Rendering and Help, a line a row; a menu longer than the room
+  under it scrolls. Once a menu is open, moving the pointer over another title
   opens that one, and the arrow keys move between menus.
 - **Viewports**: Top, Front, Left and Perspective on a home grid, any of
   them switchable to Top, Bottom, Front, Back, Left, Right or Perspective,
-  with a maximize toggle and Zoom Extents All.
-- **Navigation**: wheel zoom about the cursor, middle-button pan,
-  Alt + middle-button arc rotate in Perspective, and Pan View and Arc
-  Rotate buttons for a mouse or trackpad without a middle button.
+  with Single View and Four Views and Zoom Extents All (in the tool box and
+  the View menu). Drag the splitters between the four (or the knob where
+  they cross, for both) to make some larger than others; a double-click
+  puts them back.
+- **Navigation**, whatever tool is on, with the Alt drags many modellers
+  share: Alt (⌥) + drag orbits (Arc Rotate, in Perspective), Alt +
+  middle-drag pans and Alt + right-drag zooms (right or up zooms in). The
+  wheel zooms about the cursor and a middle drag alone pans, as in the
+  classic modeller. Without a middle button, Shift+Alt (⇧⌥) + drag pans;
+  on a Mac ⌥⌘ + drag pans too, and ⌃⌥ + drag zooms without a right button.
+  Shift held as a middle-button drag starts, or with the tool box's Pan View
+  or Arc Rotate, keeps the drag to one direction; Shift + drag alone stays
+  the transform tools' copy. Zoom, Pan View and Arc Rotate in the tool box
+  work with the left button alone.
+- **Windows**: every window resizes from its edges and corners, and the
+  dialogs move by their title bars as the floating windows do. Edit UVWs'
+  view, Track View's editors, the rendered frame and the loft curves grow
+  with their windows.
 - **Scene files**: New, Open, Save, Save As and Export Scene Description
   (JSON). Scene Settings edits the scene name, units and grid spacing.
   Imported files are read once and never written back. A scene with links
@@ -413,7 +684,8 @@ from and out to other programs.
   wrong place; one with controllers or targets as version 3, which 0.0.14
   and earlier refuse for the same reason; other scenes stay version 1.
 - **System Check** (Help menu): measured facts about the browser, the
-  graphics and the background worker.
+  graphics (whether the Path Tracer can run, and WebGPU) and the background
+  worker.
 
 ## Requirements
 
@@ -453,12 +725,14 @@ bar shows when there are some.
 | Clone the selection | Ctrl+V (⌘V on a Mac) |
 | Vertex, Edge, Polygon, Element (editable meshes) | 1, 2, 4, 5 |
 | Vertex, Segment, Spline (shapes) | 1, 2, 3 |
+| Control Points (an FFD that is the current stack entry) | 1 |
 | Select All, None, Invert | Ctrl+A, Ctrl+D, Ctrl+I (⌘ on a Mac) |
 | Select by Name | H |
 | Delete the selection | Delete |
 | Snap to grid points, Angle Snap | S, A |
 | Wireframe or shaded, Edged Faces (active viewport) | F3, F4 |
-| Add to or take from the selection | Ctrl or Alt + click or drag |
+| Add to the selection (a click on a selected object takes it out) | Ctrl + click or drag (⌘ on a Mac) |
+| Take from the selection | Ctrl+Shift + click or drag (⇧⌘ on a Mac) |
 | Square base while creating | Ctrl + drag |
 | Cancel creating or moving | Right-click or Esc |
 | Maximize Viewport Toggle | Alt+W |
@@ -473,10 +747,11 @@ bar shows when there are some.
 | Go to Start, Go to End | Home, End |
 | Show or hide the home grid | G |
 | Zoom Extents All | Z |
-| Zoom | Mouse wheel |
-| Pan | Middle-button drag, or Pan View and drag |
-| Arc Rotate (Perspective) | Alt + middle-button drag, or Arc Rotate and drag |
-| Leave Pan View or Arc Rotate | Esc or right-click |
+| Zoom | Mouse wheel; Alt + right-drag (⌃⌥ + drag on a Mac); Ctrl+Alt + middle-drag; or Zoom and drag |
+| Pan | Middle-button drag; Alt + middle-drag; Shift+Alt + drag (⇧⌥ or ⌥⌘ + drag on a Mac); or Pan View and drag |
+| Arc Rotate (Perspective) | Alt + drag (⌥ on a Mac), or Arc Rotate and drag |
+| Keep a pan or an arc rotation to one direction | Shift with a middle-button drag or a navigation tool's drag |
+| Leave Zoom, Pan View or Arc Rotate | Esc or right-click |
 
 Click a viewport first so the Studio receives the keys. Inside the Studio,
 F5 restricts to X and never reloads the page; a browser may still keep F6,
@@ -506,7 +781,8 @@ fast loops without Core. Bump the version in `scripts/build_manifest.py`,
 `pyproject.toml`, `ui/src/app/version.ts` and this README whenever the
 built assets change, then rebuild and activate the new release.
 
-Design notes live in `docs/design/`.
+Design notes live in `docs/design/`, and `docs/testing/real-shell-checklist.md`
+lists what to try in the real Shell.
 
 ## Licence
 

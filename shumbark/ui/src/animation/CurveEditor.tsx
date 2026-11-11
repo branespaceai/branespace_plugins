@@ -1,8 +1,8 @@
 import { createSignal, For, Show } from "solid-js";
 import { keySlopes, rangedValue, valueNumbers } from "../document/animation";
 import type { Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
-import { keyId, moveKeyTimes, pathId, rangeKey, setKeySlopes, shiftKeyValues, trackOf, type KeyRef, type TrackPath } from "../document/tracks";
+import type { DocumentSession, Gesture } from "../app/session";
+import { keyId, moveKeyTimes, pathId, rangeKey, setKeySlopes, shiftKeyValues, trackOf, type KeyRef, type TrackPath } from "./tracks";
 import type { ObjectNode } from "../document/nodes";
 import type { SelectMode } from "./DopeSheet";
 import { along, at, marks, type Span } from "./editGeometry";

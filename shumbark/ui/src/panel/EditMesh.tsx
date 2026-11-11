@@ -4,12 +4,13 @@ import { SUB_LABELS, SUB_LEVELS, type SubObjects } from "../app/subobjects";
 import { editMesh } from "../document/editmesh";
 import type { MeshNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import type { DocumentSession, Gesture } from "../document/session";
+import type { DocumentSession, Gesture } from "../app/session";
 import { bevelFaces, extrudeFaces, facesWithId, insetFaces, setFaceIds, type SubLevel } from "../geometry/mesh/editing";
 import { MAX_MATERIAL_ID, materialId, type PolyMesh } from "../geometry/mesh/polymesh";
 import { subObjects } from "../interaction/tools";
 import { Rollout } from "./Rollout";
 import { Spinner, type SpinnerDrag } from "./Spinner";
+import { Tip } from "../chrome/Tip";
 
 const LEVEL_KEYS: Readonly<Record<SubLevel, string>> = { vertex: "1", edge: "2", polygon: "4", element: "5" };
 const LENGTH = 1e7;
@@ -75,8 +76,8 @@ export function EditMeshRollouts(props: { session: DocumentSession; node: MeshNo
     <Rollout title="Selection">
       <div class="sb-choice-buttons sb-levels" role="group" aria-label="Sub-object level">
         <For each={SUB_LEVELS}>{(choice) =>
-          <button type="button" class="sb-choice-button" aria-pressed={level() === choice} title={`${SUB_LABELS[choice]} (${LEVEL_KEYS[choice]})`}
-            onClick={() => props.subs.setLevel(level() === choice ? undefined : choice)}>{SUB_LABELS[choice]}</button>}
+          <Tip as="button" type="button" class="sb-choice-button" aria-pressed={level() === choice} tip={`${SUB_LABELS[choice]} (${LEVEL_KEYS[choice]})`}
+            onClick={() => props.subs.setLevel(level() === choice ? undefined : choice)}>{SUB_LABELS[choice]}</Tip>}
         </For>
       </div>
       <p class="sb-panel-note">{level() ? `${subObjects(level()!, count())} selected.` : "Choose a level to edit vertices, edges, polygons or elements."}</p>
@@ -98,8 +99,8 @@ export function EditMeshRollouts(props: { session: DocumentSession; node: MeshNo
         </Show>
         <Show when={onPolygons()}>
           <Spinner label="Set ID:" value={selectedId()} min={1} max={MAX_MATERIAL_ID} integer rate={0.1} onCommit={setId} />
-          <Button variant="secondary" size="small" title="Select the polygons of the material ID shown"
-            onClick={() => props.subs.context()?.select([...facesWithId(props.node.mesh, selectedId())])}>Select ID</Button>
+          <Tip as={Button} variant="secondary" size="small" tip="Select the polygons of the material ID shown"
+            onClick={() => props.subs.context()?.select([...facesWithId(props.node.mesh, selectedId())])}>Select ID</Tip>
         </Show>
         <Spinner label="Weld Threshold:" value={threshold()} min={0} max={LENGTH} rate={props.lengthRate / 10} onCommit={setThreshold} />
         <div class="sb-stack-actions">

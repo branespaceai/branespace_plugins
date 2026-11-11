@@ -1,7 +1,7 @@
 import { build } from "vite";
 import solid from "vite-plugin-solid";
-import { fileURLToPath } from "node:url";
-import { mkdtemp, readFile, mkdir, rm, copyFile } from "node:fs/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { mkdtemp, readFile, mkdir, rm, copyFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +11,7 @@ const check = process.argv.includes("--check");
 // One classic bundle per runtime artifact: the Studio (with its stylesheet) and the compute worker.
 const entries = [
   { entry: "src/app/index.tsx", name: "shumbark", globalName: "BranespaceShumbark", style: true },
-  { entry: "src/compute/worker.ts", name: "compute-worker", globalName: "BranespaceShumbarkComputeWorker", style: false },
+  { entry: "src/platform/compute/worker.ts", name: "compute-worker", globalName: "BranespaceShumbarkComputeWorker", style: false },
 ];
 // ADR-153 v5 bounds: scripts and worker resources share the 16 MiB runtime-file bound; CSS keeps 1 MiB.
 const LIMITS = { js: 16 * 1024 * 1024, css: 1024 * 1024 };
@@ -77,6 +77,20 @@ try {
       if (stray !== undefined) throw new Error(`${name} unexpectedly produced a stylesheet.`);
     }
   }
+  // The table of what a change set can name, made from the tables the Studio checks values with, for the skill beside this plugin.
+  await build({
+    configFile: false, root, logLevel: "warn", ssr: { noExternal: true },
+    build: { target: "node22", ssr: join(root, "src/changes/vocabulary.ts"), outDir: temporary, emptyOutDir: false, minify: false, rollupOptions: { output: { entryFileNames: "vocabulary.mjs" } } },
+  });
+  const { parameterTable } = await import(pathToFileURL(join(temporary, "vocabulary.mjs")).href);
+  const table = Buffer.from(parameterTable(), "utf8");
+  const tablePath = resolve(root, "../../skill.shumbark/skills/shumbark-scenes/parameters.md");
+  if (check) {
+    if (!table.equals(await readFile(tablePath))) throw new Error("skill.shumbark's parameters.md is stale; run npm run build.");
+  } else {
+    await writeFile(tablePath, table);
+  }
+  console.log(`${check ? "Verified" : "Built"} parameters.md: ${table.length} bytes; sha256:${digest(table)}`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { commandFor, isMacPlatform, shortcutLabel, type KeyLike } from "../../src/app/keys";
-import { studioMenus, type MenuActions, type MenuItem, type MenuState } from "../../src/app/menus";
+import { studioMenus, type MenuActions, type MenuItem, type MenuState } from "../../src/chrome/menus";
 
 const key = (code: string, modifiers: Partial<KeyLike> = {}): KeyLike =>
   ({ key: "", code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers });
@@ -11,6 +11,7 @@ const state: MenuState = {
   activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false,
   hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
   linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
+  bars: { status_line: true, shelf: true, tool_box: true, command_panel: true },
 };
 const items = (menus: ReturnType<typeof studioMenus>) =>
   new Map(menus.flatMap((menu) => menu.entries).filter((entry): entry is MenuItem => entry.kind === "item").map((item) => [item.id, item]));
@@ -68,7 +69,8 @@ describe("main menu", () => {
     expect(all.get("view.perspective")?.checked).toBe(true);
     expect(all.get("view.top")?.checked).toBe(false);
     expect(all.get("file.save")?.shortcut).toBe("Ctrl+S");
-    expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked]).toEqual([false, false]);
+    expect([all.get("view.wireframe")?.checked, all.get("view.edged")?.checked, all.get("view.traced")?.checked]).toEqual([false, false, false]);
+    expect(items(studioMenus({ ...state, activeDisplay: { wireframe: false, shaded: "traced", edgedFaces: false } }, actions)).get("view.traced")?.checked).toBe(true);
   });
 
   it("offers the Tools menu for a selection, and target lights and cameras", () => {
@@ -76,7 +78,8 @@ describe("main menu", () => {
     expect(["tools.mirror", "tools.array", "tools.align", "tools.snapshot", "tools.spacing", "tools.named_sets"].map((id) => all.get(id)?.enabled))
       .toEqual([false, false, false, false, false, true]);
     expect(items(studioMenus({ ...state, hasSelection: true }, actions)).get("tools.array")?.enabled).toBe(true);
-    expect(["model.target_spot", "model.target_direct", "model.target_camera"].map((id) => all.get(id)?.label)).toEqual(["Target Spot Light", "Target Direct Light", "Target Camera"]);
+    expect(["model.target_spot", "model.target_direct", "model.target_area", "model.area", "model.target_camera"].map((id) => all.get(id)?.label))
+      .toEqual(["Target Spot Light", "Target Direct Light", "Target Area Light", "Free Area Light", "Target Camera"]);
   });
 
   it("offers lights, cameras, materials and rendering", () => {
@@ -113,5 +116,7 @@ describe("main menu", () => {
     const readOnly = items(studioMenus({ ...state, canSave: false, canExport: false }, actions));
     expect([readOnly.get("file.open")?.enabled, readOnly.get("file.save")?.enabled, readOnly.get("file.export")?.enabled]).toEqual([true, false, false]);
     expect(readOnly.get("file.scene")?.enabled).toBe(true);
+    // A change set can be pasted where files cannot be opened, though not during a file action.
+    expect([readOnly.get("file.apply_changes")?.enabled, busy.get("file.apply_changes")?.enabled]).toEqual([true, false]);
   });
 });

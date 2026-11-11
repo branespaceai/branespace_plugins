@@ -2,12 +2,13 @@
 import { Vector2, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { createSpecs } from "../../src/app/editing";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
-import { nodeFromJson, type BoneNode, type CameraNode, type LightNode, type TargetNode } from "../../src/document/nodes";
+import { type BoneNode, type CameraNode, type LightNode, type TargetNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { worldMatrix } from "../../src/hierarchy/links";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { defaults } from "../../src/geometry/objects/params";
 import { pickables, pickRegion } from "../../src/interaction/picking";
 import { aimPrompt, aimTool, boneTool, placePrompt, placeTool } from "../../src/interaction/placing";
@@ -61,6 +62,19 @@ describe("placing lights and cameras", () => {
     expect([placePrompt("omni"), placePrompt("spot")]).toEqual(["Click in a viewport to place an Omni.", "Click in a viewport to place a Free Spot."]);
   });
 
+  it("expose renders for daylight when the first Daylight comes, in its one undo step, and leave a camera set so alone", () => {
+    const { session, context } = setup();
+    placeTool(context, "sun").down(pointer(top, 120, 80));
+    const render = () => session.scene().render;
+    expect([(session.scene().nodes[0] as LightNode).kind, render().physicalCamera, render().ev, render().toneMapping, session.undoLabel()])
+      .toEqual(["sun", true, 15, "agx", "Create Daylight001"]);
+    session.undo();
+    expect([session.scene().nodes.length, render().physicalCamera, render().toneMapping]).toEqual([0, false, "none"]);
+    session.apply("Camera", (scene) => ({ ...scene, render: { ...scene.render, physicalCamera: true, ev: 12, toneMapping: "neutral" } }));
+    placeTool(context, "sun").down(pointer(top, 120, 80));
+    expect([render().ev, render().toneMapping]).toEqual([12, "neutral"]);
+  });
+
   it("snap to the grid when snapping is on", () => {
     const { session, context } = setup(true);
     placeTool(context, "omni").down(pointer(top, 113, 86));
@@ -90,6 +104,12 @@ describe("placing lights and cameras", () => {
     expect(session.scene().nodes.map((node) => [node.type, node.name])).toEqual([["target", "Spot001.Target"], ["light", "Spot001"]]);
     expect(aimPrompt("target_spot")).toBe("Drag in a viewport from where a Target Spot stands to its target.");
     // Right-click while dragging drops the pair.
+    const panel = aimTool(context, "target_area");
+    panel.down(pointer(top, 60, 60));
+    panel.up(pointer(top, 60, 20));
+    expect(session.scene().nodes.slice(2).map((node) => [node.type, node.name, node.type === "light" ? node.kind : undefined]))
+      .toEqual([["target", "Area001.Target", undefined], ["light", "Area001", "area"]]);
+    session.undo();
     const dropped = aimTool(context, "target_direct");
     dropped.down(pointer(top, 120, 120));
     expect([dropped.cancel(), session.scene().nodes.length]).toEqual([true, 2]);

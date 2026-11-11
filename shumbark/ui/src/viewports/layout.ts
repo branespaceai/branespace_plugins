@@ -4,14 +4,36 @@ export interface SlotRect { readonly slot: number; readonly x: number; readonly 
 
 export const SLOT_COUNT = 4;
 export const VIEWPORT_GAP = 2;
+/** The narrowest a viewport may be dragged, where the area has the room. */
+export const MIN_VIEWPORT = 48;
 
-/** The four-up layout, or only `maximized` filling the area. Sizes are whole pixels and never negative. */
-export function layoutSlots(width: number, height: number, maximized?: number, gap = VIEWPORT_GAP): SlotRect[] {
+/** Where the splitters stand: the left column's share of the width and the top row's share of the height. */
+export interface Split { readonly x: number; readonly y: number }
+export const EVEN_SPLIT: Split = { x: 0.5, y: 0.5 };
+
+/** The room a splitter shares out along `length`, and where it may stand: each side keeps its least. */
+export function splitRange(length: number, gap = VIEWPORT_GAP): { room: number; least: number; most: number } {
+  const room = Math.max(0, length - gap);
+  const least = Math.min(MIN_VIEWPORT, Math.floor(room / 2));
+  return { room, least, most: room - least };
+}
+
+/** The left column's width (or the top row's height) for a share of `length`. */
+export function splitAt(length: number, share: number, gap = VIEWPORT_GAP): number {
+  const { room, least, most } = splitRange(length, gap);
+  return Math.min(most, Math.max(least, Math.floor(room * share)));
+}
+
+/**
+ * The four-up layout, the splitters at `split`, or only `maximized` filling the area. Sizes are whole pixels and
+ * never negative.
+ */
+export function layoutSlots(width: number, height: number, maximized?: number, gap = VIEWPORT_GAP, split: Split = EVEN_SPLIT): SlotRect[] {
   const w = Math.max(0, Math.floor(width));
   const h = Math.max(0, Math.floor(height));
   if (maximized !== undefined) return [{ slot: maximized, x: 0, y: 0, width: w, height: h }];
-  const left = Math.max(0, Math.floor((w - gap) / 2));
-  const top = Math.max(0, Math.floor((h - gap) / 2));
+  const left = splitAt(w, split.x, gap);
+  const top = splitAt(h, split.y, gap);
   const right = Math.max(0, w - left - gap);
   const bottom = Math.max(0, h - top - gap);
   return [

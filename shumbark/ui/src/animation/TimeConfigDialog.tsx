@@ -1,4 +1,5 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "../dialogs/frames";
 import { createSignal, For, Show } from "solid-js";
 import { FPS_RANGE, FRAME_LIMIT, FRAME_RATES, type TimeSettings } from "../document/animation";
 

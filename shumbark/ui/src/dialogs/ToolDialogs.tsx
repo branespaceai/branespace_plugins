@@ -1,9 +1,11 @@
-import { Button, DialogWindow } from "@brane-uikit";
+import { Button } from "@brane-uikit";
+import { DialogWindow } from "./frames";
 import { createSignal, For, onMount, Show, type JSX } from "solid-js";
 import type { CloneMode } from "../document/edits";
 import type { Vec3 } from "../document/nodes";
 import type { SelectionSet } from "../document/scene";
 import { arrayTotal, MAX_COPIES, snapshotFrames, type AlignPoint, type AlignSpec, type ArraySpec, type MirrorAxis } from "../hierarchy/arrange";
+import { Tip } from "../chrome/Tip";
 
 /**
  * The Tools menu's dialogs, and Clone Options. Mirror, Array, Align and the Spacing Tool show what they will do
@@ -19,7 +21,7 @@ const MODE_NOTES: Readonly<Record<CloneMode, string>> = {
 type Axes = readonly [boolean, boolean, boolean];
 
 /** A row of choice buttons, as in the Command Panel. */
-function Choices<T extends string>(props: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange(value: T): void }) {
+export function Choices<T extends string>(props: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange(value: T): void }) {
   return <div class="sb-field">
     <span class="br-label">{props.label}</span>
     <div class="sb-choice-buttons sb-dialog-choices" role="group" aria-label={props.label}>
@@ -31,7 +33,7 @@ function Choices<T extends string>(props: { label: string; options: readonly (re
 }
 
 /** A number field that keeps what is typed and reports each finite value. */
-function NumberField(props: { label: string; value: number; min?: number; max?: number; whole?: boolean; onValue(value: number): void }) {
+export function NumberField(props: { label: string; value: number; min?: number; max?: number; whole?: boolean; onValue(value: number): void }) {
   const [text, setText] = createSignal(String(props.value));
   return <label class="sb-field">
     <span class="br-label">{props.label}</span>
@@ -67,7 +69,7 @@ function AxisChecks(props: { label: string; value: Axes; onValue(value: Axes): v
 }
 
 /** The frame of a dialog: its fields as a form whose Enter is OK, with Cancel and OK below. */
-function ToolDialog(props: { title: string; ok?: string; disabled?: boolean; onApply(): void; onClose(): void; children: JSX.Element }) {
+export function ToolDialog(props: { title: string; ok?: string; disabled?: boolean; onApply(): void; onClose(): void; children: JSX.Element }) {
   return <DialogWindow title={props.title} size="small" onClose={props.onClose}
     footer={<>
       <Button variant="secondary" onClick={() => props.onClose()}>Cancel</Button>
@@ -197,9 +199,9 @@ export function NamedSelectionsDialog(props: {
         <ul class="sb-named-sets" aria-label="Named selection sets">
           <For each={props.sets}>{(set) =>
             <li class="sb-named-set">
-              <Button variant="quiet" size="small" title="Select its objects" onClick={() => props.onChoose(set.name)}>{set.name}</Button>
+              <Tip as={Button} variant="quiet" size="small" tip="Select its objects" onClick={() => props.onChoose(set.name)}>{set.name}</Tip>
               <span class="sb-dialog-note">{props.present(set)} objects</span>
-              <Button variant="quiet" size="small" title="Delete this set" onClick={() => props.onRemove(set.name)}>Delete</Button>
+              <Tip as={Button} variant="quiet" size="small" tip="Delete this set" onClick={() => props.onRemove(set.name)}>Delete</Tip>
             </li>}
           </For>
         </ul>

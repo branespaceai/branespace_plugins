@@ -158,8 +158,9 @@ export function snapshotNodes(stored: Scene, ids: readonly string[], frames: rea
   for (const frame of frames) {
     const shown = sceneAt(stored, frame);
     const atFrame = new Map(shown.nodes.map((node) => [node.id, node]));
-    // Cloned from the objects as they stood then, among the copies made so far, so ids stay fresh.
-    const base: Scene = { ...current, nodes: current.nodes.map((node) => atFrame.get(node.id) ?? node) };
+    // Cloned from the objects as they stood then, among the copies made so far, so ids stay fresh; particle systems
+    // are baked as they stood then too.
+    const base: Scene = { ...current, ...(shown.now === undefined ? {} : { now: shown.now }), nodes: current.nodes.map((node) => atFrame.get(node.id) ?? node) };
     const copies = cloneNodes(base, ids, mode === "mesh" ? "copy" : mode);
     const originalOf = new Map(copies.ids.map((id, index) => [id, copies.originals[index]!]));
     let still: Scene = {

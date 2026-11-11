@@ -6,6 +6,7 @@ import { KNOT_LABELS, KNOT_TYPES } from "../geometry/shapes/spline";
 import { subObjects } from "../interaction/tools";
 import { Rollout } from "./Rollout";
 import { Spinner } from "./Spinner";
+import { Tip } from "../chrome/Tip";
 
 const LEVEL_KEYS: Readonly<Record<SplineLevel, string>> = { vertex: "1", segment: "2", spline: "3" };
 const LENGTH = 1e7;
@@ -33,26 +34,26 @@ export function EditSplineRollouts(props: {
     <Rollout title="Selection">
       <div class="sb-choice-buttons sb-levels" role="group" aria-label="Sub-object level">
         <For each={SPLINE_LEVELS}>{(choice) =>
-          <button type="button" class="sb-choice-button" aria-pressed={level() === choice} title={`${SPLINE_LABELS[choice]} (${LEVEL_KEYS[choice]})`}
-            onClick={() => props.splines.setLevel(level() === choice ? undefined : choice)}>{SPLINE_LABELS[choice]}</button>}
+          <Tip as="button" type="button" class="sb-choice-button" aria-pressed={level() === choice} tip={`${SPLINE_LABELS[choice]} (${LEVEL_KEYS[choice]})`}
+            onClick={() => props.splines.setLevel(level() === choice ? undefined : choice)}>{SPLINE_LABELS[choice]}</Tip>}
         </For>
       </div>
       <p class="sb-panel-note">{level() ? `${subObjects(level()!, count())} selected.` : "Choose a level to edit vertices, segments or splines."}</p>
     </Rollout>
     <Rollout title="Geometry">
       <div class="sb-stack-actions">
-        <Button variant="secondary" size="small" aria-pressed={props.tool === "attach_shape"} title="Click shapes to join their splines to this one"
-          onClick={() => props.onTool("attach_shape")}>Attach</Button>
+        <Tip as={Button} variant="secondary" size="small" aria-pressed={props.tool === "attach_shape"} tip="Click shapes to join their splines to this one"
+          onClick={() => props.onTool("attach_shape")}>Attach</Tip>
         <Show when={level() === "vertex" || level() === "segment"}>
-          <Button variant="secondary" size="small" aria-pressed={props.tool === "refine"} title="Click segments to add vertices on them"
-            onClick={() => props.onTool("refine")}>Refine</Button>
+          <Tip as={Button} variant="secondary" size="small" aria-pressed={props.tool === "refine"} tip="Click segments to add vertices on them"
+            onClick={() => props.onTool("refine")}>Refine</Tip>
         </Show>
       </div>
       <Show when={level() === "vertex"}>
         <div class="sb-choice-buttons sb-knot-types" role="group" aria-label="Vertex type">
           <For each={KNOT_TYPES}>{(type) =>
-            <button type="button" class="sb-choice-button" disabled={count() === 0} title={`Make the selected vertices ${KNOT_LABELS[type]}`}
-              onClick={() => props.splines.setType(type)}>{KNOT_LABELS[type]}</button>}
+            <Tip as="button" type="button" class="sb-choice-button" disabled={count() === 0} tip={`Make the selected vertices ${KNOT_LABELS[type]}`}
+              onClick={() => props.splines.setType(type)}>{KNOT_LABELS[type]}</Tip>}
           </For>
         </div>
         <Spinner label="Weld Threshold:" value={threshold()} min={0} max={LENGTH} rate={props.lengthRate / 10} onCommit={setThreshold} />

@@ -5,7 +5,7 @@
  */
 import { createSignal } from "solid-js";
 import { keyFramesOf } from "../document/keying";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "../app/session";
 
 export function createPlayback(session: DocumentSession) {
   const [playing, setPlaying] = createSignal(false);

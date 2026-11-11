@@ -4,7 +4,8 @@
  * looks at it, and a line runs from a target light or camera to its target. A bone is a diamond fin from its
  * pivot to its first child bone, or Length along its X when it has none. Light and camera icons are sized from
  * the home grid, a dummy by its own Size, and each is drawn in the object's own space with its scale (its
- * parents' included) applied; a selected spot light also shows its hotspot and falloff cones, a directional light
+ * parents' included) applied; an area light is its panel with an arrow the way it shines. A selected spot light
+ * also shows its hotspot and falloff cones, a directional light
  * its beam and a camera its field of view out to the target distance. Space warps are purple: Gravity and Wind a
  * square with their arrow, a Deflector its rectangle, Ripple rings and Wave a wave; a particle system's emitter is
  * its rectangle with an arrow the way it emits, in its own colour. Only the icons themselves are picked.
@@ -12,10 +13,11 @@
 import { BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, Vector3 } from "three";
 import type { BoneNode, CameraNode, DummyNode, LightNode, ObjectNode, ParticlesNode, SceneNode, TargetNode, Vec3, WarpNode } from "../document/nodes";
 import type { Scene } from "../document/scene";
-import { transformMatrix } from "../document/transforms";
+import { rotationQuaternion, transformMatrix } from "../document/transforms";
 import { inWorld, nodeById, worldMatrix } from "../hierarchy/links";
 import { boneEnd } from "../hierarchy/skin";
 import { num } from "../geometry/objects/params";
+import { sunDirection } from "../render/daylight";
 import { FROZEN_COLOR, SELECTION_COLOR } from "./objects";
 
 export type IconNode = LightNode | CameraNode | DummyNode | TargetNode | BoneNode | WarpNode | ParticlesNode;
@@ -118,6 +120,14 @@ export function iconLines(node: IconNode, size: number, end?: Vec3): Float32Arra
   else if (node.type === "warp" || node.type === "particles") warpLines(out, node);
   else if (node.kind === "omni") octahedron(out, size * 0.5);
   else if (node.kind === "spot") { octahedron(out, size * 0.3); cone(out, size * 1.2, size * 0.45, 8, true); }
+  else if (node.kind === "area") { panelOutline(out, num(node.params, "width"), num(node.params, "length")); arrow(out, 0, size); }
+  else if (node.kind === "sun") {
+    // The sun with rays round it, and a beam the way its light goes, whichever way the icon is turned.
+    octahedron(out, size * 0.3);
+    ring(out, size * 0.55, 0, 8);
+    const way = new Vector3(...sunDirection(node.params)).negate().applyQuaternion(rotationQuaternion(node.transform.rotation).invert()).multiplyScalar(size * 1.8);
+    out.push(0, 0, 0, way.x, way.y, way.z);
+  }
   else { octahedron(out, size * 0.3); tube(out, size * 0.35, 0, -size * 1.4, 8); arrow(out, size * 1.4, size); }
   const [sx, sy, sz] = node.transform.scale;
   for (let index = 0; index < out.length; index += 3) { out[index]! *= sx; out[index + 1]! *= sy; out[index + 2]! *= sz; }
@@ -147,6 +157,12 @@ export function coneLines(node: IconNode, size: number): Float32Array {
     tube(out, size * 1.5, 0, -size * BEAM, RING);
   }
   return new Float32Array(out);
+}
+
+/** An area light's Width by Length panel with its diagonals. */
+function panelOutline(out: number[], width: number, length: number): void {
+  const x = width / 2, y = length / 2;
+  out.push(-x, -y, 0, x, -y, 0, x, -y, 0, x, y, 0, x, y, 0, -x, y, 0, -x, y, 0, -x, -y, 0, -x, -y, 0, x, y, 0, x, -y, 0, -x, y, 0);
 }
 
 function octahedron(out: number[], r: number): void {

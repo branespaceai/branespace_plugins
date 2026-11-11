@@ -1,16 +1,17 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
-import { createSpecs, type CreateKind } from "../../src/app/editing";
+import { createSpecs, createStackEntries, type CreateKind } from "../../src/app/editing";
 import { createSplineEditing } from "../../src/app/splines";
 import { createSubObjects } from "../../src/app/subobjects";
-import { ComputeClient } from "../../src/compute/client";
+import { ComputeClient } from "../../src/platform/compute/client";
 import { addNode } from "../../src/document/edits";
 import { collapseNodes } from "../../src/document/editmesh";
 import { createLoft } from "../../src/document/compound";
-import { nodeFromJson, type LoftNode, type SceneNode, type ShapeNode } from "../../src/document/nodes";
+import { type LoftNode, type SceneNode, type ShapeNode } from "../../src/document/nodes";
+import { nodeFromJson } from "../../src/document/nodeJson";
 import { newScene } from "../../src/document/scene";
-import { DocumentSession } from "../../src/document/session";
+import { DocumentSession } from "../../src/app/session";
 import { defaults, type ParamValues } from "../../src/geometry/objects/params";
 import { CommandPanel, type PanelTab } from "../../src/panel/CommandPanel";
 import type { PivotCommands } from "../../src/panel/HierarchyPanel";
@@ -31,12 +32,13 @@ function mount(tab: PanelTab, node: SceneNode, creating?: CreateKind) {
   const [params, setParams] = createSignal<Partial<Record<CreateKind, ParamValues>>>({});
   const subs = createSubObjects(session, () => undefined, () => false);
   const splines = createSplineEditing(session, () => undefined, () => false);
+  const stack = createStackEntries(session);
   const tools: string[] = [];
   const root = document.body.appendChild(document.createElement("div"));
   dispose = render(() => <CommandPanel session={session} tab={tab} onTab={() => undefined} creating={creating} lastCreated={node.id}
     onCreate={() => undefined} creationParams={(kind) => params()[kind] ?? defaults(createSpecs(kind))}
     onCreationParams={(kind, values) => setParams({ ...params(), [kind]: values })} lengthRate={1}
-    subs={subs} splines={splines} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={(kind) => tools.push(kind)}
+    subs={subs} splines={splines} stack={stack} splineTool="select" loft={LOFT_STUB} motion={{ pick: () => undefined, picking: () => undefined }} onSplineTool={(kind) => tools.push(kind)}
     onCollapse={(id) => session.apply("Collapse", (scene) => collapseNodes(scene, [id]))}
     pivotMode="objects" onPivotMode={() => undefined} pivotCommands={new Proxy({}, { get: () => () => undefined }) as PivotCommands} />, root);
   const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];

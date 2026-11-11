@@ -7,8 +7,9 @@ import { createEffect, createSignal, untrack } from "solid-js";
 import { assignMaterial, geometry, removeMaterial, setMaterialName, setMaterialParam, updateMaterial } from "../document/edits";
 import { DEFAULT_SUB_COUNT, MATERIAL_PARAMS, nextMaterialId, nextMaterialName, withMap, withMapParam, withSub, withSubCount, type Material } from "../document/materials";
 import { isGeometry, validName } from "../document/nodes";
+import { presetMaterial, type MaterialPreset } from "../document/presets";
 import type { Scene } from "../document/scene";
-import type { DocumentSession } from "../document/session";
+import type { DocumentSession } from "./session";
 import { defaults, type ParamValue } from "../geometry/objects/params";
 import { ImageError, readImage } from "../textures/images";
 import { MAP_LABELS, newMap, SLOT_LABELS, type MapSlot, type MapType } from "../textures/maps";
@@ -53,6 +54,10 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
     else replace(index, { material: change(slot.material), inScene: false });
   };
   const freshName = () => nextMaterialName([...session.scene().materials, ...slots().map((slot) => slot.material)].map((material) => material.name));
+  /** An id for a material joining the scene that nothing there or in the slots uses, their sub-materials' included:
+   * a Multi/Sub-Object then never comes to name itself, nor a draft's sub-material a stranger. */
+  const freshId = () => nextMaterialId([...session.scene().materials, ...slots().map((slot) => slot.material)]
+    .flatMap((material) => [{ id: material.id }, ...(material.subs ?? []).flatMap((sub) => (sub.material ? [{ id: sub.material }] : []))]));
   const selectedGeometry = () => session.selection().filter((id) => geometry(session.scene(), id) !== undefined);
 
   return {
@@ -109,15 +114,30 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
       else replace(active(), { material: { ...slot.material, name: trimmed }, inScene: false });
       return true;
     },
-    /** Puts the slot's material on the selected objects; a draft joins the scene under a new id. */
+    /**
+     * Puts the slot's material on the selected objects. A draft joins the scene under a new id, a Multi/Sub-Object
+     * bringing the sub-materials it names that only the slots still hold; one gone from both shows as none.
+     */
     assign: () => {
       const ids = selectedGeometry();
       if (ids.length === 0) return notify("Select one or more objects to assign the material to.");
       const slot = current();
-      const material = slot.inScene ? slot.material : { ...slot.material, id: nextMaterialId(session.scene().materials) };
+      const library = new Set(session.scene().materials.map((item) => item.id));
+      const brought = new Map<string, Material>();
+      if (!slot.inScene) for (const sub of slot.material.subs ?? []) {
+        if (!sub.material || library.has(sub.material) || brought.has(sub.material)) continue;
+        const held = slots().find((item) => item.material.id === sub.material && !item.material.subs)?.material;
+        if (held) brought.set(held.id, held);
+      }
+      const material = slot.inScene ? slot.material : {
+        ...slot.material, id: freshId(),
+        ...(slot.material.subs ? { subs: slot.material.subs.map((sub) => (sub.material && !library.has(sub.material) && !brought.has(sub.material) ? { name: sub.name } : sub)) } : {}),
+      };
       const what = ids.length === 1 ? geometry(session.scene(), ids[0])!.name : `${ids.length} Objects`;
-      session.apply(`Assign ${material.name} to ${what}`, (scene) => assignMaterial(scene, ids, material));
+      session.apply(`Assign ${material.name} to ${what}`, (scene) => assignMaterial({ ...scene, materials: [...scene.materials, ...brought.values()] }, ids, material));
       if (session.scene().materials.some((item) => item.id === material.id)) replace(active(), { material, inScene: true });
+      // The slots holding the sub-materials it brought show the scene's again.
+      slots().forEach((item, index) => { if (!item.inScene && brought.has(item.material.id) && session.scene().materials.some((known) => known.id === item.material.id)) replace(index, { material: item.material, inScene: true }); });
     },
     /** Takes the material of the one selected object into the slot. */
     pick: () => {
@@ -127,6 +147,16 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
       const material = session.scene().materials.find((item) => item.id === node.material);
       if (!material) return notify(`${node.name} has no material.`);
       replace(active(), { material, inScene: true });
+    },
+    /**
+     * Fills the slot's material with a preset, as one step: the preset's values over the defaults and its maps in
+     * place of the material's. A material still named "Material #n" takes the preset's name; one named otherwise keeps its own.
+     */
+    applyPreset: (preset: MaterialPreset) => {
+      update(active(), `Material Preset: ${preset.name}`, (material) => {
+        const filled = presetMaterial(preset, material.id, /^Material #\d+$/.test(material.name) ? preset.name : material.name);
+        return { ...filled, extraParams: material.extraParams, extra: material.extra };
+      });
     },
     /** A fresh default material in the slot; a scene material it showed stays on its objects. */
     reset: () => replace(active(), draft(freshName())),
@@ -154,7 +184,7 @@ export function createMaterialSlots(session: DocumentSession, notify: (text: str
         const slot = slots()[choice.slot];
         if (!slot || slot.material.subs || choice.slot === active()) return;
         if (slot.inScene) id = slot.material.id;
-        else { added = { ...slot.material, id: nextMaterialId(session.scene().materials) }; id = added.id; from = choice.slot; }
+        else { added = { ...slot.material, id: freshId() }; id = added.id; from = choice.slot; }
       }
       const label = `${target.material.name}: ID ${index + 1} ${id ? "Material" : "None"}`;
       const library = (scene: Scene) => (added ? { ...scene, materials: [...scene.materials, added] } : scene);
