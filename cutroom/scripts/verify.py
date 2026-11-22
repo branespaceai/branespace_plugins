@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_TESTS = 26
+EXPECTED_TESTS = 28
 
 
 def main() -> int:
@@ -46,6 +46,8 @@ def main() -> int:
         return 1
     if not result.wasSuccessful():
         return 1
+    for test, reason in result.skipped:
+        print(f"Note: skipped {test.id()}: {reason}", file=sys.stderr)
     for command in (
         (args.ruff, "check", "--no-cache", "."),
         (args.ruff, "format", "--check", "--no-cache", "."),
