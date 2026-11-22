@@ -40,6 +40,27 @@ def rank_conversation(
     excluded_references: set[tuple[str, str, str]] | None = None,
     hydrate: Callable[[tuple[Document, ...]], tuple[Document, ...]] | None = None,
 ) -> tuple[tuple[RankedMessage, ...], float, int]:
+    candidates = select_conversation_candidates(
+        documents=documents, focus=focus, nominate=nominate, assessments=assessments,
+        lexical_focus=lexical_focus, lexical_index=lexical_index, passages=passages,
+        lexical_scores=lexical_scores, excluded_references=excluded_references, hydrate=hydrate,
+    )
+    return score_conversation(candidates, focus=focus, lexical_focus=lexical_focus)
+
+
+def select_conversation_candidates(
+    *,
+    documents: tuple[Document, ...],
+    focus: tuple[tuple[dict[str, str], tuple[float, ...]], ...],
+    nominate: Callable[[tuple[float, ...], int], tuple[Document, ...]] | None,
+    assessments: tuple[dict[str, Any], ...],
+    lexical_focus: dict[str, int] | None = None,
+    lexical_index: LexicalIndex | None = None,
+    passages: tuple[dict[str, int], ...] | None = None,
+    lexical_scores: dict[tuple[str, ...], float] | None = None,
+    excluded_references: set[tuple[str, str, str]] | None = None,
+    hydrate: Callable[[tuple[Document, ...]], tuple[Document, ...]] | None = None,
+) -> ConversationCandidates:
     if not focus:
         raise ValueError("conversation focus is empty")
     focus_keys = excluded_references or {reference_key(reference) for reference, _ in focus}
@@ -64,6 +85,10 @@ def rank_conversation(
                     neutral.update(islice(accepted.items(), desired))
                     break
                 count = min(len(documents), max(count + 1, count * 2))
+            # Every eligible identity is already selected. Later nominations
+            # cannot add candidates; exact scoring still uses the entire focus.
+            if len(neutral) == len(eligible):
+                break
     if lexical_focus is not None:
         if lexical_scores is None:
             lexical_scores = (lexical_index or LexicalIndex(documents)).passage_scores(
@@ -81,22 +106,6 @@ def rank_conversation(
         if tuple(item.key for item in values) != tuple(neutral):
             raise ValueError("candidate hydration changed the selected identities")
         neutral = {item.key: item for item in values}
-    scores = score_candidates(tuple(neutral.values()), focus)
-    if lexical_focus is not None:
-        scores = {
-            key: (
-                blend_relevance(
-                    score,
-                    lexical_scores.get(key, 0),
-                    text=neutral[key].lexical is not None,
-                    has_lexical=bool(neutral[key].lexical),
-                    query_has_lexical=bool(lexical_focus),
-                ),
-                anchor,
-            )
-            for key, (score, anchor) in scores.items()
-        }
-    sigma = statistics.pstdev(score for score, _ in scores.values()) if scores else 0.0
     votes = {}
     for assessment in assessments:
         command = assessment["command"]
@@ -115,6 +124,37 @@ def rank_conversation(
         if tuple(item.key for item in values) != tuple(item.key for item in promoted):
             raise ValueError("feedback hydration changed the selected identities")
         promoted = values
+    return ConversationCandidates(tuple(neutral.values()), promoted, votes, lexical_scores)
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationCandidates:
+    neutral: tuple[Document, ...]
+    promoted: tuple[Document, ...]
+    votes: dict[tuple[str, str, str], float]
+    lexical_scores: dict[tuple[str, ...], float] | None
+
+
+def score_conversation(candidates, *, focus, lexical_focus=None):
+    neutral = {item.key: item for item in candidates.neutral}
+    promoted, votes = candidates.promoted, candidates.votes
+    lexical_scores = candidates.lexical_scores
+    scores = score_candidates(tuple(neutral.values()), focus)
+    if lexical_focus is not None:
+        scores = {
+            key: (
+                blend_relevance(
+                    score,
+                    lexical_scores.get(key, 0),
+                    text=neutral[key].lexical is not None,
+                    has_lexical=bool(neutral[key].lexical),
+                    query_has_lexical=bool(lexical_focus),
+                ),
+                anchor,
+            )
+            for key, (score, anchor) in scores.items()
+        }
+    sigma = statistics.pstdev(score for score, _ in scores.values()) if scores else 0.0
     promoted_scores = score_candidates(promoted, focus)
     if lexical_focus is not None:
         by_key = {item.key: item for item in promoted}

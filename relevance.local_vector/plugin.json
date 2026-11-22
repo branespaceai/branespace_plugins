@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.relevance.local_vector",
   "name": "Local Vector Relevance",
-  "version": "0.1.10",
+  "version": "0.1.13",
   "type": "provider",
   "entrypoints": {
     "python": "relevance_local_vector.runtime:register"

@@ -390,8 +390,11 @@ def read_documents(context, generation, target_classes):
     return context.projection_storage.with_snapshot(read)
 
 
-def native_documents(context, generation, target_classes, vector, count, *, revision=None):
-    """Selected-store nomination and exact hydration; never another ANN backend."""
+def native_documents(
+    context, generation, target_classes, vector, count, *, revision=None, view=None,
+    nomination_documents=None,
+):
+    """Nominate exact identities; hydrate here unless the caller hydrates its union."""
     space = context.vector_space
 
     def read(view):
@@ -404,6 +407,13 @@ def native_documents(context, generation, target_classes, vector, count, *, revi
         if revision is not None and view.lexical_revision() != revision:
             unavailable()
         candidates = view.native_candidates(query_f32le=encode_f32(vector), limit=min(count, 2048))
+        if nomination_documents is not None:
+            if revision is None:
+                unavailable()
+            try:
+                return tuple(nomination_documents[item] for item in candidates)
+            except KeyError:
+                unavailable()
         documents = []
         for offset in range(0, len(candidates), 32):
             documents.extend(
@@ -412,4 +422,4 @@ def native_documents(context, generation, target_classes, vector, count, *, revi
             )
         return tuple(documents)
 
-    return context.projection_storage.with_snapshot(read)
+    return context.projection_storage.with_snapshot(read) if view is None else read(view)

@@ -84,7 +84,7 @@ def read_corpus(context, generation, classes):
     return documents, lexical, key[1]
 
 
-def hydrate(context, generation, classes, documents, *, revision):
+def hydrate(context, generation, classes, documents, *, revision, view=None):
     """Read original vectors only for exact focus/ranking candidates."""
     space = context.vector_space
 
@@ -111,4 +111,4 @@ def hydrate(context, generation, classes, documents, *, revision):
             result.extend(hydrated.get(item.key, item) for item in batch)
         return tuple(result)
 
-    return context.projection_storage.with_snapshot(read)
+    return context.projection_storage.with_snapshot(read) if view is None else read(view)
