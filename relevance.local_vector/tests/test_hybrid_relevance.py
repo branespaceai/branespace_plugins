@@ -505,6 +505,95 @@ class CandidateHydrationTests(unittest.TestCase):
             )
 
 
+class NativeConversationBatchTests(unittest.TestCase):
+    def test_many_focus_vectors_share_candidate_custody_and_rank_after_release(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from relevance_local_vector import conversation, query
+
+        focus = tuple(document(f"focus-{n}", "city river", (1.0, 0.0)) for n in range(12))
+        related = document("related", "city river", (0.8, 0.6))
+        documents = (*focus, related)
+        metadata = tuple(replace(item, vector=(), candidate=object()) for item in documents)
+        by_key = {item.key: item for item in documents}
+        owned, snapshots, nominations = False, [], []
+        view = object()
+
+        def snapshot(work):
+            nonlocal owned
+            self.assertFalse(owned, "nested candidate snapshots are forbidden")
+            snapshots.append(view)
+            owned = True
+            try:
+                return work(view)
+            finally:
+                owned = False
+
+        def hydrate(context, generation, classes, values, *, revision, view=None):
+            def read(current):
+                self.assertTrue(owned)
+                self.assertIs(current, snapshots[-1])
+                return tuple(by_key[item.key] for item in values)
+            return snapshot(read) if view is None else read(view)
+
+        def nominate(
+            context, generation, classes, vector, count, *, revision, view=None,
+            nomination_documents=None,
+        ):
+            self.assertEqual(tuple(nomination_documents.values()), metadata)
+            def read(current):
+                self.assertTrue(owned)
+                self.assertIs(current, snapshots[-1])
+                nominations.append((vector, count))
+                return metadata[:count]
+            return snapshot(read) if view is None else read(view)
+
+        original_score = conversation.score_candidates
+        def score(*args):
+            self.assertFalse(owned, "exact CPU ranking must release storage first")
+            return original_score(*args)
+
+        def page(**_):
+            self.assertFalse(owned)
+            return dict(message_count=len(focus), next_cursor=None, items=[
+                dict(reference=item.claim_payload["target"], text="city river") for item in focus
+            ])
+
+        context = SimpleNamespace(
+            vector_space=SimpleNamespace(payload={"schema_id": "model.embed.vector_space.v1"}),
+            projection_storage=SimpleNamespace(with_snapshot=snapshot), read_focus_page=page,
+            read_feedback_page=lambda **_: dict(revision=0, items=[], next_cursor=None),
+        )
+        parsed = SimpleNamespace(target_classes=(), payload={
+            "query": {"snapshot": {"message_count": len(focus), "feedback_revision": 0}},
+            "max_results": 5,
+        })
+        generation = SimpleNamespace(target_generation_digest="generation", projection_key="key")
+        route = dict(ranking={"algorithm_id": next(iter(query.NATIVE_ALGORITHM_DIGESTS))},
+                     source_plugin_id="ai.branespace.core.conversations", corpus_revision=1)
+        with (
+            patch.object(query, "_cached_index", return_value=(metadata, LexicalIndex(metadata), "revision")),
+            patch.object(query, "hydrate_native_documents", side_effect=hydrate),
+            patch.object(query, "native_documents", side_effect=nominate),
+            patch.object(query, "_coverage", return_value=("ready", {}, {})),
+            patch.object(query, "_response_base", return_value={}),
+            patch.object(query, "_validated_response", side_effect=lambda _, value: value),
+            patch.object(query, "_claim", side_effect=lambda **v: {
+                "target": v["document"].claim_payload["target"], "score": v["score"],
+            }),
+            patch.object(conversation, "score_candidates", side_effect=score),
+        ):
+            response = query._conversation_query(parsed, context, route, generation)
+        self.assertEqual([item["target"] for item in response["claims"]],
+                         [related.claim_payload["target"]])
+        self.assertEqual(len(snapshots), 2)
+        self.assertEqual(len({vector for vector, _ in nominations}), 1)
+        self.assertEqual(len(nominations), 5)
+        self.assertFalse(owned)
+
+
 class NativeLexicalCacheTests(unittest.TestCase):
     def setUp(self):
         from types import SimpleNamespace
@@ -743,3 +832,118 @@ class RecordProjectionReadTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.read(self.target_classes)
         self.assertEqual(self.cursors, [])
+
+
+class CompleteCandidateUnionTests(unittest.TestCase):
+    def test_complete_union_stops_nomination_but_keeps_every_scoring_anchor(self):
+        one = document("one", "", (1.0, 0.0))
+        two = document("two", "", (0.0, 1.0))
+        first = document("focus-one", "", (1.0, 0.0))
+        second = document("focus-two", "", (0.0, 1.0))
+        nominations = []
+
+        def nominate(vector, count):
+            nominations.append((vector, count))
+            return one, two
+
+        ranked, _, count = rank_conversation(
+            documents=(one, two),
+            focus=tuple((item.claim_payload["target"], item.vector) for item in (first, second)),
+            nominate=nominate, assessments=(),
+        )
+        self.assertEqual(len(nominations), 1)
+        self.assertEqual(count, 2)
+        self.assertEqual([item.cosine for item in ranked], [1.0, 1.0])
+        self.assertEqual([item.context_match for item in ranked],
+                         [first.claim_payload["target"], second.claim_payload["target"]])
+
+
+class NativeNominationHydrationTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from uuid import uuid4
+
+        from branespace.kernel.domain.substrate.objects import ObjectId
+        from branespace.plugin_api.contracts.relevance.projection_storage_v1 import MessageVector
+
+        from relevance_local_vector import native_lexical, projection
+        from relevance_local_vector.vectors import encode_f32
+
+        self.projection, self.native = projection, native_lexical
+        self.generation = object()
+        self.header = SimpleNamespace(target_authority_id="test/local")
+        self.facet = dict(source_plugin_id="test", facet_id="message.text",
+                          facet_declaration_digest="sha256:" + "a" * 64)
+        self.rows = tuple(MessageVector(str(uuid4()), ObjectId.from_bytes(str(n).encode()),
+                                        encode_f32(vector), ())
+                          for n, vector in enumerate(((1.0, 0.0), (0.8, 0.6), (0.0, 1.0))))
+        self.space = SimpleNamespace(dimensions=2)
+        self.metadata = tuple(projection._document(row, self.header, self.space, self.facet,
+                                                    lexical_only=True) for row in self.rows)
+        self.by_candidate = {item.candidate: item for item in self.metadata}
+        self.candidates = tuple(self.by_candidate)
+        self.reads = []
+        self.revision, self.current_generation = "revision", self.generation
+        self.view = SimpleNamespace(generation=lambda: self.header,
+                                    lexical_revision=lambda: self.revision,
+                                    native_candidates=lambda **_: self.candidates,
+                                    candidate_vectors=self.read_vectors)
+        self.context = SimpleNamespace(vector_space=self.space)
+        for module in (projection, native_lexical):
+            self.enterContext(patch.object(module, "_generation", lambda *_: self.current_generation))
+            self.enterContext(patch.object(module, "_message_facet", lambda *_: self.facet))
+
+    def read_vectors(self, candidates):
+        self.reads.append(candidates)
+        by_id = {row.message_id: row for row in self.rows}
+        return tuple(by_id[item.message_id] for item in candidates)
+
+    def nominate(self):
+        return self.projection.native_documents(
+            self.context, self.generation, (), (1.0, 0.0), 10, revision="revision",
+            view=self.view, nomination_documents=self.by_candidate,
+        )
+
+    def test_overlapping_nominations_hydrate_only_the_selected_union(self):
+        self.candidates = tuple(reversed(tuple(self.by_candidate)[:2]))
+        first = self.nominate()
+        self.candidates = tuple(self.by_candidate)[1:]
+        second = self.nominate()
+        self.assertEqual(first, (self.metadata[1], self.metadata[0]))
+        self.assertEqual(second, self.metadata[1:])
+        self.assertEqual(self.reads, [])
+        selected = tuple({item.key: item for item in (*first, *second)}.values())
+        hydrated = self.native.hydrate(self.context, self.generation, (), selected,
+                                       revision="revision", view=self.view)
+        self.assertEqual(tuple(item.key for item in hydrated), tuple(item.key for item in selected))
+        self.assertEqual(sum(map(len, self.reads)), 3)
+        self.assertTrue(all(len(item.vector) == 2 for item in hydrated))
+        # Other callers retain the original exact hydration behavior.
+        self.reads.clear()
+        ordinary = self.projection.native_documents(
+            self.context, self.generation, (), (1.0, 0.0), 10,
+            revision="revision", view=self.view,
+        )
+        self.assertEqual(len(ordinary), 2)
+        self.assertEqual(sum(map(len, self.reads)), 2)
+        self.assertTrue(all(len(item.vector) == 2 for item in ordinary))
+
+    def test_changed_generation_revision_or_exact_content_never_reuses_metadata(self):
+        from dataclasses import replace
+
+        from branespace.kernel.domain.substrate.objects import ObjectId
+
+        from relevance_local_vector.validation import LocalVectorRelevanceUnavailable
+
+        self.current_generation = object()
+        with self.assertRaises(LocalVectorRelevanceUnavailable):
+            self.nominate()
+        self.current_generation, self.revision = self.generation, "changed"
+        with self.assertRaises(LocalVectorRelevanceUnavailable):
+            self.nominate()
+        self.revision = "revision"
+        self.candidates = (replace(self.candidates[0], content_object_id=ObjectId.from_bytes(b"drift")),)
+        with self.assertRaises(LocalVectorRelevanceUnavailable):
+            self.nominate()
+        self.assertEqual(self.reads, [])

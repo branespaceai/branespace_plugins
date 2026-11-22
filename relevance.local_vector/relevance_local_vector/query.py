@@ -28,7 +28,13 @@ from .constants import (
     SCORE_SEMANTICS_DIGEST,
     SCORE_SEMANTICS_ID,
 )
-from .conversation import canonical_priority, rank_conversation, reference_key
+from .conversation import (
+    canonical_priority,
+    rank_conversation,
+    reference_key,
+    score_conversation,
+    select_conversation_candidates,
+)
 from .native_lexical import hydrate as hydrate_native_documents
 from .native_lexical import read_corpus as read_native_corpus
 from .projection import (
@@ -662,52 +668,50 @@ def _conversation_query(parsed, context, route, generation):
         cursor = page["next_cursor"]
         if cursor is None:
             break
-    nominate = None
+    ranking = dict(
+        documents=documents, focus=tuple(focus), assessments=tuple(assessments),
+        lexical_focus=dict(lexical_focus), lexical_index=lexical,
+        lexical_scores=focus_lexical_scores, excluded_references=all_focus_keys,
+    )
     if route["ranking"]["algorithm_id"] in NATIVE_ALGORITHM_DIGESTS:
-
-        def nominate(vector, count):
-            return native_documents(
-                context, generation, classes, vector, count, revision=documents_digest
+        # Nomination needs identities only. Hydrate each selected candidate once,
+        # after the union, within the same generation/revision/authority snapshot.
+        nomination_documents = {item.candidate: item for item in documents}
+        if None in nomination_documents or len(nomination_documents) != len(documents):
+            unavailable()
+        def collect(view):
+            return select_conversation_candidates(
+                **ranking,
+                nominate=lambda vector, count: native_documents(
+                    context, generation, classes, vector, count,
+                    revision=documents_digest, view=view,
+                    nomination_documents=nomination_documents,
+                ),
+                hydrate=lambda values: hydrate_native_documents(
+                    context, generation, classes, values,
+                    revision=documents_digest, view=view,
+                ),
             )
-
-    elif route["ranking"]["algorithm_id"] == HNSW_ALGORITHM_ID:
-        family_key = canonical_digest(
-            {
+        candidates = context.projection_storage.with_snapshot(collect)
+        ranked, _sigma, _neutral_count = score_conversation(
+            candidates, focus=tuple(focus), lexical_focus=dict(lexical_focus)
+        )
+    else:
+        nominate = None
+        if route["ranking"]["algorithm_id"] == HNSW_ALGORITHM_ID:
+            family_key = canonical_digest({
                 "projection": generation.projection_key,
                 "space": generation.projection_space_digest,
                 "classes": list(classes),
-            }
-        )
-
-        def nominate(vector, count):
-            return hnsw_candidates(
-                cache_key=cache_key,
-                load_documents=lambda: documents,
-                query_vector=vector,
-                candidate_count=count,
-                family_key=family_key,
-            )
-    elif len(documents) > EXACT_SCAN_LIMIT:
-        unavailable()
-    hydrate = None
-    if route["ranking"]["algorithm_id"] in NATIVE_ALGORITHM_DIGESTS:
-
-        def hydrate(values):
-            return hydrate_native_documents(
-                context, generation, classes, values, revision=documents_digest
-            )
-
-    ranked, _sigma, _neutral_count = rank_conversation(
-        documents=documents,
-        focus=tuple(focus),
-        nominate=nominate,
-        assessments=tuple(assessments),
-        lexical_focus=dict(lexical_focus),
-        lexical_index=lexical,
-        lexical_scores=focus_lexical_scores,
-        excluded_references=all_focus_keys,
-        hydrate=hydrate,
-    )
+            })
+            def nominate(vector, count):
+                return hnsw_candidates(
+                    cache_key=cache_key, load_documents=lambda: documents,
+                    query_vector=vector, candidate_count=count, family_key=family_key,
+                )
+        elif len(documents) > EXACT_SCAN_LIMIT:
+            unavailable()
+        ranked, _sigma, _neutral_count = rank_conversation(**ranking, nominate=nominate)
     state, coverage, freshness = _coverage(generation, route["corpus_revision"])
     response = _response_base(
         parsed, generation=generation, state=state, coverage=coverage, freshness=freshness
