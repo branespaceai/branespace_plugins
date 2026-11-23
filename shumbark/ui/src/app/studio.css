@@ -385,3 +385,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--br-can
 .sb-changes-flag { margin: 0; color: var(--br-warning, #d9a441); font-size: 12px; }
 .sb-changes-lines { display: grid; gap: 2px; margin: 0; padding: 0 0 0 20px; font-size: 12px; overflow-wrap: anywhere; }
 .sb-changes-show { margin-inline-end: auto; }
+
+.sb-agent-preview {
+  position: fixed;
+  z-index: 12;
+  left: 50%;
+  bottom: min(4rem, 12vh);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  box-sizing: border-box;
+  padding: .5rem .8rem;
+  background: var(--br-surface);
+  border: 1px solid var(--br-border);
+  border-radius: .35rem;
+}
+.sb-agent-preview span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-agent-preview button { flex: none; }

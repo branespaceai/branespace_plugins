@@ -13,8 +13,10 @@ facts, never as default proposals.
   inert data: no HTML, URLs, scripts or executable expressions. It has
   `entrypoints: {}`; the plugin provides and requires no capabilities.
 - The browser runtime is the exact verified files under `web/`, running
-  in the ADR-153 opaque-origin frame. The Studio uses only the v5
-  application host (`window.braneView`): records (`query`, `read`,
+  in the ADR-153 opaque-origin frame. The Studio uses the v6 application
+  host (`window.braneView`). Its declared Agent contracts describe the
+  open timeline and preview titles. The person applies the edit. The
+  host also supplies records (`query`, `read`,
   `present_*`), appearance, the person's files (`open`, `save`,
   `export`) and its one verified worker, `web/render_worker.js`. The
   contextual mini-apps use only the v3 bridge (`context.read`,

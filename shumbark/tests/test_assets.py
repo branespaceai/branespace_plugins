@@ -65,7 +65,7 @@ class AssetTests(unittest.TestCase):
             self.assertNotIn("@import", text)
             self.assertIsNone(re.search(r"url\(\s*[\"']?(?!data:|#)[^)]+\)", text), path)
 
-    def test_authored_sources_use_only_the_v5_host_api(self) -> None:
+    def test_authored_sources_use_only_the_workspace_host_api(self) -> None:
         sources = authored_sources()
         self.assertTrue(sources)
         authored = "\n".join(path.read_text(encoding="utf-8") for path in sources).casefold()
@@ -77,6 +77,7 @@ class AssetTests(unittest.TestCase):
             "files.export",
             "files.release",
             "createworker",
+            "agent.opendocument",
         ):
             self.assertIn(required, authored)
         self.assertIn("@brane-uikit", authored)

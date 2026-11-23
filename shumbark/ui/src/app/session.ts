@@ -47,6 +47,9 @@ export class DocumentSession {
   readonly scene: Accessor<Scene>;
   /** The scene as stored, with its keys: what a save writes. */
   readonly stored: Accessor<Scene>;
+  readonly #epoch = createSignal(0);
+  readonly documentEpoch = this.#epoch[0];
+  agentScene(): Scene { return this.#review?.scene ?? this.stored(); }
   readonly frame: Accessor<number>;
   /** Whether edits key the current frame. */
   readonly autoKey: Accessor<boolean>;
@@ -427,6 +430,7 @@ export class DocumentSession {
   }
 
   #reset(scene: Scene): void {
+    this.#epoch[1](n => n + 1);
     this.#gesture = undefined;
     // A held scene belongs to the document it was held from.
     this.#held = undefined;

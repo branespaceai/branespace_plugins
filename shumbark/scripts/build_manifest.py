@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.0.46"
+VERSION = "0.0.47"
 PLUGIN_ID = "ai.branespace.shumbark"
 PLUGIN_NAME = "Shumbark Studio 3D"
 VIEW_TYPE_ID = "shumbark.studio.workspace.v1"
@@ -30,7 +30,13 @@ def manifest() -> dict[str, Any]:
         "version": VERSION,
         "type": "feature",
         "entrypoints": {},
-        "capabilities": {"provides": [], "requires": []},
+        "capabilities": {
+            "provides": [],
+            "requires": [],
+            "contracts": json.loads(
+                (ROOT / "scripts/agent_contracts.json").read_text(encoding="utf-8")
+            ),
+        },
         "brane_types": [],
         "relation_types": [],
         "event_types": [],
@@ -54,7 +60,11 @@ def manifest() -> dict[str, Any]:
                 ),
                 "script_path": SCRIPT_PATH,
                 "style_path": STYLE_PATH,
-                "bridge_version": 5,
+                "bridge_version": 6,
+                "agent_access": {
+                    "describe": "shumbark.document.describe.v1",
+                    "propose": "shumbark.document.propose.v1",
+                },
                 "placement": "workspace",
                 "record_access": [],
                 "operation_access": [],

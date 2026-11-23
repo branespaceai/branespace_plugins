@@ -2,6 +2,10 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.7.1 adds a live document on the v6 workspace bridge. Open the Agent
+beside a cut to inspect its timeline or preview a title at a chosen time.
+Apply adds the title as one undoable edit. Discard keeps the original cut.
+
 Version 0.7.0 moves the workspace view to the Shell's v5 application
 profile: a **File** menu opens and saves Cutroom project files on your
 computer, the Render sheet exports the finished MP4, and rendering runs
@@ -221,7 +225,7 @@ branespace plugins activate ai.branespace.cutroom --home "$HOME_DEV" --plugin-so
 
 Then start Core and the Shell as in Core's plugin workspace guide and
 open "+ View" > Installed modules > Cutroom Studio. A pane that still
-holds the pre-0.7.0 view shows it as no longer current; remove it and
+holds the pre-0.7.1 view shows it as no longer current; remove it and
 add the new one. The mini-apps are offered from a project's or media
 asset's particle in a conversation.
 

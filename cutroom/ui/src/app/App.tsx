@@ -22,6 +22,7 @@ import type { InspectorView, StudioHandle, StudioHost } from "./host";
 import { DEFAULT_PRESET, MIN_SIDE_PX, MIN_TIMELINE_PX, PRESET_IDS, PRESETS, RAIL_PX, clampLayout, gridTemplate, matchingPreset, panelShown, presetLayout, resizePanel, setCollapsed, showAllPanels, sideLimit, timelineLimit, toggleMaximized,
   type PanelId, type ResizablePanel, type Viewport, type WorkspaceLayout, type WorkspacePreset } from "./layout";
 import { relinkVerdict } from "./relink";
+import { createAgentPreview } from "./agentPreview";
 import { createTimelineState } from "./timelineState";
 
 /** Waveform ink on the green audio clip body; the picture is a session convenience, never durable. */
@@ -90,6 +91,7 @@ export function StudioApp(props: { host: StudioHost }) {
   const inspectorPanel = host.inspectorPanel?.();
   const projectDocument = () => host.project()?.document ?? null;
   const projectName = () => host.project()?.label ?? null;
+  const agent = createAgentPreview(timeline, () => projectName() ?? "Untitled cut", host.kind === "workspace" ? window.braneView : undefined);
   /** The preset key when the project uses one; a custom frame reaches the panels through the timeline settings instead. */
   const format = createMemo(() => { const value = projectDocument()?.format; return typeof value === "string" && value in formats ? value : null; });
   const frame = createMemo(() => projectFrame(projectDocument()));
@@ -308,6 +310,7 @@ export function StudioApp(props: { host: StudioHost }) {
   return <main class="studio" ref={main} aria-label={`${title} workspace`} data-maximized={layout().maximized ?? undefined} classList={{ "studio-stacked": template().stacked }}
     style={template().stacked ? undefined : { "grid-template-rows": template().rows }} onPointerDown={(event) => rememberPanel(event.target)} onFocusIn={(event) => rememberPanel(event.target)}>
     <header class="studio-toolbar">
+      <Show when={agent.pending()}>{p => <div role="group" aria-label="Agent preview"><span>{p().text}</span> <button type="button" onClick={() => agent.complete(true)}>Apply</button> <button type="button" onClick={() => agent.complete(false)}>Discard</button></div>}</Show>
       <div class="studio-brand"><StudioIcon name="clapper" class="studio-brand-mark" /><h1>{title}</h1></div>
       <div class="studio-toolbar-project">
         <span class="studio-toolbar-name">{projectName() ?? "Untitled cut"}</span>
@@ -352,7 +355,7 @@ export function StudioApp(props: { host: StudioHost }) {
       <Show when={folded("browser")}><Rail label="Browser" orientation="vertical" icon="right" onExpand={() => setLayout(setCollapsed(layout(), "browser", false))} /></Show>
       <Splitter orientation="vertical" label="Browser width" value={layout().collapsed.browser ? RAIL_PX : layout().browser} min={MIN_SIDE_PX} max={sideLimit(layout(), "browser", viewport())} collapsed={layout().collapsed.browser} {...splitterHandlers("browser")} />
       <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={panelFrame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={projectName}
-        document={timeline.document} sources={timeline.programSources} offlineMediaIds={timeline.offlineMediaIds} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
+        document={agent.document} sources={timeline.programSources} offlineMediaIds={timeline.offlineMediaIds} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
         onController={(control) => { monitor = control; }} /></section>
       <Splitter orientation="vertical" label="Inspector width" value={layout().collapsed.inspector ? RAIL_PX : layout().inspector} min={MIN_SIDE_PX} max={sideLimit(layout(), "inspector", viewport())} collapsed={layout().collapsed.inspector} invert {...splitterHandlers("inspector")} />
       <Show when={folded("inspector")}><Rail label="Inspector" orientation="vertical" icon="left" onExpand={() => setLayout(setCollapsed(layout(), "inspector", false))} /></Show>
