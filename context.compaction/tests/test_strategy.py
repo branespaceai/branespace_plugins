@@ -85,7 +85,7 @@ class StrategyTests(unittest.TestCase):
                 <= (summary_capacity or capacity)
             ),
             summarize=summarize,
-            require_current=lambda: None,
+            require_current=lambda: True,
             progress=progress.append,
             publish=lambda *args: published.append(args),
         )
@@ -216,7 +216,7 @@ class RecentStrategyTests(unittest.TestCase):
             measure=measure,
             summary_fits=no_summary,
             summarize=no_summary,
-            require_current=lambda: None,
+            require_current=lambda: True,
             progress=progress.append,
             publish=lambda *args: None,
             mode="recent",
@@ -257,7 +257,7 @@ class RecentStrategyTests(unittest.TestCase):
             ),
             summary_fits=lambda *args: self.fail("Summary planning was reached"),
             summarize=lambda *args: self.fail("Summary inference was reached"),
-            require_current=lambda: None,
+            require_current=lambda: True,
             progress=lambda _: None,
             publish=lambda *args: None,
             mode="recent",
