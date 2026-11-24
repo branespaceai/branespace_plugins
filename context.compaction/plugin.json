@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.context.compaction",
   "name": "Context Compaction",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "compaction_runtime.provider:register"
