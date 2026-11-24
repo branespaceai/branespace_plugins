@@ -86,7 +86,7 @@
     const skin = params.get("skin") || (matchMedia("(prefers-color-scheme: light)").matches ? "pearl" : "lunar");
     window.braneView = Object.freeze({
       ready: Promise.resolve(),
-      viewTypeId: "shumbark.studio.workspace.v1",
+      viewTypeId: "shumbark.studio.workspace.v2",
       fileAccess: Object.freeze(["export", "open", "save"]),
       workerAccess: true,
       files: Object.freeze({

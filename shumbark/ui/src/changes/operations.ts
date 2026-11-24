@@ -36,9 +36,11 @@ import { sceneBounds } from "../viewports/extents";
 import { INTERACTIVE_MODIFIERS, type ChangeBasis, type ChangeGroup, type ChangeOp, type ChangeSet } from "./format";
 import { reviewLines } from "./review";
 
-/** Why a group cannot apply, in words for the person reading it. */
-class GroupRefused extends Error {}
-const refuse = (reason: string): never => { throw new GroupRefused(reason); };
+/** Why a group cannot apply, in words for the person reading it: one problem, or several found together. */
+class GroupRefused extends Error {
+  constructor(readonly problems: readonly string[]) { super(problems.join(" ")); }
+}
+const refuse = (...problems: string[]): never => { throw new GroupRefused(problems); };
 
 const MAX_SPLINE_POINTS = 10_000;
 const MAX_TARGETS = 100_000;
@@ -79,9 +81,28 @@ interface Run {
   derived: boolean;
 }
 
+/** At most this many of the names an agent got wrong are spelled out, each cut to 40 characters. */
+const NAMES_LISTED = 8;
+
+/** Names as a list, each cut to 40 characters, a long list ending with how many more. */
+function listed(names: readonly string[]): string {
+  const shown = names.slice(0, NAMES_LISTED).map((name) => name.slice(0, 40)).join(", ");
+  return names.length > NAMES_LISTED ? `${shown} and ${names.length - NAMES_LISTED} more` : shown;
+}
+
+/** At most about this many characters of the keys something has are named when a change set gets one wrong. */
+const KEYS_LISTED = 200;
+
+/** The keys something has, in their order, as many as fit in KEYS_LISTED characters, saying how many more. */
+function keyList(keys: readonly string[]): string {
+  let shown = 0, length = 0;
+  while (shown < keys.length && length + keys[shown]!.length + 2 <= KEYS_LISTED) length += keys[shown++]!.length + 2;
+  return shown < keys.length ? `${keys.slice(0, shown).join(", ")} and ${keys.length - shown} more` : keys.join(", ");
+}
+
 function fields(op: ChangeOp, known: readonly string[]): void {
-  const stray = Object.keys(op).find((key) => key !== "op" && !known.includes(key));
-  if (stray !== undefined) refuse(`The ${op.op} operation has a field this release does not know: ${stray.slice(0, 40)}.`);
+  const stray = Object.keys(op).filter((key) => key !== "op" && !known.includes(key));
+  if (stray.length) refuse(`The ${op.op} operation has ${stray.length === 1 ? "a field" : "fields"} this release does not know: ${listed(stray)}; its fields are ${known.join(", ")}.`);
 }
 
 function record(value: unknown, what: string): Item {
@@ -204,22 +225,35 @@ function fitted(run: Run, owner: ParamOwner, spec: ParamSpec, raw: unknown): Par
   return value;
 }
 
-/** Writes parameters in a fixed order, `units` first as changing them converts an intensity, however the JSON listed them. */
+/**
+ * Writes parameters in a fixed order, `units` first as changing them converts an intensity, however the JSON listed them.
+ * Refuses with every problem among them at once, naming the owner's parameters when a key is unknown.
+ */
 function writeParams(run: Run, owner: ParamOwner, given: unknown, was: unknown): void {
   const params = record(given, `The parameters of ${owner.name}`);
   const known = record(was ?? {}, `The earlier values of ${owner.name}`);
-  const stray = Object.keys(params).find((key) => !owner.specs.some((spec) => spec.key === key));
-  if (stray !== undefined) refuse(`${owner.name} has no parameter ${stray.slice(0, 40)}.`);
+  const problems: string[] = [];
+  const stray = Object.keys(params).filter((key) => !owner.specs.some((spec) => spec.key === key));
+  if (stray.length) problems.push(`${owner.name} has no parameter${stray.length === 1 ? "" : "s"} ${listed(stray)}; its parameters are ${keyList(owner.specs.map((spec) => spec.key))}.`);
   const ordered = [...owner.specs.filter((spec) => spec.key === "units"), ...owner.specs.filter((spec) => spec.key !== "units")].filter((spec) => has(params, spec.key));
   const asked = new Map<string, ParamValue>();
   for (const spec of ordered) {
-    if (owner.keyed?.(spec.key)) refuse(`${owner.name}: ${spec.label} is animated, and a change set sets no keys.`);
+    if (owner.keyed?.(spec.key)) { problems.push(`${owner.name}: ${spec.label} is animated, and a change set sets no keys.`); continue; }
     const read = owner.read(spec.key);
     if (has(known, spec.key) && read !== undefined && !sameValue(read, known[spec.key])) run.flags.add(`${owner.name}: ${spec.label} is not the value the agent read.`);
-    const value = fitted(run, owner, spec, params[spec.key]);
+    let value: ParamValue;
+    try {
+      value = fitted(run, owner, spec, params[spec.key]);
+    } catch (error) {
+      if (!(error instanceof GroupRefused)) throw error;
+      problems.push(...error.problems);
+      continue;
+    }
     asked.set(spec.key, value);
     owner.write(spec.key, value);
   }
+  // Each a problem of its own, for a reason too short for them all to say how many it leaves out.
+  if (problems.length) refuse(...problems);
   // What one value does to another: a hotspot that moves a falloff, say.
   for (const spec of ordered) {
     const now = owner.value(spec.key), value = asked.get(spec.key);
@@ -494,8 +528,8 @@ function environmentOp(run: Run, op: ChangeOp): void {
     if (given === undefined) continue;
     if (given === null) { delete json[key]; continue; }
     const part = record(given, `The ${key}`);
-    const stray = Object.keys(part).find((name) => !(parts[key] as readonly string[]).includes(name));
-    if (stray !== undefined) refuse(`The ${key} has no setting ${stray.slice(0, 40)}.`);
+    const stray = Object.keys(part).filter((name) => !(parts[key] as readonly string[]).includes(name));
+    if (stray.length) refuse(`The ${key} has no setting${stray.length === 1 ? "" : "s"} ${listed(stray)}; its settings are ${parts[key].join(", ")}.`);
     json[key] = { ...(json[key] as Item | undefined), ...part };
   }
   const read = checked(() => environmentFromJson(json, new Map()));
@@ -515,8 +549,8 @@ function renderOp(run: Run, op: ChangeOp): void {
   fields(op, ["settings", "was"]);
   const settings = record(op.settings, "The render settings");
   const known = record(op.was ?? {}, "The earlier render settings");
-  const stray = Object.keys(settings).find((key) => !(RENDER_FILE_KEYS as readonly string[]).includes(key));
-  if (stray !== undefined) refuse(`Render Setup has no setting ${stray.slice(0, 40)}.`);
+  const stray = Object.keys(settings).filter((key) => !(RENDER_FILE_KEYS as readonly string[]).includes(key));
+  if (stray.length) refuse(`Render Setup has no setting${stray.length === 1 ? "" : "s"} ${listed(stray)}; its settings are ${keyList(RENDER_FILE_KEYS)}.`);
   const json: Item = renderToJson(run.scene.render);
   const read: Item = renderToJson(run.origin.render);
   for (const [key, value] of Object.entries(known)) if (!sameValue(read[key], value)) run.flags.add(`Render Setup: ${key} is not the value the agent read.`);
@@ -605,20 +639,34 @@ function checkResult(before: Scene, after: Scene): void {
   if (after.nodes !== before.nodes) { const problem = linkProblem(after.nodes) ?? motionProblem(after.nodes); if (problem) refuse(`The result could not be saved: ${problem}`); }
 }
 
-function runGroup(state: State, origin: Scene, basis: ChangeBasis, group: ChangeGroup, derived: boolean): { state: State; flags: readonly string[]; derived: boolean } {
-  const run: Run = {
+function startRun(state: State, origin: Scene, basis: ChangeBasis, derived: boolean): Run {
+  return {
     scene: state.scene, origin, basis, names: new Map(state.names), modifiers: new Map(state.modifiers), materialNames: new Map(state.materialNames), held: new Map(state.held),
     selection: state.selection, fresh: new Set(), flags: new Set(), unnamed: new Set(), derived,
   };
-  for (const op of group.ops) {
-    const before = run.scene;
-    const carry = Object.prototype.hasOwnProperty.call(OPERATIONS, op.op) ? OPERATIONS[op.op]! : refuse(`This release cannot do ${op.op.slice(0, 40)}.`);
-    carry(run, op);
-    // Once for each operation: at the end, a change to one instance would overwrite a change to another.
-    if (run.derived && run.scene !== before) run.scene = keepDerived(before, run.scene);
-  }
+}
+
+const knows = (op: ChangeOp) => Object.prototype.hasOwnProperty.call(OPERATIONS, op.op);
+const cannotDo = (op: ChangeOp) => `This release cannot do ${op.op.slice(0, 40)}; it can do ${Object.keys(OPERATIONS).join(", ")}.`;
+
+function carryOut(run: Run, op: ChangeOp): void {
+  const before = run.scene;
+  const carry = knows(op) ? OPERATIONS[op.op]! : refuse(cannotDo(op));
+  carry(run, op);
+  // Once for each operation: at the end, a change to one instance would overwrite a change to another.
+  if (run.derived && run.scene !== before) run.scene = keepDerived(before, run.scene);
+}
+
+/** What a group must leave behind once all its operations are done. */
+function finishRun(run: Run, state: State): void {
   for (const id of run.fresh) if (!run.scene.materials.some((material) => material.id === id)) refuse(`${run.held.get(id)!.name} is made here, and no object wears it.`);
   checkResult(state.scene, run.scene);
+}
+
+function runGroup(state: State, origin: Scene, basis: ChangeBasis, group: ChangeGroup, derived: boolean): { state: State; flags: readonly string[]; derived: boolean } {
+  const run = startRun(state, origin, basis, derived);
+  for (const op of group.ops) carryOut(run, op);
+  finishRun(run, state);
   if (run.unnamed.size > 0) run.flags.add(`The change set does not say what these were when the agent read the scene; check they are the ones meant: ${[...run.unnamed].slice(0, 8).join(", ")}.`);
   return {
     state: { scene: run.scene, names: run.names, modifiers: run.modifiers, materialNames: run.materialNames, held: run.held, selection: run.selection },
@@ -626,10 +674,82 @@ function runGroup(state: State, origin: Scene, basis: ChangeBasis, group: Change
   };
 }
 
+/** The names a change set gives with "as" that nothing made, by what they name. */
+interface Unmade { readonly objects: Set<string>; readonly modifiers: Set<string>; readonly materials: Set<string> }
+
+const copyUnmade = (unmade: Unmade): Unmade => ({ objects: new Set(unmade.objects), modifiers: new Set(unmade.modifiers), materials: new Set(unmade.materials) });
+
+/**
+ * Notes that the name an operation gives was made, or was not. A name that `bound` already gives to something stays
+ * made: an operation refused for giving it twice leaves it naming the first.
+ */
+function mark(unmade: Unmade, op: ChangeOp, made: boolean, bound?: Pick<State, "names" | "modifiers" | "materialNames">): void {
+  if (typeof op.as !== "string") return;
+  const [names, table] = op.op === "material.new" ? [unmade.materials, bound?.materialNames] : op.op === "modifier.add" ? [unmade.modifiers, bound?.modifiers] : [unmade.objects, bound?.names];
+  if (made) names.delete(op.as);
+  else if (!table?.has(op.as)) names.add(op.as);
+}
+
+/** Whether an operation names something that a refused operation would have made, so that its problems follow from that one. */
+function follows(unmade: Unmade, op: ChangeOp): boolean {
+  const objects = [op.target, op.parent, ...(Array.isArray(op.targets) ? op.targets : [])];
+  return objects.some((value) => typeof value === "string" && unmade.objects.has(value))
+    || (typeof op.modifier === "string" && unmade.modifiers.has(op.modifier)) || (typeof op.material === "string" && unmade.materials.has(op.material));
+}
+
+/** A copy of what an operation may change, for a refused one to leave nothing behind. */
+const copyRun = (run: Run): Run => ({
+  ...run, names: new Map(run.names), modifiers: new Map(run.modifiers), materialNames: new Map(run.materialNames), held: new Map(run.held), fresh: new Set(run.fresh),
+  flags: new Set(run.flags), unnamed: new Set(run.unnamed),
+});
+
+/**
+ * Every problem of a group that cannot apply, where carrying it out stops at the first. Each operation is tried on what
+ * the ones before it made, and one that is refused leaves the scene as it was. An operation that names what a refused
+ * one would have made, in this group or an earlier one, is not tried, as its problems would only follow from that one;
+ * but one this release cannot do at all is said to be so. The group's own checks run only when every operation was
+ * tried and none was refused.
+ */
+function problemsOf(state: State, origin: Scene, basis: ChangeBasis, group: ChangeGroup, derived: boolean, unmade: Unmade): { problems: string[]; skipped: boolean } {
+  const missing = copyUnmade(unmade);
+  const problems: string[] = [];
+  let run = startRun(state, origin, basis, derived), skipped = false;
+  for (const op of group.ops) {
+    if (follows(missing, op)) {
+      skipped = true;
+      if (!knows(op)) problems.push(cannotDo(op));
+      mark(missing, op, false, run);
+      continue;
+    }
+    const saved = copyRun(run);
+    try {
+      carryOut(run, op);
+      mark(missing, op, true);
+    } catch (error) {
+      problems.push(...(error instanceof GroupRefused ? error.problems : ["An operation could not be carried out."]));
+      run = saved;
+      mark(missing, op, false, run);
+    }
+  }
+  if (problems.length === 0 && !skipped) {
+    try {
+      finishRun(run, state);
+    } catch (error) {
+      problems.push(...(error instanceof GroupRefused ? error.problems : ["The group could not be carried out."]));
+    }
+  }
+  return { problems, skipped };
+}
+
 export interface GroupOutcome {
   readonly applied: boolean;
   /** Why the group cannot apply as things stand. */
   readonly reason?: string;
+  /**
+   * When asked for: every problem of a group that cannot apply that does not follow from another, for an agent to
+   * correct at once. Empty when all its problems follow from an earlier group that cannot apply.
+   */
+  readonly problems?: readonly string[];
   readonly flags: readonly string[];
   /** What the group changes, in words, from comparing the scene before and after it. */
   readonly lines: readonly string[];
@@ -643,11 +763,15 @@ export interface ChangesOutcome {
 
 const followsAnything = (scene: Scene) => scene.nodes.some((node) => node.type === "loft" || (isObject(node) && "instance" in node && node.instance !== undefined));
 
-/** `scene` with the ticked groups of `set` carried out, and what each group does or why it cannot. */
-export function applyChanges(scene: Scene, set: ChangeSet, ticked: ReadonlySet<number>): ChangesOutcome {
+/**
+ * `scene` with the ticked groups of `set` carried out, and what each group does or why it cannot; with `problems`,
+ * also every problem of each group that cannot apply.
+ */
+export function applyChanges(scene: Scene, set: ChangeSet, ticked: ReadonlySet<number>, options: { readonly problems?: boolean } = {}): ChangesOutcome {
   let state: State = { scene, names: new Map(), modifiers: new Map(), materialNames: new Map(), held: new Map(scene.materials.map((material) => [material.id, material])), selection: undefined };
   let derived = followsAnything(scene);
   let applied = 0;
+  const unmade: Unmade = { objects: new Set(), modifiers: new Set(), materials: new Set() };
   const groups = set.groups.map((group, index): GroupOutcome => {
     try {
       const trial = runGroup(state, scene, set.basis, group, derived);
@@ -656,9 +780,15 @@ export function applyChanges(scene: Scene, set: ChangeSet, ticked: ReadonlySet<n
       state = trial.state;
       derived = trial.derived;
       applied += 1;
+      for (const op of group.ops) mark(unmade, op, true);
       return { applied: true, flags: trial.flags, lines };
     } catch (error) {
-      return { applied: false, reason: error instanceof GroupRefused ? error.message : "The group could not be carried out.", flags: [], lines: [] };
+      const reason = error instanceof GroupRefused ? error.message : "The group could not be carried out.";
+      if (!options.problems) return { applied: false, reason, flags: [], lines: [] };
+      const found = problemsOf(state, scene, set.basis, group, derived, unmade);
+      // Nothing this group names is made, as a group applies whole or not at all.
+      for (const op of group.ops) mark(unmade, op, false, state);
+      return { applied: false, reason, problems: found.problems.length || found.skipped ? found.problems : [reason], flags: [], lines: [] };
     }
   });
   return { scene: state.scene, selection: state.selection, groups, applied };

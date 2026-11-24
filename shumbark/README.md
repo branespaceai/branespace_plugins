@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.47 is an R&D preview: you can build scenes from the standard
+Release 0.0.48 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -21,10 +21,11 @@ changes an agent proposes for a scene.
 
 Open the Agent beside an unsaved scene to ask for changes to objects,
 materials or lighting. The studio previews the proposal in its viewports.
-Choose Apply to keep it as one undo step, or Discard to continue editing.
+You can orbit, zoom and move in time to inspect it. Choose Apply to keep
+exactly what you see as one undo step, or Discard to continue editing.
 Saving the scene is a separate action.
 
-## What works in 0.0.47
+## What works in 0.0.48
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab

@@ -35,7 +35,8 @@ export function ApplyChangesWindow(props: { session: DocumentSession; canOpen: b
     const current = review(), chosen = ticked();
     if (current) session.showReview(showing() ? (shown) => applyChanges(shown, current.set, chosen).scene : undefined);
   });
-  onCleanup(() => session.endReview());
+  // Only the review this window began: closing it must not end the Agent's preview.
+  onCleanup(() => { if (review()) session.endReview(); });
   const begin = (text: string, source: string) => {
     let set: ChangeSet;
     try {

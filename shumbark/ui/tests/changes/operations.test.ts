@@ -298,3 +298,110 @@ describe("carrying out a change set", () => {
     expect(run(scene(box("n1", "A")), { op: "set", target: "n1", params: { length: 50 } }).groups[0]!.lines).toEqual(["This changes nothing."]);
   });
 });
+
+describe("every problem at once, for an agent", () => {
+  const problems = (start: Scene, groups: readonly (readonly Record<string, unknown>[])[]) => {
+    const set = changes(groups);
+    return applyChanges(start, set, all(set), { problems: true }).groups.map((group) => group.problems);
+  };
+
+  it("names every unknown parameter together with the ones the node has", () => {
+    const [found] = problems(newScene(), [[{ op: "create", node: "sun", name: "Sun", params: { elevation: 10, intensity: 2, color: "#ffaa55" } }]]);
+    expect(found).toEqual([expect.stringMatching(/^Sun has no parameters elevation, intensity, color; its parameters are on, multiplier, .*\bhour\b/)]);
+    expect(reason(newScene(), { op: "create", node: "box", color: "#ff0000" })).toMatch(/does not know: color; its fields are .*\bcolour\b/);
+  });
+
+  it("goes on past a refused operation to the independent ones, leaving out what follows from it", () => {
+    const [found] = problems(scene(box("n1", "Table")), [[
+      { op: "create", as: "c0", node: "box", name: "Chair", params: { colour: "red" } },
+      { op: "transform", target: "c0", position: [1, 2, 3] },
+      { op: "set", target: "n1", params: { length: "long" } },
+      { op: "create", node: "omni", name: "Pendant", position: [0, 0, 160] },
+      { op: "create", node: "omni", name: "Lamp", color: "#ffffff" },
+    ]]);
+    expect(found).toEqual([
+      expect.stringMatching(/^Chair has no parameter colour; its parameters are length, width, height/),
+      expect.stringMatching(/^Table: Length must be a number/),
+      expect.stringMatching(/^The create operation has a field this release does not know: color/),
+    ]);
+  });
+
+  it("counts a name made again after a refused operation as made", () => {
+    const [found] = problems(newScene(), [[
+      { op: "create", as: "c0", node: "box", name: "Chair", params: { size: 1 } },
+      { op: "create", as: "c0", node: "box", name: "Chair" },
+      { op: "set", target: "c0", params: { nope: 1 } },
+    ]]);
+    expect(found).toEqual([expect.stringMatching(/no parameter size/), expect.stringMatching(/no parameter nope/)]);
+  });
+
+  it("leaves out what follows from an earlier group that cannot apply, and finds what does not", () => {
+    expect(problems(newScene(), [
+      [{ op: "create", as: "c0", node: "box", name: "Chair", params: { size: 1 } }],
+      [{ op: "transform", target: "c0", position: [1, 0, 0] }],
+      [{ op: "create", node: "box", name: "Shelf", params: { depth: 1 } }],
+    ])).toEqual([[expect.stringMatching(/^Chair has no parameter size/)], [], [expect.stringMatching(/^Shelf has no parameter depth/)]]);
+  });
+
+  it("keeps a name given twice naming what it first named, so what uses it is still checked", () => {
+    expect(problems(newScene(), [
+      [{ op: "create", as: "c0", node: "box", name: "Chair" }],
+      [{ op: "create", as: "c0", node: "box", name: "Chair 2" }],
+      [{ op: "set", target: "c0", params: { nope: 1 } }],
+    ])).toEqual([undefined, [expect.stringMatching(/uses the name c0 twice/)], [expect.stringMatching(/^Chair has no parameter nope/)]]);
+    expect(problems(newScene(), [[
+      { op: "create", as: "c0", node: "box", name: "Chair" },
+      { op: "create", as: "c0", node: "box", name: "Chair 2" },
+      { op: "set", target: "c0", params: { nope: 1 } },
+    ]])).toEqual([[expect.stringMatching(/uses the name c0 twice/), expect.stringMatching(/^Chair has no parameter nope/)]]);
+  });
+
+  it("names the operations there are when a change set asks for one there is not", () => {
+    expect(reason(newScene(), { op: "set_material", targets: ["n1"] })).toMatch(/^This release cannot do set_material; it can do create, .*\bmaterial\.new, material\.set, material\.assign\b.*\.$/);
+  });
+
+  it("says an operation is one it cannot do even when what it names was not made", () => {
+    expect(problems(newScene(), [[
+      { op: "create", as: "c0", node: "box", name: "Chair", params: { size: 1 } },
+      { op: "set_material", target: "c0", material: "wood" },
+      { op: "transform", target: "c0", position: [1, 0, 0] },
+    ]])).toEqual([[expect.stringMatching(/^Chair has no parameter size/), expect.stringMatching(/^This release cannot do set_material; it can do create, /)]]);
+    expect(problems(newScene(), [
+      [{ op: "create", as: "c0", node: "box", name: "Chair", params: { size: 1 } }],
+      [{ op: "update", targets: ["c0"] }],
+    ])).toEqual([[expect.stringMatching(/^Chair has no parameter size/)], [expect.stringMatching(/^This release cannot do update; it can do /)]]);
+  });
+
+  it("keeps each of an operation's parameter problems a problem of its own", () => {
+    const [found] = problems(newScene(), [[{ op: "create", node: "box", name: "Chair", params: { width: "wide", length: "long", nope: 1 } }]]);
+    expect(found).toEqual([expect.stringMatching(/^Chair has no parameter nope;/), expect.stringMatching(/^Chair: \w+ must be a number\.$/), expect.stringMatching(/^Chair: \w+ must be a number\.$/)]);
+    expect(reason(newScene(), { op: "create", node: "box", name: "Chair", params: { width: "wide", nope: 1 } })).toMatch(/^Chair has no parameter nope; .*\. Chair: \w+ must be a number\.$/);
+  });
+
+  it("names every unknown setting with the ones there are, and keeps a long list of keys short", () => {
+    expect(reason(newScene(), { op: "render", settings: { samples_typo: 4, width_typo: 800 } })).toMatch(/^Render Setup has no settings samples_typo, width_typo; its settings are width, height, .*\bsamples\b.* and \d+ more\.$/);
+    expect(reason(newScene(), { op: "environment", sky: { zenit: "#ffffff", horizont: "#000000" } })).toBe("The sky has no settings zenit, horizont; its settings are zenith, horizon, ground, light.");
+    const [found] = problems(newScene(), [[{ op: "material.new", as: "m", params: { roughness: 0.5 } }]]);
+    expect(found).toEqual([expect.stringMatching(/has no parameter roughness; its parameters are diffuse, .* and \d+ more\.$/)]);
+    expect(found![0]!.length).toBeLessThan(300);
+  });
+
+  it("runs a group's own checks only once every operation was tried", () => {
+    expect(problems(newScene(), [[
+      { op: "create", as: "c0", node: "box", name: "Chair", params: { size: 1 } },
+      { op: "material.new", as: "wood", preset: "Varnished Wood" },
+      { op: "material.assign", targets: ["c0"], material: "wood" },
+    ]])).toEqual([[expect.stringMatching(/no parameter size/)]]);
+    expect(problems(newScene(), [[{ op: "material.new", as: "wood", preset: "Varnished Wood" }]])).toEqual([[expect.stringMatching(/no object wears it/)]]);
+  });
+
+  it("looks for further problems only when asked, and changes nothing that applies", () => {
+    const start = scene(box("n1", "A"));
+    const bad = changes([[{ op: "set", target: "n1", params: { nope: 1, nada: 2 } }]]);
+    const plain = applyChanges(start, bad, all(bad));
+    expect(plain.groups[0]!.problems).toBeUndefined();
+    expect(plain.groups[0]!.reason).toMatch(/^A has no parameters nope, nada; its parameters are /);
+    const good = changes([[{ op: "set", target: "n1", params: { length: 80 } }]]);
+    expect(applyChanges(start, good, all(good), { problems: true })).toEqual(applyChanges(start, good, all(good)));
+  });
+});

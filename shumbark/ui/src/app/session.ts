@@ -82,6 +82,8 @@ export class DocumentSession {
   #held: Scene | undefined;
   /** The document as a change set under review found it; while it is set, nothing may change the document. */
   #review: DocState | undefined;
+  /** What the status line says while a review forbids editing: how to end the review. */
+  #reviewHint = "";
 
   /** Unsaved: the scene differs from what the last save or download wrote, or a gesture is changing it. */
   readonly dirty: Accessor<boolean> = () => {
@@ -308,12 +310,13 @@ export class DocumentSession {
 
   /**
    * Begins reviewing a change set: until endReview nothing can change the document, though time and the views can
-   * still move. Says whether it began.
+   * still move; an attempt shows `hint` in the status line. Says whether it began.
    */
-  beginReview(): boolean {
+  beginReview(hint = "Close Apply Changes to edit the scene."): boolean {
     if (this.busy() || this.#review) return false;
     this.#closeGesture(true);
     this.#review = this.#history.value;
+    this.#reviewHint = hint;
     this.#bump();
     return true;
   }
@@ -323,6 +326,24 @@ export class DocumentSession {
     const review = this.#review;
     if (!review) return;
     this.#setScene(update ? keepDerived(review.scene, applyAtFrame(review.scene, { frame: this.frame(), autoKey: false }, update)) : review.scene);
+  }
+
+  /**
+   * Shows `scene`, a whole stored scene made from the document under review, keys and all, exactly as it is: it does not
+   * depend on the frame, so moving in time shows the same scene at another frame. Nothing is recorded.
+   */
+  showReviewScene(scene: Scene): void {
+    if (this.#review) this.#setScene(scene);
+  }
+
+  /**
+   * Ends the review by recording the scene it shows, exactly as shown at any frame, as one undo step; `selection`
+   * replaces the selection. Says whether that changed the document.
+   */
+  applyReview(label: string, selection?: readonly string[]): boolean {
+    if (!this.#review) return false;
+    this.#review = undefined;
+    return this.#record(label, this.stored(), selection ?? this.selection());
   }
 
   /** Ends the review, showing the document as it was. */
@@ -335,7 +356,7 @@ export class DocumentSession {
   /** Whether a review forbids changing the document just now; the status line says so. */
   #locked(): boolean {
     if (!this.#review) return false;
-    this.#setStatus("Close Apply Changes to edit the scene.");
+    this.#setStatus(this.#reviewHint);
     return true;
   }
 

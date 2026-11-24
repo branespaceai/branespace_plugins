@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "ai.branespace.shumbark"
-VIEW_TYPE_ID = "shumbark.studio.workspace.v1"
+VIEW_TYPE_ID = "shumbark.studio.workspace.v2"
 SCRIPT_PATH = "web/shumbark.js"
 STYLE_PATH = "web/shumbark.css"
 WORKER_PATH = "web/compute-worker.js"

@@ -11,10 +11,12 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.0.47"
+VERSION = "0.0.48"
 PLUGIN_ID = "ai.branespace.shumbark"
 PLUGIN_NAME = "Shumbark Studio 3D"
-VIEW_TYPE_ID = "shumbark.studio.workspace.v1"
+# Core keeps a view type's declaration fixed for its id in every home that activated it: the
+# bridge v6 declaration with agent access is v2, so homes that ran v1 (bridge v5) can update.
+VIEW_TYPE_ID = "shumbark.studio.workspace.v2"
 SCRIPT_PATH = "web/shumbark.js"
 STYLE_PATH = "web/shumbark.css"
 # Packaged ADR-153 v5 resources: one classic worker for the compute seam.
