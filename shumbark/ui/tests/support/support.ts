@@ -14,7 +14,7 @@ export function fakeView(options: { fileAccess?: ("open" | "save" | "export")[];
   };
   const view: BraneView = {
     ready: Promise.resolve(),
-    viewTypeId: "shumbark.studio.workspace.v1",
+    viewTypeId: "shumbark.studio.workspace.v2",
     fileAccess: options.fileAccess ?? ["export", "open", "save"],
     workerAccess: options.workerAccess ?? false,
     files: {

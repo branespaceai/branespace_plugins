@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.shumbark",
   "name": "Shumbark Studio 3D",
-  "version": "0.0.47",
+  "version": "0.0.48",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -112,7 +112,7 @@
   ],
   "view_types": [
     {
-      "view_type_id": "shumbark.studio.workspace.v1",
+      "view_type_id": "shumbark.studio.workspace.v2",
       "title": "Shumbark Studio 3D",
       "description": "A 3D modelling studio. Open, save and export .shumbark scene files on your computer; each file action is confirmed in Branespace and nothing is stored in Branespace.",
       "script_path": "web/shumbark.js",

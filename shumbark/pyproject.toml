@@ -1,6 +1,6 @@
 [project]
 name = "branespace-shumbark"
-version = "0.0.47"
+version = "0.0.48"
 description = "Shumbark Studio 3D: a 3D modelling studio plugin for Branespace"
 requires-python = ">=3.14"
 license = "AGPL-3.0-only"
