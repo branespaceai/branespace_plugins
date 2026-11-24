@@ -107,6 +107,19 @@ function fitting(entries: readonly Record<string, unknown>[], room: number): { k
   return { kept, spent };
 }
 
+/** An addressable slice of the open scene. Skip vertex buffers and file contents. */
+export function scenePage(stored: Scene, frame: number, offset: number, selection: readonly string[], view: unknown, preview?: string): string {
+  const scene = sceneAt(stored, frame);
+  const nodes = scene.nodes.slice(offset, offset + 12);
+  const objects = nodes.map(node => {
+    const entry = isObject(node) ? objectEntry(scene, stored, node) : {id:node.id,name:node.name,type:"foreign"};
+    return JSON.stringify(entry).length < 550 ? entry : {id:node.id,name:node.name.slice(0,120),type:node.type};
+  });
+  return JSON.stringify({name:scene.name, units:scene.units, up:"z", frame, selection:selection.slice(0,16), view, preview,
+    materials:scene.materials.slice(0,12).map(m=>({id:m.id,name:m.name.slice(0,90)})),
+    objects, next:offset+nodes.length<scene.nodes.length ? offset+nodes.length : null});
+}
+
 /** The description of `stored` as it stands at `frame`: compact JSON of at most MAX_DESCRIPTION_BYTES. */
 export function sceneDescription(stored: Scene, frame: number): string {
   const scene = sceneAt(stored, frame);

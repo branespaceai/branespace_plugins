@@ -37,6 +37,7 @@ import { PARTICLE_TYPES } from "../geometry/particles/systems";
 import { WARP_TYPES } from "../geometry/particles/warps";
 import { SHAPES } from "../geometry/shapes/parametric";
 import { followHostAppearance } from "../platform/host/appearance";
+import { AgentPreview } from "../changes/AgentPreview";
 import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../platform/host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
@@ -793,6 +794,7 @@ export function App(props: { view?: BraneView }) {
       <MenuBar menus={menus()} />
       <TopBars status={statusGroups()} shelf={shelves()} onHelp={setHelp} />
     </header>
+      <AgentPreview host={connected()} session={session} viewport={() => cameras.shown()[active()]} />
     <main class="sb-main">
       <ToolBox groups={toolBox()} onHelp={setHelp} />
       <ViewportArea views={cameras.shown()} displays={displays()} scene={session.scene()} selection={session.selection()} checker={checkered()}
