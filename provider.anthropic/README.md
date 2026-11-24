@@ -1,6 +1,8 @@
 # Anthropic Provider
 
-Source version **0.1.1** implements `model.infer.v1`,
+The connection’s reasoning effort can be overridden on a saved run profile. The plugin sends a selected effort when the Models API reports support for that level.
+
+Source version **0.1.3** implements `model.infer.v1`,
 `model.infer.contextual.v1` and `model.infer.structured.v1` using Anthropic's
 nonstreaming Messages API. Provider ID: `ai.branespace.provider.anthropic.default`.
 
@@ -19,9 +21,11 @@ model-specific limits remain subject to the actual API response.
 
 Text inputs and ordered JPEG, PNG, GIF and WebP image attachments are supported.
 Other attachments are rejected before transmission. Output defaults to 4,096
-tokens when the caller supplies no limit. Provider thinking defaults are retained;
-only final text is returned, and reasoning/signature blocks are not persisted or
-replayed. Contextual support does not imply that every account model accepts images.
+tokens when the caller supplies no limit. Only final text is returned. Reasoning and signature
+blocks stay inside the adapter. The Models API’s `capabilities.image_input.supported` flag
+identifies text-only targets before dispatch. When a model explicitly rejects image input, the
+provider retries once with the remaining text on the same model. Image-only requests and other
+failures keep their original error.
 
 The structured contract supports Memory retention: the exact result schema is sent
 as a provider-local system instruction while consumer text order is preserved.
@@ -36,8 +40,7 @@ registration requires exact static model IDs; a live catalog does not grant that
 compatibility. Ordinary text-contract Agent profiles can use this provider.
 
 The provider-owned subprocess transport has bounded input/output and absolute
-request deadlines, rejects redirects and ambient proxies, and makes no automatic
-retry. Credentials travel through framed stdin, not argv or environment. A private
+request deadlines and rejects redirects and ambient proxies. Credentials travel through framed stdin, not argv or environment. A private
 pipe conveys parent custody; Windows uses an explicit inherited native read handle,
 while POSIX retains `pass_fds`. This is lifecycle custody, not a sandbox or a guarantee
 that a timed-out external request had no effect.

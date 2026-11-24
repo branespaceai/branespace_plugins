@@ -1,5 +1,7 @@
 # Branespace Ollama provider
 
+Set reasoning effort on the connection or override it in a saved run profile. The plugin uses the thinking controls reported for the selected model by the local Ollama server. Models without matching controls use their own default.
+
 Independent first-party Branespace plugin source for local Ollama inference and
 embeddings. This repository was extracted from Core so its runtime,
 compatibility, and publication can be versioned independently.
@@ -259,7 +261,11 @@ For image token accounting, `image_token_estimate` defaults to 4,096 tokens per 
 This is an exposed estimate, not a capacity fact or a guarantee that a request fits.
 Models with higher image costs need a larger value. `image_token_estimates` accepts
 an exact-model/deployment JSON mapping, for example `{"my-vision-model": 32768}`.
-The estimate ignores base64 transport size and never removes images from dispatch.
+The estimate ignores base64 transport size. For inference, the plugin reads the
+installed model’s vision capability. When it is absent, a request with text
+continues with its original text and other supported inputs. If a model that
+advertised vision explicitly refuses image input, the plugin can make one
+image-free attempt on the same model revision within the original deadline.
 Context-window limits remain separate model facts or explicit compaction settings.
 
 Ollama vision remains model-dependent. This change adds no native image-generation

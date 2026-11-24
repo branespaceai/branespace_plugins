@@ -3,8 +3,9 @@
 import json
 import re
 import urllib.request
+from time import monotonic
 
-from vertex_provider.transport import run_vertex_http_transport_process
+from vertex_provider.transport import VertexHttpTransportError, run_vertex_http_transport_process
 
 PLUGIN_ID = "ai.branespace.provider.vertex"
 PROVIDER_ID = PLUGIN_ID + ".default"
@@ -35,6 +36,7 @@ def invalid_constant(_):
 
 
 def request_json(*, connection, path, payload=None, timeout=30, max_response_bytes=4 * 1024 * 1024):
+    deadline = monotonic() + timeout
     url = endpoint(connection, path)
     body = (
         None
@@ -43,13 +45,19 @@ def request_json(*, connection, path, payload=None, timeout=30, max_response_byt
             payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
         ).encode()
     )
-    headers = auth_headers(connection)
+    left = deadline - monotonic()
+    if left <= 0:
+        raise VertexHttpTransportError("timeout")
+    headers = auth_headers(connection, timeout=min(30, left))
     headers["Content-Type"] = "application/json"
+    left = deadline - monotonic()
+    if left <= 0:
+        raise VertexHttpTransportError("timeout")
     raw = run_vertex_http_transport_process(
         urllib.request.Request(
             url, data=body, headers=headers, method="GET" if body is None else "POST"
         ),
-        timeout=timeout,
+        timeout=left,
         max_response_bytes=max_response_bytes,
     )
     try:
@@ -89,7 +97,7 @@ def endpoint(connection, path):
     )
 
 
-def auth_headers(connection):
+def auth_headers(connection, *, timeout=30):
     from vertex_provider.auth import access_token
 
-    return {"Authorization": "Bearer " + access_token(connection)}
+    return {"Authorization": "Bearer " + access_token(connection, timeout=timeout)}

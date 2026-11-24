@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 
 from vertex_provider.api import VertexProviderError, invalid_constant, unique_object
-from vertex_provider.transport import run_vertex_http_transport_process
+from vertex_provider.transport import VertexHttpTransportError, run_vertex_http_transport_process
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 
@@ -17,7 +17,8 @@ def encoded(value):
     return base64.urlsafe_b64encode(value).rstrip(b"=")
 
 
-def access_token(connection):
+def access_token(connection, *, timeout=30):
+    deadline = time.monotonic() + timeout
     # Libraries are loaded only in the admitted provider invocation. The server
     # distribution already includes cryptography; no SDK or ambient auth chain.
     from cryptography.hazmat.primitives import hashes, serialization
@@ -62,6 +63,9 @@ def access_token(connection):
                 "assertion": assertion.decode("ascii"),
             }
         ).encode()
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise VertexHttpTransportError("timeout")
         response = run_vertex_http_transport_process(
             urllib.request.Request(
                 TOKEN_URL,
@@ -69,7 +73,7 @@ def access_token(connection):
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
                 method="POST",
             ),
-            timeout=30,
+            timeout=left,
             max_response_bytes=65536,
         )
         token = json.loads(

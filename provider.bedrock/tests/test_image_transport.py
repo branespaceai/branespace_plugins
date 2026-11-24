@@ -43,6 +43,7 @@ class ImageTransportTests(unittest.TestCase):
         }
         request = vision_request()
         with ResponseServer(body=json.dumps(raw).encode()) as peer, ExitStack() as stack:
+            stack.enter_context(patch.object(runtime, "supports_image_input", return_value=True))
             url = peer.url("/vision")
             self.configure(stack, url)
             result = runtime.handle_model_infer(request, context())

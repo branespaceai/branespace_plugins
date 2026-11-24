@@ -81,6 +81,10 @@ class CloudflareHttpTransportError(RuntimeError):
         super().__init__(message)
 
 
+class CloudflareImageInputUnsupported(CloudflareHttpTransportError):
+    """The selected model explicitly rejected image inputs before producing output."""
+
+
 class _TransportSpawnTimeout(Exception):
     pass
 
@@ -446,6 +450,8 @@ def _read_streaming_output(
             if body:
                 raise CloudflareHttpTransportError("provider_failed")
             if status != _HTTP_TRANSPORT_SUCCESS:
+                if status == b"I" and not collected:
+                    raise CloudflareImageInputUnsupported("request_rejected")
                 try:
                     failure_code = _TRANSPORT_ERRORS[status]
                 except KeyError:
@@ -508,6 +514,8 @@ def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
         return body
     if body:
         raise CloudflareHttpTransportError("provider_failed")
+    if status == b"I":
+        raise CloudflareImageInputUnsupported("request_rejected")
     try:
         failure_code = _TRANSPORT_ERRORS[status]
     except KeyError:
@@ -544,6 +552,7 @@ import struct
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 FRAME_HEADER = struct.Struct(">cQ")
@@ -696,6 +705,48 @@ def read_body(response, max_response_bytes, stream_response):
         else:
             chunks.append(chunk)
 
+def rejects_model_image_input(error, request, body):
+    if error.code not in (400, 422) or request.get_method() != "POST":
+        return False
+    try:
+        path = urllib.parse.urlsplit(request.full_url).path
+        native = json.loads(body)
+        if not path.endswith("/ai/v1/chat/completions"):
+            return False
+        model = native["model"]
+        if not any(
+            item.get("role") == "user" and isinstance(item.get("content"), list)
+            and any(part.get("type") == "image_url" for part in item["content"])
+            for item in native.get("messages", ())
+        ):
+            return False
+        raw = error.read(4097)
+        if len(raw) > 4096:
+            return False
+        envelope = json.loads(raw)
+        if envelope.get("success") is False and "error" not in envelope:
+            errors = envelope.get("errors")
+            if not isinstance(errors, list) or len(errors) != 1 or type(errors[0].get("code")) is not int:
+                return False
+            detail = errors[0]
+        else:
+            detail = envelope["error"]
+            if detail.get("type") != "invalid_request_error" and detail.get("code") not in (
+                "invalid_request_error", "image_input_not_supported", "unsupported_image_input"
+            ):
+                return False
+        if detail.get("code") in ("image_input_not_supported", "unsupported_image_input"):
+            return True
+        return detail.get("message") in (
+            "Image inputs are not supported by this model.",
+            "This model does not support image inputs.",
+            "This model does not support image input.",
+            f"The model '{model}' does not support image inputs.",
+            "Invalid content type. image_url is only supported by certain models.",
+        )
+    except (http.client.HTTPException, AttributeError, KeyError, OSError, ValueError, TypeError, RecursionError):
+        return False
+
 def perform(payload):
     try:
         body = base64.b64decode(payload["body_base64"], validate=True)
@@ -720,9 +771,12 @@ def perform(payload):
     except TimeoutError:
         return TIMEOUT, b""
     except urllib.error.HTTPError as error:
-        status = http_failure_status(error.code)
-        error.close()
-        return status, b""
+        try:
+            if rejects_model_image_input(error, request, body):
+                return b"I", b""
+            return http_failure_status(error.code), b""
+        finally:
+            error.close()
     except urllib.error.URLError as error:
         return (TIMEOUT if isinstance(error.reason, TimeoutError) else NETWORK_FAILURE), b""
     except RedirectRejected:
@@ -759,5 +813,6 @@ __all__ = (
     "HTTP_DEFAULT_MAX_RESPONSE_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
     "CloudflareHttpTransportError",
+    "CloudflareImageInputUnsupported",
     "run_cloudflare_http_transport_process",
 )

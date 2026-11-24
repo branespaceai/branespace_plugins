@@ -42,6 +42,18 @@ def response(parts=None, finish="STOP"):
 
 
 class GeminiProviderTests(unittest.TestCase):
+    def test_only_published_thinking_levels_reach_generate_content(self):
+        from gemini_provider.context import thinking_levels
+        with patch("gemini_provider.context.thinking_levels", return_value={"future-text-2099":["low","high"]}):
+            for saved, expected in ((None, "LOW"), ("high", "HIGH"), ("none", None), ("default", None)):
+                ctx = context({"reasoning_effort":"low"})
+                ctx.model_reasoning_effort = saved
+                with patch.object(provider, "request_json", return_value=response()) as send:
+                    provider.handle_model_infer(request(), ctx)
+                generation = send.call_args.kwargs["payload"]["generationConfig"]
+                self.assertEqual(generation.get("thinkingConfig"), {"thinkingLevel":expected} if expected else None)
+        self.assertTrue(thinking_levels())
+
     def test_exact_text_contract_request_and_complete_response(self):
         ctx = context()
         with patch.object(provider, "request_json", return_value=response()) as send:
@@ -163,7 +175,7 @@ class GeminiProviderTests(unittest.TestCase):
             provider.CONNECTION_TYPE,
         )
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
-        self.assertEqual(manifest["version"], "0.1.3")
+        self.assertEqual(manifest["version"], "0.1.5")
 
 
 class GeminiContextPreparationTests(unittest.TestCase):

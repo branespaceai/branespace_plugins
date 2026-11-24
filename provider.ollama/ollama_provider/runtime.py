@@ -22,6 +22,7 @@ from ollama_provider.transport import (
 )
 from ollama_provider.transport import (
     OllamaHttpTransportError,
+    OllamaImageInputUnsupported,
 )
 from ollama_provider.transport import (
     run_ollama_http_transport_process as _run_ollama_http_transport_process,
@@ -88,6 +89,7 @@ from ollama_provider.protocol import (
     _OllamaRequestRejected,
     _OllamaResourceUnavailable,
     _validate_ollama_local_model_details,
+    apply_thinking_preference,
     inference_context_facts,
     prepare_model_request,
     retained_model_details,
@@ -252,40 +254,39 @@ def handle_model_infer(request, context):
         return CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
     try:
-        digest, _ = _require_current_ollama_local_model(
+        digest, details = _require_current_ollama_local_model(
             base_url=base_url,
             model_id=model_id,
             required_capability="completion",
         )
+        apply_thinking_preference(provider_payload, context, connection.settings, details)
         provider_payload = model_native_payload(
             context, request.payload, provider_payload, model_revision=digest
         )
-        if model_input.images:
-            _require_current_ollama_local_model(
-                base_url=base_url,
-                model_id=model_id,
-                required_capability="vision",
-                expected_revision=f"sha256:{digest}",
-            )
     except _OllamaResourceUnavailable:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE)
     except Exception:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
+    if getattr(context, "model_request_prepared", False) is True:
+        activity_available = provider_payload.get("stream") is True
     if activity_available:
         provider_payload["stream"] = True
-        provider_response = _post_ollama_streaming_json(
-            url=f"{base_url}/generate",
-            payload=provider_payload,
-            timeout=OLLAMA_GENERATE_TIMEOUT_SECONDS,
-            context=context,
-        )
-    else:
-        provider_response = _post_ollama_json(
-            url=f"{base_url}/generate",
-            payload=provider_payload,
-            timeout=OLLAMA_GENERATE_TIMEOUT_SECONDS,
-        )
+
+    def send(native, timeout):
+        options = dict(url=f"{base_url}/generate", payload=native, timeout=timeout)
+        if activity_available:
+            return _post_ollama_streaming_json(**options, context=context)
+        return _post_ollama_json(**options)
+
+    try:
+        provider_response = _send_inference(request, context, provider_payload, details, digest, connection, send)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
+    except _OllamaResourceUnavailable:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE)
+    except OllamaImageInputUnsupported:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     report_token_usage(context, provider_response)
     return _model_response_from_ollama_response(
         provider_response,
@@ -309,11 +310,12 @@ def _handle_model_infer_structured(request, context):
         provider_payload = structured_generate_payload(
             structured_request, settings=connection.settings
         )
-        digest, _ = _require_current_ollama_local_model(
+        digest, details = _require_current_ollama_local_model(
             base_url=base_url,
             model_id=provider_payload["model"],
             required_capability="completion",
         )
+        apply_thinking_preference(provider_payload, context, connection.settings, details)
         provider_payload = model_native_payload(
             context, request.payload, provider_payload, model_revision=digest
         )
@@ -373,13 +375,12 @@ def _handle_model_infer_tools(request, context):
             model_id=model_id,
             required_capability="tools",
         )
+        apply_thinking_preference(provider_payload, context, connection.settings, details)
         provider_payload = model_native_payload(
             context, request.payload, provider_payload, model_revision=digest
         )
         capabilities = _ollama_model_capabilities(details)
-        if "completion" not in capabilities or (
-            model_input.images and "vision" not in capabilities
-        ):
+        if "completion" not in capabilities:
             raise _OllamaResourceUnavailable("provider model is unavailable")
     except _OllamaRequestRejected:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
@@ -390,29 +391,63 @@ def _handle_model_infer_tools(request, context):
 
     # A tool proposal is admitted only after one complete bounded response. No
     # stream fragment or provider-private thinking is sent to activity observers.
-    http_request = urllib.request.Request(
-        f"{base_url}/chat",
-        data=json.dumps(provider_payload, separators=(",", ":")).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    transport_options = (
-        {"max_input_bytes": OLLAMA_UNIFIED_MAX_INPUT_BYTES}
-        if tool_request["schema_version"] == 4
-        else {}
-    )
-    try:
-        raw = _run_ollama_http_transport_process(
-            http_request,
-            timeout=OLLAMA_GENERATE_TIMEOUT_SECONDS,
-            **transport_options,
+    def send(native, timeout):
+        http_request = urllib.request.Request(
+            f"{base_url}/chat",
+            data=json.dumps(native, separators=(",", ":")).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
         )
+        transport_options = (
+            {"max_input_bytes": OLLAMA_UNIFIED_MAX_INPUT_BYTES} if tool_request["schema_version"] == 4 else {}
+        )
+        return _run_ollama_http_transport_process(http_request, timeout=timeout, **transport_options)
+
+    try:
+        raw = _send_inference(request, context, provider_payload, details, digest, connection, send)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
+    except _OllamaResourceUnavailable:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE)
+    except OllamaImageInputUnsupported:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     except OllamaHttpTransportError:
         raise OllamaProviderRuntimeError("provider tool inference transport failure") from None
     report_token_usage(context, raw)
     return decode_chat_response(
         raw, expected_model_id=model_id, request_schema_version=tool_request["schema_version"]
     ).payload
+
+
+def _send_inference(request, context, native, details, digest, connection, send):
+    from branespace.plugin_api.model_context import send_with_image_fallback
+    from ollama_provider.image_accounting import estimate_input_tokens, without_images
+
+    alternative = without_images(native)
+    if not native.get("images") and not any(message.get("images") for message in native.get("messages", ())):
+        return send(native, OLLAMA_GENERATE_TIMEOUT_SECONDS)
+    supported = "vision" in _ollama_model_capabilities(details)
+    if alternative is None and not supported:
+        raise OllamaImageInputUnsupported("provider model does not support image input")
+
+    def revalidate(remaining):
+        current = context.require_default_connection(OLLAMA_CONNECTION_TYPE_ID)
+        if current is not connection and (
+            current.connection_id != connection.connection_id or current.settings != connection.settings
+        ):
+            raise _OllamaResourceUnavailable("provider connection changed")
+        _require_current_ollama_local_model(
+            base_url=_ollama_base_url(current.settings), model_id=native["model"],
+            required_capability="tools" if "messages" in native else "completion",
+            expected_revision=f"sha256:{digest}", deadline=monotonic() + remaining,
+        )
+
+    return send_with_image_fallback(
+        context, request.payload, native, alternative=alternative, image_supported=supported,
+        rejection=OllamaImageInputUnsupported, send=send, revalidate=revalidate,
+        measure=lambda body, _left: estimate_input_tokens(body, connection.settings) + len(details.get("template", "").encode()),
+        timeout=OLLAMA_GENERATE_TIMEOUT_SECONDS, model_revision=digest,
+    )
 
 
 def handle_model_embed(request, context):
@@ -804,6 +839,8 @@ def _post_ollama_streaming_json(
             timeout=timeout,
             on_chunk=parser.feed,
         )
+    except OllamaImageInputUnsupported:
+        raise
     except OllamaHttpTransportError as exc:
         raise OllamaProviderRuntimeError(str(exc)) from None
     return parser.finish()
@@ -904,6 +941,8 @@ def _send_ollama_json_request(
 ) -> Mapping[str, object]:
     try:
         raw_body = _run_ollama_http_transport_process(request, timeout=timeout)
+    except OllamaImageInputUnsupported:
+        raise
     except OllamaHttpTransportError as exc:
         raise OllamaProviderRuntimeError(str(exc)) from None
 

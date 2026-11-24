@@ -24,7 +24,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
-from branespace.plugin_api.model_context import model_native_payload
+from branespace.plugin_api.model_context import model_native_payload, send_on_model_connection
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
@@ -39,14 +39,21 @@ from gemini_provider.api import (
     credential,
     request_json,
 )
-from gemini_provider.context import native_request, prepare_model_request
+from gemini_provider.context import (
+    apply_thinking_preference,
+    count_input,
+    model_metadata,
+    native_request,
+    prepare_model_request,
+    without_images,
+)
 from gemini_provider.discovery import resolve_account_catalog, resolve_model_options
 from gemini_provider.structured import (
     MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
     MODEL_INFER_STRUCTURED_CONTRACT_ID,
     structured_result,
 )
-from gemini_provider.transport import GeminiHttpTransportError
+from gemini_provider.transport import GeminiHttpTransportError, GeminiImageInputUnsupported
 
 STOPPED = frozenset(
     (
@@ -112,15 +119,36 @@ def handle_model_infer(request, context):
         structured = isinstance(request.payload, Mapping) and "result_schema" in request.payload
         parsed, payload = native_request(request.payload)
         model = selected_model_id(parsed.payload)
-        payload = model_native_payload(context, request.payload, payload)
         connection = context.require_default_connection(CONNECTION_TYPE)
-        key = credential(connection)
-        raw = request_json(
-            url=BASE_URL + "/models/" + model + ":generateContent",
-            api_key=key,
-            payload=payload,
+        apply_thinking_preference(payload, model, context, connection)
+        payload = model_native_payload(context, request.payload, payload)
+
+        def send(bound, body, remaining):
+            return request_json(
+                url=BASE_URL + "/models/" + model + ":generateContent",
+                api_key=credential(bound),
+                payload=body,
+                timeout=remaining,
+                max_response_bytes=4 * 1024 * 1024,
+            )
+
+        def verify_target(bound, remaining):
+            if getattr(context, "model_request_prepared", False) is True:
+                return model_metadata(bound, model, min(10, remaining)).get("version")
+            return None
+
+        raw = send_on_model_connection(
+            context,
+            request.payload,
+            payload,
+            alternative=without_images(payload),
+            connection_type=CONNECTION_TYPE,
+            connection=connection,
+            rejection=GeminiImageInputUnsupported,
+            send=send,
+            measure=lambda bound, body, left: count_input(bound, model, body, left)[0],
+            verify_target=verify_target,
             timeout=300,
-            max_response_bytes=4 * 1024 * 1024,
         )
         result = translate_response(
             raw,
@@ -142,7 +170,11 @@ def handle_model_infer(request, context):
         return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     except GeminiHttpTransportError as error:
         return CapabilityProviderFailure(CapabilityProviderFailureCode(error.failure_code))
-    except GeminiProviderError:
+    except PermissionError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
+    except GeminiProviderError, ValueError:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
 

@@ -20,6 +20,7 @@ from branespace.plugin_api.model_context import (
     model_native_payload,
     parse_model_context_facts,
     prepared_native_model_request,
+    send_on_model_connection,
 )
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
@@ -28,13 +29,14 @@ from branespace.plugin_api.runtime.provider_failure_v1 import (
 
 from azure_provider.api import CONNECTION_TYPE, PROVIDER_ID, AzureProviderError, request_json
 from azure_provider.discovery import resolve_account_catalog, resolve_model_options
-from azure_provider.protocol import native_request, translate_response
+from azure_provider.image_accounting import estimate_input_tokens
+from azure_provider.protocol import native_request, translate_response, without_images
 from azure_provider.structured import (
     MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
     MODEL_INFER_STRUCTURED_CONTRACT_ID,
     structured_result,
 )
-from azure_provider.transport import AzureHttpTransportError
+from azure_provider.transport import AzureHttpTransportError, AzureImageInputUnsupported
 
 
 def register(context):
@@ -72,8 +74,6 @@ def register(context):
 
 
 def prepare_model_request(request, context):
-    from azure_provider.image_accounting import estimate_input_tokens
-
     parsed, native, path = native_request(request.payload)
     # Pin the account during preparation, even when counting is local.
     connection = context.require_default_connection(CONNECTION_TYPE)
@@ -89,6 +89,7 @@ def prepare_model_request(request, context):
     return prepared_native_model_request(
         core_request=request.payload,
         native_request=native,
+        image_fallback=without_images(native),
         facts=facts,
         input_tokens=tokens,
         kind=kind,
@@ -101,7 +102,20 @@ def handle_model_infer(request, context):
         parsed, native, path = native_request(request.payload)
         native = model_native_payload(context, request.payload, native)
         connection = context.require_default_connection(CONNECTION_TYPE)
-        raw = request_json(connection=connection, path=path, payload=native, timeout=300)
+        raw = send_on_model_connection(
+            context,
+            request.payload,
+            native,
+            alternative=without_images(native),
+            connection_type=CONNECTION_TYPE,
+            connection=connection,
+            rejection=AzureImageInputUnsupported,
+            send=lambda bound, body, left: request_json(
+                connection=bound, path=path, payload=body, timeout=left
+            ),
+            measure=lambda bound, body, left: estimate_input_tokens(body, bound.settings),
+            timeout=300,
+        )
         result = translate_response(
             raw,
             request_schema=(
@@ -114,6 +128,10 @@ def handle_model_infer(request, context):
             result = structured_result(parsed, result)
         record_usage(context, raw)
         return result
+    except PermissionError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
     except AzureHttpTransportError as error:
         return CapabilityProviderFailure(CapabilityProviderFailureCode(error.failure_code))
     except ValueError, TypeError, KeyError, AzureProviderError, RecursionError:

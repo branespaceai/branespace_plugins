@@ -156,7 +156,7 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify.EXPECTED_TEST_COUNT, 187)
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 191)
 
         def execute_test_result_fence(tests_run: int) -> None:
             result = mock.Mock(testsRun=tests_run)
@@ -179,8 +179,8 @@ class VerifyScriptTests(unittest.TestCase):
                 },
             )
 
-        execute_test_result_fence(187)
-        for drifted_count in (139, 183, 186, 188):
+        execute_test_result_fence(verify.EXPECTED_TEST_COUNT)
+        for drifted_count in (verify.EXPECTED_TEST_COUNT - 1, verify.EXPECTED_TEST_COUNT + 1):
             with (
                 self.subTest(drifted_count=drifted_count),
                 self.assertRaises(SystemExit),

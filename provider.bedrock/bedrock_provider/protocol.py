@@ -16,6 +16,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import image_free_messages
 
 from bedrock_provider.api import PLUGIN_ID, PROVIDER_ID, BedrockProviderError, valid_model_id
 
@@ -32,6 +33,10 @@ def input_parts(parsed):
         else:
             raise BedrockProviderError()
     return parts
+
+
+def without_images(native):
+    return image_free_messages(native, is_image=lambda part: "image" in part, text_type=None)
 
 
 def native_request(payload):

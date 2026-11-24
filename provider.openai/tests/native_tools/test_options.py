@@ -49,7 +49,15 @@ class OpenAIAgentToolOptionsTests(unittest.TestCase):
                     "capability_name": capability_name,
                 },
             )
-            self.assertEqual(envelope["options"], [])
+            self.assertIn(
+                {"model_id": "gpt-6.2-sol", "availability": "unverified"}, envelope["options"]
+            )
+            self.assertTrue(
+                all(item["availability"] == "unverified" for item in envelope["options"])
+            )
+            self.assertNotIn(
+                "gpt-image-2.6-sunburst", [item["model_id"] for item in envelope["options"]]
+            )
 
         unverified_query = {
             "schema_id": "agent.tool.provider_options.query.v2",

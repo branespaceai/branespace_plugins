@@ -79,6 +79,19 @@ def catalog():
 
 
 class AnthropicInferenceTests(unittest.TestCase):
+    def test_effort_uses_positive_model_metadata_and_preserves_other_output_options(self):
+        from anthropic_context import apply_effort
+        metadata = {"capabilities":{"effort":{"supported":True,"high":{"supported":True},
+                                              "low":{"supported":False}}}}
+        for level, expected in (("high","high"),("low",None),("max",None),(None,None)):
+            native = {"output_config":{"format":"fixture"}}
+            apply_effort(native, metadata, level)
+            self.assertEqual(native["output_config"].get("effort"), expected)
+            self.assertEqual(native["output_config"]["format"], "fixture")
+        native = {}
+        apply_effort(native, {"capabilities":{"effort":{"supported":False,"high":{"supported":True}}}}, "high")
+        self.assertEqual(native, {})
+
     def test_new_model_roundtrip_exact_headers_and_final_text(self):
         ctx = context()
         with patch.object(
@@ -303,7 +316,7 @@ class AnthropicDiscoveryTests(unittest.TestCase):
         provider.register(ctx)
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["entrypoints"]["python"], "anthropic_provider:register")
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.3")
         refs = manifest["capabilities"]["provides"][0]["contract_references"]
         self.assertEqual(
             {call.kwargs["contract_id"] for call in ctx.declare_provider_contract.call_args_list},

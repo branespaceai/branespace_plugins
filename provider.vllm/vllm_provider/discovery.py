@@ -23,8 +23,8 @@ def context_facts(card):
     return model_context_facts_payload(context_window_tokens=limit)
 
 
-def model_cards(connection):
-    raw = request_json(connection=connection, path="v1/models", timeout=10)
+def model_cards(connection, timeout=10):
+    raw = request_json(connection=connection, path="v1/models", timeout=timeout)
     rows = raw.get("data")
     if type(rows) is not list or len(rows) > 10000:
         raise VllmProviderError()

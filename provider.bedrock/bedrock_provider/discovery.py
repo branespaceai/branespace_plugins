@@ -1,6 +1,33 @@
 """Explicit targets and account-visible models remain separate claims."""
 
+from urllib.parse import quote
+
 from bedrock_provider.api import PROVIDER_ID, BedrockProviderError, request_json, valid_model_id
+from bedrock_provider.transport import BedrockHttpTransportError
+
+
+def supports_image_input(connection, model):
+    """Only the exact foundation model can supply an authoritative list of inputs."""
+    try:
+        response = request_json(
+            connection=connection, path="foundation-models/" + quote(model, safe=""), timeout=10
+        )
+    except BedrockHttpTransportError:
+        # Deployments may permit Converse without permitting model metadata reads.
+        return None
+    detail = response.get("modelDetails")
+    if not isinstance(detail, dict) or model not in (detail.get("modelId"), detail.get("modelArn")):
+        return None
+    inputs = detail.get("inputModalities")
+    if not isinstance(inputs, list) or not inputs or not all(type(m) is str and m for m in inputs):
+        return None
+    if "IMAGE" in inputs:
+        return True
+    if "TEXT" in inputs and all(
+        m in {"TEXT", "AUDIO", "VIDEO", "EMBEDDING", "SPEECH"} for m in inputs
+    ):
+        return False
+    return None
 
 
 def resolve_model_options(query, context):

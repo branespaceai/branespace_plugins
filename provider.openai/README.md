@@ -155,26 +155,44 @@ Response limits, subprocess arguments/environment, custody and deadlines are
 unchanged. Historical text inputs have no universal byte maximum; this finite
 provider frame budget does not promise acceptance of arbitrarily large prompts.
 
-Compatibility declarations name only `gpt-6-sol`, `gpt-5.5`, `gpt-5.6`, `gpt-5.6-sol`,
-`gpt-5.6-terra`, and `gpt-5.6-luna`, separately for each new contract.
-Account listings and the legacy inference model pass-through do not supply this
-compatibility. These models support `reasoning.effort=none`, which the adapter
-sets because the closed stateless exchange carries no retained reasoning items.
-Response model aliases are checked against literal provider-owned resolutions;
-an unknown future snapshot requires a new adapter claim.
+The adapter reads OpenAI model-card facts from its activated runtime package.
+To refresh them, run `python3 provider.openai/scripts/refresh_model_cards.py`
+from the repository root before publishing a new plugin version. The command
+reads the public model index and linked cards. Each record includes the SHA-256
+of its source at `https://developers.openai.com/api/docs/models/<model-id>.md`.
+The runtime reads that captured data locally. An activated version keeps the
+evidence it was verified with.
 
-Admitted calls are reconstructed with host-derived transport correlation IDs.
-Results and paired failures use `function_call_output`. A rejected proposal has
-no admitted call: its content-free observation becomes an explicitly untrusted
-assistant message, without fabricating a function invocation. Native IDs, hidden
-reasoning, and provider diagnostics never cross the closed response. Mixed or
-multiple calls reject as a whole, before any tool execution.
+Native image generation and Web search suggest account-visible models that
+OpenAI lists as Responses callers for the selected tool. A fixed sample check
+can confirm an unchecked model on the selected connection. New account models
+are eligible for a check even before their public card is included.
 
-Tests use offline fixtures and disposable loopback peers through the actual
-transport process. No account or live-model conformance is claimed yet. The
-provider-owned tests remain separate from release qualification. The verifier's
-187-test inventory includes the current source tests; that count does not claim
-release qualification.
+Connected tools require published Responses, text input and output, function
+calling and strict structured outputs. Contextual contracts also require image
+input. The adapter verifies the responding model against the selected identity
+and its documented canonical target or current default snapshot. Selecting an
+exact snapshot requires that response identity.
+
+For requests containing text and images, the plugin uses the selected model’s
+image-input capability. A model with known image support receives the images.
+If the API explicitly rejects image input for the model, the plugin can continue
+once with the original text, documents and tools. Invalid image data, access
+errors and timeouts end the request.
+
+Set **Reasoning effort** in the OpenAI connection settings. Each saved run
+profile can inherit that setting, choose a different level, or choose **Use
+model default**. Only effort levels documented for the selected model are sent.
+Token measurement and inference use the same request settings.
+
+For reasoning models, each turn after a tool returns starts a fresh Responses
+request with the settled exchange quoted as assistant history. Only a new native
+function call can propose another action. When the operator explicitly selects
+a supported `none`, the adapter uses native function calls and outputs with
+host-derived correlation IDs. Private reasoning stays inside the adapter.
+
+The provider tests exercise offline fixtures and disposable loopback peers
+through its transport process.
 
 The transport uses an inherited pipe descriptor on POSIX and an explicit native
 handle list with CRT descriptor adoption on Windows. Both paths retain the
@@ -208,7 +226,7 @@ clean provider HEAD, but may ignore only material beneath Core's exact lexical
 `.venv/` directory so the selected interpreter can live there. Provider ignored
 material and every other ignored Core path remain forbidden. Installed mode
 rejects Core source-path environment and requires `branespace` to resolve
-beneath the selected Python's prefix. Both modes require the exact 187-test
+beneath the selected Python's prefix. Both modes require the exact 190-test
 provider-owned suite with zero skips, expected failures, unexpected successes,
 failures, or errors; run Ruff without a cache; and recheck repository
 currentness after the gate.

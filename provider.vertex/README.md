@@ -7,14 +7,17 @@ Branespace capability, scoped connection and model-context preparation contracts
 Connection settings: `project_id, location`. Credentials are stored in the vault.
 Paste a service-account JSON credential with Vertex inference permission for the selected project. The plugin exchanges it for a short-lived OAuth token; it never reads ambient ADC, environment credentials or metadata servers. The host server distribution supplies cryptography for RSA signing. Enter the exact Google publisher model ID; project availability is not inferred from a global catalogue.
 
-Context capacity remains unknown when the endpoint does not report it. Configure the exact model limit or the compaction module fallback; the adapter invents no model window. Requests bind their complete native payload to measured or explicitly estimated token evidence. No automatic inference retry or provider fallback occurs.
+Context capacity remains unknown when the endpoint does not report it. Configure the exact model limit or the compaction module fallback; the adapter invents no model window. Requests bind their complete native payload to measured or explicitly estimated token evidence.
 
 R&D verification uses synthetic credentials and local transport fixtures. Live cloud-account entitlement and production qualification are separate.
 
 ## Images
 
-Image inputs use `model.infer.contextual.v1`; the selected model must support
-vision. Text-only structured inference keeps its separate contract. Image generation
+Image inputs use `model.infer.contextual.v1`. When a model explicitly rejects image input, the
+provider retries once with the remaining text on the same model. Image-only requests and other
+failures keep their original error.
+
+Text-only structured inference keeps its separate contract. Image generation
 uses the separate `ai.branespace.provider.vertex.image_generation` provider and
 `image.generate.v2`; it does not change the inference provider selected in a Profile.
 

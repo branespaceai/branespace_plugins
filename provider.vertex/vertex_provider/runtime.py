@@ -18,9 +18,11 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
 )
 from branespace.plugin_api.model_context import (
     TokenCountKind,
+    measure_image_input,
     model_native_payload,
     parse_model_context_facts,
     prepared_native_model_request,
+    send_on_model_connection,
 )
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
@@ -29,13 +31,13 @@ from branespace.plugin_api.runtime.provider_failure_v1 import (
 
 from vertex_provider.api import CONNECTION_TYPE, PROVIDER_ID, VertexProviderError, request_json
 from vertex_provider.discovery import resolve_account_catalog, resolve_model_options
-from vertex_provider.protocol import native_request, translate_response
+from vertex_provider.protocol import native_request, translate_response, without_images
 from vertex_provider.structured import (
     MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
     MODEL_INFER_STRUCTURED_CONTRACT_ID,
     structured_result,
 )
-from vertex_provider.transport import VertexHttpTransportError
+from vertex_provider.transport import VertexHttpTransportError, VertexImageInputUnsupported
 
 
 def register(context):
@@ -72,26 +74,33 @@ def register(context):
     )
 
 
-def prepare_model_request(request, context):
-    parsed, native, path = native_request(request.payload)
-    # The runtime endpoint does not report the selected deployment's capacity.
-    # Leave it unknown so the exact configured per-model/fallback policy applies.
-    facts = parse_model_context_facts(None)
-    connection = context.require_default_connection(CONNECTION_TYPE)
+def count_input(connection, model, native, timeout):
     count_payload = {name: value for name, value in native.items() if name != "generationConfig"}
     counted = request_json(
-        connection=connection,
-        path=selected_model_id(parsed.payload) + ":countTokens",
-        payload=count_payload,
+        connection=connection, path=model + ":countTokens", payload=count_payload, timeout=timeout
     )
-    tokens, kind, method = counted.get("totalTokens"), TokenCountKind.MEASURED, "vertex.countTokens"
+    return counted.get("totalTokens")
+
+
+def prepare_model_request(request, context):
+    parsed, native, _ = native_request(request.payload)
+    model = selected_model_id(parsed.payload)
+    connection = context.require_default_connection(CONNECTION_TYPE)
+    native, alternative, tokens = measure_image_input(
+        native,
+        without_images(native),
+        rejection=VertexImageInputUnsupported,
+        timeout=30,
+        measure=lambda body, left: count_input(connection, model, body, left),
+    )
     return prepared_native_model_request(
         core_request=request.payload,
         native_request=native,
-        facts=facts,
+        image_fallback=alternative,
+        facts=parse_model_context_facts(None),
         input_tokens=tokens,
-        kind=kind,
-        method=method,
+        kind=TokenCountKind.MEASURED,
+        method="vertex.countTokens",
     )
 
 
@@ -100,7 +109,22 @@ def handle_model_infer(request, context):
         parsed, native, path = native_request(request.payload)
         native = model_native_payload(context, request.payload, native)
         connection = context.require_default_connection(CONNECTION_TYPE)
-        raw = request_json(connection=connection, path=path, payload=native, timeout=300)
+        raw = send_on_model_connection(
+            context,
+            request.payload,
+            native,
+            alternative=without_images(native),
+            connection_type=CONNECTION_TYPE,
+            connection=connection,
+            rejection=VertexImageInputUnsupported,
+            send=lambda bound, body, left: request_json(
+                connection=bound, path=path, payload=body, timeout=left
+            ),
+            measure=lambda bound, body, left: count_input(
+                bound, selected_model_id(parsed.payload), body, left
+            ),
+            timeout=300,
+        )
         result = translate_response(
             raw,
             request_schema=(
@@ -113,6 +137,10 @@ def handle_model_infer(request, context):
             result = structured_result(parsed, result)
         record_usage(context, raw)
         return result
+    except PermissionError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
     except VertexHttpTransportError as error:
         return CapabilityProviderFailure(CapabilityProviderFailureCode(error.failure_code))
     except ValueError, TypeError, KeyError, VertexProviderError, RecursionError:

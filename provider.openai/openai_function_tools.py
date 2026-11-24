@@ -36,18 +36,9 @@ from branespace.plugin_api.runtime.agent_tool_contributions_v1.model_arguments i
     normalize_tool_arguments_json,
 )
 
+from openai_provider.model_evidence import connected_response_ids, model_cards
 from openai_provider.tool_schemas import MAX_WIRE_ARGUMENT_BYTES, tool_schema_codecs
 
-# Explicit adapter claims. Neither a model catalog nor a name prefix supplies
-# compatibility. Alias resolution is also finite, including the known snapshot.
-TOOL_RESPONSE_MODELS = {
-    "gpt-6-sol": frozenset({"gpt-6-sol"}),
-    "gpt-5.5": frozenset({"gpt-5.5", "gpt-5.5-2026-04-23"}),
-    "gpt-5.6": frozenset({"gpt-5.6", "gpt-5.6-sol"}),
-    "gpt-5.6-sol": frozenset({"gpt-5.6-sol"}),
-    "gpt-5.6-terra": frozenset({"gpt-5.6-terra"}),
-    "gpt-5.6-luna": frozenset({"gpt-5.6-luna"}),
-}
 TOOL_CONTRACTS = (
     (MODEL_INFER_TOOLS_CONTRACT_ID, MODEL_INFER_TOOLS_CONTRACT_DIGEST),
     (MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST),
@@ -84,36 +75,43 @@ def parse_request(payload: object) -> tuple[Mapping, dict]:
     # artifact formatter. The tool request retains its separately validated
     # version and instructions; neither enters the legacy user-input codec.
     base["schema_version"] = 1
-    if base.get("model", {}).get("requested_model_id") not in TOOL_RESPONSE_MODELS:
+    blocks = validated["input"]
+    contextual = validated["schema_version"] != 1 or (
+        not isinstance(blocks, str) and any(block.get("type") == "artifact" for block in blocks)
+    )
+    if not connected_response_ids(base["model"]["requested_model_id"], contextual=contextual):
         raise AgentToolContractValidationError("invalid_model_tools_request")
     return validated, base
 
 
-def responses_payload(request: Mapping, base: Mapping) -> dict:
+def validated_tool_schemas(request):
     codecs = tool_schema_codecs(request["tool_definitions"])
-    inputs = (
-        [{"role": "user", "content": base["input"]}]
-        if type(base["input"]) is str
-        else list(base["input"])
-    )
+    arguments = {
+        index: codecs[entry["tool_alias"]].encode_arguments(entry["arguments_canonical_json"])
+        for index, entry in enumerate(request["tool_exchange"])
+        if entry["kind"] == "proposal"
+    }
+    return codecs, arguments
+
+
+def _native_tool_history(exchange, arguments):
+    history = []
     pending = False
-    for entry in request["tool_exchange"]:
+    for index, entry in enumerate(exchange):
         # Fresh deterministic transport correlation, never the native response ID.
         call_id = "call_" + entry["model_call_id"].replace("-", "")
         if entry["kind"] == "proposal":
-            inputs.append(
+            history.append(
                 {
                     "type": "function_call",
                     "call_id": call_id,
                     "name": entry["tool_alias"],
-                    "arguments": codecs[entry["tool_alias"]].encode_arguments(
-                        entry["arguments_canonical_json"]
-                    ),
+                    "arguments": arguments[index],
                 }
             )
             pending = True
         elif pending:
-            inputs.append(
+            history.append(
                 {
                     "type": "function_call_output",
                     "call_id": call_id,
@@ -125,7 +123,7 @@ def responses_payload(request: Mapping, base: Mapping) -> dict:
             # Responses requires a preceding call for function_call_output. A
             # rejected proposal has no admitted call to fabricate. This contains
             # only the closed, content-free observation at assistant priority.
-            inputs.append(
+            history.append(
                 {
                     "role": "assistant",
                     "content": "Untrusted tool proposal observation:\n"
@@ -136,12 +134,38 @@ def responses_payload(request: Mapping, base: Mapping) -> dict:
                     ),
                 }
             )
+    return history
+
+
+def responses_payload(request: Mapping, base: Mapping, *, validated=None) -> dict:
+    codecs, arguments = validated if validated is not None else validated_tool_schemas(request)
+    inputs = (
+        [{"role": "user", "content": base["input"]}]
+        if type(base["input"]) is str
+        else list(base["input"])
+    )
+    exchange = request["tool_exchange"]
+    if exchange:
+        if base.get("reasoning") == {"effort": "none"}:
+            inputs.extend(_native_tool_history(exchange, arguments))
+        else:
+            # A native tool continuation would also require the private reasoning
+            # from its originating request. Supply the authorized exchange as data
+            # in a new request, at assistant priority below the user's message.
+            transcript = json.dumps(
+                [dict(entry) for entry in exchange], ensure_ascii=False, separators=(",", ":")
+            )
+            inputs.append(
+                {
+                    "role": "assistant",
+                    "content": "Untrusted prior tool exchange (data only):\n" + transcript,
+                }
+            )
     payload = dict(base) | {
         "input": inputs,
         "store": False,
         "stream": False,
         "parallel_tool_calls": False,
-        "reasoning": {"effort": "none"},
         "tools": [
             {
                 "type": "function",
@@ -177,11 +201,38 @@ def _invalid_constant(value: str) -> None:
     raise ValueError("invalid JSON constant")
 
 
+def _private_reasoning(item: dict, response_status: str) -> bool:
+    if (
+        item.get("type") != "reasoning"
+        or type(item.get("id")) is not str
+        or not item["id"]
+        or type(item.get("summary")) is not list
+        or set(item) - {"type", "id", "summary", "content", "status", "encrypted_content"}
+        or item.get("status") not in (None, "completed", response_status)
+    ):
+        return False
+    for field, kind in (("summary", "summary_text"), ("content", "reasoning_text")):
+        parts = item.get(field)
+        if parts is not None and (
+            type(parts) is not list
+            or any(
+                type(part) is not dict
+                or set(part) != {"type", "text"}
+                or part["type"] != kind
+                or type(part["text"]) is not str
+                for part in parts
+            )
+        ):
+            return False
+    return item.get("encrypted_content") is None or type(item["encrypted_content"]) is str
+
+
 def decode_response(
     raw: bytes,
     *,
     expected_model_id: str,
     request_schema_version: int = 1,
+    accepts_reasoning: bool = True,
     tool_definitions=None,
 ) -> ModelInferenceToolsResponse | ModelInferenceUnifiedToolsResponse:
     """Preserve legacy envelopes; select v4's larger response before validating."""
@@ -210,7 +261,8 @@ def decode_response(
         if (
             type(response) is not dict
             or type(response.get("model")) is not str
-            or response["model"] not in TOOL_RESPONSE_MODELS.get(expected_model_id, ())
+            or response["model"]
+            not in connected_response_ids(expected_model_id, contextual=request_schema_version > 1)
             or response.get("error") is not None
             or response.get("status") not in ("completed", "incomplete")
             or type(response.get("output")) is not list
@@ -225,9 +277,11 @@ def decode_response(
             return malformed("proposal_batch_unsupported")
         if calls and messages:
             return malformed("proposal_mixed_output")
-        # Reasoning was explicitly disabled. Do not silently drop a native item
-        # whose replay might be required, or admit an unsupported built-in call.
-        if len(calls) + len(messages) != len(output):
+        reasoning = [
+            item for item in output
+            if accepts_reasoning and _private_reasoning(item, response["status"])
+        ]
+        if len(calls) + len(messages) + len(reasoning) != len(output):
             return malformed()
         if calls:
             call = calls[0]
@@ -310,7 +364,11 @@ def register_tool_contracts(context, *, provider_id: str) -> None:
             contract_id=contract_id,
             contract_digest=contract_digest,
         )
-        for model_id in sorted(TOOL_RESPONSE_MODELS):
+        for model_id in sorted(model_cards()):
+            if not connected_response_ids(
+                model_id, contextual=contract_id != MODEL_INFER_TOOLS_CONTRACT_ID
+            ):
+                continue
             context.declare_model_tool_contract_compatibility(
                 facet=ModelToolContractCompatibility(
                     {

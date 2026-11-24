@@ -44,7 +44,7 @@ def require_model_id(value: object) -> str:
 
 
 def require_settings(value: object) -> None:
-    if not isinstance(value, Mapping) or set(value) - {"base_url"}:
+    if not isinstance(value, Mapping) or set(value) - {"base_url", "reasoning_effort"}:
         raise AnthropicProviderError("unsupported connection settings")
     if value.get("base_url", "https://api.anthropic.com") not in (
         "https://api.anthropic.com",

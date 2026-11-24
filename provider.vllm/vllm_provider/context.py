@@ -5,6 +5,7 @@ from collections.abc import Mapping
 
 from branespace.plugin_api.model_context import (
     TokenCountKind,
+    measure_image_input,
     model_context_facts_payload,
     native_request_bytes,
     parse_model_context_facts,
@@ -13,6 +14,7 @@ from branespace.plugin_api.model_context import (
 
 from vllm_provider.api import CONNECTION_TYPE, VllmProviderError, parse_json, request_json
 from vllm_provider.discovery import context_facts, require_model
+from vllm_provider.transport import VllmImageInputUnsupported
 
 
 def image_reserve(settings, model):
@@ -65,13 +67,7 @@ def plain_text_chat(native):
     return True
 
 
-def prepare_model_request(request, context):
-    from vllm_provider.protocol import native_request
-
-    _, native = native_request(request.payload)
-    connection = context.require_default_connection(CONNECTION_TYPE)
-    card = require_model(connection, native["model"])
-    facts = parse_model_context_facts(context_facts(card))
+def measure_input(connection, native, facts, timeout, *, plain):
     mode = connection.settings.get("native_token_counting", True)
     if type(mode) is not bool:
         raise VllmProviderError()
@@ -96,7 +92,7 @@ def prepare_model_request(request, context):
             connection=connection,
             path="tokenize",
             payload=counting,
-            timeout=30,
+            timeout=timeout,
             max_response_bytes=32 * 1024 * 1024,
         )
         count, limit = raw.get("count"), raw.get("max_model_len")
@@ -113,16 +109,35 @@ def prepare_model_request(request, context):
                     context_window_tokens=limit if existing is None else min(existing, limit)
                 )
             )
-        if plain_text_chat(native):
+        if plain:
             tokens, kind, method = count, TokenCountKind.MEASURED, "vllm.tokenize.chat.v1"
         else:
             # Preserve both measured template overhead and estimates for fields
             # which are absent from tokenizer schema / image accounting evidence.
             tokens = count + estimate
             kind, method = TokenCountKind.ESTIMATED, "vllm.tokenize-plus-native-estimate.v1"
+    return tokens, kind, method, facts
+
+
+def prepare_model_request(request, context):
+    from vllm_provider.protocol import native_request, without_images
+
+    _, native = native_request(request.payload)
+    connection = context.require_default_connection(CONNECTION_TYPE)
+    card = require_model(connection, native["model"])
+    serving = parse_model_context_facts(context_facts(card))
+    plain = plain_text_chat(native)
+    native, alternative, (tokens, kind, method, facts) = measure_image_input(
+        native,
+        without_images(native),
+        rejection=VllmImageInputUnsupported,
+        timeout=30,
+        measure=lambda body, left: measure_input(connection, body, serving, left, plain=plain),
+    )
     return prepared_native_model_request(
         core_request=request.payload,
         native_request=native,
+        image_fallback=alternative,
         facts=facts,
         input_tokens=tokens,
         kind=kind,

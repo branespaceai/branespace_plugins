@@ -121,11 +121,6 @@ def _ollama_request_payload(
         "model": model_id,
         "prompt": exact_model_input.prompt,
         "stream": False,
-        # model.infer.v1 exposes one bounded final-text channel. Ollama enables
-        # provider-specific thinking by default for supported models and counts
-        # those hidden tokens against num_predict, so leaving it implicit can
-        # exhaust the caller's output budget before any response text exists.
-        "think": False,
     }
     if exact_model_input.images:
         payload["images"] = list(exact_model_input.images)
@@ -637,6 +632,24 @@ def _require_ollama_model_digest(value: Any) -> str:
     return value
 
 
+def apply_thinking_preference(native, context, settings, details):
+    from branespace.plugin_api.model_context import requested_reasoning_effort
+
+    effort = requested_reasoning_effort(context, settings)
+    controls = details.get("thinking")
+    if not effort or not isinstance(controls, Mapping):
+        return
+    values = controls.get("values")
+    if not isinstance(values, (list, tuple)):
+        return
+    if effort in values:
+        native["think"] = effort
+    elif effort == "none" and any(value is False for value in values) and any(
+        value is True or type(value) is str for value in values
+    ):
+        native["think"] = False
+
+
 def retained_model_details(response, capabilities):
     details = {"capabilities": sorted(capabilities)}
     info = response.get("model_info")
@@ -692,7 +705,7 @@ def prepare_model_request(request, context):
         prepared_native_model_request,
     )
     from ollama_provider.function_tools import chat_payload, is_tool_request, parse_request
-    from ollama_provider.image_accounting import estimate_input_tokens
+    from ollama_provider.image_accounting import estimate_input_tokens, without_images
     from ollama_provider.runtime import (
         OLLAMA_CONNECTION_TYPE_ID,
         _get_ollama_json,
@@ -728,6 +741,7 @@ def prepare_model_request(request, context):
         model_id=native["model"],
         required_capability=capability,
     )
+    apply_thinking_preference(native, context, settings, details)
     running = _get_ollama_json(url=base_url + "/ps", timeout=10)
     facts = parse_model_context_facts(
         inference_context_facts(
@@ -751,9 +765,13 @@ def prepare_model_request(request, context):
         and "result_schema" not in request.payload
     ):
         native["stream"] = True
+    alternative = without_images(native)
+    if alternative is not None and "vision" not in _ollama_model_capabilities(details):
+        native, alternative = alternative, None
     return prepared_native_model_request(
         core_request=request.payload,
         native_request=native,
+        image_fallback=alternative,
         facts=facts,
         input_tokens=estimate_input_tokens(native, settings) + len(template.encode("utf-8")),
         kind=TokenCountKind.ESTIMATED,

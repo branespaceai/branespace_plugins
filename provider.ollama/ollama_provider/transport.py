@@ -43,6 +43,10 @@ class OllamaHttpTransportError(RuntimeError):
     """A fixed, content-safe provider transport failure."""
 
 
+class OllamaImageInputUnsupported(OllamaHttpTransportError):
+    """The endpoint explicitly refused image input before generation."""
+
+
 class _TransportSpawnTimeout(Exception):
     pass
 
@@ -382,6 +386,8 @@ def _read_streaming_output(
             if body:
                 raise OllamaHttpTransportError("provider network failure")
             if status != _HTTP_TRANSPORT_SUCCESS:
+                if status == b"I" and not collected:
+                    raise OllamaImageInputUnsupported("provider model does not support image input")
                 try:
                     message = _TRANSPORT_ERRORS[status]
                 except KeyError:
@@ -458,6 +464,8 @@ def _parse_output(output: object) -> bytes:
         return body
     if body:
         raise OllamaHttpTransportError("provider network failure")
+    if status == b"I":
+        raise OllamaImageInputUnsupported("provider model does not support image input")
     try:
         message = _TRANSPORT_ERRORS[status]
     except KeyError:
@@ -635,6 +643,32 @@ def read_body(response, stream_response):
         else:
             chunks.append(chunk)
 
+def rejects_model_image_input(error, request, body):
+    if error.code not in (400, 422) or request.get_method() != "POST":
+        return False
+    if not request.full_url.endswith(("/api/chat", "/api/generate")):
+        return False
+    try:
+        native = json.loads(body)
+        model = native["model"]
+        if not native.get("images") and not any(
+            isinstance(item, dict) and item.get("role") == "user" and item.get("images")
+            for item in native.get("messages", ())
+        ):
+            return False
+        raw = error.read(4097)
+        if len(raw) > 4096:
+            return False
+        detail = json.loads(raw)
+        return detail.get("error") in (
+            "this model does not support images", "model does not support images",
+            "this model does not support vision", "model does not support vision",
+            f'{model} does not support images', f'{model} does not support vision',
+            f'"{model}" does not support images', f'"{model}" does not support vision',
+        )
+    except (http.client.HTTPException, AttributeError, KeyError, OSError, ValueError, TypeError, RecursionError):
+        return False
+
 def perform(payload):
     try:
         body = base64.b64decode(payload["body_base64"], validate=True)
@@ -650,8 +684,12 @@ def perform(payload):
     except TimeoutError:
         return TIMEOUT, b""
     except urllib.error.HTTPError as error:
-        error.close()
-        return HTTP_FAILURE, b""
+        try:
+            if rejects_model_image_input(error, request, body):
+                return b"I", b""
+            return HTTP_FAILURE, b""
+        finally:
+            error.close()
     except urllib.error.URLError as error:
         return (TIMEOUT if isinstance(error.reason, TimeoutError) else NETWORK_FAILURE), b""
     except RedirectRejected:

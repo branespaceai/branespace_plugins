@@ -51,6 +51,22 @@ class _RecordingActivityContext:
 
 
 class OllamaProviderRuntimeTests(unittest.TestCase):
+    def test_effort_uses_only_the_selected_local_model_controls(self):
+        from types import SimpleNamespace
+
+        from ollama_provider.protocol import apply_thinking_preference
+        for override, levels, expected in (
+            (None, ["high", "low"], "high"), ("low", ["high", "low"], "low"),
+            ("default", ["high"], None), ("low", [True,False], None),
+            ("none", [True,False], False), ("none", [False], None), ("high", [], None),
+        ):
+            with self.subTest(override=override, levels=levels):
+                context = SimpleNamespace(model_reasoning_effort=override)
+                payload = {}
+                apply_thinking_preference(payload, context, {"reasoning_effort":"high"},
+                                          {"thinking":{"values":levels}})
+                self.assertEqual(payload, {} if expected is None else {"think":expected})
+
     def test_ollama_request_payload_maps_text_model_generation_and_connection_options(
         self,
     ) -> None:
@@ -74,7 +90,6 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                 "model": "llama3.2:test",
                 "prompt": "Hello\n\nOllama",
                 "stream": False,
-                "think": False,
                 "options": {
                     "num_predict": 64,
                     "temperature": 0.7,
@@ -163,7 +178,6 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                 "model": "llava:test",
                 "prompt": expected_prompt,
                 "stream": False,
-                "think": False,
                 "images": [first_encoded, second_encoded],
                 "options": {"num_predict": 64},
             },
@@ -171,7 +185,7 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
 
         with (
             patch.object(
-                module, "_require_current_ollama_local_model", return_value=("a" * 64, {})
+                module, "_require_current_ollama_local_model", return_value=("a" * 64, {"capabilities": ["completion", "vision"]})
             ) as require_model,
             patch.object(
                 module,
@@ -191,7 +205,7 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
 
         self.assertEqual(
             [call.kwargs["required_capability"] for call in require_model.call_args_list],
-            ["completion", "vision"],
+            ["completion"],
         )
         self.assertEqual(post_generate.call_args.kwargs["payload"], payload)
 
@@ -270,7 +284,6 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                 "model": "llama3.2:test",
                 "prompt": expected_prompt,
                 "stream": False,
-                "think": False,
             },
         )
 
@@ -461,7 +474,6 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             "model": "😀" * 255,
             "prompt": "\0" * ollama_provider.protocol._OLLAMA_CONTEXTUAL_TEXT_PROMPT_MAX_UTF8_BYTES,
             "stream": False,
-            "think": False,
             "images": [base64.b64encode(bytes(size)).decode("ascii") for size in image_sizes],
             "options": {
                 "num_predict": 9_223_372_036_854_775_807,
@@ -494,37 +506,11 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         self,
     ) -> None:
         module = load_ollama_provider_module()
-        image_content = b"\x89PNG\r\n\x1a\nexact-image"
         cases = (
             (
                 "missing_model",
                 model_request_payload(("Hello",), model_id="llama3.2:test"),
                 {"models": []},
-                {"capabilities": ["completion"], "model_info": {}},
-                CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE,
-            ),
-            (
-                "missing_vision",
-                {
-                    "schema_version": 1,
-                    "input": [
-                        {"type": "text", "text": "Describe the image."},
-                        {
-                            "type": "artifact",
-                            "artifact_id": "11111111-1111-4111-8111-111111111111",
-                            "artifact_version_id": "22222222-2222-4222-8222-222222222222",
-                            "content_object_id": hashlib.sha256(image_content).hexdigest(),
-                            "display_name": "image.png",
-                            "media_type": "image/png",
-                            "size_bytes": len(image_content),
-                            "encoding": "base64",
-                            "data": base64.b64encode(image_content).decode("ascii"),
-                        },
-                    ],
-                    "model": {"requested_model_id": "llama3.2:test"},
-                    "metadata": {},
-                },
-                None,
                 {"capabilities": ["completion"], "model_info": {}},
                 CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE,
             ),
@@ -651,7 +637,6 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                 "model": "llama3.2:test",
                 "prompt": "Hello Ollama",
                 "stream": False,
-                "think": False,
             },
         )
         self.assertNotIn("options", payload)

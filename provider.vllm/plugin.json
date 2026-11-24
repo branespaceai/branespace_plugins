@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.vllm",
   "name": "vLLM Provider",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "vllm_provider.runtime:register"

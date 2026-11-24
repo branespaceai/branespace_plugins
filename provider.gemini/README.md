@@ -1,5 +1,7 @@
 # Branespace Gemini provider
 
+Set reasoning effort on the connection or override it in a saved run profile. The plugin translates documented model-specific levels to Google’s thinking configuration. Unreported levels use the model default.
+
 First-party Gemini text/image inference, image generation, embeddings and authenticated
 model discovery, implemented
 through Google's REST API and Branespace's existing provider contracts. Version
@@ -30,7 +32,8 @@ Credentials come only from the invocation-bound or catalog-bound connection's
 `api_key` requirement. No environment key is used. The optional `base_url` setting
 accepts only `https://generativelanguage.googleapis.com/v1beta`; empty settings use
 that endpoint. Requests send the key in `x-goog-api-key`, never in a URL. Redirects
-and ambient proxy selection are disabled. Inference requests one text candidate, and makes no automatic retries. Google's service terms
+and ambient proxy selection are disabled. Inference requests one text candidate. Google's
+service terms
 and account settings still govern provider processing; this is not a claim of
 provider-side confidentiality or erasure.
 
@@ -73,7 +76,7 @@ PYTHONPATH=/absolute/path/to/branespace:tests /absolute/path/to/python -B -m uni
 
 Tests use synthetic fixtures and disposable local HTTP peers. They make no Google
 API request and establish no live account/model conformance. To use changed source,
-activate version 0.1.3 through the normal plugin lifecycle and review current exact
+activate version 0.1.5 through the normal plugin lifecycle and review current exact
 bindings and permissions; editing files or restarting Core alone does not replace
 an activated release.
 
@@ -88,8 +91,11 @@ API references: [models.list](https://ai.google.dev/api/models),
 
 ## Images
 
-Image inputs use `model.infer.contextual.v1`; the selected model must support
-vision. Text-only structured inference keeps its separate contract. Image generation
+Image inputs use `model.infer.contextual.v1`. When a model explicitly rejects image input, the
+provider retries once with the remaining text on the same model. Image-only requests and other
+failures keep their original error.
+
+Text-only structured inference keeps its separate contract. Image generation
 uses the separate `ai.branespace.provider.gemini.image_generation` provider and
 `image.generate.v2`; it does not change the inference provider selected in a Profile.
 

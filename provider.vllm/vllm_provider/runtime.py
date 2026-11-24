@@ -8,23 +8,33 @@ from branespace.plugin_api.contracts.models.embed_v1 import (
     MODEL_EMBED_CONTRACT_ID,
     MODEL_EMBED_CONTRACT_STEWARD_PLUGIN_ID,
 )
-from branespace.plugin_api.model_context import model_native_payload
+from branespace.plugin_api.model_context import (
+    model_native_payload,
+    parse_model_context_facts,
+    send_on_model_connection,
+)
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
 )
 
 from vllm_provider.api import CONNECTION_TYPE, EMBEDDING_PROVIDER_ID, PROVIDER_ID, request_json
-from vllm_provider.context import prepare_model_request
+from vllm_provider.context import measure_input, prepare_model_request
 from vllm_provider.discovery import (
+    context_facts,
     model_cards,
     resolve_account_catalog,
     resolve_model_options,
     response_model_ids,
 )
 from vllm_provider.embedding import handle_model_embed, resolve_embedding_options
-from vllm_provider.protocol import native_request, register_contracts, translate_response
-from vllm_provider.transport import VllmHttpTransportError
+from vllm_provider.protocol import (
+    native_request,
+    register_contracts,
+    translate_response,
+    without_images,
+)
+from vllm_provider.transport import VllmHttpTransportError, VllmImageInputUnsupported
 
 
 def register(context):
@@ -76,13 +86,45 @@ def handle_model_infer(request, context):
         parsed, native = native_request(request.payload)
         native = model_native_payload(context, request.payload, native)
         connection = context.require_default_connection(CONNECTION_TYPE)
-        aliases = response_model_ids(model_cards(connection), native["model"])
-        raw = request_json(
-            connection=connection, path="v1/chat/completions", payload=native, timeout=300
+        model = native["model"]
+        cards = model_cards(connection)
+        aliases = response_model_ids(cards, model)
+        card = cards[model]
+
+        def verify_target(bound, remaining):
+            fresh = model_cards(bound, min(10, remaining))
+            if response_model_ids(fresh, model) != aliases or any(
+                fresh[model].get(field) != card.get(field)
+                for field in ("root", "parent", "max_model_len")
+            ):
+                raise VllmHttpTransportError("resource_unavailable")
+
+        def recount(bound, body, remaining):
+            facts = parse_model_context_facts(context_facts(card))
+            return measure_input(bound, body, facts, remaining, plain=False)[0]
+
+        raw = send_on_model_connection(
+            context,
+            request.payload,
+            native,
+            alternative=without_images(native),
+            connection=connection,
+            connection_type=CONNECTION_TYPE,
+            rejection=VllmImageInputUnsupported,
+            verify_target=verify_target,
+            send=lambda bound, body, left: request_json(
+                connection=bound, path="v1/chat/completions", payload=body, timeout=left
+            ),
+            measure=recount,
+            timeout=300,
         )
         result = translate_response(raw, parsed, response_model_ids=aliases)
         record_usage(context, raw)
         return result
+    except PermissionError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
     except VllmHttpTransportError as error:
         return CapabilityProviderFailure(CapabilityProviderFailureCode(error.failure_code))
     except Exception:

@@ -7,14 +7,17 @@ Branespace capability, scoped connection and model-context preparation contracts
 Connection settings: `endpoint`. Credentials are stored in the vault.
 Use your Azure resource API key and the exact **deployment name**, not the underlying model name. Deployment discovery requires Azure management authority, which this runtime does not request. Enter the deployment name in the model field.
 
-Context capacity remains unknown when the endpoint does not report it. Configure the exact model limit or the compaction module fallback; the adapter invents no model window. Requests bind their complete native payload to measured or explicitly estimated token evidence. No automatic inference retry or provider fallback occurs.
+Context capacity remains unknown when the endpoint does not report it. Configure the exact model limit or the compaction module fallback; the adapter invents no model window. Requests bind their complete native payload to measured or explicitly estimated token evidence.
 
 R&D verification uses synthetic credentials and local transport fixtures. Live cloud-account entitlement and production qualification are separate.
 
 ## Images
 
-Image inputs use `model.infer.contextual.v1`; the selected model must support
-vision. Text-only structured inference keeps its separate contract. Image generation
+Image inputs use `model.infer.contextual.v1`. When a model explicitly rejects image input, the
+provider retries once with the remaining text on the same model. Image-only requests and other
+failures keep their original error.
+
+Text-only structured inference keeps its separate contract. Image generation
 uses the separate `ai.branespace.provider.azure.image_generation` provider and
 `image.generate.v2`; it does not change the inference provider selected in a Profile.
 

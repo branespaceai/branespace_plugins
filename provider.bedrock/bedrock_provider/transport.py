@@ -37,8 +37,10 @@ _HTTP_TRANSPORT_NETWORK_FAILURE = b"N"
 _HTTP_TRANSPORT_BODY_INVALID = b"B"
 _HTTP_TRANSPORT_BODY_OVERSIZED = b"L"
 _ALLOWED_URLS = frozenset()
+_REGIONAL_HOST = r"[a-z]{2}(?:-[a-z]+)+-[0-9]\.amazonaws\.com"
 _GENERATION_URL = re.compile(
-    "https://bedrock(?:-runtime)?\\.[a-z]{2}(?:-[a-z]+)+-[0-9]\\.amazonaws\\.com/(?:foundation-models|model/[A-Za-z0-9._%:/-]+/(?:converse|count-tokens|invoke))"
+    rf"https://(?:bedrock\.{_REGIONAL_HOST}/foundation-models(?:/[A-Za-z0-9][A-Za-z0-9._%-]*)?|"
+    rf"bedrock-runtime\.{_REGIONAL_HOST}/model/[A-Za-z0-9._%:/-]+/(?:converse|count-tokens|invoke))"
 )
 
 
@@ -79,6 +81,10 @@ class BedrockHttpTransportError(RuntimeError):
             message = _TRANSPORT_FAILURE_MESSAGES[failure_code]
         self.failure_code = failure_code
         super().__init__(message)
+
+
+class BedrockImageInputUnsupported(BedrockHttpTransportError):
+    """The selected model explicitly rejected image inputs before producing output."""
 
 
 class _TransportSpawnTimeout(Exception):
@@ -446,6 +452,8 @@ def _read_streaming_output(
             if body:
                 raise BedrockHttpTransportError("provider_failed")
             if status != _HTTP_TRANSPORT_SUCCESS:
+                if status == b"I" and not collected:
+                    raise BedrockImageInputUnsupported("request_rejected")
                 try:
                     failure_code = _TRANSPORT_ERRORS[status]
                 except KeyError:
@@ -508,6 +516,8 @@ def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
         return body
     if body:
         raise BedrockHttpTransportError("provider_failed")
+    if status == b"I":
+        raise BedrockImageInputUnsupported("request_rejected")
     try:
         failure_code = _TRANSPORT_ERRORS[status]
     except KeyError:
@@ -544,6 +554,7 @@ import struct
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 FRAME_HEADER = struct.Struct(">cQ")
@@ -696,6 +707,39 @@ def read_body(response, max_response_bytes, stream_response):
         else:
             chunks.append(chunk)
 
+def rejects_model_image_input(error, request, body):
+    if error.code not in (400, 422) or request.get_method() != "POST":
+        return False
+    try:
+        path = urllib.parse.urlsplit(request.full_url).path
+        native = json.loads(body)
+        if "/model/" not in path or not path.endswith(("/converse", "/count-tokens")):
+            return False
+        if path.endswith("/count-tokens"):
+            native = native["input"]["converse"]
+        if not any(
+            item.get("role") == "user" and isinstance(item.get("content"), list)
+            and any("image" in part for part in item["content"])
+            for item in native.get("messages", ())
+        ):
+            return False
+        raw = error.read(4097)
+        if len(raw) > 4096:
+            return False
+        envelope = json.loads(raw)
+        kind = error.headers.get("x-amzn-errortype", envelope.get("__type", ""))
+        if kind.split(":")[0].split("#")[-1] != "ValidationException":
+            return False
+        return envelope.get("message") in (
+            "This model doesn't support image content blocks.",
+            "This model does not support image content blocks.",
+            "This model does not support image input.",
+            "The model that you are using does not support image input.",
+            "The model that you are using doesn't support image content blocks.",
+        )
+    except (http.client.HTTPException, AttributeError, KeyError, OSError, ValueError, TypeError, RecursionError):
+        return False
+
 def perform(payload):
     try:
         body = base64.b64decode(payload["body_base64"], validate=True)
@@ -720,9 +764,12 @@ def perform(payload):
     except TimeoutError:
         return TIMEOUT, b""
     except urllib.error.HTTPError as error:
-        status = http_failure_status(error.code)
-        error.close()
-        return status, b""
+        try:
+            if rejects_model_image_input(error, request, body):
+                return b"I", b""
+            return http_failure_status(error.code), b""
+        finally:
+            error.close()
     except urllib.error.URLError as error:
         return (TIMEOUT if isinstance(error.reason, TimeoutError) else NETWORK_FAILURE), b""
     except RedirectRejected:
@@ -759,5 +806,6 @@ __all__ = (
     "HTTP_DEFAULT_MAX_RESPONSE_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
     "BedrockHttpTransportError",
+    "BedrockImageInputUnsupported",
     "run_bedrock_http_transport_process",
 )

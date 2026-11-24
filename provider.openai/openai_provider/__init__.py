@@ -28,7 +28,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
-from branespace.plugin_api.model_context import model_native_payload
+from branespace.plugin_api.model_context import model_native_payload, requested_reasoning_effort
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
@@ -72,7 +72,6 @@ from .discovery import (
     OPENAI_EMBEDDING_PROVIDER_ID,
     OPENAI_EMBEDDING_TIMEOUT_SECONDS,
     OPENAI_EMBEDDINGS_URL,
-    OPENAI_INFERENCE_MODELS,
     OPENAI_INFERENCE_TIMEOUT_SECONDS,
     OPENAI_MODELS_URL,
     OPENAI_NATIVE_TOOL_TIMEOUT_SECONDS,
@@ -95,6 +94,7 @@ from .discovery import (
     resolve_openai_inference_options,
     resolve_openai_web_search_options,
 )
+from .model_evidence import reasoning_options
 from .streaming import (
     _ACTIVITY_TEXT_DELTA_BYTES as _ACTIVITY_TEXT_DELTA_BYTES,
 )
@@ -126,6 +126,8 @@ def handle_model_infer(request, context):
         return _handle_model_infer(request, context)
     except OpenAIHttpTransportError as exc:
         return _provider_failure(exc.failure_code)
+    except TimeoutError:
+        return _provider_failure(CapabilityProviderFailureCode.TIMEOUT)
     except OpenAIProviderRuntimeError:
         return _provider_failure(CapabilityProviderFailureCode.PROVIDER_FAILED)
 
@@ -133,29 +135,26 @@ def handle_model_infer(request, context):
 def _handle_model_infer(request, context):
     model_request = _model_inference_request(request.payload)
     connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
-    organization_id = _openai_organization_id(connection.settings)
-    api_key = connection.require_secret("api_key").reveal()
-    provider_payload = model_native_payload(
-        context, request.payload, _openai_request_payload(model_request)
-    )
-    if getattr(context, "activity_available", False) is True:
+    body = _openai_request_payload(model_request)
+    body.update(reasoning_options(body["model"], requested_reasoning_effort(context, connection.settings)))
+    provider_payload = model_native_payload(context, request.payload, body)
+    from .context import send_inference
+
+    streaming = (provider_payload.get("stream") is True if getattr(context, "model_request_prepared", False) is True
+                 else getattr(context, "activity_available", False) is True)
+    if streaming:
         provider_payload["stream"] = True
-        provider_response = _post_openai_streaming_response(
-            url=OPENAI_RESPONSES_URL,
-            payload=provider_payload,
-            api_key=api_key,
-            organization_id=organization_id,
-            timeout=OPENAI_INFERENCE_TIMEOUT_SECONDS,
-            context=context,
+
+    def send(native, timeout, current):
+        options = dict(
+            url=OPENAI_RESPONSES_URL, payload=native, api_key=current.require_secret("api_key").reveal(),
+            organization_id=_openai_organization_id(current.settings), timeout=timeout,
         )
-    else:
-        provider_response = _post_openai_json(
-            url=OPENAI_RESPONSES_URL,
-            payload=provider_payload,
-            api_key=api_key,
-            organization_id=organization_id,
-            timeout=OPENAI_INFERENCE_TIMEOUT_SECONDS,
-        )
+        if streaming:
+            return _post_openai_streaming_response(**options, context=context)
+        return _post_openai_json(**options)
+
+    provider_response = send_inference(request, context, provider_payload, connection, send)
     report_token_usage(context, provider_response)
     return _model_response_from_openai_response(
         provider_response,
@@ -177,12 +176,12 @@ def _handle_model_infer_structured(request, context):
 
     try:
         model_request = parse_request(request.payload)
-        provider_payload = model_native_payload(
-            context, request.payload, responses_payload(model_request)
-        )
+        body = responses_payload(model_request)
     except StructuredTranslationError:
         return _provider_failure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
+    body.update(reasoning_options(body["model"], requested_reasoning_effort(context, connection.settings)))
+    provider_payload = model_native_payload(context, request.payload, body)
     organization_id = _openai_organization_id(connection.settings)
     api_key = connection.require_secret("api_key").reveal()
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
@@ -208,44 +207,51 @@ def _handle_model_infer_tools(request, context):
         AgentToolContractValidationError,
     )
 
-    from openai_function_tools import decode_response, parse_request, responses_payload
+    from openai_function_tools import (
+        decode_response,
+        parse_request,
+        responses_payload,
+        validated_tool_schemas,
+    )
 
     try:
         tools_request, base_payload = parse_request(request.payload)
+        validated = validated_tool_schemas(tools_request)
         model_request = _model_inference_request(base_payload)
-        provider_payload = model_native_payload(
-            context,
-            request.payload,
-            responses_payload(tools_request, _openai_request_payload(model_request)),
-        )
+        body = _openai_request_payload(model_request)
     except AgentToolContractValidationError:
         return _provider_failure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     connection = context.require_default_connection(OPENAI_CONNECTION_TYPE_ID)
-    organization_id = _openai_organization_id(connection.settings)
-    api_key = connection.require_secret("api_key").reveal()
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
-    if organization_id is not None:
-        headers["OpenAI-Organization"] = organization_id
+    body.update(reasoning_options(body["model"], requested_reasoning_effort(context, connection.settings)))
+    native = responses_payload(tools_request, body, validated=validated)
+    provider_payload = model_native_payload(context, request.payload, native)
     _require_openai_endpoint_url(OPENAI_RESPONSES_URL)
-    http_request = urllib.request.Request(
-        OPENAI_RESPONSES_URL,
-        data=json.dumps(provider_payload, separators=(",", ":")).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
-    transport_options = (
-        {"max_input_bytes": OPENAI_UNIFIED_MAX_INPUT_BYTES}
-        if tools_request["schema_version"] == 4
-        else {}
-    )
-    raw = _run_openai_http_transport_process(
-        http_request, timeout=OPENAI_INFERENCE_TIMEOUT_SECONDS, **transport_options
-    )
+    from .context import send_inference
+
+    def send(native, timeout, current):
+        api_key = current.require_secret("api_key").reveal()
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+        organization_id = _openai_organization_id(current.settings)
+        if organization_id is not None:
+            headers["OpenAI-Organization"] = organization_id
+        http_request = urllib.request.Request(
+            OPENAI_RESPONSES_URL,
+            data=json.dumps(native, separators=(",", ":")).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        transport_options = (
+            {"max_input_bytes": OPENAI_UNIFIED_MAX_INPUT_BYTES} if tools_request["schema_version"] == 4 else {}
+        )
+        return _run_openai_http_transport_process(http_request, timeout=timeout, **transport_options)
+
+    raw = send_inference(request, context, provider_payload, connection, send)
     report_token_usage(context, raw)
     return decode_response(
         raw,
         expected_model_id=provider_payload["model"],
         request_schema_version=tools_request["schema_version"],
+        accepts_reasoning=provider_payload.get("reasoning") != {"effort": "none"},
         tool_definitions=tools_request["tool_definitions"],
     ).payload
 
@@ -818,6 +824,14 @@ def _aggregate_output_text(
             return ""
         raise OpenAIProviderRuntimeError("provider response contained no output text")
     return "\n".join(texts)
+
+
+def __getattr__(name):
+    if name == "OPENAI_INFERENCE_MODELS":
+        from .model_evidence import text_responses_model_ids
+
+        return text_responses_model_ids()
+    raise AttributeError(name)
 
 
 def register(context) -> None:

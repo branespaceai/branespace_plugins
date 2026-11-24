@@ -7,14 +7,19 @@ Branespace capability, scoped connection and model-context preparation contracts
 Connection settings: `region`. Credentials are stored in the vault.
 Use a Bedrock API key scoped to the selected region, with InvokeModel permission. The selected model or inference profile must support the Converse API; a catalogue entry is not proof of account entitlement or Converse compatibility. Expired temporary keys require explicit credential replacement.
 
-Context capacity remains unknown when the endpoint does not report it. Configure the exact model limit or the compaction module fallback; the adapter invents no model window. Requests bind their complete native payload to measured or explicitly estimated token evidence. No automatic inference retry or provider fallback occurs.
+Context capacity remains unknown when the endpoint does not report it. Configure the exact model limit or the compaction module fallback; the adapter invents no model window. Requests bind their complete native payload to measured or explicitly estimated token evidence.
 
 R&D verification uses synthetic credentials and local transport fixtures. Live cloud-account entitlement and production qualification are separate.
 
 ## Images
 
-Image inputs use `model.infer.contextual.v1`; the selected model must support
-vision. Text-only structured inference keeps its separate contract. Image generation
+Image inputs use `model.infer.contextual.v1`. The adapter reads the selected model’s
+`inputModalities` when the connection permits `GetFoundationModel`. A confirmed text-only
+model receives the remaining text on the first inference call. When a model explicitly rejects
+image input, the provider retries once with the remaining text on the same model. Image-only
+requests and other failures keep their original error.
+
+Text-only structured inference keeps its separate contract. Image generation
 uses the separate `ai.branespace.provider.bedrock.image_generation` provider and
 `image.generate.v2`; it does not change the inference provider selected in a Profile.
 

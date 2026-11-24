@@ -73,12 +73,12 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
         self.assertNotEqual(selected, resolved_interpreter)
         self.assertEqual(selected_ruff, ruff.absolute())
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify._EXPECTED_TEST_COUNT, 70)
+        self.assertEqual(verify._EXPECTED_TEST_COUNT, 184)
 
         passing_result = unittest.TestResult()
         passing_result.testsRun = verify._EXPECTED_TEST_COUNT
         self.assertTrue(verify._unittest_result_passes(passing_result))
-        for drifted_count in (69, 71):
+        for drifted_count in (verify._EXPECTED_TEST_COUNT - 1, verify._EXPECTED_TEST_COUNT + 1):
             with self.subTest(drifted_count=drifted_count):
                 passing_result.testsRun = drifted_count
                 self.assertFalse(verify._unittest_result_passes(passing_result))

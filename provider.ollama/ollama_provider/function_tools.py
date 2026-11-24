@@ -113,7 +113,6 @@ def chat_payload(request: Mapping, generate_payload: Mapping) -> dict:
         "model": generate_payload["model"],
         "messages": messages,
         "stream": False,
-        "think": False,
         "tools": [
             {
                 "type": "function",

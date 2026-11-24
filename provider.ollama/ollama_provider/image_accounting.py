@@ -2,7 +2,7 @@
 
 Image encodings are transport bytes, not text tokens. The per-image reserve is
 an exposed estimate; exact-model overrides are independent of context capacity.
-No input bytes are removed from the actual immutable dispatch request.
+The immutable native request and any eligible text alternative are measured independently.
 """
 
 import json
@@ -54,3 +54,26 @@ def estimate_input_tokens(native, settings):
             message["images"] = ["<image>"] * len(images)
     reserve = image_token_estimate(settings, native["model"]) if count else 0
     return len(native_request_bytes(measured)) + count * reserve
+
+
+def without_images(native):
+    messages = native.get("messages")
+    if messages is None:
+        if not native.get("images") or not native["prompt"].strip():
+            return None
+        reduced = {key: value for key, value in native.items() if key != "images"}
+        reduced["prompt"] += "\n\n[Image input unavailable for this model.]"
+        return reduced
+    reduced = []
+    changed = False
+    for message in messages:
+        if message.get("role") == "user" and message.get("images"):
+            if not message["content"].strip():
+                return None
+            text_message = {key: value for key, value in message.items() if key != "images"}
+            text_message["content"] += "\n\n[Image input unavailable for this model.]"
+            reduced.append(text_message)
+            changed = True
+        else:
+            reduced.append(message)
+    return {**native, "messages": reduced} if changed else None

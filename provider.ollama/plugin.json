@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.ollama",
   "name": "Ollama Provider",
-  "version": "0.1.26",
+  "version": "0.1.28",
   "type": "provider",
   "entrypoints": {
     "python": "ollama_provider.runtime:register"
@@ -482,6 +482,22 @@
             "description": "Optional JSON object of exact model or deployment IDs to estimated tokens per image, for example {\"my-vision-model\": 8192}. Overrides the default estimate.",
             "default": "{}",
             "maxLength": 65536
+          },
+          "reasoning_effort": {
+            "type": "string",
+            "title": "Reasoning effort",
+            "enum": [
+              "default",
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "default",
+            "description": "Default for profiles using this connection. The model uses its own default when a level is unavailable."
           }
         },
         "required": []

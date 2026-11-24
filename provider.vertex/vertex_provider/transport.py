@@ -81,6 +81,10 @@ class VertexHttpTransportError(RuntimeError):
         super().__init__(message)
 
 
+class VertexImageInputUnsupported(VertexHttpTransportError):
+    """The selected model explicitly rejected image inputs before producing output."""
+
+
 class _TransportSpawnTimeout(Exception):
     pass
 
@@ -446,6 +450,8 @@ def _read_streaming_output(
             if body:
                 raise VertexHttpTransportError("provider_failed")
             if status != _HTTP_TRANSPORT_SUCCESS:
+                if status == b"I" and not collected:
+                    raise VertexImageInputUnsupported("request_rejected")
                 try:
                     failure_code = _TRANSPORT_ERRORS[status]
                 except KeyError:
@@ -508,6 +514,8 @@ def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
         return body
     if body:
         raise VertexHttpTransportError("provider_failed")
+    if status == b"I":
+        raise VertexImageInputUnsupported("request_rejected")
     try:
         failure_code = _TRANSPORT_ERRORS[status]
     except KeyError:
@@ -544,6 +552,7 @@ import struct
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 FRAME_HEADER = struct.Struct(">cQ")
@@ -696,6 +705,41 @@ def read_body(response, max_response_bytes, stream_response):
         else:
             chunks.append(chunk)
 
+def rejects_model_image_input(error, request, body):
+    if error.code not in (400, 422) or request.get_method() != "POST":
+        return False
+    try:
+        path = urllib.parse.urlsplit(request.full_url).path
+        native = json.loads(body)
+        if not path.endswith((":generateContent", ":countTokens")) or "/models/" not in path:
+            return False
+        model = path.rsplit("/models/", 1)[1].split(":", 1)[0]
+        if (path.endswith(":generateContent")
+            and native.get("generationConfig", {}).get("responseModalities") != ["TEXT"]
+        ):
+            return False
+        if not any(
+            item.get("role") == "user" and isinstance(item.get("parts"), list)
+            and any(part.get("inlineData", {}).get("mimeType", "").startswith("image/") for part in item["parts"])
+            for item in native.get("contents", ())
+        ):
+            return False
+        raw = error.read(4097)
+        if len(raw) > 4096:
+            return False
+        envelope = json.loads(raw)
+        detail = envelope["error"]
+        if detail.get("status") != "INVALID_ARGUMENT" or detail.get("code") != 400:
+            return False
+        return detail.get("message") in (
+            "Image input is not supported for this model.",
+            "Image input is not supported by this model.",
+            f"Image input modality is not enabled for models/{model}",
+            f"Image input modality is not enabled for models/{model}.",
+        )
+    except (http.client.HTTPException, AttributeError, KeyError, OSError, ValueError, TypeError, RecursionError):
+        return False
+
 def perform(payload):
     try:
         body = base64.b64decode(payload["body_base64"], validate=True)
@@ -720,9 +764,12 @@ def perform(payload):
     except TimeoutError:
         return TIMEOUT, b""
     except urllib.error.HTTPError as error:
-        status = http_failure_status(error.code)
-        error.close()
-        return status, b""
+        try:
+            if rejects_model_image_input(error, request, body):
+                return b"I", b""
+            return http_failure_status(error.code), b""
+        finally:
+            error.close()
     except urllib.error.URLError as error:
         return (TIMEOUT if isinstance(error.reason, TimeoutError) else NETWORK_FAILURE), b""
     except RedirectRejected:
@@ -759,5 +806,6 @@ __all__ = (
     "HTTP_DEFAULT_MAX_RESPONSE_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
     "VertexHttpTransportError",
+    "VertexImageInputUnsupported",
     "run_vertex_http_transport_process",
 )

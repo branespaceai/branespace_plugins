@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.openai",
   "name": "OpenAI Provider",
-  "version": "0.1.45",
+  "version": "0.1.48",
   "type": "provider",
   "entrypoints": {
     "python": "openai_provider:register"
@@ -18,7 +18,9 @@
     "openai_structured_outputs.py",
     "openai_token_usage.py",
     "openai_provider/context.py",
-    "openai_provider/streaming.py"
+    "openai_provider/streaming.py",
+    "openai_provider/model_evidence.py",
+    "openai_provider/model_cards.json"
   ],
   "provider_runtime_artifacts": [
     {
@@ -148,6 +150,22 @@
             "default": 8,
             "title": "Web search action budget",
             "description": "Requested maximum searches, page opens, and find-in-page actions per Web search invocation (default 8, range 1\u201332). This is a requested cost control, not a guaranteed execution limit."
+          },
+          "reasoning_effort": {
+            "type": "string",
+            "title": "Reasoning effort",
+            "enum": [
+              "default",
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "default",
+            "description": "Default for profiles using this connection. The model uses its own default when a level is unavailable."
           }
         },
         "required": []

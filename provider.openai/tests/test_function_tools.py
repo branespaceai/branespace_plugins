@@ -50,10 +50,10 @@ import openai_provider
 from branespace_openai_http_transport import OpenAIHttpTransportError
 from openai_function_tools import (
     TOOL_CONTRACTS,
-    TOOL_RESPONSE_MODELS,
     decode_response,
     parse_request,
 )
+from openai_provider.model_evidence import connected_response_ids, model_cards
 
 MODEL = "gpt-5.5"
 CALL = "11111111-1111-4111-8111-111111111111"
@@ -257,7 +257,7 @@ class OpenAIFunctionToolTests(unittest.TestCase):
         transport = RecordingTransport(
             response if type(response) is bytes else json.dumps(response).encode()
         )
-        context = context or ProviderOperationContext(activity_available=True)
+        context = context or ProviderOperationContext(settings={"reasoning_effort":"none"}, activity_available=True)
         with patch.object(openai_provider, "_run_openai_http_transport_process", transport):
             result = openai_provider.handle_model_infer(SimpleNamespace(payload=payload), context)
         return result, transport.calls, context
@@ -306,6 +306,64 @@ class OpenAIFunctionToolTests(unittest.TestCase):
                         self.assertEqual(payload["tool_definitions"][0], definition)
                 with self.subTest(version=seed["schema_version"], description=description):
                     self.assertNotEqual(native_tools[0], native_tools[1])
+
+    def test_reasoning_model_proposes_and_completes_a_connected_tool_turn(self):
+        model = "gpt-6.2-sol"
+        payload = instruction_request()
+        payload["model"] = {"requested_model_id": model}
+        private = {
+            "type": "reasoning",
+            "id": "rs_private",
+            "summary": [],
+            "encrypted_content": "private-opaque",
+            "status": "completed",
+        }
+        for connection_value, profile, expected in (
+            (None, None, None),
+            ("none", None, None),
+            ("high", None, "high"),
+            ("low", "high", "high"),
+            ("high", "default", None),
+            ("high", "minimal", None),
+        ):
+            with self.subTest(connection=connection_value, profile=profile):
+                ctx = ProviderOperationContext(settings={"reasoning_effort": connection_value})
+                ctx.model_reasoning_effort = profile
+                for entries, native_output in (([], native_call()), (exchange(), native_message())):
+                    core = payload | {"tool_exchange": entries}
+                    response = native_response([private, native_output]) | {"model": model}
+                    result, calls, _ = self.invoke(core, response, context=ctx)
+                    self.assertEqual(len(calls), 1)
+                    body = calls[0]["body"]
+                    self.assertEqual(
+                        body.get("reasoning"), {"effort": expected} if expected else None
+                    )
+                    from openai_provider.context import native_request
+
+                    self.assertEqual(
+                        native_request(core, effort=expected), body | {"truncation": "disabled"}
+                    )
+                    self.assertEqual(body["instructions"], core["instructions"])
+                    self.assertFalse(body["parallel_tool_calls"])
+                    self.assertFalse(body["store"])
+                    self.assertNotIn("previous_response_id", body)
+                    self.assertNotIn("private-opaque", json.dumps(body))
+                    self.assertNotIn("private-opaque", str(result))
+                    self.assertNotIn("rs_private", str(result))
+                    if entries:
+                        history = body["input"][-1]
+                        self.assertEqual(history["role"], "assistant")
+                        self.assertEqual(json.loads(history["content"].split("\n", 1)[1]), entries)
+                        self.assertEqual(result["assistant_text"], "Finished")
+                    else:
+                        self.assertEqual(result["response_kind"], "tool_proposal")
+                result, _, _ = self.invoke(
+                    payload,
+                    native_response([private | {"tool_calls": []}, native_call()])
+                    | {"model": model},
+                    context=ctx,
+                )
+                self.assertEqual(result["response_kind"], "malformed_proposal")
 
     def test_two_stateless_requests_use_native_functions_and_fresh_host_correlation(self):
         first, calls, context = self.invoke(request_payload(), native_response([native_call()]))
@@ -579,8 +637,8 @@ class OpenAIFunctionToolTests(unittest.TestCase):
                 ).result.stop_reason,
                 expected,
             )
-        for selected, response_models in TOOL_RESPONSE_MODELS.items():
-            for returned in response_models:
+        for selected in model_cards():
+            for returned in connected_response_ids(selected, contextual=False):
                 response = native_response([native_message()]) | {"model": returned}
                 result = decode_response(json.dumps(response).encode(), expected_model_id=selected)
                 self.assertEqual(result.result.text, "Finished")
@@ -621,11 +679,17 @@ class OpenAIFunctionToolTests(unittest.TestCase):
             },
             {
                 (model, contract, digest)
-                for model in TOOL_RESPONSE_MODELS
+                for model in model_cards()
                 for contract, digest in TOOL_CONTRACTS
+                if connected_response_ids(model, contextual=contract != TOOL_CONTRACTS[0][0])
             },
         )
-        self.assertEqual(len(context.tool_compatibilities), 30)
+        self.assertIn(
+            "gpt-6.1-terra", {facet.payload["model_id"] for facet in context.tool_compatibilities}
+        )
+        self.assertIn(
+            "gpt-6.2-sol", {facet.payload["model_id"] for facet in context.tool_compatibilities}
+        )
 
     def test_real_child_transport_completes_two_stateless_requests_without_native_replay(self):
         first_body = json.dumps(native_response([native_call()])).encode()

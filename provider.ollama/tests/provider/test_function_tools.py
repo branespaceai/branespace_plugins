@@ -307,7 +307,7 @@ class OllamaFunctionToolTests(unittest.TestCase):
         body = calls[-1]["body"]
         self.assertEqual(body["model"], MODEL)
         self.assertFalse(body["stream"])
-        self.assertFalse(body["think"])
+        self.assertNotIn("think", body)
         self.assertEqual(body["options"], {"num_predict": 128})
         self.assertEqual(body["tools"][0]["function"]["name"], "tool_0001")
         self.assertEqual(
@@ -357,7 +357,7 @@ class OllamaFunctionToolTests(unittest.TestCase):
             self.assertTrue(all(not call["url"].endswith("/chat") for call in calls))
             self.assertNotIn("Find notes", json.dumps(calls))
 
-    def test_contextual_inputs_keep_existing_artifact_custody_and_require_vision(self):
+    def test_contextual_inputs_send_images_to_vision_models_and_keep_text_for_other_models(self):
         raw = b"small image fixture"
         payload = request_payload()
         payload["input"].append(
@@ -380,10 +380,14 @@ class OllamaFunctionToolTests(unittest.TestCase):
         )
         self.assertNotIn(CALL, json.dumps(calls))
         result, calls, _ = self.invoke(
-            payload, {}, details=show_model(capabilities=["tools", "completion"])
+            payload, native_response(content="Text read"), details=show_model(capabilities=["tools", "completion"])
         )
-        self.assertEqual(result.code, CapabilityProviderFailureCode.RESOURCE_UNAVAILABLE)
-        self.assertTrue(all(not call["url"].endswith("/chat") for call in calls))
+        self.assertEqual(result["assistant_text"], "Text read")
+        chats = [call["body"] for call in calls if call["url"].endswith("/chat")]
+        self.assertEqual(len(chats), 1)
+        self.assertNotIn("images", chats[0]["messages"][0])
+        self.assertIn("Find notes", chats[0]["messages"][0]["content"])
+        self.assertIn("Image input unavailable", chats[0]["messages"][0]["content"])
 
     def test_model_revision_drift_never_discloses_prompt_definitions_or_results(self):
         http = SequencedTagsOllamaHTTP(

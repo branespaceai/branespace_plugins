@@ -82,7 +82,7 @@ def endpoint(connection, path):
     region = connection.settings.get("region")
     if type(region) is not str or not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-[0-9]", region):
         raise BedrockProviderError()
-    service = "bedrock" if path == "foundation-models" else "bedrock-runtime"
+    service = "bedrock" if path == "foundation-models" or path.startswith("foundation-models/") else "bedrock-runtime"
     return "https://" + service + "." + region + ".amazonaws.com/" + path
 
 

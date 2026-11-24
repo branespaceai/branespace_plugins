@@ -37,15 +37,6 @@ OPENAI_EMBEDDING_MODELS = (
     ("text-embedding-3-small", 1_536),
     ("text-embedding-3-large", 3_072),
 )
-OPENAI_INFERENCE_MODELS = (
-    "gpt-6-sol",
-    "gpt-5.6",
-    "gpt-5.6-luna",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-    "gpt-5.5",
-)
-
 MODEL_PROVIDER_OPTIONS_SCHEMA_ID = "model.provider_options.v1"
 MODEL_PROVIDER_ACCOUNT_CATALOG_QUERY_SCHEMA_ID = "model.provider_account_catalog.query.v1"
 MODEL_PROVIDER_ACCOUNT_CATALOG_SCHEMA_ID = "model.provider_account_catalog.v1"
@@ -60,12 +51,14 @@ class OpenAIProviderRuntimeError(RuntimeError):
 
 
 def resolve_openai_inference_options(query, context):
+    from .model_evidence import text_responses_model_ids
+
     del context
     return _openai_model_options_envelope(
         query=query,
         provider_id=OPENAI_PROVIDER_ID,
         capability_name=MODEL_INFER_CAPABILITY_NAME,
-        supported_models=OPENAI_INFERENCE_MODELS,
+        supported_models=text_responses_model_ids(),
         embedding_dimensions=None,
         explicit_model_predicate=_openai_responses_model_id_supported,
     )
@@ -217,8 +210,15 @@ def _openai_agent_tool_options_envelope(
     provider_id: str,
     capability_name: str,
 ) -> dict[str, object]:
-    requested_model_id, _ = _openai_agent_tool_options_query(query)
-    selected_models = () if requested_model_id is None else (requested_model_id,)
+    from .model_evidence import native_model_availability, native_model_suggestions
+
+    requested_model_id, limit = _openai_agent_tool_options_query(query)
+    tool = "image_generation" if capability_name == IMAGE_GENERATE_CAPABILITY_NAME else "web_search"
+    selected_models = (
+        native_model_suggestions(tool)[:limit]
+        if requested_model_id is None
+        else (requested_model_id,)
+    )
     return {
         "schema_id": AGENT_TOOL_PROVIDER_OPTIONS_SCHEMA_ID,
         "schema_version": 2,
@@ -228,7 +228,7 @@ def _openai_agent_tool_options_envelope(
         "options": [
             {
                 "model_id": model_id,
-                "availability": "unverified",
+                "availability": native_model_availability(model_id),
             }
             for model_id in selected_models
         ],
@@ -290,12 +290,15 @@ def _openai_account_catalog_envelope(
     *,
     max_models: int,
 ) -> dict[str, object]:
+    from .model_evidence import text_responses_model_ids
+
     if type(response) is not dict or response.get("object") != "list":
         raise OpenAIProviderRuntimeError("provider model catalog was invalid")
     data = response.get("data")
     if type(data) is not list:
         raise OpenAIProviderRuntimeError("provider model catalog was invalid")
     models: list[dict[str, object]] = []
+    recommended = set(text_responses_model_ids())
     seen_model_ids: set[str] = set()
     for raw_model in data:
         if type(raw_model) is not dict or raw_model.get("object") != "model":
@@ -325,7 +328,7 @@ def _openai_account_catalog_envelope(
             type(created_at) is not int or created_at < 0 or created_at > 9_999_999_999
         ):
             raise OpenAIProviderRuntimeError("provider model catalog was invalid")
-        if model_id in OPENAI_INFERENCE_MODELS:
+        if model_id in recommended:
             classification = "recommended"
         elif _openai_responses_model_id_supported(model_id):
             classification = "adapter_supported"
@@ -359,8 +362,13 @@ def _openai_account_catalog_envelope(
 
 
 def _openai_responses_model_id_supported(model_id: object) -> bool:
+    from .model_evidence import text_responses_support
+
     if type(model_id) is not str:
         return False
+    published = text_responses_support(model_id)
+    if published is not None:
+        return published
     if model_id.startswith(
         (
             "gpt-image-",

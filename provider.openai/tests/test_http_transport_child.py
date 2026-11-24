@@ -190,7 +190,7 @@ class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
         if before_fds is not None and after_fds is not None:
             self.assertLessEqual(after_fds, before_fds)
 
-    def test_child_classifies_http_status_without_reading_private_error_body(self) -> None:
+    def test_child_classifies_http_status_without_exposing_private_error_body(self) -> None:
         cases = (
             (400, "request_rejected"),
             (409, "request_rejected"),
@@ -204,7 +204,6 @@ class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
             (599, "provider_unavailable"),
             (418, "provider_failed"),
         )
-        self.assertNotIn("error.read(", transport._HTTP_TRANSPORT_CHILD_PROGRAM)
 
         for status, expected_code in cases:
             with ResponseServer(
@@ -224,6 +223,26 @@ class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
             self.assertEqual(raised.exception.failure_code, expected_code)
             self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
             self.assertEqual(server.requests, ["/v1/responses"])
+
+    def test_only_a_model_modality_rejection_produces_the_private_retry_signal(self):
+        import json
+
+        for status, message, expected in (
+            (400, "This model does not support image inputs.", True),
+            (422, "Image inputs are not supported by this model.", True),
+            (400, "Invalid image URL or corrupt image.", False),
+            (403, "This model does not support image inputs.", False),
+            (429, "This model does not support image inputs.", False),
+        ):
+            body = json.dumps({"error": {"type": "invalid_request_error", "message": message, "other": PRIVATE_MARKER}}).encode()
+            with ResponseServer(status=status, body=body) as server:
+                url = server.url()
+                request = openai_request(url)
+                request.data = json.dumps({"model": "fixture", "input": [{"role": "user", "content": [{"type": "input_image"}]}]}).encode()
+                with self.subTest(status=status, message=message), loopback_child_program(url), self.assertRaises(transport.OpenAIHttpTransportError) as raised:
+                    transport.run_openai_http_transport_process(request, timeout=2)
+                self.assertEqual(isinstance(raised.exception, transport.OpenAIImageInputUnsupported), expected)
+                self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
 
     def test_child_rejects_redirect_without_a_second_request(self) -> None:
         with ResponseServer(redirect_path="/collect") as server:

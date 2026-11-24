@@ -72,7 +72,7 @@ class ManifestConformanceTests(unittest.TestCase):
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
         self.assertEqual(manifest["id"], OPENAI_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.45")
+        self.assertEqual(manifest["version"], "0.1.48")
         self.assertEqual(
             manifest["capabilities"]["provides"],
             [
@@ -168,6 +168,23 @@ class ManifestConformanceTests(unittest.TestCase):
                         "type": "object",
                         "additionalProperties": False,
                         "properties": {
+                            "reasoning_effort": {
+                                "default": "default",
+                                "description": "Default for profiles using this connection. The model uses its own "
+                                "default when a level is unavailable.",
+                                "enum": [
+                                    "default",
+                                    "none",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                ],
+                                "title": "Reasoning effort",
+                                "type": "string",
+                            },
                             "organization_id": {"type": "string", "title": "Organization ID"},
                             "web_search_action_budget": {
                                 "type": "integer",

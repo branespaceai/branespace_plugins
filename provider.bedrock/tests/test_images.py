@@ -85,6 +85,9 @@ def generated_response(data=None):
 
 
 class ImageTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(runtime, "supports_image_input", return_value=None))
+
     def test_image_input_is_native_ordered_and_has_exact_contextual_trace(self):
         request = vision_request()
         result = native_request(request.payload)
@@ -302,6 +305,9 @@ class ImageTests(unittest.TestCase):
 
 
 class ImageAccountingTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(runtime, "supports_image_input", return_value=None))
+
     def test_encoded_length_is_not_image_token_cost_and_payload_is_preserved(self):
         import copy
 

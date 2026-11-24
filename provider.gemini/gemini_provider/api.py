@@ -25,7 +25,7 @@ def valid_model_id(value):
 
 def credential(connection):
     settings = connection.settings
-    if not isinstance(settings, Mapping) or set(settings) - {"base_url", "image_model_ids"}:
+    if not isinstance(settings, Mapping) or set(settings) - {"base_url", "image_model_ids", "reasoning_effort"}:
         raise GeminiProviderError()
     if settings.get("base_url", BASE_URL) != BASE_URL:
         raise GeminiProviderError()

@@ -22,8 +22,9 @@ Activation and discovery never install vLLM, download models or start a daemon.
 Use vLLM's installation instructions for the appropriate platform. Apple Silicon
 is served by the separate vLLM-Metal project and has its own model support matrix.
 The adapter sends standard Chat Completions messages; the chosen model needs a
-working chat template. Native errors are sanitized and calls are never retried
-automatically or redirected to a different endpoint or model.
+working chat template. Native errors are sanitized. When a model explicitly rejects image
+input, the provider retries once with the remaining text on the same model. Image-only
+requests and other failures keep their original error.
 
 ## Context and compaction
 

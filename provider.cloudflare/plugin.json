@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.cloudflare",
   "name": "Cloudflare Workers AI",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "provider",
   "entrypoints": {
     "python": "cloudflare_provider.runtime:register"

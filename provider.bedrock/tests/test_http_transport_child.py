@@ -193,7 +193,7 @@ class BedrockHTTPTransportRealChildTests(unittest.TestCase):
         if before_fds is not None and after_fds is not None:
             self.assertLessEqual(after_fds, before_fds)
 
-    def test_child_classifies_http_status_without_reading_private_error_body(self) -> None:
+    def test_child_classifies_http_status_without_exposing_private_error_body(self) -> None:
         cases = (
             (400, "request_rejected"),
             (409, "request_rejected"),
@@ -207,7 +207,6 @@ class BedrockHTTPTransportRealChildTests(unittest.TestCase):
             (599, "provider_unavailable"),
             (418, "provider_failed"),
         )
-        self.assertNotIn("error.read(", transport._HTTP_TRANSPORT_CHILD_PROGRAM)
 
         for status, expected_code in cases:
             with ResponseServer(

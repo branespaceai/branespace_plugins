@@ -88,6 +88,10 @@ class OpenAIHttpTransportError(RuntimeError):
         super().__init__(message)
 
 
+class OpenAIImageInputUnsupported(OpenAIHttpTransportError):
+    """The endpoint explicitly refused image input before generation."""
+
+
 class _TransportSpawnTimeout(Exception):
     pass
 
@@ -486,6 +490,8 @@ def _read_streaming_output(
             if body:
                 raise OpenAIHttpTransportError("provider_failed")
             if status != _HTTP_TRANSPORT_SUCCESS:
+                if status == b"I" and not collected:
+                    raise OpenAIImageInputUnsupported("request_rejected")
                 try:
                     failure_code = _TRANSPORT_ERRORS[status]
                 except KeyError:
@@ -546,6 +552,8 @@ def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
         return body
     if body:
         raise OpenAIHttpTransportError("provider_failed")
+    if status == b"I":
+        raise OpenAIImageInputUnsupported("request_rejected")
     try:
         failure_code = _TRANSPORT_ERRORS[status]
     except KeyError:
@@ -739,6 +747,41 @@ def read_body(response, max_response_bytes, stream_response):
         else:
             chunks.append(chunk)
 
+def rejects_model_image_input(error, request, body):
+    if error.code not in (400, 422) or request.get_method() != "POST":
+        return False
+    if not request.full_url.split("?", 1)[0].endswith(("/v1/responses", "/v1/responses/input_tokens")):
+        return False
+    try:
+        native = json.loads(body)
+        model = native["model"]
+        items = native.get("input")
+        if not isinstance(items, list) or not any(
+            isinstance(item, dict) and item.get("role") == "user" and isinstance(item.get("content"), list)
+            and any(isinstance(part, dict) and part.get("type") == "input_image" for part in item["content"])
+            for item in items
+        ):
+            return False
+        raw = error.read(4097)
+        if len(raw) > 4096:
+            return False
+        detail = json.loads(raw)
+        detail = detail["error"]
+        if not isinstance(detail, dict) or detail.get("type") != "invalid_request_error":
+            return False
+        if detail.get("code") in ("image_input_not_supported", "unsupported_image_input"):
+            return True
+        message = detail.get("message")
+        return message in (
+            "Invalid content type. image_url is only supported by certain models.",
+            "Image inputs are not supported by this model.",
+            "This model does not support image inputs.",
+            f"The model '{model}' does not support image inputs.",
+            f"Invalid input type: 'input_image'. Model '{model}' does not support image input.",
+        )
+    except (http.client.HTTPException, AttributeError, KeyError, OSError, ValueError, TypeError, RecursionError):
+        return False
+
 def perform(payload):
     try:
         body = base64.b64decode(payload["body_base64"], validate=True)
@@ -763,9 +806,12 @@ def perform(payload):
     except TimeoutError:
         return TIMEOUT, b""
     except urllib.error.HTTPError as error:
-        status = http_failure_status(error.code)
-        error.close()
-        return status, b""
+        try:
+            if rejects_model_image_input(error, request, body):
+                return b"I", b""
+            return http_failure_status(error.code), b""
+        finally:
+            error.close()
     except urllib.error.URLError as error:
         return (TIMEOUT if isinstance(error.reason, TimeoutError) else NETWORK_FAILURE), b""
     except RedirectRejected:

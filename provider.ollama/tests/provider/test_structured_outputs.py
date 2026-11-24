@@ -108,7 +108,6 @@ class StructuredOutputsTests(unittest.TestCase):
                 "model": "llama3.2:test",
                 "prompt": "First block\n\nSecond block",
                 "stream": False,
-                "think": False,
                 "system": generated[0]["body"]["system"],
                 "options": {"num_predict": 768},
             },

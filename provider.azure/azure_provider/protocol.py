@@ -15,6 +15,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import image_free_messages
 
 from azure_provider.api import PLUGIN_ID, PROVIDER_ID, AzureProviderError, valid_model_id
 
@@ -34,6 +35,10 @@ def input_parts(parsed):
         else:
             raise AzureProviderError()
     return parts
+
+
+def without_images(native):
+    return image_free_messages(native, is_image=lambda part: part.get("type") == "image_url")
 
 
 def native_request(payload):

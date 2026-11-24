@@ -15,6 +15,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import image_free_messages
 
 from vertex_provider.api import PLUGIN_ID, PROVIDER_ID, VertexProviderError, valid_model_id
 
@@ -35,6 +36,16 @@ def input_parts(parsed):
         else:
             raise VertexProviderError()
     return parts
+
+
+def without_images(native):
+    return image_free_messages(
+        native,
+        messages="contents",
+        parts="parts",
+        text_type=None,
+        is_image=lambda part: part.get("inlineData", {}).get("mimeType", "").startswith("image/"),
+    )
 
 
 def native_request(payload):

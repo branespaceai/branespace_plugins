@@ -18,6 +18,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     ModelInferenceResponse,
     selected_model_id,
 )
+from branespace.plugin_api.model_context import image_free_messages
 
 from vllm_provider.api import PLUGIN_ID, PROVIDER_ID, VllmProviderError, valid_model_id
 from vllm_provider.structured import (
@@ -52,6 +53,10 @@ def _parse_base(payload):
     return (ContextualModelInferenceRequest if contextual else ModelInferenceRequest).from_payload(
         payload
     )
+
+
+def without_images(native):
+    return image_free_messages(native, is_image=lambda part: part.get("type") == "image_url")
 
 
 def native_request(payload):

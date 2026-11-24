@@ -31,7 +31,7 @@ class OllamaRegistrationTests(unittest.TestCase):
     def test_ollama_manifest_declares_runtime_entrypoint_capability_and_settings(self) -> None:
         manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], OLLAMA_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.26")
+        self.assertEqual(manifest["version"], "0.1.28")
         self.assertEqual(manifest["entrypoints"], {"python": "ollama_provider.runtime:register"})
         self.assertEqual(
             manifest["runtime_artifacts"],
@@ -156,6 +156,25 @@ class OllamaRegistrationTests(unittest.TestCase):
                         "title": "Ollama base URL",
                         "default": "http://127.0.0.1:11434",
                     },
+                    "reasoning_effort": {
+                        "type": "string",
+                        "title": "Reasoning effort",
+                        "enum": [
+                            "default",
+                            "none",
+                            "minimal",
+                            "low",
+                            "medium",
+                            "high",
+                            "xhigh",
+                            "max",
+                        ],
+                        "default": "default",
+                        "description": (
+                            "Default for profiles using this connection. "
+                            "The model uses its own default when a level is unavailable."
+                        ),
+                    },
                     "temperature": {"type": "number"},
                     "top_p": {"type": "number"},
                     "num_ctx": {
@@ -255,7 +274,6 @@ class OllamaRegistrationTests(unittest.TestCase):
                 "model": "llama3.2:test",
                 "prompt": "Hello\n\nlocal runtime",
                 "stream": False,
-                "think": False,
                 "options": {
                     "num_predict": 64,
                     "temperature": 0.7,

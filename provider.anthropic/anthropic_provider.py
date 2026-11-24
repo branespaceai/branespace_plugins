@@ -19,14 +19,25 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
     MODEL_INFER_CONTRACT_ID,
     MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
 )
-from branespace.plugin_api.model_context import model_native_payload
+from branespace.plugin_api.model_context import (
+    model_native_payload,
+    requested_reasoning_effort,
+    send_on_model_connection,
+)
 from branespace.plugin_api.runtime.provider_failure_v1 import (
     CapabilityProviderFailure,
     CapabilityProviderFailureCode,
 )
 
 import anthropic_structured
-from anthropic_context import prepare_model_request
+from anthropic_context import (
+    apply_effort,
+    count_input,
+    model_metadata,
+    prepare_model_request,
+    supports_image_input,
+    without_images,
+)
 from anthropic_discovery import catalog_maximum, catalog_payload, resolve_options
 from anthropic_messages import (
     API_VERSION,
@@ -43,6 +54,7 @@ from anthropic_messages import (
 )
 from branespace_anthropic_http_transport import (
     AnthropicHttpTransportError,
+    AnthropicImageInputUnsupported,
     run_anthropic_http_transport_process,
 )
 
@@ -112,18 +124,60 @@ def handle_model_infer(request, context):
         return CapabilityProviderFailure(CapabilityProviderFailureCode.REQUEST_REJECTED)
     try:
         connection = context.require_default_connection(CONNECTION_TYPE_ID)
+        effort = requested_reasoning_effort(context, connection.settings)
+        prepared = getattr(context, "model_request_prepared", False) is True
+        metadata = {}
+        if not prepared and (effort or without_images(native) is not None):
+            try:
+                metadata = model_metadata(connection, native["model"])
+            except (AnthropicHttpTransportError, ValueError):
+                metadata = {}
+            apply_effort(native, metadata, effort)
         native = model_native_payload(context, request.payload, native)
-        request = _request(connection, url=MESSAGES_URL, payload=native)
     except Exception:
         return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)
     try:
-        raw = run_anthropic_http_transport_process(request, timeout=120.0)
+
+        def send(bound, body, remaining):
+            try:
+                outgoing = _request(bound, url=MESSAGES_URL, payload=body)
+            except Exception:
+                raise PermissionError("model connection unavailable") from None
+            return run_anthropic_http_transport_process(outgoing, timeout=remaining)
+
+        def verify_target(bound, remaining):
+            if prepared or metadata.get("id") is not None:
+                current = model_metadata(bound, native["model"], min(10, remaining)).get("id")
+                if metadata.get("id") is not None and current is None:
+                    raise AnthropicHttpTransportError("resource_unavailable")
+                return current
+            return None
+
+        raw = send_on_model_connection(
+            context,
+            request.payload,
+            native,
+            alternative=without_images(native),
+            connection=connection,
+            connection_type=CONNECTION_TYPE_ID,
+            rejection=AnthropicImageInputUnsupported,
+            send=send,
+            measure=lambda bound, body, left: count_input(bound, body, left)[0],
+            verify_target=verify_target,
+            model_revision=metadata.get("id"),
+            image_supported=supports_image_input(metadata),
+            timeout=120.0,
+        )
         response = decode_json(raw)
         result = (
             anthropic_structured.response_payload(response, request=structured)
             if structured is not None
             else response_payload(response, request_schema=schema)
         )
+    except PermissionError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.ACCESS_DENIED)
+    except TimeoutError:
+        return CapabilityProviderFailure(CapabilityProviderFailureCode.TIMEOUT)
     except AnthropicHttpTransportError as error:
         return CapabilityProviderFailure(CapabilityProviderFailureCode(error.failure_code))
     except ValueError, TypeError, KeyError, RecursionError:
