@@ -43,6 +43,10 @@ class McpRequestUnavailable(RuntimeError):
         super().__init__("mcp_request_unavailable")
 
 
+class _AuthorizationRequired(McpOutcomeUnknown):
+    pass
+
+
 class _Operation:
     """One bounded discovery or call; no cache, retained credentials, or fallback."""
 
@@ -84,9 +88,16 @@ class _Operation:
             observed_raw=self.responses,
         ) as response:
             # A redirect is never followed; HTTP status is not no-effect proof.
-            if response.status != 200:
-                raise McpOutcomeUnknown
-            return wire.read_response(response.body(), response.content_type, request_id)
+            if response.status == 200:
+                try:
+                    return wire.read_response(response.body(), response.content_type, request_id)
+                except wire.WireInvalid:
+                    pass
+        if response.status == 200:
+            raise wire.WireInvalid
+        if response.status in (401, 403):
+            raise _AuthorizationRequired
+        raise McpOutcomeUnknown
 
     def admit_response(self):
         self.budget.remaining()
@@ -121,27 +132,35 @@ def read_catalog(request, context: RemoteConnectionContextV1):
         # package validates only its payload, which defines the request commitment.
         sent = McpCatalogReadRequest(getattr(request, "payload", request))
         operation = _Operation(context, sent.digest)
-        definitions, cursors, cursor = [], set(), None
+        definitions, seen_names, cursors, cursor = [], set(), set(), None
         for _ in range(16):
             result = operation.request("tools/list", {} if cursor is None else {"cursor": cursor})
-            page, cursor = wire.catalog_page(result)
-            if len(definitions) + len(page) > 128:
-                raise wire.WireInvalid
+            page, cursor = wire.catalog_page(result, seen_names=seen_names)
             definitions.extend(page)
             if cursor is None:
+                if seen_names and not definitions:
+                    raise wire.WireInvalid
                 response = McpCatalogReadResponse.from_definitions(definitions)
                 operation.admit_response()
                 return response.payload
             if cursor in cursors:
                 raise wire.WireInvalid
             cursors.add(cursor)
-        raise wire.WireInvalid
-    except Exception:
+        raise wire.CatalogLimitExceeded
+    except Exception as error:
         if operation is not None:
             operation.admit_failed_response()
         # The host still owns the catalog operation's actual dispatch state.
+        if isinstance(error, _AuthorizationRequired):
+            code = "authorization_required"
+        elif isinstance(error, wire.CatalogLimitExceeded):
+            code = "catalog_limit_exceeded"
+        elif isinstance(error, (wire.WireInvalid, ValueError)):
+            code = "catalog_invalid"
+        else:
+            code = "provider_unavailable"
         return McpCatalogReadResponse(
-            {"schema_version": 1, "status": "failed", "failure_code": "catalog_invalid"}
+            {"schema_version": 1, "status": "failed", "failure_code": code}
         ).payload
     finally:
         if operation is not None:

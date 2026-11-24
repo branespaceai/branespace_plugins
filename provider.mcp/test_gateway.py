@@ -32,6 +32,55 @@ class McpGatewayTests(unittest.TestCase):
         cls.handlers = {"mcp.tool.invoke": gateway.invoke, "mcp.catalog.read": gateway.read_catalog}
         cls.http, cls.wire = http, wire
 
+    def test_oauth_catalog_keeps_compatible_tools_after_reading_every_page(self):
+        unsupported = tool("feedback") | {"inputSchema": {
+            "type": "object", "properties": {"other_type": {"type": "string", "pattern": "^abc$"}},
+        }}
+
+        def mixed(body, _headers):
+            if "cursor" in body["params"]:
+                extension = tool("custom") | {"inputSchema": {
+                    "type": "object", "additionalProperties": {"type": "string"},
+                }}
+                return reply(body, {"tools": [extension, tool("search")]})
+            return reply(body, {"tools": [tool("docs"), unsupported], "nextCursor": "next"})
+
+        with fault_server(self.http, mixed) as seen:
+            ctx = Context("oauth_bearer", McpCatalogReadRequest({"schema_version": 1}).digest)
+            result = self.handlers["mcp.catalog.read"]({"schema_version": 1}, ctx)
+        self.assertEqual(result["status"], "succeeded")
+        definitions = json.loads(result["catalog_canonical_json"])
+        self.assertEqual([d["remote_tool_id"] for d in definitions], ["docs", "search"])
+        self.assertEqual([row[2]["method"] for row in seen], ["tools/list", "tools/list"])
+        self.assertEqual(ctx.calls, ["mark", "oauth", "admit"])
+        self.assertIn(b"other_type", ctx.responses[0])
+        self.assertNotIn("other_type", result["catalog_canonical_json"])
+
+        for last_page, code in (
+            ([tool("feedback")], "catalog_invalid"),
+            ([{"name": str(i), "inputSchema": {"type": "object"}} for i in range(127)], "catalog_limit_exceeded"),
+        ):
+            def invalid(body, headers, last_page=last_page):
+                return reply(body, {"tools": last_page}) if "cursor" in body["params"] else mixed(body, headers)
+
+            with self.subTest(code=code), fault_server(self.http, invalid):
+                ctx = Context("oauth_bearer", McpCatalogReadRequest({"schema_version": 1}).digest)
+                result = self.handlers["mcp.catalog.read"]({"schema_version": 1}, ctx)
+                self.assertEqual(result, {"schema_version": 1, "status": "failed", "failure_code": code})
+                self.assertEqual(ctx.calls, ["mark", "oauth", "admit"])
+
+    def test_catalog_classifies_server_refusals_without_retrying_or_returning_remote_text(self):
+        cases = ((401, "authorization_required"), (403, "authorization_required"), (503, "provider_unavailable"))
+        for status, code in cases:
+            with self.subTest(status=status), fault_server(
+                self.http, lambda *_, status=status: (status, "text/plain", b"private service detail", []),
+            ) as seen:
+                ctx = Context("oauth_bearer", McpCatalogReadRequest({"schema_version": 1}).digest)
+                result = self.handlers["mcp.catalog.read"]({"schema_version": 1}, ctx)
+                self.assertEqual(result, {"schema_version": 1, "status": "failed", "failure_code": code})
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(ctx.calls, ["mark", "oauth", "admit"])
+
     def test_catalog_projects_standard_mcp_metadata_into_bounded_host_definitions(self):
         from branespace.plugin_api.contracts.agent_tools_v1 import AgentToolArgumentsSchema
 

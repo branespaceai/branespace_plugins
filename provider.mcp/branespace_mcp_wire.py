@@ -9,7 +9,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
-from branespace.plugin_api.contracts.agent_tools_v1 import AgentToolArgumentsSchema
+from branespace.plugin_api.contracts.agent_tools_v1 import (
+    AgentToolArgumentsSchema,
+    AgentToolContractValidationError,
+)
 from branespace.plugin_api.contracts.mcp_catalog_read_v1 import McpCatalogReadResponse
 from branespace.plugin_api.contracts.mcp_tool_invoke_v1 import McpToolInvokeResponse
 
@@ -24,6 +27,10 @@ class WireInvalid(ValueError):
 
 
 class CatalogChanged(WireInvalid):
+    pass
+
+
+class CatalogLimitExceeded(WireInvalid):
     pass
 
 
@@ -285,11 +292,13 @@ def _sse_lines(chunks):
         yield bytes(pending[:-1] if pending[-1] == 13 else pending)
 
 
-def catalog_page(result) -> tuple[list[dict], str | None]:
+def catalog_page(result, *, seen_names: set[str] | None = None) -> tuple[list[dict], str | None]:
     if isinstance(result, RemoteError) or not isinstance(result.get("tools"), list):
         raise WireInvalid
-    if len(result["tools"]) > 128:
-        raise WireInvalid
+    if seen_names is None:
+        seen_names = set()
+    if len(seen_names) + len(result["tools"]) > 128:
+        raise CatalogLimitExceeded
     cursor = result.get("nextCursor")
     if cursor is not None and (
         type(cursor) is not str or not 1 <= len(cursor.encode("utf-8")) <= 4096
@@ -310,13 +319,28 @@ def catalog_page(result) -> tuple[list[dict], str | None]:
             raise WireInvalid
         if "outputSchema" in tool and type(tool["outputSchema"]) is not dict:
             raise WireInvalid
-        # Output schemas are advisory metadata, not a sealed result contract.
-        schema = AgentToolArgumentsSchema(_arguments_schema(tool.get("inputSchema")))
+        name = tool.get("name")
+        if type(name) is not str or not 1 <= len(name.encode("utf-8")) <= 255 or name in seen_names:
+            raise WireInvalid
+        seen_names.add(name)
+        public_name = tool.get("title", name)
+        if type(public_name) is not str or not 1 <= len(public_name.encode("utf-8")) <= 128:
+            raise WireInvalid
+        description = _public_description(tool.get("description", ""))
+        input_schema = tool.get("inputSchema")
+        if type(input_schema) is not dict:
+            raise WireInvalid
+        try:
+            schema = AgentToolArgumentsSchema(_arguments_schema(input_schema))
+        except (WireInvalid, AgentToolContractValidationError):
+            # An unrepresentable argument constraint excludes this tool. Its
+            # identity still counts for pagination limits and duplicate checks.
+            continue
         definitions.append(
             {
-                "remote_tool_id": tool.get("name"),
-                "public_name": tool.get("title", tool.get("name")),
-                "public_description": _public_description(tool.get("description", "")),
+                "remote_tool_id": name,
+                "public_name": public_name,
+                "public_description": description,
                 "arguments_schema_canonical_json": schema.canonical_json,
                 "arguments_schema_digest": schema.digest,
             }

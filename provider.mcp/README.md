@@ -25,14 +25,17 @@ request. The protocol reference is the official
 [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
 Discovery starts at page one and admits a complete catalog of at most 128 tools,
-16 pages and one MiB of total operation traffic. Every definition must fit
+16 pages and one MiB of total operation traffic. Every published definition must fit
 Core's existing closed arguments dialect. The gateway removes descriptive
 `title`/`description` schema annotations and recognized root JSON Schema dialect
 declarations (2020-12, 2019-09 and draft-07). It offers only declared object
 properties, closing objects even when the remote schema permits additional
-keys. Supported validation constraints remain intact; unsupported validation
-keywords, `x-mcp-header`, schema-valued additional properties, duplicate tools,
-cursor cycles and observed list changes reject the observation. Tool descriptions
+keys. Version 0.1.7 excludes individual tools whose projected arguments exceed
+Core’s dialect, including a string with a `pattern` constraint. All listed
+tools count toward the limit and duplicate checks across pages. A malformed
+descriptor, incomplete pagination, or a nonempty list with no compatible tools
+rejects the observation. A server’s HTTP 401 or 403 is reported as an access
+refusal. Tool descriptions
 are bounded to 2048 UTF-8 bytes with an explicit truncation marker.
 
 Advertised `outputSchema` objects, icons and annotations supply no routing,
