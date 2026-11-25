@@ -15,6 +15,8 @@ from agentic_engine_runtime.model_context import (
     _INVALID_COMPLETION_INSTRUCTION,
     _INVALID_REVIEW_INSTRUCTION,
     _MEMORY_CONTEXT_INSTRUCTION,
+    _VISUAL_INPUT_REVIEW,
+    _WEB_EVIDENCE_GUIDANCE,
     _completion_finalizer_blocks,
     _configured_instructions,
     _image_generation_available,
@@ -662,16 +664,12 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                     )
                 },
             )
+        has_computer_or_generation = bool(computer_operations or image_generation_operations)
+        needs_review = has_computer_or_generation or bool(
+            web_search_operations or (function_tools and function_tools.observations)
+        )
         final_only_reason = (
-            function_tools.model_restriction(
-                reviewing=reviewing,
-                needs_review=bool(
-                    computer_operations
-                    or image_generation_operations
-                    or web_search_operations
-                    or function_tools.observations
-                ),
-            )
+            function_tools.model_restriction(reviewing=reviewing, needs_review=needs_review)
             if function_tools
             else None
         )
@@ -709,7 +707,10 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
             result = function_tools.admit_model(callback, final_only=final_only_reason is not None)
         completed_moves += 1
         if function_tools is not None and result is None:
-            review_handles, review_instructions = None, ()
+            if function_tools.pending_proposal is not None or not (
+                reviewing and not has_computer_or_generation and function_tools.only_admitted_images
+            ):
+                review_handles, review_instructions = None, ()
             if function_tools.pending_proposal is not None:
                 invalid_action_attempts = 0
                 if maximum_moves is not None and completed_moves + 3 > maximum_moves:
@@ -802,12 +803,7 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
             _emit_activity(context, "status", {"message": "Loaded the selected skill resource."})
             continue
         if action == "final":
-            if not reviewing and (
-                computer_operations
-                or image_generation_operations
-                or web_search_operations
-                or (function_tools is not None and function_tools.observations)
-            ):
+            if not reviewing and needs_review:
                 if maximum_moves is not None and completed_moves >= maximum_moves:
                     raise RuntimeError("agent strategy move limit is insufficient.")
                 review_handles = context.seal_transient_blocks(
@@ -861,6 +857,11 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
             blocks = function_tools.acquire_artifact(context, action_value)
             if not unified:
                 transcript_handles.extend(context.seal_transient_blocks(blocks))
+            if not has_computer_or_generation and not web_search_operations and function_tools.only_admitted_images:
+                # The first answer that can see the pixels also checks the whole goal.
+                visual_review = context.seal_transient_blocks(({"type": "text", "text": _VISUAL_INPUT_REVIEW},))
+                review_handles, review_instructions = ((), visual_review) if instruction_aware else (visual_review, ())
+                invalid_review_attempts = 0
             completed_moves += 1
             continue
         if action == "computer.execute":
@@ -939,13 +940,20 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 tool_result = _validated_web_search_result(
                     context.search_bound_web(query=action_value["query"])
                 )
-                web_search_operations.append(
-                    {
-                        "operation_ordinal": operation_ordinal,
-                        "request": _plain_json(action_value),
-                        "observation": _plain_json(tool_result),
-                    }
-                )
+                # The unified model already receives the searches and sources in Core's exchange.
+                record = {"operation_ordinal": operation_ordinal}
+                if unified:
+                    record["source_count"] = len(tool_result["sources"])
+                    if operation_ordinal == 1:
+                        model_instructions.extend(
+                            context.seal_transient_blocks(({"type": "text", "text": _WEB_EVIDENCE_GUIDANCE},))
+                        )
+                    if not has_computer_or_generation and function_tools.only_admitted_images:
+                        # Reviewed on the first call with the source, as with the image itself.
+                        review_handles, invalid_review_attempts = (), 0
+                else:
+                    record.update(request=_plain_json(action_value), observation=_plain_json(tool_result))
+                web_search_operations.append(record)
                 completed_summary = (
                     f"Web-search operation {operation_ordinal} returned bounded evidence; "
                     "reviewing its answer and sources as untrusted."

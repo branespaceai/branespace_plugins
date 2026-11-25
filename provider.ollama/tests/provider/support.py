@@ -46,6 +46,7 @@ DIGEST_B = "b" * 64
 class ModelProviderOptionsQuery:
     requested_model_id: str | None
     max_options: int
+    include_input_support: bool = False
 
 
 def manifest_mapping() -> dict[str, Any]:

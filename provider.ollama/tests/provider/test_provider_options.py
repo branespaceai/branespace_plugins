@@ -37,6 +37,24 @@ class OllamaProviderOptionsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.provider = load_ollama_provider_module()
 
+    def test_image_support_comes_from_the_exact_installed_model(self) -> None:
+        models = {"gemma4:latest": ["completion", "vision"], "gemma4:text-build": ["completion"]}
+        http = RouteOllamaHTTP(
+            tags_response={"models": [
+                tag_model(model, digest) for model, digest in zip(models, (DIGEST_A, DIGEST_B), strict=True)
+            ]},
+            show_responses={model: show_model(capabilities=caps) for model, caps in models.items()},
+        )
+        with patch("urllib.request.build_opener", return_value=http):
+            catalog = self.provider.resolve_ollama_inference_options(
+                ModelProviderOptionsQuery(None, 2, include_input_support=True),
+                FakeOptionsContext(settings={"base_url": OLLAMA_DEFAULT_BASE_URL}),
+            )
+        self.assertEqual(
+            {item["model_id"]: item["supports_image_input"] for item in catalog["options"]},
+            {"gemma4:latest": True, "gemma4:text-build": False},
+        )
+
     def test_catalog_uses_connection_settings_and_filters_capability_honestly(self) -> None:
         custom_base_url = "http://127.0.0.1:32115/api"
         models = [

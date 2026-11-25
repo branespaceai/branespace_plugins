@@ -51,7 +51,7 @@ class OllamaEmbeddingManifestAndRegistrationTests(unittest.TestCase):
     def test_manifest_adds_a_separate_high_risk_embedding_contract(self) -> None:
         manifest = manifest_mapping()
 
-        self.assertEqual(manifest["version"], "0.1.28")
+        self.assertEqual(manifest["version"], "0.1.29")
         provided = manifest["capabilities"]["provides"]
         self.assertEqual(
             [(item["name"], item["risk_class"]) for item in provided],

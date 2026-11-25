@@ -282,7 +282,7 @@ class FunctionToolStrategyTests(unittest.TestCase):
             replies=replies
             or (
                 action,
-                _final_action_document("Draft."),
+                _final_action_document("I see a red tram."),
                 _final_action_document("Reviewed."),
             )
         )
@@ -319,12 +319,13 @@ class FunctionToolStrategyTests(unittest.TestCase):
                 {"schema_version": 1, "path": "/fixture/selected.png"},
             ],
         )
-        self.assertEqual(result["output"][0]["text"], "Reviewed.")
+        self.assertEqual(result["output"][0]["text"], "I see a red tram.")
         self.assertEqual(context.function_calls, [])
         self.assertNotIn("computer", context.move_roles)
-        self.assertEqual(len(context.model_calls), 3)
+        self.assertEqual(len(context.model_calls), 2)
         sealed = str(context.transient_seals)
         self.assertIn(context.artifact_result["artifact"]["artifact_id"], sealed)
+        self.assertIn("request only that file", sealed)
         self.assertIn("separate model disclosure", sealed)
         self.assertIn("computer.acquire_artifact", sealed)
         self.assertNotIn("/fixture/selected.png", sealed)
@@ -344,7 +345,14 @@ class FunctionToolStrategyTests(unittest.TestCase):
                 )
                 self.run_context(context)
                 self.assertEqual(context.acquisitions, [])
-                self.assertIn("Local file acquisition is unavailable", str(context.transient_seals))
+                sealed = str(context.transient_seals)
+                self.assertIn("Local file acquisition is unavailable", sealed)
+                if profile == PROFILE:
+                    self.assertIn("cannot accept an image or attachment", sealed)
+                    self.assertIn("change this profile to accept text and files", sealed)
+                    self.assertNotIn("attach it through the conversation", sealed)
+                else:
+                    self.assertIn("attach it through the conversation", sealed)
                 self.assertNotIn(
                     '"action":"computer.acquire_artifact"', str(context.transient_seals)
                 )
@@ -352,6 +360,13 @@ class FunctionToolStrategyTests(unittest.TestCase):
         context.execution_profile = OPTIONAL_CONTEXTUAL_PROFILE
         self.run_context(context)
         self.assertIn("Local file acquisition is unavailable", str(context.transient_seals))
+
+    def test_non_image_artifact_still_reviews_the_observation(self):
+        context = self.artifact_context()
+        context.artifact_result["artifact"]["media_type"] = "application/pdf"
+        result = self.run_context(context)
+        self.assertEqual(result["output"][0]["text"], "Reviewed.")
+        self.assertEqual(len(context.model_calls), 3)
 
     def test_artifact_denial_is_known_metadata_and_does_not_repeat_acquisition(self):
         for state in ("denied", "unavailable"):
@@ -972,7 +987,7 @@ class CoreFunctionToolsWorkerExecutionTests(unittest.TestCase):
                     else:
                         result = session.execute(semantic_input=semantic, host_callbacks=host)
                         self.assertEqual(result.text_outputs, ("Reviewed.",))
-                        self.assertEqual(host.model_count, 3)
+                        self.assertEqual(host.model_count, 2 if outcome == "admitted" else 3)
                         session.close()
                         self.assertIsNotNone(session.clean_termination_evidence)
                     acquisitions = [

@@ -11,6 +11,8 @@ from branespace.plugin_api.model_context import (
     requested_reasoning_effort,
 )
 
+CONTEXT_FACTS = ModelContextFacts("openai.models.capacity-unreported")
+ACCOUNTING_METHOD = "openai.responses.input_tokens"
 COUNT_URL = "https://api.openai.com/v1/responses/input_tokens"
 _COUNT_FIELDS = frozenset(
     (
@@ -62,7 +64,8 @@ def without_images(native):
     changed = False
     for item in inputs:
         content = item.get("content")
-        if item.get("role") == "user" and isinstance(content, list) and any(p["type"] == "input_image" for p in content):
+        if (item.get("role") == "user" and isinstance(content, list)
+                and any(p["type"] == "input_image" for p in content)):
             if not any(p["type"] == "input_text" and p["text"].strip() for p in content):
                 return None
             parts = [p for p in content if p["type"] != "input_image"]
@@ -98,7 +101,11 @@ def count_input(native, connection, timeout):
 
 def send_inference(request, context, native, connection, send):
     from branespace.plugin_api.model_context import send_with_image_fallback
-    from branespace_openai_http_transport import OpenAIHttpTransportError, OpenAIImageInputUnsupported
+
+    from branespace_openai_http_transport import (
+        OpenAIHttpTransportError,
+        OpenAIImageInputUnsupported,
+    )
 
     from . import OPENAI_CONNECTION_TYPE_ID, OPENAI_INFERENCE_TIMEOUT_SECONDS
     from .model_evidence import supports_image_input
@@ -151,7 +158,7 @@ def prepare_model_request(request, context):
         tokens = count_input(native, connection, remaining)
     return prepared_native_model_request(
         core_request=request.payload, native_request=native, image_fallback=alternative,
-        facts=ModelContextFacts("openai.models.capacity-unreported"),
+        facts=CONTEXT_FACTS,
         input_tokens=tokens, kind=TokenCountKind.MEASURED if tokens is not None else TokenCountKind.UNSUPPORTED,
-        method="openai.responses.input_tokens",
+        method=ACCOUNTING_METHOD,
     )

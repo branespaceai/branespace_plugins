@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.34"
+PLUGIN_VERSION = "0.3.37"
 PLUGIN_DIRNAME = "agentic_engine"
 AGENTIC_ENGINE_SETTINGS_SCHEMA = {
     "type": "object",
@@ -215,7 +215,7 @@ MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
-    "sha256:816261ef55e8bab05e9c2538a4c32aabaed4e704b7c7a8de5c86ca8e07a6ce2b"
+    "sha256:8f9c15d29808a437b4733f921dc2aaca90471a54014d6655310b2d13c8e979a7"
 )
 
 
@@ -326,10 +326,26 @@ class AgenticEngineManifestTests(unittest.TestCase):
                 },
             ],
         )
-        self.assertEqual(manifest["capabilities"]["requires"], [MODEL_INFER_CAPABILITY])
+        self.assertEqual(
+            manifest["capabilities"]["requires"], [MODEL_INFER_CAPABILITY, "context.compact"]
+        )
         self.assertEqual(
             manifest["capabilities"]["contract_requirements"],
-            [MODEL_INFER_CONTRACT_REQUIREMENT],
+            [
+                MODEL_INFER_CONTRACT_REQUIREMENT,
+                {
+                    "name": "context.compact",
+                    "accepts": [
+                        {
+                            "steward_plugin_id": "ai.branespace.core.context_assembly",
+                            "contract_id": "context.compact.v1",
+                            "contract_digest": (
+                                "sha256:6e9cdd1b8c46704f796891591bde1aeedc5ba589857529098e2af5927b71b2f1"
+                            ),
+                        }
+                    ],
+                },
+            ],
         )
         self.assertEqual(manifest["brane_types"], [])
         self.assertEqual(manifest["relation_types"], [])

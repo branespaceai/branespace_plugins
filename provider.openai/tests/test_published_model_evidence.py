@@ -5,6 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from openai_contract_fixtures import RecordingRegistrationContext, model_request
@@ -59,6 +60,17 @@ class PublishedModelEvidenceTests(unittest.TestCase):
         self.enterContext(patch.object(model_evidence, "files", return_value=package))
         model_evidence.model_cards.cache_clear()
         self.addCleanup(model_evidence.model_cards.cache_clear)
+
+    def test_input_support_uses_the_published_card_for_the_exact_requested_model(self):
+        def option(model):
+            query = SimpleNamespace(requested_model_id=model, max_options=1, include_input_support=True)
+            return openai_provider.resolve_openai_inference_options(query, object())["options"][0]
+
+        self.install_card(CARD)
+        self.assertIs(option("daily")["supports_image_input"], True)
+        self.assertNotIn("supports_image_input", option("unverified-model"))
+        self.install_card(CARD.replace(b"Input modalities: text, image", b"Input modalities: text"))
+        self.assertIs(option("daily")["supports_image_input"], False)
 
     def test_new_published_model_drives_registration_selection_and_exact_response_validation(self):
         self.assertEqual(model_evidence.connected_response_ids("daily", contextual=True), ())

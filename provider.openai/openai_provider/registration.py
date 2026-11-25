@@ -52,7 +52,7 @@ def register(context) -> None:
     from openai_function_tools import register_tool_contracts
     from openai_structured_outputs import register_structured_contract
 
-    from .context import prepare_model_request
+    from .context import ACCOUNTING_METHOD, CONTEXT_FACTS, prepare_model_request
 
     context.provide_capability(
         provider_id=OPENAI_PROVIDER_ID,
@@ -61,6 +61,11 @@ def register(context) -> None:
         handler=handle_model_infer,
         model_request_preparer=prepare_model_request,
     )
+    declare_context = getattr(context, "declare_static_model_context", None)
+    if declare_context is not None:
+        declare_context(
+            provider_id=OPENAI_PROVIDER_ID, facts=CONTEXT_FACTS, accounting_method=ACCOUNTING_METHOD,
+        )
     context.declare_provider_contract(
         provider_id=OPENAI_PROVIDER_ID,
         steward_plugin_id=MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,

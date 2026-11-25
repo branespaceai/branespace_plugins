@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.34`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.37`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -45,11 +45,15 @@ operation results back as evidence, and continues until it emits a final result.
 v4 conversation profiles expose bounded image generation and web search and bind the
 chunked 8 MiB `image.generate.v2` result. Core exposes native tools only when it bound
 those provider-neutral roles; the generic v1 profiles do not advertise them.
-After any tool operation, that
-result is treated as a draft: the worker builds a transient, engine-derived
-completion dossier from every ordered typed observation and performs one
-review pass to reconcile the reply with the current goal. When work remains,
-review can select the next bound action through the ordinary validation and
+When the only tool work was admitting image inputs, the model answers directly from those
+images, just as it does for an attached image. For ordinary recognition it describes the
+visible details and qualifies uncertain identifications. Requests for external verification
+or sources can use Web search. The model can finish on the call that receives the requested
+source. For other tool work, including unsuccessful file acquisition, the worker reviews
+its draft against the current goal and the ordered observations.
+In the unified profile, Web answers and sources reach that review through Core’s tool
+exchange. The Engine adds only the search ordinals and source counts to its review notes.
+When work remains, review can select the next bound action through the ordinary validation and
 approval path, under unchanged budgets. It must not repeat confirmed completed
 steps or fall back to the unchecked draft. Explicit recovery stops and insufficient
 continuation budget keep review final-only. Incomplete or uncertain downstream
@@ -133,7 +137,7 @@ callback. Core governs the read review, canonical artifact admission, and separa
 model disclosure. The engine receives safe metadata only; command output and base64
 text never become attachment authority. Missing support is reported as unavailable.
 Known denial can be explained or replanned; uncertain acquisition stops without retry.
-Earlier profiles retain their existing behavior.
+For a text-only profile, the engine directs the operator to a file-capable profile when visual inspection is needed.
 
 The instruction-aware v3 strategy refreshes its next-call recovery guidance from
 Core's closed no-effect diagnostic and exact disabled aliases. Repeated identical

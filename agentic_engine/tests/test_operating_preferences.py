@@ -244,6 +244,7 @@ class InstructionInputContext(function_fixture.ComposedInputContext):
 
     def __init__(self, *, memory_count=0, skills=False, **kwargs):
         super().__init__(memory_count=memory_count, skills=skills, **kwargs)
+        self.values["history:0"] = "HISTORY_SENTINEL"
 
     def invoke_bound_composed_tool_model_inference(self, **kwargs):
         raise AssertionError("v3 must not fall back to composed inference")
@@ -277,15 +278,10 @@ class InstructionInputContext(function_fixture.ComposedInputContext):
 def _metadata():
     return {
         "branespace.conversation_turn.v1": _conversation_turn_metadata(),
-        "branespace.conversation_context.v1": {
-            "schema_version": 1,
-            "truncated": False,
-            "messages": (
-                {
-                    "role": "user",
-                    "content": ({"type": "text", "text": "HISTORY_SENTINEL"},),
-                },
-            ),
+        "branespace.conversation_context.v2": {
+            "schema_version": 2,
+            "message_count": 1,
+            "coverage_digest": "sha256:" + "a" * 64,
         },
         "branespace.operation_workspace.v1": {
             "schema_version": 1,
@@ -492,9 +488,7 @@ class InstructionStrategyTests(unittest.TestCase):
                 "request": {"schema_version": 1, "path": "/fixture/ACQUIRE_PATH_SENTINEL.png"},
             }
         )
-        context = InstructionInputContext(
-            replies=(action, _final_action_document("Draft."), _final_action_document("Reviewed."))
-        )
+        context = InstructionInputContext(replies=(action, _final_action_document("A red tram.")))
         context.computer_artifact_acquisition_available = True
         acquisitions = []
         artifact_id = str(uuid4())
@@ -514,7 +508,8 @@ class InstructionStrategyTests(unittest.TestCase):
             }
 
         context.acquire_computer_artifact = acquire
-        self.assertEqual(self.run_context(context)["output"][0]["text"], "Reviewed.")
+        self.assertEqual(self.run_context(context)["output"][0]["text"], "A red tram.")
+        self.assertEqual(len(context.model_calls), 2)
         self.assertEqual(
             acquisitions,
             [{"schema_version": 1, "path": "/fixture/ACQUIRE_PATH_SENTINEL.png"}],
@@ -688,10 +683,10 @@ class GuidanceSettingsTests(unittest.TestCase):
         }
 
     def test_omitted_and_explicit_defaults_use_identical_instruction_bytes(self):
-        # Planning remains unchanged; review now permits bounded continuation.
+        # Pin both instruction packages for a run without visual input.
         expected = (
-            "68dee030833d32296c07b8777eb2655d1588be784e300dd1f6e10e9d5cd332f1",
-            "abd586d551ace80d0e0775075741f9700fea73bd3920f320bf9766b56e7b1dd0",
+            "b90aa5b443450c7d6c3b87d4d610cb61b245736f46bee32f616bf7507f8d747f",
+            "22d16dda8b121128ef2a5601d7cb2fee8be55596e5e6d1672fe9e3e01fb2c759",
         )
         for settings in ({}, self.defaults()):
             with self.subTest(explicit=bool(settings)):

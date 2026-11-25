@@ -153,6 +153,8 @@ def _openai_model_options_envelope(
     embedding_dimensions: Mapping[str, int] | None,
     explicit_model_predicate,
 ) -> dict[str, object]:
+    from .model_evidence import supports_image_input
+
     requested_model_id, max_options = _openai_model_options_query(query)
     selected_models = (
         supported_models[:max_options] if requested_model_id is None else (requested_model_id,)
@@ -170,13 +172,19 @@ def _openai_model_options_envelope(
         resolved_target = None
         if available and embedding_dimensions is not None:
             resolved_target = resolve_openai_embedding_target(model_id)
-        options.append(
-            {
-                "model_id": model_id,
-                "availability": "available" if available else "unavailable",
-                "resolved_target": resolved_target,
-            }
-        )
+        option = {
+            "model_id": model_id,
+            "availability": "available" if available else "unavailable",
+            "resolved_target": resolved_target,
+        }
+        if (
+            available
+            and capability_name == MODEL_INFER_CAPABILITY_NAME
+            and getattr(query, "include_input_support", False) is True
+            and (supported := supports_image_input(model_id)) is not None
+        ):
+            option["supports_image_input"] = supported
+        options.append(option)
     return {
         "schema_id": MODEL_PROVIDER_OPTIONS_SCHEMA_ID,
         "provider_id": provider_id,

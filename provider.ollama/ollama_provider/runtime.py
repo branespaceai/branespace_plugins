@@ -634,6 +634,12 @@ def _discover_ollama_model_options(
             "availability": "available" if available else "unavailable",
             "resolved_target": resolved_target,
         }
+        if (
+            available
+            and capability_name == MODEL_INFER_CAPABILITY_NAME
+            and getattr(query, "include_input_support", False) is True
+        ):
+            option["supports_image_input"] = "vision" in capabilities
         if requested_model_id is not None:
             provisional_options.append((option, digest))
             break

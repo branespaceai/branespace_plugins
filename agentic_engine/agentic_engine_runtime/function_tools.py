@@ -22,9 +22,10 @@ from branespace.plugin_api.runtime.agent_run_provider_context_v2 import (
     ValidatedToolProposal,
 )
 
+_TEXT_PROFILE = "agent.run.sequential.conversation_function_tools_trusted_host.v1"
 _PROFILES = frozenset(
     (
-        "agent.run.sequential.conversation_function_tools_trusted_host.v1",
+        _TEXT_PROFILE,
         "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
         "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
         "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3",
@@ -37,6 +38,9 @@ _ARTIFACT_INSTRUCTION = (
     'To request one exact local file, return {"schema_id":"agentic_engine.action.v1",'
     '"schema_version":1,"action":"computer.acquire_artifact","request":'
     '{"schema_version":1,"path":"<absolute local file path>"}}. '
+    "When the user asks to inspect an image named in a previous directory listing, "
+    "use the known directory and exact filename to request only that file. If the path is "
+    "ambiguous, clarify it first. Inspect the admitted image on the next model call. "
     "Core governs acquisition approval and separate model disclosure. An admitted result "
     "is safe artifact metadata only; it does not prove that a later model has seen the file. "
     "Core supplies any admitted content through its own model boundary. Paths, computer "
@@ -44,10 +48,25 @@ _ARTIFACT_INSTRUCTION = (
     "A denied or unavailable result is a known limitation; do not claim file contents "
     "were inspected. Never repeat an uncertain acquisition."
 )
+_TEXT_ONLY_FILE_GUIDANCE = (
+    "Local file acquisition is unavailable in this text-only profile. It can list filenames, "
+    "but cannot accept an image or attachment. If the user asks to inspect a file, explain "
+    "that they can change this profile to accept text and files, or select a file-capable "
+    "profile with access to the computer, then ask again. Do not ask for an upload in "
+    "this profile or use command output to send file contents."
+)
 _ARTIFACT_UNAVAILABLE = (
     "Local file acquisition is unavailable in this Run. Paths, command stdout and base64 "
     "text do not attach local files to model input. If content is needed, ask the user to "
     "attach it through the conversation instead."
+)
+_COLLECTION_GUIDANCE = (
+    "For a list request, use discovery to identify the collection, its required inputs and "
+    "its pagination. Request only the schema fields you need and reuse what you have learned. "
+    "Once the list covers the requested scope, report the returned items and move on to any "
+    "other work the user asked for. Continue a listing only for a concrete gap, such as a "
+    "remaining page, an uncovered requested account or a missing requested field. "
+    "An empty collection is a valid result. Follow the endpoint’s documented pagination."
 )
 _INSTRUCTION = (
     "[Branespace profile-bound function-tool strategy]\n"
@@ -87,6 +106,15 @@ _COMPLETION_INSTRUCTION = (
 )
 
 
+def _repairable_proposal(observation):
+    return (
+        observation.get("stage") == "proposal"
+        and observation.get("effect_certainty") == "no_effect"
+        and observation.get("recovery") == "repair_arguments"
+        and observation.get("diagnostic_code") in _PROPOSAL_REPAIRS
+    )
+
+
 def handle(request, context):
     """Opt into v2 explicitly without importing this strategy in the parent."""
     if (
@@ -105,6 +133,9 @@ def handle(request, context):
         context.tool_definitions,
         maximum_model_rounds=context.maximum_model_rounds,
         instruction_aware=instruction_aware,
+        unavailable_file_guidance=(
+            _TEXT_ONLY_FILE_GUIDANCE if context.execution_profile == _TEXT_PROFILE else _ARTIFACT_UNAVAILABLE
+        ),
         computer_artifact_acquisition_available=(
             context.execution_profile in (_ARTIFACT_PROFILE, _INSTRUCTION_PROFILE)
             and getattr(context, "computer_artifact_acquisition_available", False) is True
@@ -148,12 +179,14 @@ class _FunctionTools:
         maximum_model_rounds,
         computer_artifact_acquisition_available=False,
         instruction_aware=False,
+        unavailable_file_guidance=_ARTIFACT_UNAVAILABLE,
     ):
         if type(maximum_model_rounds) is not int or maximum_model_rounds < 1:
             raise RuntimeError("agent strategy model allowance is invalid.")
         self.maximum_model_rounds = maximum_model_rounds
         self.computer_artifact_acquisition_available = computer_artifact_acquisition_available
         self.instruction_aware = instruction_aware
+        self._unavailable_file_guidance = unavailable_file_guidance
         self.transcript = None
         self.pending_proposal = None
         self.observations = []
@@ -171,9 +204,9 @@ class _FunctionTools:
         artifact_instruction = (
             _ARTIFACT_INSTRUCTION
             if self.computer_artifact_acquisition_available
-            else _ARTIFACT_UNAVAILABLE
+            else self._unavailable_file_guidance
         )
-        return ({"type": "text", "text": _INSTRUCTION + "\n" + artifact_instruction},)
+        return ({"type": "text", "text": _INSTRUCTION + " " + _COLLECTION_GUIDANCE + "\n" + artifact_instruction},)
 
     @staticmethod
     def stop_instruction():
@@ -186,6 +219,19 @@ class _FunctionTools:
                     "known observation and limitation. No function or native tool may run."
                 ),
             },
+        )
+
+    @property
+    def only_admitted_images(self):
+        if self.stopped or self._proposal_repairs_exhausted:
+            return False
+        # A corrected syntax error never dispatched an operation.
+        settled = [item for item in self.observations if not _repairable_proposal(item)]
+        return bool(settled) and all(
+            observation.get("operation") == "computer.acquire_artifact"
+            and observation["result"]["state"] == "admitted"
+            and observation["result"]["artifact"]["media_type"].startswith("image/")
+            for observation in settled
         )
 
     def model_restriction(self, *, reviewing, needs_review):
@@ -275,13 +321,7 @@ class _FunctionTools:
         if self._proposal_repairs_exhausted:
             return
         observation = result.payload if type(result) is ToolObservation else {}
-        repair = (
-            observation.get("stage") == "proposal"
-            and observation.get("effect_certainty") == "no_effect"
-            and observation.get("recovery") == "repair_arguments"
-            and observation.get("diagnostic_code") in _PROPOSAL_REPAIRS
-        )
-        if repair:
+        if _repairable_proposal(observation):
             self._consecutive_proposal_rejections += 1
         elif type(result) is not ToolObservation:
             self._consecutive_proposal_rejections = 0
