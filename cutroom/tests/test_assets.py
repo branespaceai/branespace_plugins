@@ -76,6 +76,7 @@ class AssetTests(unittest.TestCase):
             "domain_records.read",
             "domain_records.present_create",
             "context.read",
+            "agent.opendocument",
             "domain_records.propose_update",
         ):
             self.assertIn(method, authored)

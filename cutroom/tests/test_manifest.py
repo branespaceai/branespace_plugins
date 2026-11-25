@@ -76,10 +76,18 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(package["project"]["version"], value["version"])
         self.assertIn(f"Version {value['version']}", readme)
 
-    def test_view_only_shape_needs_no_python_and_no_capabilities(self) -> None:
+    def test_workspace_declares_app_contracts_without_a_python_runtime(self) -> None:
         value = manifest()
         self.assertEqual(value["entrypoints"], {})
-        self.assertEqual(value["capabilities"], {"provides": [], "requires": []})
+        capabilities = value["capabilities"]
+        self.assertEqual(capabilities["provides"], [])
+        self.assertEqual(capabilities["requires"], [])
+        access = value["view_types"][0]["agent_access"]
+        self.assertEqual(set(access), {"describe", "propose"})
+        self.assertCountEqual(
+            (contract["contract_id"] for contract in capabilities["contracts"]),
+            access.values(),
+        )
         for key in ("projections", "streams", "migrations"):
             self.assertEqual(value[key], [])
         self.assertEqual(value["settings_schema"], {})
@@ -99,8 +107,8 @@ class ManifestTests(unittest.TestCase):
         )
         self.assertEqual(view["script_path"], SCRIPT_PATH)
         self.assertEqual(view["style_path"], STYLE_PATH)
-        # The ADR-153 v5 application profile: physical files and one worker resource.
-        self.assertEqual(view["bridge_version"], 5)
+        # The workspace opts in to the Agent and retains its file and worker access.
+        self.assertEqual(view["bridge_version"], 6)
         self.assertEqual(view["placement"], "workspace")
         self.assertEqual(view["file_access"], FILE_ACCESS)
         self.assertIs(view["worker_access"], True)
@@ -111,7 +119,7 @@ class ManifestTests(unittest.TestCase):
         for key in ("operation_access", "subject_access", "tool_result_access"):
             self.assertNotIn(key, view)
         for contextual in views[1:]:
-            for key in ("file_access", "worker_access", "resources"):
+            for key in ("agent_access", "file_access", "worker_access", "resources"):
                 self.assertNotIn(key, contextual)
         self.assertLessEqual(len(view["title"].encode()), 128)
         self.assertLessEqual(len(view["description"].encode()), 1024)

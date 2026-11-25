@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 # The workspace view uses the ADR-153 v5 application profile: physical files and a worker.
@@ -622,7 +622,13 @@ def manifest() -> dict[str, Any]:
         "version": VERSION,
         "type": "feature",
         "entrypoints": {},
-        "capabilities": {"provides": [], "requires": []},
+        "capabilities": {
+            "provides": [],
+            "requires": [],
+            "contracts": json.loads(
+                (ROOT / "scripts/agent_contracts.json").read_text(encoding="utf-8")
+            ),
+        },
         "brane_types": [
             name for stem in stems for name in (f"cutroom.{stem}", f"cutroom.{stem}.version")
         ],
@@ -672,7 +678,11 @@ def manifest() -> dict[str, Any]:
                 ),
                 "script_path": SCRIPT_PATH,
                 "style_path": STYLE_PATH,
-                "bridge_version": 5,
+                "bridge_version": 6,
+                "agent_access": {
+                    "describe": "cutroom.document.describe.v1",
+                    "propose": "cutroom.document.propose.v1",
+                },
                 "placement": "workspace",
                 "file_access": list(FILE_ACCESS),
                 "worker_access": True,
