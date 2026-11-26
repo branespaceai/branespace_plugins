@@ -1,5 +1,6 @@
 import type { Accessor, JSX } from "solid-js";
 import type { Document } from "../bridge/validation";
+import type { AgentPreview } from "../agent/preview";
 import type { RenderOptions, RenderResult, RenderSources } from "../export/renderer";
 import type { InspectorRow } from "../panels/Inspector";
 import type { TimelineDocument } from "../timeline/model";
@@ -20,6 +21,8 @@ export interface StudioHandle {
   sessionMedia: Accessor<SessionMedia[]>;
   addFiles(files: File[]): Promise<void>;
   report(text: string, error?: boolean): void;
+  /** The Agent's pending preview and the person's decision on it, for a menu that offers Apply and Discard. */
+  agent: { pending: Accessor<AgentPreview | undefined>; complete(apply: boolean): void };
 }
 /**
  * Where the Studio runs. The application host (bridge v6) lists records, opens the host forms, keeps cuts as

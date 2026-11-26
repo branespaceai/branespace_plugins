@@ -26,7 +26,7 @@ function ok<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
   if (!result.ok) throw new Error((result as unknown as { reason: string }).reason);
   return result as Extract<T, { ok: true }>;
 }
-function mount(doc: TimelineDocument) {
+function mount(doc: TimelineDocument, staged?: { changed: ReadonlySet<string>; tracks: ReadonlySet<number> }) {
   const [document, setDocument] = createSignal(doc);
   const [playhead, setPlayhead] = createSignal(0);
   const [selected, setSelected] = createSignal<string | null>(null);
@@ -42,7 +42,7 @@ function mount(doc: TimelineDocument) {
   window.document.body.append(root);
   cleanups.push(render(() => <Timeline document={document} playhead={playhead} selectedClipId={selected} offlineMediaIds={() => new Set(["b"])} artwork={() => ({})}
     onSeek={setPlayhead} onSelect={setSelected} onPreview={(edit) => edits.push(edit)} onCommit={commits} onDropMedia={drops}
-    onApplyEffect={effects} onApplyTransition={transitions} onTrackFlag={flags} shownProperty={shown} onShowProperty={shows} />, root));
+    onApplyEffect={effects} onApplyTransition={transitions} onTrackFlag={flags} shownProperty={shown} onShowProperty={shows} staged={staged ? () => staged : undefined} />, root));
   return { document, setDocument, playhead, setPlayhead, selected, setSelected, setShown, edits, commits, drops, effects, transitions, flags, shows };
 }
 function mountInspector(doc: TimelineDocument, clipId: string) {
@@ -246,6 +246,51 @@ describe("timeline panel", () => {
     document.querySelector<HTMLButtonElement>("[aria-label='Animate Opacity']")!.click();
     expect(state.animate).toHaveBeenLastCalledWith("opacity_milli", false);
     expect(document.querySelector<HTMLInputElement>("[aria-label='Fade in value']")).not.toBeNull();
+  });
+});
+
+describe("the Agent's staged cut", () => {
+  it("marks what the preview changes and lets the person scrub, never edit", () => {
+    const doc = documentWithClips();
+    const [first, second] = doc.clips;
+    const { playhead, selected, edits, commits, drops, effects, flags } = mount(doc, { changed: new Set([second!.id]), tracks: new Set([2]) });
+    const clips = [...window.document.querySelectorAll<HTMLElement>(".studio-clip")];
+    expect(clips.map((clip) => clip.classList.contains("studio-clip-staged"))).toEqual([true, false]);
+    expect([...window.document.querySelectorAll(".studio-track")].map((track) => track.classList.contains("studio-track-staged"))).toEqual([false, false, true, false]);
+    expect(window.document.querySelector(".studio-chip-agent")!.textContent).toBe("Agent preview");
+    expect(window.document.querySelector(".studio-timeline")!.classList.contains("studio-timeline-staged")).toBe(true);
+    // A press on a clip moves the playhead; it neither selects the clip nor starts a drag, and its handles do the same.
+    const lane = clips[1]!.parentElement!;
+    lane.getBoundingClientRect = () => ({ left: 0, top: 0, right: 2000, bottom: 40, width: 2000, height: 40, x: 0, y: 0, toJSON: () => ({}) });
+    pointer("pointerdown", clips[1]!, 40);
+    pointer("pointermove", window as unknown as Element, 120);
+    pointer("pointerup", window as unknown as Element, 120);
+    expect(selected()).toBeNull();
+    expect(edits).toHaveLength(0);
+    expect(commits).not.toHaveBeenCalled();
+    expect(playhead()).toBeGreaterThan(0);
+    pointer("pointerdown", clips[1]!.querySelector(".studio-clip-handle-end")!, 60);
+    pointer("pointermove", window as unknown as Element, 10);
+    pointer("pointerup", window as unknown as Element, 10);
+    expect(edits).toHaveLength(0);
+    clips[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(selected()).toBeNull();
+    // Track switches are off, and nothing can be dropped on a lane or a clip.
+    const toggles = [...window.document.querySelectorAll<HTMLButtonElement>(".studio-track-toggle")];
+    expect(toggles.every((toggle) => toggle.disabled)).toBe(true);
+    toggles[0]!.click();
+    expect(flags).not.toHaveBeenCalled();
+    const transfer = { types: ["application/x-cutroom-session"], getData: () => "session-1" };
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: transfer });
+    lane.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(false);
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: transfer });
+    lane.dispatchEvent(drop);
+    expect(drops).not.toHaveBeenCalled();
+    expect(effects).not.toHaveBeenCalled();
+    expect(first).toBeDefined();
   });
 });
 

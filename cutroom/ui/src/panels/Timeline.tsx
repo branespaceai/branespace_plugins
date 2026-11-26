@@ -38,8 +38,11 @@ export interface TimelineProps {
   onShowProperty: (property: AnimatedProperty) => void;
   /** Asks the app to choose a file for offline media; a clip shows the action while its media is offline. */
   onRelink?: (mediaId: string) => void;
-  /** A title the Agent staged and the person has not applied: drawn dashed where it would land, never editable. */
-  preview?: Accessor<{ track: number; start_us: number; duration_us: number; text: string } | undefined>;
+  /**
+   * Set while the Agent's preview waits: `document` is then the staged cut. Its new and changed clips and the tracks
+   * whose state it changes are marked, and nothing can be edited here until the person applies or discards it.
+   */
+  staged?: Accessor<{ changed: ReadonlySet<string>; tracks: ReadonlySet<number> } | undefined>;
   frame?: FrameState;
 }
 const SNAP_PX = 8;
@@ -56,9 +59,10 @@ export function Timeline(props: TimelineProps) {
   let scroller: HTMLDivElement | undefined;
   const settings = () => props.document().settings;
   const duration = createMemo(() => timelineDuration(props.document()));
-  /** What the lanes must have room for: the cut, and a staged title that may lie beyond its end. */
-  const extent = createMemo(() => { const ghost = props.preview?.(); return Math.max(duration(), ghost ? ghost.start_us + ghost.duration_us : 0); });
-  const visibleSeconds = createMemo(() => Math.max(30, Math.ceil(extent() / 1_000_000) + 10));
+  const visibleSeconds = createMemo(() => Math.max(30, Math.ceil(duration() / 1_000_000) + 10));
+  const staged = () => props.staged?.();
+  /** The staged cut is looked at, played and scrubbed, never edited: its clips are not the cut's. */
+  const readOnly = () => staged() !== undefined;
   const contentWidth = () => visibleSeconds() * pps();
   const toPx = (time_us: number) => (time_us / 1_000_000) * pps();
   const toUs = (px: number) => Math.max(0, Math.round((px / pps()) * 1_000_000));
@@ -92,6 +96,7 @@ export function Timeline(props: TimelineProps) {
   }
   function startClipDrag(event: PointerEvent, clip: TimelineClip, edge: "body" | "start" | "end", lane: HTMLElement) {
     if (event.button !== 0) return;
+    if (readOnly()) { event.stopPropagation(); startPlayheadDrag(event, lane, false); return; }
     event.preventDefault(); event.stopPropagation();
     props.onSelect(clip.id);
     if (props.document().tracks[clip.track]?.locked) return;
@@ -135,7 +140,7 @@ export function Timeline(props: TimelineProps) {
   }
   /** Drags one keyframe in time with snapping to clip edges, the playhead and the property's other keyframes; a plain click seeks to it. */
   function startKeyframeDrag(event: PointerEvent, clip: TimelineClip, property: AnimatedProperty, frame: Keyframe) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || readOnly()) return;
     event.preventDefault(); event.stopPropagation();
     props.onSelect(clip.id);
     const origin = clip.start_us + frame.t_us;
@@ -179,9 +184,10 @@ export function Timeline(props: TimelineProps) {
   const flagLabel = (flag: TrackFlag, value: boolean, name: string) =>
     flag === "hidden" ? `${value ? "Show" : "Hide"} ${name}` : flag === "muted" ? `${value ? "Unmute" : "Mute"} ${name}` : `${value ? "Unlock" : "Lock"} ${name}`;
 
-  return <section class="studio-timeline" aria-label="Timeline" data-panel="timeline">
+  return <section class="studio-timeline" classList={{ "studio-timeline-staged": readOnly() }} aria-label="Timeline" data-panel="timeline">
     <header class="studio-panel-head">
       <span class="studio-panel-title">Timeline</span>
+      <Show when={readOnly()}><span class="studio-chip studio-chip-agent" title="The timeline shows the cut as the Agent's preview would leave it. Apply or Discard it to edit again.">Agent preview</span></Show>
       <span class="studio-timecode studio-timeline-timecode" aria-label="Playhead time">{timecode(props.playhead(), fpsMilli())}</span>
       <span class="studio-panel-sub studio-mono">{settings().fps_num / settings().fps_den} fps · {timecode(duration(), fpsMilli())} · {settings().width}×{settings().height}</span>
       <span class="studio-panel-tools">
@@ -202,27 +208,28 @@ export function Timeline(props: TimelineProps) {
             <For each={ticks()}>{(second) => <span class="studio-tick" style={{ left: `${toPx(second * 1_000_000)}px` }}>{timecode(second * 1_000_000, null).slice(3, 8)}</span>}</For>
           </div>
         </div>
-        <For each={props.document().tracks}>{(track, index) => <div class="studio-track" data-kind={track.kind} classList={{ "studio-track-locked": track.locked === true, "studio-track-off": track.hidden === true || track.muted === true }}>
+        <For each={props.document().tracks}>{(track, index) => <div class="studio-track" data-kind={track.kind}
+          classList={{ "studio-track-locked": track.locked === true, "studio-track-off": track.hidden === true || track.muted === true, "studio-track-staged": staged()?.tracks.has(index()) === true }}>
           <div class="studio-track-head">
             <span class="studio-track-name">{track.name}</span>
             <span class="studio-track-toggles">
               <Show when={track.kind === "video"}>
-                <button type="button" class="studio-track-toggle" aria-pressed={track.hidden === true} aria-label={flagLabel("hidden", track.hidden === true, track.name)} title={flagLabel("hidden", track.hidden === true, track.name)}
+                <button type="button" class="studio-track-toggle" disabled={readOnly()} aria-pressed={track.hidden === true} aria-label={flagLabel("hidden", track.hidden === true, track.name)} title={flagLabel("hidden", track.hidden === true, track.name)}
                   onClick={() => props.onTrackFlag(index(), "hidden", !track.hidden)}>{track.hidden ? <StudioIcon name="eye-off" /> : <Icon name="eye" />}</button>
               </Show>
-              <button type="button" class="studio-track-toggle" aria-pressed={track.muted === true} aria-label={flagLabel("muted", track.muted === true, track.name)} title={flagLabel("muted", track.muted === true, track.name)}
+              <button type="button" class="studio-track-toggle" disabled={readOnly()} aria-pressed={track.muted === true} aria-label={flagLabel("muted", track.muted === true, track.name)} title={flagLabel("muted", track.muted === true, track.name)}
                 onClick={() => props.onTrackFlag(index(), "muted", !track.muted)}><StudioIcon name={track.muted ? "volume-off" : "volume"} /></button>
-              <button type="button" class="studio-track-toggle" aria-pressed={track.locked === true} aria-label={flagLabel("locked", track.locked === true, track.name)} title={flagLabel("locked", track.locked === true, track.name)}
+              <button type="button" class="studio-track-toggle" disabled={readOnly()} aria-pressed={track.locked === true} aria-label={flagLabel("locked", track.locked === true, track.name)} title={flagLabel("locked", track.locked === true, track.name)}
                 onClick={() => props.onTrackFlag(index(), "locked", !track.locked)}>{track.locked ? <Icon name="lock" /> : <StudioIcon name="unlock" />}</button>
             </span>
           </div>
           <div class="studio-track-lane" classList={{ "studio-track-drop": dragOverTrack() === index() }} data-track={index()}
-            onPointerDown={(event) => startPlayheadDrag(event, event.currentTarget, true)}
-            onDragOver={(event) => { if (dropKind(event.dataTransfer)) { event.preventDefault(); setDragOverTrack(index()); } }}
+            onPointerDown={(event) => startPlayheadDrag(event, event.currentTarget, !readOnly())}
+            onDragOver={(event) => { if (!readOnly() && dropKind(event.dataTransfer)) { event.preventDefault(); setDragOverTrack(index()); } }}
             onDragLeave={() => setDragOverTrack(null)}
             onDrop={(event) => {
               event.preventDefault(); setDragOverTrack(null); setDropClip(null);
-              const transfer = event.dataTransfer; if (!transfer) return;
+              const transfer = event.dataTransfer; if (!transfer || readOnly()) return;
               const kind = dropKind(transfer);
               if (kind === "session") { const id = transfer.getData(SESSION_DRAG_TYPE); if (id) props.onDropMedia(id, index(), laneTime(event, event.currentTarget)); return; }
               const at = laneTime(event, event.currentTarget);
@@ -236,14 +243,15 @@ export function Timeline(props: TimelineProps) {
               const widthPx = () => Math.max(2, toPx(clipDuration(clip)));
               const shown = () => props.selectedClipId() === clip.id ? shownFor(clip) : null;
               return <><div class="studio-clip" data-kind={kind()}
-                classList={{ "studio-clip-selected": props.selectedClipId() === clip.id, "studio-clip-offline": props.offlineMediaIds().has(clip.media_id), "studio-clip-drop": dropClip() === clip.id }}
+                classList={{ "studio-clip-selected": props.selectedClipId() === clip.id, "studio-clip-offline": props.offlineMediaIds().has(clip.media_id), "studio-clip-drop": dropClip() === clip.id,
+                  "studio-clip-staged": staged()?.changed.has(clip.id) === true }}
                 style={{ left: `${toPx(clip.start_us)}px`, width: `${widthPx()}px` }}
                 role="button" tabindex="0" aria-label={`${mediaName(clip)} clip`} aria-pressed={props.selectedClipId() === clip.id}
                 onPointerDown={(event) => startClipDrag(event, clip, "body", event.currentTarget.parentElement!)}
-                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); props.onSelect(clip.id); } }}
-                onDragOver={(event) => { const kind = dropKind(event.dataTransfer); if (kind === "effect" || kind === "transition") { event.preventDefault(); event.stopPropagation(); setDropClip(clip.id); } }}
+                onKeyDown={(event) => { if (!readOnly() && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); props.onSelect(clip.id); } }}
+                onDragOver={(event) => { const kind = dropKind(event.dataTransfer); if (!readOnly() && (kind === "effect" || kind === "transition")) { event.preventDefault(); event.stopPropagation(); setDropClip(clip.id); } }}
                 onDragLeave={() => { if (dropClip() === clip.id) setDropClip(null); }}
-                onDrop={(event) => { if (event.dataTransfer && applyDrop(event.dataTransfer, clip)) { event.preventDefault(); event.stopPropagation(); setDropClip(null); setDragOverTrack(null); } }}>
+                onDrop={(event) => { if (!readOnly() && event.dataTransfer && applyDrop(event.dataTransfer, clip)) { event.preventDefault(); event.stopPropagation(); setDropClip(null); setDragOverTrack(null); } }}>
                 <Show when={kind() === "video" && art()?.strip}><span class="studio-clip-art" style={artStyle(clip, art()?.strip, media()?.duration_us ?? 0)} aria-hidden="true" /></Show>
                 <Show when={kind() === "image" && art()?.strip}><span class="studio-clip-art studio-clip-art-still" style={{ "background-image": `url(${art()!.strip})` }} aria-hidden="true" /></Show>
                 <Show when={kind() === "audio" && art()?.waveform}><span class="studio-clip-art studio-clip-art-wave" style={artStyle(clip, art()?.waveform, art()?.waveform_us ?? 0)} aria-hidden="true" /></Show>
@@ -271,10 +279,6 @@ export function Timeline(props: TimelineProps) {
                   onPointerDown={(event) => startKeyframeDrag(event, clip, property(), frame)} />}</For>
               </div>}</Show></>;
             }}</For>
-            <Show when={props.preview?.()?.track === index() ? props.preview!() : undefined}>{(ghost) => <div class="studio-clip studio-clip-ghost" data-kind="title" aria-hidden="true"
-              style={{ left: `${toPx(ghost().start_us)}px`, width: `${Math.max(2, toPx(ghost().duration_us))}px` }}>
-              <span class="studio-clip-bar"><StudioIcon name="text" /><span class="studio-clip-name">{ghost().text}</span></span>
-            </div>}</Show>
           </div>
         </div>}</For>
         <div class="studio-playhead" style={{ left: `${HEAD_WIDTH_PX + toPx(props.playhead())}px` }} aria-hidden="true" />

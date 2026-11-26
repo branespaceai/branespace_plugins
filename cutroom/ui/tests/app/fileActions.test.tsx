@@ -1,6 +1,6 @@
 import { createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentPreview } from "../../src/app/agentPreview";
+import { createAgentPreview } from "../../src/agent/preview";
 import { createFileActions, type FileActions } from "../../src/app/fileActions";
 import { MAX_PROJECT_FILE_BYTES, projectFileName } from "../../src/app/files";
 import type { StudioHandle } from "../../src/app/host";
@@ -17,7 +17,7 @@ afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
 /** The host's file API as the fixed bootstrap exposes it; every outcome is scripted by the test. */
 function setup(label: string | null = "Trailer") {
   const files = { open: vi.fn(), save: vi.fn(), export: vi.fn(), release: vi.fn().mockResolvedValue({ outcome: "released" }) };
-  const view = { ready: Promise.resolve(), viewTypeId: "cutroom.studio.view.v4", fileAccess: ["export", "open", "save"], workerAccess: true, files,
+  const view = { ready: Promise.resolve(), viewTypeId: "cutroom.studio.view.v5", fileAccess: ["export", "open", "save"], workerAccess: true, files,
     readAsset: vi.fn(), createWorker: vi.fn(), request: vi.fn(), subscribeAppearance: vi.fn(), dispose: vi.fn() } as unknown as BraneView;
   const report = vi.fn();
   const select = vi.fn();
@@ -26,7 +26,7 @@ function setup(label: string | null = "Trailer") {
   createRoot((dispose) => {
     disposers.push(dispose);
     timeline = createTimelineState({ sources: () => [], report });
-    const handle: StudioHandle = { timeline, selection: () => ({ kind: "none" }), select, sessionMedia: () => [], addFiles: vi.fn(), report };
+    const handle: StudioHandle = { timeline, selection: () => ({ kind: "none" }), select, sessionMedia: () => [], addFiles: vi.fn(), report, agent: { pending: () => undefined, complete: vi.fn() } };
     actions = createFileActions(view, () => handle, () => label);
   });
   return { actions, timeline, files, report, select };
@@ -144,15 +144,15 @@ describe("project files", () => {
     createRoot((dispose) => {
       disposers.push(dispose);
       const timeline = createTimelineState({ sources: () => [], report });
-      const handle: StudioHandle = { timeline, selection: () => ({ kind: "none" }), select: vi.fn(), sessionMedia: () => [], addFiles: vi.fn(), report };
-      actions = createFileActions(view, () => handle, () => null);
       // The application host's rule: the document is named after the open file, or it is untitled.
-      createAgentPreview(timeline, { label: () => actions.fileName() ?? "Untitled cut", report, view });
+      const agent = createAgentPreview(timeline, { label: () => actions.fileName() ?? "Untitled cut", report, view });
+      const handle: StudioHandle = { timeline, selection: () => ({ kind: "none" }), select: vi.fn(), sessionMedia: () => [], addFiles: vi.fn(), report, agent };
+      actions = createFileActions(view, () => handle, () => null);
     });
     await Promise.resolve();
     expect(registered.map((entry) => entry.label)).toEqual(["Untitled cut"]);
     const first = registered[0]!;
-    expect(await first.propose({ text: "Staged", track: 0, start_us: 0, duration_us: 2_000_000 }, { revision: first.revision(), signal: new AbortController().signal, previewId: "staged" })).toEqual({ status: "previewed" });
+    expect(await first.propose({ edits: [{ op: "add_title", text: "Staged", start_ms: 0, duration_ms: 2000 }] }, { revision: first.revision(), signal: new AbortController().signal, previewId: "staged" })).toEqual({ status: "previewed" });
     files.open.mockResolvedValueOnce({ outcome: "opened", name: "teaser.cutroom.json", mediaType: "application/json",
       blob: new Blob([JSON.stringify(toStored(cutWithTitle("From file")))], { type: "application/json" }), target: "o1" });
     await actions.open();

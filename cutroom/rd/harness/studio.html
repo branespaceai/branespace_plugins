@@ -12,8 +12,7 @@ button{font:inherit;padding:4px 8px} .bar[hidden]{display:none}
   <button id="fileConfirm">Confirm</button> <button id="fileCancel">Cancel</button></div>
 <div class="bar" id="agentBar"><strong>Agent (simulated)</strong> <span id="agentDoc">no document yet</span>
   <label>offset <input id="agentOffset" type="number" min="0" value="0" style="width:5em"></label> <button id="agentDescribe">Describe</button>
-  <label>text <input id="agentText" value="Amber Table" style="width:11em"></label> <label>track <input id="agentTrack" type="number" min="0" max="7" value="0" style="width:3.5em"></label>
-  <label>start_us <input id="agentStart" type="number" min="0" value="3000000" style="width:8em"></label> <label>duration_us <input id="agentDuration" type="number" min="1" value="2000000" style="width:8em"></label>
+  <label>edits <input id="agentEdits" value='[{"op":"split","track":"V1","every_ms":2000}]' style="width:34em;font-family:monospace"></label>
   <button id="agentPropose">Propose</button> <button id="agentDetach">Detach</button> <span id="agentState"></span></div>
 <pre id="agentOut" style="height:96px;font-size:11px"></pre>
 <div class="bar" id="filesBar" hidden><span>Test files (same-origin frame):</span>
@@ -33,7 +32,7 @@ const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(
 const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
 const HOST = "branespace.sandbox_view.host.v1";
 const PLUGIN_ID = "ai.branespace.cutroom";
-const VIEW_TYPE_ID = "cutroom.studio.view.v4";
+const VIEW_TYPE_ID = "cutroom.studio.view.v5";
 const APP = "branespace.sandbox_view.bridge.v6";
 const DIGEST = "sha256:" + "0".repeat(64);
 // File host (bridge v5 and later), simulated: destination tokens map to a FileSystemFileHandle when the browser has pickers, else null.
@@ -238,8 +237,11 @@ function agentCall(operation, payload) {
 }
 const agentNumber = (id) => Number(document.getElementById(id).value);
 document.getElementById("agentDescribe").addEventListener("click", () => agentCall("describe", { offset: agentNumber("agentOffset") }));
-document.getElementById("agentPropose").addEventListener("click", () => agentCall("propose",
-  { text: document.getElementById("agentText").value, track: agentNumber("agentTrack"), start_us: agentNumber("agentStart"), duration_us: agentNumber("agentDuration") }));
+document.getElementById("agentPropose").addEventListener("click", () => {
+  let edits;
+  try { edits = JSON.parse(document.getElementById("agentEdits").value); } catch (error) { agentShow(`The edits are not JSON: ${error.message}`); return; }
+  void agentCall("propose", { edits });
+});
 document.getElementById("agentDetach").addEventListener("click", () => {
   if (!agent.port || agent.label === null) return;
   agent.port.postMessage({ kind: "agent_detach", protocol: APP, mount_nonce: agent.nonce, epoch: agent.epoch });

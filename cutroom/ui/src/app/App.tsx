@@ -17,7 +17,7 @@ import { Splitter } from "../panels/Splitter";
 import { StudioIcon } from "../panels/icons";
 import { Timeline } from "../panels/Timeline";
 import type { TimelineSettings } from "../timeline/model";
-import { createAgentPreview } from "./agentPreview";
+import { createAgentPreview } from "../agent/preview";
 import { formats, projectFrame, title } from "./config";
 import { fileOutcomeMessage, outcomeIsTrouble } from "./files";
 import type { InspectorView, StudioHandle, StudioHost } from "./host";
@@ -82,7 +82,9 @@ export function StudioApp(props: { host: StudioHost }) {
     sources: () => sessionMedia().map((entry) => ({ id: entry.id, file: entry.file, source: entry.source, fingerprint: entry.facts?.fingerprint ?? null })),
     report,
   });
-  const handle: StudioHandle = { timeline, selection, select: setSelection, sessionMedia, addFiles: (files) => addFiles(files), report };
+  // The Shell's Agent reads this cut and stages edits on it; only the workspace host (bridge v6) offers that.
+  const agent = createAgentPreview(timeline, { label: () => host.documentLabel?.() ?? "Untitled cut", report, view: host.kind === "workspace" ? window.braneView : undefined });
+  const handle: StudioHandle = { timeline, selection, select: setSelection, sessionMedia, addFiles: (files) => addFiles(files), report, agent };
   host.attach(handle);
   const library = host.library();
   const libraryTools = host.libraryTools?.();
@@ -92,8 +94,6 @@ export function StudioApp(props: { host: StudioHost }) {
   const inspectorPanel = host.inspectorPanel?.();
   const projectDocument = () => host.project()?.document ?? null;
   const projectName = () => host.project()?.label ?? null;
-  // The Shell's Agent reads this cut and stages titles on it; only the workspace host (bridge v6) offers that.
-  const agent = createAgentPreview(timeline, { label: () => host.documentLabel?.() ?? "Untitled cut", report, view: host.kind === "workspace" ? window.braneView : undefined });
   /** The preset key when the project uses one; a custom frame reaches the panels through the timeline settings instead. */
   const format = createMemo(() => { const value = projectDocument()?.format; return typeof value === "string" && value in formats ? value : null; });
   const frame = createMemo(() => projectFrame(projectDocument()));
@@ -213,6 +213,9 @@ export function StudioApp(props: { host: StudioHost }) {
   }
   createEffect(() => {
     const patch = projectSettings(projectDocument());
+    // Choosing a project in the Library must not cost the person the Agent's preview: the cut follows the project's
+    // frame once they have applied or discarded it.
+    if (timeline.editLock() !== null) return;
     if (Object.keys(patch).length) timeline.applySettings(patch);
   });
   // A cut handed over by the host (the saved record) replaces the timeline; the project's format and frame rate still win.
@@ -376,11 +379,11 @@ export function StudioApp(props: { host: StudioHost }) {
     <Splitter orientation="horizontal" label="Timeline height" value={layout().collapsed.timeline ? RAIL_PX : layout().timeline} min={MIN_TIMELINE_PX} max={timelineLimit(viewport())} collapsed={layout().collapsed.timeline} invert {...splitterHandlers("timeline")} />
     <Show when={folded("timeline")}><Rail label="Timeline" orientation="horizontal" icon="up" onExpand={() => setLayout(setCollapsed(layout(), "timeline", false))} /></Show>
     <div class="studio-cell" hidden={!shown("timeline") || folded("timeline")}>
-      <Timeline frame={panelFrame("timeline", "timeline", "chevron")} document={timeline.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
+      <Timeline frame={panelFrame("timeline", "timeline", "chevron")} document={agent.document} playhead={timeline.playhead} selectedClipId={timeline.selectedClipId} offlineMediaIds={timeline.offlineMediaIds} artwork={artwork}
         onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
         onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
         onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
-        onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} preview={agent.pending} />
+        onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} staged={agent.pending} />
     </div>
     <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFrame={frame}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}

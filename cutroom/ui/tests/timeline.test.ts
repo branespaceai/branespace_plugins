@@ -4,7 +4,7 @@ import { createTimelineState } from "../src/app/timelineState";
 import type { IsoMedia } from "../src/media/iso";
 import { TimelineHistory } from "../src/timeline/history";
 import { MAX_KEYFRAMES, fitKeyframes, interpolate, keyframesOf, neighbourKeyframe, validateAnimation, type Keyframe } from "../src/timeline/keyframes";
-import { clipEnd, emptyTimeline, serializedSize, timelineDuration, validateTimeline, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../src/timeline/model";
+import { clipDuration, clipEnd, emptyTimeline, serializedSize, timelineDuration, validateTimeline, videoClipAt, type TimelineClip, type TimelineDocument, type TimelineMedia } from "../src/timeline/model";
 import { addShape, updateShape, addClip, addEffect, addTitle, applyClipEdit, moveClip, moveKeyframe, nearestFreeStart, removeClip, removeEffect, setAnimated, setKeyframeEase, setTrackFlags, splitClip, toggleKeyframe, trimClipEnd, trimClipStart, updateClip, updateEffect, updateTitle } from "../src/timeline/operations";
 import { DEFAULT_SHAPE, DEFAULT_TITLE, defaultParams } from "../src/timeline/effects";
 import { snapCandidates, snapTime } from "../src/timeline/snapping";
@@ -158,6 +158,67 @@ describe("timeline operations", () => {
     expect(addTitle(document, DEFAULT_TITLE, 2, 0).ok).toBe(false);
     const bad = ok(updateTitle(document, media.id, { color: "red" })).document;
     expect(validateTimeline(bad)).toMatch(/Title/);
+  });
+
+  it("makes no new fade at a cut, fits fades to a trimmed clip and lets a trim meet a neighbour between frames", () => {
+    const SECOND = 1_000_000;
+    let document = ok(addClip(emptyTimeline(), media("take", 16_033_333), 1, 0)).document;
+    const id = document.clips[0]!.id;
+    document = ok(updateClip(document, id, { fade_in_us: SECOND, fade_out_us: SECOND, transition_in: { type: "cross_dissolve", duration_us: SECOND } })).document;
+    // The fade in and the transition stay with the head, the fade out with the tail.
+    const cut = ok(splitClip(document, id, 8 * SECOND)).document;
+    expect(cut.clips.map((clip) => [clip.fade_in_us, clip.fade_out_us, clip.transition_in?.duration_us ?? 0])).toEqual([[SECOND, 0, SECOND], [0, SECOND, 0]]);
+    // A tail of one frame keeps as much of the fade out as it has room for; the cut stays one that validates.
+    const sliver = ok(splitClip(document, id, 16 * SECOND)).document;
+    expect(sliver.clips[1]!.fade_out_us).toBe(clipDuration(sliver.clips[1]!));
+    expect(validateTimeline(sliver)).toBeNull();
+    // A trim brings the fades down with the clip.
+    const short = ok(trimClipEnd(document, id, SECOND / 2)).document.clips[0]!;
+    expect([short.fade_in_us, short.fade_out_us, short.transition_in!.duration_us]).toEqual([clipDuration(short), 0, clipDuration(short)]);
+    expect(validateTimeline(ok(trimClipEnd(document, id, SECOND / 2)).document)).toBeNull();
+    // The media ends between two frames. A second clip starts there; the first, trimmed back and pulled out again
+    // towards it, meets it exactly instead of stopping a part of a frame short.
+    const pair = ok(addClip(ok(updateClip(document, id, { fade_in_us: 0, fade_out_us: 0, transition_in: null })).document, media("next", 4 * SECOND), 1, 16_033_333)).document;
+    expect(pair.clips[1]!.start_us).toBe(16_033_333);
+    const back = ok(trimClipEnd(pair, id, 9 * SECOND)).document;
+    expect(clipEnd(ok(trimClipEnd(back, id, 16_033_000)).document.clips[0]!)).toBe(16_033_333);
+    expect(clipEnd(ok(trimClipEnd(back, id, 16 * SECOND)).document.clips[0]!)).toBe(480 * FRAME);
+    // And the head of the second clip, pushed in and pulled back to the first, meets the first.
+    const pushed = ok(trimClipStart(pair, pair.clips[1]!.id, 18 * SECOND)).document;
+    expect(ok(trimClipStart(pushed, pair.clips[1]!.id, 16_033_000)).document.clips[1]!.start_us).toBe(16_033_333);
+  });
+
+  it("lets a title or a still start earlier as far as the track is free, where a file stops at its media", () => {
+    const SECOND = 1_000_000;
+    let document = ok(addClip(emptyTimeline(), media("before", SECOND), 0, 0)).document;
+    const added = ok(addTitle(document, DEFAULT_TITLE, 0, 4 * SECOND, 2 * SECOND));
+    const id = added.clipId!;
+    const end = clipEnd(added.document.clips[1]!);
+    // Nothing runs out before a title's start: its head moves earlier and its end stays.
+    document = ok(trimClipStart(added.document, id, 2 * SECOND)).document;
+    let title = document.clips[1]!;
+    expect([title.start_us, clipEnd(title), title.in_us]).toEqual([60 * FRAME, end, 0]);
+    // The neighbour's end is as far as it goes.
+    document = ok(trimClipStart(document, id, 0)).document;
+    title = document.clips[1]!;
+    expect([title.start_us, clipEnd(title)]).toEqual([SECOND, end]);
+    // Trimmed later and pulled out again, a keyframe stays on its moment of the timeline.
+    document = ok(setAnimated(document, id, "opacity_milli", true, 3 * SECOND)).document;
+    const keyframeAt = () => { const clip = document.clips[1]!; return clip.start_us + clip.animation!.opacity_milli![0]!.t_us; };
+    const moment = keyframeAt();
+    document = ok(trimClipStart(document, id, 2 * SECOND)).document;
+    expect(keyframeAt()).toBe(moment);
+    document = ok(trimClipStart(document, id, SECOND)).document;
+    expect(keyframeAt()).toBe(moment);
+    expect(validateTimeline(document)).toBeNull();
+    // A still behaves as a title does; a file keeps to its own material.
+    const still = ok(addClip(emptyTimeline(), media("photo", 0, { kind: "image", has_audio: false }), 1, 6 * SECOND));
+    expect(ok(trimClipStart(still.document, still.clipId!, 2 * SECOND)).document.clips[0]!.start_us).toBe(60 * FRAME);
+    // A file whose length is unknown is still a file: its head does not slide over material it may not have.
+    const unknown = ok(addClip(emptyTimeline(), media("stream", 0), 1, 6 * SECOND));
+    expect(ok(trimClipStart(unknown.document, unknown.clipId!, 2 * SECOND)).document.clips[0]!.start_us).toBe(180 * FRAME);
+    const file = ok(addClip(emptyTimeline(), media("take", 5 * SECOND), 1, 6 * SECOND));
+    expect(ok(trimClipStart(file.document, file.clipId!, 2 * SECOND)).document.clips[0]!.start_us).toBe(180 * FRAME);
   });
 
   it("locks tracks against every edit, drops false flags and validates flag types", () => {

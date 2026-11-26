@@ -141,8 +141,8 @@ class ManifestTests(unittest.TestCase):
         # A failure here means: give the changed view a new id, retire the old one below and
         # pin the new declaration. Do not re-pin a changed declaration under a published id.
         published = {
-            "cutroom.studio.view.v4": (
-                "9aafba2a616700f5db9aaa900b6d46a792ecf5e36950c0cd402c9d70ebb49053"
+            "cutroom.studio.view.v5": (
+                "7b24b150bb85ada7c3bd4925f6a228ff6a8864cba9655ba125bfe2ab5b830ce0"
             ),
             "cutroom.project_card.contextual.v1": (
                 "9fb7cfd7278a513564fd0f2e1af8e62ae6f855970c926ed0406d0123e8da4885"
@@ -158,6 +158,7 @@ class ManifestTests(unittest.TestCase):
             "cutroom.studio.view.v1",
             "cutroom.studio.view.v2",
             "cutroom.studio.view.v3",
+            "cutroom.studio.view.v4",
         }
         declared = {
             view["view_type_id"]: hashlib.sha256(
@@ -167,6 +168,33 @@ class ManifestTests(unittest.TestCase):
         }
         self.assertEqual(declared, published)
         self.assertFalse(retired & set(declared))
+
+    def test_agent_contracts_keep_the_content_their_ids_were_published_with(self) -> None:
+        # A contract id is what the Agent's tool is known by: its description and its schemas
+        # are what a model was shown under that id. Core does not refuse a contract whose
+        # content changed under an id, so this test does: change either package only together
+        # with new contract ids (and so a new view id, see the test above), then pin them here.
+        published = {
+            "cutroom.document.describe.v2": (
+                "f7e573504af1510fc14afeda4a7fa89061102149269ce81b93340d37730fac0a"
+            ),
+            "cutroom.document.propose.v2": (
+                "91292e1379de75c1c0e74028854859fb9788d54546cfc1e13fe48c43f1de8775"
+            ),
+        }
+        retired = {"cutroom.document.describe.v1", "cutroom.document.propose.v1"}
+        value = manifest()
+        declared = {
+            contract["contract_id"]: hashlib.sha256(
+                json.dumps(
+                    contract, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+                ).encode()
+            ).hexdigest()
+            for contract in value["capabilities"]["contracts"]
+        }
+        self.assertEqual(declared, published)
+        self.assertFalse(retired & set(declared))
+        self.assertEqual(set(value["view_types"][0]["agent_access"].values()), set(published))
 
     def test_the_view_menu_text_stays_as_short_as_its_neighbours(self) -> None:
         # The Shell prints the workspace view's description under its title in "+ View".

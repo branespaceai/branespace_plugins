@@ -140,13 +140,15 @@ html, body { margin: 0; min-width: 0; min-height: 100%; }
 
 /* Viewer */
 .studio-viewer { display: flex; min-width: 0; min-height: 0; }
-/* The Agent's staged title: a bar between the viewer's head and its picture until the person applies or discards it. In flow, so the picture is never covered. */
-.studio-agent-preview { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 10px; background: var(--cut-head); border-bottom: 1px solid var(--cut-accent); box-shadow: inset 3px 0 0 var(--cut-accent); }
-.studio-agent-preview > .br-icon { flex: 0 0 auto; width: 14px; height: 14px; color: var(--cut-accent); }
-.studio-agent-preview-text { flex: 1; min-width: 0; margin: 0; display: grid; gap: 1px; font-size: 12px; line-height: 1.35; }
-.studio-agent-preview-text strong { font-weight: 600; }
-.studio-agent-preview-text span { min-width: 0; overflow-wrap: anywhere; color: var(--cut-text-muted); font-size: 11.5px; }
-.studio-agent-preview .br-button { flex: 0 0 auto; }
+/* The Agent's staged edits: a bar between the viewer's head and its picture until the person applies or discards them. In flow, so the picture is never covered. */
+.studio-agent-preview { flex: 0 0 auto; display: grid; gap: 3px; min-width: 0; padding: 5px 8px 6px 10px; background: var(--cut-head); border-bottom: 1px solid var(--cut-accent); box-shadow: inset 3px 0 0 var(--cut-accent); }
+/* Title, then Apply and Discard at once: the left end of the bar stays in sight when the conversation window lies over the right of the Studio. */
+.studio-agent-preview-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; line-height: 1.35; }
+.studio-agent-preview-head > .br-icon { flex: 0 0 auto; width: 14px; height: 14px; color: var(--cut-accent); }
+.studio-agent-preview-head strong { flex: 0 0 auto; font-weight: 600; white-space: nowrap; margin-right: 4px; }
+.studio-agent-preview-head .br-button { flex: 0 0 auto; }
+/* Three lines of edits show at once; a longer list scrolls, so the picture keeps its room. */
+.studio-agent-preview-lines { margin: 0; padding: 0 0 0 22px; list-style: none; max-height: 4.1em; overflow-y: auto; min-width: 0; overflow-wrap: anywhere; color: var(--cut-text-muted); font-size: 11.5px; line-height: 1.35; }
 .studio-monitor { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; background: var(--cut-panel); border: 1px solid var(--cut-border); border-radius: 6px; overflow: hidden; outline: none; }
 .studio-monitor:focus-visible { box-shadow: inset 0 0 0 2px var(--cut-accent); }
 .studio-monitor-name { flex: 1; }
@@ -244,7 +246,11 @@ html, body { margin: 0; min-width: 0; min-height: 100%; }
 .studio-clip[data-kind="title"] { background: var(--cut-title); }
 .studio-clip[data-kind="shape"] { background: var(--cut-shape); }
 .studio-clip-selected { box-shadow: 0 0 0 2px var(--cut-selection); z-index: 1; }
-.studio-clip-ghost { pointer-events: none; cursor: default; opacity: 0.85; border: 1px dashed var(--cut-accent); background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 6px, transparent 6px 12px); z-index: 2; }
+/* While the Agent's preview waits the timeline shows the staged cut: what the preview adds or changes is dashed, and nothing is dragged. */
+.studio-clip-staged { outline: 1px dashed var(--cut-accent); outline-offset: -1px; background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 6px, transparent 6px 12px); z-index: 2; }
+.studio-timeline-staged .studio-clip, .studio-timeline-staged .studio-clip-handle, .studio-timeline-staged .studio-keyframe { cursor: default; }
+.studio-track-staged .studio-track-head { box-shadow: inset 3px 0 0 var(--cut-accent); }
+.studio-chip-agent { color: var(--cut-accent); border: 1px solid var(--cut-accent); background: transparent; }
 .studio-clip-drop { box-shadow: 0 0 0 2px var(--cut-accent); }
 .studio-clip-offline { background: repeating-linear-gradient(45deg, rgba(200, 80, 80, 0.5) 0 6px, rgba(120, 40, 40, 0.5) 6px 12px); }
 .studio-clip-art { position: absolute; inset: 16px 0 0 0; pointer-events: none; opacity: 0.95; }

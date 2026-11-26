@@ -1,5 +1,5 @@
 import { DEFAULT_MASK, SHAPE_LABELS, SHAPE_LIMITS, clampParams, defaultParams, type ClipMask, type EffectType, type MatteMode, type ShapeSpec, type TitleSpec, type TransitionType } from "./effects";
-import { clipDuration, clipEnd, clipsOnTrack, defaultClipFields, toFrameGrid, type ClipTransform, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineTrack } from "./model";
+import { clipDuration, clipEnd, clipsOnTrack, defaultClipFields, frameDuration, toFrameGrid, type ClipTransform, type TimelineClip, type TimelineDocument, type TimelineMedia, type TimelineTrack } from "./model";
 import { ANIMATED_PROPERTIES, PROPERTY_RANGES, clampValue, fitAnimation, interpolate, isMaskProperty, isTransformProperty, keyframesOf, localKeyframeTime, maskField, moveKeyframeTo, removeKeyframeAt, setKeyframeValue, staticValue,
   type AnimatedProperty, type ClipAnimation, type Easing, type Keyframe } from "./keyframes";
 
@@ -10,7 +10,8 @@ export type ClipPatch = Partial<Pick<TimelineClip, "gain_milli" | "opacity_milli
 const MIN_CLIP_US = 1;
 const DEFAULT_TITLE_US = 5_000_000;
 
-function newId(prefix: string): string { return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
+/** A fresh id for a clip, a media entry or an effect. */
+export function newId(prefix: string): string { return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
 /** The refusal for edits on a locked track, or null when the track accepts edits. */
 function lockedReason(document: TimelineDocument, track: number): string | null {
   const info = document.tracks[track];
@@ -58,6 +59,14 @@ function clampMask(mask: ClipMask): ClipMask {
   return { ...mask, x_milli: clamp(mask.x_milli, PROPERTY_RANGES.mask_x_milli), y_milli: clamp(mask.y_milli, PROPERTY_RANGES.mask_y_milli),
     width_milli: clamp(mask.width_milli, PROPERTY_RANGES.mask_width_milli), height_milli: clamp(mask.height_milli, PROPERTY_RANGES.mask_height_milli),
     feather_milli: clamp(mask.feather_milli, PROPERTY_RANGES.mask_feather_milli), rotation_millideg: clamp(mask.rotation_millideg, PROPERTY_RANGES.rotation_millideg) };
+}
+/** Fades and the transition into the clip, fitted to its length: a cut or a trim never leaves one longer than the clip it is on. */
+function fitted(clip: TimelineClip): TimelineClip {
+  const duration = clipDuration(clip);
+  const fade_in_us = Math.min(clip.fade_in_us, duration);
+  const fade_out_us = Math.min(clip.fade_out_us, duration - fade_in_us);
+  const transition_in = clip.transition_in && clip.transition_in.duration_us > duration ? { ...clip.transition_in, duration_us: Math.max(1, duration) } : clip.transition_in;
+  return fade_in_us === clip.fade_in_us && fade_out_us === clip.fade_out_us && transition_in === clip.transition_in ? clip : { ...clip, fade_in_us, fade_out_us, transition_in };
 }
 /** Whether a span is free on the track, ignoring one clip. */
 export function spanIsFree(document: TimelineDocument, track: number, start_us: number, end_us: number, ignoreId?: string): boolean {
@@ -107,16 +116,24 @@ export function moveClip(document: TimelineDocument, clipId: string, wanted_us: 
   if (start === null) return { ok: false, reason: "No room for this clip there." };
   return { ok: true, document: replaceClip(document, { ...clip, start_us: start, track: target }), clipId };
 }
-/** Trims the clip's head: the start moves and the source in-point follows, within the media and the neighbours. */
+/**
+ * Trims the clip's head: the start moves and the source in-point follows, within the media and the neighbours.
+ * A title, a shape or a still has no source to run out of, so its head may also move earlier, as far as the track is free.
+ */
 export function trimClipStart(document: TimelineDocument, clipId: string, wanted_us: number): OperationResult {
   const found = editableClip(document, clipId);
   if ("reason" in found) return { ok: false, reason: found.reason };
   const clip = found.clip;
   const end = clipEnd(clip);
-  const earliest = Math.max(0, clip.start_us - clip.in_us, ...clipsOnTrack(document, clip.track).filter((item) => item.id !== clipId && clipEnd(item) <= clip.start_us).map(clipEnd));
-  const start = Math.min(end - MIN_CLIP_US, Math.max(earliest, toFrameGrid(wanted_us, document.settings)));
+  const media = document.media.find((item) => item.id === clip.media_id);
+  const sourceless = media?.kind === "title" || media?.kind === "shape" || media?.kind === "image";
+  const earliest = Math.max(0, sourceless ? 0 : clip.start_us - clip.in_us, ...clipsOnTrack(document, clip.track).filter((item) => item.id !== clipId && clipEnd(item) <= clip.start_us).map(clipEnd));
+  const target = toFrameGrid(wanted_us, document.settings);
+  // Media and neighbours rarely end on a frame. Within a frame of that limit the head meets it exactly, so no gap under a frame is left behind.
+  const start = Math.min(end - MIN_CLIP_US, target - earliest < frameDuration(document.settings) ? earliest : target);
   const delta = start - clip.start_us;
-  const trimmed: TimelineClip = { ...clip, start_us: start, in_us: clip.in_us + delta };
+  const in_us = Math.max(0, clip.in_us + delta);
+  const trimmed: TimelineClip = fitted({ ...clip, start_us: start, in_us, out_us: in_us + (end - start) });
   return { ok: true, document: replaceClip(document, withAnimation(trimmed, fitAnimation(clip.animation, -delta, clipDuration(trimmed)))), clipId };
 }
 /** Trims the clip's tail within the media length and before the next clip. */
@@ -128,8 +145,10 @@ export function trimClipEnd(document: TimelineDocument, clipId: string, wanted_u
   const mediaLimit = media && media.duration_us > 0 ? clip.start_us + (media.duration_us - clip.in_us) : Number.MAX_SAFE_INTEGER;
   const next = clipsOnTrack(document, clip.track).find((item) => item.id !== clipId && item.start_us >= clipEnd(clip));
   const latest = Math.min(mediaLimit, next ? next.start_us : Number.MAX_SAFE_INTEGER);
-  const end = Math.max(clip.start_us + MIN_CLIP_US, Math.min(latest, toFrameGrid(wanted_us, document.settings)));
-  const trimmed: TimelineClip = { ...clip, out_us: clip.in_us + (end - clip.start_us) };
+  const target = toFrameGrid(wanted_us, document.settings);
+  // As for the head: within a frame of the media's end or the next clip, the tail meets it exactly.
+  const end = Math.max(clip.start_us + MIN_CLIP_US, latest - target < frameDuration(document.settings) ? latest : target);
+  const trimmed: TimelineClip = fitted({ ...clip, out_us: clip.in_us + (end - clip.start_us) });
   return { ok: true, document: replaceClip(document, withAnimation(trimmed, fitAnimation(clip.animation, 0, clipDuration(trimmed)))), clipId };
 }
 export function splitClip(document: TimelineDocument, clipId: string, at_us: number): OperationResult {
@@ -139,8 +158,9 @@ export function splitClip(document: TimelineDocument, clipId: string, at_us: num
   const at = toFrameGrid(at_us, document.settings);
   if (at <= clip.start_us || at >= clipEnd(clip)) return { ok: false, reason: "The playhead is not inside this clip." };
   const offset = at - clip.start_us;
-  const head = withAnimation({ ...clip, out_us: clip.in_us + offset }, fitAnimation(clip.animation, 0, offset));
-  const tail = withAnimation({ ...clip, id: newId("clip"), start_us: at, in_us: clip.in_us + offset }, fitAnimation(clip.animation, -offset, clipDuration(clip) - offset));
+  // A cut makes no new fade: the fade in and the transition stay with the head, the fade out with the tail.
+  const head = withAnimation(fitted({ ...clip, out_us: clip.in_us + offset, fade_out_us: 0 }), fitAnimation(clip.animation, 0, offset));
+  const tail = withAnimation(fitted({ ...clip, id: newId("clip"), start_us: at, in_us: clip.in_us + offset, fade_in_us: 0, transition_in: null }), fitAnimation(clip.animation, -offset, clipDuration(clip) - offset));
   return { ok: true, document: { ...document, clips: document.clips.flatMap((item) => item.id === clipId ? [head, tail] : [item]) }, clipId: tail.id };
 }
 export function removeClip(document: TimelineDocument, clipId: string): OperationResult {
