@@ -2,6 +2,13 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+
+Version 0.7.3 shortens the text that "+ View" shows under Cutroom Studio
+to one sentence, in line with the other apps there. Branespace treats
+that text as part of the view's identity, so the view is now
+`cutroom.studio.view.v4`: after upgrading, add "Cutroom Studio" again
+from "+ View" and authorize it. The Studio itself is unchanged.
+
 Version 0.7.2 brings the Branespace Agent into the Studio, on the
 Shell's v6 application profile. Choose **AI > Open Conversation** in the
 toolbar, pick an Agent profile with tool support and ask for a title.
@@ -14,11 +21,10 @@ preview: it plays in the Program monitor, shows as a dashed clip on the
 timeline and is named in a bar at the top of the viewer with **Apply**
 and **Discard**. Apply adds the title as one undoable edit. Discard, or any
 edit of your own, leaves the cut as it was, and asking again replaces
-the preview. Save stays a separate File action. The view is now
-`cutroom.studio.view.v3`; after upgrading, add "Cutroom Studio" again
-from "+ View". Version 0.7.1 was a development build of this feature
-that was never published; a home that activated it upgrades the same
-way.
+the preview. Save stays a separate File action. That release renamed
+the view to `cutroom.studio.view.v3`. Version 0.7.1 was a development
+build of this feature that was never published; a home that activated
+it upgrades the same way.
 
 Version 0.7.0 moves the workspace view to the Shell's v5 application
 profile: a **File** menu opens and saves Cutroom project files on your
@@ -250,13 +256,14 @@ branespace plugins enable ai.branespace.cutroom --home "$HOME_DEV"
 branespace plugins activate ai.branespace.cutroom --home "$HOME_DEV" --plugin-source-root /path/to/branespace_plugins
 ```
 
-Version 0.7.2 needs a Branespace Shell that admits file actions for a
-bridge 6 view and offers the conversation call. An older Shell refuses
-File > Open, Save and Export for it and has no AI entry in the Studio.
+Versions from 0.7.2 on need a Branespace Shell that admits file actions
+for a bridge 6 view and offers the conversation call. An older Shell
+refuses File > Open, Save and Export for it and has no AI entry in the
+Studio.
 
 Then start Core and the Shell as in Core's plugin workspace guide and
 open "+ View" > Installed modules > Cutroom Studio. A pane that still
-holds an earlier Studio view (`cutroom.studio.view.v2` or older) shows
+holds an earlier Studio view (`cutroom.studio.view.v3` or older) shows
 it as no longer current; remove it and add the new one. To update an
 installed release, put the new source in place and run the same three
 commands again: install replaces the release. Branespace binds its

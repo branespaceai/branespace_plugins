@@ -17,7 +17,7 @@ afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
 /** The host's file API as the fixed bootstrap exposes it; every outcome is scripted by the test. */
 function setup(label: string | null = "Trailer") {
   const files = { open: vi.fn(), save: vi.fn(), export: vi.fn(), release: vi.fn().mockResolvedValue({ outcome: "released" }) };
-  const view = { ready: Promise.resolve(), viewTypeId: "cutroom.studio.view.v3", fileAccess: ["export", "open", "save"], workerAccess: true, files,
+  const view = { ready: Promise.resolve(), viewTypeId: "cutroom.studio.view.v4", fileAccess: ["export", "open", "save"], workerAccess: true, files,
     readAsset: vi.fn(), createWorker: vi.fn(), request: vi.fn(), subscribeAppearance: vi.fn(), dispose: vi.fn() } as unknown as BraneView;
   const report = vi.fn();
   const select = vi.fn();

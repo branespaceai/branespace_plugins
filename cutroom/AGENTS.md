@@ -19,6 +19,11 @@ facts, never as default proposals.
   refuses a release that changes any of it under an id a home has
   activated (0.7.1 failed this way). Change a declaration only together
   with a new view id; `tests/test_manifest.py` pins each one.
+- The Studio view's description is the text "+ View" prints under the
+  title. Keep it to the two lines the other apps use there (about 100
+  characters; the test allows 110) and say only what the Studio is, so
+  that it stays true across releases: rewording it needs a new view id.
+  The consent card lists records, files and the worker itself.
 - The browser runtime is the exact verified files under `web/`, running
   in the ADR-153 opaque-origin frame. The Studio uses the v6 application
   host (`window.braneView`): records (`query`, `read`, `present_*`),
