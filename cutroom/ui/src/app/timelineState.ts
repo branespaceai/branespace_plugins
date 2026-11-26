@@ -16,6 +16,7 @@ export interface SessionSource { id: string; file: File; source: MediaSource | n
 /** Timeline editing state: one history, a playhead, a selection and the edit handlers the panels call. */
 export function createTimelineState(options: { sources: Accessor<SessionSource[]>; report: (text: string, error?: boolean) => void }) {
   const history = new TimelineHistory(emptyTimeline());
+  const [documentEpoch, setDocumentEpoch] = createSignal(0);
   const [document, setDocument] = createSignal(history.document);
   const [playhead, setPlayheadSignal] = createSignal(0);
   const [selectedClipId, setSelectedClipId] = createSignal<string | null>(null);
@@ -34,7 +35,12 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   }
   const duration = createMemo(() => timelineDuration(document()));
   const settings = () => document().settings;
-  function setPlayhead(time_us: number) { setPlayheadSignal(Math.max(0, Math.min(Math.max(duration(), 0), Math.round(time_us)))); }
+  // The viewer may show a staged Agent preview that ends after the cut; the playhead must be able to reach all of it.
+  const [previewEnd, setPreviewEndSignal] = createSignal(0);
+  const playEnd = createMemo(() => Math.max(duration(), previewEnd(), 0));
+  function setPlayhead(time_us: number) { setPlayheadSignal(Math.max(0, Math.min(playEnd(), Math.round(time_us)))); }
+  /** Where a staged preview ends (0 when there is none). When it ends, a playhead left beyond the cut returns to the cut's end. */
+  function setPreviewEnd(time_us: number) { setPreviewEndSignal(Math.max(0, Math.round(time_us))); if (playhead() > playEnd()) setPlayheadSignal(playEnd()); }
   const programSources: ProgramSources = { media: (id) => options.sources().find((source) => source.id === id)?.source ?? null };
   /** Timeline media whose file is not open in this session; titles are never offline. */
   const offlineMedia = createMemo(() => offlineMediaList(document(), programSources));
@@ -103,11 +109,13 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   function load(next: TimelineDocument): boolean {
     if (sameCut(document(), next)) return false;
     dragBase = null;
+    setDocumentEpoch(n => n + 1);
     setDocument(history.reset(next)); sync(); setSelectedClipId(null); setPlayheadSignal(0); setShownProperty(null);
     return true;
   }
   /** Installs a cut opened from a file as an undoable step: a wrong Open is one Undo away, and no dialog is needed. */
   function openCut(next: TimelineDocument) {
+    setDocumentEpoch(n => n + 1);
     dragBase = null;
     commit(next); setSelectedClipId(null); setPlayheadSignal(0); setShownProperty(null);
   }
@@ -198,7 +206,13 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   const selectedMedia = createMemo(() => { const clip = selectedClip(); return clip ? document().media.find((media) => media.id === clip.media_id) ?? null : null; });
   const selectedOnVideoTrack = createMemo(() => { const clip = selectedClip(); return clip ? document().tracks[clip.track]?.kind === "video" : false; });
 
-  return { document, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
+  /** Records an Agent preview as one undo step, but only on the exact cut it was staged on and never during a drag. */
+  function acceptPreview(base: TimelineDocument, next: TimelineDocument): boolean {
+    if (base !== document() || dragBase) return false;
+    commit(next);
+    return true;
+  }
+  return { document, documentEpoch, acceptPreview, setPreviewEnd, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
     addSource, load, openCut, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
     editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle, editShape, newShape,
     selectedClip, selectedMedia, selectedOnVideoTrack };

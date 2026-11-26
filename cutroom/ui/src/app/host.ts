@@ -22,7 +22,7 @@ export interface StudioHandle {
   report(text: string, error?: boolean): void;
 }
 /**
- * Where the Studio runs. The application host (bridge v5) lists records, opens the host forms, keeps cuts as
+ * Where the Studio runs. The application host (bridge v6) lists records, opens the host forms, keeps cuts as
  * project files on the person's computer, exports renders and renders in a worker. The editor host (bridge v3)
  * binds one project record, loads its saved cut and saves through the reviewed propose_update path. The Studio
  * itself only edits.
@@ -37,6 +37,8 @@ export interface StudioHost {
   status: Accessor<{ text: string; error: boolean }>;
   project: Accessor<HostProject | null>;
   cut?: Accessor<LoadedCut | null>;
+  /** The open cut's own name for the Agent's consent (the project file, or an unsaved cut); never the Library selection. */
+  documentLabel?: Accessor<string>;
   /** Called once, before the Studio renders, with the handle its library, toolbar and footer may use. */
   attach(studio: StudioHandle): void;
   /** Inspector content for the host's own selection kinds; null leaves the selection to the Studio. */
@@ -49,7 +51,7 @@ export interface StudioHost {
   libraryCount(): number;
   toolbar(): JSX.Element;
   footer(): JSX.Element;
-  /** Requests the bridge allows in one mount; absent when the profile has no lifetime budget (the v5 application host). */
+  /** Requests the bridge allows in one mount; absent when the profile has no lifetime budget (the application host). */
   requestBudget?: number;
   /** A menu rendered first in the toolbar (the application host's File menu). Created once. */
   menu?(): JSX.Element;

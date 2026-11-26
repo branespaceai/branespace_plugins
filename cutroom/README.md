@@ -2,12 +2,29 @@
 
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
+Version 0.7.2 brings the Branespace Agent into the Studio, on the
+Shell's v6 application profile. Choose **AI > Open Conversation** in the
+toolbar, pick an Agent profile with tool support and ask for a title.
+Branespace opens a conversation that belongs to this Studio window, in
+a window of its own that you can move and resize. (A Branespace build
+without that call shows an "Open conversation" button above the Studio
+instead and leaves the menu item disabled.) The
+Agent reads the open cut, saved or not, and stages one title as a
+preview: it plays in the Program monitor, shows as a dashed clip on the
+timeline and is named in a bar at the top of the viewer with **Apply**
+and **Discard**. Apply adds the title as one undoable edit. Discard, or any
+edit of your own, leaves the cut as it was, and asking again replaces
+the preview. Save stays a separate File action. The view is now
+`cutroom.studio.view.v3`; after upgrading, add "Cutroom Studio" again
+from "+ View". Version 0.7.1 was a development build of this feature
+that was never published; a home that activated it upgrades the same
+way.
+
 Version 0.7.0 moves the workspace view to the Shell's v5 application
 profile: a **File** menu opens and saves Cutroom project files on your
 computer, the Render sheet exports the finished MP4, and rendering runs
 in a worker so the Studio stays responsive. Branespace confirms every
-file action. The view is now `cutroom.studio.view.v2`; after upgrading,
-add "Cutroom Studio" again from "+ View".
+file action. That release renamed the view to `cutroom.studio.view.v2`.
 
 Version 0.6.1 lets the Studio fill the installed view frame edge to
 edge: it clears the host document's default body margin, which had
@@ -137,6 +154,19 @@ Effects tab onto clips.
   holds media bytes or paths.
 - Media bytes stay in the user's files. The views read them with the
   File API in their own frame only; nothing is uploaded, stored or sent.
+- The Agent sees a description of the open cut, and only after you
+  confirm the document and its recipients in the Shell: the project
+  settings, the track names, the selection, the playhead, a pending
+  preview, and for each clip its id, track, times, kind and name (a
+  file's name, or the first words of a title), twelve clips to a page
+  with times in whole microseconds. It never gets media bytes, paths,
+  sizes or fingerprints. The document is named after the open cut (its
+  project file, or "Untitled cut"), never after a Library selection.
+- What the Agent proposes is a preview, not an edit. One title can be
+  staged at a time; the Studio checks it with the timeline's own rules
+  and answers a title it cannot place with the reason and the nearest
+  free start. Only **Apply** changes the cut, as one undo step, and only
+  on the cut the preview was staged on. Nothing is saved until you save.
 - The media player writes computed facts (container, codecs, duration,
   dimensions, size, fingerprint) and marks into the media record only
   through the host's review dialog, which shows the whole before and
@@ -195,10 +225,11 @@ Every change to the compiled assets needs a new plugin `version`
 
 ## Run it without Core
 
-`rd/harness/studio.html` replays the Shell's v5 application-host
+`rd/harness/studio.html` replays the Shell's v6 application-host
 protocol (a patched copy of the fixed host, see `rd/harness/README.md`)
-with an in-memory fake record host and a simulated file dialog, so the
-Studio can be developed while Core is unavailable:
+with an in-memory fake record host, a simulated file dialog and a
+simulated Agent bar (describe, propose, detach), so the Studio can be
+developed while Core is unavailable:
 
 ```sh
 python3 -I -m http.server 5199 --bind 127.0.0.1   # from this folder
@@ -219,10 +250,21 @@ branespace plugins enable ai.branespace.cutroom --home "$HOME_DEV"
 branespace plugins activate ai.branespace.cutroom --home "$HOME_DEV" --plugin-source-root /path/to/branespace_plugins
 ```
 
+Version 0.7.2 needs a Branespace Shell that admits file actions for a
+bridge 6 view and offers the conversation call. An older Shell refuses
+File > Open, Save and Export for it and has no AI entry in the Studio.
+
 Then start Core and the Shell as in Core's plugin workspace guide and
 open "+ View" > Installed modules > Cutroom Studio. A pane that still
-holds the pre-0.7.0 view shows it as no longer current; remove it and
-add the new one. The mini-apps are offered from a project's or media
+holds an earlier Studio view (`cutroom.studio.view.v2` or older) shows
+it as no longer current; remove it and add the new one. To update an
+installed release, put the new source in place and run the same three
+commands again: install replaces the release. Branespace binds its
+grants to the exact release, so after an update it asks again: you
+authorize the Studio when you open it, and a conversation that says it
+could not confirm permission to search Cutroom Studio needs Cutroom
+allowed again under Settings > Permissions (conversation relevance and
+semantic indexing). The mini-apps are offered from a project's or media
 asset's particle in a conversation.
 
 ## Licensing

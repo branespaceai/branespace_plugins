@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_TESTS = 28
+EXPECTED_TESTS = 29
 
 
 def main() -> int:

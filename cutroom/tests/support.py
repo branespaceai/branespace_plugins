@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "ai.branespace.cutroom"
-VIEW_TYPE_ID = "cutroom.studio.view.v2"
+VIEW_TYPE_ID = "cutroom.studio.view.v3"
 RECORD_TYPE_IDS = ("cutroom.project.v1", "cutroom.media.v1")
 RECORD_OPERATIONS = ["query", "read", "present_create", "present_update", "present_delete"]
 SCRIPT_PATH = "web/cutroom.js"

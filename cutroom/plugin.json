@@ -1,12 +1,120 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.7.0",
+  "version": "0.7.2",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
     "provides": [],
-    "requires": []
+    "requires": [],
+    "contracts": [
+      {
+        "capability_name": "cutroom.document.describe",
+        "contract_id": "cutroom.document.describe.v1",
+        "semantic_profile": {
+          "profile_id": "cutroom.document.describe.semantics.v1",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "Read the open timeline, project settings, tracks, selected clip, playhead and clips. Start at offset 0 and use next to read further pages."
+        },
+        "request_schema": {
+          "schema_id": "cutroom.document.describe.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "offset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              }
+            },
+            "required": [
+              "offset"
+            ]
+          }
+        },
+        "response_schema": {
+          "schema_id": "cutroom.document.describe.response.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "page": {
+                "type": "string",
+                "maxLength": 12000
+              }
+            },
+            "required": [
+              "page"
+            ]
+          }
+        }
+      },
+      {
+        "capability_name": "cutroom.document.propose",
+        "contract_id": "cutroom.document.propose.v1",
+        "semantic_profile": {
+          "profile_id": "cutroom.document.propose.semantics.v1",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "Preview a title on a video track of the open cut. Supply its text, zero-based track, start_us and duration_us in microseconds. Only the user can apply it. To refine a title already in preview, supply the complete revised title and timing."
+        },
+        "request_schema": {
+          "schema_id": "cutroom.document.propose.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "track": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              "start_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400000000
+              },
+              "duration_us": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400000000
+              }
+            },
+            "required": [
+              "text",
+              "track",
+              "start_us",
+              "duration_us"
+            ]
+          }
+        },
+        "response_schema": {
+          "schema_id": "cutroom.document.propose.response.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 16,
+                "const": "previewed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      }
+    ]
   },
   "brane_types": [
     "cutroom.project",
@@ -1730,12 +1838,16 @@
   ],
   "view_types": [
     {
-      "view_type_id": "cutroom.studio.view.v2",
+      "view_type_id": "cutroom.studio.view.v3",
       "title": "Cutroom Studio",
-      "description": "Arrange media on a timeline, apply effects, titles and shapes, and render in the browser. Projects and media assets are Branespace records. The File menu opens and saves Cutroom project files on your computer and the Render sheet exports the finished MP4; Branespace confirms every file action. Rendering runs in a worker.",
+      "description": "Arrange media on a timeline, apply effects, titles and shapes, and render in the browser. Projects and media assets are Branespace records. The File menu opens and saves Cutroom project files on your computer and the Render sheet exports the finished MP4; Branespace confirms every file action. Rendering runs in a worker. With a conversation open beside the Studio, the Branespace Agent can read a description of the open cut and stage a title as a preview. You confirm who receives the description first, and only your Apply changes the cut.",
       "script_path": "web/cutroom.js",
       "style_path": "web/cutroom.css",
-      "bridge_version": 5,
+      "bridge_version": 6,
+      "agent_access": {
+        "describe": "cutroom.document.describe.v1",
+        "propose": "cutroom.document.propose.v1"
+      },
       "placement": "workspace",
       "file_access": [
         "export",

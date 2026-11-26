@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -76,10 +78,18 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(package["project"]["version"], value["version"])
         self.assertIn(f"Version {value['version']}", readme)
 
-    def test_view_only_shape_needs_no_python_and_no_capabilities(self) -> None:
+    def test_workspace_declares_app_contracts_without_a_python_runtime(self) -> None:
         value = manifest()
         self.assertEqual(value["entrypoints"], {})
-        self.assertEqual(value["capabilities"], {"provides": [], "requires": []})
+        capabilities = value["capabilities"]
+        self.assertEqual(capabilities["provides"], [])
+        self.assertEqual(capabilities["requires"], [])
+        access = value["view_types"][0]["agent_access"]
+        self.assertEqual(set(access), {"describe", "propose"})
+        self.assertCountEqual(
+            (contract["contract_id"] for contract in capabilities["contracts"]),
+            access.values(),
+        )
         for key in ("projections", "streams", "migrations"):
             self.assertEqual(value[key], [])
         self.assertEqual(value["settings_schema"], {})
@@ -99,8 +109,8 @@ class ManifestTests(unittest.TestCase):
         )
         self.assertEqual(view["script_path"], SCRIPT_PATH)
         self.assertEqual(view["style_path"], STYLE_PATH)
-        # The ADR-153 v5 application profile: physical files and one worker resource.
-        self.assertEqual(view["bridge_version"], 5)
+        # The workspace opts in to the Agent and retains its file and worker access.
+        self.assertEqual(view["bridge_version"], 6)
         self.assertEqual(view["placement"], "workspace")
         self.assertEqual(view["file_access"], FILE_ACCESS)
         self.assertIs(view["worker_access"], True)
@@ -111,7 +121,7 @@ class ManifestTests(unittest.TestCase):
         for key in ("operation_access", "subject_access", "tool_result_access"):
             self.assertNotIn(key, view)
         for contextual in views[1:]:
-            for key in ("file_access", "worker_access", "resources"):
+            for key in ("agent_access", "file_access", "worker_access", "resources"):
                 self.assertNotIn(key, contextual)
         self.assertLessEqual(len(view["title"].encode()), 128)
         self.assertLessEqual(len(view["description"].encode()), 1024)
@@ -122,6 +132,37 @@ class ManifestTests(unittest.TestCase):
                 for type_id in RECORD_TYPE_IDS
             ],
         )
+
+    def test_view_declarations_keep_the_identity_their_ids_were_published_with(self) -> None:
+        # Core fixes a view id's whole declaration for a home's history: title, description,
+        # paths, bridge version and every access list. A home that activated an id refuses a
+        # release that changes anything under it (activation_declaration_identity_drift), which
+        # is how 0.7.1's bridge 6 under cutroom.studio.view.v2 could not replace 0.7.0.
+        # A failure here means: give the changed view a new id, retire the old one below and
+        # pin the new declaration. Do not re-pin a changed declaration under a published id.
+        published = {
+            "cutroom.studio.view.v3": (
+                "496c14dd6c7c9ff5f2d708640c56b12b9a70ea3e34d51cfdac1bed98a8c04c20"
+            ),
+            "cutroom.project_card.contextual.v1": (
+                "9fb7cfd7278a513564fd0f2e1af8e62ae6f855970c926ed0406d0123e8da4885"
+            ),
+            "cutroom.media_player.contextual.v1": (
+                "6e5a1e6ad17ca3aaa7a5f053fd78ef9347cf454595cc15c70e5e2f0d33cc0608"
+            ),
+            "cutroom.editor.contextual.v1": (
+                "f35dacd70358edc5143e62d9ed0c641e61c685cc9053765658eef73c355e9f19"
+            ),
+        }
+        retired = {"cutroom.studio.view.v1", "cutroom.studio.view.v2"}
+        declared = {
+            view["view_type_id"]: hashlib.sha256(
+                json.dumps(view, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+            ).hexdigest()
+            for view in manifest()["view_types"]
+        }
+        self.assertEqual(declared, published)
+        self.assertFalse(retired & set(declared))
 
     def test_record_types_use_closed_integer_only_schemas(self) -> None:
         value = manifest()

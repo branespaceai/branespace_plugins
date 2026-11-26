@@ -11,11 +11,13 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.7.0"
+VERSION = "0.7.2"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
-# The workspace view uses the ADR-153 v5 application profile: physical files and a worker.
-VIEW_TYPE_ID = "cutroom.studio.view.v2"
+# The workspace view uses the ADR-153 v6 application profile: physical files, a worker and the
+# Agent's live document. Core fixes a view id's declaration for a home's whole history, so a
+# change to the bridge version or to agent_access needs a new id (v2 was the bridge v5 view).
+VIEW_TYPE_ID = "cutroom.studio.view.v3"
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
 WORKER_RESOURCE_ID = "render.worker"
@@ -622,7 +624,13 @@ def manifest() -> dict[str, Any]:
         "version": VERSION,
         "type": "feature",
         "entrypoints": {},
-        "capabilities": {"provides": [], "requires": []},
+        "capabilities": {
+            "provides": [],
+            "requires": [],
+            "contracts": json.loads(
+                (ROOT / "scripts/agent_contracts.json").read_text(encoding="utf-8")
+            ),
+        },
         "brane_types": [
             name for stem in stems for name in (f"cutroom.{stem}", f"cutroom.{stem}.version")
         ],
@@ -668,11 +676,18 @@ def manifest() -> dict[str, Any]:
                     "render in the browser. Projects and media assets are Branespace "
                     "records. The File menu opens and saves Cutroom project files on your "
                     "computer and the Render sheet exports the finished MP4; Branespace "
-                    "confirms every file action. Rendering runs in a worker."
+                    "confirms every file action. Rendering runs in a worker. With a "
+                    "conversation open beside the Studio, the Branespace Agent can read a "
+                    "description of the open cut and stage a title as a preview. You confirm "
+                    "who receives the description first, and only your Apply changes the cut."
                 ),
                 "script_path": SCRIPT_PATH,
                 "style_path": STYLE_PATH,
-                "bridge_version": 5,
+                "bridge_version": 6,
+                "agent_access": {
+                    "describe": "cutroom.document.describe.v1",
+                    "propose": "cutroom.document.propose.v1",
+                },
                 "placement": "workspace",
                 "file_access": list(FILE_ACCESS),
                 "worker_access": True,

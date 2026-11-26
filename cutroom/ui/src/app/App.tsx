@@ -6,6 +6,7 @@ import { generateArtwork, type Artwork } from "../media/artwork";
 import { inspectFile, type MediaFacts } from "../media/inspect";
 import { generateSampleClip } from "../media/sample";
 import { disposeSource, type MediaSource } from "../media/source";
+import { AgentPreviewBar } from "../panels/AgentPreviewBar";
 import { Browser, type BrowserTab } from "../panels/Browser";
 import { ClipInspector } from "../panels/ClipInspector";
 import { Rail, type FrameState } from "../panels/Frame";
@@ -16,6 +17,7 @@ import { Splitter } from "../panels/Splitter";
 import { StudioIcon } from "../panels/icons";
 import { Timeline } from "../panels/Timeline";
 import type { TimelineSettings } from "../timeline/model";
+import { createAgentPreview } from "./agentPreview";
 import { formats, projectFrame, title } from "./config";
 import { fileOutcomeMessage, outcomeIsTrouble } from "./files";
 import type { InspectorView, StudioHandle, StudioHost } from "./host";
@@ -90,6 +92,8 @@ export function StudioApp(props: { host: StudioHost }) {
   const inspectorPanel = host.inspectorPanel?.();
   const projectDocument = () => host.project()?.document ?? null;
   const projectName = () => host.project()?.label ?? null;
+  // The Shell's Agent reads this cut and stages titles on it; only the workspace host (bridge v6) offers that.
+  const agent = createAgentPreview(timeline, { label: () => host.documentLabel?.() ?? "Untitled cut", report, view: host.kind === "workspace" ? window.braneView : undefined });
   /** The preset key when the project uses one; a custom frame reaches the panels through the timeline settings instead. */
   const format = createMemo(() => { const value = projectDocument()?.format; return typeof value === "string" && value in formats ? value : null; });
   const frame = createMemo(() => projectFrame(projectDocument()));
@@ -352,7 +356,8 @@ export function StudioApp(props: { host: StudioHost }) {
       <Show when={folded("browser")}><Rail label="Browser" orientation="vertical" icon="right" onExpand={() => setLayout(setCollapsed(layout(), "browser", false))} /></Show>
       <Splitter orientation="vertical" label="Browser width" value={layout().collapsed.browser ? RAIL_PX : layout().browser} min={MIN_SIDE_PX} max={sideLimit(layout(), "browser", viewport())} collapsed={layout().collapsed.browser} {...splitterHandlers("browser")} />
       <section class="studio-viewer" hidden={!shown("viewer")}><Monitor frame={panelFrame("viewer")} mode={monitorMode} onModeChange={setMonitorMode} media={monitorMedia} mediaName={() => monitorEntry()?.file.name ?? null} format={format} projectName={projectName}
-        document={timeline.document} sources={timeline.programSources} offlineMediaIds={timeline.offlineMediaIds} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
+        document={agent.document} sources={timeline.programSources} offlineMediaIds={timeline.offlineMediaIds} playhead={timeline.playhead} onPlayhead={timeline.setPlayhead}
+        banner={<Show when={agent.pending()}>{(preview) => <AgentPreviewBar preview={preview()} onApply={() => agent.complete(true)} onDiscard={() => agent.complete(false)} />}</Show>}
         onController={(control) => { monitor = control; }} /></section>
       <Splitter orientation="vertical" label="Inspector width" value={layout().collapsed.inspector ? RAIL_PX : layout().inspector} min={MIN_SIDE_PX} max={sideLimit(layout(), "inspector", viewport())} collapsed={layout().collapsed.inspector} invert {...splitterHandlers("inspector")} />
       <Show when={folded("inspector")}><Rail label="Inspector" orientation="vertical" icon="left" onExpand={() => setLayout(setCollapsed(layout(), "inspector", false))} /></Show>
@@ -375,7 +380,7 @@ export function StudioApp(props: { host: StudioHost }) {
         onSeek={(time) => { timeline.setPlayhead(time); setMonitorMode("program"); }} onSelect={selectClip}
         onPreview={timeline.previewEdit} onCommit={timeline.commitEdit} onDropMedia={(id, track, time) => { if (timeline.addSource(id, track, time)) setMonitorMode("program"); }}
         onApplyEffect={(clipId, type) => { timeline.addEffectTo(clipId, type); selectClip(clipId); }} onApplyTransition={(clipId, type) => { timeline.setTransitionOn(clipId, type); selectClip(clipId); }}
-        onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} />
+        onTrackFlag={timeline.setTrackFlag} onSplit={timeline.split} canSplit={timeline.canSplit} shownProperty={timeline.shownProperty} onShowProperty={timeline.setShownProperty} onRelink={relink} preview={agent.pending} />
     </div>
     <RenderPanel open={renderOpen} busy={renderBusy} progress={renderProgress} result={renderResult} error={renderError} projectFrame={frame}
       projectFps={() => Math.round(timeline.document().settings.fps_num / timeline.document().settings.fps_den)} durationUs={timeline.duration}

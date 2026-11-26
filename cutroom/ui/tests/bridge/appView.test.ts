@@ -27,7 +27,7 @@ const read = { schema_version: 1, corpus_revision: 3, document: { name: "Trailer
   created_at: "2026-10-16T12:00:00Z", changed_event_sequence: 1, changed_at: "2026-10-16T12:00:00Z",
   declaring_plugin_id: pluginId, record_type_id: projectType.id, declaration_digest: DIGEST } };
 
-describe("bridge over the v5 application host", () => {
+describe("bridge over the application host", () => {
   it("becomes ready with the host, applies the host appearance and counts only record requests", async () => {
     const { view, resolveReady } = fakeView(async () => undefined);
     const bridge = createBraneViewBridge(view);
