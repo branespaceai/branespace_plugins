@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -1838,9 +1838,9 @@
   ],
   "view_types": [
     {
-      "view_type_id": "cutroom.studio.view.v3",
+      "view_type_id": "cutroom.studio.view.v4",
       "title": "Cutroom Studio",
-      "description": "Arrange media on a timeline, apply effects, titles and shapes, and render in the browser. Projects and media assets are Branespace records. The File menu opens and saves Cutroom project files on your computer and the Render sheet exports the finished MP4; Branespace confirms every file action. Rendering runs in a worker. With a conversation open beside the Studio, the Branespace Agent can read a description of the open cut and stage a title as a preview. You confirm who receives the description first, and only your Apply changes the cut.",
+      "description": "Edit video on a timeline with effects, titles and shapes, and render an MP4 on your computer.",
       "script_path": "web/cutroom.js",
       "style_path": "web/cutroom.css",
       "bridge_version": 6,

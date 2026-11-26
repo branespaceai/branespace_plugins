@@ -33,7 +33,7 @@ const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(
 const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
 const HOST = "branespace.sandbox_view.host.v1";
 const PLUGIN_ID = "ai.branespace.cutroom";
-const VIEW_TYPE_ID = "cutroom.studio.view.v3";
+const VIEW_TYPE_ID = "cutroom.studio.view.v4";
 const APP = "branespace.sandbox_view.bridge.v6";
 const DIGEST = "sha256:" + "0".repeat(64);
 // File host (bridge v5 and later), simulated: destination tokens map to a FileSystemFileHandle when the browser has pickers, else null.

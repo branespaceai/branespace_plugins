@@ -141,8 +141,8 @@ class ManifestTests(unittest.TestCase):
         # A failure here means: give the changed view a new id, retire the old one below and
         # pin the new declaration. Do not re-pin a changed declaration under a published id.
         published = {
-            "cutroom.studio.view.v3": (
-                "496c14dd6c7c9ff5f2d708640c56b12b9a70ea3e34d51cfdac1bed98a8c04c20"
+            "cutroom.studio.view.v4": (
+                "9aafba2a616700f5db9aaa900b6d46a792ecf5e36950c0cd402c9d70ebb49053"
             ),
             "cutroom.project_card.contextual.v1": (
                 "9fb7cfd7278a513564fd0f2e1af8e62ae6f855970c926ed0406d0123e8da4885"
@@ -154,7 +154,11 @@ class ManifestTests(unittest.TestCase):
                 "f35dacd70358edc5143e62d9ed0c641e61c685cc9053765658eef73c355e9f19"
             ),
         }
-        retired = {"cutroom.studio.view.v1", "cutroom.studio.view.v2"}
+        retired = {
+            "cutroom.studio.view.v1",
+            "cutroom.studio.view.v2",
+            "cutroom.studio.view.v3",
+        }
         declared = {
             view["view_type_id"]: hashlib.sha256(
                 json.dumps(view, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
@@ -163,6 +167,19 @@ class ManifestTests(unittest.TestCase):
         }
         self.assertEqual(declared, published)
         self.assertFalse(retired & set(declared))
+
+    def test_the_view_menu_text_stays_as_short_as_its_neighbours(self) -> None:
+        # The Shell prints the workspace view's description under its title in "+ View".
+        # 0.7.2 put a 543-character paragraph there, beside apps that use 72 to 165 characters.
+        # The menu fits about 54 characters a line, so 110 keeps the text to the two lines that
+        # Simple CRM and Simple ERP use. The consent card lists records, files and the worker
+        # itself, so this text only says what the Studio is. Rewording it needs a new view id
+        # (see the test above).
+        view = manifest()["view_types"][0]
+        self.assertEqual(view["view_type_id"], VIEW_TYPE_ID)
+        self.assertEqual(view["placement"], "workspace")
+        self.assertLessEqual(len(view["description"]), 110)
+        self.assertNotRegex(view["description"], r"[\r\n]")
 
     def test_record_types_use_closed_integer_only_schemas(self) -> None:
         value = manifest()

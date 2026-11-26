@@ -11,13 +11,14 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 # The workspace view uses the ADR-153 v6 application profile: physical files, a worker and the
-# Agent's live document. Core fixes a view id's declaration for a home's whole history, so a
-# change to the bridge version or to agent_access needs a new id (v2 was the bridge v5 view).
-VIEW_TYPE_ID = "cutroom.studio.view.v3"
+# Agent's live document. Core fixes a view id's declaration for a home's whole history, so any
+# change to it needs a new id: v2 was the bridge v5 view, v3 the first v6 view (0.7.2), and v4
+# only shortens the description, which the Shell prints under the title in "+ View".
+VIEW_TYPE_ID = "cutroom.studio.view.v4"
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
 WORKER_RESOURCE_ID = "render.worker"
@@ -671,15 +672,13 @@ def manifest() -> dict[str, Any]:
             {
                 "view_type_id": VIEW_TYPE_ID,
                 "title": PLUGIN_NAME,
+                # "+ View" prints this under the title. Keep it to the two lines its neighbours
+                # use there (about 100 characters); the consent card lists records, files and
+                # the worker itself. Say only what stays true across releases: the text is part
+                # of the view's identity, so every rewording costs a new view id.
                 "description": (
-                    "Arrange media on a timeline, apply effects, titles and shapes, and "
-                    "render in the browser. Projects and media assets are Branespace "
-                    "records. The File menu opens and saves Cutroom project files on your "
-                    "computer and the Render sheet exports the finished MP4; Branespace "
-                    "confirms every file action. Rendering runs in a worker. With a "
-                    "conversation open beside the Studio, the Branespace Agent can read a "
-                    "description of the open cut and stage a title as a preview. You confirm "
-                    "who receives the description first, and only your Apply changes the cut."
+                    "Edit video on a timeline with effects, titles and shapes, and render an "
+                    "MP4 on your computer."
                 ),
                 "script_path": SCRIPT_PATH,
                 "style_path": STYLE_PATH,
