@@ -2,8 +2,8 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { Button, Icon, PieChart, Select, Tabs, TextField } from "@brane-uikit";
 import type { ContextBridge } from "../contextual/bridge";
 import {
-  display, filterRows, groupCounts, hasPartialResults, label, readQueryResult, recordLabels, recordNameField,
-  tableColumns, type QueryResult,
+  display, displayValue, filterRows, groupCounts, hasPartialResults, initialGroup, label, readQueryResult,
+  recordLabels, recordNameField, tableColumns, visibleColumns, type QueryResult,
 } from "./model";
 
 export function QueryResultApp(props: { bridge: ContextBridge }) {
@@ -15,7 +15,7 @@ export function QueryResultApp(props: { bridge: ContextBridge }) {
   const [tab, setTab] = createSignal("chart");
   let alive = true, loading = false;
 
-  const columns = createMemo(() => tableColumns(result()?.columns ?? []));
+  const columns = createMemo(() => tableColumns(visibleColumns(result()?.columns ?? [])));
   const rows = createMemo(() => filterRows(result()?.rows ?? [], search(), group(), category()?.id, sort(), descending()));
   const groups = createMemo(() => groupCounts(filterRows(result()?.rows ?? [], search(), group(), undefined, sort(), false), group()));
   const chart = createMemo(() => groupCounts(rows(), group()).map((entry, index) => ({
@@ -52,9 +52,7 @@ export function QueryResultApp(props: { bridge: ContextBridge }) {
       if (!alive) return;
       const data = readQueryResult(response.result);
       setResult(data);
-      const initial = ["lifecycle_stage", "billing_city", "city", "industry", "status"]
-        .find(field => data.columns.includes(field)) ?? data.columns[0] ?? "";
-      setGroup(initial); setSort(tableColumns(data.columns)[0] ?? ""); setCategory(undefined);
+      setGroup(initialGroup(data, columns())); setSort(columns()[0] ?? ""); setCategory(undefined);
     } catch {
       if (alive) { setResult(undefined); setError("This CRM query snapshot could not be read. Reopen its card to check access."); }
     } finally { loading = false; }
@@ -112,8 +110,8 @@ export function QueryResultApp(props: { bridge: ContextBridge }) {
                 </For>
               </div>
             </Show>
-            <Show when={data().columns.length > 1}>
-              <Select class="br-field" options={data().columns} value={group()}
+            <Show when={columns().length > 1}>
+              <Select class="br-field" options={columns()} value={group()}
                 onChange={value => { if (value) { setGroup(value); setCategory(undefined); } }}
                 disallowEmptySelection placement="bottom-start" sameWidth
                 itemComponent={item => <Select.Item item={item.item} class="br-menu-item">
@@ -147,7 +145,7 @@ export function QueryResultApp(props: { bridge: ContextBridge }) {
                 </For></tr></thead>
                 <tbody><For each={rows()} fallback={<tr><td colSpan={columns().length}>{emptyMessage()}</td></tr>}>
                   {row => <tr><For each={columns()}>{field => <td>{field === recordNameField(data().record_type_id) && row.values[field] == null
-                    ? "Name unavailable" : display(row.values[field])}</td>}</For></tr>}
+                    ? "Name unavailable" : display(displayValue(row, field))}</td>}</For></tr>}
                 </For></tbody>
               </table>
             </div>

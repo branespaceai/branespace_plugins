@@ -17,11 +17,42 @@ export function recordLabels(recordTypeId: string) {
 export function hasPartialResults(data: QueryResult): boolean {
   return !data.scan_complete || data.has_more || data.truncated || data.rows.length < data.matched_in_window;
 }
-export function tableColumns(columns: readonly string[]): readonly string[] {
+const referenceNames = new Map([
+  ["account_id", "name"], ["primary_account_id", "name"], ["opportunity_id", "name"],
+  ["contact_id", "full_name"], ["primary_contact_id", "full_name"],
+]);
+function referenceNameColumn(field: string): string | undefined {
+  const name = referenceNames.get(field.slice(field.lastIndexOf(".") + 1));
+  return name && `${field}.${name}`;
+}
+function capturedName(row: QueryRow, column: string): string | undefined {
+  const name = row.values[column];
+  return typeof name === "string" && name.trim() ? name : undefined;
+}
+export function visibleColumns(columns: readonly string[]): string[] {
+  const joinedNames = new Set(columns.map(referenceNameColumn));
+  return columns.filter(field => !joinedNames.has(field));
+}
+export function displayValue(row: QueryRow, field: string): Cell {
+  const cell = row.values[field] ?? null;
+  const nameColumn = referenceNameColumn(field);
+  if (cell === null || !nameColumn) return cell;
+  return capturedName(row, nameColumn) ?? "Name unavailable";
+}
+export function initialGroup(data: QueryResult, columns: readonly string[]): string {
+  const named = columns.filter(field => {
+    const joined = referenceNameColumn(field);
+    return !joined || data.rows.some(row => capturedName(row, joined));
+  });
+  return ["lifecycle_stage", "billing_city", "city", "industry", "status", "account_id", "account_id.name", "stage"]
+    .find(field => named.includes(field)) ?? named[0] ?? columns[0] ?? "";
+}
+export function tableColumns(columns: string[]): string[] {
   const name = ["full_name", "name", "relationship_name", "subject", "title"].find(field => columns.includes(field));
   return name && name !== columns[0] ? [name, ...columns.filter(field => field !== name)] : columns;
 }
-export const label = (value: string) => value.replaceAll("_id.", " ").replaceAll("_", " ")
+export const label = (value: string) => (referenceNameColumn(value) ? value.slice(0, -3) : value)
+  .replaceAll("_id.", " ").replaceAll("_", " ")
   .replaceAll(".", " · ").replace(/^./, char => char.toUpperCase());
 export const display = (value: Cell | undefined) => value === null || value === undefined ? "Not set" : String(value);
 const integer = (value: unknown, max: number) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
@@ -69,11 +100,17 @@ export function recordNameField(type: string): string | undefined {
     case "crm.query_report.v2": return "title";
   }
 }
+function categoryId(row: QueryRow, field: string): string {
+  const cell = row.values[field] ?? null;
+  const joined = referenceNameColumn(field);
+  if (cell !== null && joined && !capturedName(row, joined)) return "unavailable";
+  return JSON.stringify(cell);
+}
 export function groupCounts(rows: readonly QueryRow[], field: string) {
   const groups = new Map<string, { id: string; label: string; value: number }>();
   for (const row of rows) {
-    const cell = row.values[field] ?? null, id = JSON.stringify(cell);
-    const entry = groups.get(id) ?? { id, label: display(cell), value: 0 };
+    const id = categoryId(row, field);
+    const entry = groups.get(id) ?? { id, label: display(displayValue(row, field)), value: 0 };
     entry.value++; groups.set(id, entry);
   }
   return [...groups.values()].sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
@@ -81,9 +118,9 @@ export function groupCounts(rows: readonly QueryRow[], field: string) {
 export function filterRows(rows: readonly QueryRow[], search: string, field: string, category: string | undefined, sort: string, descending: boolean) {
   const folded = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
   const query = folded(search.trim());
-  return rows.filter(row => (!query || Object.values(row.values).some(value => folded(display(value)).includes(query))) &&
-    (category === undefined || JSON.stringify(row.values[field] ?? null) === category)).sort((a, b) => {
-      const left = a.values[sort], right = b.values[sort];
+  return rows.filter(row => (!query || Object.keys(row.values).some(key => folded(display(displayValue(row, key))).includes(query))) &&
+    (category === undefined || categoryId(row, field) === category)).sort((a, b) => {
+      const left = displayValue(a, sort), right = displayValue(b, sort);
       const delta = typeof left === "number" && typeof right === "number" ? left - right : display(left).localeCompare(display(right), undefined, { numeric: true });
       return (descending ? -delta : delta) || a.record_id.localeCompare(b.record_id);
     });

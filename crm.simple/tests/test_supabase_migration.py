@@ -47,6 +47,7 @@ class SupabaseMigrationContractTests(unittest.TestCase):
                 "20261125221414_query_result_card_release.sql",
                 "20261126004106_query_result_search_release.sql",
                 "20261126012703_query_result_record_names.sql",
+                "20261126215159_query_result_display_names.sql",
             ),
         )
         self.assertEqual(hashlib.sha256(MIGRATION_PATH.read_bytes()).hexdigest(), BASELINE_SHA256)

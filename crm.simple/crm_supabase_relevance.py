@@ -210,14 +210,14 @@ def _validate_crm_authority_scope(scope: Mapping[str, Any]) -> None:
         authority["mode_id"] == "supabase",
         authority["authority_id"] == CRM_SUPABASE_RELEVANCE_AUTHORITY_ID,
         source["plugin_id"] == CRM_PLUGIN_ID,
-        source["plugin_version"] == "0.7.3",
+        source["plugin_version"] == "0.7.4",
         source["runtime"]["kind"] == "artifact",
         scope["settings"]["kind"] == "revision",
         scope["connection"]["kind"] == "bound",
         provider["provider_id"] == CRM_SUPABASE_RELEVANCE_PROVIDER_ID,
         provider["plugin_id"] == CRM_PLUGIN_ID,
         provider["provider_class"] == "cloud_api",
-        provider["plugin_version"] == "0.7.3",
+        provider["plugin_version"] == "0.7.4",
         provider["manifest_digest"] == source["manifest_digest"],
         scope["contract"]
         == {

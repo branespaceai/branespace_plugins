@@ -163,3 +163,56 @@ it("uses the original name if present and never guesses a missing or misaligned 
   expect(misaligned.rows.map(row => row.values.full_name)).toEqual(["Original name", null, null]);
   expect(readQueryResult({ ...context(data()), record_labels: ["Wrong", "Wrong", "Wrong"] }).rows[0].values.full_name).toBe("Zoë Novák");
 });
+
+it("uses captured account names for grouping, filtering, sorting and the table", async () => {
+  const value = data();
+  value.record_type_id = "crm.opportunity.v1";
+  value.columns = ["account_id", "account_id.name", "name", "stage"];
+  value.rows = ["North", "Harbour"].map((account, i) => ({
+    record_id: uuid(i), revision: 1,
+    values: { account_id: uuid(i + 10), "account_id.name": account, name: i ? "Renewal" : "Expansion", stage: "proposal" },
+  }));
+  value.scanned = value.matched_in_window = value.selected_count = 2;
+  const bridge = await mount(value);
+  expect(document.querySelector("h1")?.textContent).toBe("Opportunities by account");
+  expect(button("North · 1")).toBeDefined();
+  expect(document.body.textContent).not.toMatch(/00000000-|account id/i);
+  button("Harbour · 1").click();
+  button("Table").click();
+  expect([...document.querySelectorAll("th")].map(cell => cell.textContent?.trim())).toEqual(["Name", "Account", "Stage"]);
+  expect([...document.querySelectorAll("td")].map(cell => cell.textContent)).toEqual(["Renewal", "Harbour", "proposal"]);
+  button("Clear filters").click();
+  button("Account").click();
+  expect([...document.querySelectorAll("td:first-child")].map(cell => cell.textContent)).toEqual(["Renewal", "Expansion"]);
+  const input = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  input.value = "north"; input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect([...document.querySelectorAll("td")].map(cell => cell.textContent)).toEqual(["Expansion", "North", "proposal"]);
+  input.value = uuid(10); input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(document.querySelector("tbody")?.textContent).toBe("No opportunities match these filters.");
+  expect(bridge.request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unresolved reference distinct from an unset one and uses an available grouping", async () => {
+  const value = data();
+  value.record_type_id = "crm.activity.v1"; value.columns = ["contact_id", "subject"];
+  value.rows = [uuid(11), null].map((contact, i) => ({
+    record_id: uuid(i), revision: 1, values: { contact_id: contact, subject: i ? "Call" : "Visit" },
+  }));
+  value.scanned = value.matched_in_window = value.selected_count = 2;
+  await mount(value);
+  expect(document.querySelector("h1")?.textContent).toBe("Activities by subject");
+  button("Table").click();
+  expect([...document.querySelectorAll("tbody td")].map(cell => cell.textContent)).toEqual(["Call", "Not set", "Visit", "Name unavailable"]);
+  expect(document.body.textContent).not.toContain(uuid(11));
+});
+
+it("keeps distinct named accounts with the same name and groups only unresolved names together", () => {
+  const rows = ["North", "North", null, null].map((name, index) => ({
+    record_id: uuid(index), revision: 1, values: { account_id: uuid(index + 10), "account_id.name": name },
+  }));
+  const groups = groupCounts(rows, "account_id");
+  expect(groups.map(group => [group.label, group.value])).toEqual([["Name unavailable", 2], ["North", 1], ["North", 1]]);
+  for (const group of groups) {
+    expect(filterRows(rows, "", "account_id", group.id, "", false)).toHaveLength(group.value);
+  }
+});
