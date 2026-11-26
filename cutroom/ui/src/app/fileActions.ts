@@ -1,4 +1,4 @@
-import { createMemo, createSignal, type Accessor } from "solid-js";
+import { batch, createMemo, createSignal, type Accessor } from "solid-js";
 import { emptyTimeline, type TimelineDocument } from "../timeline/model";
 import { sameCut, storedProblem, toStored } from "../timeline/storage";
 import type { BraneView } from "../types/braneView";
@@ -20,7 +20,7 @@ export interface FileActions {
 }
 
 /**
- * The File menu's work over the v5 host's physical files. A destination token is held only after `saved` or
+ * The File menu's work over the application host's physical files. A destination token is held only after `saved` or
  * `opened`, used by Save, replaced by Save As and released when no longer used. `download_started` is the
  * browser fallback and is never counted as a save; `cancelled`, `refused` and `outcome_unknown` keep the cut
  * and are reported; nothing is retried on its own.
@@ -60,10 +60,13 @@ export function createFileActions(view: BraneView, studio: Accessor<StudioHandle
     newCut() {
       const handle = studio();
       if (busy() || !handle) return;
-      handle.timeline.openCut(emptyTimeline(handle.timeline.document().settings));
-      handle.select({ kind: "none" });
       const previous = target; target = undefined; release(previous);
-      setFileName(null); setSavedCut(null);
+      // One batch, so whoever follows the cut (the Agent's document) sees the new cut together with its name.
+      batch(() => {
+        handle.timeline.openCut(emptyTimeline(handle.timeline.document().settings));
+        handle.select({ kind: "none" });
+        setFileName(null); setSavedCut(null);
+      });
       report("New cut. The previous cut is one Undo away.");
     },
     open: () => guarded(async () => {
@@ -73,9 +76,11 @@ export function createFileActions(view: BraneView, studio: Accessor<StudioHandle
       const result = await view.files.open();
       if (result.outcome !== "opened") { report(fileOutcomeMessage(result.outcome, null), outcomeIsTrouble(result.outcome)); return; }
       const document = await readProjectFile(result.blob);
-      handle.timeline.openCut(document);
-      handle.select({ kind: "none" });
-      adopt(result.target, result.name, document);
+      batch(() => {
+        handle.timeline.openCut(document);
+        handle.select({ kind: "none" });
+        adopt(result.target, result.name, document);
+      });
       const offline = handle.timeline.offlineMedia().length;
       report(`Opened ${result.name}: ${document.clips.length} clips${offline ? `; ${offline} media files are offline until you open them` : ""}.`);
     }, "The file could not be opened."),

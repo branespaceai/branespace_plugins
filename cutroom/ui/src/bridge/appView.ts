@@ -15,7 +15,7 @@ function errorCode(error: unknown): string | undefined {
 }
 
 /**
- * The Studio's record bridge over the ADR-153 v5 application host. `window.braneView` owns the handshake, the
+ * The Studio's record bridge over the ADR-153 application host. `window.braneView` owns the handshake, the
  * envelope and the request identities; this validates every result the way the v1 client did, and treats an
  * invalid result as a broken host: the view closes rather than showing data it cannot vouch for.
  */

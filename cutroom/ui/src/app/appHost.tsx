@@ -15,7 +15,7 @@ import { createWorkspaceHost } from "./workspaceHost";
 export const WORKER_RESOURCE = "render.worker";
 
 /**
- * The Studio in the ADR-153 v5 application host: the record workspace, a File menu over the person's own files
+ * The Studio in the ADR-153 application host (bridge v6): the record workspace, a File menu over the person's own files
  * and a render worker. Every file action is confirmed by the Shell; the Studio only asks.
  */
 export function createAppHost(view: BraneView): StudioHost {
@@ -42,21 +42,38 @@ export function createAppHost(view: BraneView): StudioHost {
   }
   const item = (label: string, enabled: boolean, run: () => void) =>
     <DropdownMenu.Item class="br-menu-item" disabled={files.busy() || !enabled} onSelect={run}>{label}</DropdownMenu.Item>;
+  // The Shell opens this window's own conversation only from a person's action in the app, so the menu item calls it
+  // directly. A Shell without the call shows its own Open conversation button; the item stays disabled there.
+  const agent = view.agent;
+  const openConversation = typeof agent?.openConversation === "function" ? () => agent.openConversation!() : null;
   return {
     ...base,
     attach(handle) { setStudio(handle); base.attach(handle); },
-    menu: () => <DropdownMenu placement="bottom-start" gutter={4}>
-      <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="studio-workspace-trigger" aria-label="File menu" title="File">
-        <Icon name="folder" />File<Icon name="chevron" />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal><DropdownMenu.Content class="br-popup br-menu studio-workspace-menu" aria-label="File">
-        {item("New cut", true, files.newCut)}
-        {item("Open project file…", files.allowed("open"), () => void files.open())}
-        <DropdownMenu.Separator class="br-menu-separator" />
-        {item("Save", files.allowed("save"), () => void files.save(false))}
-        {item("Save As…", files.allowed("save"), () => void files.save(true))}
-      </DropdownMenu.Content></DropdownMenu.Portal>
-    </DropdownMenu>,
+    documentLabel: () => files.fileName() ?? "Untitled cut",
+    menu: () => <>
+      <DropdownMenu placement="bottom-start" gutter={4}>
+        <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="studio-workspace-trigger" aria-label="File menu" title="File">
+          <Icon name="folder" />File<Icon name="chevron" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal><DropdownMenu.Content class="br-popup br-menu studio-workspace-menu" aria-label="File">
+          {item("New cut", true, files.newCut)}
+          {item("Open project file…", files.allowed("open"), () => void files.open())}
+          <DropdownMenu.Separator class="br-menu-separator" />
+          {item("Save", files.allowed("save"), () => void files.save(false))}
+          {item("Save As…", files.allowed("save"), () => void files.save(true))}
+        </DropdownMenu.Content></DropdownMenu.Portal>
+      </DropdownMenu>
+      <DropdownMenu placement="bottom-start" gutter={4}>
+        <DropdownMenu.Trigger as={Button} variant="quiet" size="small" class="studio-workspace-trigger" aria-label="AI menu">
+          <Icon name="spark" />AI<Icon name="chevron" />
+        </DropdownMenu.Trigger>
+        {/* When the Shell has already moved focus to the conversation, the closing menu must not pull it back to the trigger. */}
+        <DropdownMenu.Portal><DropdownMenu.Content class="br-popup br-menu studio-workspace-menu" aria-label="AI"
+          onCloseAutoFocus={(event: Event) => { if (!document.hasFocus()) event.preventDefault(); }}>
+          <DropdownMenu.Item class="br-menu-item" disabled={!openConversation} onSelect={() => openConversation?.()}>Open Conversation</DropdownMenu.Item>
+        </DropdownMenu.Content></DropdownMenu.Portal>
+      </DropdownMenu>
+    </>,
     render,
     ...(files.allowed("export") ? { exportFile } : {}),
     footer: () => <span>{files.fileName() ?? "Unsaved cut"}{files.dirty() ? " · unsaved changes" : ""} · File › Save keeps the cut as a project file on your computer.</span>,

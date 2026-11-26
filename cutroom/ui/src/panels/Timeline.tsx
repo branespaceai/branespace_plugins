@@ -38,6 +38,8 @@ export interface TimelineProps {
   onShowProperty: (property: AnimatedProperty) => void;
   /** Asks the app to choose a file for offline media; a clip shows the action while its media is offline. */
   onRelink?: (mediaId: string) => void;
+  /** A title the Agent staged and the person has not applied: drawn dashed where it would land, never editable. */
+  preview?: Accessor<{ track: number; start_us: number; duration_us: number; text: string } | undefined>;
   frame?: FrameState;
 }
 const SNAP_PX = 8;
@@ -54,7 +56,9 @@ export function Timeline(props: TimelineProps) {
   let scroller: HTMLDivElement | undefined;
   const settings = () => props.document().settings;
   const duration = createMemo(() => timelineDuration(props.document()));
-  const visibleSeconds = createMemo(() => Math.max(30, Math.ceil(duration() / 1_000_000) + 10));
+  /** What the lanes must have room for: the cut, and a staged title that may lie beyond its end. */
+  const extent = createMemo(() => { const ghost = props.preview?.(); return Math.max(duration(), ghost ? ghost.start_us + ghost.duration_us : 0); });
+  const visibleSeconds = createMemo(() => Math.max(30, Math.ceil(extent() / 1_000_000) + 10));
   const contentWidth = () => visibleSeconds() * pps();
   const toPx = (time_us: number) => (time_us / 1_000_000) * pps();
   const toUs = (px: number) => Math.max(0, Math.round((px / pps()) * 1_000_000));
@@ -267,6 +271,10 @@ export function Timeline(props: TimelineProps) {
                   onPointerDown={(event) => startKeyframeDrag(event, clip, property(), frame)} />}</For>
               </div>}</Show></>;
             }}</For>
+            <Show when={props.preview?.()?.track === index() ? props.preview!() : undefined}>{(ghost) => <div class="studio-clip studio-clip-ghost" data-kind="title" aria-hidden="true"
+              style={{ left: `${toPx(ghost().start_us)}px`, width: `${Math.max(2, toPx(ghost().duration_us))}px` }}>
+              <span class="studio-clip-bar"><StudioIcon name="text" /><span class="studio-clip-name">{ghost().text}</span></span>
+            </div>}</Show>
           </div>
         </div>}</For>
         <div class="studio-playhead" style={{ left: `${HEAD_WIDTH_PX + toPx(props.playhead())}px` }} aria-hidden="true" />

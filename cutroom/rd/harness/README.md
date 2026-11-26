@@ -5,7 +5,7 @@ bundles without running Core or the Shell. `host.html` is a verbatim copy
 of Core `shell/web/public/plugin-view-host.html` (the v1 to v4 frame
 bootstrap with its CSP meta tag). `app-host.html` is a copy of Core
 `shell/web/public/plugin-worker-app-host.html` with
-`plugin-app-bootstrap.js` inlined (the v5 application host) and three
+`plugin-app-bootstrap.js` inlined (the v5 and v6 application host) and three
 patches so it runs outside the Shell's fixed paths: the CSP admits the
 inline script instead of the bootstrap's hash, and the two
 `location.pathname` checks are constants. Refresh both copies when Core
@@ -21,7 +21,7 @@ changes them.
 
 Serve the plugin root, then open `/rd/harness/index.html` (probe, srcdoc),
 `/rd/harness/index-url.html` (probe, exact frame) or
-`/rd/harness/studio.html` (Cutroom Studio bundle from `web/` in the v5
+`/rd/harness/studio.html` (Cutroom Studio bundle from `web/` in the v6
 application host, add `?frame=url` for a URL-sourced frame in Chrome, or
 `?files=1` for a
 same-origin test frame with a toolbar that generates a PNG and a WAV in
@@ -39,8 +39,13 @@ only in that page), serves `web/render_worker.js` for `assets.read`,
 and simulates the Shell's file dialog for `files.open`, `files.save`,
 `files.export` and `files.release`: a bar with Confirm and Cancel, then
 the browser's own pickers where it has them (Chrome) or a file input and
-a download, reported as `download_started`. It is not Core and grants
-nothing.
+a download, reported as `download_started`. Its **Agent (simulated)**
+bar plays Core's part for the open cut over the v6 Agent calls:
+Describe reads a page, Propose stages a title on the revision of the
+last read (replacing a preview it knows of), Detach withdraws the
+preview; the replies and the document's label, revision and preview are
+shown, and `window.harnessAgent` offers the same calls to a script. No
+model and no consent are involved. It is not Core and grants nothing.
 
 `contextual.html` replays the v3 contextual protocol for the mini-apps:
 `?view=card` (project card), `?view=player` (media player) or

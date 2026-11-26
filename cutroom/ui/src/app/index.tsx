@@ -5,7 +5,7 @@ import { render } from "solid-js/web";
 import { StudioApplication } from "./appHost";
 
 applyTheme(document.documentElement, themeDefaults);
-// The v5 fixed host installs window.braneView before evaluating this bundle and owns the handshake; nothing to register here.
+// The fixed application host (bridge v6) installs window.braneView before evaluating this bundle and owns the handshake; nothing to register here.
 const view = window.braneView;
 let dispose: (() => void) | undefined;
 function mount() {
@@ -14,7 +14,7 @@ function mount() {
   if (!view) {
     const notice = document.createElement("p");
     notice.className = "br-error";
-    notice.textContent = "Cutroom Studio needs the Branespace application host (bridge v5).";
+    notice.textContent = "Cutroom Studio needs the Branespace application host (bridge v6).";
     root.append(notice);
     return;
   }

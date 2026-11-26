@@ -49,7 +49,8 @@ class AssetTests(unittest.TestCase):
             self.assertNotIn("mediabunny", text.casefold())
         studio = (ROOT / SCRIPT_PATH).read_text(encoding="utf-8")
         self.assertIn(VIEW_TYPE_ID, studio)
-        # The v5 host supplies window.braneView; the bundle asks it for files and the worker, not for a handshake.
+        # The application host supplies window.braneView; the bundle asks it for files and the
+        # worker, not for a handshake.
         self.assertIn("braneView", studio)
         self.assertIn(WORKER_RESOURCE_ID, studio)
         self.assertNotIn("branespace.sandbox_view.bridge.v1", studio)
@@ -76,6 +77,7 @@ class AssetTests(unittest.TestCase):
             "domain_records.read",
             "domain_records.present_create",
             "context.read",
+            "agent.opendocument",
             "domain_records.propose_update",
         ):
             self.assertIn(method, authored)

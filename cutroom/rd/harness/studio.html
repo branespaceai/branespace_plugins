@@ -10,6 +10,12 @@ button{font:inherit;padding:4px 8px} .bar[hidden]{display:none}
   <button id="seed">Seed sample records</button> <button id="clear">Clear records</button> <span id="count"></span></div>
 <div class="bar" id="fileDialog" hidden><strong>Host file dialog (simulated)</strong> <span id="fileDialogText"></span>
   <button id="fileConfirm">Confirm</button> <button id="fileCancel">Cancel</button></div>
+<div class="bar" id="agentBar"><strong>Agent (simulated)</strong> <span id="agentDoc">no document yet</span>
+  <label>offset <input id="agentOffset" type="number" min="0" value="0" style="width:5em"></label> <button id="agentDescribe">Describe</button>
+  <label>text <input id="agentText" value="Amber Table" style="width:11em"></label> <label>track <input id="agentTrack" type="number" min="0" max="7" value="0" style="width:3.5em"></label>
+  <label>start_us <input id="agentStart" type="number" min="0" value="3000000" style="width:8em"></label> <label>duration_us <input id="agentDuration" type="number" min="1" value="2000000" style="width:8em"></label>
+  <button id="agentPropose">Propose</button> <button id="agentDetach">Detach</button> <span id="agentState"></span></div>
+<pre id="agentOut" style="height:96px;font-size:11px"></pre>
 <div class="bar" id="filesBar" hidden><span>Test files (same-origin frame):</span>
   <button id="dropPng">Drop a test PNG</button> <button id="dropWav">Drop a test WAV</button>
   <label>Forward files from disk: <input id="forward" type="file" multiple></label> <span id="filesState"></span></div>
@@ -20,17 +26,17 @@ const params = new URLSearchParams(location.search);
 const frameMode = params.get("frame") === "url" ? "url" : "srcdoc";
 // files=1 relaxes the sandbox to allow-same-origin so this page can hand generated or chosen files to the bin; it is NOT the Shell's frame.
 const filesMode = params.get("files") === "1" && frameMode === "srcdoc";
-document.getElementById("mode").textContent = `bridge v5 · frame=${frameMode}${filesMode ? " files=1 (same-origin test frame, not the Shell's)" : ""} (add ?frame=url for a URL-sourced frame in Chrome, ?files=1 for test-file drops)`;
+document.getElementById("mode").textContent = `bridge v6 · frame=${frameMode}${filesMode ? " files=1 (same-origin test frame, not the Shell's)" : ""} (add ?frame=url for a URL-sourced frame in Chrome, ?files=1 for test-file drops)`;
 const logNode = document.getElementById("log");
 const log = (...parts) => { const line = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p)).join(" "); logNode.textContent += line + "\n"; logNode.scrollTop = logNode.scrollHeight; console.info("[harness]", line); };
 const random = () => { const bytes = new Uint8Array(24); crypto.getRandomValues(bytes); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 const toBase64 = (bytes) => { let text = ""; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(text); };
 const HOST = "branespace.sandbox_view.host.v1";
 const PLUGIN_ID = "ai.branespace.cutroom";
-const VIEW_TYPE_ID = "cutroom.studio.view.v2";
-const APP = "branespace.sandbox_view.bridge.v5";
+const VIEW_TYPE_ID = "cutroom.studio.view.v3";
+const APP = "branespace.sandbox_view.bridge.v6";
 const DIGEST = "sha256:" + "0".repeat(64);
-// v5 file host, simulated: destination tokens map to a FileSystemFileHandle when the browser has pickers, else null.
+// File host (bridge v5 and later), simulated: destination tokens map to a FileSystemFileHandle when the browser has pickers, else null.
 let workerSource = null;
 const targets = new Map();
 let targetSequence = 0;
@@ -190,7 +196,59 @@ function handleRequest(message, reply) {
   }
 }
 
-// ------------------------------------------------------------ frame protocol replay (bridge v5: the fixed application host)
+// ------------------------------------------------------------ Agent (bridge v6), simulated: this page plays Core's part for one open document
+// As in Core, a read carries no revision and returns the document's; a proposal carries the revision of the last read and the
+// preview it replaces; "stale" forgets the revision, so the next proposal is refused here until the document is read again.
+const agent = { port: null, epoch: null, label: null, revision: null, preview: null, busy: false };
+const agentOut = document.getElementById("agentOut");
+const agentShow = (...parts) => { agentOut.textContent = parts.map((p) => typeof p === "string" ? p : JSON.stringify(p, null, 1)).join(" "); };
+function agentState() {
+  document.getElementById("agentDoc").textContent = agent.label === null ? "no document" : `“${agent.label}” (epoch ${agent.epoch})`;
+  document.getElementById("agentState").textContent = `revision ${agent.revision ?? "unread"}, preview ${agent.preview ? agent.preview.slice(0, 8) : "none"}`;
+}
+function agentDocument(message) {
+  // A new announcement retires the earlier document: its revision and preview are gone with it.
+  Object.assign(agent, { epoch: message.epoch, label: message.label, revision: null, preview: null });
+  log("agent_document", message.epoch, message.label === null ? "(closed)" : JSON.stringify(message.label));
+  agentState();
+}
+function agentCall(operation, payload) {
+  if (!agent.port || agent.label === null) { agentShow("No open document."); return Promise.resolve(null); }
+  if (agent.busy) { agentShow("A call is already in flight."); return Promise.resolve(null); }
+  if (operation === "propose" && agent.revision === null) { agentShow({ status: "invalid", reason: "Read the current document before proposing a change." }, "(Core's answer; the app was not asked)"); return Promise.resolve(null); }
+  agent.busy = true;
+  const id = crypto.randomUUID(), proposing = operation === "propose";
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => finish({ status: proposing ? "outcome_unknown" : "unavailable", harness: "no reply in 10 s" }), 10000);
+    function finish(reply) {
+      clearTimeout(timer); channel.port1.close(); agent.busy = false;
+      if (reply.status === "described") { agent.revision = reply.revision; agent.preview = reply.preview_id; }
+      else if (reply.status === "previewed") agent.preview = id;
+      else if (reply.status === "stale") agent.revision = null;
+      log("agent", operation, "->", reply.status, reply.reason ?? "");
+      const shown = reply.status === "described" ? { ...reply, payload: JSON.parse(reply.payload) } : reply;
+      agentShow(shown.payload && typeof shown.payload.page === "string" ? { ...shown, payload: { page: JSON.parse(shown.payload.page) } } : shown);
+      agentState(); resolve(reply);
+    }
+    channel.port1.onmessage = (event) => finish(event.data);
+    agent.port.postMessage({ protocol: APP, kind: "agent_call", mount_nonce: agent.nonce, epoch: agent.epoch, operation, call_id: id,
+      payload: JSON.stringify(payload), revision: proposing ? agent.revision : null, replaces: proposing ? agent.preview : null }, [channel.port2]);
+  });
+}
+const agentNumber = (id) => Number(document.getElementById(id).value);
+document.getElementById("agentDescribe").addEventListener("click", () => agentCall("describe", { offset: agentNumber("agentOffset") }));
+document.getElementById("agentPropose").addEventListener("click", () => agentCall("propose",
+  { text: document.getElementById("agentText").value, track: agentNumber("agentTrack"), start_us: agentNumber("agentStart"), duration_us: agentNumber("agentDuration") }));
+document.getElementById("agentDetach").addEventListener("click", () => {
+  if (!agent.port || agent.label === null) return;
+  agent.port.postMessage({ kind: "agent_detach", protocol: APP, mount_nonce: agent.nonce, epoch: agent.epoch });
+  agent.preview = null; agentShow("Detached: the app discards a pending preview."); agentState();
+});
+// For scripted checks from the page's console or a driver.
+window.harnessAgent = { describe: (offset = 0) => agentCall("describe", { offset }), propose: (change) => agentCall("propose", change), state: () => ({ epoch: agent.epoch, label: agent.label, revision: agent.revision, preview: agent.preview }) };
+
+// ------------------------------------------------------------ frame protocol replay (bridge v6: the fixed application host)
 (async () => {
   const script = new Uint8Array(await (await fetch("/web/cutroom.js", { cache: "no-store" })).arrayBuffer());
   const style = new Uint8Array(await (await fetch("/web/cutroom.css", { cache: "no-store" })).arrayBuffer());
@@ -216,6 +274,7 @@ function handleRequest(message, reply) {
           const d = ev.data;
           if (!d || d.protocol !== APP || d.mount_nonce !== nonce) { log(stamp(), "invalid app message", d); return; }
           if (d.kind === "ready") { log(stamp(), "app ready"); return; }
+          if (d.kind === "agent_document") { agentDocument(d); return; }
           if (d.kind === "terminate") { log(stamp(), "app terminated"); return; }
           if (d.kind !== "request" || typeof d.request_id !== "string") { log(stamp(), "unexpected app message", d.kind); return; }
           log(stamp(), "request", d.request_id, d.method, d.record_type_id ?? d.resource_id ?? d.name ?? "");
@@ -223,6 +282,7 @@ function handleRequest(message, reply) {
           Promise.resolve().then(() => handleRequest(d, reply)).catch((error) => { log("handler error", String(error)); reply({ kind: "error", code: "internal_error", message: String(error) }); });
         };
         app.port1.start();
+        Object.assign(agent, { port: app.port1, nonce });
         control.port1.postMessage({ protocol: HOST, kind: "install", challenge, mount_nonce: nonce, view_type_id: VIEW_TYPE_ID, application_protocol: APP,
           file_access: ["open", "save", "export"], worker_access: true, script_bytes_base64: toBase64(script), style_bytes_base64: toBase64(style) }, [app.port2]);
       }

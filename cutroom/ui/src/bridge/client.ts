@@ -8,7 +8,7 @@ export class BridgeError extends Error {
 }
 /**
  * What the Studio asks of its host: record pages and documents, the host's forms, and the connection's lifecycle.
- * The v5 application host implements it in appView.ts over `window.braneView`; tests supply fakes.
+ * The application host implements it in appView.ts over `window.braneView`; tests supply fakes.
  */
 export interface StudioBridge {
   isReady(): boolean;

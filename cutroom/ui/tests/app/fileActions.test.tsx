@@ -1,5 +1,6 @@
 import { createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAgentPreview } from "../../src/app/agentPreview";
 import { createFileActions, type FileActions } from "../../src/app/fileActions";
 import { MAX_PROJECT_FILE_BYTES, projectFileName } from "../../src/app/files";
 import type { StudioHandle } from "../../src/app/host";
@@ -16,7 +17,7 @@ afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
 /** The host's file API as the fixed bootstrap exposes it; every outcome is scripted by the test. */
 function setup(label: string | null = "Trailer") {
   const files = { open: vi.fn(), save: vi.fn(), export: vi.fn(), release: vi.fn().mockResolvedValue({ outcome: "released" }) };
-  const view = { ready: Promise.resolve(), viewTypeId: "cutroom.studio.view.v2", fileAccess: ["export", "open", "save"], workerAccess: true, files,
+  const view = { ready: Promise.resolve(), viewTypeId: "cutroom.studio.view.v3", fileAccess: ["export", "open", "save"], workerAccess: true, files,
     readAsset: vi.fn(), createWorker: vi.fn(), request: vi.fn(), subscribeAppearance: vi.fn(), dispose: vi.fn() } as unknown as BraneView;
   const report = vi.fn();
   const select = vi.fn();
@@ -127,5 +128,42 @@ describe("project files", () => {
     expect(files.release).toHaveBeenCalledWith("o1");
     expect(actions.fileName()).toBeNull();
     expect(actions.dirty()).toBe(false);
+  });
+
+  it("gives the Agent an opened cut under its file's name, and keeps Open's own message when a preview goes with the old cut", async () => {
+    const files = { open: vi.fn(), save: vi.fn(), export: vi.fn(), release: vi.fn().mockResolvedValue({ outcome: "released" }) };
+    type Registered = { label: string; revision(): string; discardPreview(id: string): void; propose(change: object, call: object): unknown };
+    const registered: Registered[] = [];
+    // As the fixed host does: closing a document discards the preview it still holds.
+    const view = { ready: Promise.resolve(), files, agent: { openDocument(handlers: Registered) {
+      registered.push(handlers);
+      return { finishPreview: vi.fn(), close: () => handlers.discardPreview("staged") };
+    } } } as unknown as BraneView;
+    const report = vi.fn();
+    let actions!: FileActions;
+    createRoot((dispose) => {
+      disposers.push(dispose);
+      const timeline = createTimelineState({ sources: () => [], report });
+      const handle: StudioHandle = { timeline, selection: () => ({ kind: "none" }), select: vi.fn(), sessionMedia: () => [], addFiles: vi.fn(), report };
+      actions = createFileActions(view, () => handle, () => null);
+      // The application host's rule: the document is named after the open file, or it is untitled.
+      createAgentPreview(timeline, { label: () => actions.fileName() ?? "Untitled cut", report, view });
+    });
+    await Promise.resolve();
+    expect(registered.map((entry) => entry.label)).toEqual(["Untitled cut"]);
+    const first = registered[0]!;
+    expect(await first.propose({ text: "Staged", track: 0, start_us: 0, duration_us: 2_000_000 }, { revision: first.revision(), signal: new AbortController().signal, previewId: "staged" })).toEqual({ status: "previewed" });
+    files.open.mockResolvedValueOnce({ outcome: "opened", name: "teaser.cutroom.json", mediaType: "application/json",
+      blob: new Blob([JSON.stringify(toStored(cutWithTitle("From file")))], { type: "application/json" }), target: "o1" });
+    await actions.open();
+    await Promise.resolve();
+    // The cut and its name change in one step, so the Agent never sees the opened cut under the old name.
+    expect(registered.map((entry) => entry.label)).toEqual(["Untitled cut", "teaser.cutroom.json"]);
+    // The old cut's preview went with it; what Open reports (clips, offline media) is what stays on the status line.
+    expect(report).toHaveBeenLastCalledWith("Opened teaser.cutroom.json: 1 clips.", false);
+    actions.newCut();
+    await Promise.resolve();
+    expect(registered.map((entry) => entry.label)).toEqual(["Untitled cut", "teaser.cutroom.json", "Untitled cut"]);
+    expect(report.mock.calls.at(-1)![0]).toContain("New cut");
   });
 });

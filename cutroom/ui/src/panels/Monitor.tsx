@@ -1,5 +1,5 @@
 import { Button } from "@brane-uikit";
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import { formats } from "../app/config";
 import { isoVideo, sourceDuration, sourceHasAudio, sourceSize, type MediaSource } from "../media/source";
 import { Player, type PlayerState } from "../media/player";
@@ -28,6 +28,8 @@ export interface MonitorProps {
   playhead: Accessor<number>;
   onPlayhead: (time_us: number) => void;
   onController: (control: MonitorControl) => void;
+  /** Shown between the panel head and the picture (the Agent's preview bar): the picture shrinks, it is never covered. */
+  banner?: JSX.Element;
   frame?: FrameState;
 }
 
@@ -164,6 +166,7 @@ export function Monitor(props: MonitorProps) {
       <span class="studio-panel-sub studio-mono">{dimensions().width}×{dimensions().height}</span>
       <span class="studio-panel-tools"><FrameControls frame={props.frame} /></span>
     </header>
+    {props.banner}
     <div class="studio-monitor-stage" ref={stage}>
       <div class="studio-monitor-frame" style={frameSize()}>
         <canvas ref={canvas} width="640" height="360" role="img" aria-label={isProgram() ? "Program monitor" : "Source monitor"} />
