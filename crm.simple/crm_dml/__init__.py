@@ -26,7 +26,12 @@ def handle(request, context):
 
     certainty = "no_effect"
     try:
-        result = execute(request.payload["statement_json"], DomainRecordServiceV1(context))
+        presentation_names = {}
+        result = execute(
+            request.payload["statement_json"],
+            DomainRecordServiceV1(context),
+            presentation_names=presentation_names,
+        )
         certainty = "no_effect"
         if result["status"] == "mutation_result":
             state = result["result"]["result_state"]
@@ -39,7 +44,7 @@ def handle(request, context):
         response = {
             "schema_version": 1,
             "result_json": encode(result),
-            "presentation_json": selection_presentation(result),
+            "presentation_json": selection_presentation(result, presentation_names),
         }
     except DmlRejected as failure:
         if certainty != "no_effect":

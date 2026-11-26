@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 import re
 import sys
 import tomllib
@@ -226,7 +227,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
     def test_manifest_declares_exact_critical_contract_references(self) -> None:
         manifest = json.loads(EXPECTED_MANIFEST_PATH.read_text(encoding="utf-8"))
         self.assertEqual(EXPECTED_PLUGIN_ID, manifest["id"])
-        self.assertEqual("0.3.2", manifest["version"])
+        self.assertEqual("0.3.3", manifest["version"])
         self.assertEqual("provider", manifest["type"])
         self.assertEqual(
             "branespace_computer_local_macos.runtime:register",
@@ -303,6 +304,7 @@ class RepositoryBoundaryTests(unittest.TestCase):
         launcher_check.assert_called_once_with()
         self.assertEqual(1, len(registration.acquisitions))
         acquisition = registration.acquisitions[0]
+        self.assertEqual(os.access("/usr/bin/python3", os.X_OK), acquisition["confined_posix_folder_reads"])
         self.assertEqual(EXPECTED_PROVIDER_ID, acquisition["provider_id"])
         self.assertEqual(
             runtime.ARTIFACT_ACQUISITION_PROVIDER_ID, acquisition["acquisition_provider_id"]

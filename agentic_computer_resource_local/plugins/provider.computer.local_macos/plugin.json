@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.computer.local_macos",
   "name": "Local macOS Computer Provider",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "provider",
   "entrypoints": {
     "python": "branespace_computer_local_macos.runtime:register"

@@ -12,7 +12,7 @@ current behavior and development boundary.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_macos` (`0.3.2`) |
+| Plugin | `ai.branespace.provider.computer.local_macos` (`0.3.3`) |
 | Provider | `ai.branespace.provider.computer.local_macos.current_user` |
 | Capability | `computer.execute` |
 | Contract | `computer.execute.trusted_host.posix_argv.v1` |
@@ -46,6 +46,10 @@ Media metadata comes from common signatures or validated UTF-8 text, with
 `application/octet-stream` for other bytes. The provider does not interpret a
 model's supported formats or decode images. Model compatibility and exact
 disclosure authorization remain separate host-owned checks.
+
+With the macOS system Python available, Core can offer one approval for
+directory listings and local reads inside a selected folder for the current
+request. Sending an acquired file to a model still requires separate approval.
 
 ## Security boundary
 

@@ -3,8 +3,16 @@
 .query-result-app .report-table th { white-space:nowrap; }
 .query-result-app .report-table td { max-width:24rem; overflow-wrap:anywhere; }
 
-/* A particle is a compact visualization; secondary controls follow the data. */
 .query-result-app { padding: .75rem; }
-.query-result-app .report-coverage { margin: 0 0 .6rem; padding: .5rem .65rem; font-size: .75rem; }
+.query-result-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .65rem; margin-bottom: .65rem; }
+.query-result-heading h1 { margin: 0; color: var(--br-text); font-size: 1.0625rem; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.query-result-footnotes p { margin: .4rem 0 0; }
+.query-result-footnotes p:empty { display: none; }
 .query-result-app .report-overview { padding: .6rem; }
-.query-result-app .report-filters { margin-block-start: .9rem; }
+.query-result-search { padding: .65rem .75rem; border-block-end: 1px solid var(--br-border); }
+.query-result-filter-status { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; margin-block-start: .35rem; }
+.query-result-app .report-table-scroll { max-inline-size: 100%; }
+.query-result-app .report-table thead { position: sticky; inset-block-start: 0; }
+.query-result-app .report-table .report-sort { min-height: 2.1rem; }
+.query-result-app .report-table tbody tr:nth-child(even) { background: var(--br-inset); }
+.query-result-app .report-table caption { white-space: normal; }

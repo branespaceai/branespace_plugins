@@ -16,7 +16,7 @@ from branespace.plugin_api.memory.corpus_v1 import (
 )
 
 from . import strategy as values
-from .retention import infer_retention_structured
+from .retention import equivalent_wordings, infer_retention_structured
 
 
 def _generation(value):
@@ -199,13 +199,6 @@ def observe_structured(request, context):
                     _generation(generation), embedding.vector_space
                 )
             current = _receipt(context, database.observation())
-            if current.disposition == "retained":
-                if (
-                    current.generation_pin != retained_generation.generation_pin
-                    or _propositions(current) != propositions
-                ):
-                    raise values._failure()
-                return current
             if current.disposition == "declined":
                 return current
             items = tuple(
@@ -224,7 +217,21 @@ def observe_structured(request, context):
                     zip(propositions, embedding.encoded_vectors, strict=True)
                 )
             )
-            return database.retain(generation=retained_generation, items=items)
+            if current.disposition == "retained":
+                # Repeated facts may have been left out of this observation's receipt.
+                # IDs preserve their input ordinals. Check the winning writer's subset.
+                offered = {item.memory_id: item.proposition for item in items}
+                if (current.generation_pin != retained_generation.generation_pin
+                        or any(offered.get(item.memory_id) != item.proposition for item in current.items)):
+                    raise values._failure()
+                return current
+            retain_new = getattr(database, "retain_new", None)
+            if retain_new is None:
+                return database.retain(generation=retained_generation, items=items)
+            return retain_new(
+                generation=retained_generation, items=items,
+                equivalent_wordings=tuple(equivalent_wordings(item.proposition) for item in items),
+            )
 
         receipt = context.provider_database.with_transaction(commit)
         return values._observe_response(receipt.disposition)

@@ -7,7 +7,7 @@ Core. It does not answer the task, start an Agent, discover providers, or grant
 permissions.
 
 The plugin ID is `ai.branespace.profile.router`; its provider is
-`ai.branespace.profile.router.default`. Version 0.1.1 is an R&D candidate. The
+`ai.branespace.profile.router.default`. Version 0.1.2 is an R&D candidate. The
 classifier model is chosen from registered model providers; there is no built-in
 model, provider fallback, or keyword routing table. This plugin appears as
 **Branespace Task Router** in Modules and the routing Profile's Router selector.
@@ -111,3 +111,7 @@ The Shell displays context preparation on the routing attempt before a destinati
 turn exists. Summary inference uses the same exact classifier model with separate
 reviewed authority; an uncertain summary cannot become a fallback or an automatic
 retry. The preparation deadline is editable on the routing Profile.
+
+When a person shares a lasting personal detail, the classifier prefers a compatible
+configured destination that can save memories. The host also checks destination
+permissions at submission. Ordinary greetings use the configured routing guidance.

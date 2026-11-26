@@ -38,7 +38,7 @@ import { WARP_TYPES } from "../geometry/particles/warps";
 import { SHAPES } from "../geometry/shapes/parametric";
 import { followHostAppearance } from "../platform/host/appearance";
 import { AgentPreview } from "../changes/AgentPreview";
-import { COMPUTE_WORKER_RESOURCE, hostView, readyHost, type BraneView } from "../platform/host/view";
+import { COMPUTE_WORKER_RESOURCE, conversationOpener, hostView, readyHost, type BraneView } from "../platform/host/view";
 import { CommandPanel, type PanelTab } from "../panel/CommandPanel";
 import { pngOf, RenderError, renderImage, type RenderResult } from "../render/render";
 import { PathTracer, startTrace, type PathTrace, type TraceProgress } from "../render/trace";
@@ -497,6 +497,7 @@ export function App(props: { view?: BraneView }) {
     renderSetup: () => { editing.interrupt(); setDialog({ kind: "render_setup" }); },
     showLastRendering: () => { if (rendering()) setFrameOpen(true); },
     environment: () => { editing.interrupt(); setDialog({ kind: "environment" }); },
+    openConversation: () => conversationOpener(connected())?.(),
     toggleMaximize: () => setMaximized((current) => (current === undefined ? active() : undefined)),
     toggleGrid: () => setGridVisible((visible) => !visible),
     // An empty scene's extents are the home grid.
@@ -689,6 +690,7 @@ export function App(props: { view?: BraneView }) {
     activeCamera: cameras.cameraOf(active())?.name,
     hasCameras: sceneCameras().length > 0,
     materialEditorOpen: materialEditor(),
+    canOpenConversation: conversationOpener(connected()) !== undefined,
     trackViewOpen: trackView(),
     hasRendering: rendering() !== undefined,
     autoKey: session.autoKey(),

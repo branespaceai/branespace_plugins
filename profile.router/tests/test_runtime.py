@@ -38,7 +38,7 @@ class ProfileRouterRegistrationTests(unittest.TestCase):
     def test_manifest_matches_runtime_contract_and_closed_artifact_set(self):
         manifest = json.loads((ROOT / "plugin.json").read_text())
         self.assertEqual(manifest["id"], PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.2")
         self.assertEqual(manifest["name"], "Branespace Task Router")
         self.assertEqual(manifest["entrypoints"]["python"], "router_runtime.runtime:register")
         self.assertEqual(

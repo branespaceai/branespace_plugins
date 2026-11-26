@@ -50,7 +50,7 @@ _SOURCE_TEST_MODULES = (
     *_INSTALLED_TEST_MODULES,
     "test_local_vector_memory_core_acceptance",
 )
-_EXPECTED_TEST_COUNTS = {"installed": 67, "source": 71}
+_EXPECTED_TEST_COUNTS = {"installed": 68, "source": 72}
 _TEST_TIMEOUT_SECONDS = 180
 _RUFF_TIMEOUT_SECONDS = 60
 _PROCESS_CLEANUP_SECONDS = 5

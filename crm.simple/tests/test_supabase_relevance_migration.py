@@ -11,6 +11,7 @@ from crm_relevance_constants import (
     CRM_SUPABASE_RELEVANCE_ALGORITHM_DIGEST,
     CRM_SUPABASE_RELEVANCE_FACET_BUNDLE_DIGEST,
     CRM_SUPABASE_RELEVANCE_GENERATION_DIGEST,
+    CRM_SUPABASE_RELEVANCE_INDEX_GENERATION,
     CRM_SUPABASE_RELEVANCE_RANKING_SPACE_DIGEST,
     CRM_SUPABASE_RELEVANCE_REPRESENTATION_RECIPE_DIGEST,
     CRM_SUPABASE_RELEVANCE_RERANK_RULE_DIGEST,
@@ -499,6 +500,10 @@ class SupabaseRelevanceMigrationTests(unittest.TestCase):
         )
         self.assertEqual(request["route"]["source_plugin_version"], version)
         self.assertEqual(request["route"]["provider_plugin_version"], version)
+        self.assertEqual(
+            request["route"]["ranking"]["index_generation"], CRM_SUPABASE_RELEVANCE_INDEX_GENERATION
+        )
+        self.assertIn(f"where generation = {CRM_SUPABASE_RELEVANCE_INDEX_GENERATION};", fixture)
 
         def digest(value):
             encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

@@ -78,7 +78,19 @@ commands, captured-scope facade checks and remaining boundaries.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.memory.local_vector` (`0.2.4`).
+The Saved memories table shows 25 entries per page, supports text search and asks
+for confirmation before forgetting an exact revision. Observe keeps explicit
+lasting details and checks a batch of proposed facts against active facts in its
+own scope. It keeps the first wording for recognized equivalents. Different
+subjects, conflicting details and forgotten revisions have separate treatment.
+Older stored text participates without rebuilding vectors. The table groups identical
+entries in the same scope on the current page. Expand a group to review individual copies.
+
+Run the grid interaction test from this plugin directory with the Web Shell's existing
+test dependencies available to Node, for example
+`NODE_PATH=../../branespace/shell/web/node_modules node --test tests/manager.test.cjs`.
+
+Plugin identity: `ai.branespace.memory.local_vector` (`0.2.5`).
 
 | Capability | Provider |
 | --- | --- |

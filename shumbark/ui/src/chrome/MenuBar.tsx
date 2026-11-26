@@ -4,7 +4,7 @@ import { For, Show } from "solid-js";
 import type { Menu, MenuItem } from "./menus";
 
 /**
- * The main menu: File, Edit, Tools, Group, View, Model, Animation, Materials, Rendering, Help.
+ * The main menu: File, Edit, Tools, Group, View, Model, Animation, Materials, Rendering, AI, Help.
  * Kobalte's menu bar behaves like a desktop one: once a menu is open, moving the pointer over another title
  * opens that one, and the arrow keys move between menus.
  */

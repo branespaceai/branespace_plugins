@@ -1,7 +1,7 @@
 /** Help > System Check: measured facts about this browser, the host and the compute seam. */
 import type { ComputeClient } from "../platform/compute/client";
 import type { InfoRow } from "../dialogs/InfoDialogs";
-import type { BraneView } from "../platform/host/view";
+import { conversationOpener, type BraneView } from "../platform/host/view";
 import type { RendererInfo } from "../viewports/renderer";
 
 const ROUND_TRIP_BYTES = 1024 * 1024;
@@ -17,7 +17,8 @@ export interface SystemCheckInput {
 export async function runSystemCheck(input: SystemCheckInput): Promise<InfoRow[]> {
   const { view, renderer } = input;
   const rows: InfoRow[] = [
-    { label: "Branespace host", value: view ? `Workspace app (bridge v5), view ${view.viewTypeId}` : "Not connected" },
+    { label: "Branespace host", value: view ? `Workspace app (bridge v${view.agent ? 6 : 5}), view ${view.viewTypeId}` : "Not connected" },
+    { label: "AI conversation", value: conversationOpener(view) ? "Available from the AI menu" : view?.agent ? "Needs a newer Branespace" : "Not available" },
     { label: "File actions", value: view && view.fileAccess.length ? view.fileAccess.join(", ") : "None" },
     { label: "Workers", value: view?.workerAccess ? "Allowed for this view" : "Not available" },
     { label: "Graphics", value: renderer ? `WebGL2, ${renderer.renderer}` : "WebGL2 is not available" },

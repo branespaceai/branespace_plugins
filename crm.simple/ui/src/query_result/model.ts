@@ -1,13 +1,28 @@
 import { object } from "../contextual/bridge";
+import { recordTypes } from "../workspace/config";
 export const viewTypeId = "crm.simple.query_result.contextual.v1";
 export type Cell = string | number | boolean | null;
-export interface QueryRow { record_id: string; revision: number; values: Record<string, Cell> }
+export interface QueryRow { record_id: string; revision: number; values: Record<string, Cell>; record_label?: string }
 export interface QueryResult {
   schema_version: 1; record_type_id: string; columns: string[]; omitted_columns: string[]; rows: QueryRow[];
   source_corpus_revision: number; scanned: number; matched_in_window: number; selected_count: number;
   scan_complete: boolean; has_more: boolean; truncated: boolean;
 }
-export const label = (value: string) => value.replaceAll("_", " ").replaceAll(".", " · ").replace(/^./, char => char.toUpperCase());
+export function recordLabels(recordTypeId: string) {
+  const type = recordTypes.find(item => item.id === recordTypeId);
+  if (type) return type;
+  if (recordTypeId === "crm.query_report.v2") return { singular: "query report", plural: "Query reports" };
+  return { singular: "record", plural: "Records" };
+}
+export function hasPartialResults(data: QueryResult): boolean {
+  return !data.scan_complete || data.has_more || data.truncated || data.rows.length < data.matched_in_window;
+}
+export function tableColumns(columns: readonly string[]): readonly string[] {
+  const name = ["full_name", "name", "relationship_name", "subject", "title"].find(field => columns.includes(field));
+  return name && name !== columns[0] ? [name, ...columns.filter(field => field !== name)] : columns;
+}
+export const label = (value: string) => value.replaceAll("_id.", " ").replaceAll("_", " ")
+  .replaceAll(".", " · ").replace(/^./, char => char.toUpperCase());
 export const display = (value: Cell | undefined) => value === null || value === undefined ? "Not set" : String(value);
 const integer = (value: unknown, max: number) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 const identity = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -24,12 +39,35 @@ export function readQueryResult(value: unknown): QueryResult {
       new TextEncoder().encode(JSON.stringify(data)).length > 24 * 1024) throw new Error("The query snapshot has invalid coverage or columns.");
   const ids = new Set<string>();
   for (const row of data.rows) {
-    if (!object(row) || Object.keys(row).sort().join() !== "record_id,revision,values" || !identity(row.record_id) || ids.has(String(row.record_id)) || !integer(row.revision, Number.MAX_SAFE_INTEGER) || Number(row.revision) < 1 ||
+    if (!object(row) || Object.keys(row).sort().join() !== ("record_label" in row ? "record_id,record_label,revision,values" : "record_id,revision,values") ||
+        ("record_label" in row && !(typeof row.record_label === "string" && row.record_label.length > 0 && Array.from(row.record_label).length <= 256)) ||
+        !identity(row.record_id) || ids.has(String(row.record_id)) || !integer(row.revision, Number.MAX_SAFE_INTEGER) || Number(row.revision) < 1 ||
         !object(row.values) || Object.keys(row.values).sort().join() !== [...data.columns].sort().join() ||
         Object.values(row.values).some(cell => cell !== null && typeof cell !== "boolean" && !(typeof cell === "number" && Number.isSafeInteger(cell)) && !(typeof cell === "string" && Array.from(cell).length <= 256))) throw new Error("The query snapshot has invalid rows.");
     ids.add(String(row.record_id));
   }
-  return JSON.parse(JSON.stringify(data)) as QueryResult;
+  const result = JSON.parse(JSON.stringify(data)) as QueryResult;
+  const field = recordNameField(result.record_type_id);
+  if (!field || result.columns.includes(field)) return result;
+  const historical = value.record_labels;
+  const valid = Array.isArray(historical) && historical.length === result.rows.length &&
+    historical.every(name => name === null || (typeof name === "string" && name.length > 0 && Array.from(name).length <= 256));
+  const names = result.rows.map((row, index) => row.record_label ?? (valid ? historical[index] : null));
+  if (names.some(name => name !== null)) {
+    result.columns.push(field);
+    result.rows.forEach((row, index) => { row.values[field] = names[index]; });
+  }
+  return result;
+}
+export function recordNameField(type: string): string | undefined {
+  switch (type) {
+    case "crm.contact.v2": return "full_name";
+    case "crm.account.v1":
+    case "crm.opportunity.v1": return "name";
+    case "crm.contact_account_relationship.v1": return "relationship_name";
+    case "crm.activity.v1": return "subject";
+    case "crm.query_report.v2": return "title";
+  }
 }
 export function groupCounts(rows: readonly QueryRow[], field: string) {
   const groups = new Map<string, { id: string; label: string; value: number }>();

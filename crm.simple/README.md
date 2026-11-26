@@ -4,7 +4,7 @@
 It demonstrates that a plugin can contribute a meaningful application domain
 without placing CRM-specific behavior in Core or the Web Shell.
 
-Version 0.7.0 owns five related business record types without adding CRM vocabulary to
+Version 0.7.3 owns five related business record types without adding CRM vocabulary to
 Core: accounts, contacts, account-contact relationships, opportunities, and
 activities. Each type has immutable version branes, a closed bounded document
 schema, declared semantic fields, typed references, and four host-rendered CRUD
@@ -258,8 +258,13 @@ filename order with a Supabase database owner or migration role:
 5. `supabase/migrations/20260927095400_relevance_cosine_contract.sql`
 6. `supabase/migrations/20260927234831_query_reports_generation_2.sql`
 7. `supabase/migrations/20261018023713_typed_report_history_generation_3.sql`
+8. `supabase/migrations/20261125221414_query_result_card_release.sql`
+9. `supabase/migrations/20261126004106_query_result_search_release.sql`
+10. `supabase/migrations/20261126012703_query_result_record_names.sql`
 
-The final migration admits `crm.query_report.v2` and its new summary facet,
+Migrations eight through ten update the two semantic request validators for
+versions 0.7.1 through 0.7.3.
+The seventh migration admits `crm.query_report.v2` and its new summary facet,
 advances the fixed relevance functions to generation 3, and adds a private
 child table with exact contact-version foreign keys. Its trigger runs in the
 same remote transaction as the report write. Generation 3 uses the same
@@ -471,8 +476,7 @@ migrations explicitly before using this source release's remote relevance.
 
 ## Development: interactive results from ordinary SELECT
 
-The current development source uses `crm.records.dml.v4` while retaining the
-0.7.0 development package coordinate. Typed reports require the new explicit
+Version 0.7.3 uses `crm.records.dml.v4`. Typed reports require the new explicit
 remote provisioning above when Supabase mode is selected. Exact manifest,
 contract and runtime digests distinguish this revision; no release artifact or
 remote migration is published by this change. Refresh the installed source and
@@ -482,9 +486,14 @@ In local Core storage, each successful `select` may supply a bounded
 `presentation_json` snapshot to the installed v4 query-result view. The Related
 panel offers the actual returned rows as a chart and sortable table, independent
 of fuzzy relevance or indexing readiness. One renderer/source/conversation
-consent lets subsequent result cards open in that conversation. Group by a
-returned scalar field, choose a category, search, or sort; these controls neither
-write CRM records nor repeat the tool call.
+consent lets subsequent result cards open in that conversation. The chart title
+names the CRM records and their grouping. Partial results are labeled at the top,
+with coverage details below the controls. Typing in the search field opens the
+sortable table and shows matching rows. The first column identifies each record
+by its display name when available. New result cards retain the name from the
+selected revision. Older cards can show the name from that same local record
+revision, including after a rename. Switching back to Chart keeps the filter. All filtering,
+grouping, and sorting use the saved rows.
 
 The snapshot contains at most 50 rows, 12 scalar columns and 24 KiB. Long or
 structured columns and unsafe integers are omitted explicitly; partial scan,

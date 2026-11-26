@@ -9,7 +9,7 @@ const actions = new Proxy({}, { get: () => () => undefined }) as MenuActions;
 const state: MenuState = {
   busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
   activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: false, hasSelection: false, hasHidden: false, hasFrozen: false, canFetch: false,
-  hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
+  hasCameras: false, materialEditorOpen: false, canOpenConversation: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
   linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
   bars: { status_line: true, shelf: true, tool_box: true, command_panel: true },
 };
@@ -58,9 +58,20 @@ describe("keyboard", () => {
 });
 
 describe("main menu", () => {
+  it("opens this window's conversation from the AI menu only when Branespace offers it", () => {
+    let opened = 0;
+    const withAi = { ...actions, openConversation: () => { opened++; } } as MenuActions;
+    const ai = (open: boolean) => studioMenus({ ...state, canOpenConversation: open }, withAi).find((menu) => menu.id === "ai")!;
+    expect(ai(false).entries).toEqual([expect.objectContaining({ id: "ai.conversation", label: "Open Conversation", enabled: false })]);
+    const entry = ai(true).entries[0] as MenuItem;
+    expect(entry.enabled).toBe(true);
+    entry.run?.();
+    expect(opened).toBe(1);
+  });
+
   it("has the owner's top-level menus, with what needs a selection or keys unavailable without them", () => {
     const menus = studioMenus(state, actions);
-    expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "Tools", "Group", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
+    expect(menus.map((menu) => menu.label)).toEqual(["File", "Edit", "Tools", "Group", "View", "Model", "Animation", "Materials", "Rendering", "AI", "Help"]);
     const all = items(menus);
     for (const id of ["animation.next_key", "animation.delete_keys", "edit.undo", "edit.delete", "edit.select_all"]) expect(all.get(id)?.enabled).toBe(false);
     expect([all.get("animation.auto_key")?.checked, all.get("animation.play")?.label, all.get("animation.play")?.shortcut]).toEqual([false, "Play", "/"]);

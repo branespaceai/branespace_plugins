@@ -112,6 +112,28 @@ def select(service, **kwargs):
 
 
 class DmlTests(unittest.TestCase):
+    def test_card_uses_the_declared_name_from_the_selected_revision_without_extra_reads(self):
+        service = Service()
+        catalog = service.describe()
+        catalog["record_types"][0]["display"] = {"label_field": "/name"}
+        service.people[0]["label"] = "Mr. Bean"
+        command = {"operation": "select", "record_type_id": "person.v1", "fields": ["score"]}
+        with patch.object(service, "describe", return_value=catalog):
+            response = handle(
+                SimpleNamespace(payload={"statement_json": json.dumps(command)}),
+                ReportContext(service),
+            )
+        self.assertEqual(json.loads(response["result_json"])["rows"][0]["document"], {"score": 0})
+        self.assertNotIn("Mr. Bean", response["result_json"])
+        saved = json.loads(response["presentation_json"])["rows"][0]
+        self.assertEqual(
+            (saved["record_label"], saved["revision"], saved["values"]),
+            ("Mr. Bean", 1, {"score": 0}),
+        )
+        baseline = Service()
+        select(baseline, fields=["score"])
+        self.assertEqual(service.calls, baseline.calls)
+
     def test_generic_sdk_completion_matches_reads_writes_and_uncertainty(self):
         class Context:
             def __init__(self, service):

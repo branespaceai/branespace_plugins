@@ -20,8 +20,6 @@
     return node;
   }
 
-  var heading = element("h2", "Saved memories");
-  var description = element("p", "Inspect retained propositions and remove an exact revision from active recall. Private history may remain.");
   var status = element("p", "Connecting…", "memory-manager__status");
   status.setAttribute("role", "status");
   var form = element("div", undefined, "memory-manager__toolbar");
@@ -32,23 +30,42 @@
   searchInput.placeholder = "Search saved memories";
   searchInput.setAttribute("aria-label", "Search saved memories");
   var searchButton = button("Search", submitSearch);
-  var refreshButton = button("Refresh", function () { load(trail, search); });
-  form.append(searchInput, searchButton, refreshButton);
-  searchInput.onkeydown = function (event) {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
+  var clearButton = button("Clear search", function () {
+    searchInput.value = "";
     submitSearch();
+  });
+  clearButton.hidden = true;
+  var refreshButton = button("Refresh", function () { load(trail, search); });
+  refreshButton.title = "Refresh this page";
+  form.append(searchInput, searchButton, clearButton, refreshButton);
+  searchInput.onkeydown = function (event) {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      submitSearch();
+    }
   };
-  function submitSearch() { load([undefined], searchInput.value || undefined); }
-  var list = element("div", undefined, "memory-manager__list");
-  list.setAttribute("aria-label", "Saved memory items");
+  function submitSearch() { load([undefined], searchInput.value.trim() || undefined); }
+  var scroller = element("div", undefined, "memory-manager__results");
+  var table = element("table");
+  table.setAttribute("aria-label", "Saved memories, newest first");
+  var head = table.createTHead().insertRow();
+  ["Memory", "Scope", "Actions"].forEach(function (label) {
+    var cell = element("th", label);
+    cell.scope = "col";
+    head.append(cell);
+  });
+  var list = table.createTBody();
+  scroller.append(table);
+  var footer = element("footer");
   var pagination = element("nav", undefined, "memory-manager__pagination");
   pagination.setAttribute("aria-label", "Memory pages");
   var previous = button("Previous", function () { load(trail.slice(0, -1), search); });
   var next = button("Next", function () { load(trail.concat([nextCursor]), search); });
   pagination.append(previous, next);
+  var pageLabel = element("span", undefined, "memory-manager__page");
+  footer.append(pageLabel, pagination);
   root.className = "memory-manager";
-  root.append(heading, description, form, status, list, pagination);
+  root.append(form, scroller, footer, status);
   setBusy(true);
 
   function button(label, click) {
@@ -85,7 +102,7 @@
     setBusy(true);
     status.textContent = "Reading saved memories…";
     try {
-      var payload = { schema_version: 1, limit: 50 };
+      var payload = { schema_version: 1, limit: 25 };
       if (nextSearch !== undefined) payload.search = nextSearch;
       if (nextTrail[nextTrail.length - 1] !== undefined) payload.cursor = nextTrail[nextTrail.length - 1];
       var response = await invoke("query", payload);
@@ -94,24 +111,76 @@
       nextCursor = response.result.next_cursor;
       trail = nextTrail;
       search = nextSearch;
-      renderItems();
-      status.textContent = items.length ? "Showing " + items.length + " memories, newest first." : "No saved memories match this view.";
+      clearButton.hidden = !search;
+      pagination.hidden = !nextCursor && trail.length === 1;
+      var groupCount = renderItems();
+      pageLabel.textContent = (pagination.hidden ? "" : "Page " + trail.length + " · ") +
+        items.length + (items.length === 1 ? " memory" : " memories") +
+        (search ? " matching this search" : " · Newest first") +
+        (items.length > groupCount ? " · " + groupCount + " distinct rows" : "");
+      status.textContent = "";
+      scroller.scrollTop = 0;
     } catch (_error) {
-      status.textContent = "Memory could not be read. Refresh to try again; the previous list may be stale.";
+      status.textContent = "Memory could not be read. Refresh to try again. The previous list may be stale.";
     } finally { setBusy(false); }
   }
 
   function renderItems() {
     list.replaceChildren();
+    if (!items.length) {
+      var empty = list.insertRow().insertCell();
+      empty.colSpan = 3;
+      empty.className = "memory-manager__empty";
+      empty.textContent = nextCursor ? "No matches on this page. Next checks older memories." :
+        search ? "No memories match your search." : "No saved memories on this page.";
+    }
+    var groups = new Map();
     items.forEach(function (item) {
-      var card = element("article", undefined, "memory-manager__item");
-      card.append(element("p", item.text, "memory-manager__text"));
-      card.append(element("small", "Scope: " + item.memory_scope_id + " · Revision " + item.revision));
-      var forgetButton = button("Forget", function () { forget(item); });
-      forgetButton.classList.add("ui-action--danger");
-      card.append(forgetButton);
-      list.append(card);
+      var key = JSON.stringify([item.memory_scope_id, item.text]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
     });
+    groups.forEach(function (copies) {
+      var item = copies[0];
+      var row = list.insertRow();
+      var fact = element("th", item.text);
+      fact.scope = "row";
+      row.append(fact);
+      row.insertCell().textContent = item.memory_scope_id;
+      var actions = row.insertCell();
+      if (copies.length === 1) {
+        actions.append(forgetButton(item));
+        return;
+      }
+      var detail = list.insertRow();
+      detail.hidden = true;
+      detail.id = "memory-copies-" + list.rows.length;
+      var cell = detail.insertCell();
+      cell.colSpan = 3;
+      cell.className = "memory-manager__copies";
+      copies.forEach(function (copy, index) {
+        var line = element("div");
+        line.append(element("span", (index === 0 ? "Newest copy" : "Copy " + (index + 1)) +
+          " · Revision " + copy.revision), forgetButton(copy));
+        cell.append(line);
+      });
+      var toggle = button(copies.length + " copies", function () {
+        detail.hidden = !detail.hidden;
+        toggle.setAttribute("aria-expanded", String(!detail.hidden));
+      });
+      toggle.title = "Show identical copies on this page";
+      toggle.setAttribute("aria-controls", detail.id);
+      toggle.setAttribute("aria-expanded", "false");
+      actions.append(toggle);
+    });
+    return groups.size;
+  }
+
+  function forgetButton(item) {
+    var action = button("Forget", function () { forget(item); });
+    action.classList.add("ui-action--danger");
+    action.title = "Review removal of this memory";
+    return action;
   }
 
   async function forget(item) {
@@ -122,7 +191,7 @@
       // The host derives the displayed text and retains the private action id.
       var response = await invoke("forget", { memory_id: item.memory_id,
         memory_scope_id: item.memory_scope_id, expected_revision: item.revision });
-      if (response.outcome === "cancelled") { message = "Forget cancelled."; return; }
+      if (response.outcome === "cancelled") { status.textContent = "Forget cancelled."; return; }
       if (response.outcome === "outcome_unknown") {
         message = "The forget outcome is uncertain. Use the host's Retry / reconcile control above; nothing was retried automatically.";
       } else if (response.outcome !== "completed") {
@@ -137,11 +206,9 @@
       }
     } catch (_error) {
       message = "The outcome could not be confirmed. Review the host's uncertain-action controls before trying again.";
-    } finally {
-      setBusy(false);
-      await load(trail, search);
-      status.textContent = message;
-    }
+    } finally { setBusy(false); }
+    await load(trail, search);
+    status.textContent = message + (status.textContent ? " " + status.textContent : "");
   }
 
   function initialize(event) {

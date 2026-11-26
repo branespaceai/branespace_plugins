@@ -19,7 +19,7 @@ from .language import (
 )
 
 
-def execute(statement: str, service: Any) -> dict[str, Any]:
+def execute(statement: str, service: Any, *, presentation_names=None) -> dict[str, Any]:
     command = parse(statement)
     catalog = service.describe()
     definitions = {item["record_type_id"]: item for item in catalog["record_types"]}
@@ -35,7 +35,15 @@ def execute(statement: str, service: Any) -> dict[str, Any]:
             "dml": language_description(),
         }
     if operation == "select":
-        return Selection(service, definitions, command).execute()
+        selection = Selection(service, definitions, command)
+        result = selection.execute()
+        label_field = definitions[record_type].get("display", {}).get("label_field")
+        if presentation_names is not None and isinstance(label_field, str):
+            for row in result["rows"]:
+                original = selection.cache[record_type, row["record_id"]]
+                if original.get("label"):
+                    presentation_names[row["record_id"]] = (label_field, original["label"])
+        return result
     if operation == "report":
         from .reports import save_report
 

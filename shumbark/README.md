@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.48 is an R&D preview: you can build scenes from the standard
+Release 0.0.49 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -19,13 +19,16 @@ with light that bounces between surfaces (also live in a viewport as you
 work), bring models in from and out to other programs, and review and apply
 changes an agent proposes for a scene.
 
-Open the Agent beside an unsaved scene to ask for changes to objects,
-materials or lighting. The studio previews the proposal in its viewports.
+Choose **AI > Open Conversation** to ask the Agent for changes to objects,
+materials or lighting. Branespace opens a conversation that belongs to this
+window and scene; your other conversations are never used. The menu item
+needs a Branespace that offers it, and Help > System Check says whether
+yours does. The studio previews the proposal in its viewports.
 You can orbit, zoom and move in time to inspect it. Choose Apply to keep
 exactly what you see as one undo step, or Discard to continue editing.
 Saving the scene is a separate action.
 
-## What works in 0.0.48
+## What works in 0.0.49
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -695,8 +698,9 @@ Saving the scene is a separate action.
 
 ## Requirements
 
-- Branespace Core with the bridge v5 workspace profile for installed apps
-  (physical files, packaged workers).
+- Branespace Core with the bridge v6 workspace profile for installed apps
+  (physical files, packaged workers and live document previews). The AI
+  menu also needs a Branespace that lets an app open its own conversation.
 - A browser with WebGL2. Chromium-based browsers are the primary target;
   Safari and Firefox are not yet verified.
 

@@ -96,6 +96,15 @@ class ProfileRouterClassifierTests(unittest.TestCase):
         self.assertNotIn("not-disclosed-provider", prompt)
         self.assertNotIn("not-disclosed-model", prompt)
 
+    def test_memory_routing_survives_saved_guidance_without_disclosing_memory_content(self):
+        context = Context(settings={"routing_guidance": "Prefer the simplest suitable profile."})
+        route_profile(request(task_text="Synthetic personal detail"), context)
+        prompt, = context.calls
+        self.assertIn("Saves and recalls memories", prompt)
+        self.assertIn("even if no explicit request to remember is made", prompt)
+        self.assertIn("fictional characters", prompt)
+        self.assertNotIn("Synthetic personal detail", prompt)
+
     def test_uncertainty_is_preserved_without_picking_any_fallback(self):
         context = Context(response("uncertain", ""))
         self.assertEqual(

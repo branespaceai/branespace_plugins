@@ -26,11 +26,27 @@ describe("Studio", () => {
   it("connects to the host and shows the main menu, viewports and status", async () => {
     const { root } = mount();
     expect([...root.querySelectorAll(".sb-menubar-trigger")].map((item) => item.textContent)).toEqual(
-      ["File", "Edit", "Tools", "Group", "View", "Model", "Animation", "Materials", "Rendering", "Help"]);
+      ["File", "Edit", "Tools", "Group", "View", "Model", "Animation", "Materials", "Rendering", "AI", "Help"]);
     expect(root.querySelector(".sb-viewport-problem")?.textContent).toMatch(/could not create a WebGL2 context/);
     await vi.waitFor(() => expect(root.querySelector(".sb-prompt")?.textContent).toBe("Ready."));
     expect(root.querySelector(".sb-document")?.textContent).toBe("Untitled (not saved yet)");
     expect(root.querySelector(".sb-grid-label")?.textContent).toBe("Grid = 10");
+  });
+
+  it("asks the host for this window's own conversation from AI > Open Conversation", async () => {
+    const openConversation = vi.fn();
+    const base = fakeView();
+    const agent = { openDocument: () => ({ finishPreview() {}, close() {} }), openConversation };
+    const { root } = mount({ ...base, view: { ...base.view, agent } as typeof base.view });
+    await vi.waitFor(() => expect(root.querySelector(".sb-prompt")?.textContent).toBe("Ready."));
+    const press = (target: Element, type: string) =>
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "mouse" }));
+    press(root.querySelector('.sb-menubar-trigger[data-menu="ai"]')!, "pointerdown");
+    const item = await vi.waitFor(() => document.querySelector<HTMLElement>('[data-item="ai.conversation"]')!);
+    expect(item.textContent).toBe("Open Conversation");
+    expect(item.hasAttribute("data-disabled")).toBe(false);
+    press(item, "pointerdown"); press(item, "pointerup"); item.click();
+    await vi.waitFor(() => expect(openConversation).toHaveBeenCalledOnce());
   });
 
   it("saves with Ctrl+S through the host's file dialog", async () => {

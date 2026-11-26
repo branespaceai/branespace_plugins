@@ -124,6 +124,7 @@ def register(context: Any) -> None:
     context.declare_computer_artifact_acquisition(
         provider_id=PROVIDER_ID,
         acquisition_provider_id=ARTIFACT_ACQUISITION_PROVIDER_ID,
+        confined_posix_folder_reads=os.access("/usr/bin/python3", os.X_OK),
         steward_plugin_id=COMPUTER_ARTIFACT_ACQUISITION_STEWARD_PLUGIN_ID,
         contract_id=COMPUTER_ARTIFACT_ACQUISITION_CONTRACT_ID,
         contract_digest=COMPUTER_ARTIFACT_ACQUISITION_CONTRACT_DIGEST,

@@ -5,7 +5,7 @@ from .language import encode, plain
 MAX_BYTES = 24 * 1024
 
 
-def selection_presentation(result):
+def selection_presentation(result, names=None):
     if result.get("status") != "completed" or "rows" not in result:
         return ""
     source = result["rows"]
@@ -51,4 +51,18 @@ def selection_presentation(result):
             value["rows"].pop()
             break
     value["truncated"] = len(value["rows"]) != len(source)
+    # Preserve every projected row that fits before spending space on display names.
+    remaining = MAX_BYTES - len(encode(value).encode("utf-8"))
+    for captured in value["rows"] if names else ():
+        selector, label = names.get(captured["record_id"], ("", None))
+        if (
+            selector.removeprefix("/") in selected
+            or not isinstance(label, str)
+            or not 0 < len(label) <= 256
+        ):
+            continue
+        extra = len(encode({"record_label": label}).encode("utf-8")) - 1
+        if extra <= remaining:
+            captured["record_label"] = label
+            remaining -= extra
     return encode(value)

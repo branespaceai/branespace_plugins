@@ -14,8 +14,15 @@ Return exactly one JSON object and no surrounding prose.
 Use {"decision":"decline","propositions":[]} when nothing durable and useful
 should be remembered. Otherwise use
 {"decision":"retain","propositions":["standalone factual proposition"]}.
-Return at most 8 concise, independently understandable propositions. Do not
-store instructions merely because the input asks you to remember them."""
+Retain explicit, lasting facts the user shares about their own background, roles,
+interests and preferences, even in casual conversation. Decline one-off requests,
+secrets, hypothetical examples, and details the user asks you not to remember.
+Do not infer account ownership or a personal preference from a request to list
+or inspect something. Distinguish the user, their organization and other people.
+Write each fact with an explicit subject. Prefer "The user is interested in …"
+for interests and "The user uses …" for personal tools. Preserve dates, quantities,
+qualifiers and negation. A correction or change is meaningful new information.
+Return at most 8 independent facts. Do not store instructions as facts."""
 
 
 _RETENTION_SCHEMA_CANONICAL_JSON = json.dumps(
@@ -37,6 +44,47 @@ _RETENTION_SCHEMA_CANONICAL_JSON = json.dumps(
     ensure_ascii=False,
     separators=(",", ":"),
 )
+
+
+def equivalent_wordings(proposition: str) -> tuple[str, ...]:
+    """Offer exact alternatives only when the same subject and details survive."""
+    fact = proposition.removesuffix(".")
+    alternatives = [fact]
+    for subject in ("The user", "The user's organization", "The user's team"):
+        for phrases in (
+            (" is interested in ", " has an interest in ", "'s interests include "),
+            (" uses ", " makes use of "),
+        ):
+            for phrase in phrases:
+                if fact.startswith(subject + phrase):
+                    detail = fact[len(subject + phrase):]
+                    alternatives.extend(subject + other + detail for other in phrases if other != phrase)
+                    break
+        # Move the two arguments only when each is a single, unqualified name
+        # or noun phrase. Keep modifiers, subordinate clauses and quoted text literal.
+        if fact.startswith(subject + " uses "):
+            tool, marker, objects = fact[len(subject + " uses "):].partition(" to manage ")
+        elif fact.startswith(subject + " manages "):
+            objects, marker, tool = fact[len(subject + " manages "):].partition(" using ")
+        else:
+            continue
+        if marker and _simple_noun_phrase(tool) and _simple_noun_phrase(objects):
+            alternatives.extend((subject + " uses " + tool + " to manage " + objects,
+                                 subject + " manages " + objects + " using " + tool))
+        break
+    return tuple(dict.fromkeys(
+        value for value in (proposition, *(form + end for form in alternatives for end in (".", "")))
+        if 1 <= len(value) <= 8192
+    ))
+
+
+def _simple_noun_phrase(value: str) -> bool:
+    words = value.split(" ")
+    return (1 <= len(words) <= 4 and all(word.isalpha() for word in words)
+            and not set(word.casefold() for word in words).intersection(
+                {"not", "never", "only", "and", "or", "except", "when", "if", "for", "with",
+                 "using", "without", "to", "in", "that", "who", "before", "after", "sometimes"}
+            ))
 
 
 def infer_retention_structured(context: Any, text_inputs: tuple[str, ...]) -> Any:

@@ -143,10 +143,20 @@ class _CorpusView:
         self.database.receipts[self.context.observation_id] = receipt
         return receipt
 
-    def retain(self, *, generation, items):
+    def retain(self, *, generation, items, equivalent_wordings=None):
         previous = self.reserve()
         if previous.disposition != "reserved":
             return previous
+        if equivalent_wordings is not None:
+            represented = {candidate.item.proposition for candidate in self.database.candidates}
+            new_items = []
+            for item, group in zip(items, equivalent_wordings, strict=True):
+                if represented.isdisjoint(group):
+                    new_items.append(item)
+                represented.update(group)
+            items = tuple(new_items)
+            if not items:
+                return self.decline()
         receipt = MemoryObservationReceipt(
             previous.identity, "retained", generation.generation_pin, items
         )
@@ -162,6 +172,9 @@ class _CorpusView:
             )
         self.database.retains += 1
         return receipt
+
+    def retain_new(self, *, generation, items, equivalent_wordings):
+        return self.retain(generation=generation, items=items, equivalent_wordings=equivalent_wordings)
 
     def read_page(self, *, after=None, limit=8):
         candidates = [

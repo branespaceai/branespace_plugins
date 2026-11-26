@@ -58,6 +58,8 @@ export interface MenuState {
   readonly activeCamera?: string;
   readonly hasCameras: boolean;
   readonly materialEditorOpen: boolean;
+  /** Whether Branespace can open this window's own conversation. */
+  readonly canOpenConversation: boolean;
   readonly trackViewOpen: boolean;
   readonly hasRendering: boolean;
   readonly autoKey: boolean;
@@ -120,6 +122,7 @@ export interface MenuActions {
   renderSetup(): void;
   showLastRendering(): void;
   environment(): void;
+  openConversation(): void;
   toggleMaximize(): void;
   toggleGrid(): void;
   zoomExtentsAll(): void;
@@ -263,6 +266,9 @@ export function studioMenus(state: MenuState, actions: MenuActions): Menu[] {
       item("rendering.last", "Show Last Rendering", state.hasRendering, actions.showLastRendering),
       separator,
       item("rendering.environment", "Environment…", true, actions.environment, key("environment")),
+    ] },
+    { id: "ai", label: "AI", entries: [
+      item("ai.conversation", "Open Conversation", state.canOpenConversation, actions.openConversation),
     ] },
     { id: "help", label: "Help", entries: [
       item("help.shortcuts", "Keyboard Shortcuts", true, actions.shortcuts),

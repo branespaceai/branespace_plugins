@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.profile.router",
   "name": "Branespace Task Router",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "provider",
   "entrypoints": {
     "python": "router_runtime.runtime:register"

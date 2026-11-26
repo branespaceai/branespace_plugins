@@ -9,7 +9,7 @@ const actions = new Proxy({}, { get: (_, key) => (...args: unknown[]) => { calls
 const state = (changes: Partial<ToolState> = {}): ToolState => ({
   busy: false, canOpen: true, canSave: true, canExport: true, gridVisible: true, maximized: false, activeView: "perspective",
   activeDisplay: { wireframe: false, shaded: "smooth", edgedFaces: false }, hasObjects: true, hasSelection: true, hasHidden: false, hasFrozen: false, canFetch: false,
-  hasCameras: false, materialEditorOpen: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
+  hasCameras: false, materialEditorOpen: false, canOpenConversation: false, trackViewOpen: false, hasRendering: false, autoKey: false, playing: false, selectionKeyed: false, keyedNow: false, mac: false,
   linking: false, canUnlink: false, groupSelected: false, closedGroupSelected: false, inOpenGroup: false, openMemberSelected: false, hasGroups: false,
   bars: { status_line: true, shelf: true, tool_box: true, command_panel: true },
   tool: "move", constraint: "x", snapping: true, angleSnapping: false, ik: false, canBind: false, bindingWarp: false, navigation: "select", offered: new Set(["bend"]), ...changes,
