@@ -33,21 +33,46 @@ facts, never as default proposals.
   (`context.read`, `propose_update`, appearance) for their one bound
   record. No network, no storage, no bearer, no action identity, no
   `eval`, no other workers.
-- The Agent link (`ui/src/app/agentPreview.ts`) describes the open cut
-  in bounded pages and stages one title as a preview. A preview is never
-  an edit: only the person's Apply records it, as one undo step on the
-  cut it was staged on; any edit of theirs withdraws it; Save stays
-  separate. The revision counts the cut alone, never the playhead or
-  the selection. The description carries names and whole microseconds,
-  never bytes, paths, sizes or fingerprints. The document is named
-  after the open cut, never after the Library selection.
+- The Agent link (`ui/src/agent/`) describes the open cut in bounded
+  pages and stages a list of edits as one preview. `fields.ts` is the
+  one table of ops and fields: it checks the edits (`edits.ts`), prints
+  the guide the Agent reads (`page.ts`) and is pinned to
+  `scripts/agent_contracts.json` by a test. The Agent writes whole
+  milliseconds, percent and degrees; the cut keeps microseconds and
+  thousandths. An edit is honoured as asked, to within one frame, or
+  refused with a correction of at most 512 UTF-8 bytes (a longer one
+  ends the attachment); a correction names the edit and a value that
+  then passes. Clip edges are often between frames (media is rarely
+  whole frames long): a time that names an edge as the page shows it
+  means that edge exactly, and a range or a pull never leaves a gap or
+  an overlap under a frame, because the render would drop a frame there.
+  The contract schema is looser than the Studio's own checks on purpose:
+  Core answers a schema violation with a bare code, the Studio with the
+  range. A preview is never an edit: only the person's Apply records it,
+  as one undo step on the cut it was staged on. While it waits, the
+  person's own edits are held (`timelineState` `setEditLock`, which
+  first records an edit in flight); choosing a project in the Library
+  waits too; a change the host makes withdraws it; Save stays separate.
+  The page lists the cut as applied, never the preview, so a proposal
+  always carries the complete list and replaces the pending one. The
+  revision counts the cut alone, never the playhead or the selection.
+  The description carries names and times, never bytes, paths, sizes or
+  fingerprints. The document is named after the open cut, never after
+  the Library selection. Changing either contract needs new contract ids
+  and a new view id; `tests/test_manifest.py` pins both contracts'
+  content. `CUTROOM_FUZZ_ROUNDS=30000 npx vitest run
+  tests/agent/edits.test.ts -t "random lists"` runs the engine's
+  randomized hunt for longer.
 - The way in is the Studio's own **AI** menu, beside File: "Open
   Conversation" calls `braneView.agent.openConversation()` directly from
   the menu action, because the Shell honours it only during a person's
-  action, and is disabled where the host lacks the call. Never a toolbar
-  row or Shell chrome for it.
+  action, and is disabled where the host lacks the call. "Apply Preview"
+  and "Discard Preview" follow it, so the decision stays in reach when a
+  layout folds the viewer and its bar away. Never a toolbar row or Shell
+  chrome for it.
 - Bridge messages carry JSON with safe integers only. Timeline documents
-  use microseconds and thousandths, never floats.
+  use microseconds and thousandths, never floats; the Agent's fields are
+  whole numbers too.
 - Media bytes never enter Branespace: no uploads, no base64 in records,
   no filesystem paths in record fields. Relinking uses fingerprints.
 - Every third-party runtime dependency must be permissive (ideally MIT;

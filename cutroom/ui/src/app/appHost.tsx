@@ -46,6 +46,8 @@ export function createAppHost(view: BraneView): StudioHost {
   // directly. A Shell without the call shows its own Open conversation button; the item stays disabled there.
   const agent = view.agent;
   const openConversation = typeof agent?.openConversation === "function" ? () => agent.openConversation!() : null;
+  // The preview bar sits in the viewer, which a layout can fold away; the menu always offers the decision.
+  const previewPending = () => studio()?.agent.pending() !== undefined;
   return {
     ...base,
     attach(handle) { setStudio(handle); base.attach(handle); },
@@ -71,6 +73,9 @@ export function createAppHost(view: BraneView): StudioHost {
         <DropdownMenu.Portal><DropdownMenu.Content class="br-popup br-menu studio-workspace-menu" aria-label="AI"
           onCloseAutoFocus={(event: Event) => { if (!document.hasFocus()) event.preventDefault(); }}>
           <DropdownMenu.Item class="br-menu-item" disabled={!openConversation} onSelect={() => openConversation?.()}>Open Conversation</DropdownMenu.Item>
+          <DropdownMenu.Separator class="br-menu-separator" />
+          <DropdownMenu.Item class="br-menu-item" disabled={!previewPending()} onSelect={() => studio()?.agent.complete(true)}>Apply Preview</DropdownMenu.Item>
+          <DropdownMenu.Item class="br-menu-item" disabled={!previewPending()} onSelect={() => studio()?.agent.complete(false)}>Discard Preview</DropdownMenu.Item>
         </DropdownMenu.Content></DropdownMenu.Portal>
       </DropdownMenu>
     </>,

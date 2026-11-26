@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.cutroom",
   "name": "Cutroom Studio",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "type": "feature",
   "entrypoints": {},
   "capabilities": {
@@ -10,14 +10,14 @@
     "contracts": [
       {
         "capability_name": "cutroom.document.describe",
-        "contract_id": "cutroom.document.describe.v1",
+        "contract_id": "cutroom.document.describe.v2",
         "semantic_profile": {
-          "profile_id": "cutroom.document.describe.semantics.v1",
+          "profile_id": "cutroom.document.describe.semantics.v2",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "Read the open timeline, project settings, tracks, selected clip, playhead and clips. Start at offset 0 and use next to read further pages."
+          "document": "Read the open cut before proposing: its size and frame rate, its tracks in the order people count them, every clip with its id, track and times in milliseconds, the selection, the playhead and any pending preview. The first page also carries the guide to the edits that propose accepts. Start at offset 0 and use next to read further pages of clips."
         },
         "request_schema": {
-          "schema_id": "cutroom.document.describe.request.v1",
+          "schema_id": "cutroom.document.describe.request.v2",
           "schema_language": "branespace.closed_json_schema.v1",
           "schema": {
             "type": "object",
@@ -35,7 +35,7 @@
           }
         },
         "response_schema": {
-          "schema_id": "cutroom.document.describe.response.v1",
+          "schema_id": "cutroom.document.describe.response.v2",
           "schema_language": "branespace.closed_json_schema.v1",
           "schema": {
             "type": "object",
@@ -43,7 +43,7 @@
             "properties": {
               "page": {
                 "type": "string",
-                "maxLength": 12000
+                "maxLength": 16000
               }
             },
             "required": [
@@ -54,49 +54,358 @@
       },
       {
         "capability_name": "cutroom.document.propose",
-        "contract_id": "cutroom.document.propose.v1",
+        "contract_id": "cutroom.document.propose.v2",
         "semantic_profile": {
-          "profile_id": "cutroom.document.propose.semantics.v1",
+          "profile_id": "cutroom.document.propose.semantics.v2",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "Preview a title on a video track of the open cut. Supply its text, zero-based track, start_us and duration_us in microseconds. Only the user can apply it. To refine a title already in preview, supply the complete revised title and timing."
+          "document": "Stage edits to the open cut as one preview in Cutroom. Only the person applies or discards it there; you cannot. Send every edit you want staged in edits: a new proposal replaces the pending preview. Edits run in order on the cut that describe lists. Times are whole milliseconds on the timeline. Tracks go by the names describe lists; the first video track is the bottom layer and is listed first. Clips go by the id describe lists, or by a name an earlier edit of the same list set with as. Each edit has an op and only that op's fields; leave the others out. split: clip, or track to cut every clip on it; at_ms [times] or every_ms; as. trim: clip; start_ms, end_ms or duration_ms. move: clip; start_ms, track. remove: clip, or track with from_ms and to_ms; close_gap. add_title: text, start_ms; duration_ms, track, font_px, color, background, align, position_pct, weight, as. add_shape: shape, start_ms; duration_ms, track, fill, stroke, stroke_px, width_pct, height_pct, corner_pct, points, inner_pct, as. set_clip: clip; volume_pct, opacity_pct, fade_in_ms, fade_out_ms, transition, transition_ms, x_pct, y_pct, scale_pct, rotation_deg. add_title and add_shape take these too, except volume_pct. set_title, set_shape: clip and the fields to change. set_effect: clip, effect, enabled, params. remove_effect: clip, effect. set_track: track; hidden, muted, locked. Percent fields are whole percent and colours are #rrggbb; the guide on describe's first page gives every range. If the answer is invalid, its reason names the edit to correct: correct it and propose again. You cannot see or hear the media, add files, change keyframes, masks or mattes, save or render; say so when a request needs that."
         },
         "request_schema": {
-          "schema_id": "cutroom.document.propose.request.v1",
+          "schema_id": "cutroom.document.propose.request.v2",
           "schema_language": "branespace.closed_json_schema.v1",
           "schema": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "text": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "track": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 7
-              },
-              "start_us": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 86400000000
-              },
-              "duration_us": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 86400000000
+              "edits": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "split",
+                        "trim",
+                        "move",
+                        "remove",
+                        "add_title",
+                        "add_shape",
+                        "set_clip",
+                        "set_title",
+                        "set_shape",
+                        "set_effect",
+                        "remove_effect",
+                        "set_track"
+                      ],
+                      "maxLength": 13
+                    },
+                    "clip": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "track": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "as": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "at_ms": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 255,
+                      "items": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "every_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "from_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "to_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "close_gap": {
+                      "type": "boolean"
+                    },
+                    "start_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "end_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "duration_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "font_px": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "color": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "background": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "align": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "center",
+                        "right"
+                      ],
+                      "maxLength": 6
+                    },
+                    "position_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "weight": {
+                      "type": "string",
+                      "enum": [
+                        "normal",
+                        "bold"
+                      ],
+                      "maxLength": 6
+                    },
+                    "shape": {
+                      "type": "string",
+                      "enum": [
+                        "rectangle",
+                        "ellipse",
+                        "polygon",
+                        "star"
+                      ],
+                      "maxLength": 9
+                    },
+                    "fill": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "stroke": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "stroke_px": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "width_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "height_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "corner_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "points": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "inner_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "volume_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "opacity_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "fade_in_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "fade_out_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "transition": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "cross_dissolve",
+                        "dip_to_black",
+                        "wipe_left",
+                        "wipe_right",
+                        "slide_left",
+                        "slide_right"
+                      ],
+                      "maxLength": 14
+                    },
+                    "transition_ms": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "x_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "y_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "scale_pct": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "rotation_deg": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "effect": {
+                      "type": "string",
+                      "enum": [
+                        "color",
+                        "grayscale",
+                        "sepia",
+                        "invert",
+                        "blur",
+                        "sharpen",
+                        "vignette",
+                        "pixelate",
+                        "chroma_key"
+                      ],
+                      "maxLength": 10
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "params": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "blue": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "brightness_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "contrast_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "green": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "hue_deg": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "radius_px": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "red": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "saturation_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "similarity_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "size_px": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "smoothness_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "softness_pct": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        }
+                      },
+                      "required": []
+                    },
+                    "hidden": {
+                      "type": "boolean"
+                    },
+                    "muted": {
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                }
               }
             },
             "required": [
-              "text",
-              "track",
-              "start_us",
-              "duration_us"
+              "edits"
             ]
           }
         },
         "response_schema": {
-          "schema_id": "cutroom.document.propose.response.v1",
+          "schema_id": "cutroom.document.propose.response.v2",
           "schema_language": "branespace.closed_json_schema.v1",
           "schema": {
             "type": "object",
@@ -1838,15 +2147,15 @@
   ],
   "view_types": [
     {
-      "view_type_id": "cutroom.studio.view.v4",
+      "view_type_id": "cutroom.studio.view.v5",
       "title": "Cutroom Studio",
       "description": "Edit video on a timeline with effects, titles and shapes, and render an MP4 on your computer.",
       "script_path": "web/cutroom.js",
       "style_path": "web/cutroom.css",
       "bridge_version": 6,
       "agent_access": {
-        "describe": "cutroom.document.describe.v1",
-        "propose": "cutroom.document.propose.v1"
+        "describe": "cutroom.document.describe.v2",
+        "propose": "cutroom.document.propose.v2"
       },
       "placement": "workspace",
       "file_access": [

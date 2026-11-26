@@ -41,9 +41,9 @@ and simulates the Shell's file dialog for `files.open`, `files.save`,
 the browser's own pickers where it has them (Chrome) or a file input and
 a download, reported as `download_started`. Its **Agent (simulated)**
 bar plays Core's part for the open cut over the v6 Agent calls:
-Describe reads a page, Propose stages a title on the revision of the
-last read (replacing a preview it knows of), Detach withdraws the
-preview; the replies and the document's label, revision and preview are
+Describe reads a page, Propose stages the list of edits typed in the
+bar (JSON, as the contract carries it) on the revision of the last read,
+replacing a preview it knows of, and Detach withdraws the preview; the replies and the document's label, revision and preview are
 shown, and `window.harnessAgent` offers the same calls to a script. No
 model and no consent are involved. It is not Core and grants nothing.
 

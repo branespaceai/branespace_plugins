@@ -11,14 +11,15 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.7.3"
+VERSION = "0.8.0"
 PLUGIN_ID = "ai.branespace.cutroom"
 PLUGIN_NAME = "Cutroom Studio"
 # The workspace view uses the ADR-153 v6 application profile: physical files, a worker and the
 # Agent's live document. Core fixes a view id's declaration for a home's whole history, so any
-# change to it needs a new id: v2 was the bridge v5 view, v3 the first v6 view (0.7.2), and v4
-# only shortens the description, which the Shell prints under the title in "+ View".
-VIEW_TYPE_ID = "cutroom.studio.view.v4"
+# change to it needs a new id: v2 was the bridge v5 view, v3 the first v6 view (0.7.2), v4 only
+# shortened the description the Shell prints under the title in "+ View", and v5 (0.8.0) names
+# the second Agent contracts, in which a proposal is a list of edits instead of one title.
+VIEW_TYPE_ID = "cutroom.studio.view.v5"
 SCRIPT_PATH = "web/cutroom.js"
 STYLE_PATH = "web/cutroom.css"
 WORKER_RESOURCE_ID = "render.worker"
@@ -684,8 +685,8 @@ def manifest() -> dict[str, Any]:
                 "style_path": STYLE_PATH,
                 "bridge_version": 6,
                 "agent_access": {
-                    "describe": "cutroom.document.describe.v1",
-                    "propose": "cutroom.document.propose.v1",
+                    "describe": "cutroom.document.describe.v2",
+                    "propose": "cutroom.document.propose.v2",
                 },
                 "placement": "workspace",
                 "file_access": list(FILE_ACCESS),

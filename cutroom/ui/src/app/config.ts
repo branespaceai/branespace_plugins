@@ -1,6 +1,6 @@
 export const pluginId = "ai.branespace.cutroom";
 /** The workspace view (bridge v6: physical files, a render worker and the Agent's live document). */
-export const viewTypeId = "cutroom.studio.view.v4";
+export const viewTypeId = "cutroom.studio.view.v5";
 /** Contextual mini-apps (bridge v3), each bound to one record type. */
 export const projectCardViewTypeId = "cutroom.project_card.contextual.v1";
 export const mediaPlayerViewTypeId = "cutroom.media_player.contextual.v1";

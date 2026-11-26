@@ -3,6 +3,31 @@
 `ai.branespace.cutroom` is a basic video and effects editor that runs
 entirely inside the Branespace Web Shell's plugin-view sandbox.
 
+Version 0.8.0 lets the Agent edit the cut, not only add a title. Ask in
+the Studio's conversation (**AI > Open Conversation**) for what you
+want: "split the first video track every two seconds", "cut 4 s to 6 s
+out of V1 and close the gap", "fade the last clip out over a second",
+"make the second clip black and white", "add a yellow title at the
+bottom for three seconds". The Agent stages every edit of a request as
+one preview: the timeline shows the cut as it would become, with new and
+changed clips dashed, the Program monitor plays it, and the bar at the
+top of the viewer lists each edit with **Apply** and **Discard** (the AI
+menu has both too). Apply records all of them as one undo step; Discard
+leaves the cut as it was. While a preview waits the cut is held: your
+own edits are refused with a note until you decide, so a stray key
+cannot lose what the Agent staged; playing, scrubbing and zooming stay
+free. The Agent can split, trim, move and remove clips, cut a time range
+out of a track, add and restyle titles and shapes, set a clip's volume,
+opacity, fades, transition, position, scale and rotation, add, change
+and remove the nine effects, and hide, mute or lock tracks. It cannot
+see or hear your media, add files, change keyframes, masks or mattes,
+save or render, and it says so when asked. It counts tracks as editors
+do: V1 is the first video track. A title, a shape or a still can now
+also be lengthened to the left by dragging its head. The release names
+the second Agent contracts, so the view is now `cutroom.studio.view.v5`:
+after upgrading, add "Cutroom Studio" again from "+ View" and authorize
+it.
+
 Version 0.7.3 shortens the text that "+ View" shows under Cutroom Studio
 to one sentence, in line with the other apps there. Branespace treats
 that text as part of the view's identity, so the view is now
@@ -161,18 +186,23 @@ Effects tab onto clips.
 - Media bytes stay in the user's files. The views read them with the
   File API in their own frame only; nothing is uploaded, stored or sent.
 - The Agent sees a description of the open cut, and only after you
-  confirm the document and its recipients in the Shell: the project
-  settings, the track names, the selection, the playhead, a pending
-  preview, and for each clip its id, track, times, kind and name (a
-  file's name, or the first words of a title), twelve clips to a page
-  with times in whole microseconds. It never gets media bytes, paths,
+  confirm the document and its recipients in the Shell: the frame size
+  and rate, the tracks with their state, the selection, the playhead, a
+  pending preview, and for each clip its id, track, times, kind and name
+  (a file's name; a title's text and look) with what was changed on it
+  (levels, fades, transition, transform, effects), twelve clips to a
+  page with times in whole milliseconds. The first page also carries the
+  guide to the edits it may ask for. It never gets media bytes, paths,
   sizes or fingerprints. The document is named after the open cut (its
   project file, or "Untitled cut"), never after a Library selection.
-- What the Agent proposes is a preview, not an edit. One title can be
-  staged at a time; the Studio checks it with the timeline's own rules
-  and answers a title it cannot place with the reason and the nearest
-  free start. Only **Apply** changes the cut, as one undo step, and only
-  on the cut the preview was staged on. Nothing is saved until you save.
+- What the Agent proposes is a preview, not an edit. One list of edits
+  is staged at a time; the Studio runs each with the timeline's own
+  operations on a copy and either honours it as asked, to the frame, or
+  answers with a correction (the reason and, for a busy spot, the
+  nearest free start). A time that names a clip's edge as the
+  description shows it means that edge exactly, so clips meet without a
+  gap. Only **Apply** changes the cut, as one undo step, and only on the
+  cut the preview was staged on. Nothing is saved until you save.
 - The media player writes computed facts (container, codecs, duration,
   dimensions, size, fingerprint) and marks into the media record only
   through the host's review dialog, which shows the whole before and
@@ -263,7 +293,7 @@ Studio.
 
 Then start Core and the Shell as in Core's plugin workspace guide and
 open "+ View" > Installed modules > Cutroom Studio. A pane that still
-holds an earlier Studio view (`cutroom.studio.view.v3` or older) shows
+holds an earlier Studio view (`cutroom.studio.view.v4` or older) shows
 it as no longer current; remove it and add the new one. To update an
 installed release, put the new source in place and run the same three
 commands again: install replaces the release. Branespace binds its

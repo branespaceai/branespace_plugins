@@ -26,8 +26,19 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   let dragBase: TimelineDocument | null = null;
 
   const sync = () => setHistoryState({ canUndo: history.canUndo, canRedo: history.canRedo });
+  /** Why the person's own edits are refused for now (an Agent preview waits for their Apply or Discard), or null. */
+  const [editLock, setEditLockSignal] = createSignal<string | null>(null);
+  /**
+   * Holds or frees the person's edits. An edit still in flight when the hold begins (a slider being dragged, a clip
+   * mid-drag) is recorded as it stands: its final value would be refused, and an unfinished edit would otherwise sit
+   * in the way of Apply and scramble the history afterwards.
+   */
+  function setEditLock(reason: string | null) { if (reason !== null) commitEdit(); setEditLockSignal(reason); }
+  /** Whether an edit by the person must wait; says why in the status line. What the host installs (a cut, settings) is never held back. */
+  function held(): boolean { const reason = editLock(); if (reason) options.report(reason, true); return reason !== null; }
   function commit(next: TimelineDocument) { setDocument(history.push(next)); sync(); }
   function apply(result: OperationResult): boolean {
+    if (held()) return false;
     if (!result.ok) { options.report(result.reason, true); return false; }
     commit(result.document);
     if (result.clipId) setSelectedClipId(result.clipId);
@@ -59,6 +70,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     return result.ok;
   }
   function previewEdit(edit: TimelineEdit) {
+    if (held()) return;
     dragBase ??= document();
     const base = dragBase;
     const result = edit.kind === "move" ? moveClip(base, edit.clipId, edit.start_us, edit.track)
@@ -66,6 +78,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
       : edit.kind === "trim_start" ? trimClipStart(base, edit.clipId, edit.time_us) : trimClipEnd(base, edit.clipId, edit.time_us);
     if (result.ok) setDocument(history.replace(result.document));
   }
+  /** Records the edit in flight, if any, as one history entry: the end of a drag, or the moment the cut is held. */
   function commitEdit() {
     if (!dragBase) return;
     const base = dragBase; dragBase = null;
@@ -84,9 +97,10 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     if (selected && inside(selected)) return trackFlag(current, selected.track, "locked") ? [] : [selected];
     return current.clips.filter((clip) => inside(clip) && !trackFlag(current, clip.track, "locked"));
   }
-  const canSplit = createMemo(() => splitTargets().length > 0);
+  const canSplit = createMemo(() => editLock() === null && splitTargets().length > 0);
   /** Cuts at the playhead as Premiere's Add Edit does: one history entry whether one clip or every unlocked track is cut. */
   function split() {
+    if (held()) return;
     const targets = splitTargets();
     if (!targets.length) { options.report("Nothing to split: put the playhead inside a clip on an unlocked track.", true); return; }
     let next = document();
@@ -119,8 +133,8 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     dragBase = null;
     commit(next); setSelectedClipId(null); setPlayheadSignal(0); setShownProperty(null);
   }
-  function undo() { setDocument(history.undo()); sync(); setSelectedClipId(null); }
-  function redo() { setDocument(history.redo()); sync(); setSelectedClipId(null); }
+  function undo() { if (held()) return; setDocument(history.undo()); sync(); setSelectedClipId(null); }
+  function redo() { if (held()) return; setDocument(history.redo()); sync(); setSelectedClipId(null); }
   function applySettings(next: Partial<TimelineSettings>) {
     const current = settings();
     const merged = { ...current, ...next };
@@ -130,6 +144,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
   function nudge(frames: number) { setPlayhead(playhead() + frames * frameDuration(settings())); }
   /** Property edits arrive as a stream while a slider moves; only the final value becomes a history entry. */
   function applyProperty(result: OperationResult, transient: boolean) {
+    if (held()) return;
     if (!result.ok) { options.report(result.reason, true); return; }
     if (transient) { dragBase ??= document(); setDocument(history.replace(result.document)); return; }
     if (dragBase) { const base = dragBase; dragBase = null; history.replace(base); }
@@ -171,6 +186,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     apply(updateClip(document(), clipId, { transition_in: { type, duration_us: Math.min(1_000_000, clipDuration(clip)) } }));
   }
   function setTrackFlag(track: number, flag: TrackFlag, value: boolean) {
+    if (held()) return;
     const result = setTrackFlags(document(), track, { [flag]: value });
     if (result.ok) { commit(result.document); const name = document().tracks[track]?.name ?? "Track"; options.report(`${name} ${flag === "hidden" ? (value ? "hidden" : "shown") : flag === "muted" ? (value ? "muted" : "unmuted") : (value ? "locked" : "unlocked")}.`); }
     else options.report(result.reason, true);
@@ -212,7 +228,7 @@ export function createTimelineState(options: { sources: Accessor<SessionSource[]
     commit(next);
     return true;
   }
-  return { document, documentEpoch, acceptPreview, setPreviewEnd, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
+  return { document, documentEpoch, acceptPreview, setPreviewEnd, editLock, setEditLock, playhead, setPlayhead, selectedClipId, setSelectedClipId, historyState, duration, offlineMediaIds, offlineMedia, programSources, shownProperty, setShownProperty,
     addSource, load, openCut, previewEdit, commitEdit, split, canSplit, remove, trimToPlayhead, undo, redo, applySettings, nudge,
     editClip, animateProperty, keyframeAction, easeKeyframe, addClipEffect, addEffectTo, setTransitionOn, setTrackFlag, editEffect, toggleEffect, removeClipEffect, editTitle, newTitle, editShape, newShape,
     selectedClip, selectedMedia, selectedOnVideoTrack };
