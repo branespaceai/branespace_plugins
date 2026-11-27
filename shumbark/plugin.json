@@ -1,11 +1,25 @@
 {
   "id": "ai.branespace.shumbark",
   "name": "Shumbark Studio 3D",
-  "version": "0.0.49",
+  "version": "0.0.50",
   "type": "feature",
-  "entrypoints": {},
+  "entrypoints": {
+    "python": "agent_tools:register"
+  },
   "capabilities": {
-    "provides": [],
+    "provides": [
+      {
+        "name": "shumbark.scene.show",
+        "risk_class": "low",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.shumbark",
+            "contract_id": "shumbark.scene.show.v1",
+            "contract_digest": "sha256:c64555764ff09a984525a5f3ad248ab7ecbfb590f51f59fc0b0e8e3e2bcbed3e"
+          }
+        ]
+      }
+    ],
     "requires": [],
     "contracts": [
       {
@@ -95,6 +109,66 @@
             ]
           }
         }
+      },
+      {
+        "contract_id": "shumbark.scene.show.v1",
+        "capability_name": "shumbark.scene.show",
+        "semantic_profile": {
+          "profile_id": "shumbark.scene.show.semantics.v1",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "One bounded Shumbark change set (shumbark.changes version 1) applied to an empty scene: objects, lights and cameras created, materials made and worn, modifiers added and the environment set. The provider checks it with the kinds, parameters and ranges of the Shumbark release that declared this contract and has no effect: no file, record or setting is read or written, and nothing leaves this computer. A scene that passes returns a summary in result_json and the change set in presentation_json, a bounded snapshot for the same plugin's opt-in tool-result view, which builds the scene with the Studio's own operations and shows it read-only. A rejected scene returns every problem found together and an empty presentation_json."
+        },
+        "request_schema": {
+          "schema_id": "shumbark.scene.show.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "scene_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24576
+              }
+            },
+            "required": [
+              "schema_version",
+              "scene_json"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "response_schema": {
+          "schema_id": "shumbark.scene.show.response.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "result_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384
+              },
+              "presentation_json": {
+                "type": "string",
+                "maxLength": 32768
+              }
+            },
+            "required": [
+              "schema_version",
+              "result_json",
+              "presentation_json"
+            ],
+            "additionalProperties": false
+          }
+        }
       }
     ]
   },
@@ -108,7 +182,12 @@
   "runtime_artifacts": [
     "web/shumbark.js",
     "web/shumbark.css",
-    "web/compute-worker.js"
+    "web/compute-worker.js",
+    "web/shumbark-preview.js",
+    "agent_tools/__init__.py",
+    "agent_tools/contract.py",
+    "agent_tools/scene.py",
+    "agent_tools/vocabulary.py"
   ],
   "view_types": [
     {
@@ -138,6 +217,26 @@
           "kind": "worker"
         }
       ]
+    },
+    {
+      "view_type_id": "shumbark.scene.result.v1",
+      "title": "Shumbark scene",
+      "description": "Shows a 3D scene the Agent made with Shumbark, live and read-only.",
+      "script_path": "web/shumbark-preview.js",
+      "bridge_version": 4,
+      "placement": "contextual",
+      "record_access": [],
+      "operation_access": [],
+      "tool_result_access": {
+        "provider_id": "ai.branespace.shumbark.scene_show",
+        "capability_name": "shumbark.scene.show",
+        "contract_reference": {
+          "steward_plugin_id": "ai.branespace.shumbark",
+          "contract_id": "shumbark.scene.show.v1",
+          "contract_digest": "sha256:c64555764ff09a984525a5f3ad248ab7ecbfb590f51f59fc0b0e8e3e2bcbed3e"
+        },
+        "response_field": "presentation_json"
+      }
     }
   ]
 }

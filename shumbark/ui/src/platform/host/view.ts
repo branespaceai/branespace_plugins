@@ -36,12 +36,23 @@ export interface PreviewSubject {
 /** Why a card's file cannot be shown, phrased for the person. */
 export class PreviewSubjectError extends Error {}
 
+/** What the host bound to a card: a saved tool result (bridge 4) or one saved file (bridge 7). */
+export type CardContext =
+  | { readonly kind: "result"; readonly data: unknown }
+  | { readonly kind: "file"; readonly subject: PreviewSubject };
+
 /**
- * The card's file, from the host's `context.read`. This is the reply of the contextual bridge Core is adding for file
- * previews (version 7); the vendored API snapshot predates it, so the reply is checked here: one bounded Blob and its name.
+ * The card's context, from one `context.read`. A tool-result card's reply names its subject `tool_result` and carries
+ * the saved snapshot as `data`. Any other reply must be the file a bridge-7 file card receives, which the vendored
+ * API snapshot predates, so it is checked here: one bounded Blob and its name.
  */
-export async function readPreviewSubject(view: BraneView): Promise<PreviewSubject> {
-  return previewSubject(await view.request<unknown>("context.read"));
+export async function readCardContext(view: BraneView): Promise<CardContext> {
+  const reply = await view.request<unknown>("context.read");
+  if (reply !== null && typeof reply === "object" && !Array.isArray(reply)) {
+    const { subject, data } = reply as Readonly<Record<string, unknown>>;
+    if (subject !== null && typeof subject === "object" && (subject as Readonly<Record<string, unknown>>).kind === "tool_result") return { kind: "result", data };
+  }
+  return { kind: "file", subject: previewSubject(reply) };
 }
 
 export function previewSubject(value: unknown): PreviewSubject {

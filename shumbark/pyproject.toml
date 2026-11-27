@@ -1,6 +1,6 @@
 [project]
 name = "branespace-shumbark"
-version = "0.0.49"
+version = "0.0.50"
 description = "Shumbark Studio 3D: a 3D modelling studio plugin for Branespace"
 requires-python = ">=3.14"
 license = "AGPL-3.0-only"
@@ -8,6 +8,8 @@ license = "AGPL-3.0-only"
 [tool.ruff]
 line-length = 100
 target-version = "py314"
+# Written by ui/build.mjs from the Studio's tables, and checked byte for byte against a fresh build.
+extend-exclude = ["agent_tools/vocabulary.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

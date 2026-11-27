@@ -1,0 +1,750 @@
+{
+ "accepted": [
+  {
+   "name": "cube",
+   "counts": {
+    "objects": 1,
+    "lights": 0,
+    "cameras": 0,
+    "materials": 1,
+    "modifiers": 0
+   },
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "A gold cube",
+    "groups": [
+     {
+      "title": "Cube",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "as": "cube",
+        "name": "Cube",
+        "params": {
+         "length": 40,
+         "width": 40,
+         "height": 40
+        }
+       },
+       {
+        "op": "material.new",
+        "as": "gold",
+        "preset": "Gold"
+       },
+       {
+        "op": "material.assign",
+        "targets": [
+         "cube"
+        ],
+        "material": "gold"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "still life",
+   "counts": {
+    "objects": 3,
+    "lights": 2,
+    "cameras": 0,
+    "materials": 3,
+    "modifiers": 0
+   },
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "Still life",
+    "groups": [
+     {
+      "title": "Objects",
+      "ops": [
+       {
+        "op": "create",
+        "node": "plane",
+        "as": "floor",
+        "name": "Floor",
+        "params": {
+         "length": 300,
+         "width": 300
+        }
+       },
+       {
+        "op": "create",
+        "node": "teapot",
+        "as": "pot",
+        "name": "Teapot",
+        "params": {
+         "radius": 20
+        }
+       },
+       {
+        "op": "create",
+        "node": "sphere",
+        "as": "ball",
+        "name": "Glass ball",
+        "position": [
+         45,
+         10,
+         12
+        ],
+        "params": {
+         "radius": 12
+        }
+       }
+      ]
+     },
+     {
+      "title": "Materials",
+      "ops": [
+       {
+        "op": "material.new",
+        "as": "copper",
+        "preset": "Copper"
+       },
+       {
+        "op": "material.new",
+        "as": "glass",
+        "preset": "Clear Glass"
+       },
+       {
+        "op": "material.new",
+        "as": "marble",
+        "preset": "Polished Marble",
+        "params": {
+         "glossiness": 60
+        }
+       },
+       {
+        "op": "material.assign",
+        "targets": [
+         "pot"
+        ],
+        "material": "copper"
+       },
+       {
+        "op": "material.assign",
+        "targets": [
+         "ball"
+        ],
+        "material": "glass"
+       },
+       {
+        "op": "material.assign",
+        "targets": [
+         "floor"
+        ],
+        "material": "marble"
+       }
+      ]
+     },
+     {
+      "title": "Light",
+      "ops": [
+       {
+        "op": "create",
+        "node": "omni",
+        "name": "Key",
+        "position": [
+         80,
+         -90,
+         140
+        ],
+        "params": {
+         "shadows": true,
+         "multiplier": 1.2
+        }
+       },
+       {
+        "op": "create",
+        "node": "spot",
+        "name": "Rim",
+        "position": [
+         -120,
+         80,
+         90
+        ],
+        "aim": [
+         0,
+         0,
+         15
+        ],
+        "params": {
+         "color": "#ffd9a8"
+        }
+       },
+       {
+        "op": "environment",
+        "background": "#202428",
+        "sky": {
+         "zenith": "#3b5f8a",
+         "horizon": "#c9d6e3",
+         "ground": "#55504a",
+         "light": 40
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "twisted tower",
+   "counts": {
+    "objects": 1,
+    "lights": 1,
+    "cameras": 1,
+    "materials": 0,
+    "modifiers": 2
+   },
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "Twisted tower",
+    "groups": [
+     {
+      "title": "Tower",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "as": "tower",
+        "name": "Tower",
+        "colour": "#3c73c8",
+        "params": {
+         "length": 30,
+         "width": 30,
+         "height": 150,
+         "height_segments": 40
+        }
+       },
+       {
+        "op": "modifier.add",
+        "target": "tower",
+        "kind": "twist",
+        "params": {
+         "angle": 180
+        }
+       },
+       {
+        "op": "modifier.add",
+        "target": "tower",
+        "kind": "meshsmooth",
+        "as": "smooth"
+       },
+       {
+        "op": "create",
+        "node": "camera",
+        "name": "View",
+        "position": [
+         220,
+         -260,
+         160
+        ],
+        "aim": [
+         0,
+         0,
+         70
+        ]
+       },
+       {
+        "op": "create",
+        "node": "sun",
+        "name": "Daylight"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "table and chairs",
+   "counts": {
+    "objects": 6,
+    "lights": 0,
+    "cameras": 0,
+    "materials": 1,
+    "modifiers": 0
+   },
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "Table and chairs",
+    "groups": [
+     {
+      "title": "Furniture",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "as": "top",
+        "name": "Table top",
+        "position": [
+         0,
+         0,
+         70
+        ],
+        "params": {
+         "length": 80,
+         "width": 140,
+         "height": 4
+        }
+       },
+       {
+        "op": "create",
+        "node": "cylinder",
+        "as": "leg",
+        "name": "Pedestal",
+        "params": {
+         "radius": 6,
+         "height": 70
+        }
+       },
+       {
+        "op": "create",
+        "node": "box",
+        "as": "c1",
+        "name": "Chair 1",
+        "position": [
+         0,
+         -95,
+         0
+        ],
+        "params": {
+         "length": 45,
+         "width": 45,
+         "height": 45
+        }
+       },
+       {
+        "op": "create",
+        "node": "box",
+        "as": "c2",
+        "name": "Chair 2",
+        "position": [
+         0,
+         95,
+         0
+        ],
+        "params": {
+         "length": 45,
+         "width": 45,
+         "height": 45
+        }
+       },
+       {
+        "op": "create",
+        "node": "box",
+        "as": "c3",
+        "name": "Chair 3",
+        "position": [
+         -70,
+         0,
+         0
+        ],
+        "params": {
+         "length": 45,
+         "width": 45,
+         "height": 45
+        }
+       },
+       {
+        "op": "create",
+        "node": "box",
+        "as": "c4",
+        "name": "Chair 4",
+        "position": [
+         70,
+         0,
+         0
+        ],
+        "params": {
+         "length": 45,
+         "width": 45,
+         "height": 45
+        }
+       },
+       {
+        "op": "material.new",
+        "as": "wood",
+        "preset": "varnished wood",
+        "name": "Walnut",
+        "params": {
+         "diffuse": "#6b4426"
+        }
+       },
+       {
+        "op": "material.assign",
+        "targets": [
+         "top",
+         "leg",
+         "c1",
+         "c2",
+         "c3",
+         "c4"
+        ],
+        "material": "wood"
+       },
+       {
+        "op": "environment",
+        "background": "#e8e4dc",
+        "fog": {
+         "type": "linear",
+         "near": 400,
+         "far": 1200
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "values brought into range",
+   "counts": {
+    "objects": 1,
+    "lights": 0,
+    "cameras": 0,
+    "materials": 0,
+    "modifiers": 0
+   },
+   "notes": [
+    "The new sphere: segments is 200; the scene asked for 1000."
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "Fine sphere",
+    "groups": [
+     {
+      "title": "Sphere",
+      "ops": [
+       {
+        "op": "create",
+        "node": "sphere",
+        "params": {
+         "radius": 30,
+         "segments": 1000
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "rejected": [
+  {
+   "name": "unknown kind",
+   "problems": [
+    "A scene cannot create cube"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "cube"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown parameter",
+   "problems": [
+    "has no parameter size; its parameters are length, width, height"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "params": {
+         "size": 3
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "material not worn",
+   "problems": [
+    "The material m is made in group 1 and no object wears it there."
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "as": "b"
+       },
+       {
+        "op": "material.new",
+        "as": "m"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "assign to nothing",
+   "problems": [
+    "There is no object table yet"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box"
+       },
+       {
+        "op": "material.new",
+        "as": "m"
+       },
+       {
+        "op": "material.assign",
+        "targets": [
+         "table"
+        ],
+        "material": "m"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "modifier on a light",
+   "problems": [
+    "A modifier needs the \"as\" name of an object with geometry made earlier"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box"
+       },
+       {
+        "op": "create",
+        "node": "omni",
+        "as": "lamp"
+       },
+       {
+        "op": "modifier.add",
+        "target": "lamp",
+        "kind": "bend"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "fog far before near",
+   "problems": [
+    "The fog's far must be beyond its near."
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box"
+       },
+       {
+        "op": "environment",
+        "fog": {
+         "near": 500,
+         "far": 100
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing to show",
+   "problems": [
+    "The scene has no objects to show"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "omni"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "an operation that needs a scene",
+   "problems": [
+    "This tool cannot do delete"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "as": "b"
+       },
+       {
+        "op": "delete",
+        "targets": [
+         "b"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a basis",
+   "problems": [
+    "The change set has fields this tool does not take: basis"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box"
+       }
+      ]
+     }
+    ],
+    "basis": {
+     "revision": "r"
+    }
+   }
+  },
+  {
+   "name": "aimed box",
+   "problems": [
+    "A box cannot be aimed"
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "aim": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "wrong types",
+   "problems": [
+    "The new box: height must be a number.",
+    "The new box's position must be three numbers.",
+    "The new omni: shadows must be true or false."
+   ],
+   "scene": {
+    "format": "shumbark.changes",
+    "version": 1,
+    "title": "x",
+    "groups": [
+     {
+      "title": "g",
+      "ops": [
+       {
+        "op": "create",
+        "node": "box",
+        "position": [
+         0,
+         0
+        ],
+        "params": {
+         "height": "tall"
+        }
+       },
+       {
+        "op": "create",
+        "node": "omni",
+        "params": {
+         "shadows": "yes"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -77,7 +77,9 @@ class CoreValidatorTests(unittest.TestCase):
         first, second = completed.stdout.splitlines()
         self.assertEqual(first, f"{VIEW_TYPE_ID} 6 export,open,save True")
         self.assertEqual(
-            second, "script:web/shumbark.js;style:web/shumbark.css;worker:web/compute-worker.js"
+            second,
+            "script:web/shumbark-preview.js;script:web/shumbark.js;style:web/shumbark.css;"
+            "worker:web/compute-worker.js",
         )
 
     def test_core_serves_the_catalog_preview(self) -> None:

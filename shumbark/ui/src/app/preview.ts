@@ -1,9 +1,10 @@
 /**
- * The scene preview a conversation's card shows: the one saved file the host binds to the card, live and read-only.
- * It is the frame of the contextual view `shumbark.scene.preview.v1`, which Core admits once its bridge version 7
- * exists. The view has no file, worker, record or Agent access; the card's Text and 3D switch belongs to the Shell.
+ * The frame of Shumbark's contextual cards: a scene shown live and read-only. It serves the tool-result card
+ * `shumbark.scene.result.v1`, whose saved snapshot is a change set on an empty scene (agent_tools/), and, once Core
+ * admits bridge version 7, a file card holding one saved .shumbark file. It has no file, worker, record or Agent access.
  */
-import { hostView, readPreviewSubject, readyHost } from "../platform/host/view";
+import { sceneOfCard } from "../changes/sceneCard";
+import { hostView, readCardContext, readyHost } from "../platform/host/view";
 import { CardPreview } from "../render/cardPreview";
 
 for (const element of [document.documentElement, document.body]) Object.assign(element.style, { margin: "0", height: "100%", overflow: "hidden" });
@@ -18,8 +19,13 @@ void (async () => {
     return;
   }
   try {
-    const subject = await readPreviewSubject(view);
-    await preview.show(subject.blob, subject.name);
+    const context = await readCardContext(view);
+    if (context.kind === "result") {
+      const card = sceneOfCard(context.data);
+      await preview.present(card.scene, card.title);
+    } else {
+      await preview.show(context.subject.blob, context.subject.name);
+    }
   } catch (error) {
     preview.fail(error instanceof Error && error.message ? error.message : "The scene could not be shown.");
   }

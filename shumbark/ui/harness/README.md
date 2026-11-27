@@ -15,7 +15,7 @@ Serve the plugin folder and open the page:
 
 ```sh
 python3 -I -m http.server 5197 --bind 127.0.0.1
-# then http://127.0.0.1:5197/rd/harness/studio.html (?save=download&skin=pearl)
+# then http://127.0.0.1:5197/ui/harness/studio.html (?save=download&skin=pearl)
 ```
 
 In a browser that cannot drive file dialogs, queue bytes for the next Open
@@ -34,7 +34,10 @@ with the file input, or name scene files in the address:
 ```sh
 # from a folder holding the plugin folder as shumbark/ and the scene files
 python3 -I -m http.server 5198 --bind 127.0.0.1
-# then http://127.0.0.1:5198/shumbark/rd/harness/preview.html?scene=/scenes/a.shumbark&text=Card%20text
+# then http://127.0.0.1:5198/shumbark/ui/harness/preview.html?scene=/scenes/a.shumbark&text=Card%20text
 ```
 
 `?scene=` repeats, each with an optional matching `?text=` for its Text face.
+`?card=` names a saved scene-tool snapshot (the `presentation_json` that
+`agent_tools.scene.show` returns) and shows it as a tool-result card, with
+the reply Core gives a bridge-4 card: `{subject: {kind: "tool_result"}, data}`.

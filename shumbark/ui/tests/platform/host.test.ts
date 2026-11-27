@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { conversationOpener, previewSubject, PreviewSubjectError, readPreviewSubject, type BraneView } from "../../src/platform/host/view";
+import { conversationOpener, previewSubject, PreviewSubjectError, readCardContext, type BraneView } from "../../src/platform/host/view";
 
 describe("opening this window's conversation", () => {
   it("is offered only by a host that has the call, which runs on the host's own Agent object", () => {
@@ -24,10 +24,18 @@ describe("the file a card's preview receives", () => {
       asked.push([method, parameters]);
       return { name: "t1.shumbark", mediaType: "application/vnd.branespace.shumbark", sizeBytes: 3, capturedAt: "2026-11-26T21:52:00Z", blob };
     } } as unknown as BraneView;
-    expect(await readPreviewSubject(view)).toEqual({
+    expect(await readCardContext(view)).toEqual({ kind: "file", subject: {
       name: "t1.shumbark", mediaType: "application/vnd.branespace.shumbark", sizeBytes: 3, capturedAt: "2026-11-26T21:52:00Z", blob,
-    });
+    } });
     expect(asked).toEqual([["context.read", undefined]]);
+  });
+
+  it("is a saved tool result when the host names the subject tool_result, with its snapshot as data", async () => {
+    const data = { schema_version: 1, format: "shumbark.scene_card.v1" };
+    const view = { request: async () => ({ schema_version: 1, subject: { kind: "tool_result", result_id: "r1", conversation_id: "c1" }, data }) } as unknown as BraneView;
+    expect(await readCardContext(view)).toEqual({ kind: "result", data });
+    const other = { request: async () => ({ schema_version: 1, subject: { kind: "domain_record" }, data }) } as unknown as BraneView;
+    await expect(readCardContext(other)).rejects.toThrow(PreviewSubjectError);
   });
 
   it("is refused when it is not one usable file", () => {

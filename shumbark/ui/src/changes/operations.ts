@@ -44,7 +44,7 @@ const refuse = (...problems: string[]): never => { throw new GroupRefused(proble
 
 const MAX_SPLINE_POINTS = 10_000;
 const MAX_TARGETS = 100_000;
-const ROTATION_LIMIT = 1e6;
+export const ROTATION_LIMIT = 1e6;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 type Item = Record<string, unknown>;

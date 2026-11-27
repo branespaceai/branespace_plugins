@@ -15,7 +15,9 @@ import { defaults, type ParamSpec } from "../geometry/objects/params";
 import { buildPrimitive, PRIMITIVE_KINDS, PRIMITIVES, type PrimitiveKind } from "../geometry/objects/primitives";
 import { SHAPE_KINDS, SHAPE_PARAMS, SHAPES } from "../geometry/shapes/parametric";
 import { meshBounds } from "../geometry/mesh/polymesh";
+import { COORDINATE_LIMIT, SCALE_RANGE } from "../document/nodes";
 import { INTERACTIVE_MODIFIERS } from "./format";
+import { ROTATION_LIMIT } from "./operations";
 
 type Range = { readonly min: number; readonly max: number };
 
@@ -40,6 +42,37 @@ const plainRows = (rows: readonly (readonly [string, string, unknown, string])[]
 function pivotNote(kind: PrimitiveKind): string {
   const { min, max } = meshBounds(buildPrimitive(kind, defaults(PRIMITIVES[kind].params)));
   return Math.abs(min[2]) < 1e-6 && max[2] > 0 ? "its base at the position" : Math.abs(min[2] + max[2]) < 1e-6 ? "centred on the position" : "its pivot inside it";
+}
+
+type SpecValue = { readonly key: string; readonly type: string; readonly default: unknown; readonly min?: number; readonly max?: number; readonly options?: readonly string[] };
+const specValue = (spec: ParamSpec): SpecValue => ({
+  key: spec.key, type: spec.type, default: spec.default,
+  ...(spec.min === undefined ? {} : { min: spec.min }), ...(spec.max === undefined ? {} : { max: spec.max }),
+  ...(spec.options ? { options: spec.options.map(([value]) => value) } : {}),
+});
+
+/**
+ * What the scene tool (`agent_tools/`) checks a new scene against: the kinds a change set can create on an empty
+ * scene, with every parameter's type, range and default, the material presets, the modifiers that fit a primitive,
+ * and the limits operations.ts enforces. Written next to the tool at build time from the same tables as the skill.
+ */
+export function toolVocabulary() {
+  const specs = (list: readonly ParamSpec[]) => list.map(specValue);
+  return {
+    release: VERSION,
+    objects: Object.fromEntries(PRIMITIVE_KINDS.map((kind) => [kind, { label: PRIMITIVES[kind].label, base: pivotNote(kind) === "its base at the position", params: specs(PRIMITIVES[kind].params) }])),
+    lights: Object.fromEntries(LIGHT_KINDS.map((kind) => [kind, { params: specs(LIGHT_PARAMS[kind]) }])),
+    camera: { params: specs(CAMERA_PARAMS) },
+    aimable: ["spot", "directional", "area", "camera"],
+    modifiers: Object.fromEntries(MODIFIER_KINDS.filter((kind) => !INTERACTIVE_MODIFIERS.includes(kind) && !MODIFIERS[kind].shapesOnly)
+      .map((kind) => [kind, { label: MODIFIERS[kind].label, params: specs(MODIFIERS[kind].params) }])),
+    material: { params: specs(MATERIAL_PARAMS), presets: MATERIAL_PRESETS.map((preset) => preset.name) },
+    environment: {
+      sky: ["zenith", "horizon", "ground", "light"], sky_light: SKY_LIGHT_RANGE, fog: ["type", "color", "near", "far"], fog_types: [...FOG_TYPES], fog_range: FOG_RANGE,
+      fog_defaults: { type: DEFAULT_FOG.type, color: `#${DEFAULT_FOG.color.toString(16).padStart(6, "0")}`, near: DEFAULT_FOG.near, far: DEFAULT_FOG.far },
+    },
+    limits: { coordinate: COORDINATE_LIMIT, rotation: ROTATION_LIMIT, scale: SCALE_RANGE, name: 120, symbol: 64 },
+  };
 }
 
 /** The Markdown of the skill's parameters.md. */

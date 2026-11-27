@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.49 is an R&D preview: you can build scenes from the standard
+Release 0.0.50 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -28,7 +28,13 @@ You can orbit, zoom and move in time to inspect it. Choose Apply to keep
 exactly what you see as one undo step, or Discard to continue editing.
 Saving the scene is a separate action.
 
-## What works in 0.0.49
+In any conversation, ask the Agent to show a scene with Shumbark, such as
+"show me a gold cube using Shumbark". Its read-only scene tool builds the
+scene from scratch and Branespace shows it as a live 3D card beside the
+conversation: drag to turn it, click and scroll to zoom, double-click to fit.
+The tool reads no file and changes nothing.
+
+## What works in 0.0.50
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -701,6 +707,9 @@ Saving the scene is a separate action.
 - Branespace Core with the bridge v6 workspace profile for installed apps
   (physical files, packaged workers and live document previews). The AI
   menu also needs a Branespace that lets an app open its own conversation.
+- For scene cards in a conversation: a Branespace with tool-result cards, a
+  model that can call tools, and the Shumbark scene tool granted to the
+  conversation's profile.
 - A browser with WebGL2. Chromium-based browsers are the primary target;
   Safari and Firefox are not yet verified.
 
@@ -719,9 +728,23 @@ Branespace dialog; the Studio cannot read or write a file by itself.
   "Downloaded a copy", never "Saved", and the file you opened stays as it
   was.
 
-Nothing is stored in Branespace: no records, no uploads and no artifacts.
-Closing or refreshing the view discards unsaved changes, and the status
-bar shows when there are some.
+The Studio stores nothing in Branespace: no records, no uploads and no
+artifacts. Closing or refreshing the view discards unsaved changes, and the
+status bar shows when there are some.
+
+### Scenes in a conversation
+
+After installing this release, grant the Shumbark scene tool
+(`shumbark_show_scene`) to the profile a conversation uses. Then ask for a
+scene in your own words. The Agent writes it as a change set on an empty
+scene (objects, lights, a camera, materials and presets, modifiers and the
+environment); the tool checks it with the Studio's own kinds, parameters and
+ranges and, when something is wrong, hands the Agent every problem with the
+valid keys so it can correct itself. A scene that passes opens as a card
+beside the conversation, live and read-only, built by the Studio's own
+operations. Branespace keeps the card's snapshot (the change set, at most
+30 KB) with the conversation, as it keeps any tool result card; the tool
+itself reads and writes nothing and sends nothing anywhere.
 
 ## Keys and mouse
 
@@ -769,7 +792,7 @@ F7 or F10 for itself.
 
 ## Privacy and security
 
-The Studio runs inside Branespace's sandboxed frame for installed views.
+The Studio and its scene cards run inside Branespace's sandboxed frames for installed views.
 It has no network access and no storage of its own, and it receives files
 only through Branespace's trusted dialogs. Its background worker runs
 inside the same sandbox and ends when the view closes. Installing a plugin
@@ -785,7 +808,7 @@ cd ui && npm ci && npm run build && npm test
 python3.14 -I -B scripts/verify.py --ruff /path/to/ruff
 ```
 
-`scripts/build_manifest.py` generates `plugin.json`. `rd/harness/` runs
+`scripts/build_manifest.py` generates `plugin.json`. `ui/harness/` runs
 the Studio in a plain page with a stand-in for the Branespace host, for
 fast loops without Core. Bump the version in `scripts/build_manifest.py`,
 `pyproject.toml`, `ui/src/app/version.ts` and this README whenever the

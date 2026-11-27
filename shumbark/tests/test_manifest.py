@@ -7,7 +7,9 @@ import tomllib
 import unittest
 
 from tests.support import (
+    CARD_VIEW_TYPE_ID,
     PLUGIN_ID,
+    PREVIEW_SCRIPT_PATH,
     RESOURCES,
     ROOT,
     RUNTIME_ARTIFACTS,
@@ -30,19 +32,23 @@ class ManifestTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
-    def test_manifest_declares_app_contracts_without_a_runtime(self) -> None:
+    def test_manifest_declares_app_contracts_and_one_read_only_tool(self) -> None:
         value = manifest()
         self.assertEqual(value["id"], PLUGIN_ID)
         self.assertEqual(value["type"], "feature")
-        self.assertEqual(value["entrypoints"], {})
+        # The scene tool is the only Python: a read-only typed capability with its own contract.
+        self.assertEqual(value["entrypoints"], {"python": "agent_tools:register"})
         capabilities = value["capabilities"]
-        self.assertEqual(capabilities["provides"], [])
+        self.assertEqual(
+            [item["name"] for item in capabilities["provides"]], ["shumbark.scene.show"]
+        )
+        self.assertEqual(capabilities["provides"][0]["risk_class"], "low")
         self.assertEqual(capabilities["requires"], [])
         access = value["view_types"][0]["agent_access"]
         self.assertEqual(set(access), {"describe", "propose"})
         self.assertCountEqual(
             (contract["contract_id"] for contract in capabilities["contracts"]),
-            access.values(),
+            [*access.values(), "shumbark.scene.show.v1"],
         )
         for key in ("brane_types", "relation_types", "event_types", "projections", "streams"):
             self.assertEqual(value[key], [], key)
@@ -53,10 +59,21 @@ class ManifestTests(unittest.TestCase):
         for path in RUNTIME_ARTIFACTS:
             self.assertTrue((ROOT / path).is_file(), path)
 
-    def test_studio_is_one_v6_workspace_with_a_document_files_and_one_worker(self) -> None:
+    def test_the_scene_card_is_a_script_only_tool_result_view(self) -> None:
         views = manifest()["view_types"]
-        self.assertEqual(len(views), 1)
-        view = views[0]
+        self.assertEqual(
+            [view["view_type_id"] for view in views], [VIEW_TYPE_ID, CARD_VIEW_TYPE_ID]
+        )
+        card = views[1]
+        self.assertEqual((card["bridge_version"], card["placement"]), (4, "contextual"))
+        self.assertEqual(card["script_path"], PREVIEW_SCRIPT_PATH)
+        self.assertNotIn("style_path", card)
+        self.assertEqual((card["record_access"], card["operation_access"]), ([], []))
+        self.assertEqual(card["tool_result_access"]["response_field"], "presentation_json")
+        self.assertLessEqual(len(card["description"]), 100)
+
+    def test_studio_is_one_v6_workspace_with_a_document_files_and_one_worker(self) -> None:
+        view = manifest()["view_types"][0]
         self.assertEqual(
             sorted(view),
             sorted(
