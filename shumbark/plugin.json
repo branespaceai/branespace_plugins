@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.shumbark",
   "name": "Shumbark Studio 3D",
-  "version": "0.0.50",
+  "version": "0.0.51",
   "type": "feature",
   "entrypoints": {
     "python": "agent_tools:register"
@@ -237,6 +237,27 @@
         },
         "response_field": "presentation_json"
       }
+    },
+    {
+      "view_type_id": "shumbark.scene.preview.v1",
+      "title": "3D scene",
+      "description": "Explore a saved Shumbark scene.",
+      "bridge_version": 7,
+      "placement": "contextual",
+      "script_path": "web/shumbark-preview.js",
+      "record_access": [],
+      "operation_access": [],
+      "subject_access": [
+        {
+          "kind": "file_version",
+          "media_type": "application/vnd.branespace.shumbark",
+          "extensions": [
+            ".shumbark"
+          ],
+          "magic": "SHUMBARK",
+          "max_bytes": 16777216
+        }
+      ]
     }
   ]
 }

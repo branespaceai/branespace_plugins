@@ -12,6 +12,7 @@ WORKER_PATH = "web/compute-worker.js"
 # The frame of the scene tool's result card (and, once Core admits bridge 7, of file cards).
 PREVIEW_SCRIPT_PATH = "web/shumbark-preview.js"
 CARD_VIEW_TYPE_ID = "shumbark.scene.result.v1"
+FILE_VIEW_TYPE_ID = "shumbark.scene.preview.v1"
 TOOL_PATHS = [
     "agent_tools/__init__.py",
     "agent_tools/contract.py",
