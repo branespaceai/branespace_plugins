@@ -209,12 +209,23 @@ export class CardPreview {
 
   /** Decodes the file and shows it; a file that cannot be shown leaves the reason in the card. */
   async show(file: Blob, name: string): Promise<void> {
-    this.#canvas.setAttribute("aria-label", `${name} in 3D. Drag to turn, Shift-drag to move, click and scroll to zoom, double-click to fit.`);
+    this.#label(name);
     if (file.size > MAX_PREVIEW_FILE_BYTES) { this.fail("The file is larger than a card previews (16 MiB)."); return; }
     this.#setStatus(`Opening ${name}...`);
+    let saved: Scene;
     try {
-      const { scene: saved } = await decodeSceneFile(file, new ComputeClient());
-      if (this.#disposed) return;
+      saved = (await decodeSceneFile(file, new ComputeClient())).scene;
+    } catch (error) {
+      this.fail(error instanceof SceneFileError ? error.message : "The scene could not be shown.");
+      return;
+    }
+    if (!this.#disposed) await this.present(saved, name);
+  }
+
+  /** Shows a scene already in memory: a file just decoded, or the scene a tool result's card builds. */
+  async present(saved: Scene, name: string): Promise<void> {
+    this.#label(name);
+    try {
       // Keyed objects stand as at the start of the active time segment; the preview never plays.
       const scene = sceneAt(saved, saved.time.start);
       const total = await this.#evaluate(scene);
@@ -239,9 +250,13 @@ export class CardPreview {
       this.#scene = scene;
       this.#view = view;
       this.requestDraw();
-    } catch (error) {
-      this.fail(error instanceof SceneFileError ? error.message : "The scene could not be shown.");
+    } catch {
+      this.fail("The scene could not be shown.");
     }
+  }
+
+  #label(name: string): void {
+    this.#canvas.setAttribute("aria-label", `${name} in 3D. Drag to turn, Shift-drag to move, click and scroll to zoom, double-click to fit.`);
   }
 
   /** Shows why there is nothing to see and lets the GPU context go. */

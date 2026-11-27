@@ -99,8 +99,9 @@
       live.textContent = shown ? `3D: ${shown.name}` : "No card shows 3D.";
     }
 
-    function addCard(name, blob, text) {
-      const card = { name, blob, text: text || `Text face: the card's own text, as the Shell shows it today.\n\n${name}, ${blob.size.toLocaleString()} bytes.`, face: "text", buttons: [] };
+    function addCard(name, blob, text, result) {
+      const fallback = result ? `Text face: the Agent's reply that called the scene tool.\n\n${name}` : `Text face: the card's own text, as the Shell shows it today.\n\n${name}, ${blob.size.toLocaleString()} bytes.`;
+      const card = { name, blob, result, text: text || fallback, face: "text", buttons: [] };
       const element = document.createElement("article");
       element.className = "card";
       const header = document.createElement("header");
@@ -146,7 +147,10 @@
         card.frame.contentWindow.postMessage({ kind: "reply", id: message.id, error: "unsupported" }, "*");
         return;
       }
-      const value = { name: card.name, mediaType: "application/vnd.branespace.shumbark", sizeBytes: card.blob.size, capturedAt: new Date().toISOString(), blob: card.blob };
+      // A tool-result card gets Core's v4 reply (its saved snapshot as data); a file card gets bridge 7's file.
+      const value = card.result
+        ? { schema_version: 1, subject: { kind: "tool_result", result_id: `harness-${cards.indexOf(card)}`, conversation_id: "harness", turn_id: "harness", captured_at: new Date().toISOString() }, data: card.result }
+        : { name: card.name, mediaType: "application/vnd.branespace.shumbark", sizeBytes: card.blob.size, capturedAt: new Date().toISOString(), blob: card.blob };
       card.frame.contentWindow.postMessage({ kind: "reply", id: message.id, value }, "*");
     });
 
@@ -169,6 +173,13 @@
         const response = await fetch(url);
         if (!response.ok) { live.textContent = `Could not load ${url}`; continue; }
         addCard(decodeURIComponent(url.split("/").pop() || "scene.shumbark"), await response.blob(), texts[index]);
+      }
+      // ?card= names a saved scene-tool snapshot (the tool's presentation_json), shown as a tool-result card.
+      for (const url of params.getAll("card")) {
+        const response = await fetch(url);
+        if (!response.ok) { live.textContent = `Could not load ${url}`; continue; }
+        const result = await response.json();
+        addCard(result.title || "Shumbark scene", new Blob(), undefined, result);
       }
       openFaces();
     })();

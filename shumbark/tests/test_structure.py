@@ -81,10 +81,11 @@ class StructureTests(unittest.TestCase):
             self.assertNotIn("3ds", text.casefold())
             self.assertNotIn("autodesk", text.casefold())
 
-    def test_disposable_rd_tooling_is_not_part_of_the_runtime_artifacts(self) -> None:
+    def test_runtime_artifacts_are_the_web_bundles_and_the_tool_package(self) -> None:
+        # The R&D harness (ui/harness) and every other source stay out of what Core installs.
         value = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
         for path in value["runtime_artifacts"]:
-            self.assertTrue(path.startswith("web/"), path)
+            self.assertTrue(path.startswith(("web/", "agent_tools/")), path)
 
 
 if __name__ == "__main__":

@@ -9,9 +9,16 @@ VIEW_TYPE_ID = "shumbark.studio.workspace.v2"
 SCRIPT_PATH = "web/shumbark.js"
 STYLE_PATH = "web/shumbark.css"
 WORKER_PATH = "web/compute-worker.js"
-RUNTIME_ARTIFACTS = [SCRIPT_PATH, STYLE_PATH, WORKER_PATH]
-# The card preview's bundle: built and checked like the others, declared once Core admits its view (bridge version 7).
+# The frame of the scene tool's result card (and, once Core admits bridge 7, of file cards).
 PREVIEW_SCRIPT_PATH = "web/shumbark-preview.js"
+CARD_VIEW_TYPE_ID = "shumbark.scene.result.v1"
+TOOL_PATHS = [
+    "agent_tools/__init__.py",
+    "agent_tools/contract.py",
+    "agent_tools/scene.py",
+    "agent_tools/vocabulary.py",
+]
+RUNTIME_ARTIFACTS = [SCRIPT_PATH, STYLE_PATH, WORKER_PATH, PREVIEW_SCRIPT_PATH, *TOOL_PATHS]
 RESOURCES = [{"resource_id": "compute.worker", "path": WORKER_PATH, "kind": "worker"}]
 IGNORED_DIRECTORIES = {"node_modules", ".git", "__pycache__", ".ruff_cache", ".pytest_cache"}
 

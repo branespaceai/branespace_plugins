@@ -87,7 +87,7 @@ try {
     configFile: false, root, logLevel: "warn", ssr: { noExternal: true },
     build: { target: "node22", ssr: join(root, "src/changes/vocabulary.ts"), outDir: temporary, emptyOutDir: false, minify: false, rollupOptions: { output: { entryFileNames: "vocabulary.mjs" } } },
   });
-  const { parameterTable } = await import(pathToFileURL(join(temporary, "vocabulary.mjs")).href);
+  const { parameterTable, toolVocabulary } = await import(pathToFileURL(join(temporary, "vocabulary.mjs")).href);
   const table = Buffer.from(parameterTable(), "utf8");
   const tablePath = resolve(root, "../../skill.shumbark/skills/shumbark-scenes/parameters.md");
   if (check) {
@@ -96,6 +96,25 @@ try {
     await writeFile(tablePath, table);
   }
   console.log(`${check ? "Verified" : "Built"} parameters.md: ${table.length} bytes; sha256:${digest(table)}`);
+  // The same tables for the scene tool, as a Python module, so the tool reads no file when it runs.
+  const vocabularyJson = JSON.stringify(toolVocabulary());
+  if (vocabularyJson.includes('"""')) throw new Error("The tool vocabulary cannot be written as a Python string.");
+  const vocabulary = Buffer.from([
+    "# ruff: noqa: E501",
+    '"""What the scene tool checks a new scene against: the Studio\'s own tables, written by ui/build.mjs. Do not edit."""',
+    "",
+    "import json",
+    "",
+    `VOCABULARY = json.loads(r"""${vocabularyJson}""")`,
+    "",
+  ].join("\n"), "utf8");
+  const vocabularyPath = resolve(root, "../agent_tools/vocabulary.py");
+  if (check) {
+    if (!vocabulary.equals(await readFile(vocabularyPath))) throw new Error("agent_tools/vocabulary.py is stale; run npm run build.");
+  } else {
+    await writeFile(vocabularyPath, vocabulary);
+  }
+  console.log(`${check ? "Verified" : "Built"} vocabulary.py: ${vocabulary.length} bytes; sha256:${digest(vocabulary)}`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

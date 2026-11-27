@@ -10,8 +10,12 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from agent_tools import contract  # noqa: E402
+
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.0.49"
+VERSION = "0.0.50"
 PLUGIN_ID = "ai.branespace.shumbark"
 PLUGIN_NAME = "Shumbark Studio 3D"
 # Core keeps a view type's declaration fixed for its id in every home that activated it: the
@@ -23,6 +27,21 @@ STYLE_PATH = "web/shumbark.css"
 RESOURCES: tuple[dict[str, str], ...] = (
     {"resource_id": "compute.worker", "path": "web/compute-worker.js", "kind": "worker"},
 )
+# The tool-result card for the scene tool (agent_tools/): its frame is the card preview bundle. Its title and
+# description are part of its identity, so they are settled before any home activates it.
+CARD_VIEW_TYPE_ID = "shumbark.scene.result.v1"
+PREVIEW_SCRIPT_PATH = "web/shumbark-preview.js"
+TOOL_PATHS = (
+    "agent_tools/__init__.py",
+    "agent_tools/contract.py",
+    "agent_tools/scene.py",
+    "agent_tools/vocabulary.py",
+)
+CONTRACT_REFERENCE = {
+    "steward_plugin_id": PLUGIN_ID,
+    "contract_id": contract.CONTRACT_ID,
+    "contract_digest": contract.CONTRACT_DIGEST,
+}
 
 
 def manifest() -> dict[str, Any]:
@@ -31,13 +50,21 @@ def manifest() -> dict[str, Any]:
         "name": PLUGIN_NAME,
         "version": VERSION,
         "type": "feature",
-        "entrypoints": {},
+        # The scene tool: one read-only typed capability with its own plugin-stewarded contract.
+        "entrypoints": {"python": "agent_tools:register"},
         "capabilities": {
-            "provides": [],
+            "provides": [
+                {
+                    "name": contract.CAPABILITY,
+                    "risk_class": "low",
+                    "contract_references": [CONTRACT_REFERENCE],
+                }
+            ],
             "requires": [],
-            "contracts": json.loads(
-                (ROOT / "scripts/agent_contracts.json").read_text(encoding="utf-8")
-            ),
+            "contracts": [
+                *json.loads((ROOT / "scripts/agent_contracts.json").read_text(encoding="utf-8")),
+                contract.package(),
+            ],
         },
         "brane_types": [],
         "relation_types": [],
@@ -50,6 +77,8 @@ def manifest() -> dict[str, Any]:
             SCRIPT_PATH,
             STYLE_PATH,
             *(resource["path"] for resource in RESOURCES),
+            PREVIEW_SCRIPT_PATH,
+            *TOOL_PATHS,
         ],
         "view_types": [
             {
@@ -74,7 +103,23 @@ def manifest() -> dict[str, Any]:
                 "file_access": ["export", "open", "save"],
                 "worker_access": True,
                 "resources": [dict(resource) for resource in RESOURCES],
-            }
+            },
+            {
+                "view_type_id": CARD_VIEW_TYPE_ID,
+                "title": "Shumbark scene",
+                "description": "Shows a 3D scene the Agent made with Shumbark, live and read-only.",
+                "script_path": PREVIEW_SCRIPT_PATH,
+                "bridge_version": 4,
+                "placement": "contextual",
+                "record_access": [],
+                "operation_access": [],
+                "tool_result_access": {
+                    "provider_id": contract.PROVIDER_ID,
+                    "capability_name": contract.CAPABILITY,
+                    "contract_reference": CONTRACT_REFERENCE,
+                    "response_field": "presentation_json",
+                },
+            },
         ],
     }
 

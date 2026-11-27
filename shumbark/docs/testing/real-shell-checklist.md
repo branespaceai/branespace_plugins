@@ -1,6 +1,6 @@
 # Shumbark Studio 3D: real-Shell checklist (0.0.43)
 
-The harness (`rd/harness/studio.html`) stands in for Core's view API but not
+The harness (`ui/harness/studio.html`) stands in for Core's view API but not
 for the Shell's sandbox, its content rules, its file dialogs, its worker
 policy or its frame. This list checks those first, then takes one quick
 look at each release since 0.0.6, the last one tried in the real Shell.
