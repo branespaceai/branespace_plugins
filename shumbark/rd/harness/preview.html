@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shumbark scene preview in cards — harness</title>
+  <style>
+    :root { color-scheme: dark; font: 13px/1.45 system-ui, sans-serif; }
+    body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(320px, 400px) 1fr; background: #141518; color: #e8e8ea; }
+    #dock { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid #2a2c31; }
+    .card { flex: none; border: 1px solid #30333a; border-radius: 10px; background: #1b1d21; overflow: hidden; }
+    .card header { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; border-bottom: 1px solid #2a2c31; }
+    .card header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .faces { display: inline-flex; height: 24px; border: 1px solid #3b3e46; border-radius: 6px; overflow: hidden; }
+    .faces button { min-width: 42px; padding: 0 10px; border: 0; font: inherit; font-size: 12px; background: transparent; color: #c9cbd1; cursor: pointer; }
+    .faces button + button { border-left: 1px solid #3b3e46; }
+    .faces button[aria-checked="true"] { background: #2d5fb8; color: #fff; }
+    .faces button:focus-visible { outline: 2px solid #5b9cff; outline-offset: -2px; }
+    .card .body { height: 240px; }
+    .card .text { box-sizing: border-box; height: 100%; margin: 0; padding: 10px 12px; overflow: auto; color: #c9cbd1; white-space: pre-wrap; }
+    .card iframe { display: block; width: 100%; height: 100%; border: 0; }
+    main { padding: 16px 24px; color: #a9acb3; max-width: 64ch; }
+    main h1 { margin: 0 0 8px; font-size: 16px; color: #e8e8ea; }
+    #live { color: #e8e8ea; }
+  </style>
+</head>
+<body>
+  <aside id="dock" aria-label="Related cards"></aside>
+  <main>
+    <h1>Scene preview in cards (harness)</h1>
+    <p>A stand-in for the Shell's card chrome around the real preview bundle (<code>web/shumbark-preview.js</code>). Each 3D face
+      is a sandboxed frame that receives its one file through <code>context.read</code>, as Core's bridge version 7 will
+      deliver it. One card shows 3D at a time; choosing 3D on another card returns the previous one to Text. The choice is
+      remembered per card in this browser.</p>
+    <p>In 3D: drag to turn, Shift-drag to move, click and then scroll to zoom, double-click to fit. Arrow keys turn, + and -
+      zoom, Home fits, Escape leaves the preview.</p>
+    <p><label>Add a card from a file <input id="add" type="file" accept=".shumbark" /></label></p>
+    <p id="live" role="status"></p>
+  </main>
+  <script>
+  (() => {
+    "use strict";
+    // Cards come from ?scene=<url> (repeatable, with an optional matching ?text=) or from the file input.
+    const params = new URLSearchParams(location.search);
+    const dock = document.getElementById("dock"), live = document.getElementById("live");
+    const bundle = fetch("../../web/shumbark-preview.js").then((response) => response.text());
+    const cards = [];
+    const FACE_KEY = "shumbark-harness-face:";
+    const LOADER = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="branespace-plugin-root"></div><script>
+(() => {
+  const pending = new Map(); let next = 1;
+  window.braneView = Object.freeze({
+    ready: Promise.resolve(), viewTypeId: "shumbark.scene.preview.v1", fileAccess: [], workerAccess: false,
+    request(method, parameters) {
+      const id = next++;
+      parent.postMessage({ kind: "request", id, method, parameters }, "*");
+      return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+    },
+    subscribeAppearance: async () => () => {},
+    dispose() {},
+  });
+  addEventListener("message", (event) => {
+    if (event.source !== parent) return;
+    const message = event.data;
+    if (message.kind === "bundle") { const script = document.createElement("script"); script.textContent = message.code; document.body.append(script); return; }
+    const waiting = pending.get(message.id);
+    if (!waiting) return;
+    pending.delete(message.id);
+    if (message.error) waiting.reject(new Error(message.error)); else waiting.resolve(message.value);
+  });
+  parent.postMessage({ kind: "loaded" }, "*");
+})();
+<\/script></body></html>`;
+
+    const remembered = (card) => { try { return localStorage.getItem(FACE_KEY + card.name); } catch { return null; } };
+    const remember = (card) => { try { localStorage.setItem(FACE_KEY + card.name, card.face); } catch { /* this page only */ } };
+
+    function setFace(card, face, { store = true } = {}) {
+      if (face === "3d") for (const other of cards) if (other !== card && other.face === "3d") setFace(other, "text");
+      card.face = face;
+      for (const button of card.buttons) button.setAttribute("aria-checked", String(button.dataset.face === face));
+      card.body.replaceChildren();
+      card.frame = undefined;
+      if (face === "text") {
+        const text = document.createElement("p");
+        text.className = "text";
+        text.textContent = card.text;
+        card.body.append(text);
+      } else {
+        const frame = document.createElement("iframe");
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.title = `3D preview of ${card.name}`;
+        frame.srcdoc = LOADER;
+        card.frame = frame;
+        card.body.append(frame);
+      }
+      if (store) remember(card);
+      const shown = cards.find((item) => item.face === "3d");
+      live.textContent = shown ? `3D: ${shown.name}` : "No card shows 3D.";
+    }
+
+    function addCard(name, blob, text) {
+      const card = { name, blob, text: text || `Text face: the card's own text, as the Shell shows it today.\n\n${name}, ${blob.size.toLocaleString()} bytes.`, face: "text", buttons: [] };
+      const element = document.createElement("article");
+      element.className = "card";
+      const header = document.createElement("header");
+      const title = document.createElement("strong");
+      title.textContent = name;
+      const faces = document.createElement("div");
+      faces.className = "faces";
+      faces.setAttribute("role", "radiogroup");
+      faces.setAttribute("aria-label", `Show ${name} as`);
+      for (const [face, label] of [["text", "Text"], ["3d", "3D"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.face = face;
+        button.setAttribute("role", "radio");
+        button.textContent = label;
+        button.onclick = () => setFace(card, face);
+        button.onkeydown = (event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const next = card.face === "text" ? "3d" : "text";
+          setFace(card, next);
+          card.buttons.find((item) => item.dataset.face === next).focus();
+        };
+        card.buttons.push(button);
+        faces.append(button);
+      }
+      header.append(title, faces);
+      card.body = document.createElement("div");
+      card.body.className = "body";
+      element.append(header, card.body);
+      dock.append(element);
+      cards.push(card);
+      return card;
+    }
+
+    addEventListener("message", async (event) => {
+      const card = cards.find((item) => item.frame && item.frame.contentWindow === event.source);
+      if (!card) return;
+      const message = event.data;
+      if (message.kind === "loaded") { card.frame.contentWindow.postMessage({ kind: "bundle", code: await bundle }, "*"); return; }
+      if (message.kind !== "request") return;
+      if (message.method !== "context.read") {
+        card.frame.contentWindow.postMessage({ kind: "reply", id: message.id, error: "unsupported" }, "*");
+        return;
+      }
+      const value = { name: card.name, mediaType: "application/vnd.branespace.shumbark", sizeBytes: card.blob.size, capturedAt: new Date().toISOString(), blob: card.blob };
+      card.frame.contentWindow.postMessage({ kind: "reply", id: message.id, value }, "*");
+    });
+
+    function openFaces() {
+      // One card shows 3D: the first one remembered in 3D, else the first card; the others show their text.
+      const first = cards.find((card) => remembered(card) === "3d") ?? cards.find((card) => remembered(card) !== "text");
+      for (const card of cards) setFace(card, card === first ? "3d" : "text", { store: false });
+    }
+
+    document.getElementById("add").onchange = (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      setFace(addCard(file.name, file), "3d");
+      event.target.value = "";
+    };
+
+    (async () => {
+      const scenes = params.getAll("scene"), texts = params.getAll("text");
+      for (const [index, url] of scenes.entries()) {
+        const response = await fetch(url);
+        if (!response.ok) { live.textContent = `Could not load ${url}`; continue; }
+        addCard(decodeURIComponent(url.split("/").pop() || "scene.shumbark"), await response.blob(), texts[index]);
+      }
+      openFaces();
+    })();
+  })();
+  </script>
+</body>
+</html>

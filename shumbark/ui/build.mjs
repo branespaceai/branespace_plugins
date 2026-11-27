@@ -8,10 +8,14 @@ import { join, resolve } from "node:path";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const check = process.argv.includes("--check");
-// One classic bundle per runtime artifact: the Studio (with its stylesheet) and the compute worker.
+// One classic bundle per runtime artifact: the Studio (with its stylesheet), the compute worker, and the card preview.
+// The card preview keeps to its own budget (a sixteenth of Core's script bound; about 820 KB of it is the 3D library and
+// the geometry that evaluates scenes), so a card never loads the Studio. It becomes a declared runtime artifact once Core
+// admits its view (bridge version 7); until then only the harness loads it.
 const entries = [
   { entry: "src/app/index.tsx", name: "shumbark", globalName: "BranespaceShumbark", style: true },
   { entry: "src/platform/compute/worker.ts", name: "compute-worker", globalName: "BranespaceShumbarkComputeWorker", style: false },
+  { entry: "src/app/preview.ts", name: "shumbark-preview", globalName: "BranespaceShumbarkPreview", style: false, budget: 1024 * 1024 },
 ];
 // ADR-153 v5 bounds: scripts and worker resources share the 16 MiB runtime-file bound; CSS keeps 1 MiB.
 const LIMITS = { js: 16 * 1024 * 1024, css: 1024 * 1024 };
@@ -31,7 +35,7 @@ for (const snapshotFile of ["metadata/snapshots/uikit-snapshot.json", "metadata/
 }
 const temporary = await mkdtemp(join(tmpdir(), "branespace-shumbark-ui-"));
 try {
-  for (const { entry, name, globalName, style } of entries) {
+  for (const { entry, name, globalName, style, budget } of entries) {
     const results = await build({
       configFile: false, root, logLevel: "warn", plugins: [solid()],
       resolve: { dedupe: ["solid-js"], alias: [
@@ -54,6 +58,7 @@ try {
       const bytes = await readFile(join(temporary, path));
       const text = bytes.toString("utf8");
       if (bytes.length > LIMITS[extension]) throw new Error(`${path} exceeds the ADR-153 v5 asset limit.`);
+      if (extension === "js" && budget && bytes.length > budget) throw new Error(`${path} is ${bytes.length} bytes, over its ${budget}-byte budget.`);
       if (extension === "js") {
         for (const pattern of forbiddenScript) {
           const match = pattern.exec(text);

@@ -10,6 +10,8 @@ SCRIPT_PATH = "web/shumbark.js"
 STYLE_PATH = "web/shumbark.css"
 WORKER_PATH = "web/compute-worker.js"
 RUNTIME_ARTIFACTS = [SCRIPT_PATH, STYLE_PATH, WORKER_PATH]
+# The card preview's bundle: built and checked like the others, declared once Core admits its view (bridge version 7).
+PREVIEW_SCRIPT_PATH = "web/shumbark-preview.js"
 RESOURCES = [{"resource_id": "compute.worker", "path": WORKER_PATH, "kind": "worker"}]
 IGNORED_DIRECTORIES = {"node_modules", ".git", "__pycache__", ".ruff_cache", ".pytest_cache"}
 

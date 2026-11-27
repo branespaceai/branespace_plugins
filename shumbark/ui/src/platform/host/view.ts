@@ -21,6 +21,44 @@ export function conversationOpener(view: BraneView | undefined): (() => void) | 
   return typeof open === "function" ? () => { open.call(agent); } : undefined;
 }
 
+/** The largest file a card previews: Core's bound for a file it holds for a conversation (an attachment or an acquisition). */
+export const MAX_PREVIEW_FILE_BYTES = 16 * 1024 * 1024;
+
+/** The one saved file the host binds to a card's preview, read-only, with what the card says about it. */
+export interface PreviewSubject {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly sizeBytes: number;
+  readonly capturedAt?: string;
+  readonly blob: Blob;
+}
+
+/** Why a card's file cannot be shown, phrased for the person. */
+export class PreviewSubjectError extends Error {}
+
+/**
+ * The card's file, from the host's `context.read`. This is the reply of the contextual bridge Core is adding for file
+ * previews (version 7); the vendored API snapshot predates it, so the reply is checked here: one bounded Blob and its name.
+ */
+export async function readPreviewSubject(view: BraneView): Promise<PreviewSubject> {
+  return previewSubject(await view.request<unknown>("context.read"));
+}
+
+export function previewSubject(value: unknown): PreviewSubject {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new PreviewSubjectError("The card did not receive a file.");
+  const item = value as Record<string, unknown>;
+  const { blob, name } = item;
+  if (!(blob instanceof Blob)) throw new PreviewSubjectError("The card did not receive a file.");
+  if (blob.size > MAX_PREVIEW_FILE_BYTES) throw new PreviewSubjectError("The file is larger than a card previews (16 MiB).");
+  if (typeof name !== "string" || !name.trim() || name.length > 255 || /[\\/]/.test(name)) {
+    throw new PreviewSubjectError("The card's file has no usable name.");
+  }
+  if (item.sizeBytes !== undefined && item.sizeBytes !== blob.size) throw new PreviewSubjectError("The card's file is not the size the card says.");
+  const mediaType = typeof item.mediaType === "string" && item.mediaType.length <= 127 ? item.mediaType : "";
+  const capturedAt = typeof item.capturedAt === "string" && item.capturedAt.length <= 64 ? item.capturedAt : undefined;
+  return { name, mediaType, sizeBytes: blob.size, ...(capturedAt ? { capturedAt } : {}), blob };
+}
+
 /** Waits for the host handshake; a host that never becomes ready is treated as absent. */
 export async function readyHost(view: BraneView | undefined, timeoutMs = 15000): Promise<BraneView | undefined> {
   if (!view) return undefined;
