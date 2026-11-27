@@ -42,7 +42,6 @@ FORBIDDEN_AUTHORED_TOKENS = (
     "new function",
     "innerhtml",
     "bearer",
-    "branespace.sandbox_view",
     "showsavefilepicker",
     "showopenfilepicker",
 )
@@ -62,6 +61,7 @@ class AssetTests(unittest.TestCase):
         worker = (ROOT / WORKER_PATH).read_text(encoding="utf-8")
         self.assertIn("compute.worker", studio)
         self.assertIn("braneView", studio)
+        self.assertNotIn("branespace.sandbox_view", studio)
         for bundle in (studio, worker):
             self.assertIn("shumbark.compute.v1", bundle)
         self.assertIn("onmessage", worker)
@@ -76,6 +76,7 @@ class AssetTests(unittest.TestCase):
             self.assertIsNone(pattern.search(text), pattern.pattern)
         self.assertIn("braneView", text)
         self.assertIn("context.read", text)
+        self.assertIn("branespace.sandbox_view.bridge.v4", text)
         # The preview has no Agent link and no file actions of its own.
         self.assertNotIn("openDocument", text)
         self.assertNotIn("Save As", text)
@@ -88,7 +89,7 @@ class AssetTests(unittest.TestCase):
             self.assertNotIn("@import", text)
             self.assertIsNone(re.search(r"url\(\s*[\"']?(?!data:|#)[^)]+\)", text), path)
 
-    def test_authored_sources_use_only_the_workspace_host_api(self) -> None:
+    def test_authored_sources_use_only_their_declared_host_interfaces(self) -> None:
         sources = authored_sources()
         self.assertTrue(sources)
         authored = "\n".join(path.read_text(encoding="utf-8") for path in sources).casefold()
@@ -106,6 +107,12 @@ class AssetTests(unittest.TestCase):
         self.assertIn("@brane-uikit", authored)
         for path in sources:
             text = path.read_text(encoding="utf-8")
+            expected = (
+                ["branespace.sandbox_view.bridge.v4"]
+                if path == ROOT / "ui/src/platform/host/resultCard.ts"
+                else []
+            )
+            self.assertEqual(re.findall(r"branespace\.sandbox_view[\w.]*", text), expected, path)
             self.assertLessEqual(len(text.splitlines()), 1000, path)
             self.assertFalse(
                 any(ord(char) < 32 and char not in "\n\t" for char in text),

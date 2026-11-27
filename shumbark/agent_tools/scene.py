@@ -432,10 +432,13 @@ def show(scene_json: str) -> tuple[dict, str]:
             ]
         )
     summary = {
-        "status": "shown",
+        "status": "prepared",
         "title": changes["title"],
         **found.counts,
-        "card": "Shown in a card beside this conversation. It is read-only and nothing was saved.",
+        "card": (
+            "Prepared a read-only scene for the conversation card. "
+            "Saving a .shumbark file is a separate action in Shumbark Studio."
+        ),
     }
     if found.notes:
         summary["notes"] = found.notes[:MAX_LISTED]

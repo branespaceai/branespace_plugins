@@ -1,9 +1,10 @@
 /**
  * The frame of Shumbark's contextual cards: a scene shown live and read-only. It serves the tool-result card
- * `shumbark.scene.result.v1`, whose saved snapshot is a change set on an empty scene (agent_tools/), and, once Core
- * admits bridge version 7, a file card holding one saved .shumbark file. It has no file, worker, record or Agent access.
+ * `shumbark.scene.result.v1`, whose saved snapshot is a change set on an empty scene, and the file card holding
+ * one saved .shumbark file.
  */
 import { sceneOfCard } from "../changes/sceneCard";
+import { readCapturedScene } from "../platform/host/resultCard";
 import { hostView, readCardContext, readyHost } from "../platform/host/view";
 import { CardPreview } from "../render/cardPreview";
 
@@ -13,13 +14,11 @@ const root = document.getElementById("branespace-plugin-root") ?? document.body.
 const preview = new CardPreview(root);
 
 void (async () => {
-  const view = await readyHost(hostView());
-  if (!view) {
-    preview.fail("This preview needs a newer Branespace.");
-    return;
-  }
   try {
-    const context = await readCardContext(view);
+    const api = hostView();
+    const view = api && await readyHost(api);
+    if (api && !view) throw new Error("The file preview could not connect to Branespace.");
+    const context = view ? await readCardContext(view) : await readCapturedScene();
     if (context.kind === "result") {
       const card = sceneOfCard(context.data);
       await preview.present(card.scene, card.title);

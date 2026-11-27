@@ -24,10 +24,10 @@ with a concrete proposal, never as silent design constraints.
   tables. Never edit that file by hand, and keep the tool's checks in step
   with `ui/src/changes/operations.ts`: `tests/scene_tool_examples.json` is
   run through both.
-- The Studio talks to Branespace only through `window.braneView`, which
-  Core's fixed workspace bootstrap installs. Wait for `ready` before any call. No
-  v1 to v4 handshake, no network, no storage, no `eval`, no `innerHTML`,
-  no File System Access calls of its own.
+- The Studio and the file preview use the fixed host's `window.braneView`
+  and wait for `ready`. The tool-result card uses the v4 initialization port
+  to read its own captured scene once. All three keep network, storage,
+  `eval`, `innerHTML` and direct File System Access calls out of the plugin.
 - File actions go through `files.open`, `files.save`, `files.export` and
   `files.release`. Report outcomes exactly: `download_started` is never
   "saved"; keep the draft on `cancelled`, `refused` and `outcome_unknown`;

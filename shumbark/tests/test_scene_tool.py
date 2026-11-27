@@ -72,7 +72,8 @@ class SceneToolTests(unittest.TestCase):
         for example in EXAMPLES["accepted"]:
             with self.subTest(example["name"]):
                 summary, card = scene.show(json.dumps(example["scene"]))
-                self.assertEqual(summary["status"], "shown")
+                self.assertEqual(summary["status"], "prepared")
+                self.assertIn("read-only", summary["card"])
                 self.assertEqual(
                     {key: summary[key] for key in example["counts"]}, example["counts"]
                 )
@@ -97,7 +98,7 @@ class SceneToolTests(unittest.TestCase):
         context = Context()
         response = scene.handle(Request(json.dumps(EXAMPLES["accepted"][0]["scene"])), context)
         self.assertEqual(set(response), {"schema_version", "result_json", "presentation_json"})
-        self.assertEqual(json.loads(response["result_json"])["status"], "shown")
+        self.assertEqual(json.loads(response["result_json"])["status"], "prepared")
         self.assertTrue(response["presentation_json"])
         refused = scene.handle(Request("not json"), context)
         self.assertEqual(
@@ -147,7 +148,7 @@ class SceneToolTests(unittest.TestCase):
                 '{"format":"shumbark.changes","version":1,"title":"x","groups":[{"title":"g","ops":[{"op":"create","node":"box","position":[NaN,0,0]}]}]}'
             )
         fenced = "Here it is:\n```json\n" + json.dumps(EXAMPLES["accepted"][0]["scene"]) + "\n```"
-        self.assertEqual(scene.show(fenced)[0]["status"], "shown")
+        self.assertEqual(scene.show(fenced)[0]["status"], "prepared")
 
     def test_the_vocabulary_and_the_manifest_speak_of_this_release_and_contract(self) -> None:
         value = manifest()
