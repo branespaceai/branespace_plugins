@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.50 is an R&D preview: you can build scenes from the standard
+Release 0.0.51 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -32,9 +32,10 @@ In any conversation, ask the Agent to show a scene with Shumbark, such as
 "show me a gold cube using Shumbark". Its read-only scene tool builds the
 scene from scratch and Branespace shows it as a live 3D card beside the
 conversation: drag to turn it, click and scroll to zoom, double-click to fit.
-The tool reads no file and changes nothing.
+The tool reads no file and changes nothing. A saved `.shumbark` file that a
+conversation holds opens the same way, with a Text | 3D switch in its card.
 
-## What works in 0.0.50
+## What works in 0.0.51
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -710,6 +711,8 @@ The tool reads no file and changes nothing.
 - For scene cards in a conversation: a Branespace with tool-result cards, a
   model that can call tools, and the Shumbark scene tool granted to the
   conversation's profile.
+- For file cards: a Branespace with contextual bridge version 7 (file
+  previews in related cards).
 - A browser with WebGL2. Chromium-based browsers are the primary target;
   Safari and Firefox are not yet verified.
 
@@ -745,6 +748,17 @@ beside the conversation, live and read-only, built by the Studio's own
 operations. Branespace keeps the card's snapshot (the change set, at most
 30 KB) with the conversation, as it keeps any tool result card; the tool
 itself reads and writes nothing and sends nothing anywhere.
+
+### Saved scene files in a conversation
+
+When a conversation holds a `.shumbark` file (you attached it, or you
+approved the Agent's request to read it), its card can show the scene in 3D.
+The first such card opens in 3D; the card header and its particle menu switch
+between Text and 3D, only one card shows 3D at a time, and the browser
+remembers the choice for each conversation and file version. Branespace hands
+the card only that exact saved file (up to 16 MiB), after checking its type,
+suffix, signature and size; the card reads it once and cannot change it.
+Sending the file to a model still needs its own approval.
 
 ## Keys and mouse
 

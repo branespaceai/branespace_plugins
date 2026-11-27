@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-shumbark"
-version = "0.0.50"
+version = "0.0.51"
 description = "Branespace skill: propose change sets for scenes in Shumbark Studio 3D (R&D)"
 requires-python = ">=3.14"
 dependencies = []

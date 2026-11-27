@@ -8,6 +8,7 @@ import unittest
 
 from tests.support import (
     CARD_VIEW_TYPE_ID,
+    FILE_VIEW_TYPE_ID,
     PLUGIN_ID,
     PREVIEW_SCRIPT_PATH,
     RESOURCES,
@@ -62,7 +63,8 @@ class ManifestTests(unittest.TestCase):
     def test_the_scene_card_is_a_script_only_tool_result_view(self) -> None:
         views = manifest()["view_types"]
         self.assertEqual(
-            [view["view_type_id"] for view in views], [VIEW_TYPE_ID, CARD_VIEW_TYPE_ID]
+            [view["view_type_id"] for view in views],
+            [VIEW_TYPE_ID, CARD_VIEW_TYPE_ID, FILE_VIEW_TYPE_ID],
         )
         card = views[1]
         self.assertEqual((card["bridge_version"], card["placement"]), (4, "contextual"))
@@ -71,6 +73,26 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual((card["record_access"], card["operation_access"]), ([], []))
         self.assertEqual(card["tool_result_access"]["response_field"], "presentation_json")
         self.assertLessEqual(len(card["description"]), 100)
+
+    def test_the_file_card_takes_only_what_the_studio_reads(self) -> None:
+        card = manifest()["view_types"][2]
+        self.assertEqual((card["bridge_version"], card["placement"]), (7, "contextual"))
+        self.assertEqual(card["script_path"], PREVIEW_SCRIPT_PATH)
+        self.assertNotIn("style_path", card)
+        self.assertEqual((card["record_access"], card["operation_access"]), ([], []))
+        (subject,) = card["subject_access"]
+        # The same type, suffix, signature and size the Studio's reader and the frame accept.
+        source = ROOT / "ui" / "src"
+        scene_file = (source / "files" / "scene" / "sceneFile.ts").read_text(encoding="utf-8")
+        chunks = (source / "files" / "scene" / "chunks.ts").read_text(encoding="utf-8")
+        view = (source / "platform" / "host" / "view.ts").read_text(encoding="utf-8")
+        self.assertEqual(subject["kind"], "file_version")
+        self.assertIn(f'SCENE_MEDIA_TYPE = "{subject["media_type"]}"', scene_file)
+        self.assertEqual(subject["extensions"], [".shumbark"])
+        self.assertIn(f'SCENE_EXTENSION = "{subject["extensions"][0]}"', scene_file)
+        self.assertIn(f'MAGIC = "{subject["magic"]}"', chunks)
+        self.assertEqual(subject["max_bytes"], 16 * 1024 * 1024)
+        self.assertIn("MAX_PREVIEW_FILE_BYTES = 16 * 1024 * 1024", view)
 
     def test_studio_is_one_v6_workspace_with_a_document_files_and_one_worker(self) -> None:
         view = manifest()["view_types"][0]

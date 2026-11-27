@@ -1,6 +1,6 @@
 # Shumbark Studio 3D: what a change set can name
 
-Generated from Release 0.0.50. Lengths are in scene units, angles in degrees.
+Generated from Release 0.0.51. Lengths are in scene units, angles in degrees.
 Keys are written as here. A parameter left out of `create` takes the default.
 
 ## Objects (`create` and `set`)

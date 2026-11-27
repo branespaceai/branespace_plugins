@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from agent_tools import contract  # noqa: E402
 
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.0.50"
+VERSION = "0.0.51"
 PLUGIN_ID = "ai.branespace.shumbark"
 PLUGIN_NAME = "Shumbark Studio 3D"
 # Core keeps a view type's declaration fixed for its id in every home that activated it: the
@@ -41,6 +41,17 @@ CONTRACT_REFERENCE = {
     "steward_plugin_id": PLUGIN_ID,
     "contract_id": contract.CONTRACT_ID,
     "contract_digest": contract.CONTRACT_DIGEST,
+}
+# The file card (ADR-153 bridge 7): a saved .shumbark file the conversation holds, shown by the same frame. The
+# subject matches the Studio's file reader (ui/src/files/scene) and the frame's 16 MiB bound (platform/host/view.ts);
+# tests/test_manifest.py checks both. Title and description follow Core's guide and are part of the view's identity.
+FILE_VIEW_TYPE_ID = "shumbark.scene.preview.v1"
+FILE_SUBJECT = {
+    "kind": "file_version",
+    "media_type": "application/vnd.branespace.shumbark",
+    "extensions": [".shumbark"],
+    "magic": "SHUMBARK",
+    "max_bytes": 16 * 1024 * 1024,
 }
 
 
@@ -119,6 +130,17 @@ def manifest() -> dict[str, Any]:
                     "contract_reference": CONTRACT_REFERENCE,
                     "response_field": "presentation_json",
                 },
+            },
+            {
+                "view_type_id": FILE_VIEW_TYPE_ID,
+                "title": "3D scene",
+                "description": "Explore a saved Shumbark scene.",
+                "bridge_version": 7,
+                "placement": "contextual",
+                "script_path": PREVIEW_SCRIPT_PATH,
+                "record_access": [],
+                "operation_access": [],
+                "subject_access": [dict(FILE_SUBJECT)],
             },
         ],
     }
