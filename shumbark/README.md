@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.51 is an R&D preview: you can build scenes from the standard
+Release 0.0.52 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -29,13 +29,13 @@ exactly what you see as one undo step, or Discard to continue editing.
 Saving the scene is a separate action.
 
 In any conversation, ask the Agent to show a scene with Shumbark, such as
-"show me a gold cube using Shumbark". Its read-only scene tool builds the
-scene from scratch and Branespace shows it as a live 3D card beside the
-conversation: drag to turn it, click and scroll to zoom, double-click to fit.
+"show me a gold cube using Shumbark". The Agent prepares the scene and asks for your approval.
+When you allow the tool call, Branespace shows the scene as a live 3D card beside
+the conversation. Drag to turn it, click and scroll to zoom, or double-click to fit.
 The tool reads no file and changes nothing. A saved `.shumbark` file that a
 conversation holds opens the same way, with a Text | 3D switch in its card.
 
-## What works in 0.0.51
+## What works in 0.0.52
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab

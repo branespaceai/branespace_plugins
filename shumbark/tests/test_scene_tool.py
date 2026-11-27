@@ -46,6 +46,8 @@ print(json.dumps({
     "family": recorded["family"].policy.payload["contract_digest"],
     "provider": recorded["provider_contract"]["contract_digest"],
     "effect": policy.payload["effect_floor"],
+    "egress": policy.payload["data_egress_floor"],
+    "operation_approval": policy.payload["operation_approval_class"],
     "risk": recorded["capability"]["risk_class"],
     "name": recorded["projection"]["public_name"],
 }))
@@ -178,6 +180,8 @@ class SceneToolTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr[-4000:])
         value = json.loads(completed.stdout)
+        self.assertEqual(value["operation_approval"], "per_operation")
+        self.assertEqual(value["egress"], "none")
         self.assertEqual(
             {value["digest"], value["family"], value["provider"]}, {contract.CONTRACT_DIGEST}
         )

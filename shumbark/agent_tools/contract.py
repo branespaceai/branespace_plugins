@@ -12,8 +12,7 @@ PUBLIC_NAME = "shumbark_show_scene"
 MAX_SCENE_JSON = 24_576
 MAX_RESULT_JSON = 16_384
 MAX_PRESENTATION_JSON = 32_768
-# Read-only and local: it changes nothing, sends nothing anywhere and reads no file. Once a Profile grants it, a
-# Run may call it without a review per call, as Core allows run-delegated approval only for read-only tools.
+# The model authors the scene during the turn. Present its exact arguments when it calls the tool.
 POLICY = {
     "effect_floor": "read_only",
     "data_egress_floor": "none",
@@ -23,7 +22,7 @@ POLICY = {
     "retry_class": "none",
     "network_policy_class": "none",
     "approval_class": "persistent_exact_tool",
-    "operation_approval_class": "run_delegated",
+    "operation_approval_class": "per_operation",
 }
 DESCRIPTION = (
     "Show a new 3D scene in a card beside this conversation, made with Shumbark Studio 3D from a change set on "
