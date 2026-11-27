@@ -15,7 +15,8 @@ from tests.core_runtime_mode import source_core_repository
 from tests.test_agentic_engine_plugin import (
     AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
     AGENTIC_ENGINE_SETTINGS_SCHEMA,
-    MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
+    COMPACTION_CONTRACT_REQUIREMENT,
+    MODEL_INFER_CONTRACT_REQUIREMENT,
     import_branespace_host,
     load_core_baseline,
     run_cli,
@@ -479,7 +480,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.37")
+        self.assertEqual(manifest["version"], "0.3.38")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -492,31 +493,10 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 "agentic_engine_runtime/unified_tools.py",
             ],
         )
-        self.assertEqual(manifest["capabilities"]["requires"], ["model.infer"])
+        self.assertEqual(manifest["capabilities"]["requires"], ["model.infer", "context.compact"])
         self.assertEqual(
             manifest["capabilities"]["contract_requirements"],
-            [
-                {
-                    "name": "model.infer",
-                    "accepts": [
-                        {
-                            "steward_plugin_id": "ai.branespace.core.models",
-                            "contract_id": "model.infer.v1",
-                            "contract_digest": (
-                                "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
-                            ),
-                        },
-                        {
-                            "steward_plugin_id": "ai.branespace.core.models",
-                            "contract_id": "model.infer.contextual.v1",
-                            "contract_digest": (
-                                "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
-                            ),
-                        },
-                        *MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
-                    ],
-                }
-            ],
+            [MODEL_INFER_CONTRACT_REQUIREMENT, COMPACTION_CONTRACT_REQUIREMENT],
         )
         model_provider, agent_provider = manifest["capabilities"]["provides"]
         self.assertEqual(
@@ -597,12 +577,15 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             {
                 "__future__",
                 "collections.abc",
+                "dataclasses",
                 "json",
                 "typing",
                 "unicodedata",
                 "urllib.parse",
                 "branespace.plugin_api.contracts.model_infer_tools_v1",
                 "branespace.plugin_api.runtime.agent_run_provider_context_v2",
+                "branespace.plugin_api.runtime.agent_tool_execution_context_v1.unified",
+                "agentic_engine_runtime.function_tools",
                 "agentic_engine_runtime.sequential",
                 "agentic_engine_runtime.model_context",
             },

@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.37`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.38`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -122,7 +122,9 @@ are unchanged; instruction separation does not guarantee model compliance.
 
 The contextual function-tool v4 profile explicitly binds `model.infer.contextual_tools.v4`.
 Core supplies one callable catalogue for the selected plugin tools and available native
-computer, image, Web, file-acquisition and skill-read roles. Only a Core-validated typed
+computer, image, Web, file-acquisition and skill-read roles. When a person asks for a
+specific plugin or skill that is missing from the catalogue, the Engine instructs the
+model to explain where to enable it. Only a Core-validated typed
 proposal selects an operation; assistant text is a proposed final response and is never
 parsed as executable action JSON. The existing strategy still plans, dispatches its
 exact bound callbacks and reviews completion. Core owns the correlated exchange;

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.engine_sources import command_bytes
+from scripts.engine_sources import command_bytes, project_source
 from tests.test_agentic_engine_plugin import (
     AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
     AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
@@ -321,7 +321,7 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(old_invocation.invocation_state, "succeeded")
 
         self.assertTrue(replacement.release_replaced)
-        self.assertEqual(replacement.version, "0.3.37")
+        self.assertEqual(replacement.version, "0.3.38")
         self.assertEqual(replacement.state, PluginLifecycleState.INSTALLED.value)
         self.assertEqual(inactive_plugin.state.value, "skipped_not_activated")
         self.assertEqual(inactive_runtime.provider_contract_sidecars, ())
@@ -343,8 +343,6 @@ class ProviderContractReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(
             new_identity.runtime_artifact_revision,
             AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION,
-            AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
-            MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
         )
         self.assertNotEqual(old_identity.manifest_digest, new_identity.manifest_digest)
         self.assertNotEqual(
@@ -651,6 +649,8 @@ def stage_release_from_commit(source_root: Path, commit: str) -> Path:
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     plugin_dir = source_root / "agentic_engine"
+    repository = project_source(PROJECT_ROOT, project_name="agentic_engine", label="Engine").repository_root
+    # The predecessor commit predates the monorepo import and stores the plugin at its root.
     for relative_path in (
         "plugin.json",
         "agentic_engine_runtime/__init__.py",
@@ -661,7 +661,7 @@ def stage_release_from_commit(source_root: Path, commit: str) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         content = command_bytes(
             "-C",
-            str(PROJECT_ROOT),
+            str(repository),
             "show",
             f"{commit}:{relative_path}",
         )

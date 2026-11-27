@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.37"
+PLUGIN_VERSION = "0.3.38"
 PLUGIN_DIRNAME = "agentic_engine"
 AGENTIC_ENGINE_SETTINGS_SCHEMA = {
     "type": "object",
@@ -152,6 +152,18 @@ AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES = (
         "contract_digest": "sha256:a5d4528908c959b79323e39997bff8018e1eb19c5865e413a8855025d33fc7aa",
     },
 )
+COMPACTION_CONTRACT_REQUIREMENT = {
+    "name": "context.compact",
+    "accepts": [
+        {
+            "steward_plugin_id": "ai.branespace.core.context_assembly",
+            "contract_id": "context.compact.v1",
+            "contract_digest": (
+                "sha256:6e9cdd1b8c46704f796891591bde1aeedc5ba589857529098e2af5927b71b2f1"
+            ),
+        }
+    ],
+}
 MODEL_INFER_CONTRACT_REQUIREMENT = {
     "name": MODEL_INFER_CAPABILITY,
     "accepts": [
@@ -215,7 +227,7 @@ MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
-    "sha256:8f9c15d29808a437b4733f921dc2aaca90471a54014d6655310b2d13c8e979a7"
+    "sha256:f43ea2a2363f332eaf710b1eac878c353ee95e907a301c99c963d8cb22ae2a86"
 )
 
 
@@ -333,18 +345,7 @@ class AgenticEngineManifestTests(unittest.TestCase):
             manifest["capabilities"]["contract_requirements"],
             [
                 MODEL_INFER_CONTRACT_REQUIREMENT,
-                {
-                    "name": "context.compact",
-                    "accepts": [
-                        {
-                            "steward_plugin_id": "ai.branespace.core.context_assembly",
-                            "contract_id": "context.compact.v1",
-                            "contract_digest": (
-                                "sha256:6e9cdd1b8c46704f796891591bde1aeedc5ba589857529098e2af5927b71b2f1"
-                            ),
-                        }
-                    ],
-                },
+                COMPACTION_CONTRACT_REQUIREMENT,
             ],
         )
         self.assertEqual(manifest["brane_types"], [])

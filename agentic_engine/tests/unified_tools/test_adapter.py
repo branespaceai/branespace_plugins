@@ -267,7 +267,7 @@ class UnifiedStrategyTests(unittest.TestCase):
             self.assertNotIn("Bound public-web evidence.", call["context_text"])
             self.assertIs(call["transcript"], context.transcript)
 
-    def test_list_scope_and_pagination_guidance_reaches_planning_and_review(self):
+    def test_catalogue_and_pagination_guidance_reaches_planning_and_review(self):
         context = UnifiedContext(
             replies=(1, "Found the requested entries.", "Found the requested entries."),
             observations=(function_fixture._observation(succeeded=True),),
@@ -275,6 +275,8 @@ class UnifiedStrategyTests(unittest.TestCase):
         self.assertEqual(self.run_context(context)["output"][0]["text"], "Found the requested entries.")
         self.assertEqual(len(context.model_calls), 3)
         for call in context.model_calls:
+            self.assertIn("If it is missing, explain", call["instruction_text"])
+            self.assertIn("Do not search the computer for the missing integration", call["instruction_text"])
             self.assertIn("Once the list covers the requested scope", call["instruction_text"])
             self.assertIn("remaining page", call["instruction_text"])
             self.assertIn("An empty collection is a valid result", call["instruction_text"])
