@@ -3,7 +3,14 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests.support import ROOT, RUNTIME_ARTIFACTS, SCRIPT_PATH, WORKER_PATH, authored_sources
+from tests.support import (
+    PREVIEW_SCRIPT_PATH,
+    ROOT,
+    RUNTIME_ARTIFACTS,
+    SCRIPT_PATH,
+    WORKER_PATH,
+    authored_sources,
+)
 
 # Core's activation text rules for scripts and workers (branespace/app/services/extensions/views/assets.py).
 FORBIDDEN_SCRIPT_PATTERNS = (
@@ -16,6 +23,9 @@ FORBIDDEN_SCRIPT_PATTERNS = (
 CORE_SCRIPT_LIMIT = 16 * 1024 * 1024
 CORE_STYLE_LIMIT = 1024 * 1024
 STUDIO_BUDGET = CORE_SCRIPT_LIMIT // 8
+# A card loads only the preview, which keeps to a sixteenth of Core's bound (the 3D library and the geometry that
+# evaluates scenes are most of it).
+PREVIEW_BUDGET = CORE_SCRIPT_LIMIT // 16
 FORBIDDEN_AUTHORED_TOKENS = (
     "fetch(",
     "xmlhttprequest",
@@ -56,6 +66,19 @@ class AssetTests(unittest.TestCase):
             self.assertIn("shumbark.compute.v1", bundle)
         self.assertIn("onmessage", worker)
         self.assertNotIn("braneView", worker)
+
+    def test_card_preview_bundle_is_small_and_reads_only_its_card(self) -> None:
+        bundle = (ROOT / PREVIEW_SCRIPT_PATH).read_bytes()
+        self.assertLessEqual(len(bundle), PREVIEW_BUDGET)
+        text = bundle.decode("utf-8", errors="strict")
+        self.assertNotIn("\x00", text)
+        for pattern in FORBIDDEN_SCRIPT_PATTERNS:
+            self.assertIsNone(pattern.search(text), pattern.pattern)
+        self.assertIn("braneView", text)
+        self.assertIn("context.read", text)
+        # The preview has no Agent link and no file actions of its own.
+        self.assertNotIn("openDocument", text)
+        self.assertNotIn("Save As", text)
 
     def test_stylesheet_has_no_external_resources(self) -> None:
         for path in (path for path in RUNTIME_ARTIFACTS if path.endswith(".css")):
