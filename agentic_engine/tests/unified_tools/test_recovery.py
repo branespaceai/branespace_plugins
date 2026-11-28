@@ -41,6 +41,40 @@ class ProposalRecoveryTests(unittest.TestCase):
         )
         return handler(_request("CURRENT_GOAL"), context)
 
+    def test_live_edit_planning_and_malformed_repair_use_small_complete_previews(self):
+        for names in (("app.describe", "app.propose"), ("app.describe", "Other"), ("A", "B")):
+            with self.subTest(names=names):
+                context = adapter.UnifiedContext(replies=(rejected(), "Draft.", "Reviewed."))
+                context.tool_definitions = tuple(
+                    function_fixture.BoundToolDefinition(
+                        item.handle,
+                        function_fixture.AgentToolDefinition.create(
+                            tool_alias=item.definition.payload["tool_alias"],
+                            public_name=name,
+                            public_description="Fixture operation",
+                            arguments_schema=function_fixture.AgentToolArgumentsSchema(
+                                {
+                                    "type": "object",
+                                    "properties": {},
+                                    "required": [],
+                                    "additionalProperties": False,
+                                }
+                            ),
+                        ),
+                    )
+                    for item, name in zip(context.tool_definitions, names, strict=True)
+                )
+                self.run_context(context)
+                first, repair, _review = context.model_calls
+                if names == ("app.describe", "app.propose"):
+                    self.assertIn("app.describe first", first["instruction_text"])
+                    self.assertIn("blank", first["instruction_text"])
+                    self.assertIn("pending preview", first["instruction_text"])
+                else:
+                    self.assertNotIn("app.describe", first["instruction_text"])
+                self.assertIn("smaller complete", repair["instruction_text"])
+                self.assertEqual(context.function_calls, [])
+
     def test_closed_recovery_guidance_is_current_bounded_and_allows_native_continuation(self):
         cases = (("tool_unavailable", alias) for alias in ("tool_0001", "tool_0032"))
         for code, alias in (
@@ -108,6 +142,7 @@ class ProposalRecoveryTests(unittest.TestCase):
                 )
                 for call in context.model_calls[3:]:
                     self.assertIn("two correction attempts", call["instruction_text"])
+                    self.assertIn("before tool execution", call["instruction_text"])
                     self.assertIn("final response only", call["instruction_text"])
                     self.assertNotIn("current function-tool recovery", call["instruction_text"])
                 self.assertEqual(observation.payload["recovery"], "repair_arguments")

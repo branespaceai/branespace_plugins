@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 
 from branespace.plugin_api.contracts.model_infer_tools_v1 import (
     MODEL_INFER_CONTEXTUAL_TOOLS_CONTRACT_DIGEST,
@@ -285,7 +287,15 @@ def decode_response(
             return malformed()
         if calls:
             call = calls[0]
-            if response["status"] != "completed" or call.get("status") not in (None, "completed"):
+            if response["status"] == "incomplete":
+                details = response.get("incomplete_details")
+                if type(details) is dict and details.get("reason") == "max_output_tokens":
+                    with suppress(Exception):
+                        logging.getLogger(__name__).warning(
+                            "OpenAI function proposal stopped before dispatch: max_output_tokens"
+                        )
+                return malformed()
+            if call.get("status") not in (None, "completed"):
                 return malformed()
             arguments = call.get("arguments")
             if tool_definitions is not None:

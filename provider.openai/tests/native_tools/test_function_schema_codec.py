@@ -65,6 +65,39 @@ def parse_wire(value):
 class FunctionSchemaCodecTests(unittest.TestCase):
     invoke = fixtures.OpenAIFunctionToolTests.invoke
 
+    def test_output_limited_function_calls_log_the_cause_without_argument_fragments(self):
+        incomplete = native_response([native_call('{"label":"private diagnostic sentinel')]) | {
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+        }
+        with self.assertLogs("openai_function_tools", level="WARNING") as captured:
+            result = decode_response(
+                json.dumps(incomplete).encode(),
+                expected_model_id=MODEL,
+                tool_definitions=tool_fields()["tool_definitions"],
+            )
+        self.assertEqual(result.payload["malformed_reason"], "proposal_malformed")
+        self.assertIn("max_output_tokens", captured.output[0])
+        self.assertNotIn("private", str(captured.output))
+        for status, details in (
+            ("completed", {"reason": "max_output_tokens"}),
+            ("incomplete", {"reason": "content_filter"}),
+            ("incomplete", {"reason": "private diagnostic sentinel"}),
+            ("incomplete", []),
+        ):
+            with (
+                self.subTest(status=status, details=details),
+                self.assertNoLogs("openai_function_tools"),
+            ):
+                result = decode_response(
+                    json.dumps(
+                        incomplete | {"status": status, "incomplete_details": details}
+                    ).encode(),
+                    expected_model_id=MODEL,
+                    tool_definitions=tool_fields()["tool_definitions"],
+                )
+                self.assertEqual(result.payload["response_kind"], "malformed_proposal")
+
     def test_omission_and_explicit_null_remain_distinct_recursively(self):
         schema = object_schema(
             {

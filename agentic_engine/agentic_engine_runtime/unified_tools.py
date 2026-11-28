@@ -123,6 +123,16 @@ class _UnifiedFunctionTools(_FunctionTools):
         planning = _configured_guidance(settings, "planning_guidance", DEFAULT_PLANNING_GUIDANCE)
         response = _configured_guidance(settings, "response_guidance", DEFAULT_RESPONSE_GUIDANCE)
         instruction = _ACTION_INSTRUCTION_START + planning
+        names = {item.definition.payload["public_name"] for item in context.tool_definitions}
+        if {"app.describe", "app.propose"} <= names:
+            instruction += (
+                "\nFor a requested edit to the open workspace document, call app.describe first, "
+                "even for a blank document. Then use app.propose to stage a small, complete "
+                "preview. Use the app's documented presets or repetition operations when available. "
+                "If the edit needs several steps and the app supports refinement, read the pending "
+                "preview before proposing only the next additions. Report what was staged. "
+                "The user controls Apply and Save.\n"
+            )
         if response != DEFAULT_RESPONSE_GUIDANCE:
             instruction += "\n[Branespace response guidance]\n" + response + "\n"
         # Reuse exactly the existing provider-free facts; legacy action prose is not released.

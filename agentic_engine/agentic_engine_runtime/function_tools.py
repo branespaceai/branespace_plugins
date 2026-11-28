@@ -91,7 +91,11 @@ _INSTRUCTION = (
 _PROPOSAL_REPAIRS = {
     "proposal_mixed_output": "Do not mix a native function proposal with assistant text.",
     "proposal_batch_unsupported": "Do not return multiple function calls or assistant messages.",
-    "proposal_malformed": "Return one well-formed response through its bound protocol.",
+    "proposal_malformed": (
+        "The call could not be admitted. Return one well-formed response through its bound "
+        "protocol. If the arguments were large, choose a smaller complete step the tool supports. "
+        "Start a fresh argument object. A partial response cannot be continued."
+    ),
     "proposal_missing_output": "Return one function proposal or a non-empty final response.",
     "arguments_schema_invalid": "Match the selected function's exact arguments schema.",
     "invalid_arguments_json": "Provide one valid JSON object as the function arguments.",
@@ -241,7 +245,7 @@ class _FunctionTools:
         if not reviewing and needs_review and remaining < 2:
             raise RuntimeError("agent strategy model allowance cannot reserve completion review.")
         if self._proposal_repairs_exhausted:
-            return "consecutive proposal errors persisted after two correction attempts"
+            return "the model's proposals were rejected before tool execution after two correction attempts"
         if self.model_calls and remaining < 3:
             return "the remaining Run budget cannot reserve another action and its follow-up calls"
         return None
