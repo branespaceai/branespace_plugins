@@ -72,6 +72,30 @@ describe("the scene described for a model", () => {
     expect(JSON.parse(scenePage(assembly, 0, 0, [], {})).box_top_contacts).toBeUndefined();
   });
 
+  it("paginates dense box contacts within the live contract and keeps the next object addressable", () => {
+    const id = (prefix: string, i: number) => prefix.repeat(37) + String(i).padStart(3, "0");
+    const nodes = Array.from({ length: 16 }, (_, i) => box(id("n", i), {
+      name: "a".repeat(120), material: id("m", i % 12),
+      params: { ...defaults(PRIMITIVES.box.params), width: 1234.567891234, length: 9234.567891234, height: 10 },
+      transform: { ...IDENTITY, position: [12.123456789123 + i / 17, 22.123456789123 + i / 19, i < 6 ? 0 : 10] },
+    }));
+    const materials = nodes.slice(0, 12).map((_, i) => ({ id: id("m", i), name: "b".repeat(90), params: defaults(MATERIAL_PARAMS), extraParams: {}, extra: {} }));
+    const read = (offset: number) => scenePage({ ...scene(...nodes), materials }, 0, offset, nodes.map(n => n.id),
+      { target: [1234.5678, -333.4545, 20.4567], distance: 148.060065615, azimuth: 2.2345 }, "c".repeat(200));
+    const first = read(0), page = JSON.parse(first);
+    expect(first.length).toBeLessThanOrEqual(12_000);
+    expect(page.next).toBe(page.objects.length);
+    expect(page.next).toBeLessThan(12);
+    expect(page.box_top_contacts.length).toBeGreaterThan(0);
+    for (const pair of page.box_top_contacts) {
+      expect(page.objects[pair.below]).toBeDefined();
+      expect(page.objects[pair.above]).toBeDefined();
+    }
+    const rest = JSON.parse(read(page.next));
+    expect(rest.objects[0].id).toBe(nodes[page.next]!.id);
+    expect(rest.next).toBeNull();
+  });
+
   it("measures an object after its modifiers", () => {
     const stretched = box("n1", { modifiers: [{ type: "modifier", id: "m1", kind: "stretch", enabled: true, params: { stretch: 1 }, extraParams: {}, extra: {} }] });
     const entry = described(scene(stretched)).objects[0];
