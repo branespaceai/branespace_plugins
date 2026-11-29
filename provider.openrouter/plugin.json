@@ -1,0 +1,126 @@
+{
+  "id": "ai.branespace.provider.openrouter",
+  "name": "OpenRouter",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "openrouter_provider.runtime:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual.v1",
+            "contract_digest": "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.provider.openrouter.connection.account",
+      "display_name": "OpenRouter",
+      "aliases": [
+        "openrouter"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data_collection": {
+            "type": "string",
+            "title": "Provider data collection",
+            "enum": [
+              "deny",
+              "allow"
+            ],
+            "default": "deny",
+            "description": "deny asks OpenRouter to use only upstream providers that do not store request data. allow sends no such limit, so your OpenRouter account settings decide."
+          },
+          "zero_data_retention": {
+            "type": "boolean",
+            "title": "Zero data retention only",
+            "default": true,
+            "description": "Route only to endpoints OpenRouter lists as zero data retention. Models without such an endpoint then fail as unavailable. Turning this off cannot lift an account-level ZDR setting."
+          },
+          "reasoning_effort": {
+            "type": "string",
+            "title": "Reasoning effort",
+            "enum": [
+              "default",
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "default",
+            "description": "Default for profiles using this connection. Sent only when OpenRouter lists that exact level for the selected model; otherwise the model uses its own default."
+          },
+          "image_token_estimate": {
+            "type": "integer",
+            "title": "Estimated tokens per image",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "default": 4096,
+            "description": "Explicit reserve per image for context accounting, because OpenRouter offers no token counter. This is not a context limit or a guarantee."
+          },
+          "image_token_estimates": {
+            "type": "string",
+            "title": "Image token estimates by model",
+            "default": "{}",
+            "maxLength": 65536,
+            "description": "Optional JSON object mapping exact OpenRouter model IDs to per-image token estimates; overrides the default."
+          }
+        },
+        "required": []
+      },
+      "secret_requirements": {
+        "api_key": {
+          "kind": "api_key",
+          "required": true,
+          "display_name": "API key"
+        }
+      },
+      "advertised_roles": [
+        "model.infer"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "openrouter_provider/__init__.py",
+    "openrouter_provider/api.py",
+    "openrouter_provider/catalog.py",
+    "openrouter_provider/context.py",
+    "openrouter_provider/protocol.py",
+    "openrouter_provider/runtime.py",
+    "openrouter_provider/structured.py",
+    "openrouter_provider/transport.py"
+  ]
+}
