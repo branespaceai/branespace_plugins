@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.groq",
+  "summary": "Groq cloud inference with scoped account model discovery.",
+  "description": "Text, image and schema-validated inference through Groq's OpenAI-compatible API, plus function tools for four documented production models. Prompts, attachments, tool definitions and tool results are sent to api.groq.com with your Groq API key. Independent plugin, not made or endorsed by Groq. Not yet run against a live Groq account."
+}
