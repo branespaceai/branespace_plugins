@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.whisper",
+  "name": "Local transcription (whisper.cpp)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "whisper",
+      "description": "Transcribe one audio or video file stored on this computer with whisper.cpp's whisper-cli, run as approved computer commands, and save the transcript as plain text, SRT or WebVTT in a new file beside it or in a folder the user names, never overwriting an existing file. Formats whisper-cli cannot read are first converted to 16 kHz mono WAV with ffmpeg. Use when the user asks to transcribe, subtitle or translate into English a recording or video on this computer, or asks what one says. The audio stays on this computer, but whisper-cli prints the transcript, which goes to the Agent's model provider. Transcribes at most the first 10 minutes per command. Never downloads, installs, deletes, moves or overwrites anything and never uses the network. Requires whisper-cli, a model file and, for other formats, ffmpeg, set up by the user in their own terminal.",
+      "path": "skills/whisper/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/whisper/SKILL.md",
+    "skills/whisper/commands.md",
+    "skills/whisper/safety.md",
+    "skills/whisper/setup.md"
+  ]
+}
