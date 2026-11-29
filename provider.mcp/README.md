@@ -26,17 +26,22 @@ request. The protocol reference is the official
 
 Discovery starts at page one and admits a complete catalog of at most 128 tools,
 16 pages and one MiB of total operation traffic. Every published definition must fit
-Core's existing closed arguments dialect. The gateway removes descriptive
-`title`/`description` schema annotations and recognized root JSON Schema dialect
-declarations (2020-12, 2019-09 and draft-07). It offers only declared object
-properties, closing objects even when the remote schema permits additional
-keys. Version 0.1.7 excludes individual tools whose projected arguments exceed
-Core’s dialect, including a string with a `pattern` constraint. All listed
-tools count toward the limit and duplicate checks across pages. A malformed
-descriptor, incomplete pagination, or a nonempty list with no compatible tools
-rejects the observation. A server’s HTTP 401 or 403 is reported as an access
-refusal. Tool descriptions
-are bounded to 2048 UTF-8 bytes with an explicit truncation marker.
+Core's existing closed arguments dialect. The gateway recognizes the 2020-12,
+2019-09 and draft-07 root dialect declarations and offers only declared object
+properties. Version 0.1.8 includes parameter descriptions, with their exact
+paths, in the 2048-byte public tool description. Display titles fit 128 UTF-8
+bytes and the exact remote tool name remains the invocation identity. Truncated
+text carries a marker. JSON Schema `default` and `examples` are annotations.
+Omitted arguments stay omitted in the request. [JSON Schema annotations](https://json-schema.org/understanding-json-schema/reference/annotations)
+
+Each unique tool must support ordinary synchronous calls. A descriptor with
+optional task augmentation can supply one of these calls. Task-only tools and
+tools requiring parameter headers, unsupported constraints such as `pattern`,
+or other unrepresented features are excluded individually. Every listed name
+counts toward the catalog cap and the duplicate check across pages. A missing
+or duplicate identity, incomplete pagination, or a nonempty catalog with no
+compatible tools prevents publication. A server’s HTTP 401 or 403 is reported
+as an access refusal.
 
 Advertised `outputSchema` objects, icons and annotations supply no routing,
 authority or risk facts. Output schemas are not sealed or enforced as result

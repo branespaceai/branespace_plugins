@@ -19,7 +19,11 @@ from transport_fixture import (
     tool,
 )
 
-from branespace.plugin_api.contracts.mcp_catalog_read_v1 import McpCatalogReadRequest
+from branespace.plugin_api.contracts.agent_tools_v1 import AgentToolArgumentsSchema
+from branespace.plugin_api.contracts.mcp_catalog_read_v1 import (
+    McpCatalogReadRequest,
+    McpCatalogReadResponse,
+)
 from branespace.plugin_api.contracts.mcp_tool_invoke_v1 import (
     McpToolInvokeResponse,
     validate_mcp_tool_invoke_response_for_request,
@@ -82,8 +86,6 @@ class McpGatewayTests(unittest.TestCase):
                 self.assertEqual(ctx.calls, ["mark", "oauth", "admit"])
 
     def test_catalog_projects_standard_mcp_metadata_into_bounded_host_definitions(self):
-        from branespace.plugin_api.contracts.agent_tools_v1 import AgentToolArgumentsSchema
-
         remote = tool() | {
             "description": "é" * 1100,
             "inputSchema": {
@@ -116,12 +118,109 @@ class McpGatewayTests(unittest.TestCase):
         self.assertEqual(schema.canonical_json, expected.canonical_json)
         self.assertEqual(definition["arguments_schema_digest"], expected.digest)
         self.assertLessEqual(len(definition["public_description"].encode()), 2048)
-        self.assertTrue(definition["public_description"].endswith(" [truncated]"))
+        self.assertIn(" [truncated]", definition["public_description"])
+        self.assertIn('$["message"] — Text', definition["public_description"])
         # Output metadata neither widens the contract nor enters its identity.
         projected, _ = self.wire.catalog_page({"tools": [remote | {"outputSchema": {}}]})
         self.assertEqual(projected[0]["arguments_schema_digest"], expected.digest)
         self.assertNotIn("outputSchema", definition)
         self.assertNotIn("result_schema_digest", definition)
+
+    def test_compatible_catalog_members_survive_local_descriptor_limits(self):
+        schema = {"type": "object", "properties": {"value": {"type": "string"}}}
+        members = [
+            tool("unknown-feature") | {"futureProtocolFeature": True},
+            tool("task-only") | {"execution": {"taskSupport": "required"}},
+            tool("unknown-mode") | {"execution": {"taskSupport": "future"}},
+            tool("needs-header")
+            | {
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "value": {"type": "string", "x-mcp-header": "Region"},
+                    },
+                }
+            },
+            tool("bad-output") | {"outputSchema": "not a schema"},
+            tool("long-title") | {"title": "é" * 100, "inputSchema": schema},
+            tool("ordinary") | {"execution": {"taskSupport": "forbidden"}},
+            tool("optional") | {"execution": {"taskSupport": "optional"}},
+        ]
+
+        def catalog(body, _headers):
+            if "cursor" in body["params"]:
+                return reply(body, {"tools": members[4:]})
+            return reply(body, {"tools": members[:4], "nextCursor": "next"})
+
+        with fault_server(self.http, catalog) as seen:
+            ctx = Context("oauth_bearer", McpCatalogReadRequest({"schema_version": 1}).digest)
+            result = self.handlers["mcp.catalog.read"]({"schema_version": 1}, ctx)
+        self.assertEqual(result["status"], "succeeded")
+        definitions = json.loads(result["catalog_canonical_json"])
+        self.assertEqual(
+            [d["remote_tool_id"] for d in definitions], ["long-title", "optional", "ordinary"]
+        )
+        self.assertLessEqual(len(definitions[0]["public_name"].encode()), 128)
+        self.assertTrue(definitions[0]["public_name"].endswith(" [truncated]"))
+        self.assertEqual([r[2]["method"] for r in seen], ["tools/list", "tools/list"])
+        self.assertEqual(ctx.calls, ["mark", "oauth", "admit"])
+        with self.assertRaises(self.wire.WireInvalid):
+            self.wire.catalog_page({"tools": [members[0], tool("unknown-feature")]})
+
+    def test_parameter_docs_are_bounded_metadata_and_defaults_never_fill_arguments(self):
+        remote = tool("document") | {
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "description": "Rows to inspect",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "a.b": {
+                                    "type": "integer",
+                                    "minimum": 3,
+                                    "description": "Count of entries",
+                                    "default": 8,
+                                    "examples": [5, 9],
+                                }
+                            },
+                        },
+                    },
+                    "query": {"type": "string", "title": "Search terms", "maxLength": 3},
+                },
+            }
+        }
+        (definition,) = self.wire.catalog_page({"tools": [remote]})[0]
+        schema = json.loads(definition["arguments_schema_canonical_json"])
+        doc = definition["public_description"]
+        self.assertIn('$["items"][*]["a.b"] — Count of entries', doc)
+        self.assertIn('$["query"] — Search terms', doc)
+        self.assertLessEqual(len(doc.encode()), 2048)
+        self.assertEqual(schema["required"], [])
+        self.assertEqual(schema["properties"]["items"]["items"]["properties"]["a.b"]["minimum"], 3)
+        self.assertEqual(schema["properties"]["query"]["maxLength"], 3)
+        for marker in ("description", "examples", "default", "Count of entries"):
+            self.assertNotIn(marker, definition["arguments_schema_canonical_json"])
+        catalog = McpCatalogReadResponse.from_definitions([definition]).payload
+        sealed = json.loads(catalog["catalog_canonical_json"])[0]
+        payload = request() | {
+            "observed_catalog_digest": catalog["observed_catalog_digest"],
+            "remote_tool_id": sealed["remote_tool_id"],
+            "definition_digest": sealed["definition_digest"],
+            "arguments_schema_canonical_json": sealed["arguments_schema_canonical_json"],
+            "arguments_schema_digest": sealed["arguments_schema_digest"],
+            "arguments_canonical_json": "{}",
+        }
+        with fault_server(self.http, lambda body, _: reply(body, {"content": []})) as seen:
+            ctx = Context("oauth_bearer")
+            ctx.schema = AgentToolArgumentsSchema.from_canonical_json(
+                sealed["arguments_schema_canonical_json"]
+            )
+            result = self.handlers["mcp.tool.invoke"](payload, ctx)
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(seen[0][2]["params"]["arguments"], {})
 
     def test_schema_projection_preserves_nested_constraints_and_closes_objects(self):
         remote = tool() | {

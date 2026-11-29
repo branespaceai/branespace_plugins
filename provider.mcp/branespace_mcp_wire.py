@@ -306,48 +306,60 @@ def catalog_page(result, *, seen_names: set[str] | None = None) -> tuple[list[di
         raise WireInvalid
     definitions = []
     for tool in result["tools"]:
-        if type(tool) is not dict or set(tool) - {
-            "name",
-            "title",
-            "description",
-            "inputSchema",
-            "outputSchema",
-            "annotations",
-            "icons",
-            "_meta",
-        }:
-            raise WireInvalid
-        if "outputSchema" in tool and type(tool["outputSchema"]) is not dict:
+        if type(tool) is not dict:
             raise WireInvalid
         name = tool.get("name")
         if type(name) is not str or not 1 <= len(name.encode("utf-8")) <= 255 or name in seen_names:
             raise WireInvalid
         seen_names.add(name)
-        public_name = tool.get("title", name)
-        if type(public_name) is not str or not 1 <= len(public_name.encode("utf-8")) <= 128:
-            raise WireInvalid
-        description = _public_description(tool.get("description", ""))
-        input_schema = tool.get("inputSchema")
-        if type(input_schema) is not dict:
-            raise WireInvalid
         try:
-            schema = AgentToolArgumentsSchema(_arguments_schema(input_schema))
+            definition = _catalog_definition(tool, name)
         except (WireInvalid, AgentToolContractValidationError):
-            # An unrepresentable argument constraint excludes this tool. Its
-            # identity still counts for pagination limits and duplicate checks.
+            # Its unique identity still counts even when its descriptor cannot
+            # be represented by this client's synchronous call contract.
             continue
-        definitions.append(
-            {
-                "remote_tool_id": name,
-                "public_name": public_name,
-                "public_description": description,
-                "arguments_schema_canonical_json": schema.canonical_json,
-                "arguments_schema_digest": schema.digest,
-            }
-        )
+        definitions.append(definition)
     # Validate all page definitions now, but never publish a prefix catalog.
     McpCatalogReadResponse.from_definitions(definitions)
     return definitions, cursor
+
+
+def _catalog_definition(tool, name):
+    if set(tool) - {
+        "name",
+        "title",
+        "description",
+        "inputSchema",
+        "outputSchema",
+        "annotations",
+        "icons",
+        "_meta",
+        "execution",
+    }:
+        raise WireInvalid
+    if "outputSchema" in tool and type(tool["outputSchema"]) is not dict:
+        raise WireInvalid
+    # MCP 2025-11-25 allows ordinary calls when task augmentation is optional
+    # or forbidden. A task-only tool requires a different settlement protocol.
+    execution = tool.get("execution", {})
+    if (
+        type(execution) is not dict
+        or set(execution) - {"taskSupport"}
+        or execution.get("taskSupport", "forbidden") not in ("optional", "forbidden")
+    ):
+        raise WireInvalid
+    title = tool.get("title", name)
+    if type(title) is not str:
+        raise WireInvalid
+    raw_schema = tool.get("inputSchema")
+    schema = AgentToolArgumentsSchema(_arguments_schema(raw_schema))
+    return {
+        "remote_tool_id": name,
+        "public_name": _bounded_display_text(title or name, 128),
+        "public_description": _public_description(tool.get("description", ""), raw_schema),
+        "arguments_schema_canonical_json": schema.canonical_json,
+        "arguments_schema_digest": schema.digest,
+    }
 
 
 def _arguments_schema(value, *, root=True):
@@ -358,6 +370,11 @@ def _arguments_schema(value, *, root=True):
     for field in ("title", "description"):
         if field in node and type(node.pop(field)) is not str:
             raise WireInvalid
+    # These JSON Schema annotations do not constrain instances. Never insert
+    # their values into an approved request or publish them as instructions.
+    node.pop("default", None)
+    if "examples" in node and type(node.pop("examples")) is not list:
+        raise WireInvalid
     if "$schema" in node and (
         not root
         or node.pop("$schema")
@@ -388,14 +405,43 @@ def _arguments_schema(value, *, root=True):
     return node
 
 
-def _public_description(value):
+def _bounded_display_text(value, maximum):
     if type(value) is not str:
         raise WireInvalid
     encoded = value.encode("utf-8", "strict")
-    if len(encoded) <= 2048:
+    if len(encoded) <= maximum:
         return value
     suffix = " [truncated]"
-    return encoded[: 2048 - len(suffix)].decode("utf-8", "ignore") + suffix
+    return encoded[: maximum - len(suffix)].decode("utf-8", "ignore") + suffix
+
+
+def _parameter_descriptions(node, path="$"):
+    if path != "$":
+        text = node.get("description") or node.get("title")
+        if text and (line := " ".join(text.split())):
+            yield f"{path} — {line}"
+    if node["type"] == "object":
+        for name, child in sorted(node.get("properties", {}).items()):
+            yield from _parameter_descriptions(
+                child, f"{path}[{json.dumps(name, ensure_ascii=False)}]"
+            )
+    elif node["type"] == "array" and "items" in node:
+        yield from _parameter_descriptions(node["items"], path + "[*]")
+
+
+def _public_description(text, raw_schema):
+    # Traverse only after Core has validated property, depth and node bounds.
+    notes = "\n".join(_parameter_descriptions(raw_schema))
+    if not notes:
+        return _bounded_display_text(text, 2048)
+    notes = "Parameters\n" + notes
+    if text == "":
+        return _bounded_display_text(notes, 2048)
+    # A long tool description and long parameter notes may each use half of
+    # the budget. Shorter metadata leaves the remaining bytes for the other.
+    reserved = min(len(notes.encode("utf-8")), 1023)
+    text = _bounded_display_text(text, 2046 - reserved)
+    return text + "\n\n" + _bounded_display_text(notes, 2046 - len(text.encode("utf-8")))
 
 
 def _has_decimal(value):
