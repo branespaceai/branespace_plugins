@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.lmstudio",
+  "summary": "Text, image understanding, structured responses and embeddings through LM Studio on this computer (R&D).",
+  "description": "Sends prompts, attached images and text to embed to the LM Studio server running on this computer, at a loopback address only. Needs LM Studio 0.4.0 or later with its server started. Uses only models you have already loaded in LM Studio and never asks LM Studio to load, unload or download one. Optional API token. Not part of onboarding and not yet published to a Registry: for local development, install, enable and activate it with branespace plugins from a local plugin source folder, then add a Local LM Studio connection. Independent plugin, not made or endorsed by LM Studio. R&D candidate: not yet run against a real LM Studio server."
+}
