@@ -47,9 +47,10 @@ text, without rounding their numeric tokens. Canonical-compatible results keep
 their existing canonical field. Both paths retain the combined 64 KiB result
 limit and credential checks; rendered text cannot satisfy a sealed result schema.
 This follows the selected revision's [structured-result shape](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content).
-Version 0.1.5 discards `Set-Cookie` response fields unread, so a server whose
-CDN edge sets several cookies, such as HubSpot's, is reachable. Every other
-repeated header still rejects, and the gateway never stores or sends a cookie.
+Version 0.1.8 validates every response header line and discards unused fields,
+including repeated cookies and list fields such as `Vary`. Media and framing
+fields must be single-valued. Credential reflection checks still cover the
+complete raw response.
 Version 0.1.6 adds the HubSpot and Salesforce connection types to the client's
 list, so their sources can select this gateway; earlier versions offer those
 sources no client. Wire, transport and credential behavior are unchanged.

@@ -260,10 +260,9 @@ def _open_connection(endpoint, budget):
 
 
 class Response:
-    """Reads bounded HTTP/1.x framing while retaining the exact observed bytes.
+    """Validate all headers and retain exact raw bytes for credential reflection checks."""
 
-    Set-Cookie fields are checked and then discarded unread; there is no cookie jar.
-    """
+    _fields = {"content-type", "content-length", "transfer-encoding", "content-encoding"}
 
     def __init__(self, connection, budget, *, observed_raw=None):
         self.connection, self.budget = connection, budget
@@ -284,7 +283,7 @@ class Response:
             key = name.decode("ascii").lower()
             if any(byte < 32 and byte != 9 or byte > 126 for byte in value):
                 raise TransportRejected
-            if key == "set-cookie":
+            if key not in self._fields:
                 continue
             if key in self.headers:
                 raise TransportRejected

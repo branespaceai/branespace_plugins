@@ -181,16 +181,25 @@ class McpTransportTests(unittest.TestCase):
         self.assertEqual(b"".join(response.body()), b"{}")
         self.assertEqual(bytes(response.raw), raw)
 
-    def test_repeated_set_cookie_is_discarded_unread_while_raw_bytes_stay_observed(self):
-        # CDN edges such as HubSpot's set two cookies on every POST.
+    def test_unused_repeated_headers_are_discarded_but_all_bytes_remain_observed(self):
         head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n"
-        cookies = b"Set-Cookie: __cf_bm=a; Secure\r\nset-cookie: _cfuvid=b; HttpOnly\r\n"
-        raw = head + cookies + b"\r\n{}"
-        response = self.http.Response(BytesSocket([raw]), self.http.Budget())
-        self.assertEqual(b"".join(response.body()), b"{}")
-        self.assertNotIn("set-cookie", response.headers)
-        self.assertEqual(bytes(response.raw), raw)
-        for extra in (b"Set-Cookie: a=\x7f\r\n", cookies + b"Vary: a\r\nVary: b\r\n"):
+        fields = b"Set-Cookie: a=1\r\nset-cookie: b=2\r\nVary: Origin\r\nvary: Accept-Encoding\r\n"
+        raw = head + fields + b"\r\n{}"
+        parsed = self.http.Response(BytesSocket([raw]), self.http.Budget())
+        self.assertEqual(b"".join(parsed.body()), b"{}")
+        self.assertEqual(
+            parsed.headers, {"content-type": "application/json", "content-length": "2"}
+        )
+        self.assertEqual(bytes(parsed.raw), raw)
+        for extra in (
+            b"Vary: bad\x7f\r\n",
+            b"Vary: one\r\n two\r\n",
+            b"Set-Cookie: a=\x7f\r\n",
+            b"Content-Type: text/plain\r\n",
+            b"Content-Length: 2\r\n",
+            b"Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n",
+            b"Content-Encoding: identity\r\ncontent-encoding: identity\r\n",
+        ):
             with self.subTest(extra=extra), self.assertRaises(self.http.TransportRejected):
                 self.http.Response(BytesSocket([head + extra + b"\r\n{}"]), self.http.Budget())
 
