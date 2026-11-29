@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.gitlab",
+  "name": "GitLab (glab)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "gitlab",
+      "description": "Read GitLab projects, issues, merge requests, diffs, pipelines and repository files with the GitLab CLI (glab), run as approved computer commands, and create an issue or add a note to an issue or merge request only after the user agrees to the exact text. Use when the user asks about a GitLab project they name on gitlab.com or on the one self-managed GitLab host they set up, such as its issues, merge requests, changes, pipelines or files, or asks to open an issue or post a note there. Never merges, pushes, closes, edits, deletes, approves, retries or runs anything, never reads job logs and never changes settings, labels or permissions. Requires glab installed and signed in by the user in their own terminal.",
+      "path": "skills/gitlab/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/gitlab/SKILL.md",
+    "skills/gitlab/commands.md",
+    "skills/gitlab/safety.md",
+    "skills/gitlab/setup.md"
+  ]
+}
