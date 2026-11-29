@@ -1,0 +1,20 @@
+[project]
+name = "branespace-skill-todoist"
+version = "0.1.0"
+description = "Branespace Todoist skill that drives curl against the Todoist API v1 with a personal API token; independent, not made by Todoist (R&D candidate, not run against a live account)"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E111", "E114", "E117"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
+[tool.ruff.lint.isort]
+section-order = ["future", "standard-library", "first-party", "third-party", "local-folder"]
