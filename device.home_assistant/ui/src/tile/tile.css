@@ -1,0 +1,25 @@
+html, body { margin: 0; min-width: 0; min-height: 100%; }
+body { background: var(--br-canvas); color: var(--br-text); font-family: var(--br-font-ui); }
+.tile { padding: var(--br-space-4, 1rem); max-width: 40rem; margin-inline: auto; display: grid; gap: 1rem; }
+.tile-heading h1 { margin: .2rem 0; font-size: 1.2rem; line-height: 1.3; overflow-wrap: anywhere; }
+.tile-eyebrow { margin: 0; color: var(--br-text-muted); font-size: .72rem; font-weight: 600; letter-spacing: .02em; }
+.tile-muted { margin: .2rem 0; color: var(--br-text-muted); font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere; }
+.tile-state { padding: .9rem 1rem; background: var(--br-inset); border: 1px solid var(--br-border); border-radius: var(--br-radius-panel); }
+.tile-value { margin: 0; display: flex; align-items: baseline; gap: .4rem; font-size: 2rem; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tile-value[data-availability="unavailable"], .tile-value[data-availability="unknown"] { color: var(--br-text-muted); }
+.tile-unit { font-size: 1rem; font-weight: 500; color: var(--br-text-secondary); }
+.tile-attributes { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; }
+.tile-attributes > div { padding: .5rem .7rem; border: 1px solid var(--br-border); border-radius: var(--br-radius-control); }
+.tile-attributes dt { color: var(--br-text-muted); font-size: .72rem; }
+.tile-attributes dd { margin: .15rem 0 0; font-size: .85rem; overflow-wrap: anywhere; }
+.tile-chart { margin: 0; display: grid; gap: .5rem; }
+.tile-chart__plot { width: 100%; height: 8rem; background: var(--br-inset); border: 1px solid var(--br-border); border-radius: var(--br-radius-panel); }
+.tile-chart__grid { stroke: var(--br-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tile-chart__line { fill: none; stroke: var(--br-primary, currentColor); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.tile-chart__dot { fill: var(--br-primary, currentColor); }
+.tile-chart__facts { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.tile-chart__facts dt { color: var(--br-text-muted); font-size: .72rem; }
+.tile-chart__facts dd { margin: .1rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.tile-status { margin: 0; color: var(--br-text-muted); font-size: .8rem; overflow-wrap: anywhere; }
+.tile-status[data-error="true"] { color: var(--br-danger); }
