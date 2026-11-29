@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.mistral",
+  "summary": "Mistral AI text, image understanding, function calling and embeddings through your own Mistral account.",
+  "description": "Sends prompts, attached images, tool definitions and results, and text to embed from this computer to Mistral AI's API at api.mistral.ai, using your API key. Mistral does not commit to a processing location for that endpoint. Lists your account's models; you can also enter a model ID. Independent plugin, not made or endorsed by Mistral AI. Not yet run against a live Mistral account."
+}
