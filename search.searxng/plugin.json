@@ -1,0 +1,61 @@
+{
+  "id": "ai.branespace.search.searxng",
+  "name": "SearXNG",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "searxng_search_provider:register"
+  },
+  "runtime_artifacts": [
+    "searxng_search_provider.py",
+    "branespace_searxng_http_transport.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "web.search",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "web.search.v1",
+            "contract_digest": "sha256:9e8298d087b08ca3f51e9a92ded965a5bdf2d4db119a26051c902740246a9f4f"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.search.searxng.connection.instance",
+      "display_name": "SearXNG",
+      "aliases": ["searxng"],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "title": "SearXNG instance URL",
+            "description": "Address of the SearXNG instance, as opened in a browser, for example http://127.0.0.1:8888 or https://search.example.org/searxng. Plain http only on this computer (localhost, 127.0.0.1 or [::1]); https for any other address. The instance must have json in search.formats in its settings.yml.",
+            "default": "http://127.0.0.1:8888",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": []
+      },
+      "secret_requirements": {},
+      "advertised_roles": ["web.search"],
+      "default_recommended": true
+    }
+  ]
+}
