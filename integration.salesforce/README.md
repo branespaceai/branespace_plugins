@@ -120,8 +120,8 @@ ROOTS=(--plugin-source-root "$BRANESPACE_CORE/plugins" --plugin-source-root "$BR
 
 for id in \
   ai.branespace.core.connections \
-  ai.branespace.core.remote_tool_catalog_caller \
   ai.branespace.provider.mcp \
+  ai.branespace.core.remote_tool_catalog_caller \
   ai.branespace.integration.salesforce; do
   "$BRANESPACE_CORE/.venv/bin/branespace" plugins install "$id" --home "$BRANESPACE_HOME" "${ROOTS[@]}"
   "$BRANESPACE_CORE/.venv/bin/branespace" plugins enable "$id" --home "$BRANESPACE_HOME"

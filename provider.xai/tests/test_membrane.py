@@ -115,7 +115,8 @@ class MembraneTests(unittest.TestCase):
 
     def test_connection_lost_after_preparation_stays_a_typed_access_denial(self):
         revoked = connection()
-        revoked.require_secret.side_effect = RuntimeError("private")
+        secret_error = "xai-fixture-secret-resolution-detail"
+        revoked.require_secret.side_effect = RuntimeError(secret_error)
         for name, at_dispatch in (
             ("removed or switched", unavailable),
             ("edited settings", lambda self, _type: connection({"base_url": "https://x.invalid"})),
@@ -125,7 +126,7 @@ class MembraneTests(unittest.TestCase):
                 result = through_membrane(at_dispatch=at_dispatch)
             self.assertEqual(result.invocation_state, "provider_failed")
             self.assertEqual(result.provider_error_reason, "access_denied")
-            self.assertNotIn("private", str(result))
+            self.assertNotIn(secret_error, str(result))
             self.assertEqual(sent(server), [METADATA])
 
     def test_dispatch_failure_after_release_keeps_its_code(self):
