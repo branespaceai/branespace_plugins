@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.xai",
+  "summary": "xAI Grok inference and image generation through scoped model authority.",
+  "description": "R&D candidate. Sends prompts and instructions, attached images, result schemas, tool definitions and tool results to xAI's API (api.x.ai) for Grok text, image understanding, schema-validated results, function tools and one-image generation. Independent plugin, not made or endorsed by xAI. Not yet run against a live xAI account."
+}

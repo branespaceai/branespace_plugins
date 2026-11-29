@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "retrieved_on": "2026-11-28",
+  "language_models": {
+    "grok-4.20-0309-non-reasoning": {
+      "aliases": [
+        "grok-4.20-beta-0309-non-reasoning",
+        "grok-4.20-beta-latest-non-reasoning",
+        "grok-4.20-beta-non-reasoning",
+        "grok-4.20-experimental-beta-0304-non-reasoning",
+        "grok-4.20-experimental-beta-non-reasoning-latest",
+        "grok-4.20-non-reasoning",
+        "grok-4.20-non-reasoning-gv2",
+        "grok-4.20-non-reasoning-latest"
+      ],
+      "inputs": ["image", "text"],
+      "function_calling": true,
+      "reasoning": false,
+      "source": "https://docs.x.ai/developers/models/grok-4.20-0309-non-reasoning"
+    },
+    "grok-4.20-0309-reasoning": {
+      "aliases": [
+        "grok-4.20",
+        "grok-4.20-0309",
+        "grok-4.20-beta",
+        "grok-4.20-beta-0309",
+        "grok-4.20-beta-0309-reasoning",
+        "grok-4.20-beta-latest",
+        "grok-4.20-beta-latest-reasoning",
+        "grok-4.20-beta-reasoning",
+        "grok-4.20-experimental-beta-0304",
+        "grok-4.20-experimental-beta-0304-reasoning",
+        "grok-4.20-experimental-beta-latest",
+        "grok-4.20-experimental-beta-reasoning-latest",
+        "grok-4.20-reasoning",
+        "grok-4.20-reasoning-gv2",
+        "grok-4.20-reasoning-latest"
+      ],
+      "inputs": ["image", "text"],
+      "function_calling": true,
+      "reasoning": true,
+      "source": "https://docs.x.ai/developers/models/grok-4.20-0309-reasoning"
+    },
+    "grok-4.3": {
+      "aliases": ["grok-4.3-latest"],
+      "inputs": ["image", "text"],
+      "function_calling": true,
+      "reasoning": true,
+      "source": "https://docs.x.ai/developers/models/grok-4.3"
+    },
+    "grok-4.6": {
+      "aliases": ["grok-4.6-latest"],
+      "inputs": ["image", "text"],
+      "function_calling": true,
+      "reasoning": true,
+      "source": "https://docs.x.ai/developers/models/grok-4.6"
+    },
+    "grok-4.7": {
+      "aliases": ["grok-4.7-latest"],
+      "inputs": ["image", "text"],
+      "function_calling": true,
+      "reasoning": true,
+      "source": "https://docs.x.ai/developers/models/grok-4.7"
+    }
+  },
+  "image_generation_models": {
+    "grok-imagine-image": {
+      "aliases": ["grok-imagine-image-2026-03-02"],
+      "source": "https://docs.x.ai/developers/models/grok-imagine-image"
+    },
+    "grok-imagine-image-2.0": {
+      "aliases": [],
+      "source": "https://docs.x.ai/developers/models/grok-imagine-image-2.0"
+    }
+  }
+}
