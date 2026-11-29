@@ -688,7 +688,10 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 (
                     {
                         "type": "text",
-                        "text": final_only_instruction.format(reason=final_only_reason),
+                        "text": (
+                            function_tools.limited_response_guidance(context, final_only_reason)
+                            if unified else final_only_instruction.format(reason=final_only_reason)
+                        ),
                     },
                 )
             )
@@ -698,9 +701,16 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         if function_tools is None:
             result = context.invoke_bound_model_inference(layout=layout, generation={})
         else:
+            # Planning guidance asks the model to select a function. Retire it when
+            # only a text answer may be accepted. Core still owns the full exchange.
+            final_only = final_only_reason is not None
+            instructions = (*model_instructions, *review_instructions, *restriction)
+            if unified and final_only:
+                instructions = restriction
             callback = function_tools.invoke_model(
                 context,
-                instructions=(*model_instructions, *review_instructions, *restriction),
+                instructions=instructions,
+                final_only=final_only,
                 layout=layout,
                 generation={},
             )

@@ -116,6 +116,7 @@ class ProposalRecoveryTests(unittest.TestCase):
                 self.assertNotEqual(first["instruction_text"], repair["instruction_text"])
                 self.assertEqual(repair["instructions"], repeat["instructions"])
                 self.assertIn(code, repair["instruction_text"])
+                self.assertEqual(repair["instructions"][:-1], first["instructions"])
                 self.assertNotIn(code, following["instruction_text"])
                 self.assertEqual("tool_0001" in following["instruction_text"], disabled)
                 self.assertNotIn("tool_0032", repair["instruction_text"])
@@ -145,6 +146,7 @@ class ProposalRecoveryTests(unittest.TestCase):
                     self.assertIn("before tool execution", call["instruction_text"])
                     self.assertIn("final response only", call["instruction_text"])
                     self.assertNotIn("current function-tool recovery", call["instruction_text"])
+                    self.assertNotIn("Select exactly one listed function", call["instruction_text"])
                 self.assertEqual(observation.payload["recovery"], "repair_arguments")
 
     def test_valid_saved_or_native_proposal_resets_the_correction_count(self):

@@ -89,7 +89,11 @@ _INSTRUCTION = (
     "If recovery is stop, produce only a final response describing the known limitation."
 )
 _PROPOSAL_REPAIRS = {
-    "proposal_mixed_output": "Do not mix a native function proposal with assistant text.",
+    "proposal_mixed_output": (
+        "The call was discarded before dispatch. If the action is still needed, emit the "
+        "native call alone, with an empty assistant content field. Omit any introduction, "
+        "progress message or explanation on that turn."
+    ),
     "proposal_batch_unsupported": "Do not return multiple function calls or assistant messages.",
     "proposal_malformed": (
         "The call could not be admitted. Return one well-formed response through its bound "
@@ -250,7 +254,7 @@ class _FunctionTools:
             return "the remaining Run budget cannot reserve another action and its follow-up calls"
         return None
 
-    def invoke_model(self, context, *, layout, generation, instructions=()):
+    def invoke_model(self, context, *, layout, generation, instructions=(), final_only=False):
         if self.model_calls >= self.maximum_model_rounds:
             raise RuntimeError("agent strategy model allowance is exhausted.")
         if self.instruction_aware:
@@ -258,7 +262,7 @@ class _FunctionTools:
             if not callable(callback):
                 raise RuntimeError("agent strategy instruction model input is unavailable.")
             return callback(
-                instructions=(*self._current_recovery(context), *instructions),
+                instructions=instructions if final_only else (*instructions, *self._current_recovery(context)),
                 layout=layout,
                 generation=generation,
                 transcript=self.transcript,

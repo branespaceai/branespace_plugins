@@ -112,8 +112,16 @@ class _UnifiedFunctionTools(_FunctionTools):
     final_only_instruction = (
         "[Branespace completion review; final response only]\nContinuation is unavailable: "
         "{reason}. Return only a user-facing final response. No function may run. "
-        "State the remaining work and limitation."
+        "Use the current goal and the recorded tool results as evidence. Return plain text "
+        "summarizing what those results establish, including anything still unverified."
     )
+
+    @classmethod
+    def limited_response_guidance(cls, context, reason):
+        response = _configured_guidance(
+            context.plugin_settings["settings"], "response_guidance", DEFAULT_RESPONSE_GUIDANCE
+        )
+        return _ACTION_INSTRUCTION_START + response + "\n" + cls.final_only_instruction.format(reason=reason)
 
     @staticmethod
     def planning_input(context):
@@ -130,7 +138,9 @@ class _UnifiedFunctionTools(_FunctionTools):
                 "even for a blank document. Then use app.propose to stage a small, complete "
                 "preview. Use the app's documented presets or repetition operations when available. "
                 "If the edit needs several steps and the app supports refinement, read the pending "
-                "preview before proposing only the next additions. Report what was staged. "
+                "preview before proposing only the next additions. Once a complete preview is staged, "
+                "verify it with app.describe. A request to check that preview needs only a read. "
+                "Leave the staged edit in place and report the evidence the read returned. "
                 "The user controls Apply and Save.\n"
             )
         if response != DEFAULT_RESPONSE_GUIDANCE:
