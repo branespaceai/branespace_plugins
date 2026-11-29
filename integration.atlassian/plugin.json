@@ -1,0 +1,24 @@
+{
+  "id": "ai.branespace.integration.atlassian",
+  "name": "Atlassian (Jira and Confluence)",
+  "version": "0.1.0",
+  "type": "integration",
+  "entrypoints": {
+    "python": "atlassian_mcp:register"
+  },
+  "runtime_artifacts": [
+    "atlassian_mcp.py"
+  ],
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "connection_types": [],
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {}
+}
