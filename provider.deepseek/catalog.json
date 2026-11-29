@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.provider.deepseek",
+  "summary": "DeepSeek cloud model inference through scoped model authority (independent plugin).",
+  "description": "Sends prompts, attached images and tool definitions to DeepSeek's API at api.deepseek.com, which states it processes data in the People's Republic of China. Text, image input where the model list reports it, schema-validated results, function tools for two documented models and account model discovery. Not made or endorsed by DeepSeek; not yet run against a live account."
+}

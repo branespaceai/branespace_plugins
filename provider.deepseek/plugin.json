@@ -1,0 +1,98 @@
+{
+  "id": "ai.branespace.provider.deepseek",
+  "name": "DeepSeek",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "deepseek_provider.runtime:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual.v1",
+            "contract_digest": "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.tools.v1",
+            "contract_digest": "sha256:51f863ff7ef23c0546abf6cd3f93819a2f17127be81246a84ad484fe7f1ddda9"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.provider.deepseek.connection.account",
+      "display_name": "DeepSeek",
+      "aliases": [
+        "deepseek"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reasoning_effort": {
+            "type": "string",
+            "title": "Reasoning effort",
+            "enum": [
+              "default",
+              "none",
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "default",
+            "description": "Default for profiles using this connection. None turns thinking off for deepseek-flash, deepseek-v4-pro and models whose DeepSeek model list reports effort levels; other models keep thinking on. Low, high and max are sent only when DeepSeek's model list reports that level for the selected model; otherwise the model uses its own default. Tool-calling requests always run with thinking off."
+          }
+        },
+        "required": []
+      },
+      "secret_requirements": {
+        "api_key": {
+          "kind": "api_key",
+          "required": true,
+          "display_name": "API key"
+        }
+      },
+      "advertised_roles": [
+        "model.infer"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "deepseek_provider/__init__.py",
+    "deepseek_provider/api.py",
+    "deepseek_provider/catalog.py",
+    "deepseek_provider/context.py",
+    "deepseek_provider/protocol.py",
+    "deepseek_provider/runtime.py",
+    "deepseek_provider/structured.py",
+    "deepseek_provider/tools.py",
+    "deepseek_provider/transport.py"
+  ]
+}
