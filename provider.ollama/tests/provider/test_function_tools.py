@@ -61,7 +61,7 @@ SCHEMA = AgentToolArgumentsSchema(
 
 
 def request_payload(
-    exchange=(), *, public_name="Read notes", public_description="Read local notes."
+    exchange=(), *, public_name="Read notes", public_description="Read local notes.", schema=SCHEMA
 ):
     definitions = [
         dict(
@@ -69,7 +69,7 @@ def request_payload(
                 tool_alias="tool_0001",
                 public_name=public_name,
                 public_description=public_description,
-                arguments_schema=SCHEMA,
+                arguments_schema=schema,
             ).payload
         )
     ]
@@ -292,6 +292,41 @@ class OllamaFunctionToolTests(unittest.TestCase):
                     for body in bodies:
                         del body["tools"][0]["function"]["description"]
                     self.assertTrue(all(body == bodies[0] for body in bodies[1:]))
+
+    def test_fixed_arguments_reach_ollama_as_enums_without_changing_the_bound_schema(self):
+        schema = AgentToolArgumentsSchema(
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["schema_version"],
+                "properties": {
+                    "schema_version": {"type": "integer", "const": 2, "minimum": 2, "maximum": 2},
+                    "purpose": {"type": "string", "enum": ["preview", "inspect"]},
+                    "const": {"type": "array", "items": {"type": "boolean", "const": False}},
+                    "empty": {"type": "null", "const": None},
+                    "mode": {"type": "string", "const": "local"},
+                },
+            }
+        )
+        payload = request_payload(schema=schema)
+        result, calls, _ = self.invoke(
+            payload, native_response(calls=[native_call({"schema_version": 1})])
+        )
+        native = calls[-1]["body"]["tools"][0]["function"]["parameters"]
+        props = native["properties"]
+        self.assertEqual(native["required"], ["schema_version"])
+        self.assertEqual(
+            props["schema_version"], {"type": "integer", "enum": [2], "minimum": 2, "maximum": 2}
+        )
+        self.assertEqual(props["purpose"]["enum"], ["inspect", "preview"])
+        self.assertEqual(props["const"]["items"], {"type": "boolean", "enum": [False]})
+        self.assertEqual(props["empty"], {"type": "null", "enum": [None]})
+        self.assertEqual(props["mode"]["enum"], ["local"])
+        bound = payload["tool_definitions"][0]
+        self.assertEqual(bound["arguments_schema_canonical_json"], schema.canonical_json)
+        self.assertEqual(bound["arguments_schema_digest"], schema.digest)
+        proposal = ModelInferenceToolsResponse.from_payload(result).result
+        self.assertEqual(proposal.arguments_json, '{"schema_version":1}')
 
     def test_native_chat_roundtrip_reconstructs_only_host_exchange_in_tool_role(self):
         first, calls, _ = self.invoke(request_payload(), native_response(calls=[native_call()]))

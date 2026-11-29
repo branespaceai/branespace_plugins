@@ -74,6 +74,17 @@ def parse_request(payload: object) -> tuple[Mapping, dict]:
     return validated, base
 
 
+def _ollama_tool_schema(node: dict) -> dict:
+    # Ollama's chat renderer exposes enum to the model but drops const.
+    if "const" in node:
+        node["enum"] = [node.pop("const")]
+    for child in node.get("properties", {}).values():
+        _ollama_tool_schema(child)
+    if "items" in node:
+        _ollama_tool_schema(node["items"])
+    return node
+
+
 def chat_payload(request: Mapping, generate_payload: Mapping) -> dict:
     user = {"role": "user", "content": generate_payload["prompt"]}
     if "images" in generate_payload:
@@ -121,7 +132,9 @@ def chat_payload(request: Mapping, generate_payload: Mapping) -> dict:
                     "description": (
                         definition["public_name"] + "\n\n" + definition["public_description"]
                     ),
-                    "parameters": json.loads(definition["arguments_schema_canonical_json"]),
+                    "parameters": _ollama_tool_schema(
+                        json.loads(definition["arguments_schema_canonical_json"])
+                    ),
                 },
             }
             for definition in request["tool_definitions"]
