@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.tavily",
+  "summary": "Give agents web-search results from Tavily Search.",
+  "description": "Independent Branespace plugin, not made or endorsed by Tavily. Each search sends the Agent's query and your Tavily API key to Tavily's Search API (api.tavily.com) and returns passages from up to eight result pages, each with its source link. It never asks Tavily for a generated answer or full page text, and it does not need an inference provider. Every search spends Tavily API credits from your account (1 credit at the basic search depth this plugin uses). Configure a Tavily Search connection with your API key, select this provider in a compatible profile and authorize its use. This is an R&D candidate that has not been run against a live Tavily account."
+}
