@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.google_sheets",
+  "name": "Google Sheets (gog)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "google-sheets",
+      "description": "Find and read the user's Google Sheets spreadsheets with the gog (gogcli) command-line tool, run as approved computer commands, and append rows or update one range only after the user agrees to the exact values. Use when the user asks to find a spreadsheet by name, list its sheets, read or summarize a range of cells, add rows to a sheet or change specific cells. Writes values as plain text or numbers, never as formulas. Never clears, deletes, sorts, shares, renames or changes permissions, and never saves files to disk. Requires gog installed and signed in by the user in their own terminal.",
+      "path": "skills/google-sheets/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/google-sheets/SKILL.md",
+    "skills/google-sheets/commands.md",
+    "skills/google-sheets/safety.md",
+    "skills/google-sheets/setup.md"
+  ]
+}
