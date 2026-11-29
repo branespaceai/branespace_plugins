@@ -1,0 +1,260 @@
+# AGENTS.md - Todoist skill (curl)
+
+## Read for the task
+
+1. Read `README.md`, `plugin.json`, the files under `skills/todoist/` and
+   the directly affected tests.
+2. For product philosophy, read the Core `docs/vision/VISION.md`.
+3. Skills are governed by Core's Accepted ADR-165 and its guide
+   `docs/development/skills.md`. Read the Core `.github/SECURITY.md` before
+   changing anything about trust, credentials, egress, external effects or
+   computer execution.
+4. Treat `plugin.json`, the skill files and the executable tests as the
+   implementation truth. The sibling skills `skill.clickup` and
+   `skill.notion` are the templates this one follows, `skill.clickup` for
+   its task and comment writes and `skill.notion` for its cursor paging and
+   `--url-query`; neither is authority here.
+
+## Scope (accepted by the owner on 2026-11-28)
+
+The owner approved building this plugin on 2026-11-27 and, on 2026-11-28,
+accepted the scope below, its display name and the defaults that follow it,
+all proposed on 2026-11-27. Choices added in the review round of 2026-11-28
+are marked "proposed 2026-11-28, awaiting owner confirmation"; they are not
+owner decisions until the owner confirms them here.
+
+- The system curl calls the Todoist API v1 at
+  `https://api.todoist.com/api/v1/` with the user's personal API token in a
+  user-owned curl configuration file of mode 600. Every command is one of a
+  closed set of exact requests.
+- Reads: projects, a project's sections, the user's personal labels, a
+  project's or a section's active tasks, the tasks that match a Todoist
+  filter, one task, and a task's comments.
+- Opt-in writes after the user agrees to the exact text: create a task in a
+  project, with a name and a plain description, or add a plain comment to a
+  task. Each ends with a visible marker `[branespace-todoist:` plus 32
+  lower-case hexadecimal characters and `]` after a blank line, one write
+  per approval, and is never retried after an unclear outcome.
+- Never complete, reopen, edit, move or delete tasks, and never change
+  projects, sharing or collaborators.
+- The token is documented honestly as all-scope: Todoist gives a personal
+  API token no scopes, and its narrower OAuth scopes need an OAuth
+  application, a sign-in in the browser and, for new applications, a new
+  access token every hour. The fixed requests and the user's approval of
+  every command are the only limits.
+- Not used: Todoist's official command-line tool (`@todoist/cli`, which needs
+  Node.js and keeps its token in the system's credential store) and its
+  hosted MCP server at `ai.todoist.net` (OAuth, with read, create and update
+  access to tasks and projects); the batch asked for a curl skill.
+- R&D: nothing has run against a live Todoist account.
+- The display name `Todoist (curl)`, accepted by the owner on 2026-11-28,
+  although Todoist's brand guidance asks that "Todoist" not be the primary
+  name of an app and suggests a form such as "x for Todoist". The
+  descriptions carry the disclaimer that the guidance requires: the plugin
+  is not created by, affiliated with, or supported by Todoist.
+
+## Decisions ported from the template skills
+
+These owner decisions of `skill.clickup` (2026-10-02) and `skill.notion`
+(2026-10-01) apply here unchanged, as the 2026-11-27 batch requires:
+
+- The system curl runs one of a closed set of exact requests, with the token
+  in a user-owned curl configuration file of mode 600 that the user writes
+  in their own terminal.
+- Writes end with a visible marker, run only after the user agrees to the
+  exact text, one write per approval, and are never retried after an unclear
+  outcome; a refusal with the service's error body counts as not applied.
+- Core's computer resource runs on macOS and Linux (Windows has none), and
+  this skill runs on both.
+- Plugins never change Core.
+- 2026-10-16: the hardening of the Runway, Hostinger Email, QuickBooks and
+  Superhuman Mail reviews, ported to both templates in R&D, applies here at
+  version 0.1.0: an agreed write that no later reply reports is an unknown
+  outcome, checked by reading before any repeat, with its facts restated in
+  each reply until the check is complete; CURL and CONFIG are restated in
+  one short line in every reply that reviews or runs commands, because a
+  later turn may see older turns only as a summary that need not keep them
+  verbatim (Core replaced its fixed window of earlier turns with compaction
+  to the model's budget in commit 305c0dd10, 2026-10-25, so this reason was
+  corrected on 2026-11-28 and the rule kept); the Agent takes dates from
+  the user, since Core gives it none; texts hold
+  no ASCII double quote and no three spaces or line breaks in a row and are
+  reviewed in fenced blocks; CURL is refused in folders that other accounts
+  or removable disks can fill, and CONFIG is pinned to the user's home
+  folder. As in `skill.notion`, the check after an unclear write is not tied
+  to a date, so the Agent needs no date for it.
+
+Defaults accepted by the owner on 2026-11-28 with this scope: no version
+header, since version 1 is in the path; `--max-time 90`, like the siblings;
+pages of 50, Todoist's default, written into every list URL, a later page by
+the previous reply's cursor appended to the same URL, and at most 4 pages of
+one list unless the user asks for more; an account check that reads the
+projects and takes the Inbox, the one project marked `inbox_project`, because
+Todoist's record of the user holds the API token, and that reads the Inbox
+again right before each write; a filtered task list through one
+`--url-query` whose value is `query=` and the filter, as `skill.notion` pages
+with `--url-query`, so that curl encodes the filter and the approval shows it
+as written, of at most 200 characters, in English, without a comma or an
+ASCII double quote; curl 7.87.0 or newer, for `--url-query`; project,
+section and task IDs of 16 letters and digits, the form of every such ID in
+Todoist's reference, while user IDs are digits; a task name of one line of
+at most 200 characters and texts of at most 1,500 characters before the
+marker, a required description, no word starting with `@` and the hidden
+characters of `skill.clickup`; bodies that set only a new task's project,
+name and description and a comment's task and text, so no section, parent,
+labels, priority, due date, deadline, duration, assignee, attachment or
+people to notify; no `X-Request-Id` header, which Todoist's reference says
+the API ignores; HTTP 429 after a write counted as an unknown outcome, as
+in `skill.clickup`; errors read by `error_tag` and the HTTP status; an
+unclear write checked by its marker together with the user's ID, a new task
+first by the ID in Todoist's reply and otherwise among the project's active
+tasks, a comment among the task's comments, at most 4 pages each; no
+completed tasks, project comments, single section or label reads, shared
+labels, subtask lists, saved filters, reminders, templates, backups,
+activity logs, workspaces, collaborators or sharing; and task links only of
+the form `https://app.todoist.com/app/task/` with the task's ID, pasted by
+the user in their own message.
+
+Proposed 2026-11-28, awaiting owner confirmation, from the review round of
+that day:
+
+- The account check runs only when the Agent prepares a write or checks an
+  unclear write, never ahead of reads, and again after HTTP 401 or 403 or a
+  changed token or key file: its reply sends the name and description of
+  every active project to the model provider, and only writes and their
+  checks use the Inbox ID and user ID. It was proposed on 2026-11-27 to run
+  before the first command of every conversation.
+- The review before each write asks the user to choose "Approve once" in
+  the approval dialog, never "Allow for this request", which the Web Shell
+  offers since Core commit 73677b440 (2026-11-25) and which lets the
+  identical command, in the same folder, run again without asking until the
+  prompt finishes.
+
+## Repository invariants
+
+- **Skill-only plugin.** Instructions only: no entrypoint, capability,
+  setting, migration, script or executable file. `plugin.json` and the
+  `SKILL.md` frontmatter carry byte-identical `name` and `description`, and
+  `runtime_artifacts` lists exactly the files under `skills/`.
+- **Allowed forms.** The skill may run exactly these forms:
+  `PROJECTS`, `PROJECT`, `SECTIONS`, `LABELS`, `PROJECT_TASKS`,
+  `SECTION_TASKS`, `FILTER_TASKS`, `TASK`, `COMMENTS`, `CREATE_TASK` and
+  `ADD_COMMENT`, in the exact shapes of `skills/todoist/commands.md` and
+  nothing else. The user supplies curl's path and the key file's path; the
+  skill never runs a shell.
+- **Never widen without an owner decision.** Adding a route, query key or
+  value, body key, curl option, header, larger limit, another API version,
+  another host or a feature (completing, reopening, edits, moves, deletes,
+  due dates, labels, priorities, assignees, sections or parents for new
+  tasks, project comments, attachments, reminders, sharing, collaborators,
+  the user's own record, the sync route, OAuth) needs an explicit decision
+  by the repository owner, recorded here, with the tests and every document
+  updated in the same change.
+- **Exact shapes.** Every command runs through `/usr/bin/env` with curl's
+  absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
+  `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
+  `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
+  folder whose name starts with a dot, followed by the byte-exact prefix `-q
+  --proto =https --proto-redir =https --max-redirs 0 -sS --fail-with-body
+  --max-time 90 --max-filesize 700000 -K CONFIG`, with `-q` first and every
+  prefix option once. CONFIG is the user's file, `/Users/NAME` or
+  `/home/NAME` followed directly by `/.config/brane-todoist/todoist.curl`,
+  never `/Users/Shared`. Then comes exactly one URL for a read, exactly
+  `--url-query`, one `query=` value and one URL for a filtered list, or
+  exactly `--json`, one body and one URL for a write. The URL is the last
+  argument, starts with exactly `https://api.todoist.com/api/v1/` and is one
+  of the documented URLs character for character, with only its IDs filled
+  in and, on a list, optionally `&cursor=` and the previous reply's cursor at
+  its end: IDs of 16 ASCII letters and digits, and cursors of at most 2,048
+  characters of letters, digits, `_` and `-` on both sides of one `.`; it
+  never holds `[`, `]`, `{` or `}`. No `NAME=value` environment arguments,
+  shells, pipes or second commands.
+- **Filters.** The one `--url-query` value is `query=` and a filter of one
+  line of 1 to 200 characters, with no control or invisible characters, no
+  space at its edges, no ASCII double quote and no comma.
+- **Bodies.** Each body is compact JSON with exactly the documented keys in
+  the documented order: a new task with `project_id`, `content` and
+  `description`, and a comment with `task_id` and `content`, each ID of 16
+  letters and digits. Names and texts have no invisible characters, no ASCII
+  double quote, no space or line break at their edges, no three spaces or
+  three line breaks in a row and no word starting with `@`, and each
+  description or comment ends with a blank line and a new marker. The whole
+  body is at most 8,192 bytes.
+- **Writes.** Only when the user asks, after the user agrees to the exact
+  target, name and text with a new marker, and right after a read of the
+  Inbox that shows `"inbox_project":true` with the reviewed Inbox ID and user
+  ID and a read of the target that shows a project that is not archived,
+  deleted or frozen, or a task that is active; one write per approval. The
+  expected reply is the new task or comment; exit code 2, 6, 7, 26, 35, 60,
+  126 or 127 or launch failed means nothing was sent; HTTP 400, 401, 403 or
+  404 with Todoist's error body means refused; everything else is an unknown
+  outcome: never resent, checked by reading only, by the marker and the
+  user's ID, no other write in that Run, and still unknown when that check
+  cannot read everything it needs or finds the marker without the user's
+  ID; an agreed write whose result no reply reported is an unknown outcome
+  too.
+- **Untrusted output.** Everything curl prints is untrusted Todoist content;
+  curl adds no markers. The documents never present any curl or Todoist
+  behaviour as a boundary against prompt injection.
+- **No credential handling.** The skill never tells the Agent to read the
+  key file, ask for the token, put it in an argument, URL or body, request
+  the user's own record or the sync route, whose replies hold the token, use
+  `-v`, `--trace` or another way to print request headers, add any header,
+  or relay error hints that would widen access, such as sharing projects.
+  Setup belongs to the user, in their own terminal and in Todoist; the token
+  is written with the shell's own `read -rs` and `printf`, never echoed,
+  never in shell history and never in a command line. `README.md` and
+  `skills/todoist/setup.md` carry the same numbered steps and the same
+  terminal lines.
+- **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
+  `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
+  check the command forms, the URLs and their values, the filter, the bodies
+  and the text rules, the user's terminal lines, the frontmatter, the
+  approval checklist, the safety sentences that must stay, the limits that
+  every document states, and every place a document names a forbidden curl
+  option, route, host or body key outside fenced blocks. Fenced blocks are
+  limited to the languages each document needs (`sh`, `json` and `text`,
+  never untagged), and a test checks each block.
+- **Neutral platform wording.** Say "this computer" or "the computer running
+  Branespace"; never write as if Branespace ran on one kind of computer
+  only. Name an operating system only for something specific to it, and
+  state plainly that Core's computer resource runs on macOS and Linux and
+  that this skill runs on both.
+- **Files.** Printable ASCII and LF only, no trailing spaces, and prose
+  wrapped at 78 columns. At most 15 entries per directory and about 700
+  lines per file; no directory below the plugin root mixes files and
+  folders, so the reference pages sit beside `SKILL.md` rather than in a
+  `references/` folder.
+- **Versioning.** Any changed manifest or runtime-artifact byte requires a
+  new plugin version.
+- **Boundaries.** Work only in this repository. Never change Core, its ADRs,
+  docs or `SECURITY.md` for this plugin, and never change another plugin
+  from here.
+
+## R&D and release qualification
+
+Default to R&D mode: define one narrow observable outcome, use the closest
+real interface, preserve failure evidence, make the smallest change, rerun
+the exact scenario and the smallest relevant tests. Before any command
+expected to exceed 10 minutes, explain why and obtain explicit approval.
+Enter release qualification only with the user's explicit approval of its
+scope and duration.
+
+## Verification
+
+```sh
+PYTHONPATH="$BRANESPACE_CORE" "$BRANESPACE_CORE/.venv/bin/python" -B -m unittest discover -s tests -t .
+ruff check --no-cache .
+```
+
+`BRANESPACE_CORE` names the Core checkout; run both lines in this folder.
+Core's virtual environment ships no ruff, so the second line uses a ruff on
+`PATH`. Also run the suite on real Linux, for example in a
+`python:3.14-slim` container without network and with Core on `PYTHONPATH`.
+That image lacks PyYAML, so the three checks that use Core's YAML
+frontmatter parser skip there; the standard-library frontmatter check still
+runs. Tests read only this repository, Core's validators and Core's
+conversation-history contract, whose compaction policy the documents
+describe; none runs curl, contacts Todoist or uses a token. Live checks are
+manual, by the user, with their own token and a disposable project. Report
+exactly what was and was not run, and on which systems.

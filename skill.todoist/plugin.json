@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.todoist",
+  "name": "Todoist (curl)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "todoist",
+      "description": "Read Todoist projects, sections, labels, tasks, filtered task lists and task comments through the Todoist API with curl run as approved computer commands, and create a task in a project or add a plain comment to a task only after the user agrees to the exact text. Use when the user asks to list Todoist projects, sections or labels, list or read tasks, list the tasks that match a Todoist filter such as today or overdue, read a task's comments, add a Todoist task or comment on a Todoist task. Sends only fixed requests to api.todoist.com with the user's personal API token, which can do everything the user can do in Todoist; never completes, reopens, edits, moves or deletes tasks, never changes projects, sharing or collaborators, and creates a task or adds a comment only after the user agrees to the exact text. Requires curl and a key file that the user creates in their own terminal. Not created by, affiliated with, or supported by Todoist, and not yet run against a live Todoist account.",
+      "path": "skills/todoist/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/todoist/SKILL.md",
+    "skills/todoist/commands.md",
+    "skills/todoist/safety.md",
+    "skills/todoist/setup.md"
+  ]
+}
