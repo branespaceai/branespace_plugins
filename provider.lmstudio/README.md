@@ -7,7 +7,7 @@ text embeddings. It uses Branespace's ordinary scoped connections, capability
 permissions and model-aware context preparation.
 
 This is an independent plugin. It is not made or endorsed by LM Studio. It is an
-R&D candidate (version 0.2.0) and **has not been run against a real LM Studio
+R&D candidate (version 0.2.1) and **has not been run against a real LM Studio
 server**: its checks use synthetic responses shaped like LM Studio's documentation.
 
 ## What leaves this computer

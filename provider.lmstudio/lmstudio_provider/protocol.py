@@ -78,7 +78,8 @@ def native_request(payload):
     try:
         if not isinstance(payload, Mapping):
             raise LmStudioProviderError()
-        if tools.TOOL_FIELDS.intersection(payload):
+        tool_request = bool(tools.TOOL_FIELDS.intersection(payload))
+        if tool_request:
             parsed = tools.parse(payload)
         elif "result_schema" in payload:
             parsed = ModelInferenceStructuredRequest.from_payload(payload)
@@ -86,7 +87,7 @@ def native_request(payload):
             parsed = _parse_base(payload)
         value = parsed.payload
         model = selected_model_id(value)
-        if not valid_model_id(model):
+        if not valid_model_id(model) or (tool_request and "*" in model):
             raise LmStudioProviderError()
         native = {
             "model": model,
@@ -99,7 +100,7 @@ def native_request(payload):
             native["max_tokens"] = generation["max_output_tokens"]
         if isinstance(parsed, ModelInferenceStructuredRequest):
             native["response_format"] = structured_format(parsed)
-        if tools.TOOL_FIELDS.intersection(value):
+        if tool_request:
             native.update(tools.chat_fields(value, native["messages"]))
         return parsed, native
     except ValueError, TypeError, KeyError, AttributeError, RecursionError:

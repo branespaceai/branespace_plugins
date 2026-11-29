@@ -19,6 +19,11 @@ from lmstudio_provider.protocol import native_request, translate_response
 
 
 class ToolCodecTests(unittest.TestCase):
+    def test_a_tool_request_requires_a_concrete_instance_id(self):
+        for model in ("*", "model-*"):
+            with self.subTest(model=model), self.assertRaises(LmStudioProviderError):
+                native_request(tool_request() | {"model": {"requested_model_id": model}})
+
     def test_an_error_in_a_choice_cannot_become_a_tool_proposal(self):
         parsed, _ = native_request(tool_request())
         raw = response(None, "tool_calls")
