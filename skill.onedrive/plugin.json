@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.onedrive",
+  "name": "OneDrive and SharePoint files",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "onedrive",
+      "description": "Find, browse and read the user's files in OneDrive and in SharePoint document libraries through Microsoft Graph with curl, run as approved computer commands, and save one new small text file to the user's own OneDrive only after the user agrees to its exact name and text. Use when the user asks to list a OneDrive folder or a SharePoint site's document libraries, to search a drive for a file, to check a file's details, to read or summarize a small text file, or to save a short note as a new text file in their OneDrive. Never deletes, moves, renames, copies, shares or overwrites files, never changes permissions, and never reads Word, Excel, PowerPoint or PDF content. Sends fixed requests only to graph.microsoft.com, and a file read follows one redirect to Microsoft's download address, which receives no token; the tokens come from the user's own Microsoft Entra apps that Ortie keeps and that the user writes to token files in their own terminal.",
+      "path": "skills/onedrive/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/onedrive/SKILL.md",
+    "skills/onedrive/commands.md",
+    "skills/onedrive/safety.md",
+    "skills/onedrive/setup.md"
+  ]
+}
