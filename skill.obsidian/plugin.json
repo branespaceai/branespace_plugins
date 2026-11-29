@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.obsidian",
+  "name": "Obsidian vault",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "obsidian",
+      "description": "Read one local Obsidian vault, a folder of Markdown notes on this computer, with the system's find, grep, wc and head run as approved computer commands: list folders and notes, find notes by name or by text, show the matching lines of a note, list a note's links, find backlinks by text search and read a note up to 64 KiB. Use when the user asks about the notes in an Obsidian vault folder they named, such as finding, searching or reading notes or seeing which notes link to a note. Read-only: never creates, edits, appends to, renames, moves or deletes anything, and never reads the vault's .obsidian folder or any other hidden file or folder. Needs no account and no network; the user gives the vault folder's full path.",
+      "path": "skills/obsidian/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/obsidian/SKILL.md",
+    "skills/obsidian/commands.md",
+    "skills/obsidian/safety.md",
+    "skills/obsidian/setup.md"
+  ]
+}
