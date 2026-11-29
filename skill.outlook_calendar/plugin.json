@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.outlook_calendar",
+  "name": "Outlook Calendar",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "outlook-calendar",
+      "description": "Read the user's Outlook calendars in a Microsoft 365 work or school account or a personal Outlook.com account through Microsoft Graph with curl, run as approved computer commands, and add one event without guests to their default calendar only after they agree to its exact details. Use when the user asks what is on their Outlook calendar, which calendars they have, when they are busy or free, or to put a simple appointment on their Outlook calendar. Never invites anyone, never answers, changes, moves, cancels or deletes events and never changes calendars or sharing. Requires curl and an access token that the user writes into a curl configuration file with Ortie in their own terminal.",
+      "path": "skills/outlook-calendar/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/outlook-calendar/SKILL.md",
+    "skills/outlook-calendar/commands.md",
+    "skills/outlook-calendar/safety.md",
+    "skills/outlook-calendar/setup.md"
+  ]
+}
