@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { MAX_DESCRIPTION_BYTES, sceneDescription } from "../../src/changes/description";
+import { MAX_DESCRIPTION_BYTES, sceneDescription, scenePage } from "../../src/changes/description";
 import { LIGHT_PARAMS } from "../../src/document/lights";
 import { MATERIAL_PARAMS } from "../../src/document/materials";
 import { IDENTITY, type LightNode, type MeshNode, type PrimitiveNode, type SceneNode } from "../../src/document/nodes";
@@ -36,6 +36,21 @@ describe("the scene described for a model", () => {
   it("runs a box's width along X and its length along Y, as the skill says", () => {
     const entry = described(scene(box("n1", { params: { ...defaults(PRIMITIVES.box.params), width: 20, length: 10, height: 5 } }))).objects[0];
     expect(entry.bounds).toEqual({ min: [-10, -5, 0], max: [10, 5, 5] });
+  });
+
+  it("explains box placement on the first live read and reports touching faces in world space", () => {
+    const page = (s: Scene, offset = 0) => JSON.parse(scenePage(s, 0, offset, [], {}));
+    expect(page(scene()).box_placement).toContain("base Z + height");
+    const part = (id: string, z: number, height: number) => box(id, {
+      transform: { ...IDENTITY, position: [3, 8, z] },
+      params: { ...defaults(PRIMITIVES.box.params), width: 8, length: 4, height },
+    });
+    const assembly = scene(part("support", 20, 4), part("upper", 24, 12), part("down", 20, -4));
+    const [support, upper, down] = page(assembly).objects;
+    expect(support.bounds.max).toEqual([7, 10, 24]);
+    expect(upper.bounds.min).toEqual([-1, 6, 24]);
+    expect(down.bounds.min[2]).toBe(16);
+    expect(page(assembly, 1).box_placement).toBeUndefined();
   });
 
   it("measures an object after its modifiers", () => {

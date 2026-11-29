@@ -116,6 +116,12 @@ export function scenePage(stored: Scene, frame: number, offset: number, selectio
     return JSON.stringify(entry).length < 550 ? entry : {id:node.id,name:node.name.slice(0,120),type:node.type};
   });
   return JSON.stringify({name:scene.name, units:scene.units, up:"z", frame, selection:selection.slice(0,16), view, preview,
+    ...(offset === 0 ? {
+      box_placement: "A new box has its pivot at the center of its base. Without rotation or scaling, width spans X, "
+        + "length spans Y, and height extends from base Z to base Z + height. To stack positive-height boxes, place "
+        + "the upper base at the lower top with overlapping X and Y footprints. A support at Z=20 with height 4 "
+        + "ends at Z=24. A part resting on it starts at Z=24. Check world-space bounds.min and bounds.max for contact.",
+    } : {}),
     materials:scene.materials.slice(0,12).map(m=>({id:m.id,name:m.name.slice(0,90)})),
     objects, next:offset+nodes.length<scene.nodes.length ? offset+nodes.length : null});
 }
