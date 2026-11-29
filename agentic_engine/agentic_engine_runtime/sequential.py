@@ -542,9 +542,6 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         authored, facts = _planning_input_blocks(context, planning)
     else:
         completion, authored, facts = function_tools.planning_input(context)
-    final_only_instruction = getattr(
-        function_tools, "final_only_instruction", _FINAL_ONLY_REVIEW_INSTRUCTION
-    )
     maximum_moves = _maximum_moves(context)
     computer_allowance = _computer_allowance(context)
     preferred_allowance = _preferred_computer_allowance(context)
@@ -690,7 +687,7 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                         "type": "text",
                         "text": (
                             function_tools.limited_response_guidance(context, final_only_reason)
-                            if unified else final_only_instruction.format(reason=final_only_reason)
+                            if unified else _FINAL_ONLY_REVIEW_INSTRUCTION.format(reason=final_only_reason)
                         ),
                     },
                 )
@@ -701,16 +698,10 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         if function_tools is None:
             result = context.invoke_bound_model_inference(layout=layout, generation={})
         else:
-            # Planning guidance asks the model to select a function. Retire it when
-            # only a text answer may be accepted. Core still owns the full exchange.
-            final_only = final_only_reason is not None
-            instructions = (*model_instructions, *review_instructions, *restriction)
-            if unified and final_only:
-                instructions = restriction
             callback = function_tools.invoke_model(
                 context,
-                instructions=instructions,
-                final_only=final_only,
+                instructions=(*model_instructions, *review_instructions),
+                restriction=restriction,
                 layout=layout,
                 generation={},
             )

@@ -254,15 +254,21 @@ class _FunctionTools:
             return "the remaining Run budget cannot reserve another action and its follow-up calls"
         return None
 
-    def invoke_model(self, context, *, layout, generation, instructions=(), final_only=False):
+    def invoke_model(self, context, *, layout, generation, instructions=(), restriction=()):
         if self.model_calls >= self.maximum_model_rounds:
             raise RuntimeError("agent strategy model allowance is exhausted.")
         if self.instruction_aware:
             callback = getattr(context, "invoke_bound_instruction_tool_model_inference", None)
             if not callable(callback):
                 raise RuntimeError("agent strategy instruction model input is unavailable.")
+            if restriction:
+                # The unified catalogue's planning text asks for a function. A
+                # final-only round keeps the exchange and its text-only guidance.
+                instructions = restriction if self.unified else (*instructions, *restriction)
+            else:
+                instructions = (*instructions, *self._current_recovery(context))
             return callback(
-                instructions=instructions if final_only else (*instructions, *self._current_recovery(context)),
+                instructions=instructions,
                 layout=layout,
                 generation=generation,
                 transcript=self.transcript,
