@@ -1,0 +1,187 @@
+"""Stateless LM Studio Chat Completions translation for admitted model contracts."""
+
+from collections.abc import Mapping
+
+from branespace.plugin_api.contracts.models.infer_contextual_v1 import (
+    MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST,
+    MODEL_INFER_CONTEXTUAL_CONTRACT_ID,
+    MODEL_INFER_CONTEXTUAL_REQUEST_SCHEMA_ID,
+    ContextualModelInferenceRequest,
+)
+from branespace.plugin_api.contracts.models.infer_v1 import (
+    MODEL_INFER_CONTRACT_DIGEST,
+    MODEL_INFER_CONTRACT_ID,
+    MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+    MODEL_INFER_REQUEST_SCHEMA_ID,
+    MODEL_INFER_RESPONSE_SCHEMA_ID,
+    ModelInferenceRequest,
+    ModelInferenceResponse,
+    selected_model_id,
+)
+from branespace.plugin_api.model_context import image_free_messages
+
+from lmstudio_provider.api import PLUGIN_ID, PROVIDER_ID, LmStudioProviderError, valid_model_id
+from lmstudio_provider.structured import (
+    MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
+    MODEL_INFER_STRUCTURED_CONTRACT_ID,
+    ModelInferenceStructuredRequest,
+    structured_format,
+    structured_result,
+)
+
+
+def input_parts(payload):
+    """Only already-validated inline image artifacts cross this boundary."""
+    parts = []
+    for block in payload["input"]:
+        if block["type"] == "text":
+            parts.append({"type": "text", "text": block["text"]})
+        elif block["media_type"] in {"image/png", "image/jpeg", "image/webp", "image/gif"}:
+            parts.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{block['media_type']};base64,{block['data']}"},
+                }
+            )
+        else:
+            raise LmStudioProviderError()
+    return parts
+
+
+def _parse_base(payload):
+    contextual = any(block.get("type") == "artifact" for block in payload.get("input", ()))
+    return (ContextualModelInferenceRequest if contextual else ModelInferenceRequest).from_payload(
+        payload
+    )
+
+
+def _is_image(part):
+    return isinstance(part, Mapping) and part.get("type") == "image_url"
+
+
+def without_images(native):
+    return image_free_messages(native, is_image=_is_image)
+
+
+def has_images(native):
+    return any(
+        isinstance(message, Mapping)
+        and isinstance(message.get("content"), list)
+        and any(_is_image(part) for part in message["content"])
+        for message in native.get("messages", ())
+    )
+
+
+def native_request(payload):
+    """Return the exact validated request and its complete native representation."""
+    try:
+        if not isinstance(payload, Mapping):
+            raise LmStudioProviderError()
+        if "result_schema" in payload:
+            parsed = ModelInferenceStructuredRequest.from_payload(payload)
+        else:
+            parsed = _parse_base(payload)
+        value = parsed.payload
+        model = selected_model_id(value)
+        if not valid_model_id(model):
+            raise LmStudioProviderError()
+        native = {
+            "model": model,
+            "messages": [{"role": "user", "content": input_parts(value)}],
+            "stream": False,
+        }
+        generation = value.get("generation", {})
+        if "max_output_tokens" in generation:
+            # LM Studio documents `max_tokens` for this endpoint.
+            native["max_tokens"] = generation["max_output_tokens"]
+        if isinstance(parsed, ModelInferenceStructuredRequest):
+            native["response_format"] = structured_format(parsed)
+        return parsed, native
+    except ValueError, TypeError, KeyError, AttributeError, RecursionError:
+        raise LmStudioProviderError() from None
+
+
+def response_message(raw, expected_model, response_model_ids=None):
+    # Aliases are operation-local evidence from the scoped server model list.
+    # They never replace the requested model in the admitted native request.
+    aliases = frozenset({expected_model}) if response_model_ids is None else response_model_ids
+    if (
+        type(aliases) is not frozenset
+        or expected_model not in aliases
+        or not all(valid_model_id(value) for value in aliases)
+    ):
+        raise LmStudioProviderError()
+    if (
+        type(raw) is not dict
+        or type(raw.get("model")) is not str
+        or raw["model"] not in aliases
+        or raw.get("error") is not None
+        or type(raw.get("choices")) is not list
+        or len(raw["choices"]) != 1
+    ):
+        raise LmStudioProviderError()
+    choice = raw["choices"][0]
+    if type(choice) is not dict or choice.get("index", 0) != 0:
+        raise LmStudioProviderError()
+    message, reason = choice.get("message"), choice.get("finish_reason")
+    if type(message) is not dict or message.get("role") != "assistant":
+        raise LmStudioProviderError()
+    if message.get("audio") or message.get("images") or message.get("function_call"):
+        raise LmStudioProviderError()
+    return message, reason
+
+
+def translate_response(raw, parsed, *, response_model_ids=None):
+    try:
+        message, reason = response_message(
+            raw, selected_model_id(parsed.payload), response_model_ids
+        )
+        # No tools are ever sent, so a tool call is never an admissible answer.
+        if message.get("tool_calls") or reason not in ("stop", "length", "content_filter"):
+            raise LmStudioProviderError()
+        text = message.get("content")
+        refusal = message.get("refusal")
+        if refusal is not None and type(refusal) is not str:
+            raise LmStudioProviderError()
+        if refusal or reason == "content_filter":
+            text, stop = "", "provider_stopped"
+        else:
+            stop = "complete" if reason == "stop" else "max_output_tokens"
+            if type(text) is not str or (stop == "complete" and not text):
+                raise LmStudioProviderError()
+        if isinstance(parsed, ModelInferenceStructuredRequest):
+            return structured_result(parsed, text, stop)
+        return ModelInferenceResponse.from_payload(
+            {
+                "schema_version": 1,
+                "output": [{"type": "text", "text": text}],
+                "stop_reason": stop,
+                "usage": {},
+                "provider_trace": {
+                    "provider_id": PROVIDER_ID,
+                    "provider_plugin_id": PLUGIN_ID,
+                    "request_schema": (
+                        MODEL_INFER_CONTEXTUAL_REQUEST_SCHEMA_ID
+                        if isinstance(parsed, ContextualModelInferenceRequest)
+                        else MODEL_INFER_REQUEST_SCHEMA_ID
+                    ),
+                    "response_schema": MODEL_INFER_RESPONSE_SCHEMA_ID,
+                },
+            }
+        ).payload
+    except ValueError, TypeError, KeyError, RecursionError:
+        raise LmStudioProviderError() from None
+
+
+def register_contracts(context, provider_id=PROVIDER_ID):
+    for contract_id, contract_digest in (
+        (MODEL_INFER_CONTRACT_ID, MODEL_INFER_CONTRACT_DIGEST),
+        (MODEL_INFER_CONTEXTUAL_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST),
+        (MODEL_INFER_STRUCTURED_CONTRACT_ID, MODEL_INFER_STRUCTURED_CONTRACT_DIGEST),
+    ):
+        context.declare_provider_contract(
+            provider_id=provider_id,
+            steward_plugin_id=MODEL_INFER_CONTRACT_STEWARD_PLUGIN_ID,
+            contract_id=contract_id,
+            contract_digest=contract_digest,
+        )

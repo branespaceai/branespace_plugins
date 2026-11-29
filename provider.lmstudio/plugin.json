@@ -1,0 +1,126 @@
+{
+  "id": "ai.branespace.provider.lmstudio",
+  "name": "LM Studio",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "lmstudio_provider.runtime:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "model.infer",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.v1",
+            "contract_digest": "sha256:1ca2594b0557448aaaf948b2eda8f6a0c1e38de6715c4a36d4fbb58cf9118391"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.contextual.v1",
+            "contract_digest": "sha256:40b02e8518d103cf3fd3a879f8c52c6f96093ef61f065347c6bcd4f871df1147"
+          },
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.infer.structured.v1",
+            "contract_digest": "sha256:2c5d1b99ef9d226fbaeb719efacbc54fdc8b8e38b7f28b095417c531cd8b854d"
+          }
+        ]
+      },
+      {
+        "name": "model.embed",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.models",
+            "contract_id": "model.embed.v1",
+            "contract_digest": "sha256:1d47e3947e2c1b0e077af3d49fd68eb038c8cfccf9ec02b948c89a9776a1cc33"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.provider.lmstudio.connection.runtime",
+      "display_name": "Local LM Studio",
+      "aliases": [
+        "lmstudio"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "title": "LM Studio server URL",
+            "description": "LM Studio's local server on this computer. HTTP localhost, 127.0.0.1 or [::1] only; an optional /v1 suffix is accepted.",
+            "default": "http://127.0.0.1:1234",
+            "minLength": 1
+          },
+          "authentication_required": {
+            "type": "boolean",
+            "title": "Send API token",
+            "default": false,
+            "description": "Turn on when LM Studio's Require Authentication setting is on, then enter the token in the separate API token field. A missing or revoked token never falls back to unauthenticated requests."
+          },
+          "image_token_estimate": {
+            "type": "integer",
+            "title": "Estimated tokens per image",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "default": 4096,
+            "description": "Explicit reserve for image accounting. Increase it for models with higher image costs; this is not a context limit or a guarantee."
+          },
+          "image_token_estimates": {
+            "type": "string",
+            "title": "Image token estimates by model",
+            "default": "{}",
+            "maxLength": 65536,
+            "description": "Optional JSON object mapping exact loaded model identifiers to per-image token estimates; overrides the default."
+          },
+          "embedding_models": {
+            "type": "string",
+            "title": "Embedding model identities",
+            "default": "{}",
+            "maxLength": 65536,
+            "description": "Optional JSON mapping of exact loaded embedding model identifiers to revision and dimensions, for example {\"my-embedding-model\":{\"revision\":\"local-1\",\"dimensions\":768}}. LM Studio does not report this identity. Change revision whenever the model file or its settings change. No calls are made to guess it."
+          }
+        }
+      },
+      "secret_requirements": {
+        "api_key": {
+          "kind": "api_key",
+          "required": false,
+          "display_name": "API token"
+        }
+      },
+      "advertised_roles": [
+        "model.infer",
+        "model.embed"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "lmstudio_provider/__init__.py",
+    "lmstudio_provider/api.py",
+    "lmstudio_provider/catalog.py",
+    "lmstudio_provider/context.py",
+    "lmstudio_provider/embedding.py",
+    "lmstudio_provider/protocol.py",
+    "lmstudio_provider/runtime.py",
+    "lmstudio_provider/structured.py",
+    "lmstudio_provider/transport.py"
+  ]
+}
