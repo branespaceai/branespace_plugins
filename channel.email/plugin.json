@@ -1,0 +1,241 @@
+{
+  "id": "ai.branespace.channel.email",
+  "name": "Email (IMAP and SMTP)",
+  "version": "0.1.0",
+  "type": "channel",
+  "entrypoints": {
+    "python": "email_channel.provider:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "channel.inspect",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.inspect.v1",
+            "contract_digest": "sha256:582a871aeddb8324805cd811e509c4e4a3f7548dae888f50c0948e905f2d2560"
+          }
+        ]
+      },
+      {
+        "name": "channel.receive_text",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.receive_text.v1",
+            "contract_digest": "sha256:b5e99355cea2894cf7056dbf4d890767025e385f5a2aac5f4638b51395233f8e"
+          }
+        ]
+      },
+      {
+        "name": "channel.send_text",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.send_text.v1",
+            "contract_digest": "sha256:cbe6ccb6df3b136491d1e0ef3aaac5da88e39b2970c674493be43ce18f605d31"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.inspect",
+        "risk_class": "low",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.inspect.v1",
+            "contract_digest": "sha256:fe67a5e2252a76960dc64021a92e7049fc961c7d9378745a897a3e7003fe18ab"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.action",
+        "risk_class": "critical",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.action.v1",
+            "contract_digest": "sha256:713c6e094848109c6df5588a60101557a531d8f9923cee7ed2363d8fe7987444"
+          }
+        ]
+      }
+    ],
+    "requires": [
+      "channel.inspect",
+      "channel.receive_text",
+      "channel.send_text",
+      "channel.setup.inspect",
+      "channel.setup.action"
+    ],
+    "contract_requirements": [
+      {
+        "name": "channel.inspect",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.inspect.v1",
+            "contract_digest": "sha256:582a871aeddb8324805cd811e509c4e4a3f7548dae888f50c0948e905f2d2560"
+          }
+        ]
+      },
+      {
+        "name": "channel.receive_text",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.receive_text.v1",
+            "contract_digest": "sha256:b5e99355cea2894cf7056dbf4d890767025e385f5a2aac5f4638b51395233f8e"
+          }
+        ]
+      },
+      {
+        "name": "channel.send_text",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.send_text.v1",
+            "contract_digest": "sha256:cbe6ccb6df3b136491d1e0ef3aaac5da88e39b2970c674493be43ce18f605d31"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.inspect",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.inspect.v1",
+            "contract_digest": "sha256:fe67a5e2252a76960dc64021a92e7049fc961c7d9378745a897a3e7003fe18ab"
+          }
+        ]
+      },
+      {
+        "name": "channel.setup.action",
+        "accepts": [
+          {
+            "steward_plugin_id": "ai.branespace.core.conversations",
+            "contract_id": "channel.setup.action.v1",
+            "contract_digest": "sha256:713c6e094848109c6df5588a60101557a531d8f9923cee7ed2363d8fe7987444"
+          }
+        ]
+      }
+    ]
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.channel.email.connection.account",
+      "display_name": "Email Account",
+      "aliases": [
+        "email"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string",
+            "title": "Account address",
+            "description": "The address of the mail account Branespace reads and sends from. Use an account or mailbox for Branespace alone.",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "username": {
+            "type": "string",
+            "title": "Sign-in name",
+            "description": "Optional. The IMAP and SMTP sign-in name, when it differs from the account address.",
+            "maxLength": 254
+          },
+          "imap_host": {
+            "type": "string",
+            "title": "IMAP server",
+            "description": "Host name of the IMAP server. Branespace connects with implicit TLS only.",
+            "minLength": 3,
+            "maxLength": 253
+          },
+          "imap_port": {
+            "type": "integer",
+            "title": "IMAP port",
+            "default": 993,
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "mailbox": {
+            "type": "string",
+            "title": "Folder",
+            "description": "The one folder Branespace reads, such as INBOX of an account for Branespace alone. Letters, digits, spaces and . _ / - only.",
+            "default": "INBOX",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "smtp_host": {
+            "type": "string",
+            "title": "SMTP server",
+            "description": "Host name of the SMTP submission server.",
+            "minLength": 3,
+            "maxLength": 253
+          },
+          "smtp_port": {
+            "type": "integer",
+            "title": "SMTP port",
+            "default": 465,
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "smtp_security": {
+            "type": "string",
+            "title": "SMTP security",
+            "description": "implicit_tls (usually port 465) or starttls (usually port 587). Plain SMTP is refused.",
+            "enum": [
+              "implicit_tls",
+              "starttls"
+            ],
+            "default": "implicit_tls"
+          },
+          "authserv_id": {
+            "type": "string",
+            "title": "Authentication server id",
+            "description": "The authserv-id your provider writes first in the Authentication-Results field of mail this account receives, for example mx.example.com. Only that field is trusted.",
+            "minLength": 1,
+            "maxLength": 253
+          }
+        },
+        "required": [
+          "address",
+          "imap_host",
+          "smtp_host",
+          "authserv_id"
+        ]
+      },
+      "secret_requirements": {
+        "app_password": {
+          "kind": "password",
+          "required": true,
+          "display_name": "App password"
+        }
+      },
+      "advertised_roles": [
+        "channel.send_message"
+      ],
+      "default_recommended": false
+    }
+  ],
+  "runtime_artifacts": [
+    "email_channel/__init__.py",
+    "email_channel/evidence.py",
+    "email_channel/mail_api.py",
+    "email_channel/native_setup.py",
+    "email_channel/polling.py",
+    "email_channel/provider.py",
+    "email_channel/routing.py"
+  ]
+}
