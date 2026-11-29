@@ -62,13 +62,20 @@ class ToolRequestTests(unittest.TestCase):
         self.assertEqual({facet.payload["model_id"] for facet in facets}, set(tools.TOOL_MODEL_IDS))
         self.assertTrue(all(model.endswith("-latest") for model in tools.TOOL_MODEL_IDS))
 
-    def test_unclaimed_models_and_tampered_packages_reject_before_access(self):
+    def test_exact_models_outside_the_static_claim_keep_their_requested_id(self):
+        for model in (CANONICAL, "magistral-medium-latest"):
+            with self.subTest(model=model):
+                _, _, native = codec.native_request(tool_request(model=model))
+                self.assertEqual(native["model"], model)
+
+    def test_undeclared_versions_and_tampered_packages_reject_before_access(self):
         tampered = tool_request()
         tampered["tool_definitions"][0]["definition_digest"] = "sha256:" + "0" * 64
         unsettled = tool_request(exchange()[:1])
         for payload in (
-            tool_request(model=CANONICAL),
-            tool_request(model="magistral-medium-latest"),
+            tool_request(model="mistral-*"),
+            tool_request(model=CANONICAL) | {"schema_version": 2},
+            tool_request(model=CANONICAL) | {"compatibility_verified": True},
             tampered,
             unsettled,
             instruction_request() | {"instructions": "   "},

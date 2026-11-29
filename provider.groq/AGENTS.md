@@ -19,7 +19,7 @@ for function tools. Core is read-only for plugin work.
 - Failures are closed `capability.provider_failure.v1` codes. Never pass a
   status, body, header, message or retry delay through, and never retry.
 - No context limit, revision or capability is guessed from a model name.
-  Static claims exist only where Core requires exact IDs (tool contracts), and
+  Static claims cover four documented tool models, and
   the same four documented text models receive Core's image notice.
 - Tests never contact Groq. Fixtures are synthetic and shaped like the
   documented API. Keep every file printable ASCII with LF, at most 1,000
@@ -33,7 +33,9 @@ Choices 1 to 9 were accepted by the owner on 2026-11-28.
    tool-use guide (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`,
    `openai/gpt-oss-120b`, `openai/gpt-oss-20b`) with tools v1, contextual v3
    and v4. Contextual tools v1 is not declared, since it requires an artifact
-   and these are text models. Preview models are not claimed.
+   and these are text models. Other exact model IDs can use a registered
+   contract after Core's reviewed synthetic check, approved by the owner on
+   2026-11-30. The two Compound systems with provider-hosted tools are refused.
 2. Rounds send `parallel_tool_calls: false`; replayed calls use Core's
    correlation UUID as the call ID; a rejected proposal goes back as a
    labelled user-role data message; tool messages carry no `name` field,

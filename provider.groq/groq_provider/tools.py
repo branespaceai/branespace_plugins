@@ -65,7 +65,9 @@ def parse_request(payload):
     # Reuse only the validated text/artifact formatter. The separately validated
     # instruction channel stays out of the user-input codec.
     base["schema_version"] = 1
-    if base.get("model", {}).get("requested_model_id") not in TOOL_MODEL_IDS:
+    model = base["model"]["requested_model_id"]
+    # The selected target must be exact. Groq's compound systems use hosted tools.
+    if "*" in model or model in ("groq/compound", "groq/compound-mini"):
         raise AgentToolContractValidationError("invalid_model_tools_request")
     return validated, base
 

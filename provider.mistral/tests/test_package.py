@@ -21,7 +21,7 @@ class PackageTests(unittest.TestCase):
     def test_manifest_is_valid_core_source_and_declares_every_runtime_module(self):
         manifest = json.loads((ROOT / "plugin.json").read_text(encoding="ascii"))
         parsed = PluginManifest.from_source_mapping(manifest)
-        self.assertEqual((parsed.id, parsed.version), ("ai.branespace.provider.mistral", "0.1.0"))
+        self.assertEqual((parsed.id, parsed.version), ("ai.branespace.provider.mistral", "0.1.1"))
         self.assertEqual(manifest["name"], "Mistral AI")
         modules = sorted(
             path.relative_to(ROOT).as_posix() for path in (ROOT / "mistral_provider").glob("*.py")

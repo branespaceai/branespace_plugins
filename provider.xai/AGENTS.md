@@ -13,14 +13,16 @@ These choices were made while building 0.1.0 and accepted by the owner on
    Completions deprecated and document new work on `POST /v1/responses`. The
    adapter therefore follows the OpenAI template's Responses translation, with
    `store: false` on every request and no `previous_response_id`.
-2. **Tools only for documented exact IDs.** Core needs exact static model IDs
-   for tool compatibility. Five canonical IDs whose xAI model pages say
-   "function calling" are declared in `xai_provider/model_cards.json`. Aliases
-   and other account models get text, images and structured results only.
+2. **Exact tool compatibility.** Five canonical IDs with documented function
+   calling are declared in `xai_provider/model_cards.json`. Other language
+   models and aliases can use a registered contract after Core's reviewed
+   synthetic check for the exact selection, approved by the owner on 2026-11-30.
+   Image generators and their aliases cannot serve a function-tool round.
 3. **Reasoning-model tool history as data.** Reasoning models would need their
    private reasoning items replayed, which Core's closed exchange does not keep.
    Their settled exchange is sent as data at assistant priority (OpenAI template
-   pattern); the non-reasoning model gets native function items.
+   pattern). Unknown reasoning modes use this same representation. Only a
+   documented exact non-reasoning model gets native function items.
 4. **Structured results by instruction.** The exact schema is the request
    instruction and Core validates the complete result; xAI's native
    `text.format` is not used.

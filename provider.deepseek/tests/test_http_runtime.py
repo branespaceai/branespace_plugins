@@ -12,6 +12,7 @@ from fixtures import (
     PRIVATE,
     REASONING,
     TEXT_MODEL,
+    UNLISTED_MODEL,
     VISION_MODEL,
     artifact,
     chat_response,
@@ -24,6 +25,7 @@ from fixtures import (
     request,
     tools_request,
 )
+from test_tools import call
 
 from deepseek_provider import catalog, runtime
 
@@ -37,6 +39,10 @@ def answer(method, path, headers, body):
         return 200, models_list()
     if (method, path) == ("POST", "/chat/completions"):
         if "tools" in body:
+            if body["model"] == UNLISTED_MODEL:
+                return 200, chat_response(
+                    "", "tool_calls", model=UNLISTED_MODEL, tool_calls=[call()]
+                )
             return 200, chat_response("Notes found.")
         # Blank keep-alive lines may precede a body under load.
         return 200, b"\n\n" + json.dumps(chat_response("fixture answer")).encode()
@@ -44,6 +50,29 @@ def answer(method, path, headers, body):
 
 
 class WireTests(unittest.TestCase):
+    def test_unlisted_tool_model_dispatches_the_exact_prepared_request_once(self):
+        with deepseek_server(answer) as (origin, received), loopback_pins(origin):
+            core = SimpleNamespace(payload=tools_request(UNLISTED_MODEL))
+            ctx = context()
+            prepared = runtime.prepare_model_request(core, ctx)
+            custody = NativeModelRequestCustody(prepared)
+            ctx.model_request_prepared = True
+            ctx.consume_prepared_model_request = custody.consume
+            result = runtime.handle_model_infer(core, ctx)
+            custody.require_consumed()
+        self.assertEqual(
+            [row[:2] for row in received], [("GET", "/models"), ("POST", "/chat/completions")]
+        )
+        sent = received[-1][3]
+        self.assertEqual(sent, json.loads(native_request_bytes(prepared.native_request)))
+        self.assertEqual(sent["model"], UNLISTED_MODEL)
+        self.assertEqual(sent["thinking"], {"type": "disabled"})
+        self.assertEqual(result["response_kind"], "tool_proposal")
+        self.assertEqual(
+            result["proposal"], {"tool_alias": "tool_0001", "arguments_json": '{"count":1}'}
+        )
+        self.assertNotIn(REASONING, dumps(result))
+
     def test_catalog_preparation_and_inference_cross_the_real_child(self):
         with deepseek_server(answer) as (origin, received), loopback_pins(origin):
             ctx = context(reasoning_effort="high")

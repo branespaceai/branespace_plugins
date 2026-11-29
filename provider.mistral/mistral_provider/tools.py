@@ -13,7 +13,6 @@ from branespace.plugin_api.contracts.model_infer_tools_v1 import (
     MODEL_INFER_TOOLS_CONTRACT_DIGEST,
     MODEL_INFER_TOOLS_CONTRACT_ID,
     MODEL_INFER_TOOLS_CONTRACT_STEWARD_PLUGIN_ID,
-    AgentToolContractValidationError,
     ContextualModelInferenceToolsRequestV3,
     ModelInferenceToolsResponse,
     validate_model_infer_tools_request_payload,
@@ -84,8 +83,8 @@ def parse_request(payload):
     # Reuse only the validated text/artifact formatter. The separately validated
     # instruction channel stays out of the user-input codec.
     base["schema_version"] = 1
-    if base.get("model", {}).get("requested_model_id") not in TOOL_MODEL_IDS:
-        raise AgentToolContractValidationError("invalid_model_tools_request")
+    if "*" in base["model"]["requested_model_id"]:
+        raise MistralProviderError()
     return validated, base
 
 

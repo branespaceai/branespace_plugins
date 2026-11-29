@@ -75,7 +75,7 @@ class RegistrationTests(unittest.TestCase):
     def test_manifest_catalog_and_connection_declarations_are_coherent(self):
         value = manifest()
         self.assertEqual(
-            (value["id"], value["version"], value["name"]), (PLUGIN_ID, "0.1.0", "xAI (Grok)")
+            (value["id"], value["version"], value["name"]), (PLUGIN_ID, "0.1.1", "xAI (Grok)")
         )
         (connection_type,) = value["connection_types"]
         self.assertEqual(connection_type["id"], CONNECTION_TYPE)
@@ -181,7 +181,7 @@ class HandlerTests(unittest.TestCase):
         with patch.object(transport, "run_xai_http_transport_process") as send:
             for payload in (
                 request(model="bad/model"),
-                tool_request(model="grok-future-9"),
+                tool_request(model="grok-imagine-image-2026-03-02"),
                 request() | {"input": []},
             ):
                 with self.subTest(payload=str(payload)[:60]):

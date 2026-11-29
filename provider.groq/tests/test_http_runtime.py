@@ -179,6 +179,26 @@ class HttpRuntimeTests(unittest.TestCase):
         self.assertNotIn("private failed generation", repr(result))
         ctx.record_native_stats.assert_not_called()
 
+    def test_nonstatic_model_dispatches_only_the_selected_function(self):
+        reply = response(None, "tool_calls", model=VISION_MODEL, tool_calls=[tool_call()])
+        with groq_peer(reply) as server:
+            core, ctx, prepared, custody = invocation(tool_request(model=VISION_MODEL))
+            result = handle_model_infer(core, ctx)
+            custody.require_consumed()
+        self.assertEqual(
+            [row[:2] for row in server.observed],
+            [("GET", "/openai/v1/models"), ("POST", "/openai/v1/chat/completions")],
+        )
+        sent = server.observed[-1][3]
+        self.assertEqual(sent, json.loads(native_request_bytes(prepared.native_request)))
+        self.assertEqual(sent["model"], VISION_MODEL)
+        self.assertEqual(
+            [(tool["type"], tool["function"]["name"]) for tool in sent["tools"]],
+            [("function", "tool_0001")],
+        )
+        self.assertEqual(result["response_kind"], "tool_proposal")
+        self.assertEqual(json.loads(result["proposal"]["arguments_json"]), {"count": 2})
+
     def test_rejected_key_is_a_closed_failure_without_a_second_request(self):
         with groq_peer() as server:
             conn = connection()

@@ -7,7 +7,6 @@ from branespace.plugin_api.contracts.model_infer_tools_v1 import (
     MODEL_INFER_TOOLS_CONTRACT_DIGEST,
     MODEL_INFER_TOOLS_CONTRACT_ID,
     MODEL_INFER_TOOLS_CONTRACT_STEWARD_PLUGIN_ID,
-    AgentToolContractValidationError,
     ModelInferenceToolsRequest,
     ModelInferenceToolsResponse,
 )
@@ -18,7 +17,11 @@ from branespace.plugin_api.runtime.agent_tool_contributions_v1.model_arguments i
     normalize_tool_arguments_json,
 )
 
-from deepseek_provider.api import DeepSeekProviderError, DeepSeekProviderUnavailable
+from deepseek_provider.api import (
+    DeepSeekProviderError,
+    DeepSeekProviderUnavailable,
+    require_model_id,
+)
 from deepseek_provider.catalog import DOCUMENTED_MODELS
 from deepseek_provider.protocol import response_message, user_content
 
@@ -31,10 +34,11 @@ def is_tool_request(payload):
 
 
 def parse_request(payload):
-    """Only the text-only tools contract and documented tool-capable models."""
+    """Validate the text-only contract and exact selected target."""
     request = ModelInferenceToolsRequest.from_payload(payload).payload
-    if request["model"].get("requested_model_id") not in DOCUMENTED_MODELS:
-        raise AgentToolContractValidationError("invalid_model_tools_request")
+    model = require_model_id(request["model"].get("requested_model_id"))
+    if "*" in model:
+        raise DeepSeekProviderError("exact tool model required")
     return request
 
 

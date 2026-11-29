@@ -1,7 +1,7 @@
 # Mistral AI provider
 
 Use your own Mistral AI account for Branespace model inference and text
-embeddings. Source version **0.1.0** is an R&D candidate: it has **not been run
+embeddings. Source version **0.1.1** is an R&D candidate: it has **not been run
 against a live Mistral account**, and no paid request has been made.
 
 This is an independent plugin. It is not made, endorsed or supported by
@@ -11,7 +11,7 @@ Mistral AI. "Mistral AI" names the service it connects to.
 
 - `model.infer` through Mistral's Chat Completions API: text, ordered image
   attachments for models whose account card reports vision support, function
-  tool rounds for six documented model aliases, and schema-validated
+  tool rounds for compatible models, and schema-validated
   structured results (`model.infer.v1`, `model.infer.contextual.v1`,
   `model.infer.structured.v1`, `model.infer.tools.v1`,
   `model.infer.contextual_tools.v1`, `.v3` and `.v4`). Provider ID:
@@ -64,9 +64,8 @@ These are Mistral's statements. The plugin cannot verify or enforce them.
 
 ## Setup
 
-The native Branespace app installs only its bundled starter plugins, so this
-plugin cannot be installed from the app today. Once it is published to a
-Branespace Registry (ADR-176), it can be installed from there.
+Select **Mistral AI** during first-run setup when the plugin is present in the
+installation sources.
 
 For local development, install, enable and activate it with Core's
 `branespace plugins` commands. The CLI has no default plugin source root, so
@@ -121,14 +120,15 @@ image-specific error, so no other failure triggers a text-only retry.
 
 ## Function tools
 
-Core admits function-tool contracts only for exact model IDs the adapter
-claims in advance. This version claims the general-purpose aliases listed in
-Mistral's [function calling guide](https://docs.mistral.ai/inference/conversations/function-calling):
+The plugin declares compatibility for six general-purpose aliases in
+Mistral's function-calling guide. These are
 `mistral-large-latest`, `mistral-medium-latest`, `mistral-small-latest`,
 `ministral-14b-latest`, `ministral-8b-latest` and `ministral-3b-latest`. A
 `-latest` alias can move to a newer model, so every round also requires the
-live card's `function_calling` flag. Other function-calling models in that
-guide (Codestral, Devstral, Magistral, Voxtral and Labs models) are not claimed.
+live card's `function_calling` flag. Other exact IDs, including dated models,
+can qualify through Core's reviewed synthetic check for the selected connection,
+Profile and contract. Preparation and dispatch both require current account
+evidence of chat and function calling. [Mistral's function-calling guide](https://docs.mistral.ai/inference/conversations/function-calling)
 
 Each round is stateless and allows one proposal (`parallel_tool_calls: false`,
 `tool_choice: "auto"`). Prior proposals are replayed with fresh 9-character

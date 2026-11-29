@@ -5,7 +5,7 @@ Instructions for work inside this folder. Core's `AGENTS.md` and accepted ADRs
 
 ## Status
 
-R&D candidate 0.1.0. Not activated outside a disposable rehearsal home, published,
+R&D candidate 0.1.1. Not activated outside a disposable rehearsal home, published,
 release-qualified or run against a live DeepSeek account. Choices 1 to 11 were
 proposed on 2026-11-27 and **accepted by the owner on 2026-11-28**. Choice 12 is
 new in the 2026-11-28 fix round and is **proposed 2026-11-28, awaiting owner
@@ -17,9 +17,10 @@ confirmation**.
    `model.infer.structured.v1` and `model.infer.tools.v1`. The contextual
    function-tool contracts are not declared; adding them for `deepseek-flash` is a
    possible follow-up. Accepted by the owner on 2026-11-28.
-2. Tool compatibility is declared only for the exact IDs `deepseek-flash` and
-   `deepseek-v4-pro`, from DeepSeek's models page. Retired legacy aliases are not.
-   Accepted by the owner on 2026-11-28.
+2. Static tool compatibility is declared for the exact IDs `deepseek-flash` and
+   `deepseek-v4-pro`, from DeepSeek's models page. A different ID, including a
+   retired alias, can use this text-only contract after Core's reviewed synthetic
+   check for the exact selection. The owner approved per-model checks on 2026-11-30.
 3. Reasoning text (`reasoning_content`) is discarded: never returned, stored or
    sent back. Tool requests always disable thinking, because DeepSeek requires all
    earlier reasoning to be replayed in tool conversations and Core's exchange has

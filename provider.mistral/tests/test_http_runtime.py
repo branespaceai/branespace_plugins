@@ -53,7 +53,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(401)
             return
         if (self.command, self.path) == ("GET", "/v1/models"):
-            value = catalog(card(), card("mistral-embed", aliases=(), chat=False, tools=False))
+            value = catalog(
+                self.server.chat_card, card("mistral-embed", aliases=(), chat=False, tools=False)
+            )
         elif (self.command, self.path) == ("POST", "/v1/chat/completions") and "tools" in body:
             value = response("", "tool_calls", model=CANONICAL, tool_calls=[tool_call()])
         elif (self.command, self.path) == ("POST", "/v1/chat/completions"):
@@ -87,6 +89,7 @@ def service():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server.observed = []
+    server.chat_card = card()
     thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True)
     thread.start()
     origin = f"http://127.0.0.1:{server.server_address[1]}/v1"
@@ -187,6 +190,35 @@ class HttpRuntimeTests(unittest.TestCase):
             )
         self.assertEqual(result.code.value, "authentication_failed")
         self.assertEqual([row[:2] for row in server.observed], [("GET", "/v1/models")])
+
+    def test_dated_model_requires_current_tool_support_at_native_dispatch(self):
+        for supported in (True, False):
+            with self.subTest(supported=supported), service() as server:
+                core = SimpleNamespace(payload=instruction_request(model=CANONICAL))
+                ctx = context()
+                prepared = prepare_model_request(core, ctx)
+                custody = NativeModelRequestCustody(prepared)
+                ctx.model_request_prepared = True
+                ctx.consume_prepared_model_request = custody.consume
+                server.chat_card = card(tools=supported)
+                result = runtime.handle_model_infer(core, ctx)
+                custody.require_consumed()
+                reads = [("GET", "/v1/models")] * 2
+                if supported:
+                    self.assertEqual(
+                        [row[:2] for row in server.observed],
+                        [*reads, ("POST", "/v1/chat/completions")],
+                    )
+                    sent = server.observed[-1][3]
+                    self.assertEqual(
+                        sent, json.loads(native_request_bytes(prepared.native_request))
+                    )
+                    self.assertEqual(sent["model"], CANONICAL)
+                    self.assertEqual(result["response_kind"], "tool_proposal")
+                    self.assertEqual(result["proposal"]["tool_alias"], "tool_0001")
+                else:
+                    self.assertEqual([row[:2] for row in server.observed], reads)
+                    self.assertEqual(result.code.value, "resource_unavailable")
 
 
 if __name__ == "__main__":

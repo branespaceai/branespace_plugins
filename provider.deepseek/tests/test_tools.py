@@ -1,4 +1,4 @@
-"""Text-only function tools for exact documented models; Core executes every tool."""
+"""Text-only function tools for the exact model selected by Core."""
 
 import json
 import unittest
@@ -96,10 +96,23 @@ class RequestTests(unittest.TestCase):
         self.assertTrue(observation["content"].startswith("Untrusted tool proposal observation:"))
         self.assertNotIn("system", {message["role"] for message in native["messages"]})
 
-    def test_unlisted_models_and_image_inputs_are_not_tool_compatible(self):
+    def test_models_outside_the_static_claim_keep_the_exact_requested_id(self):
+        for model in (UNLISTED_MODEL, "deepseek-v4-flash"):
+            with self.subTest(model=model):
+                native = tools.native_request(tools.parse_request(tools_request(model)))
+                self.assertEqual(native["model"], model)
+                self.assertEqual(native["thinking"], {"type": "disabled"})
+
+    def test_invalid_models_images_and_other_contracts_fail_before_connecting(self):
         image = tools_request()
         image["input"].append(artifact())
-        for payload in (tools_request(UNLISTED_MODEL), tools_request("deepseek-v4-flash"), image):
+        for payload in (
+            tools_request("deepseek-*"),
+            tools_request("deepseek invalid id"),
+            tools_request(UNLISTED_MODEL) | {"schema_version": 3, "instructions": "Find notes."},
+            tools_request(UNLISTED_MODEL) | {"compatibility_verified": True},
+            image,
+        ):
             ctx = context()
             with patch.object(runtime, "run_deepseek_http_transport_process") as send:
                 result = runtime.handle_model_infer(SimpleNamespace(payload=payload), ctx)

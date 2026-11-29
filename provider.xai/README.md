@@ -1,6 +1,6 @@
 # xAI (Grok) provider
 
-Source version **0.1.0** is an R&D candidate. It connects Branespace to xAI's
+Source version **0.1.1** is an R&D candidate. It connects Branespace to xAI's
 API for Grok models. It is an independent plugin: it is **not made, reviewed or
 endorsed by xAI**. It has **not been run against a live xAI account**; every
 test uses synthetic responses shaped like xAI's documentation.
@@ -17,18 +17,17 @@ Connection type: `ai.branespace.provider.xai.connection.account`.
 - Function tools (`model.infer.tools.v1` and `model.infer.contextual_tools.v1`
   to `v4`) for five exact models whose xAI model pages document function
   calling: `grok-4.7`, `grok-4.6`, `grok-4.3`, `grok-4.20-0309-reasoning` and
-  `grok-4.20-0309-non-reasoning`. Core requires exact static model IDs for tool
-  compatibility, so aliases (such as `grok-4.20`) and other models are offered
-  for text, images and structured results only. Core executes every tool call.
+  `grok-4.20-0309-non-reasoning`. Other language models and aliases such as
+  `grok-4.20` can qualify through Core's reviewed synthetic check for the
+  selected model, connection, Profile and contract. Core executes tool calls.
 - One-image generation (`image.generate.v2`) with `grok-imagine-image` and
   `grok-imagine-image-2.0`. These appear as adapter-supported candidates and
   stay unverified until Core's explicit synthetic compatibility check succeeds.
 
 ## Installing
 
-The native Branespace app installs only its bundled starter plugins, so this
-plugin cannot be installed from the app today. Once it is published to a
-Branespace Registry (Core ADR-176), it can be installed from there.
+Select **xAI** during first-run setup when the plugin is present in the
+installation sources.
 
 For local development, after first-run onboarding of a development home,
 install, enable and activate it with `branespace plugins`. Pass this repository
@@ -117,8 +116,9 @@ batches, mixed output and invalid arguments become typed malformed results.
 Each continuation is a new stateless request. For the non-reasoning model the
 settled exchange is replayed as native function items. Reasoning models would
 also need their private reasoning items, which Core's closed exchange does not
-keep, so their exchange is supplied as data at assistant priority. Reasoning
-output is never returned or stored.
+keep, so their exchange is supplied as data at assistant priority. An exact
+model or alias with an unverified reasoning mode uses the same data-only history.
+Reasoning output is never returned or stored.
 
 ## Structured results
 

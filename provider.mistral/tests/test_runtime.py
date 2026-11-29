@@ -98,7 +98,7 @@ class RegistrationTests(unittest.TestCase):
             api.PROVIDER_ID,
         )
         self.assertEqual(MANIFEST["entrypoints"]["python"], "mistral_provider.runtime:register")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.1.1")
         self.assertEqual(connection_type["id"], api.CONNECTION_TYPE)
         self.assertEqual(
             connection_type["secret_requirements"],
@@ -142,7 +142,7 @@ class InferenceHandlerTests(unittest.TestCase):
         for payload in (
             [],
             request() | {"model": {}},
-            tool_request(model=CANONICAL),
+            tool_request(model="invalid model id"),
             request() | {"input": [artifact("application/pdf")]},
         ):
             with self.subTest(payload=payload):

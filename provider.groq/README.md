@@ -2,7 +2,7 @@
 
 Connects Branespace to Groq's cloud API, which serves open-weight models with
 fast inference. This is an independent plugin: it is not made, endorsed or
-supported by Groq. Version **0.1.0** is an R&D candidate. It has not been run
+supported by Groq. Version **0.1.1** is an R&D candidate. It has not been run
 against a live Groq account; every check so far uses synthetic responses.
 
 ## What it provides
@@ -13,15 +13,14 @@ Groq's OpenAI-compatible Chat Completions API, without streaming:
 - `model.infer.v1` text and `model.infer.contextual.v1` text with images;
 - `model.infer.structured.v1` schema-validated results (Memory retention);
 - function tools (`model.infer.tools.v1`, `model.infer.contextual_tools.v3`
-  and `model.infer.contextual_tools.v4`) for four production models from
-  Groq's tool-use guide: `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`,
-  `openai/gpt-oss-120b` and `openai/gpt-oss-20b`.
+  and `model.infer.contextual_tools.v4`). The plugin declares compatibility for
+  `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`, `openai/gpt-oss-120b`
+  and `openai/gpt-oss-20b`. Other exact models can qualify through Core's check.
 
 ## Setup
 
-The native Branespace app installs only its bundled starter plugins, and this
-plugin is not one of them, so it cannot be installed from the app today. Once
-it is published to a Registry (ADR-176), it can be installed from there.
+Select **Groq** during first-run setup when the plugin is present in the
+installation sources.
 
 For local development, install, enable and activate it with
 `branespace plugins`, passing this repository as an explicit
@@ -126,9 +125,10 @@ Groq itself refuses the model's invalid JSON (HTTP 400 carrying
 
 ## Function tools
 
-Core admits tools only for exact model IDs, so tool support is a static claim
-for the four production models above. Groq's preview models are not claimed,
-because Groq says they may be discontinued at short notice. Each round sends
+For an exact model outside the four static declarations, review Core's synthetic
+function check for the selected connection, Profile and contract. A model
+listing alone establishes availability. The adapter refuses the two Groq
+Compound systems, which used provider-hosted tools. Each round sends
 the definitions as functions with `tool_choice: auto` and
 `parallel_tool_calls: false`, because Core settles one proposal at a time.
 Replayed calls use Core's correlation ID as the call ID. A rejected proposal is
@@ -197,7 +197,7 @@ automatically: a request that may have run at Groq is never sent twice.
 Streaming; embeddings (Groq's API reference documents no embeddings endpoint);
 speech-to-text and text-to-speech (Core has no speech contract); the Responses,
 batch, files and fine-tuning APIs; Groq built-in tools and remote MCP; service
-tiers; reasoning effort; tool claims for preview models.
+tiers; reasoning effort.
 
 ## Verification
 
@@ -232,6 +232,7 @@ written, because console.groq.com returned HTTP 403.
 [models](https://console.groq.com/docs/models),
 [vision](https://console.groq.com/docs/vision),
 [tool use](https://console.groq.com/docs/tool-use),
+[model deprecations](https://console.groq.com/docs/deprecations),
 [local tool calling](https://console.groq.com/docs/tool-use/local-tool-calling),
 [built-in tools](https://console.groq.com/docs/tool-use/built-in-tools),
 [structured outputs](https://console.groq.com/docs/structured-outputs),

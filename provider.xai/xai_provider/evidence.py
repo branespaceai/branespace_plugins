@@ -62,7 +62,7 @@ def model_cards():
 
 
 def language_card(model):
-    """The documented card for an exact canonical id; aliases are not tool targets."""
+    """Return only the documented facts for this exact canonical model ID."""
     return model_cards()["language"].get(model)
 
 

@@ -35,7 +35,7 @@ from branespace.plugin_api.runtime.agent_tool_contributions_v1.model_arguments i
 )
 
 from xai_provider.api import XaiProviderError, valid_model_id
-from xai_provider.evidence import language_card, tool_model_ids
+from xai_provider.evidence import documented_image_model, language_card, tool_model_ids
 from xai_provider.tool_schemas import MAX_WIRE_ARGUMENT_BYTES, tool_schema_codecs
 
 TOOL_CONTRACTS = (
@@ -75,12 +75,7 @@ def parse_request(payload):
     # Only the already validated base uses the ordinary text or artifact codec.
     # The tool request keeps its own version and separately validated instructions.
     base["schema_version"] = 1
-    blocks = validated["input"]
-    contextual = validated["schema_version"] != 1 or (
-        not isinstance(blocks, str) and any(block.get("type") == "artifact" for block in blocks)
-    )
-    if base["model"]["requested_model_id"] not in tool_model_ids(contextual=contextual):
-        # Compatibility is declared only for exact documented ids; reject before dispatch.
+    if documented_image_model(base["model"]["requested_model_id"]):
         raise AgentToolContractValidationError("invalid_model_tools_request")
     return validated, base
 
@@ -141,12 +136,12 @@ def responses_payload(request, base_native, *, validated=None):
     codecs, arguments = validated if validated is not None else validated_tool_schemas(request)
     model = base_native["model"]
     card = language_card(model)
-    if card is None or not card["function_calling"]:
+    if card is not None and not card["function_calling"]:
         raise AgentToolContractValidationError("invalid_model_tools_request")
     inputs = list(base_native["input"])
     exchange = request["tool_exchange"]
     if exchange:
-        if not card["reasoning"]:
+        if card is not None and not card["reasoning"]:
             inputs.extend(_native_tool_history(exchange, arguments))
         else:
             # A native continuation of a reasoning model also needs its private

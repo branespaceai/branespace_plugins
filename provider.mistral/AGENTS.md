@@ -21,8 +21,8 @@ ADR-167, plus ADR-159 for function tools. Core is read-only for plugin work.
   network. Core accepts a typed failure only after the handler has taken it;
   otherwise a known failure becomes `outcome_unknown` (`tests/test_membrane.py`).
 - No dimension, revision, capability or context limit is guessed from a model
-  name. Live card flags gate dispatch; static claims exist only where Core
-  requires them (tool compatibility, embedding identity).
+  name. Current account card flags gate dispatch. Static claims name exact
+  tool models and the supported embedding space.
 - Tests never contact Mistral. Fixtures are synthetic and shaped like the
   documented API. Keep every file printable ASCII with LF, at most 1,000
   lines, and every directory at most 15 entries.
@@ -35,8 +35,9 @@ ADR-167, plus ADR-159 for function tools. Core is read-only for plugin work.
    distinct provider identities under ADR-081's locality rule.
 2. Function tools claimed for six general-purpose `-latest` aliases from
    Mistral's function-calling guide, each round also gated by the live
-   `function_calling` flag. Codestral, Devstral, Magistral, Voxtral and Labs
-   models are not claimed. Contracts mirror Ollama: tools v1, contextual v1,
+   `function_calling` flag. Other exact IDs can use a registered contract after
+   Core's reviewed synthetic check, approved by the owner on 2026-11-30. The
+   account flags also apply to these IDs. Contracts mirror Ollama: tools v1, contextual v1,
    v3 and v4; contextual v2 is not declared.
 3. A rejected-proposal observation is sent as a user-role data message,
    because Mistral requires a user or tool message last and a rejected

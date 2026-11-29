@@ -73,15 +73,24 @@ class ToolTests(unittest.TestCase):
         )
         self.assertNotIn("model.infer.contextual_tools.v1", repr(claims))
 
-    def test_unclaimed_models_artifact_v1_and_tampered_packages_reject_before_access(self):
+    def test_exact_models_outside_the_static_claim_keep_their_requested_id(self):
+        for model in (MODEL, VISION_MODEL, "openai/gpt-oss-safeguard-20b"):
+            with self.subTest(model=model):
+                _, _, native = native_request(instruction_request(model=model))
+                self.assertEqual(native["model"], model)
+                self.assertEqual([tool["type"] for tool in native["tools"]], ["function"])
+
+    def test_hosted_compound_systems_and_undeclared_packages_reject_before_access(self):
         tampered = tool_request()
         tampered["tool_definitions"][0]["definition_digest"] = "sha256:" + "0" * 64
         with_image = tool_request()
         with_image["input"].append(artifact())
         for payload in (
-            tool_request(model=MODEL),
-            tool_request(model=VISION_MODEL),
-            instruction_request(model="openai/gpt-oss-safeguard-20b"),
+            tool_request(model="openai/*"),
+            tool_request(model="groq/compound"),
+            instruction_request(model="groq/compound-mini"),
+            tool_request(model=MODEL) | {"compatibility_verified": True},
+            tool_request(model=MODEL) | {"schema_version": 2},
             with_image,
             tampered,
             tool_request() | {"tool_exchange": "not a list"},

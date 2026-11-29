@@ -49,7 +49,7 @@ class RegistrationTests(unittest.TestCase):
             runtime.register(ctx)
         send.assert_not_called()
         self.assertEqual(MANIFEST["entrypoints"]["python"], "groq_provider.runtime:register")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.1.1")
         declared = {
             (ref["contract_id"], ref["contract_digest"])
             for capability in MANIFEST["capabilities"]["provides"]
@@ -177,13 +177,13 @@ class InferenceTests(unittest.TestCase):
                 self.assertEqual(result.code.value, "provider_failed")
                 send.assert_called_once()
 
-    def test_tool_round_returns_a_proposal_and_unclaimed_tool_model_is_rejected(self):
+    def test_tool_round_returns_a_proposal_and_compound_system_is_rejected(self):
         raw = response(None, "tool_calls", model=TOOL_MODEL, tool_calls=[tool_call()])
         result, send = infer(tool_request(), context(), raw)
         self.assertEqual(result["response_kind"], "tool_proposal")
         self.assertIs(json.loads(send.call_args.args[0].data)["parallel_tool_calls"], False)
         ctx = context()
-        rejected, send = infer(tool_request(model=MODEL), ctx)
+        rejected, send = infer(tool_request(model="groq/compound"), ctx)
         self.assertEqual(rejected.code.value, "request_rejected")
         send.assert_not_called()
         ctx.require_default_connection.assert_not_called()

@@ -2,7 +2,7 @@
 
 Connect Branespace to DeepSeek's cloud models through DeepSeek's OpenAI-format
 Chat Completions API. This is an **independent plugin**: it is not made, endorsed
-or reviewed by DeepSeek. Version **0.1.0** is an R&D candidate. It has **not been
+or reviewed by DeepSeek. Version **0.1.1** is an R&D candidate. It has **not been
 run against a live DeepSeek account**; every test uses synthetic responses shaped
 like DeepSeek's documentation.
 
@@ -13,10 +13,9 @@ errors or test fixtures.
 
 ## Installing
 
-The native Branespace app installs only the starter plugins bundled with it, so
-this plugin cannot be installed from the app today. Once it is published to a
-plugin Registry (Core's ADR-176), it can be installed from there. For local
-development, install, enable and activate it with Core's CLI, passing Core's
+Select **DeepSeek** during first-run setup when the plugin is present in the
+installation sources. For an existing development home, install, enable and
+activate it with Core's CLI, passing Core's
 `plugins` folder and this repository as explicit source roots, as Core's
 `docs/development/plugin-workspace-and-local-registry.md` describes:
 
@@ -55,7 +54,7 @@ or training terms. Read DeepSeek's current terms before sending private data.
 | `model.infer.v1` | Text input, final answer text. |
 | `model.infer.contextual.v1` | Text plus JPEG, PNG, GIF or WebP images for models whose listing reports image input. |
 | `model.infer.structured.v1` | Schema-instructed JSON that Core validates before success. |
-| `model.infer.tools.v1` | Text-only function tools for `deepseek-flash` and `deepseek-v4-pro`. |
+| `model.infer.tools.v1` | Text-only function tools for the exact model admitted by Core. |
 
 Models come from the account's `GET /models` list (scoped catalog, up to 256
 entries, 10-second timeout) plus manual model entry. `deepseek-flash` and
@@ -63,7 +62,7 @@ entries, 10-second timeout) plus manual model entry. `deepseek-flash` and
 recommended. A listed model is account availability, not proof of compatibility.
 DeepSeek still accepts the retired names `deepseek-v4-flash` and
 `deepseek-v4-flash-vision-exp`, served by DeepSeek-V4.1-Flash; they work as manual
-entries but are not declared tool-compatible.
+entries. Function-tool use with either alias requires a separate compatibility check.
 
 Not included: streaming, DeepSeek's Anthropic-format and Responses endpoints, beta
 features (strict tool schemas, chat prefix, FIM), server-side web search and URL
@@ -126,10 +125,11 @@ DeepSeek may return only spaces in JSON mode; that is a failure, not a retry.
 
 ## Function tools
 
-Core admits function tools only for exact static model IDs, so the plugin declares
-`model.infer.tools.v1` compatibility for `deepseek-flash` and `deepseek-v4-pro`, the
-models DeepSeek's models page lists with Tool Calls. Each round is stateless: Core's
-prior proposals are replayed as assistant `tool_calls` with fresh deterministic
+The plugin declares `model.infer.tools.v1` compatibility for `deepseek-flash` and
+`deepseek-v4-pro`. For another exact model ID, review Core's synthetic function
+check for the selected connection and Profile. Its successful result admits that
+selection for the checked contract. Each round is stateless. Core's prior
+proposals are replayed as assistant `tool_calls` with fresh deterministic
 call IDs, results as `tool` messages, and a rejected proposal as an assistant-role
 data message. One proposal per round is accepted. Several calls in one reply become
 `proposal_batch_unsupported`, and non-blank text beside a call becomes
@@ -196,8 +196,9 @@ deadline; native Windows execution.
 
 ## Sources
 
-Read on 2026-11-27; models and pricing, list models and thinking mode re-read on
-2026-11-28: [first API call](https://api-docs.deepseek.com/),
+The API reference was read on 2026-11-27. The models and list-models pages were
+checked on 2026-11-28, and the tool and thinking-mode guides on 2026-11-30.
+[First API call](https://api-docs.deepseek.com/),
 [models and pricing](https://api-docs.deepseek.com/quick_start/pricing),
 [chat completions](https://api-docs.deepseek.com/api/create-chat-completion),
 [list models](https://api-docs.deepseek.com/api/list-models),
