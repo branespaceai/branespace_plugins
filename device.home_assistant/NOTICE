@@ -1,0 +1,13 @@
+Home Assistant for Branespace
+Copyright 2026 Ivan Sivak
+
+Independent plugin. It is not made, endorsed or supported by the Home Assistant project.
+
+Original first-party code is licensed under AGPL-3.0-only (see LICENSE).
+
+Bundled third-party runtime code in web/device_tile.js and its licences:
+- Branespace brane_uikit snapshot subset (AGPL-3.0-only), ui/vendor/brane_uikit
+- solid-js, @kobalte/core, @kobalte/utils, @solid-primitives/refs and
+  @solid-primitives/utils (MIT)
+
+Licence texts: LICENSES/ and ui/metadata/licenses/.

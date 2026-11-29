@@ -1,0 +1,11 @@
+import { render } from "solid-js/web";
+import "./uikit.css";
+import "./tile.css";
+import { applyDefaultAppearance } from "./appearance";
+import { createTileBridge } from "./bridge";
+import { TileApp } from "./App";
+import { config } from "./model";
+applyDefaultAppearance();
+const bridge = createTileBridge(config.viewTypeId);
+const dispose = render(() => <TileApp bridge={bridge} />, document.body);
+window.addEventListener("pagehide", () => { dispose(); bridge.dispose(); }, { once: true });

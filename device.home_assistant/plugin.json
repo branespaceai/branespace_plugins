@@ -1,0 +1,919 @@
+{
+  "id": "ai.branespace.device.home_assistant",
+  "name": "Home Assistant",
+  "version": "0.1.0",
+  "type": "feature",
+  "entrypoints": {
+    "python": "ha_runtime.provider:register"
+  },
+  "capabilities": {
+    "provides": [
+      {
+        "name": "domain.records.external_authority",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.domain_records",
+            "contract_id": "domain.records.external_authority.v1",
+            "contract_digest": "sha256:cd4afa70d0d3e3e1216df2231a26f78f43e919317a11c953b27edcd7077100b8"
+          }
+        ]
+      },
+      {
+        "name": "home_assistant.records",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.device.home_assistant",
+            "contract_id": "home_assistant.records.v1",
+            "contract_digest": "sha256:55e47c5de80e677caffffcb43dc05dfced1fe1da8b05f38b613666d0f228a07c"
+          }
+        ]
+      }
+    ],
+    "requires": [],
+    "contracts": [
+      {
+        "contract_id": "home_assistant.records.v1",
+        "capability_name": "home_assistant.records",
+        "semantic_profile": {
+          "profile_id": "home_assistant.records.semantics.v1",
+          "media_type": "text/markdown;charset=utf-8",
+          "document": "One bounded read of the declaring plugin's Home Assistant records through the host's domain-record service: schema, list, get or history. The host routes every read to the selected record authority; the tool receives no credential and performs no networking. There is no write, service call or mutation. Results are a closed JSON envelope with ok, operation, observed_at, coverage, data and notes; partial coverage is explicit."
+        },
+        "request_schema": {
+          "schema_id": "home_assistant.records.request.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "request_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "schema_version",
+              "request_json"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "response_schema": {
+          "schema_id": "home_assistant.records.response.v1",
+          "schema_language": "branespace.closed_json_schema.v1",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "schema_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "result_json": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 61440
+              }
+            },
+            "required": [
+              "schema_version",
+              "result_json"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ]
+  },
+  "brane_types": [
+    "ha.instance",
+    "ha.instance.version",
+    "ha.area",
+    "ha.area.version",
+    "ha.device",
+    "ha.device.version",
+    "ha.entity",
+    "ha.entity.version",
+    "ha.history_day",
+    "ha.history_day.version"
+  ],
+  "relation_types": [
+    "ha.instance.has_version",
+    "ha.instance.version.has_content_object",
+    "ha.area.has_version",
+    "ha.area.version.has_content_object",
+    "ha.device.has_version",
+    "ha.device.version.has_content_object",
+    "ha.entity.has_version",
+    "ha.entity.version.has_content_object",
+    "ha.history_day.has_version",
+    "ha.history_day.version.has_content_object"
+  ],
+  "event_types": [
+    "ha.instance.created",
+    "ha.instance.replaced",
+    "ha.instance.tombstoned",
+    "ha.area.created",
+    "ha.area.replaced",
+    "ha.area.tombstoned",
+    "ha.device.created",
+    "ha.device.replaced",
+    "ha.device.tombstoned",
+    "ha.entity.created",
+    "ha.entity.replaced",
+    "ha.entity.tombstoned",
+    "ha.history_day.created",
+    "ha.history_day.replaced",
+    "ha.history_day.tombstoned"
+  ],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "storage_mode": {
+        "type": "string",
+        "enum": [
+          "local",
+          "home_assistant"
+        ]
+      }
+    },
+    "required": [
+      "storage_mode"
+    ]
+  },
+  "connection_types": [
+    {
+      "id": "ai.branespace.device.home_assistant.connection.instance",
+      "display_name": "Home Assistant",
+      "aliases": [
+        "home_assistant"
+      ],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_url"
+        ]
+      },
+      "secret_requirements": {
+        "access_token": {
+          "kind": "bearer_token",
+          "required": true,
+          "display_name": "Long-lived access token"
+        }
+      },
+      "advertised_roles": [
+        "domain.records.external_authority"
+      ],
+      "default_recommended": true
+    }
+  ],
+  "runtime_artifacts": [
+    "ha_runtime/__init__.py",
+    "ha_runtime/authority.py",
+    "ha_runtime/catalog.py",
+    "ha_runtime/client.py",
+    "ha_runtime/contracts.py",
+    "ha_runtime/history.py",
+    "ha_runtime/provider.py",
+    "ha_runtime/records.py",
+    "ha_runtime/scope.py",
+    "ha_runtime/tool.py",
+    "ha_runtime/transport.py",
+    "ha_runtime/websocket.py",
+    "web/device_tile.js",
+    "web/device_tile.css"
+  ],
+  "domain_record_authority": {
+    "selector_setting": "/storage_mode",
+    "default_mode": "local",
+    "modes": [
+      {
+        "id": "local",
+        "kind": "core_local"
+      },
+      {
+        "id": "home_assistant",
+        "kind": "external_provider",
+        "provider_id": "ai.branespace.device.home_assistant.authority",
+        "connection_type_id": "ai.branespace.device.home_assistant.connection.instance"
+      }
+    ]
+  },
+  "domain_record_types": [
+    {
+      "record_type_id": "ha.instance.v1",
+      "stable_brane_type": "ha.instance",
+      "version_brane_type": "ha.instance.version",
+      "has_version_relation_type": "ha.instance.has_version",
+      "version_content_relation_type": "ha.instance.version.has_content_object",
+      "created_event_type": "ha.instance.created",
+      "replaced_event_type": "ha.instance.replaced",
+      "tombstoned_event_type": "ha.instance.tombstoned",
+      "record_schema_id": "ha.instance.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "time_zone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "unit_system": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "entity_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "area_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "device_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "excluded_entity_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "capped_entity_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "withheld_record_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "observed_at": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "entity_count",
+          "area_count",
+          "device_count",
+          "excluded_entity_count",
+          "capped_entity_count",
+          "withheld_record_count",
+          "observed_at"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/version",
+          "/time_zone",
+          "/observed_at"
+        ]
+      },
+      "semantic_fields": [
+        "/name"
+      ]
+    },
+    {
+      "record_type_id": "ha.area.v1",
+      "stable_brane_type": "ha.area",
+      "version_brane_type": "ha.area.version",
+      "has_version_relation_type": "ha.area.has_version",
+      "version_content_relation_type": "ha.area.version.has_content_object",
+      "created_event_type": "ha.area.created",
+      "replaced_event_type": "ha.area.replaced",
+      "tombstoned_event_type": "ha.area.tombstoned",
+      "record_schema_id": "ha.area.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "identity_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "floor_id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "instance_record_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          }
+        },
+        "required": [
+          "identity_key",
+          "name",
+          "instance_record_id"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/floor_id"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/floor_id"
+      ]
+    },
+    {
+      "record_type_id": "ha.device.v1",
+      "stable_brane_type": "ha.device",
+      "version_brane_type": "ha.device.version",
+      "has_version_relation_type": "ha.device.has_version",
+      "version_content_relation_type": "ha.device.version.has_content_object",
+      "created_event_type": "ha.device.created",
+      "replaced_event_type": "ha.device.replaced",
+      "tombstoned_event_type": "ha.device.tombstoned",
+      "record_schema_id": "ha.device.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "identity_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "manufacturer": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "sw_version": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "area_name": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "area_record_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "instance_record_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          }
+        },
+        "required": [
+          "identity_key",
+          "name",
+          "instance_record_id"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/manufacturer",
+          "/model",
+          "/area_name"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/manufacturer",
+        "/model",
+        "/area_name"
+      ]
+    },
+    {
+      "record_type_id": "ha.entity.v1",
+      "stable_brane_type": "ha.entity",
+      "version_brane_type": "ha.entity.version",
+      "has_version_relation_type": "ha.entity.has_version",
+      "version_content_relation_type": "ha.entity.version.has_content_object",
+      "created_event_type": "ha.entity.created",
+      "replaced_event_type": "ha.entity.replaced",
+      "tombstoned_event_type": "ha.entity.tombstoned",
+      "record_schema_id": "ha.entity.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "identity_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "entity_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 3
+          },
+          "registry_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "domain": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "area_name": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "device_name": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable",
+              "unknown"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "device_class": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "state_class": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "entity_category": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "last_changed": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "last_updated": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "observed_at": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1
+          },
+          "instance_record_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "area_record_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "device_record_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 256
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ]
+            },
+            "maxItems": 24
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1
+          },
+          "recent_24h": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "unit": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "summary": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "count": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "first": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "last": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "max": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "min": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "count",
+                  "first",
+                  "last",
+                  "max",
+                  "min"
+                ]
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "maxItems": 96
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "summary",
+              "points",
+              "truncated"
+            ]
+          }
+        },
+        "required": [
+          "identity_key",
+          "entity_id",
+          "domain",
+          "name",
+          "state",
+          "availability",
+          "last_changed",
+          "last_updated",
+          "observed_at",
+          "instance_record_id",
+          "attributes",
+          "digest"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/identity_key",
+          "/entity_id",
+          "/domain",
+          "/state",
+          "/unit",
+          "/availability",
+          "/observed_at",
+          "/digest"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/entity_id",
+        "/domain",
+        "/device_class",
+        "/platform",
+        "/area_name",
+        "/device_name"
+      ]
+    },
+    {
+      "record_type_id": "ha.history_day.v1",
+      "stable_brane_type": "ha.history_day",
+      "version_brane_type": "ha.history_day.version",
+      "has_version_relation_type": "ha.history_day.has_version",
+      "version_content_relation_type": "ha.history_day.version.has_content_object",
+      "created_event_type": "ha.history_day.created",
+      "replaced_event_type": "ha.history_day.replaced",
+      "tombstoned_event_type": "ha.history_day.tombstoned",
+      "record_schema_id": "ha.history_day.record.v1",
+      "record_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "entity_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 3
+          },
+          "date": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 10
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "count": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "first": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "last": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "max": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "min": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "count",
+              "first",
+              "last",
+              "max",
+              "min"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "maxItems": 200
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "entity_id",
+          "date",
+          "summary",
+          "points",
+          "truncated"
+        ]
+      },
+      "display": {
+        "label_field": "/name",
+        "summary_fields": [
+          "/entity_id",
+          "/date",
+          "/unit"
+        ]
+      },
+      "semantic_fields": [
+        "/name",
+        "/entity_id"
+      ]
+    }
+  ],
+  "domain_record_presentations": [
+    {
+      "id": "ha.instance.presentation.read.v1",
+      "domain_record_type_id": "ha.instance.v1",
+      "operation": "read",
+      "title": "Home Assistant instance",
+      "description": "The connected Home Assistant, read live. Counts cover what this plugin may show.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "version",
+          "label": "Version",
+          "control": "text"
+        },
+        {
+          "name": "time_zone",
+          "label": "Time zone",
+          "control": "text"
+        },
+        {
+          "name": "unit_system",
+          "label": "Units",
+          "control": "text"
+        },
+        {
+          "name": "entity_count",
+          "label": "Entities shown",
+          "control": "integer"
+        },
+        {
+          "name": "area_count",
+          "label": "Areas",
+          "control": "integer"
+        },
+        {
+          "name": "device_count",
+          "label": "Devices shown",
+          "control": "integer"
+        },
+        {
+          "name": "excluded_entity_count",
+          "label": "Entities excluded by the privacy policy",
+          "control": "integer"
+        },
+        {
+          "name": "capped_entity_count",
+          "label": "Entities beyond the 2,000 limit",
+          "control": "integer"
+        },
+        {
+          "name": "withheld_record_count",
+          "label": "Records withheld by the credential scan",
+          "control": "integer"
+        },
+        {
+          "name": "observed_at",
+          "label": "Read at (UTC)",
+          "control": "text"
+        }
+      ]
+    },
+    {
+      "id": "ha.area.presentation.read.v1",
+      "domain_record_type_id": "ha.area.v1",
+      "operation": "read",
+      "title": "Home Assistant area",
+      "description": "An area from Home Assistant, read live.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "floor_id",
+          "label": "Floor",
+          "control": "text"
+        }
+      ]
+    },
+    {
+      "id": "ha.device.presentation.read.v1",
+      "domain_record_type_id": "ha.device.v1",
+      "operation": "read",
+      "title": "Home Assistant device",
+      "description": "A device from Home Assistant, read live.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "Name",
+          "control": "text"
+        },
+        {
+          "name": "manufacturer",
+          "label": "Manufacturer",
+          "control": "text"
+        },
+        {
+          "name": "model",
+          "label": "Model",
+          "control": "text"
+        },
+        {
+          "name": "sw_version",
+          "label": "Software version",
+          "control": "text"
+        },
+        {
+          "name": "area_name",
+          "label": "Area",
+          "control": "text"
+        }
+      ]
+    }
+  ],
+  "view_types": [
+    {
+      "view_type_id": "ha.device_tile.contextual.v1",
+      "title": "Home Assistant device",
+      "description": "Live state, attributes and a 24 hour chart of one Home Assistant entity. Read only: nothing here changes a device.",
+      "script_path": "web/device_tile.js",
+      "style_path": "web/device_tile.css",
+      "record_access": [
+        {
+          "record_type_id": "ha.entity.v1",
+          "operations": [
+            "read"
+          ]
+        }
+      ],
+      "bridge_version": 3,
+      "placement": "contextual",
+      "subject_access": [
+        {
+          "kind": "domain_record",
+          "record_type_id": "ha.entity.v1"
+        }
+      ]
+    }
+  ]
+}

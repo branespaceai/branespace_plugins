@@ -1,0 +1,16 @@
+[project]
+name = "branespace-device-home-assistant"
+version = "0.1.0"
+description = "Read-only Home Assistant record authority, device tile and read tool for Branespace"
+requires-python = ">=3.14"
+license = "AGPL-3.0-only"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120

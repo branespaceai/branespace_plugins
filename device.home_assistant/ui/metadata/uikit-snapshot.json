@@ -1,0 +1,18 @@
+{
+  "source": "branespace/shell/web/src/brane_uikit",
+  "source_commit": "64e9523dc286bb8a203c699e2f7e352de3f4bcbe",
+  "license": "AGPL-3.0-only",
+  "description": "Byte-identical subset of the canonical UIKit snapshot that Simple CRM pins: tokens, skins, foundation, frost material and the button. Files with non-ASCII text are not copied; the tile applies the host appearance with its own few lines instead.",
+  "files_sha256": {
+    "common/foundation/base.css": "3182b280111b0e9b4c1bce05372c87ccd9df84d1e512d8973111f381ea052308",
+    "common/foundation/layers.css": "48e9752cc9eb7bb0c0bc1f92ae663318d16ae519181686806ce4133371df8a0a",
+    "common/foundation/preferences.css": "1b1a87b503379435fbb67017c41bf1d2f5962eaeec0f072e166760bb6f05e41f",
+    "common/foundation/tokens.css": "6fa3f81668352be4207eb513912bc95d6456f5f9052264639345ff4c5f90e0ae",
+    "common/materials/frost.css": "894ccd8be038a9761b428563c418c19849c1cc46bfc2be5d5a360a0e30ff6ad2",
+    "components/button/button.css": "d7fb23649be1ca297f86e7545f0b559370b843338db8b4378f4e451efb939596",
+    "components/button/button.tsx": "9a17443ba7fcf3b4e1b469a480af31fa5379e83e9825bb06bd513403c2b6b1b2",
+    "skins/eclipse.css": "51871a3801d257002492fe3818a44465c731df462a4c6c1ff52a11472f16948e",
+    "skins/lunar.css": "2177c6bc7dc8a564a221d4951647b734395c224ef497e28cb20cca4b22bb3b47",
+    "skins/pearl.css": "a340d5207363c05a31675cb369a52b00d2c9b6f6d609afd1024432ca013f8d0e"
+  }
+}
