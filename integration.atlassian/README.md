@@ -1,6 +1,6 @@
 # Atlassian (Jira and Confluence)
 
-This R&D integration adds an Atlassian-only sign-in check for Atlassian's
+This R&D integration adds an Atlassian-only OAuth metadata check for Atlassian's
 official remote MCP server, the Atlassian Rovo MCP Server at
 `https://mcp.atlassian.com/v2/mcp`, used as an OAuth Agent tool source for
 Jira, Confluence and the other Atlassian Cloud apps it serves. It declares no
@@ -13,7 +13,7 @@ store.
 
 The plugin's activated runtime publishes one pure public-metadata adapter for
 that type, `ai.branespace.integration.atlassian.oauth.public_metadata`. When
-you choose it at sign-in, it admits only Atlassian's v2 MCP resource,
+you choose it, it admits only Atlassian's v2 MCP resource,
 `https://mcp.atlassian.com/v2/mcp`, read from that server's own metadata
 document for exactly that endpoint, and the one authorization server that
 document names, `https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3`,
@@ -21,16 +21,12 @@ with its exact authorization, token and registration endpoints. For any other
 server, sign-in then stops before an authorization page opens or a token is
 requested. It pins no customer site such as `example.atlassian.net`.
 
-Two limits matter:
-
-- **Core offers a second adapter.** MCP Connections' generic adapter,
-  `ai.branespace.integration.mcp.oauth.public_metadata`, is offered for the
-  same connection type and does not pin Atlassian. Choose Atlassian's adapter
-  at sign-in (step 5).
-- **No adapter checks client registration.** Core's client setup reads the
-  entered server's metadata and registers a client before sign-in, without
-  calling any adapter. This Core gap has been reported. Confirm the
-  registration address in the setup review before you continue (step 4).
+Choose `ai.branespace.integration.atlassian.oauth.public_metadata` under
+**Client identity > Metadata adapter** for native client registration (step
+4). Core checks both public documents before sending the registration. At
+sign-in (step 5), choose the same adapter under **Sign-in preferences** for
+the new metadata lookup. MCP Connections also offers a generic adapter for
+this type. The vendor-specific checks apply when you select Atlassian's adapter.
 
 Atlassian defines the tools. Core Connection Authorization owns the client
 registration, the sign-in and the tokens; MCP Gateway reads the catalog and
@@ -47,8 +43,7 @@ has not been run against a live Atlassian account.
   onboarding, which registers a native public client with PKCE from the Web
   Shell.
 - `ai.branespace.core.connections` (Core Connection Authorization).
-- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.7, the version rehearsed
-  here. It serves the generic MCP with OAuth connection type.
+- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.8 or later. It serves the generic MCP with OAuth connection type.
 - `ai.branespace.core.remote_tool_catalog_caller` (Core Remote Tool Catalog
   Caller, in Core's own `plugins` folder). Core loads no MCP tool catalog
   without it.
@@ -144,8 +139,8 @@ sign-in stops for any other URL:
   Atlassian offers to gateways: Core accepts no query string in an OAuth
   server URL.
 
-Client setup in step 4 does not check the URL, so it can still contact
-another server first.
+The initial metadata lookup contacts the entered URL before you select the
+registration adapter.
 
 ## 4. Register the Atlassian client
 
@@ -156,7 +151,8 @@ The terminal has no equivalent for this step.
 
 1. In **Sign-in and tools**, choose **Sign in**, tick **Customize the client
    or limit account permissions**, then choose **Read sign-in settings**.
-2. Under **Client identity**, choose **Register a native client**. For
+2. Under **Client identity**, select `ai.branespace.integration.atlassian.oauth.public_metadata`
+   as the **Metadata adapter** and choose **Register a native client**. For
    sign-in permissions, choose **Request specific permissions** and keep the
    field as filled in: the 40 permissions Atlassian's metadata advertises.
    Choose **Review client setup**.
@@ -169,23 +165,22 @@ The terminal has no equivalent for this step.
    `https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3/dcr/register`,
    the issuer `https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3`
    and the resource `https://mcp.atlassian.com/v2/mcp`. Otherwise choose
-   **Cancel setup**: no adapter checks this step, and the request would go to
-   whatever registration endpoint the entered server advertises.
+   **Cancel setup**. The selected Atlassian adapter rejects a changed endpoint
+   before registration.
 
 Core sends one registration request and never repeats it automatically. If
 its response is lost, the Shell says the result is uncertain. The callback
 host and path are fixed; Atlassian's default domain list allows them (step
 1).
 
-Why keep all 40 permissions: at sign-in, Core asks for every permission
-Atlassian's metadata advertises, whatever shorter list you enter here. A
-shorter list therefore does not narrow the sign-in request, and it could
-leave the registered client and the sign-in request disagreeing. The 40
-permissions span every Atlassian app, including Jira delete and admin
-permissions whose tools Atlassian keeps disabled until an admin enables them.
-**Choose permissions on the service's sign-in page** instead sends no
-permission names at all. Neither choice has been tried with Atlassian; see
-[Not yet verified](#not-yet-verified).
+Before opening Atlassian's sign-in page, check the requested permissions.
+For a named request Core combines the client defaults with the challenge
+scopes or, when none are challenged, the advertised scopes. Atlassian
+advertises 40 permissions across its apps, including Jira delete and admin
+permissions. Approve the review only if that scope fits the connection.
+Core accepts a narrower initial grant within the review and binds subsequent
+access to that grant. **Choose permissions on the service's sign-in page**
+sends no permission names on the first sign-in.
 
 Without the tick, the Shell uses Branespace's public client metadata document
 instead, because Atlassian also advertises that method: Core fetches it from
@@ -303,7 +298,7 @@ Core's own CLI and runtime loader showed:
   client.
 - Atlassian's public metadata, fetched again over HTTP/1.1 with Core's
   request headers, and its answer to Core's unauthenticated probe pass Core's
-  response parser, which refuses repeated headers. The metadata bodies were
+  then-current response parser. The metadata bodies were
   byte-identical to the captured fixtures.
 
 ## Not yet verified
@@ -339,9 +334,10 @@ Atlassian account:
   initialization request; Atlassian's documentation names no protocol
   version. The gateway also leaves out tools whose arguments it cannot
   represent, so some Atlassian tools may be missing.
-- Repeated header lines in Atlassian's registration, token and MCP
-  responses, which Core and MCP Gateway refuse. Only the public metadata and
-  the unauthenticated probe were checked.
+- The header framing of Atlassian's registration, token and MCP responses.
+  The current Core and Gateway accept repeated unused fields such as `Vary`
+  within their parsing limits. Only the public metadata and the
+  unauthenticated probe were checked.
 - The public client metadata document path.
 
 ## Sources

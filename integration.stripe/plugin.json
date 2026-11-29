@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.integration.stripe",
   "name": "Stripe",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "integration",
   "entrypoints": {
     "python": "stripe_mcp:register"

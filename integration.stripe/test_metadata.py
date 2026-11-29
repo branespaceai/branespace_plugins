@@ -226,14 +226,32 @@ class MetadataTests(unittest.TestCase):
                 PROTECTED_RESOURCE, "protected_resource", resource_evidence(challenge=challenge)
             )
         )
-        # Core reads the registration endpoint only during client setup, which never calls
-        # this adapter, so sign-in neither requires nor checks it.
-        for body in (
-            without(AUTHORIZATION_SERVER, "registration_endpoint"),
-            changed(AUTHORIZATION_SERVER, registration_endpoint=OAUTH2 + "register/v2"),
+
+    def test_registration_endpoint_is_exact_when_advertised(self):
+        signed = request(AUTHORIZATION_SERVER, "authorization_server", issuer_evidence())
+        self.assertEqual(
+            signed.payload["document"]["public_document"]["registration_endpoint"],
+            "https://access.stripe.com/mcp/oauth2/register",
+        )
+        self.assert_admitted(signed)
+        self.assert_admitted(
+            request(
+                without(AUTHORIZATION_SERVER, "registration_endpoint"),
+                "authorization_server",
+                issuer_evidence(),
+            )
+        )
+        for address in (
+            OAUTH2 + "register/v2",
+            OAUTH2 + "register/",
+            RESOURCE + "/mcp/oauth2/register",
         ):
-            with self.subTest(registration=json.loads(body).get("registration_endpoint")):
-                self.assert_admitted(request(body, "authorization_server", issuer_evidence()))
+            with self.subTest(registration=address):
+                self.assert_refused(
+                    changed(AUTHORIZATION_SERVER, registration_endpoint=address),
+                    "authorization_server",
+                    issuer_evidence(),
+                )
 
     def test_any_other_resource_is_refused(self):
         for url in (

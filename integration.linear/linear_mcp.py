@@ -2,12 +2,12 @@
 
 Registration declares one pure public-metadata adapter for the generic
 "MCP with OAuth" connection type that MCP Connections owns; this plugin
-declares no connection type of its own. At sign-in, when chosen, the adapter
+declares no connection type of its own. When chosen for dynamic client
+registration or independently for sign-in, the adapter
 admits only Linear's own MCP resource, https://mcp.linear.app/mcp, read from
 that server's own metadata document for exactly that endpoint, and its issuer,
 https://mcp.linear.app. Core also offers MCP Connections' generic adapter for
-the same type, which does not pin Linear. Core's client setup reads metadata
-and registers a client before sign-in without calling any adapter. No network,
+the same type, which does not pin Linear. No network,
 credential, client, source, gateway, default connection or permission is
 supplied here.
 """
@@ -102,9 +102,6 @@ def _linear_document(document) -> bool:
             public.get("issuer") == LINEAR
             and _within_linear(public.get("authorization_endpoint"))
             and _within_linear(public.get("token_endpoint"))
-            # Refuses a foreign registration endpoint when Core normalizes
-            # metadata at sign-in. Core's client setup registers before this
-            # adapter runs and calls no adapter.
             and (
                 "registration_endpoint" not in public
                 or _within_linear(public["registration_endpoint"])

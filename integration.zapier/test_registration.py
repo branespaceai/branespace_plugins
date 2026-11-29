@@ -37,7 +37,7 @@ class RegistrationTests(unittest.TestCase):
 
     def test_the_manifest_declares_no_connection_type_capability_or_setting(self):
         self.assertEqual(MANIFEST["id"], "ai.branespace.integration.zapier")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.1.1")
         self.assertEqual(MANIFEST["capabilities"], {"provides": [], "requires": []})
         self.assertEqual(MANIFEST["runtime_artifacts"], ["zapier_mcp.py"])
         self.assertEqual(MANIFEST["settings_schema"], {})

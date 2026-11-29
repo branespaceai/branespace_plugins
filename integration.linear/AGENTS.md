@@ -40,11 +40,10 @@
   `ai.branespace.integration.mcp`, and refuses requests for any other type.
   Core offers MCP Connections' generic adapter for the same type too, and that
   adapter does not pin Linear; the docs must keep telling users to choose
-  Linear's adapter at sign-in.
-- The adapter guards sign-in only. Core calls it when it normalizes metadata
-  for the sign-in ceremony; Core's client setup reads metadata and posts the
-  registration before that, without calling any adapter. Never describe the
-  adapter as guarding client registration.
+  Linear's adapter in the client-registration review and again for sign-in.
+- Under ADR-160, Core checks the two public metadata documents with the
+  selected adapter before posting a dynamic registration. Sign-in makes its
+  own reviewed adapter selection and repeats the metadata checks.
 - This plugin never reads, stores or transmits tokens or client
   registrations. Core's reviewed client setup, vault and OAuth ceremony own
   them.

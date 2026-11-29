@@ -38,7 +38,7 @@ class RegistrationTests(unittest.TestCase):
     def test_the_manifest_declares_only_the_adapter_runtime(self):
         self.assertEqual(MANIFEST["id"], "ai.branespace.integration.linear")
         self.assertEqual(MANIFEST["name"], "Linear")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.1.1")
         self.assertEqual(MANIFEST["capabilities"], {"provides": [], "requires": []})
         self.assertEqual(MANIFEST["runtime_artifacts"], ["linear_mcp.py"])
         # The adapter attaches to MCP Connections' generic OAuth type; no type of its own.

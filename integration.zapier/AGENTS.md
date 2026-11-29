@@ -51,12 +51,10 @@
   The adapter names owner `ai.branespace.integration.mcp`, type
   `ai.branespace.integration.mcp.oauth` and that type's 0.1.0 declaration
   digest, and the normalizer refuses a request for any other type or digest.
-  MCP Gateway 0.1.7 already serves the generic type. Known consequences,
-  stated in the README: the generic type accepts any endpoint; MCP
-  Connections' unpinned adapter is always offered beside this one, so the
-  pin applies only when the user chooses this adapter; and no adapter checks
-  client registration, a Core gap that has been reported, so the user must
-  confirm the registration address in the setup review. This decision
+  MCP Gateway serves the generic type. The generic type accepts an endpoint
+  entered by the operator. Core offers the generic adapter alongside the
+  vendor adapter, so select Zapier in the dynamic registration review and
+  separately for sign-in. This decision
   withdraws the "Pinned endpoint setting" proposed on 2026-11-28, since the
   plugin no longer declares the setting.
 
@@ -80,11 +78,9 @@ below says what each one controls and what it does not, as corrected after the
   registration endpoints are exactly `/oauth/authorize`,
   `/api/v1/oauth/token` and `/api/v1/oauth/register` on
   `https://mcp.zapier.com`, not any path on that origin as HubSpot's adapter
-  allows. A moved endpoint fails sign-in closed until reviewed, when the user
-  has chosen this adapter. Core's client setup sends its probe, reads both
-  metadata documents and registers before any adapter is chosen, so the
-  registration pin cannot stop a registration request; it stops only the
-  sign-in that would follow.
+  allows. Under the ADR-160 registration amendment, a moved endpoint is
+  refused before a registration POST when the user selected Zapier's adapter.
+  Sign-in repeats the public metadata lookup with its own reviewed adapter.
 - **Public client only.** The generic type names no secret, so Branespace is
   always a public client, and Core's Web Shell dynamic registration (RFC
   7591, `none` client authentication, PKCE S256) is the path the README uses.

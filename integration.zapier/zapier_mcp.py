@@ -2,15 +2,14 @@
 
 This plugin declares no connection type. Registration declares one pure
 public-metadata adapter for the generic MCP OAuth connection type,
-ai.branespace.integration.mcp.oauth, which MCP Connections owns. Core offers it
-at sign-in next to that plugin's own unpinned adapter, and the user chooses
-one. This adapter admits exactly Zapier's single MCP endpoint,
+ai.branespace.integration.mcp.oauth, which MCP Connections owns. The user chooses
+an adapter for dynamic client registration and separately for sign-in. This
+adapter admits exactly Zapier's single MCP endpoint,
 https://mcp.zapier.com/api/v1/connect, and only Zapier's own issuer,
 https://mcp.zapier.com, with its exact authorization, token and registration
 endpoints; neither may advertise a scope beyond openid, profile and email.
-Core's client setup registers without any adapter, and Core also requests the
-scopes chosen there. No network, credential, source, gateway, default
-connection or permission is supplied here.
+Core also requests the scopes chosen during setup. No network, credential,
+source, gateway, default connection or permission is supplied here.
 """
 
 from collections.abc import Mapping, Sequence

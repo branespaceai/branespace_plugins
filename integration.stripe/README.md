@@ -10,19 +10,12 @@ as a public native client and keeps the tokens in its own vault.
 
 The plugin's activated runtime publishes one pure public-metadata adapter for
 that generic type, `ai.branespace.integration.stripe.oauth.public_metadata`.
-Core offers it at sign-in (step 5) beside MCP Connections' own adapter,
-`ai.branespace.integration.mcp.oauth.public_metadata`, which accepts any
-server and does not pin Stripe. Choose this plugin's. It admits only
-Stripe's own protected resource, `https://mcp.stripe.com`, and its one
-issuer, `https://access.stripe.com/mcp`, with that issuer's exact
-authorization and token endpoints; another server's sign-in metadata fails
-closed, so no sign-in or token request can reach another server.
-
-No adapter checks client registration (step 4), neither this plugin's nor
-the generic one: Core's client setup reads the Server URL's metadata and
-sends the registration wherever it points. This is a Core gap, and it has
-been reported. Enter the Server URL exactly, and confirm the registration
-address in the step 4 review before you continue.
+Choose it under **Client identity > Metadata adapter** for native client
+registration (step 4) and again under **Sign-in preferences** for the separate
+sign-in review (step 5). Core also offers MCP Connections’ generic adapter.
+Stripe's adapter pins the protected resource `https://mcp.stripe.com`, the
+issuer `https://access.stripe.com/mcp` and its exact authorization, token and
+advertised registration endpoints. A mismatch stops the reviewed operation.
 
 Stripe defines the tools, and several of them move money or change billing.
 Read [Tools that move money or change billing](#tools-that-move-money-or-change-billing)
@@ -43,7 +36,7 @@ OAuth sign-in only.
   registration (RFC 7591), which step 4 uses.
 - `ai.branespace.core.connections` (Core Connection Authorization). It
   performs the registration, the sign-in and the token requests.
-- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.7 or later. It offers its
+- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.8 or later. It offers its
   client to MCP with OAuth connections.
 - `ai.branespace.core.remote_tool_catalog_caller` (Core Remote Tool Catalog
   Caller, in Core's own `plugins` folder). Core loads no MCP tool catalog
@@ -103,8 +96,7 @@ and both source roots.
 In the Web Shell, open **System > Settings > Connections > Add connection**
 and choose **MCP with OAuth**. Enter a name such as `Stripe`, the Server URL
 `https://mcp.stripe.com` and **OAuth** authentication. Type the Server URL
-exactly: step 4 sends a registration to whichever sign-in server that URL's
-metadata names. There is no secret to enter. **Save and set up sign-in**
+exactly. The first metadata lookup contacts the entered URL. There is no secret to enter. **Save and set up sign-in**
 saves the connection and its MCP source, and then opens **Sign-in and
 tools**.
 
@@ -120,8 +112,8 @@ The terminal alternative creates the connection, then the source:
 Stripe's metadata advertises RFC 7591 dynamic client registration for public
 clients with PKCE S256, so Core registers the client from the Web Shell. The
 terminal has no equivalent: `connections oauth-client-registrations register`
-needs a client ID you already have. No metadata adapter takes part in this
-step, so the review below is the only check of where the registration goes.
+needs a client ID you already have. Core checks both public metadata documents
+with the adapter you select before it sends the registration.
 
 1. In **Sign-in and tools**, choose **Sign in**. The first review reads
    public OAuth metadata for the Server URL; choose **Cancel setup** unless
@@ -131,7 +123,9 @@ step, so the review below is the only check of where the registration goes.
    documents.
 2. Stripe's metadata does not offer public client metadata documents, so the
    Shell asks how Branespace is identified. Set **Client setup method** to
-   **Register a native client**, set **Sign-in permissions** to **Request
+   **Register a native client**, choose
+   `ai.branespace.integration.stripe.oauth.public_metadata` under **Metadata
+   adapter**, set **Sign-in permissions** to **Request
    specific permissions**, and enter `mcp`, the one scope Stripe's metadata
    names, in **Requested OAuth scopes**. Choose **Review client setup**.
 3. Choose **Cancel setup** unless the review shows exactly this first line:
@@ -174,8 +168,8 @@ generic adapter: it accepts any server's metadata and does not pin Stripe,
 so do not choose it. You may allow automatic credential refresh; Stripe
 still ends each OAuth session 14 days after you authorize it. Choose
 **Review connection**. Sign-in repeats the metadata lookup, again starting
-with one unauthenticated `tools/list` request, and this time the adapter you
-chose checks both documents. Review the metadata lookup, then the sign-in:
+with one unauthenticated `tools/list` request, and the adapter selected for this sign-in
+checks both documents. Review the metadata lookup, then the sign-in:
 Stripe's authorization page at
 `https://access.stripe.com/mcp/oauth2/authorize`, the loopback callback, the
 scope `mcp` and the optional refresh. Choose **Open sign-in page**. On
@@ -199,9 +193,11 @@ every sign-in fails the same way.
 
 Choose MCP Gateway under **Connection method**, and allow catalog access and
 discover tools under **Tools**. Finally, select Stripe tools for an Agent
-under **Profiles > Tools & connections** and review its permissions. Select
-only the tools you need: a Profile without `stripe_api_write` and the
-Treasury tools cannot call them.
+under **Profiles > Tools & connections** and review its permissions. For the
+manual test, connect a Stripe sandbox and select only the read tools you plan
+to use, such as `stripe_api_read`. Leave `stripe_api_write` and the Treasury
+tools out of the Profile. This keeps them outside the set that a request-wide
+approval can cover.
 
 ## Tools that move money or change billing
 
@@ -226,12 +222,11 @@ server exposes. Calls act on the accounts and sandboxes you granted, as you.
 - **`atlas_company_formation`** prepares or resumes an Atlas company
   application; you pay and submit it in the Stripe Dashboard.
 
-Stripe also marks some actions **Human confirmation**, among them creating a
-refund, `send_money`, `transfer_money` and `convert_currency`: Stripe holds
-the request until you approve it in the Stripe Dashboard within 24 hours, and
-the Agent must then make the call again. In Branespace that is a new tool
-call with its own approval. Stripe's confirmation is separate from
-Branespace's, and account rules at Stripe can require it for more actions.
+Stripe marks some actions **Human confirmation**, including refunds and
+Treasury transfers. Its Dashboard approval is a separate Stripe control.
+Branespace requires a dedicated typed contract for known regulated financial
+operations such as funds transfers. The current generic MCP integration
+provides no such contract. Keep those operations outside the Profile.
 
 In Branespace:
 
@@ -294,7 +289,8 @@ In Branespace:
     version's authorization specification;
   - which of Stripe's tools MCP Gateway can represent, and how Human
     confirmation answers arrive through it;
-  - cookies or repeated headers on Stripe's `POST` responses.
+  - the header framing of Stripe's `POST` responses. Core and Gateway accept
+    repeated unused fields such as `Vary` within their parsing limits.
 
   Only Stripe's public metadata was read from Stripe. The tests use its two
   captured documents, and Core's own metadata reader accepted the raw `GET`

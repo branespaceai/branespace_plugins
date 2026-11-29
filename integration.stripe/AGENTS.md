@@ -32,20 +32,16 @@
   `ai.branespace.integration.mcp`.
 - The normalizer is pure. It raises `ValueError` on refusal and never raises
   another exception type for bad input. It never alters a document it admits.
-- Core consults the adapter at sign-in only, and only when the user chooses it
-  over MCP Connections' generic adapter, which Core offers too. Once chosen,
+- Core consults the selected adapter before dynamic client registration and
+  again when selected for the independent sign-in review. Once chosen,
   it admits only Stripe's own protected resource, exactly
   `https://mcp.stripe.com`, naming exactly one issuer,
   `https://access.stripe.com/mcp`, and that issuer's exact
-  `/oauth2/authorize` and `/oauth2/token` endpoints. Never widen it to other
+  `/oauth2/authorize`, `/oauth2/token` and advertised `/oauth2/register` endpoints. Never widen it to other
   hosts or paths, make the resource or issuer configurable, or admit a second
   issuer.
-- No adapter is consulted during Core's client setup (the registration in
-  README step 4), and the generic type's endpoint setting is free-form, so
-  the registration follows any Server URL's metadata. Public text must not
-  claim that any adapter guards registration; the operator's check of the
-  step 4 review is the guard there, and the README must say which adapter to
-  choose at sign-in.
+- Show the vendor adapter choice in both reviews and distinguish the first
+  public metadata lookup from the reviewed registration POST.
 - Stripe's metadata offers public clients only, and the generic type declares
   no secret, which Core's reviewed client setup requires. Never add a
   `client_secret` requirement or a confidential-client path.
@@ -91,16 +87,10 @@ Each choice states its status. Change an accepted choice only with the owner.
   Profile approvals, cover later calls with any arguments, which matters most
   for the tools that move money or change billing. Directed by the owner on
   2026-11-28.
-- The README tells users to choose this plugin's adapter at sign-in, says
-  that the generic adapter is offered too and does not pin Stripe, and says
-  that no adapter checks client registration, a reported Core gap, so the
-  user confirms the registration address in the setup review. Directed by
-  the owner on 2026-11-29.
-- The adapter does not check `registration_endpoint`. Even on the generic
-  type, Core's client setup calls no adapter, so the check would guard
-  nothing and could only refuse sign-in if Stripe moved that endpoint.
-  Proposed 2026-11-29, awaiting owner confirmation (first proposed
-  2026-11-28).
+- Under the 2026-11-30 ADR-160 amendment, the README identifies Stripe's
+  adapter for dynamic client registration and separately for sign-in. Check
+  the advertised registration endpoint against Stripe's captured issuer
+  metadata before admitting either review.
 - The normalizer checks the connection-type declaration digest as well as
   the type id, so it refuses requests for any other declaration of the
   generic type. Core already enforces this; the check is defense in depth.

@@ -39,7 +39,7 @@ class RegistrationTests(unittest.TestCase):
     def test_the_manifest_declares_no_connection_type_capability_or_state(self):
         self.assertEqual(MANIFEST["id"], "ai.branespace.integration.atlassian")
         self.assertEqual(MANIFEST["name"], "Atlassian (Jira and Confluence)")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.1.1")
         self.assertEqual(MANIFEST["type"], "integration")
         self.assertEqual(MANIFEST["entrypoints"], {"python": "atlassian_mcp:register"})
         self.assertEqual(MANIFEST["runtime_artifacts"], ["atlassian_mcp.py"])

@@ -794,7 +794,7 @@ def served(headers, body):
 
 
 class ResponseTests(unittest.TestCase):
-    """Core's bounded HTTP/1.1 parser refuses repeated or folded header lines."""
+    """Exercise Core's bounded HTTP/1.1 parser on captured public replies."""
 
     def test_core_parses_atlassians_captured_responses(self):
         from branespace.app.runtime.oauth.metadata_http import _MetadataResponse
@@ -812,16 +812,20 @@ class ResponseTests(unittest.TestCase):
         response = _MetadataResponse(Replay(served(PROBE_HEADERS, PROBE_BODY)), lambda: 10.0)
         self.assertEqual(response.headers["www-authenticate"], V2_CHALLENGE)
 
-    def test_a_repeated_header_line_would_be_refused(self):
+    def test_repeated_vary_preserves_the_body_and_a_repeated_content_type_is_refused(self):
         from branespace.app.runtime.oauth.metadata_http import (
             OAuthMetadataTransportUnavailable,
             _MetadataResponse,
         )
 
-        for extra in ("Vary: Origin", "Content-Type: application/json"):
-            response = served(PROTECTED_RESOURCE_HEADERS + (extra,), PROTECTED_RESOURCE)
-            with self.subTest(extra=extra), self.assertRaises(OAuthMetadataTransportUnavailable):
-                _MetadataResponse(Replay(response), lambda: 10.0)
+        repeated_vary = served(PROTECTED_RESOURCE_HEADERS + ("Vary: Origin",), PROTECTED_RESOURCE)
+        response = _MetadataResponse(Replay(repeated_vary), lambda: 10.0)
+        self.assertEqual(response.body(), PROTECTED_RESOURCE)
+        duplicate_type = served(
+            PROTECTED_RESOURCE_HEADERS + ("Content-Type: application/json",), PROTECTED_RESOURCE
+        )
+        with self.assertRaises(OAuthMetadataTransportUnavailable):
+            _MetadataResponse(Replay(duplicate_type), lambda: 10.0)
 
 
 if __name__ == "__main__":

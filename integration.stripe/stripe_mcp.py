@@ -2,13 +2,11 @@
 
 The plugin declares no connection type. Registration declares one pure
 public-metadata adapter for MCP Connections' generic OAuth connection type,
-ai.branespace.integration.mcp.oauth. Core offers it at sign-in beside MCP
-Connections' own adapter, and the user chooses one. Once chosen, it admits only
+ai.branespace.integration.mcp.oauth. The user selects an adapter for dynamic
+client registration and separately for sign-in. When selected, it admits only
 Stripe's own protected resource, https://mcp.stripe.com, and its one issuer,
-https://access.stripe.com/mcp, with that issuer's exact authorization and token
-endpoints, so no sign-in or token request reaches another server. Core's client
-setup (registration) calls no adapter. No network, credential, source, gateway,
-default connection or permission is supplied here.
+https://access.stripe.com/mcp, with its exact authorization and token
+endpoints and its registration endpoint when advertised.
 """
 
 from collections.abc import Mapping, Sequence
@@ -82,12 +80,14 @@ def _protected_resource(public) -> bool:
 
 
 def _authorization_server(public) -> bool:
-    # Only the endpoints sign-in uses. Core reads registration_endpoint during client
-    # setup alone, which never calls this adapter, so checking it here would guard nothing.
     return (
         _exactly(public.get("issuer"), ISSUER)
         and _exactly(public.get("authorization_endpoint"), OAUTH2 + "authorize")
         and _exactly(public.get("token_endpoint"), OAUTH2 + "token")
+        and (
+            "registration_endpoint" not in public
+            or _exactly(public["registration_endpoint"], OAUTH2 + "register")
+        )
     )
 
 

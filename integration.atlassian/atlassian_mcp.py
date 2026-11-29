@@ -2,14 +2,14 @@
 
 Registration declares one pure public-metadata adapter for the generic
 "MCP with OAuth" connection type that MCP Connections owns; this plugin
-declares no connection type of its own. At sign-in, when chosen, the adapter
+declares no connection type of its own. When chosen for dynamic client
+registration or independently for sign-in, the adapter
 admits only Atlassian's v2 MCP resource, https://mcp.atlassian.com/v2/mcp,
 read from that server's own metadata document for exactly that endpoint, and
 the one Atlassian authorization server that document names, with its exact
 endpoints. No customer site is pinned: the user picks the site at Atlassian.
 Core also offers MCP Connections' generic adapter for the same type, which
-does not pin Atlassian. Core's client setup reads metadata and registers a
-client before sign-in without calling any adapter. No network, credential,
+does not pin Atlassian. No network, credential,
 client, source, gateway, default connection or permission is supplied here.
 """
 
@@ -107,9 +107,6 @@ def _authorization_server(public, source_uri):
         and source_uri in ISSUER_METADATA
         and public.get("authorization_endpoint") == AUTHORIZATION_ENDPOINT
         and public.get("token_endpoint") == TOKEN_ENDPOINT
-        # Refuses a foreign registration endpoint when Core normalizes metadata
-        # at sign-in. Core's client setup registers before this adapter runs and
-        # calls no adapter.
         and public.get("registration_endpoint", REGISTRATION_ENDPOINT) == REGISTRATION_ENDPOINT
     )
 

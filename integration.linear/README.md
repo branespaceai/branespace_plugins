@@ -1,6 +1,6 @@
 # Linear
 
-This R&D integration adds a Linear-only sign-in check for Linear's official
+This R&D integration adds a Linear-only OAuth metadata check for Linear's official
 remote MCP server, `https://mcp.linear.app/mcp`, used as an OAuth Agent tool
 source. It declares no connection type of its own. You connect through the
 generic **MCP with OAuth** connection type,
@@ -11,22 +11,18 @@ public native client, so there is no client secret to enter or store.
 
 The plugin's activated runtime publishes one pure public-metadata adapter for
 that type, `ai.branespace.integration.linear.oauth.public_metadata`. When you
-choose it at sign-in, it admits only Linear's own MCP resource,
+choose it, it admits only Linear's own MCP resource,
 `https://mcp.linear.app/mcp`, read from that server's own metadata document
 for exactly that endpoint, and the issuer `https://mcp.linear.app`, whose
 sign-in endpoints must be on that host. For any other server, sign-in then
 stops before an authorization page opens or a token is requested.
 
-Two limits matter:
-
-- **Core offers a second adapter.** MCP Connections' generic adapter,
-  `ai.branespace.integration.mcp.oauth.public_metadata`, is offered for the
-  same connection type and does not pin Linear. Choose Linear's adapter at
-  sign-in (step 4).
-- **No adapter checks client registration.** Core's client setup reads the
-  entered server's metadata and registers a client before sign-in, without
-  calling any adapter. This Core gap has been reported. Confirm the
-  registration address in the setup review before you continue (step 3).
+Choose `ai.branespace.integration.linear.oauth.public_metadata` under
+**Client identity > Metadata adapter** for native client registration (step
+3). Core checks both public documents before sending the registration. At
+sign-in (step 4), choose the same adapter under **Sign-in preferences** for
+the new metadata lookup. MCP Connections also offers a generic adapter for
+this type. The vendor-specific checks apply when you select Linear's adapter.
 
 Linear defines the tools. Core Connection Authorization owns the client
 registration, the sign-in and the tokens; MCP Gateway reads the catalog and
@@ -43,8 +39,7 @@ not been run against a live Linear account.
   onboarding, which registers a native public client with PKCE from the Web
   Shell.
 - `ai.branespace.core.connections` (Core Connection Authorization).
-- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.7, the version rehearsed
-  here. It serves the generic MCP with OAuth connection type.
+- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.8 or later. It serves the generic MCP with OAuth connection type.
 - `ai.branespace.core.remote_tool_catalog_caller` (Core Remote Tool Catalog
   Caller, in Core's own `plugins` folder). Core loads no MCP tool catalog
   without it.
@@ -103,8 +98,8 @@ Use exactly `https://mcp.linear.app/mcp`, without a trailing slash. With
 Linear's adapter, sign-in stops for any other URL, including Linear's
 read-only server, `https://mcp.linear.app/mcp/readonly`, and its deprecated
 SSE endpoint, `https://mcp.linear.app/sse`, which 0.1.0 does not support.
-Client setup in step 3 does not check the URL, so it can still contact
-another server first.
+The initial metadata lookup contacts the entered URL before you select the
+registration adapter.
 
 ## 3. Register the Linear client
 
@@ -114,7 +109,8 @@ nothing is stored as a secret. The terminal has no equivalent for this step.
 
 1. In **Sign-in and tools**, choose **Sign in**, tick **Customize the client
    or limit account permissions**, then choose **Read sign-in settings**.
-2. Under **Client identity**, choose **Register a native client** and, for
+2. Under **Client identity**, select `ai.branespace.integration.linear.oauth.public_metadata`
+   as the **Metadata adapter** and choose **Register a native client**. For
    sign-in permissions, **Choose permissions on the service's sign-in page**.
    Choose **Review client setup**.
 3. Review Branespace's client identity. It shows the registration endpoint,
@@ -124,9 +120,8 @@ nothing is stored as a secret. The terminal has no equivalent for this step.
    scopes. Choose **Register and use this client** only if the review names
    registration at `https://mcp.linear.app/register`, the issuer
    `https://mcp.linear.app` and the resource `https://mcp.linear.app/mcp`.
-   Otherwise choose **Cancel setup**: no adapter checks this step, and the
-   request would go to whatever registration endpoint the entered server
-   advertises.
+   Otherwise choose **Cancel setup**. The selected Linear adapter checks that
+   the registration endpoint is on Linear's pinned host.
 
 Core sends one registration request and never repeats it automatically. If
 its response is lost, the Shell says the result is uncertain. The callback
@@ -137,9 +132,11 @@ callback cannot be changed for one provider.
 Choosing permissions on Linear's page lets Linear's consent page decide:
 read-write or read-only access, and which teams the connection can see.
 Branespace records what you approve. With **Request specific permissions**
-instead, Core asks for `read` and `write`, because it always includes the
-permissions Linear's metadata advertises, and uses the connection only if
-Linear grants both. Either choice has an untried risk at registration,
+instead, check the exact scopes in the sign-in review. Core combines named
+defaults with the challenge scopes or, if no scopes are challenged, the
+resource's advertised scopes. Linear advertises `read` and `write`. Core
+uses the actual grant, which can be narrower than the reviewed request.
+Either choice has an untried risk at registration,
 described under [Not yet verified](#not-yet-verified).
 
 Without the tick, the Shell uses Branespace's public client metadata
@@ -226,8 +223,7 @@ Core's own CLI and runtime loader showed:
 - `agent-tools remote-clients list` offers that source the MCP Gateway
   client.
 - Linear's two metadata documents, fetched again over HTTP/1.1 with Core's
-  request headers, pass Core's response parser, which refuses repeated
-  headers. Their bodies were byte-identical to the captured fixtures.
+  request headers, passed the then-current Core response parser. Their bodies were byte-identical to the captured fixtures.
 
 ## Not yet verified
 
@@ -246,7 +242,7 @@ Linear account:
   client setup for that connection. To start over, delete the connection
   under **System > Settings > Connections** and add it again; choosing
   **Request specific permissions** with `read write` avoids this case if
-  Linear echoes those, but then needs Linear to grant both at sign-in.
+  Linear echoes those. An initial grant can be narrower than that request.
 - Linear's access-token lifetime. Core requires `expires_in` between 1 and
   86400 seconds in every token response; Linear does not document it. If it
   is missing or longer, sign-in cannot complete.

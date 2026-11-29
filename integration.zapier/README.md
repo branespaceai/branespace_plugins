@@ -9,24 +9,17 @@ The plugin declares no connection type of its own. You add Zapier as an
 `ai.branespace.integration.mcp.oauth` from MCP Connections
 (`ai.branespace.integration.mcp`), which MCP Gateway serves. This plugin adds
 one pure public-metadata adapter for that type,
-`ai.branespace.integration.zapier.oauth.public_metadata`, which you choose at
-sign-in. It admits only Zapier's own protected resource,
+`ai.branespace.integration.zapier.oauth.public_metadata`, which you choose for client registration and separately for sign-in. It admits only Zapier's own protected resource,
 `https://mcp.zapier.com/api/v1/connect`, and only Zapier's own issuer,
 `https://mcp.zapier.com`, with its exact authorization, token and registration
 endpoints, and neither may advertise a scope beyond `openid`, `profile` and
 `email`. Anything else fails closed before the sign-in page opens.
 
-The generic type brings three limits:
-
-- It accepts any server URL, so a connection for another server can be saved.
-- MCP Connections' own adapter,
-  `ai.branespace.integration.mcp.oauth.public_metadata`, is offered next to
-  this one. It accepts any standard server and does not pin Zapier, so the
-  pin applies only when you choose this plugin's adapter.
-- No adapter checks client registration. Core registers Branespace before you
-  choose an adapter, at the address the server's live metadata names. This is
-  a Core gap that has been reported. Confirm the registration address in the
-  setup review before you continue; step 4 says what to check.
+The generic type accepts a server URL before you select an adapter. Choose
+Zapier's adapter in both reviews. MCP Connections' generic adapter can accept
+standard metadata for other servers. The selected Zapier adapter checks the
+public resource and issuer documents before Core sends a registration and
+again before the sign-in page opens.
 
 Zapier defines the tools. Core Connection Authorization owns the sign-in and
 the tokens; MCP Gateway reads the catalog and makes each call. This plugin
@@ -36,10 +29,9 @@ grants nothing. Branespace registers itself with Zapier as a public client,
 and Core keeps the tokens.
 
 This plugin is independent: it is not made, endorsed or supported by Zapier.
-It has not been run against a live Zapier account, and as of 29 November 2026
-it cannot connect: current Core and MCP Gateway refuse Zapier's repeated
-`Vary` response header. Read [Known blockers](#known-blockers) before you
-start.
+No live Zapier account has been tested. The current Core and MCP Gateway
+0.1.8 accept Zapier's captured repeated `Vary` fields under the existing
+HTTP limits. Live registration and sign-in still require an account check.
 
 ## What leaves your computer
 
@@ -70,13 +62,10 @@ charges for tasks beyond the allowance.
 
 ## Requirements
 
-- A Core version whose OAuth HTTP readers accept Zapier's repeated `Vary`
-  response header. Current Core source does not; see
-  [Known blockers](#known-blockers).
+- Current Core with reviewed adapter selection for native-client registration
+  and support for repeated unused response headers.
 - `ai.branespace.core.connections` (Core Connection Authorization).
-- `ai.branespace.provider.mcp` (MCP Gateway). Version 0.1.7 serves the
-  generic MCP with OAuth type, but it applies the same repeated-header rule
-  to MCP responses.
+- `ai.branespace.provider.mcp` (MCP Gateway) 0.1.8 or later.
 - `ai.branespace.core.remote_tool_catalog_caller` (Core Remote Tool Catalog
   Caller, in Core's own `plugins` folder). Core loads no MCP tool catalog
   without it.
@@ -163,7 +152,8 @@ S256. Zapier offers no public client metadata document, so the **Client
 identity** form follows whether or not you tick **Customize the client or
 limit account permissions**. In it:
 
-1. Keep **Client setup method** at **Register a native client**.
+1. Keep **Client setup method** at **Register a native client**. Select
+   `ai.branespace.integration.zapier.oauth.public_metadata` under **Metadata adapter**.
 2. Under **Sign-in permissions**, choose **Request specific permissions**.
 3. Make sure **Requested OAuth scopes** is exactly `email openid profile`,
    which Core fills in from Zapier's metadata, and add nothing.
@@ -175,8 +165,8 @@ alone decides what access it grants, and this plugin cannot limit it. Core
 also requests every scope typed into **Requested OAuth scopes**; the adapter
 limits only the scopes in Zapier's metadata.
 
-No adapter checks the registration that follows, so confirm the review
-yourself before you continue. It must say that Branespace registers as a
+Core checks the public documents with the adapter selected in this review
+before posting a registration. Confirm that Branespace registers as a
 public native OAuth client at `https://mcp.zapier.com/api/v1/oauth/register`,
 with issuer `https://mcp.zapier.com`, resource
 `https://mcp.zapier.com/api/v1/connect` and requested scopes
@@ -186,7 +176,7 @@ registration request for a public native client without a client secret. If
 Zapier refuses the registration or the `http://127.0.0.1` callback, stop:
 Core's callback cannot be changed for one provider. Core records any
 registration answer it cannot accept as unconfirmed and does not retry the
-registration for this connection; see [Known blockers](#known-blockers).
+registration for this connection; see [Live account checks](#live-account-checks).
 
 Core then selects the new client. Under **Sign-in preferences**, the
 **Metadata adapter** list offers two adapters and preselects neither. Choose
@@ -218,24 +208,12 @@ mode the tool list follows the actions you choose at mcp.zapier.com; after
 changing them there, discover tools again and review the Profile's
 selection.
 
-## Known blockers
+## Live account checks
 
-Any of these stops sign-in or use today:
+Zapier's captured metadata contains repeated `Vary` fields. Current Core
+and MCP Gateway 0.1.8 accept repeated unused fields within the HTTP parser's
+limits. The following vendor behavior still needs live verification.
 
-- **Repeated `Vary` header.** Zapier's edge answers both public metadata
-  documents with two `Vary` header fields, over HTTP/1.1 as well as HTTP/2.
-  Core's OAuth HTTP readers reject any repeated field except `Set-Cookie`
-  (ADR-160's 2026-09-28 amendment), so reading Zapier's sign-in settings
-  fails with `oauth_metadata_transport_unavailable` before any registration
-  or sign-in. Moving to the generic connection type does not change this.
-  Given Zapier's captured headers offline, Core's parser refuses them, and
-  accepts them once one `Vary` field is removed. MCP Gateway 0.1.7 applies
-  the same rule to MCP responses. Whether Zapier's MCP, registration and
-  token responses also repeat `Vary` is unverified. Proposal: a bounded
-  ADR-160 amendment, like the response-cookie one, that checks and then
-  discards `Vary` fields unread before the duplicate rule in every Core OAuth
-  reader, with the same change in MCP Gateway. Neither reader caches
-  responses, so `Vary` has no meaning for them.
 - **Unlisted client.** Zapier's documentation offers OAuth to the MCP clients
   on its supported list and points other clients to a connection token.
   Branespace is not on that list. Zapier's metadata advertises open dynamic
@@ -253,10 +231,9 @@ Any of these stops sign-in or use today:
   requested scopes. Core refuses any other answer after the request has gone,
   records the registration as unconfirmed and does not retry it for this
   connection. A token response needs a Bearer `token_type` and an integer
-  `expires_in` from 1 to 86400 seconds. A returned `scope` must be exactly the
-  requested `email openid profile`: Core refuses a wider grant, and a narrower
-  one cannot be used for tools. Errors must use the standard OAuth error
-  codes. Zapier's responses have not been observed.
+  `expires_in` from 1 to 86400 seconds. When named permissions were requested, an initial grant may be a subset of
+  the reviewed scopes. Later refreshes must preserve that exact grant.
+  Errors must use the standard OAuth error codes. Zapier's responses have not been observed.
 - **MCP version.** MCP Gateway speaks only MCP 2026-07-28. Whether Zapier MCP
   accepts that version is unknown.
 
@@ -285,8 +262,8 @@ Any of these stops sign-in or use today:
   connection at mcp.zapier.com as well.
 - Not yet verified against a live Zapier account: everything from **Read
   sign-in settings** on, including the items above and Zapier's handling of
-  the RFC 8707 `resource` parameter. Discovery could not be rehearsed with
-  Core because of the `Vary` blocker. In a disposable home with no account,
+  the RFC 8707 `resource` parameter. The original discovery rehearsal used
+  a Core parser that rejected repeated `Vary`. In a disposable home with no account,
   Core offered both adapters for a Zapier source and offered MCP Gateway as
   its client; nothing was sent to Zapier. The adapter was tested against
   Zapier's captured public metadata; no account was connected, no client was
@@ -294,18 +271,10 @@ Any of these stops sign-in or use today:
 
 ## Recommended owner pre-checks
 
-These checks need no account or credential and settle the Zapier-side
-blockers early. Record status codes, header names and the fields named below,
-never a token or a client ID.
+The discovery probe needs no credential. The registration check creates a
+client at Zapier and requires a separate decision.
 
-1. Check whether Zapier still repeats `Vary` over HTTP/1.1, which Core uses:
-
-   ```sh
-   curl --http1.1 -sS -D - -o /dev/null https://mcp.zapier.com/.well-known/oauth-authorization-server
-   ```
-
-   Two `Vary:` lines mean the first blocker still applies.
-2. Send Core's discovery probe without a token:
+1. Send Core's discovery probe without a token:
 
    ```sh
    curl --http1.1 -sS -D - -o /dev/null -H 'Accept: application/json' -H 'Content-Type: application/json' -H 'MCP-Protocol-Version: 2026-07-28' --data '{"jsonrpc":"2.0","id":"oauth-discovery","method":"tools/list","params":{}}' https://mcp.zapier.com/api/v1/connect
@@ -313,21 +282,12 @@ never a token or a client ID.
 
    Record the status, the `WWW-Authenticate` value and any repeated header
    name other than `Set-Cookie`.
-3. Optionally, register one unused client with Core's exact registration
-   body for the permissions step 4 recommends. This creates a client
-   registration at Zapier.
-
-   ```sh
-   curl --http1.1 -sS -D - -H 'Accept: application/json' -H 'Content-Type: application/json' --data '{"application_type":"native","client_name":"Branespace","grant_types":["authorization_code","refresh_token"],"redirect_uris":["http://127.0.0.1:8765/api/v1/oauth/callback"],"response_types":["code"],"scope":"email openid profile","token_endpoint_auth_method":"none"}' https://mcp.zapier.com/api/v1/oauth/register
-   ```
-
-   If Zapier refuses the callback, stop. Otherwise record the status and
-   whether the response contains `client_secret` or
-   `registration_access_token`. Core accepts the answer only if any returned
-   `redirect_uris`, `application_type`, `response_types` and
-   `token_endpoint_auth_method` equal the request, `grant_types` keeps
-   `authorization_code` and adds nothing, and `scope` names nothing beyond
-   `email openid profile`.
+2. To test actual public-client registration, use the reviewed Shell flow in
+   step 4. Check the selected Zapier adapter, endpoint, callback and requested
+   permissions before choosing **Register and use this client**. This creates
+   a remote client. Record the outcome without copying a client ID, token or
+   secret. An unconfirmed registration requires inspection before another
+   attempt.
 
 ## Development checks
 

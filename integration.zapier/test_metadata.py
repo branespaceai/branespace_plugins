@@ -208,8 +208,7 @@ class MetadataTests(unittest.TestCase):
                 sent = request(body, role, evidence)
                 self.assertEqual(sent.payload["document"]["source_document_digest"], CAPTURED[body])
                 self.assert_admitted(sent)
-        # The registration endpoint crosses Core's membrane, so sign-in refuses a moved one.
-        # Client setup registers before and without the adapter; this pin cannot stop that.
+        # Both reviewed ceremonies present the advertised registration endpoint to the adapter.
         sent = request(AUTHORIZATION_SERVER, "authorization_server", issuer_evidence())
         self.assertEqual(
             sent.payload["document"]["public_document"]["registration_endpoint"],

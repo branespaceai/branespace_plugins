@@ -43,11 +43,10 @@
   `ai.branespace.integration.mcp`, and refuses requests for any other type.
   Core offers MCP Connections' generic adapter for the same type too, and that
   adapter does not pin Atlassian; the docs must keep telling users to choose
-  Atlassian's adapter at sign-in.
-- The adapter guards sign-in only. Core calls it when it normalizes metadata
-  for the sign-in ceremony; Core's client setup reads metadata and posts the
-  registration before that, without calling any adapter. Never describe the
-  adapter as guarding client registration.
+  Atlassian's adapter in the client-registration review and again for sign-in.
+- Under ADR-160, Core checks the two public metadata documents with the
+  selected adapter before posting a dynamic registration. Sign-in makes its
+  own reviewed adapter selection and repeats the metadata checks.
 - This plugin never reads, stores or transmits tokens or client
   registrations. Core's reviewed client setup, vault and OAuth ceremony own
   them.
@@ -97,8 +96,9 @@
   adds no scope rule: pinning Atlassian's 40 advertised scopes would refuse
   its real document whenever Atlassian adds an app. The README recommends
   **Request specific permissions** with Atlassian's advertised list kept as
-  filled in, because Core's sign-in request adds every advertised scope to
-  any named list, so a shorter list does not narrow it.
+  filled in. The browser review combines named defaults with current challenge
+  scopes (or the advertised scopes when none are challenged). The actual
+  initial grant can be narrower than this reviewed request.
 - OAuth only, proposed 2026-11-29, awaiting owner confirmation. Atlassian's
   admin-enabled API-token sign-in for the MCP server is not used.
 
