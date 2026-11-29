@@ -131,7 +131,7 @@ class RequestTranslationTests(unittest.TestCase):
                 parse_request(payload)
             self.assertNotIn("private", str(caught.exception))
 
-    def test_registration_declares_only_text_contextual_and_structured(self):
+    def test_registration_declares_codecs_without_static_model_compatibility(self):
         context = Mock()
         register_contracts(context)
         self.assertEqual(
@@ -139,7 +139,16 @@ class RequestTranslationTests(unittest.TestCase):
                 call.kwargs["contract_id"]
                 for call in context.declare_provider_contract.call_args_list
             },
-            {"model.infer.v1", "model.infer.contextual.v1", "model.infer.structured.v1"},
+            {
+                "model.infer.v1",
+                "model.infer.contextual.v1",
+                "model.infer.structured.v1",
+                "model.infer.tools.v1",
+                "model.infer.contextual_tools.v1",
+                "model.infer.contextual_tools.v2",
+                "model.infer.contextual_tools.v3",
+                "model.infer.contextual_tools.v4",
+            },
         )
         context.declare_model_tool_contract_compatibility.assert_not_called()
 

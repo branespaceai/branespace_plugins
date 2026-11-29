@@ -34,7 +34,8 @@ proposed on 2026-11-27, on 2026-11-28.
   accept any exact routable model ID entered by hand. No bundled model list.
 - One content-free model-card read, `GET /model/{author}/{slug}`, before
   preparation and before dispatch.
-- Not in this version: function tools, `model.embed`, image generation, Web
+- The 2026-11-30 function-tool extension is specified below.
+- Not in this version: `model.embed`, image generation, Web
   search, files, audio, video, streaming.
 
 ## Judgment calls
@@ -122,24 +123,15 @@ except the one marked "proposed 2026-11-28, awaiting owner confirmation".
   `provider.vllm`, so the largest admitted images (16 MiB in total) and long
   text fit after double base64 framing.
 
-## Core limitation and proposal: function tools
+## Reviewed function tools
 
-Core admits function-tool use only through `ModelToolContractCompatibility`
-facets for exact, static model IDs declared at registration (no wildcard, at
-most 256 staged values per plugin), and catalogue presence cannot create
-support. OpenRouter declares tool support per model (`supported_parameters`)
-and per endpoint, in a catalogue that changes without a plugin release, and
-routes tools to a supporting endpoint only as a best effort unless
-`provider.require_parameters` is set. Shipping a frozen list would go stale and
-claim more than it can prove, so no tool contract is declared.
-
-Proposal for a Core decision: let a model provider mark account-catalogue models
-whose provider metadata declares tool support as `unverified` tool candidates,
-bindable to an exact tools contract only after one explicit, reviewed synthetic
-compatibility check, recorded as an exact receipt bound to the provider release,
-connection and model, the way ADR-148 already treats native image and Web
-tools. Provider-required continuation state (for example reasoning details for
-some upstream models) would need its own bounded custody decision.
+Register only the implemented exact tool contracts. Core owns the operator's
+synthetic check and the exact-model compatibility receipt. A current card must
+list `tools` and the request must set `provider.require_parameters` at the
+privacy level selected for the connection. Keep each tool round stateless.
+Core's settled exchange may enter a fresh request as untrusted data at
+assistant priority. Preserve the separation between Engine instructions and
+exchange data. Return at most one native client-function proposal to Core.
 
 ## Core limitation and proposal: refusing a changed model before release
 
@@ -178,8 +170,9 @@ compare it after release.
   plugins (Core `branespace/app/runtime/desktop/catalog.py`), so this plugin is
   installed from a Registry once published (ADR-176), or for local development
   with `branespace plugins` and this repository as an explicit
-  `--plugin-source-root` (see README). Its connection is created in the Web
-  Shell's Settings.
+  `--plugin-source-root` (see README). First-run setup offers OpenRouter when
+  the package is installed or an explicit source root contains it. The Web Shell
+  also supports configuring its connection in Settings.
 
 ## R&D and release qualification
 

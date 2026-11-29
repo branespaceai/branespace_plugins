@@ -1,9 +1,9 @@
 # OpenRouter provider
 
 Connect Branespace to [OpenRouter](https://openrouter.ai), a service that offers
-models from many vendors through one API key. Source version **0.1.0** is an R&D
+models from many vendors through one API key. Source version **0.2.0** is an R&D
 candidate. It implements `model.infer.v1`, `model.infer.contextual.v1` (image
-input) and `model.infer.structured.v1` with OpenRouter's non-streaming,
+input), structured responses and reviewed function tools with OpenRouter's non-streaming,
 OpenAI-compatible Chat Completions API. Provider ID:
 `ai.branespace.provider.openrouter.default`.
 
@@ -12,10 +12,10 @@ been run against a live OpenRouter account; tests use synthetic responses only.
 
 ## Setup
 
-The native Branespace app installs only its bundled starter plugins, so this
-plugin cannot be installed from the app today. Once it is published to a
-Registry, it can be installed from there. For local development, stop any Core
-process using the home, then install, enable and activate the plugin with
+First-run setup offers OpenRouter when the package is installed or its source
+folder is available to Core. Registry publication is pending. To install from
+a checkout in a development home, stop any Core process using that home,
+then install, enable and activate the plugin with
 `branespace plugins`, passing this repository as an explicit
 `--plugin-source-root` alongside Core's `plugins` folder:
 
@@ -43,7 +43,8 @@ Every request goes to the fixed base URL `https://openrouter.ai/api/v1`. No othe
 host, custom endpoint, regional endpoint or proxy is accepted.
 
 - **Inference** (`POST /chat/completions`): the prompt text, attached images
-  (inline, base64), the selected model ID, an optional output limit, an optional
+  (inline, base64), the selected model ID, approved tool definitions and the
+  settled exchange on tool rounds, an optional output limit, an optional
   reasoning effort, the privacy routing limits below, and a switch that turns off
   OpenRouter's prompt compression. **OpenRouter forwards each request to a
   third-party model provider** that hosts the selected model; that provider's
@@ -56,7 +57,7 @@ host, custom endpoint, regional endpoint or proxy is accepted.
 
 Not sent: no `user` or `session_id` identifier, no app-attribution headers
 (`HTTP-Referer`, `X-OpenRouter-Title`, `X-Title`, `X-OpenRouter-Categories`), no
-presets, no web search, no tools, and no OpenRouter plugin other than the
+presets, no web search, no server-side tools, and no OpenRouter plugin other than the
 compression switch. Responses are returned to Core transiently; this plugin
 stores no prompts, outputs, headers or keys.
 
@@ -102,7 +103,7 @@ because they change the destination or add an effect behind the selected ID:
   searches the web.
 
 Web search is never requested: no `:online` suffix, `web` plugin,
-`web_search_options` or tools (so no `openrouter:web_search` server tool) are
+`web_search_options` or `openrouter:web_search` server tools are
 sent. A card that lists `web_search_options` or prices `web_search`, as many
 current models do, describes only that optional, separately priced search, so
 it is no reason to refuse the model. No card field marks a model that always
@@ -145,7 +146,8 @@ silently.
 
 **Reasoning effort** (connection default, overridable on a saved run profile) is
 sent only when the card's `reasoning.supported_efforts` lists that exact level.
-Reasoning text and reasoning details are discarded; only final text is returned.
+Reasoning stays inside the adapter. Core receives the assistant's answer or a
+single native proposal on a tool round.
 Reasoning tokens are still billed by OpenRouter although this plugin discards them.
 
 ## Structured results
@@ -179,12 +181,24 @@ There is no automatic retry. A timed-out request may still have been processed
 and billed. Free (`:free`) models have small per-minute and per-day request
 limits.
 
+## Function tools
+
+To use tools on a selected Profile, approve Core's one synthetic function call
+for the exact model, connection and contract. For each tool request the adapter
+checks the model card for `tools` and sets `provider.require_parameters` so
+OpenRouter selects an endpoint that supports the request. Your privacy routing
+settings also apply. A single native proposal goes back to Core for validation
+and any required approval. [OpenRouter tool calling](https://openrouter.ai/docs/guides/features/tool-calling)
+and [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection).
+
+Every tool round starts a fresh request. It includes Core's validated prior
+exchange as assistant-role data. Some routed endpoints need the original
+private reasoning blocks for native continuation. This adapter keeps reasoning
+inside the original call. [OpenRouter reasoning tokens](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens).
+
 ## Not provided
 
-Function-tool contracts are not advertised: Core accepts function-tool
-compatibility only for exact model IDs declared when the plugin registers, while
-OpenRouter declares tool support per model, and per endpoint, in a catalogue that
-changes without a plugin release. Embeddings are not provided yet, although
+Embeddings are not provided yet, although
 OpenRouter documents `POST /embeddings`: one embedding model can be served by
 several upstream providers, so a stable vector-space identity needs a pinned
 provider. Also not provided: image generation, web search, PDF, audio and video

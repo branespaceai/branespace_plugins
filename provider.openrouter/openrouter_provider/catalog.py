@@ -69,7 +69,7 @@ def image_support(card):
     return "image" in modalities
 
 
-def model_card(connection, model, timeout=10):
+def model_card(connection, model, timeout=10, *, tools=False):
     """OpenRouter's own lookup and alias resolution for the exact selected id."""
     raw = api.request_json(
         connection=connection,
@@ -81,7 +81,8 @@ def model_card(connection, model, timeout=10):
     if type(card) is not dict or not routable_model_id(card.get("id")):
         raise OpenRouterProviderError()
     context_facts(card)
-    if refused(card):
+    parameters = card.get("supported_parameters")
+    if refused(card) or (tools and (type(parameters) is not list or "tools" not in parameters)):
         raise OpenRouterHttpTransportError("request_rejected")
     return card
 

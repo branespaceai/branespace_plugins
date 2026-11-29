@@ -20,6 +20,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
 )
 from branespace.plugin_api.model_context import image_free_messages
 
+from openrouter_provider import tools
 from openrouter_provider.api import (
     PLUGIN_ID,
     PROVIDER_ID,
@@ -81,7 +82,9 @@ def parse_request(payload):
     try:
         if not isinstance(payload, Mapping):
             raise OpenRouterProviderError()
-        if "result_schema" in payload:
+        if tools.TOOL_FIELDS.intersection(payload):
+            parsed = tools.parse(payload)
+        elif "result_schema" in payload:
             parsed = ModelInferenceStructuredRequest.from_payload(payload)
         elif any(block.get("type") == "artifact" for block in payload.get("input", ())):
             parsed = ContextualModelInferenceRequest.from_payload(payload)
@@ -110,6 +113,8 @@ def parse_request(payload):
         generation = value.get("generation", {})
         if "max_output_tokens" in generation:
             native["max_completion_tokens"] = generation["max_output_tokens"]
+        if tools.TOOL_FIELDS.intersection(value):
+            native.update(tools.chat_fields(value, native["messages"]))
         return parsed, native
     except ValueError, TypeError, KeyError, AttributeError, RecursionError:
         raise OpenRouterProviderError() from None
@@ -117,6 +122,8 @@ def parse_request(payload):
 
 def with_preferences(native, settings):
     preferences = provider_preferences(settings)
+    if "tools" in native:
+        preferences["require_parameters"] = True
     return native | {"provider": preferences} if preferences else native
 
 
@@ -125,7 +132,7 @@ def native_request(payload, settings):
     return parsed, with_preferences(native, settings)
 
 
-def response_message(raw, aliases):
+def response_message(raw, aliases, *, tool_request=False):
     if type(raw) is not dict:
         raise OpenRouterProviderError()
     if raw.get("error") is not None:
@@ -147,7 +154,11 @@ def response_message(raw, aliases):
     message, reason = choice.get("message"), choice.get("finish_reason")
     if type(message) is not dict or message.get("role") != "assistant":
         raise OpenRouterProviderError()
-    if any(message.get(field) for field in UNSUPPORTED_OUTPUT):
+    if any(
+        message.get(field)
+        for field in UNSUPPORTED_OUTPUT
+        if field != "tool_calls" or not tool_request
+    ):
         raise OpenRouterProviderError()
     return message, reason
 
@@ -165,9 +176,12 @@ def message_text(message):
 
 
 def translate_response(raw, parsed, *, response_model_ids):
-    """Return final text only; reasoning and its details stay inside the adapter."""
+    """Translate the selected contract output and keep private reasoning in the adapter."""
     try:
-        message, reason = response_message(raw, response_model_ids)
+        tool_request = bool(tools.TOOL_FIELDS.intersection(parsed.payload))
+        message, reason = response_message(raw, response_model_ids, tool_request=tool_request)
+        if tool_request:
+            return tools.response(parsed.payload, message, reason, message_text(message))
         if reason not in ("stop", "length", "content_filter"):
             raise OpenRouterProviderError()
         text = message_text(message)
@@ -214,6 +228,7 @@ def register_contracts(context, provider_id=PROVIDER_ID):
         (MODEL_INFER_CONTRACT_ID, MODEL_INFER_CONTRACT_DIGEST),
         (MODEL_INFER_CONTEXTUAL_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST),
         (MODEL_INFER_STRUCTURED_CONTRACT_ID, MODEL_INFER_STRUCTURED_CONTRACT_DIGEST),
+        *tools.TOOL_CONTRACTS,
     ):
         context.declare_provider_contract(
             provider_id=provider_id,

@@ -49,14 +49,14 @@ def prepared_context(payload, *, prepared_card=None):
 
 
 class RegistrationTests(unittest.TestCase):
-    def test_inert_registration_matches_manifest_and_claims_no_tools(self):
+    def test_inert_registration_matches_manifest_and_claims_no_static_model(self):
         ctx = Mock()
         with patch.object(api, "run_openrouter_http_transport_process") as send:
             runtime.register(ctx)
         send.assert_not_called()
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["entrypoints"]["python"], "openrouter_provider.runtime:register")
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(manifest["version"], "0.2.0")
         declared = {
             (ref["contract_id"], ref["contract_digest"])
             for capability in manifest["capabilities"]["provides"]

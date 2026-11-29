@@ -26,13 +26,13 @@ def _tokens(value, *, required):
     return value
 
 
-def _vision(row):
+def _llm_capabilities(row):
     capabilities = row.get("capabilities")
     if capabilities is None:
-        return False
+        return False, False
     if type(capabilities) is not dict or type(capabilities.get("vision", False)) is not bool:
         raise LmStudioProviderError()
-    return capabilities.get("vision", False)
+    return capabilities.get("vision", False), capabilities.get("trained_for_tool_use") is True
 
 
 def model_instances(connection, timeout=10):
@@ -56,7 +56,7 @@ def model_instances(connection, timeout=10):
             raise LmStudioProviderError()
         served = kind in SERVED_TYPES
         maximum = _tokens(row.get("max_context_length"), required=False) if served else None
-        vision = _vision(row) if kind == "llm" else False
+        vision, trained_for_tools = _llm_capabilities(row) if kind == "llm" else (False, False)
         for item in loaded:
             if (
                 type(item) is not dict
@@ -73,6 +73,7 @@ def model_instances(connection, timeout=10):
                 "key": row["key"],
                 "type": kind,
                 "vision": vision,
+                "trained_for_tools": trained_for_tools,
                 "context_length": _tokens(length, required=kind == "llm") if served else None,
                 "max_context_length": maximum,
             }
@@ -85,9 +86,9 @@ def model_instances(connection, timeout=10):
     }
 
 
-def require_instance(instances, model, kind):
+def require_instance(instances, model, kind, *, tools=False):
     item = instances.get(model) if valid_model_id(model) else None
-    if item is None or item["type"] != kind:
+    if item is None or item["type"] != kind or (tools and not item["trained_for_tools"]):
         # Not loaded, or another kind of model: fail before any content is sent.
         raise LmStudioHttpTransportError("resource_unavailable")
     return item

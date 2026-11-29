@@ -79,7 +79,7 @@ def handle_model_infer(request, context):
         return failure("access_denied")
     try:
         model = native["model"]
-        card = model_card(connection, model)
+        card = model_card(connection, model, tools="tools" in native)
         if not prepared:
             native = with_preferences(native, settings)
             apply_effort(native, card, requested_reasoning_effort(context, settings))

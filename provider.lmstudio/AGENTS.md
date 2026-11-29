@@ -41,7 +41,7 @@ proposed 2026-11-28, awaiting owner confirmation.
 3. Metadata comes from `GET /api/v1/models` (LM Studio 0.4.0 or newer). The
    OpenAI-compatible `GET /v1/models` is unused: its response shape is not
    documented.
-4. No function tools; see the Core limitation below.
+4. The 2026-11-30 function-tool extension uses the loaded instance and Core review below.
 5. Images follow `capabilities.vision`: without it, text is sent with Core's
    notice and image-only requests are rejected unsent. LM Studio documents no
    image error, so there is no post-dispatch image fallback.
@@ -70,17 +70,14 @@ proposed 2026-11-28, awaiting owner confirmation.
     conservative sizing against the loaded `context_length`, committed to the
     preprocessing identity.
 
-## Core limitation and proposal
+## Reviewed function tools
 
-Function tools: Core's `ModelToolContractCompatibility` requires an exact,
-non-wildcard model ID declared at inert registration, and ADR-159 rules that
-catalog presence cannot create tool support. LM Studio's models are whatever the
-user has loaded, so no static ID can be declared honestly. Proposal for an
-ADR-159/131 amendment: let a provider report tool-contract support per exact
-target in its content-free options result (as ADR-071's 2026-11-25 clarification
-does for `supports_image_input`), from live evidence such as LM Studio's
-`capabilities.trained_for_tool_use`, re-checked before every dispatch and
-without granting authority.
+Register only the implemented exact contracts. Core owns the operator's synthetic
+check and the exact-model compatibility receipt. Read current loaded instances
+before preparation and dispatch. Require the exact LLM instance and an explicit
+`capabilities.trained_for_tool_use` value of true for each tool request. Native
+function messages carry Core's settled exchange. Keep Engine instructions separate
+from exchange data and return at most one native proposal to Core.
 
 ## Verification
 

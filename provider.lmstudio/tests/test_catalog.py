@@ -58,12 +58,23 @@ class CatalogTests(unittest.TestCase):
                 "key": MODEL,
                 "type": "llm",
                 "vision": True,
+                "trained_for_tools": True,
                 "context_length": 8192,
                 "max_context_length": 32768,
             },
         )
         self.assertEqual(found["publisher/two-copies:2"]["key"], "publisher/two-copies")
         self.assertEqual(found[EMBEDDING_MODEL]["type"], "embedding")
+
+    def test_only_an_explicit_true_flag_supports_tool_requests(self):
+        for capabilities in ({}, {"trained_for_tool_use": "true"}, {"trained_for_tool_use": False}):
+            with self.subTest(capabilities=capabilities):
+                row = llm() | {"capabilities": capabilities}
+                found = instances(row)
+                self.assertFalse(found[MODEL]["trained_for_tools"])
+                self.assertEqual(discovery.require_instance(found, MODEL, "llm"), found[MODEL])
+                with self.assertRaises(discovery.LmStudioHttpTransportError):
+                    discovery.require_instance(found, MODEL, "llm", tools=True)
 
     def test_context_facts_report_the_loaded_allocation_without_a_revision(self):
         facts = discovery.context_facts(instances(llm())[MODEL])

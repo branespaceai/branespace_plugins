@@ -469,7 +469,9 @@ request = urllib.request.Request(
 real_popen = subprocess.Popen
 def launch(*args, **kwargs):
     process = real_popen(*args, **kwargs)
-    pathlib.Path(pid_path).write_text(str(process.pid), encoding="ascii")
+    pending = pathlib.Path(pid_path).with_suffix(".pending")
+    pending.write_text(str(process.pid), encoding="ascii")
+    pending.replace(pid_path)
     return process
 module.subprocess.Popen = launch
 module.run_openrouter_http_transport_process(request, timeout=30)

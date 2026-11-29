@@ -76,7 +76,7 @@ def prepare_model_request(request, context):
     connection = context.require_default_connection(CONNECTION_TYPE)
     settings = require_settings(connection.settings)
     _, native = native_request(request.payload, settings)
-    card = model_card(connection, native["model"])
+    card = model_card(connection, native["model"], tools="tools" in native)
     apply_effort(native, card, requested_reasoning_effort(context, settings))
     native = select_image_input(native, card)
     return prepared_native_model_request(

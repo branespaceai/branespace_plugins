@@ -14,6 +14,7 @@ from branespace.plugin_api.runtime.provider_failure_v1 import CapabilityProvider
 from fixtures import EMBEDDING_MODEL, MODEL, artifact, catalog, embedder, llm, request
 from test_embedding import request as embedding_request
 from test_embedding import space
+from tool_fixtures import ALIAS, native_call, tool_request
 
 from lmstudio_provider.context import prepare_model_request
 from lmstudio_provider.embedding import handle_model_embed
@@ -54,6 +55,11 @@ class Handler(BaseHTTPRequestHandler):
                 ],
                 "usage": {"prompt_tokens": 57, "completion_tokens": 2, "total_tokens": 59},
             }
+            if self.server.reply_with_tool:
+                value["choices"][0].update(
+                    message={"role": "assistant", "content": None, "tool_calls": [native_call()]},
+                    finish_reason="tool_calls",
+                )
         elif route == ("POST", "/v1/embeddings"):
             value = {
                 "object": "list",
@@ -83,6 +89,7 @@ def lmstudio(models=None):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server.observed, server.models = [], models or catalog()
+    server.reply_with_tool = False
     thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True)
     thread.start()
     try:
@@ -115,6 +122,39 @@ def prepared_dispatch(ctx, prepared):
 
 
 class HttpRuntimeTests(unittest.TestCase):
+    def test_loaded_tool_model_receives_only_the_prepared_native_request(self):
+        with lmstudio() as (server, url):
+            server.reply_with_tool = True
+            ctx, _ = context_for(url)
+            core = SimpleNamespace(payload=tool_request(4))
+            prepared = prepare_model_request(core, ctx)
+            prepared_dispatch(ctx, prepared)
+            result = handle_model_infer(core, ctx)
+            ctx.consume_prepared_model_request.assert_called_once()
+        self.assertEqual([row[0] for row in server.observed], ["GET", "GET", "POST"])
+        sent = server.observed[-1][3]
+        self.assertEqual(sent, json.loads(native_request_bytes(prepared.native_request)))
+        self.assertEqual(sent["tools"][-1]["function"]["name"], ALIAS)
+        self.assertEqual(
+            result,
+            {
+                "schema_version": 2,
+                "response_kind": "tool_proposal",
+                "proposal": {"tool_alias": ALIAS, "arguments_json": '{"count":2}'},
+            },
+        )
+
+    def test_model_losing_tool_support_after_preparation_gets_no_content(self):
+        with lmstudio() as (server, url):
+            ctx, _ = context_for(url)
+            core = SimpleNamespace(payload=tool_request())
+            prepared = prepare_model_request(core, ctx)
+            prepared_dispatch(ctx, prepared)
+            server.models["models"][0]["capabilities"]["trained_for_tool_use"] = False
+            result = handle_model_infer(core, ctx)
+        self.assertEqual(result.code.value, "resource_unavailable")
+        self.assertEqual([row[0] for row in server.observed], ["GET", "GET"])
+
     def test_preparation_dispatch_and_embedding_use_one_scoped_local_server(self):
         with lmstudio() as (server, url):
             configuration = json.dumps(

@@ -67,7 +67,9 @@ def prepare_model_request(request, context):
 
     _, native = native_request(request.payload)
     connection = context.require_default_connection(CONNECTION_TYPE)
-    instance = require_instance(model_instances(connection), native["model"], "llm")
+    instance = require_instance(
+        model_instances(connection), native["model"], "llm", tools="tools" in native
+    )
     native, alternative, (tokens, kind, method) = measure_image_input(
         native,
         without_images(native),

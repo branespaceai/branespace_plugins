@@ -85,7 +85,9 @@ def handle_model_infer(request, context):
         connection = context.require_default_connection(CONNECTION_TYPE)
         model = native["model"]
         # A fresh read immediately before disclosure: the model must still be loaded.
-        instance = require_instance(model_instances(connection), model, "llm")
+        instance = require_instance(
+            model_instances(connection), model, "llm", tools="tools" in native
+        )
         alternative = without_images(native)
         if has_images(native) and alternative is None and not instance["vision"]:
             # Image-only input for a model without reported vision: nothing is sent.

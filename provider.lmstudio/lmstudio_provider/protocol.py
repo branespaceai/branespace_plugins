@@ -20,6 +20,7 @@ from branespace.plugin_api.contracts.models.infer_v1 import (
 )
 from branespace.plugin_api.model_context import image_free_messages
 
+from lmstudio_provider import tools
 from lmstudio_provider.api import PLUGIN_ID, PROVIDER_ID, LmStudioProviderError, valid_model_id
 from lmstudio_provider.structured import (
     MODEL_INFER_STRUCTURED_CONTRACT_DIGEST,
@@ -77,7 +78,9 @@ def native_request(payload):
     try:
         if not isinstance(payload, Mapping):
             raise LmStudioProviderError()
-        if "result_schema" in payload:
+        if tools.TOOL_FIELDS.intersection(payload):
+            parsed = tools.parse(payload)
+        elif "result_schema" in payload:
             parsed = ModelInferenceStructuredRequest.from_payload(payload)
         else:
             parsed = _parse_base(payload)
@@ -96,6 +99,8 @@ def native_request(payload):
             native["max_tokens"] = generation["max_output_tokens"]
         if isinstance(parsed, ModelInferenceStructuredRequest):
             native["response_format"] = structured_format(parsed)
+        if tools.TOOL_FIELDS.intersection(value):
+            native.update(tools.chat_fields(value, native["messages"]))
         return parsed, native
     except ValueError, TypeError, KeyError, AttributeError, RecursionError:
         raise LmStudioProviderError() from None
@@ -121,7 +126,7 @@ def response_message(raw, expected_model, response_model_ids=None):
     ):
         raise LmStudioProviderError()
     choice = raw["choices"][0]
-    if type(choice) is not dict or choice.get("index", 0) != 0:
+    if type(choice) is not dict or choice.get("index", 0) != 0 or choice.get("error") is not None:
         raise LmStudioProviderError()
     message, reason = choice.get("message"), choice.get("finish_reason")
     if type(message) is not dict or message.get("role") != "assistant":
@@ -136,7 +141,8 @@ def translate_response(raw, parsed, *, response_model_ids=None):
         message, reason = response_message(
             raw, selected_model_id(parsed.payload), response_model_ids
         )
-        # No tools are ever sent, so a tool call is never an admissible answer.
+        if tools.TOOL_FIELDS.intersection(parsed.payload):
+            return tools.response(parsed.payload, message, reason, message.get("content"))
         if message.get("tool_calls") or reason not in ("stop", "length", "content_filter"):
             raise LmStudioProviderError()
         text = message.get("content")
@@ -178,6 +184,7 @@ def register_contracts(context, provider_id=PROVIDER_ID):
         (MODEL_INFER_CONTRACT_ID, MODEL_INFER_CONTRACT_DIGEST),
         (MODEL_INFER_CONTEXTUAL_CONTRACT_ID, MODEL_INFER_CONTEXTUAL_CONTRACT_DIGEST),
         (MODEL_INFER_STRUCTURED_CONTRACT_ID, MODEL_INFER_STRUCTURED_CONTRACT_DIGEST),
+        *tools.TOOL_CONTRACTS,
     ):
         context.declare_provider_contract(
             provider_id=provider_id,

@@ -2,12 +2,12 @@
 
 Connect Branespace to the **LM Studio server already running on this computer**.
 This plugin supports text inference, image understanding with models that LM
-Studio reports as vision-capable, schema-validated structured responses and
+Studio reports as vision-capable, schema-validated structured responses, reviewed function tools and
 text embeddings. It uses Branespace's ordinary scoped connections, capability
 permissions and model-aware context preparation.
 
 This is an independent plugin. It is not made or endorsed by LM Studio. It is an
-R&D candidate (version 0.1.0) and **has not been run against a real LM Studio
+R&D candidate (version 0.2.0) and **has not been run against a real LM Studio
 server**: its checks use synthetic responses shaped like LM Studio's documentation.
 
 ## What leaves this computer
@@ -37,10 +37,9 @@ plugin can detect:
 2. Start the server from LM Studio's Developer tab or with `lms server start`.
    LM Studio's examples use port 1234.
 3. Load the models you want to use, in LM Studio or with `lms load`.
-4. Install, enable and activate this plugin. Branespace's app installs only its
-   bundled starter plugins; this plugin is not one of them and is not part of
-   onboarding. It has not been published to a Registry; once it is, it can be
-   installed from there. For local development, use `branespace plugins` with
+4. First-run setup offers LM Studio when the package is installed or its source
+   folder is available to Core. Registry publication is pending. To install
+   from a checkout in a development home, use `branespace plugins` with
    this folder's parent as an explicit `--plugin-source-root` alongside Core's
    `plugins` folder. Here `BRANESPACE_CORE` is Core's checkout and
    `BRANESPACE_PLUGINS` is this repository:
@@ -151,13 +150,19 @@ context has not been checked; if it truncates, the vector covers only part of
 the text. Returned vectors are checked, restored to input order and normalized
 to unit length. No model call is made to guess dimensions.
 
+## Function tools
+
+Approve Core's one synthetic function call to check the selected Profile's
+model, connection and contract. The adapter checks that the exact instance is
+loaded and its model reports `capabilities.trained_for_tool_use` before
+preparation and dispatch. It sends Core's selected function definitions and
+settled exchange to that loopback server and returns a single native proposal
+to Core for validation and any required approval.
+[LM Studio tool use](https://lmstudio.ai/docs/developer/openai-compat/tools) and
+[model listing](https://lmstudio.ai/docs/developer/rest/list).
+
 ## Not provided
 
-- **Function tools.** Branespace currently accepts function-tool support only as
-  exact model identifiers declared when the plugin registers. LM Studio's models
-  are whatever you have loaded, and LM Studio's per-model `trained_for_tool_use`
-  flag is live list data, which Branespace does not accept as tool support. See
-  AGENTS.md for the proposal.
 - Streaming, reasoning controls, LM Studio's Responses, Decisions and native chat
   endpoints, its Anthropic-compatible endpoint, MCP and model management.
 

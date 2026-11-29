@@ -24,6 +24,7 @@ from fixtures import (
     loopback_pins,
     vision_request,
 )
+from tool_fixtures import ALIAS, native_call, tool_request
 
 from openrouter_provider import runtime, transport
 from openrouter_provider.catalog import resolve_account_catalog
@@ -47,9 +48,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/api/v1/models/user?limit=256":
             value = {"data": [card(), card(id="openrouter/auto")], "total_count": 2}
         elif self.command == "GET" and self.path == "/api/v1/model/" + MODEL:
-            value = {"data": card()}
+            value = {"data": self.server.selected_card}
         elif self.command == "POST" and self.path == "/api/v1/chat/completions":
-            value = completion("fixture answer", model=CANONICAL)
+            value = self.server.answer
         else:
             self.send_error(404)
             return
@@ -69,6 +70,8 @@ def openrouter_like_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server.observed = []
+    server.selected_card = card()
+    server.answer = completion("fixture answer", model=CANONICAL)
     thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True)
     thread.start()
     try:
@@ -90,6 +93,51 @@ def openrouter_like_server():
 
 
 class HttpRuntimeTests(unittest.TestCase):
+    def test_checked_model_tool_request_uses_current_card_and_required_parameters(self):
+        with openrouter_like_server() as server:
+            server.selected_card = card(supported_parameters=["max_completion_tokens", "tools"])
+            server.answer = completion(
+                None, "tool_calls", model=CANONICAL, tool_calls=[native_call()]
+            )
+            ctx = context()
+            core = SimpleNamespace(payload=tool_request(4))
+            prepared = runtime.prepare_model_request(core, ctx)
+            custody = NativeModelRequestCustody(prepared)
+            ctx.model_request_prepared = True
+            ctx.consume_prepared_model_request = custody.consume
+            result = runtime.handle_model_infer(core, ctx)
+            custody.require_consumed()
+        self.assertEqual([row[0] for row in server.observed], ["GET", "GET", "POST"])
+        sent = server.observed[-1][3]
+        self.assertEqual(sent, json.loads(native_request_bytes(prepared.native_request)))
+        self.assertEqual(
+            sent["provider"], {"data_collection": "deny", "zdr": True, "require_parameters": True}
+        )
+        self.assertEqual(sent["tools"][-1]["function"]["name"], ALIAS)
+        self.assertEqual(sent["plugins"], [{"id": "context-compression", "enabled": False}])
+        self.assertEqual(
+            result,
+            {
+                "schema_version": 2,
+                "response_kind": "tool_proposal",
+                "proposal": {"tool_alias": ALIAS, "arguments_json": '{"count":2}'},
+            },
+        )
+
+    def test_card_losing_tools_after_preparation_refuses_without_chat(self):
+        with openrouter_like_server() as server:
+            server.selected_card = card(supported_parameters=["tools"])
+            ctx = context()
+            core = SimpleNamespace(payload=tool_request())
+            custody = NativeModelRequestCustody(runtime.prepare_model_request(core, ctx))
+            ctx.model_request_prepared = True
+            ctx.consume_prepared_model_request = custody.consume
+            server.selected_card = card(supported_parameters=[])
+            result = runtime.handle_model_infer(core, ctx)
+            custody.require_consumed()
+        self.assertEqual(result.code.value, "request_rejected")
+        self.assertEqual([row[0] for row in server.observed], ["GET", "GET"])
+
     def test_catalogue_preparation_and_dispatch_cross_the_real_child(self):
         with openrouter_like_server() as server:
             ctx = context()
