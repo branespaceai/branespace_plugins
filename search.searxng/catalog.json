@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.searxng",
+  "summary": "Give agents web search results from a SearXNG instance that you run or choose.",
+  "description": "Sends each search query to the SearXNG metasearch instance at the address you configure, by default one on this computer. The instance passes the query on to the search engines it is set up to use, so queries leave this computer. Returns up to eight result links and a short answer made only from the results' titles and snippets. Configure a SearXNG connection, select this search provider in a compatible profile and authorize its use. It needs no account or API key, but the instance must have JSON output enabled in its settings.yml. A self-hosted instance is recommended: public instances commonly disable JSON output or block automated requests. Independent plugin, not made or endorsed by the SearXNG project, and not yet run against a real SearXNG instance."
+}
