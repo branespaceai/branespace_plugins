@@ -53,6 +53,25 @@ describe("the scene described for a model", () => {
     expect(page(assembly, 1).box_placement).toBeUndefined();
   });
 
+  it("measures face, edge and corner contact on the pending page using the unrounded box bounds", () => {
+    const part = (id: string, x: number, y: number, z = 5) => box(id, {
+      transform: { ...IDENTITY, position: [x, y, z] },
+      params: { ...defaults(PRIMITIVES.box.params), width: 4, length: 4, height: 50 },
+    });
+    const support = box("base", { params: { ...defaults(PRIMITIVES.box.params), width: 40, length: 40, height: 5 } });
+    const assembly = scene(support, part("insetX", -18, 0), part("insetY", 0, 18),
+      part("edge", -22, 0), part("corner", 22, 22), part("outside", 22.00001, 0),
+      part("above", 0, 18, 5.00001), { ...part("turned", 0, 0), transform: { ...IDENTITY, position: [0, 0, 5], rotation: [0, 0, 30] } });
+    const page = JSON.parse(scenePage(assembly, 0, 0, [], {}, "Parts"));
+    expect(page.box_placement).toContain("inset its center");
+    expect(page.box_top_contacts).toEqual([
+      { below: 0, above: 1, overlap_xy: [4, 4] }, { below: 0, above: 2, overlap_xy: [4, 4] },
+      { below: 0, above: 3, overlap_xy: [0, 4] }, { below: 0, above: 4, overlap_xy: [0, 0] },
+    ]);
+    expect(JSON.parse(scenePage(assembly, 0, 1, [], {}, "Parts")).box_top_contacts).toEqual([]);
+    expect(JSON.parse(scenePage(assembly, 0, 0, [], {})).box_top_contacts).toBeUndefined();
+  });
+
   it("measures an object after its modifiers", () => {
     const stretched = box("n1", { modifiers: [{ type: "modifier", id: "m1", kind: "stretch", enabled: true, params: { stretch: 1 }, extraParams: {}, extra: {} }] });
     const entry = described(scene(stretched)).objects[0];

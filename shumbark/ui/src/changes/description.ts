@@ -30,7 +30,7 @@ function chosen(specs: readonly ParamSpec[], params: ParamValues): ParamValues {
   return Object.fromEntries(Object.entries(params).filter(([key, value]) => specs.find((spec) => spec.key === key)?.default !== value).map(([key, value]) => [key, typeof value === "number" ? round(value) : value]));
 }
 
-function boundsOf(scene: Scene, node: GeometryNode) {
+function worldBounds(scene: Scene, node: GeometryNode) {
   if (node.type === "particles") return undefined;
   const bounds = nodeBounds(node);
   if (!bounds) return undefined;
@@ -38,7 +38,7 @@ function boundsOf(scene: Scene, node: GeometryNode) {
   for (let index = 0; index < 8; index += 1) {
     box.expandByPoint(corner.set(index & 1 ? bounds.max[0] : bounds.min[0], index & 2 ? bounds.max[1] : bounds.min[1], index & 4 ? bounds.max[2] : bounds.min[2]).applyMatrix4(matrix));
   }
-  return { min: point(box.min.toArray()), max: point(box.max.toArray()), ...(node.skin || node.warps?.length ? { approximate: true } : {}) };
+  return box;
 }
 
 /** Which of its values have keys: a change set cannot change those. */
@@ -53,7 +53,7 @@ function keyedOf(node: ObjectNode): string[] {
   ];
 }
 
-function objectEntry(scene: Scene, stored: Scene, node: ObjectNode): Record<string, unknown> {
+function objectEntry(scene: Scene, stored: Scene, node: ObjectNode, box = isGeometry(node) ? worldBounds(scene, node) : undefined): Record<string, unknown> {
   const own = nodeById(stored, node.id) as ObjectNode;
   const world = worldMatrix(scene, node.id).elements;
   const params = "params" in node ? chosen(paramSpecs(node), node.params) : {};
@@ -66,7 +66,7 @@ function objectEntry(scene: Scene, stored: Scene, node: ObjectNode): Record<stri
     ...(node.type === "group" ? { open: node.open } : {}),
     transform: { position: point(node.transform.position), rotation: point(node.transform.rotation), scale: point(node.transform.scale) },
     ...(node.parent === undefined && !node.motion ? {} : { world_position: point([world[12]!, world[13]!, world[14]!]) }),
-    ...(isGeometry(node) ? geometryEntry(scene, node) : {}),
+    ...(isGeometry(node) ? geometryEntry(node, box) : {}),
     ...(Object.keys(params).length ? { params } : {}),
     ...(instance ? { instance: instance.group, ...(instance.reference ? { reference: true } : {}) } : {}),
     ...(motion.length ? { controllers: Object.fromEntries(motion) } : {}),
@@ -74,8 +74,8 @@ function objectEntry(scene: Scene, stored: Scene, node: ObjectNode): Record<stri
   };
 }
 
-function geometryEntry(scene: Scene, node: GeometryNode): Record<string, unknown> {
-  const bounds = boundsOf(scene, node);
+function geometryEntry(node: GeometryNode, box?: Box3): Record<string, unknown> {
+  const bounds = box && { min: point(box.min.toArray()), max: point(box.max.toArray()), ...(node.skin || node.warps?.length ? { approximate: true } : {}) };
   const modifiers = node.modifiers.map((entry) => (entry.type === "modifier"
     ? { id: entry.id, kind: entry.kind, ...(entry.enabled ? {} : { enabled: false }), ...chosenParams(modifierSpecs(entry), entry.params) }
     : { id: entry.id, kind: entry.kind, foreign: true }));
@@ -107,21 +107,54 @@ function fitting(entries: readonly Record<string, unknown>[], room: number): { k
   return { kept, spent };
 }
 
+interface PageBox { index: number; bounds: Box3 }
+
+function plainTranslatedBox(node: Scene["nodes"][number]) {
+  return node.type === "primitive" && node.kind === "box" && !node.parent && !node.offset && !node.motion
+    && !node.instance && !node.skin && !node.warps?.length && !node.modifiers.length
+    && node.transform.rotation.every(angle => angle === 0) && node.transform.scale.every(scale => scale === 1);
+}
+
+/** The unrounded world bounds are exact for these boxes. Indices address the current page's objects. */
+function boxTopContacts(boxes: PageBox[]) {
+  const contacts = [];
+  for (const lower of boxes) {
+    for (const upper of boxes) {
+      if (upper.bounds.min.z !== lower.bounds.max.z) continue;
+      const x = Math.min(lower.bounds.max.x, upper.bounds.max.x) - Math.max(lower.bounds.min.x, upper.bounds.min.x);
+      const y = Math.min(lower.bounds.max.y, upper.bounds.max.y) - Math.max(lower.bounds.min.y, upper.bounds.min.y);
+      if (x >= 0 && y >= 0) contacts.push({ below: lower.index, above: upper.index, overlap_xy: [x, y] });
+    }
+  }
+  return contacts;
+}
+
 /** An addressable slice of the open scene. Skip vertex buffers and file contents. */
 export function scenePage(stored: Scene, frame: number, offset: number, selection: readonly string[], view: unknown, preview?: string): string {
   const scene = sceneAt(stored, frame);
   const nodes = scene.nodes.slice(offset, offset + 12);
-  const objects = nodes.map(node => {
-    const entry = isObject(node) ? objectEntry(scene, stored, node) : {id:node.id,name:node.name,type:"foreign"};
+  const boxes: PageBox[] = [];
+  const objects = nodes.map((node, index) => {
+    const bounds = isGeometry(node) ? worldBounds(scene, node) : undefined;
+    if (preview && bounds && plainTranslatedBox(node)
+      && bounds.min.x < bounds.max.x && bounds.min.y < bounds.max.y && bounds.min.z < bounds.max.z) {
+      boxes.push({ index, bounds });
+    }
+    const entry = isObject(node) ? objectEntry(scene, stored, node, bounds) : {id:node.id,name:node.name,type:"foreign"};
     return JSON.stringify(entry).length < 550 ? entry : {id:node.id,name:node.name.slice(0,120),type:node.type};
   });
   return JSON.stringify({name:scene.name, units:scene.units, up:"z", frame, selection:selection.slice(0,16), view, preview,
     ...(offset === 0 ? {
       box_placement: "A new box has its pivot at the center of its base. Without rotation or scaling, width spans X, "
         + "length spans Y, and height extends from base Z to base Z + height. To stack positive-height boxes, place "
-        + "the upper base at the lower top with overlapping X and Y footprints. A support at Z=20 with height 4 "
-        + "ends at Z=24. A part resting on it starts at Z=24. Check world-space bounds.min and bounds.max for contact.",
+        + "the upper base at the lower top. For a thin upright flush with an edge, inset its center by half its "
+        + "thickness toward the support's center. A support spanning Y=-20 to 20 carries a thickness-4 upright "
+        + "at Y=-18 or 18. Its base starts at Z=24 if the support starts at Z=20 and has height 4. "
+        + "Verify the pending bounds: on each of X and Y, min(maxima) - max(minima) must be strictly positive. "
+        + "Zero means only an edge or a point touches. In a preview, box_top_contacts gives below/above indices in this page and the "
+        + "X/Y overlap for touching plain, translated boxes.",
     } : {}),
+    ...(preview ? { box_top_contacts: boxTopContacts(boxes) } : {}),
     materials:scene.materials.slice(0,12).map(m=>({id:m.id,name:m.name.slice(0,90)})),
     objects, next:offset+nodes.length<scene.nodes.length ? offset+nodes.length : null});
 }

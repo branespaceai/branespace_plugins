@@ -55,6 +55,9 @@ lists every change for them in plain words.
 - **Place things by their bounds.** Each object's `bounds` give where it is in
   the world after its modifiers, with Z up. Put new things in relation to them.
   An object marked `approximate` is bent by something, and may reach further.
+  To rest one upright box on another, put its bottom at the support's top and
+  inset its center from the edge by half its thickness. Verify positive overlap
+  on both horizontal axes. Zero overlap on either axis gives zero supporting area.
 - **Use real units for light.** Prefer `lumens`, `candela` or `lux` and `kelvin`
   to a bare multiplier, and a Daylight (`sun`) by month, day, hour and latitude
   for sunlight. With real lights set `physical_camera` true and an `ev`.

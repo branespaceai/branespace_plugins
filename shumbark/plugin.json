@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.shumbark",
   "name": "Shumbark Studio 3D",
-  "version": "0.0.54",
+  "version": "0.0.55",
   "type": "feature",
   "entrypoints": {
     "python": "agent_tools:register"

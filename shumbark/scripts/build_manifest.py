@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from agent_tools import contract  # noqa: E402
 
 MANIFEST_PATH = ROOT / "plugin.json"
-VERSION = "0.0.54"
+VERSION = "0.0.55"
 PLUGIN_ID = "ai.branespace.shumbark"
 PLUGIN_NAME = "Shumbark Studio 3D"
 # Core keeps a view type's declaration fixed for its id in every home that activated it: the
