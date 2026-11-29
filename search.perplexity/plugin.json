@@ -1,0 +1,58 @@
+{
+  "id": "ai.branespace.search.perplexity",
+  "name": "Perplexity Search",
+  "version": "0.1.0",
+  "type": "provider",
+  "entrypoints": {
+    "python": "perplexity_search_provider:register"
+  },
+  "runtime_artifacts": [
+    "perplexity_search_provider.py",
+    "branespace_perplexity_http_transport.py"
+  ],
+  "capabilities": {
+    "provides": [
+      {
+        "name": "web.search",
+        "risk_class": "high",
+        "contract_references": [
+          {
+            "steward_plugin_id": "ai.branespace.core.tools",
+            "contract_id": "web.search.v1",
+            "contract_digest": "sha256:9e8298d087b08ca3f51e9a92ded965a5bdf2d4db119a26051c902740246a9f4f"
+          }
+        ]
+      }
+    ],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "connection_types": [
+    {
+      "id": "ai.branespace.search.perplexity.connection.account",
+      "display_name": "Perplexity Search",
+      "aliases": ["perplexity"],
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "secret_requirements": {
+        "api_key": {
+          "kind": "api_key",
+          "required": true,
+          "display_name": "API key"
+        }
+      },
+      "advertised_roles": ["web.search"],
+      "default_recommended": true
+    }
+  ]
+}

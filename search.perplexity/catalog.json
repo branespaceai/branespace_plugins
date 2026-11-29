@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.search.perplexity",
+  "summary": "Give agents ranked web results from the Perplexity Search API.",
+  "description": "Calls the Perplexity Search API and gives the Agent the titles, links and query-relevant page text of up to eight ranked web results. The answer is assembled only from the text Perplexity returns: this plugin does not use Perplexity's Sonar or Agent models and adds no generated text. Each search sends the Agent's query text and your Perplexity API key to api.perplexity.ai. Perplexity bills each successful search to your Perplexity API account, including a search that finds nothing, and applies its rate limits; how long Perplexity keeps queries depends on your account and its terms, and zero data retention is not its default. Configure a Perplexity API key connection, select this search provider in a compatible profile and authorize its use. It does not require an inference provider to perform the search. This plugin works with Perplexity but is not made or endorsed by Perplexity. Release status: an R&D candidate, not yet run against a live Perplexity account."
+}
