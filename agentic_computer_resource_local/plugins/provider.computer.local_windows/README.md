@@ -26,8 +26,12 @@ and parent death observed through a duplicated exact child handle. Five further
 native integration cases stage the actual provider bytes and execute through
 Core, check operation-specific cancellation and deadline, and refuse replay
 after worker death or a completed invocation. These 19 provider tests passed.
-The registration gate admits only the exact interpreter and native envelope
-exercised here. No shell profile is advertised.
+Registration selects the packaged x64 CPython 3.14.8 interpreter and checks
+the Windows build, workstation or server edition, and underlying CPU. The
+Windows 11 workstation target is build 26300 on x64 or Arm64. On Arm64,
+Windows runs the x64 Python executable through its compatibility layer.
+Use a standard Windows user account for local computer tasks. The provider
+checks the current Windows token each time it resolves the resource.
 
 Core separately owns native supervision, private artifact and Registry custody,
 selected-storage bootstrap, approval and durable provenance. Downloaded bytes,

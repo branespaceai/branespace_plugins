@@ -8,22 +8,41 @@ from branespace_computer_local_windows import resources, runtime
 
 
 class WindowsRuntimeTests(unittest.TestCase):
+    def test_selected_windows_builds_use_the_same_x64_interpreter(self):
+        for host in (
+            ("10.0.26100", "nt.26100.product.3", "x86_64"),
+            ("10.0.26300", "nt.26300.product.1", "x86_64"),
+            ("10.0.26300", "nt.26300.product.1", "arm64"),
+        ):
+            with (
+                self.subTest(host=host),
+                patch.object(runtime.sys, "platform", "win32"),
+                patch.object(runtime.os, "name", "nt"),
+                patch.object(
+                    runtime,
+                    "_observe_interpreter_identity",
+                    return_value=runtime._SUPPORTED_INTERPRETER,
+                ),
+                patch.object(runtime, "observe_native_host", return_value=(*host, "revision")),
+            ):
+                context = Mock()
+                runtime.register(context)
+                context.provide_capability.assert_called_once()
+                context.declare_computer_resource_resolver.assert_called_once()
+                context.declare_provider_contract.assert_called_once()
+
     def test_unexercised_host_or_interpreter_registers_nothing(self):
+        x64 = runtime._SUPPORTED_INTERPRETER
+        server = ("10.0.26100", "nt.26100.product.3", "x86_64")
+        client_arm = ("10.0.26300", "nt.26300.product.1", "arm64")
         for platform, operating_system, interpreter, native_host in (
-            ("darwin", "posix", runtime._RND_INTERPRETER, runtime._RND_PLATFORM),
-            ("win32", "nt", ("cpython", (3, 14, 7)), runtime._RND_PLATFORM),
-            (
-                "win32",
-                "nt",
-                runtime._RND_INTERPRETER,
-                ("10.0.26100", "nt.26100.product.1", "x86_64"),
-            ),
-            (
-                "win32",
-                "nt",
-                runtime._RND_INTERPRETER,
-                ("10.0.26100", "nt.26100.product.3", "arm64"),
-            ),
+            ("darwin", "posix", x64, server),
+            ("win32", "nt", ("cpython", (3, 14, 7)), server),
+            ("win32", "nt", x64, ("10.0.26100", "nt.26100.product.1", "x86_64")),
+            ("win32", "nt", x64, ("10.0.26100", "nt.26100.product.3", "arm64")),
+            ("win32", "nt", x64, ("10.0.26300", "nt.26300.product.3", "x86_64")),
+            ("win32", "nt", x64, ("10.0.26301", "nt.26301.product.1", "x86_64")),
+            ("win32", "nt", (*x64[:3], "cp314-win_arm64", *x64[4:]), client_arm),
         ):
             context = Mock()
             with (
@@ -46,7 +65,9 @@ class WindowsRuntimeTests(unittest.TestCase):
             patch.object(runtime.sys, "platform", "win32"),
             patch.object(runtime.os, "name", "nt"),
             patch.object(
-                runtime, "_observe_interpreter_identity", return_value=runtime._RND_INTERPRETER
+                runtime,
+                "_observe_interpreter_identity",
+                return_value=runtime._SUPPORTED_INTERPRETER,
             ),
             patch.object(
                 runtime, "observe_native_host", side_effect=OSError("private SID and path")

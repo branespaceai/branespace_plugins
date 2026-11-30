@@ -1,4 +1,4 @@
-"""Windows-only R&D registration for the exact native envelope exercised here."""
+"""Register the Windows provider on its supported interpreter and native hosts."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from .principal import observe_native_host
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_windows"
 PROVIDER_ID = PLUGIN_ID + ".current_user"
-_RND_INTERPRETER = (
+_SUPPORTED_INTERPRETER = (
     "cpython",
     (3, 14, 8, "final", 0),
     ("tags/v3.14.8:8e6e75d", "Sep 30 2026 18:19:33"),
@@ -27,7 +27,13 @@ _RND_INTERPRETER = (
     0,
     0,
 )
-_RND_PLATFORM = ("10.0.26100", "nt.26100.product.3", "x86_64")
+_SUPPORTED_PLATFORMS = frozenset(
+    {
+        ("10.0.26100", "nt.26100.product.3", "x86_64"),
+        ("10.0.26300", "nt.26300.product.1", "x86_64"),
+        ("10.0.26300", "nt.26300.product.1", "arm64"),
+    }
+)
 
 
 class LocalWindowsProviderUnavailableError(RuntimeError):
@@ -50,7 +56,7 @@ def _require_supported_host():
         if sys.platform != "win32" or os.name != "nt":
             raise ValueError
         identity = _observe_interpreter_identity()
-        if identity != _RND_INTERPRETER or tuple(type(v) for v in identity) != (
+        if identity != _SUPPORTED_INTERPRETER or tuple(type(v) for v in identity) != (
             str,
             tuple,
             tuple,
@@ -59,7 +65,7 @@ def _require_supported_host():
             int,
         ):
             raise ValueError
-        if observe_native_host()[:3] != _RND_PLATFORM:
+        if observe_native_host()[:3] not in _SUPPORTED_PLATFORMS:
             raise ValueError
         return
     except Exception:
