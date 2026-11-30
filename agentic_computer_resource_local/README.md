@@ -82,7 +82,8 @@ exact aarch64 LinuxKit pairs, Ubuntu 24.04's Linux 7.0.0 x86-64 Desktop
 generic and Azure kernels, and CentOS Stream 10's 6.12.0 enterprise kernel
 series from release 284 with the packaged CPython 3.14.8. The Ubuntu Azure
 profile also admits aarch64. Actual kernel builds remain bound to each operation.
-RHEL and production qualification require separate evidence.
+The RHEL 10.3 x86-64 profile selects the DVD’s `6.12.0-264.14.1.el10_3.x86_64`
+kernel and its exact Red Hat build.
 A separate
 [Windows R&D candidate](plugins/provider.computer.local_windows/README.md) now
 passes signed-package installation, activation, approved execution and remount on

@@ -218,6 +218,58 @@ class LinuxDistributionAdmissionTests(unittest.TestCase):
                     eligible,
                 )
 
+    def test_red_hat_enterprise_linux_requires_its_exact_vendor_kernel_and_architecture(self):
+        vendor = b'ID="rhel"\nVERSION_ID="10.3"\nNAME="Red Hat Enterprise Linux"\nPLATFORM_ID="platform:el10"\n'
+        self.assertEqual(distributions._distribution(vendor), ("rhel", "10.3"))
+        for changed in (
+            vendor.replace(b'"rhel"', b'"centos"'),
+            vendor.replace(b'"10.3"', b'"10.2"'),
+            vendor.replace(b"Red Hat Enterprise Linux", b"CentOS Stream"),
+            vendor.replace(b"platform:el10", b"platform:el9"),
+            vendor + b"ID=rhel\n",
+        ):
+            self.assertIsNone(distributions._distribution(changed))
+        release = "6.12.0-264.14.1.el10_3.x86_64"
+        build = "#1 SMP PREEMPT_DYNAMIC Sun Nov  1 20:26:12 EST 2026"
+        for machine, reported, signature, distro, executable, waits, eligible in (
+            ("x86_64", release, build, ("rhel", "10.3"), "x86_64", True, True),
+            ("aarch64", release, build, ("rhel", "10.3"), "aarch64", True, False),
+            (
+                "x86_64",
+                release.replace(".14.1.", ".14.2."),
+                build,
+                ("rhel", "10.3"),
+                "x86_64",
+                True,
+                False,
+            ),
+            ("x86_64", release, build + " modified", ("rhel", "10.3"), "x86_64", True, False),
+            ("x86_64", release, build, ("centos", "10"), "x86_64", True, False),
+            ("x86_64", release, build, ("rhel", "10.3"), "aarch64", True, False),
+            ("x86_64", release, build, ("rhel", "10.3"), "x86_64", False, False),
+        ):
+            with (
+                self.subTest(
+                    machine=machine,
+                    release=reported,
+                    build=signature,
+                    distro=distro,
+                    executable=executable,
+                    waits=waits,
+                ),
+                patch.object(distributions, "_vendor_release", return_value=distro),
+                patch.object(
+                    distributions,
+                    "_packaged_executable",
+                    return_value=distributions._EXECUTABLES[executable],
+                ),
+                patch.object(distributions, "_wait_primitives_available", return_value=waits),
+            ):
+                self.assertIs(
+                    distributions.matches(identity(machine), kernel(machine, reported, signature)),
+                    eligible,
+                )
+
     def test_ubuntu_desktop_generic_uses_the_real_shortened_build_and_separate_abi_floor(self):
         build = "#31~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Mon Aug 10 09:38:02 UTC 2"
         machine = "x86_64"

@@ -7,7 +7,7 @@ It imports no macOS provider and supplies no cross-platform fallback.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.1`) |
+| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.2`) |
 | Provider | `ai.branespace.provider.computer.local_linux.current_user` |
 | Logical resource | `local_linux.current_user` |
 
@@ -40,7 +40,11 @@ architecture checks. Its examined stream is `6.12.0-N.el10.ARCH` from
 release 284, using the application's packaged CPython and the same exact
 launcher and direct-child wait checks. The provider follows the guest's own
 system `/bin/sh`. It resolved to bash on CentOS and dash on Ubuntu.
-RHEL and other distributions require independent native evidence.
+The RHEL 10.3 x86-64 profile in `0.2.2` selects the DVD kernel
+`6.12.0-264.14.1.el10_3.x86_64` with build
+`#1 SMP PREEMPT_DYNAMIC Sun Nov  1 20:26:12 EST 2026`. It checks Red Hat’s
+system-owned enterprise release identity, the packaged x86-64 interpreter
+and the same direct-child wait and launcher checks.
 
 On 2026-11-30, both native Ubuntu 24.04 runners used their architecture's
 application-selected Python, glibc 2.39, kernel `7.0.0-1020-azure` and an

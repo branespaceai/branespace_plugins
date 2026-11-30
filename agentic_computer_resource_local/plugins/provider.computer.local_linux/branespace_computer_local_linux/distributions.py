@@ -20,6 +20,10 @@ _EXECUTABLES = {
 _UBUNTU_RELEASE = re.compile(r"7\.0\.0-([1-9][0-9]{0,5})-(azure|generic)", re.ASCII)
 _UBUNTU_BUILD = re.compile(r"#[1-9][0-9]{0,5}~24\.04(?:\.[0-9]{1,2})?-Ubuntu ", re.ASCII)
 _CENTOS_RELEASE = re.compile(r"6\.12\.0-([1-9][0-9]{0,5})\.el10\.(aarch64|x86_64)", re.ASCII)
+_RHEL_10_3_KERNEL = (
+    "6.12.0-264.14.1.el10_3.x86_64",
+    "#1 SMP PREEMPT_DYNAMIC Sun Nov  1 20:26:12 EST 2026",
+)
 _OS_RELEASE = "/usr/lib/os-release"
 _RUNNING_EXECUTABLE = "/proc/self/exe"
 
@@ -90,13 +94,12 @@ def _distribution(content: bytes) -> tuple[str, str] | None:
             fields[key] = value
     if fields.get(b"ID") == b"ubuntu" and fields.get(b"VERSION_ID") == b"24.04":
         return "ubuntu", "24.04"
-    if (
-        fields.get(b"ID") == b"centos"
-        and fields.get(b"VERSION_ID") == b"10"
-        and fields.get(b"NAME") == b"CentOS Stream"
-        and fields.get(b"PLATFORM_ID") == b"platform:el10"
-    ):
-        return "centos", "10"
+    if fields.get(b"PLATFORM_ID") == b"platform:el10":
+        vendor = fields.get(b"ID"), fields.get(b"VERSION_ID"), fields.get(b"NAME")
+        if vendor == (b"centos", b"10", b"CentOS Stream"):
+            return "centos", "10"
+        if vendor == (b"rhel", b"10.3", b"Red Hat Enterprise Linux"):
+            return "rhel", "10.3"
     return None
 
 
@@ -147,6 +150,8 @@ def matches(interpreter: tuple, kernel: tuple) -> bool:
         and build.startswith("#1 SMP PREEMPT_DYNAMIC ")
     ):
         expected_distribution = ("centos", "10")
+    elif machine == "x86_64" and (release, build) == _RHEL_10_3_KERNEL:
+        expected_distribution = ("rhel", "10.3")
     else:
         return False
     return (

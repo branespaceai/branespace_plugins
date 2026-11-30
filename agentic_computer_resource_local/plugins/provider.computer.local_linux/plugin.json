@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.computer.local_linux",
   "name": "Local Linux Computer Provider",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "provider",
   "entrypoints": {
     "python": "branespace_computer_local_linux.runtime:register"
