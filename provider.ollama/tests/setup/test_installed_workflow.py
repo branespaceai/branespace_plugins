@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import hashlib
 import inspect
 import json
 import tempfile
@@ -13,7 +14,6 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-import branespace
 from branespace.app.runtime.storage.selection import initialize_selected_core, select_core_storage
 from branespace.app.server.features.onboarding.composition import AppOnboardingReader
 from branespace.app.services.extensions.management.lifecycle.commands import (
@@ -31,7 +31,20 @@ class InstalledWorkflowTests(unittest.TestCase):
     def test_review_install_pull_verify_and_reopen_through_real_http_and_plugin(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as patches:
             home = Path(directory) / "home"
-            roots = (Path(branespace.__file__).parents[1] / "plugins", Path(__file__).parents[3])
+            # The standalone Core wheel contains no plugin source catalog. Use the actual
+            # inert core.models manifest from branespace commit 305c0dd10090a21d03016312370e1cdb96f3f68b.
+            manifest = (
+                Path(__file__).parents[1] / "fixtures/core-models-manifest.json"
+            ).read_bytes()
+            self.assertEqual(
+                hashlib.sha256(manifest).hexdigest(),
+                "44e09ae498de85077b3c3b67b583c7fc7397f392d4dc6f0b3d4666d5e193f228",
+            )
+            catalog = Path(directory) / "catalog"
+            steward = catalog / "core.models"
+            steward.mkdir(parents=True)
+            (steward / "plugin.json").write_bytes(manifest)
+            roots = (catalog, Path(__file__).parents[3])
             initialize_selected_core(home)
             plugin_id = "ai.branespace.provider.ollama"
             args = dict(home=home, plugin_id=plugin_id, command_origin="local.cli")
