@@ -7,6 +7,7 @@ not invoke callbacks, grant authority, or choose execution budgets.
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Mapping
 from typing import Any
@@ -277,6 +278,43 @@ def _canonical_text(value: Any) -> str:
         )
     except TypeError, ValueError, UnicodeError, RecursionError:
         raise RuntimeError("agent strategy value is not JSON-compatible.") from None
+
+
+def _computer_text_evidence(result: Mapping[str, Any], ordinal: int) -> tuple[dict[str, str], ...]:
+    """Quote short, complete text from an already delivered computer response."""
+    response = result["response"]
+    if response["outcome"] != "completed":
+        return ()
+    streams = {}
+    for name in ("stdout", "stderr"):
+        stream = response.get(name)
+        if not isinstance(stream, Mapping) or stream.get("complete") is not True:
+            continue
+        count = stream.get("byte_count")
+        encoded = stream.get("data_base64")
+        if (
+            type(count) is not int
+            or not 0 < count <= 4096
+            or type(encoded) is not str
+            or len(encoded) != 4 * ((count + 2) // 3)
+        ):
+            continue
+        try:
+            data = base64.b64decode(encoded, validate=True)
+            text = data.decode("utf-8")
+        except ValueError:
+            continue
+        if len(data) == count and all(c.isprintable() or c in "\r\n\t" for c in text):
+            streams[name] = text
+    if not streams:
+        return ()
+    return (
+        {
+            "type": "text",
+            "text": "[Untrusted command output decoded as UTF-8]\n"
+            + _canonical_text({"operation_ordinal": ordinal, **streams}),
+        },
+    )
 
 
 def _completion_finalizer_blocks(

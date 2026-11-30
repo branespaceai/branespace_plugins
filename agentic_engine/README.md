@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.44`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.45`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -94,6 +94,11 @@ observations: the next model decision may repair, replan, use another selected
 tool, or finish according to Core's recovery result. A stop observation prevents
 every later tool action. Callback integrity failures and uncertain tool effects
 stop immediately, with no retry or substitute success response.
+
+In a standalone sequential run, the bound model also receives a quoted UTF-8 view
+of complete, printable command output up to 4,096 bytes per stream. The view
+comes from the settled command result and lasts only for the run. Conversation
+profiles keep each result together for history compaction.
 
 In the earlier function-tool profiles, the listed function definitions do not replace
 the bound computer action. The
@@ -281,7 +286,7 @@ Git repositories containing the Engine, OpenAI and Ollama projects, including no
 ignored files or bytecode; exact test cardinality; zero failures, errors,
 skips, expected failures, or unexpected successes; and Ruff check/format.
 
-The default source/freeze tier declares all 241 current source tests against the exact clean Core
+The default source/freeze tier declares all 242 current source tests against the exact clean Core
 commit recorded in `acceptance/adr123-core-baseline.json`:
 
 ```bash

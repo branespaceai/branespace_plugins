@@ -18,6 +18,7 @@ from agentic_engine_runtime.model_context import (
     _VISUAL_INPUT_REVIEW,
     _WEB_EVIDENCE_GUIDANCE,
     _completion_finalizer_blocks,
+    _computer_text_evidence,
     _configured_instructions,
     _image_generation_available,
     _invalid_action_context_blocks,
@@ -576,7 +577,8 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         fixed_layout = [*context.seal_transient_blocks((*authored, *facts))]
         if function_tools is not None:
             fixed_layout.extend(context.seal_transient_blocks(function_tools.instructions()))
-    if "branespace.conversation_context.v2" in request.get("metadata", {}):
+    has_conversation_history = "branespace.conversation_context.v2" in request.get("metadata", {})
+    if has_conversation_history:
         fixed_layout.extend(
             context.seal_transient_blocks(
                 (
@@ -994,5 +996,11 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 operation_ordinal=operation_ordinal,
             )
         )
+        # Conversation compaction can remove an entire settled exchange. Keep its
+        # contents together in the original host handle on those profiles.
+        if action == "computer.execute" and not has_conversation_history:
+            evidence = _computer_text_evidence(tool_result, operation_ordinal)
+            if evidence:
+                transcript_handles.extend(context.seal_transient_blocks(evidence))
 
     raise RuntimeError("agent strategy move limit is insufficient.")
