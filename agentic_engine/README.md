@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.46`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.47`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -34,9 +34,13 @@ Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.46`).
 The composite and single-move providers are narrow compatibility profiles.
 The sequential provider is a separately staged, model-directed worker strategy. Its
 generic text-only and contextual-input v1 profiles remain available for direct
-callers; the current conversation v4 profiles add Core's exact closed turn,
-prior-context, and operation-workspace metadata envelope for durable Web Shell
-sessions. All four profiles launch the same worker strategy.
+callers. The text v4 and contextual v5 profiles add Core's closed turn, history
+and workspace metadata for durable Web Shell sessions. All four profiles launch
+the same worker strategy. Across all seven sequential conversation profiles,
+the history descriptor carries a message count and coverage digest. The Engine
+places each host-issued history handle once in the model input. Core checks the
+count and digest and resolves the original sources under the saved Profile's
+current model disclosure authority.
 It treats only the current submitted turn as the operative goal; earlier conversation,
 Memory, artifacts, workspace custody, and tool results remain context or evidence and
 never independently reactivate completed work. It decomposes that goal, chooses among

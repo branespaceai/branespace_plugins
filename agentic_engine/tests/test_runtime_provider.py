@@ -198,7 +198,7 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                     "steward_plugin_id": "ai.branespace.core.agent_runtime",
                     "contract_id": "agent.run.sequential.conversation_tools_trusted_host.v4",
                     "contract_digest": (
-                        "sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"
+                        "sha256:d96b15136d82933a62cfe00199e876d365210e0ddbef7ceb85844f5a5b483454"
                     ),
                 },
                 {
@@ -208,7 +208,7 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
                         "agent.run.sequential.conversation_contextual_tools_trusted_host.v5"
                     ),
                     "contract_digest": (
-                        "sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"
+                        "sha256:129bdadad499982b74261eb470129c54bba1efc1dc6b3951ea5f8aab32492443"
                     ),
                 },
                 *(

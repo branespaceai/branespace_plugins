@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.46"
+PLUGIN_VERSION = "0.3.47"
 PLUGIN_DIRNAME = "agentic_engine"
 AGENTIC_ENGINE_SETTINGS_SCHEMA = {
     "type": "object",
@@ -132,27 +132,27 @@ AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES = (
     {
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_function_tools_trusted_host.v1",
-        "contract_digest": "sha256:42d82807e8dec6946f7c96a89fde15ffd1a3251f959eb8d4b746cda820d896e5",
+        "contract_digest": "sha256:81b0c6e90edbe69a63e44b3d820a97cf18eae6e99182112fdba76c4d940e0808",
     },
     {
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
-        "contract_digest": "sha256:3aa34dc6ed515e7870efe775f7a64569aa8e96199725a40b498c86f964a090b6",
+        "contract_digest": "sha256:487aa5124ea0788e7cdfddb28004660504105dd9e279ec2a08ccc3e4c1726ee5",
     },
     {
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
-        "contract_digest": "sha256:5998b02048cdac48d59957704f2f88b09f06fdd60e41e234fa397da8e0bc7ea2",
+        "contract_digest": "sha256:395fd434d5c424215d0e9daaae357e3b0ac41998ae9e9d3f6d34084b93c9ad73",
     },
     {
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3",
-        "contract_digest": "sha256:b0674ce7bc57e2819e693d73493199dd8db38030076a64c677e78e826975c7fc",
+        "contract_digest": "sha256:7eac9a53e3374088857ca1dd4617cc1828268f74a060af6020e529ce4fc47961",
     },
     {
         "steward_plugin_id": "ai.branespace.core.agent_runtime",
         "contract_id": "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4",
-        "contract_digest": "sha256:a5d4528908c959b79323e39997bff8018e1eb19c5865e413a8855025d33fc7aa",
+        "contract_digest": "sha256:fd56dd67b141da6ef5db2d3e92a3de10f1e157f7b029d7cdaca355fc46b100d7",
     },
 )
 COMPACTION_CONTRACT_REQUIREMENT = {
@@ -189,12 +189,12 @@ AGENT_RUN_CONTEXTUAL_CONTRACT_REFERENCE = {
 AGENT_RUN_CONVERSATION_TOOLS_CONTRACT_REFERENCE = {
     "steward_plugin_id": "ai.branespace.core.agent_runtime",
     "contract_id": "agent.run.sequential.conversation_tools_trusted_host.v4",
-    "contract_digest": ("sha256:6678deddf8650658e2be8030a6a8eaae9812f374874b96f5930a3d6e084d02eb"),
+    "contract_digest": ("sha256:d96b15136d82933a62cfe00199e876d365210e0ddbef7ceb85844f5a5b483454"),
 }
 AGENT_RUN_CONVERSATION_CONTEXTUAL_TOOLS_CONTRACT_REFERENCE = {
     "steward_plugin_id": "ai.branespace.core.agent_runtime",
     "contract_id": "agent.run.sequential.conversation_contextual_tools_trusted_host.v5",
-    "contract_digest": ("sha256:f2fbd06e444113f12bc998137a10a1236f95dcd9112c4ab84bf3826f32afc0d0"),
+    "contract_digest": ("sha256:129bdadad499982b74261eb470129c54bba1efc1dc6b3951ea5f8aab32492443"),
 }
 AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID = "ai.branespace.core.agent_runtime"
 AGENT_RUN_CAPABILITY = "agent.run"
@@ -230,7 +230,7 @@ MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
-    "sha256:82503209dd0b62eb1dcbc46f6f1e79b06091f8a58543388895f278b3d97dbe89"
+    "sha256:b171150db1f821687be4debc433f9ab02cf3b155aca2f835693ad1114fcde3b7"
 )
 
 
