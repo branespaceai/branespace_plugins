@@ -304,7 +304,9 @@ class RepositoryBoundaryTests(unittest.TestCase):
         launcher_check.assert_called_once_with()
         self.assertEqual(1, len(registration.acquisitions))
         acquisition = registration.acquisitions[0]
-        self.assertEqual(os.access("/usr/bin/python3", os.X_OK), acquisition["confined_posix_folder_reads"])
+        self.assertEqual(
+            os.access("/usr/bin/python3", os.X_OK), acquisition["confined_posix_folder_reads"]
+        )
         self.assertEqual(EXPECTED_PROVIDER_ID, acquisition["provider_id"])
         self.assertEqual(
             runtime.ARTIFACT_ACQUISITION_PROVIDER_ID, acquisition["acquisition_provider_id"]

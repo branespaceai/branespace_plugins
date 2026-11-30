@@ -360,7 +360,7 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             temporary_root = Path(temporary).resolve()
             root = temporary_root / "repository"
-            root.mkdir()
+            root.mkdir(mode=0o700)
             os.chown(root, os.geteuid(), os.getegid())
             trusted_git = str(source_verification._trusted_git_executable()[0])
 
@@ -374,8 +374,14 @@ class LocalVectorMemoryVerificationTests(unittest.TestCase):
                 )
 
             git("init", "--quiet")
-            (root / ".gitignore").write_text("ignored/\n", encoding="utf-8")
-            (root / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+            for name, contents in (
+                (".gitignore", "ignored/\n"),
+                ("tracked.txt", "tracked\n"),
+            ):
+                tracked = root / name
+                tracked.write_text(contents, encoding="utf-8")
+                # The custody check compares against Git's canonical non-executable mode.
+                tracked.chmod(0o644)
             git("add", ".gitignore", "tracked.txt")
             git(
                 "-c",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib
 import io
 import os
 import shutil
@@ -659,6 +660,37 @@ class VerifyReportingTests(unittest.TestCase):
                 else:
                     with self.assertRaises(self.verify.sources.VerificationError):
                         self.verify.core._require_loaded_core_provenance(core_package_root)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "branespace"
+            expected = root / "namespace"
+            expected.mkdir(parents=True)
+            package = ModuleType("branespace")
+            package.__path__ = [str(root)]
+            package.__file__ = str(root / "__init__.py")
+            Path(package.__file__).touch()
+            with patch.dict(sys.modules, {"branespace": package}, clear=True):
+                module = importlib.import_module("branespace.namespace")
+                self.verify.core._require_loaded_core_provenance(root)
+                for target, attribute, value in (
+                    (module, "__name__", "branespace.other"),
+                    (module, "__loader__", object()),
+                    (module, "__path__", [str(expected), str(root)]),
+                    (module.__spec__, "name", "branespace.other"),
+                    (module.__spec__, "origin", str(expected)),
+                    (module.__spec__, "loader", object()),
+                    (module.__spec__, "submodule_search_locations", [str(root)]),
+                    (module.__spec__, "submodule_search_locations", []),
+                ):
+                    with (
+                        self.subTest(attribute=attribute, value=value),
+                        patch.object(target, attribute, value),
+                        self.assertRaises(self.verify.sources.VerificationError),
+                    ):
+                        self.verify.core._require_loaded_core_provenance(root)
+                (expected / "__init__.py").touch()
+                with self.assertRaises(self.verify.sources.VerificationError):
+                    self.verify.core._require_loaded_core_provenance(root)
 
         self.assertEqual(
             Path(self.verify.sys.executable).absolute().parent / "ruff",

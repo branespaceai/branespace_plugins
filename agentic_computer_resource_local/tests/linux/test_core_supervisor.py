@@ -14,13 +14,12 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from branespace_computer_local_linux import runtime
-from native_support import NativeSupervisor
-
 from branespace.app.runtime.computer.supervisor import (
     ComputerProviderSupervisorOutcomeUnknownError,
     ComputerProviderSupervisorUnavailableError,
 )
+from branespace_computer_local_linux import runtime
+from native_support import NativeSupervisor
 
 
 class LinuxCoreSupervisorTests(unittest.TestCase):

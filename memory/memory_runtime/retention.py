@@ -57,34 +57,72 @@ def equivalent_wordings(proposition: str) -> tuple[str, ...]:
         ):
             for phrase in phrases:
                 if fact.startswith(subject + phrase):
-                    detail = fact[len(subject + phrase):]
-                    alternatives.extend(subject + other + detail for other in phrases if other != phrase)
+                    detail = fact[len(subject + phrase) :]
+                    alternatives.extend(
+                        subject + other + detail for other in phrases if other != phrase
+                    )
                     break
         # Move the two arguments only when each is a single, unqualified name
         # or noun phrase. Keep modifiers, subordinate clauses and quoted text literal.
         if fact.startswith(subject + " uses "):
-            tool, marker, objects = fact[len(subject + " uses "):].partition(" to manage ")
+            tool, marker, objects = fact[len(subject + " uses ") :].partition(
+                " to manage "
+            )
         elif fact.startswith(subject + " manages "):
-            objects, marker, tool = fact[len(subject + " manages "):].partition(" using ")
+            objects, marker, tool = fact[len(subject + " manages ") :].partition(
+                " using "
+            )
         else:
             continue
         if marker and _simple_noun_phrase(tool) and _simple_noun_phrase(objects):
-            alternatives.extend((subject + " uses " + tool + " to manage " + objects,
-                                 subject + " manages " + objects + " using " + tool))
+            alternatives.extend(
+                (
+                    subject + " uses " + tool + " to manage " + objects,
+                    subject + " manages " + objects + " using " + tool,
+                )
+            )
         break
-    return tuple(dict.fromkeys(
-        value for value in (proposition, *(form + end for form in alternatives for end in (".", "")))
-        if 1 <= len(value) <= 8192
-    ))
+    return tuple(
+        dict.fromkeys(
+            value
+            for value in (
+                proposition,
+                *(form + end for form in alternatives for end in (".", "")),
+            )
+            if 1 <= len(value) <= 8192
+        )
+    )
 
 
 def _simple_noun_phrase(value: str) -> bool:
     words = value.split(" ")
-    return (1 <= len(words) <= 4 and all(word.isalpha() for word in words)
-            and not set(word.casefold() for word in words).intersection(
-                {"not", "never", "only", "and", "or", "except", "when", "if", "for", "with",
-                 "using", "without", "to", "in", "that", "who", "before", "after", "sometimes"}
-            ))
+    return (
+        1 <= len(words) <= 4
+        and all(word.isalpha() for word in words)
+        and not set(word.casefold() for word in words).intersection(
+            {
+                "not",
+                "never",
+                "only",
+                "and",
+                "or",
+                "except",
+                "when",
+                "if",
+                "for",
+                "with",
+                "using",
+                "without",
+                "to",
+                "in",
+                "that",
+                "who",
+                "before",
+                "after",
+                "sometimes",
+            }
+        )
+    )
 
 
 def infer_retention_structured(context: Any, text_inputs: tuple[str, ...]) -> Any:

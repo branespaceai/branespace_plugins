@@ -72,20 +72,39 @@ class LocalVectorMemoryStrategyTests(unittest.TestCase):
         self.assertEqual(result["items"], [{"text": "A stable fact"}])
 
     def test_duplicate_observations_preserve_subjects_and_qualifiers(self):
-        first = self.context("The user is interested in optics.", "The user uses Atlas to manage domains.")
+        first = self.context(
+            "The user is interested in optics.",
+            "The user uses Atlas to manage domains.",
+        )
         self.assertEqual(self.observe(first)["disposition"], "retained")
-        repeated = self.context("The user's interests include optics", "The user manages domains using Atlas.")
+        repeated = self.context(
+            "The user's interests include optics",
+            "The user manages domains using Atlas.",
+        )
         self.assertEqual(self.observe(repeated)["disposition"], "declined")
         self.assertFalse(self.database.receipts[repeated.observation_id].items)
-        new = ("The user's organization is interested in optics.", "The user is not interested in optics.",
-               "The user studied optics in 2008.", "The user studied optics in 2012.")
+        new = (
+            "The user's organization is interested in optics.",
+            "The user is not interested in optics.",
+            "The user studied optics in 2008.",
+            "The user studied optics in 2012.",
+        )
         mixed = self.context("The user has an interest in optics.", *new)
         self.assertEqual(self.observe(mixed)["disposition"], "retained")
-        self.assertEqual(tuple(i.proposition for i in self.database.receipts[mixed.observation_id].items), new)
+        self.assertEqual(
+            tuple(
+                i.proposition
+                for i in self.database.receipts[mixed.observation_id].items
+            ),
+            new,
+        )
         self.assertEqual(len(self.database.candidates), 6)
         self.assertEqual(len(mixed.inference_calls), 1)
         with patch.object(_CorpusView, "retain_new", None):
-            self.assertEqual(self.observe(self.context("A fact on an older Core."))["disposition"], "retained")
+            self.assertEqual(
+                self.observe(self.context("A fact on an older Core."))["disposition"],
+                "retained",
+            )
 
     def test_empty_corpus_pin_is_content_free(self):
         result = self.database.with_transaction(

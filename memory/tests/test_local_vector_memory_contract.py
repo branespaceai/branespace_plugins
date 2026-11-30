@@ -78,7 +78,7 @@ class LocalVectorMemoryContractTests(unittest.TestCase):
 
     def test_manifest_declares_exact_memory_and_model_contracts(self) -> None:
         self.assertEqual(self.manifest.id, runtime.PLUGIN_ID)
-        self.assertEqual(self.manifest.version, "0.2.5")
+        self.assertEqual(self.manifest.version, "0.2.6")
         self.assertEqual(
             self.manifest.entrypoints["python"], "memory_runtime.runtime:register"
         )

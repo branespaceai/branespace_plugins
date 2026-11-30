@@ -26,6 +26,8 @@ class VerifySourceTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
         ):
             temporary_root = Path(directory).resolve()
+            # macOS children inherit their parent directory's group, including Git metadata.
+            os.chown(temporary_root, -1, os.getgid())
             fake_bin = temporary_root / "bin"
             fake_bin.mkdir()
             marker = temporary_root / "fake-git-ran"

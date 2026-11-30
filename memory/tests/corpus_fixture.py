@@ -148,7 +148,9 @@ class _CorpusView:
         if previous.disposition != "reserved":
             return previous
         if equivalent_wordings is not None:
-            represented = {candidate.item.proposition for candidate in self.database.candidates}
+            represented = {
+                candidate.item.proposition for candidate in self.database.candidates
+            }
             new_items = []
             for item, group in zip(items, equivalent_wordings, strict=True):
                 if represented.isdisjoint(group):
@@ -174,7 +176,9 @@ class _CorpusView:
         return receipt
 
     def retain_new(self, *, generation, items, equivalent_wordings):
-        return self.retain(generation=generation, items=items, equivalent_wordings=equivalent_wordings)
+        return self.retain(
+            generation=generation, items=items, equivalent_wordings=equivalent_wordings
+        )
 
     def read_page(self, *, after=None, limit=8):
         candidates = [

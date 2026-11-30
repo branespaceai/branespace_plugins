@@ -89,7 +89,7 @@ Run the grid interaction test from this plugin directory with the Web Shell's ex
 test dependencies available to Node, for example
 `NODE_PATH=../../branespace/shell/web/node_modules node --test tests/manager.test.cjs`.
 
-Plugin identity: `ai.branespace.memory.local_vector` (`0.2.5`).
+Plugin identity: `ai.branespace.memory.local_vector` (`0.2.6`).
 
 | Capability | Provider |
 | --- | --- |
@@ -175,7 +175,7 @@ state, not permission grants or fallback preferences.
 
 ## Develop
 
-The current inventory has 67 plugin contract/strategy/verifier tests and four
+The current inventory has 68 plugin contract/strategy/verifier tests and four
 source integration tests. The source tests invoke eight existing Core scenarios
 with this plugin's runtime and disposable SQLite storage. Those scenarios cover
 the full manifest for activation/retention/recall/forgetting, and the actual
@@ -210,8 +210,8 @@ BRANESPACE_CORE_ROOT=/path/to/branespace \
 ```
 
 It records the containing Git commit and plugin subdirectory, checks the whole
-repository's tracked contents before and after the run, and keeps the 71-test
-source inventory separate from the 67-test installed inventory. Linked worktrees
+repository's tracked contents before and after the run, and keeps the 72-test
+source inventory separate from the 68-test installed inventory. Linked worktrees
 must have exact reciprocal Git registration; object substitutes and path aliases
 remain rejected. The source checks are R&D regression evidence and cannot
 substitute for installed-artifact qualification. The installed gate still needs
@@ -230,13 +230,13 @@ artifact installed under the selected interpreter:
 Installed mode requires Python `-I -B`, rejects Core source-path environment,
 and internally derives the canonical `purelib/branespace` package root. The
 selected import spec, package origin, and every loaded `branespace` module must
-resolve there without symlink or path aliases. It runs the exact 67-test
+resolve there without symlink or path aliases. It runs the exact 68-test
 artifact-compatible inventory with no skips or expected failures, checks the
 production Python files with the repository's Ruff policy, and performs Git
 identity/currentness checks through a canonical system executable and closed
 environment. Tests and Ruff run with fixed phase timeouts, a private temporary
 root, and process-group cleanup. The four tests that require private Core test
-support remain in the 71-test source/candidate inventory; the release profile
+support remain in the 72-test source/candidate inventory; the release profile
 separately exercises installed end-to-end Memory behavior.
 
 A standalone success is repository conformance evidence, not production

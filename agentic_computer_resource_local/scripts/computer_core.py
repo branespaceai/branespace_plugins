@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import importlib.machinery
 import importlib.metadata
 import os
 import stat
@@ -11,6 +12,7 @@ import sys
 import sysconfig
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 import computer_sources as sources
 
@@ -118,13 +120,46 @@ def _installed_core_file_snapshot(
     return tuple(records)
 
 
+def _require_namespace_provenance(module_name: str, module: object, package_root: Path) -> None:
+    parts = module_name.split(".")
+    if parts[0] != "branespace" or len(parts) < 2 or not all(part.isidentifier() for part in parts):
+        raise sources.VerificationError("loaded Core namespace identity is invalid")
+    expected = package_root.joinpath(*parts[1:])
+    spec = getattr(module, "__spec__", None)
+    if (
+        not isinstance(module, ModuleType)
+        or getattr(module, "__name__", None) != module_name
+        or not isinstance(spec, importlib.machinery.ModuleSpec)
+        or spec.name != module_name
+        or spec.origin is not None
+        or type(spec.loader) is not importlib.machinery.NamespaceLoader
+        or getattr(module, "__loader__", None) is not spec.loader
+    ):
+        raise sources.VerificationError("loaded Core namespace provenance is invalid")
+    try:
+        if (
+            tuple(spec.submodule_search_locations or ()) == (str(expected),)
+            and tuple(module.__path__) == (str(expected),)
+            and expected.is_dir()
+            and expected.resolve(strict=True) == expected
+            and not (expected / "__init__.py").exists()
+        ):
+            return
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError) as exc:
+        raise sources.VerificationError("loaded Core namespace provenance is invalid") from exc
+    raise sources.VerificationError("loaded Core namespace provenance is invalid")
+
+
 def _require_loaded_core_provenance(package_root: Path) -> None:
     saw_package = False
     for module_name, module in tuple(sys.modules.items()):
         if module_name != "branespace" and not module_name.startswith("branespace."):
             continue
         module_file = getattr(module, "__file__", None)
-        if module is None or not isinstance(module_file, str):
+        if module_file is None:
+            _require_namespace_provenance(module_name, module, package_root)
+            continue
+        if not isinstance(module_file, str):
             raise sources.VerificationError("loaded Core module provenance is incomplete")
         try:
             actual_path = Path(module_file).resolve(strict=True)

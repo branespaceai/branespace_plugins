@@ -9,8 +9,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from branespace_computer_local_linux import resources, runtime
-
 from branespace.app.runtime.computer.host import resolve_local_computer_host_facts
 from branespace.app.runtime.computer.recipe import ComputerSupervisorLaunchRecipe
 from branespace.app.runtime.computer.supervisor import ComputerProviderSupervisorManager
@@ -25,6 +23,7 @@ from branespace.kernel.domain.computer.resources.execution_limits_policies impor
 from branespace.kernel.domain.computer.resources.resource_sealing import (
     seal_mounted_computer_resource,
 )
+from branespace_computer_local_linux import resources, runtime
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2] / "plugins" / "provider.computer.local_linux"
 CONTRACT_ID = "computer.execute.trusted_host.posix_argv.v1"

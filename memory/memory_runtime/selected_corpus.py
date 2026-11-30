@@ -221,16 +221,21 @@ def observe_structured(request, context):
                 # Repeated facts may have been left out of this observation's receipt.
                 # IDs preserve their input ordinals. Check the winning writer's subset.
                 offered = {item.memory_id: item.proposition for item in items}
-                if (current.generation_pin != retained_generation.generation_pin
-                        or any(offered.get(item.memory_id) != item.proposition for item in current.items)):
+                if current.generation_pin != retained_generation.generation_pin or any(
+                    offered.get(item.memory_id) != item.proposition
+                    for item in current.items
+                ):
                     raise values._failure()
                 return current
             retain_new = getattr(database, "retain_new", None)
             if retain_new is None:
                 return database.retain(generation=retained_generation, items=items)
             return retain_new(
-                generation=retained_generation, items=items,
-                equivalent_wordings=tuple(equivalent_wordings(item.proposition) for item in items),
+                generation=retained_generation,
+                items=items,
+                equivalent_wordings=tuple(
+                    equivalent_wordings(item.proposition) for item in items
+                ),
             )
 
         receipt = context.provider_database.with_transaction(commit)
