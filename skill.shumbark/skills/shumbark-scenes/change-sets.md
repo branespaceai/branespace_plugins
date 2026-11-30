@@ -52,6 +52,13 @@ no file paths, no addresses.
 
 ## Naming things
 
+`create.name` and `rename.name` set an object's name in the scene. For a
+request naming several pieces, create each piece's principal object with the
+exact requested spelling first, then add its components. A change group's
+`title` appears in the review. Use `link` with a real parent ID or earlier
+alias when the pieces should form a hierarchy. A live description identifies
+links by `parent` and Studio group heads by `type: "group"`.
+
 `target`, `targets`, `parent` and `material` take an id from the description, or
 an `as` name that an earlier operation of the change set gave to something it
 made. An `as` name is yours, is used once, and works in later groups too. If the

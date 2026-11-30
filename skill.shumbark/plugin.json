@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.skill.shumbark",
   "name": "Shumbark Studio 3D scenes",
-  "version": "0.0.55",
+  "version": "0.0.56",
   "type": "skill",
   "entrypoints": {},
   "capabilities": {
@@ -18,7 +18,7 @@
   "skills": [
     {
       "name": "shumbark-scenes",
-      "description": "Propose changes to 3D scenes in Shumbark Studio 3D, as a change set the person reviews and applies in the Studio. Use when the user asks to light, restyle, lay out, block out or fix a scene in Shumbark Studio 3D, or asks about one: a warm afternoon, copper for the kettle, a table beside the sofa, why a render looks wrong. You never change a scene yourself: you read the scene's description and write plain JSON, which the person pastes into File > Apply Changes and accepts group by group. Needs no computer commands.",
+      "description": "Author and inspect scenes in Shumbark Studio 3D. Use for lighting, materials, modelling, layout or questions about an open scene. Use the connected Studio document to read the scene, stage a reviewable preview and inspect it. With a copied scene description, write a JSON change set for File > Apply Changes. The person chooses Apply or Discard.",
       "path": "skills/shumbark-scenes/SKILL.md"
     }
   ],

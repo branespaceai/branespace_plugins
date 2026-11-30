@@ -98,6 +98,32 @@ function studio(setUp?: (session: DocumentSession) => void, files?: BraneView) {
 }
 
 describe("an Agent preview", () => {
+  it("reads exact preview names and parent IDs from their own pages", async () => {
+    const t = studio();
+    const ops = [
+      { op: "create", node: "box", name: "North Frame", as: "frame" },
+      ...Array.from({ length: 9 }, (_, i) => ({ op: "create", node: "box", name: `North Frame pin ${i}` })),
+      { op: "create", node: "box", name: "South Frame", as: "lower" },
+      { op: "link", targets: ["lower"], parent: "frame" },
+    ];
+    expect(await t.propose(ops, t.preview("names"), "Assembly review")).toEqual({ status: "previewed" });
+    const read = async (offset: number) => JSON.parse((await t.handlers().describe({ offset }, t.read())).page);
+    type Entry = { id: string; name: string; type: string; parent?: string };
+    const first = await read(0);
+    const names = (entries: Entry[]) => entries.map(entry => entry.name);
+    expect(first).toMatchObject({ offset: 0, total_objects: 14, next: 12, preview: "Assembly review" });
+    expect(names(first.objects)).toContain("North Frame");
+    expect(JSON.stringify(first)).not.toContain("South Frame");
+    const north = first.objects.find((entry: Entry) => entry.name === "North Frame");
+    const second = await read(first.next);
+    expect(second).toMatchObject({ offset: 12, total_objects: 14, next: null });
+    expect(second.objects).toContainEqual(expect.objectContaining({ name: "South Frame", parent: north.id }));
+    const all: Entry[] = [...first.objects, ...second.objects];
+    expect(names(all)).toEqual(t.session.stored().nodes.map(node => node.name));
+    for (const label of ["frame", "lower", "Assembly review"]) expect(names(all)).not.toContain(label);
+    expect(all.some(entry => entry.type === "group")).toBe(false);
+  });
+
   it("applies exactly the preview inspected after orbiting and moving in time, as one step one Undo takes back", async () => {
     const t = studio();
     expect(await t.propose(FURNITURE, t.preview("p1"))).toEqual({ status: "previewed" });

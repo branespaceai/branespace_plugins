@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.shumbark",
   "name": "Shumbark Studio 3D",
-  "version": "0.0.55",
+  "version": "0.0.56",
   "type": "feature",
   "entrypoints": {
     "python": "agent_tools:register"
@@ -28,7 +28,7 @@
         "semantic_profile": {
           "profile_id": "shumbark.document.describe.semantics.v1",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "Read unsaved scene objects, their IDs, the current selection, frame and view. Start at offset 0. Read further pages using next until it is null."
+          "document": "Read the open scene or pending preview, starting at offset 0. objects gives just this page of scene nodes. Verify each requested literal name against objects[].name. If a name is missing, read next until found or next is null. Only a node with type group is a scene group. A child's parent is its actual parent ID."
         },
         "request_schema": {
           "schema_id": "shumbark.document.describe.request.v1",
@@ -72,7 +72,7 @@
         "semantic_profile": {
           "profile_id": "shumbark.document.propose.semantics.v1",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "Stage one editable scene preview for the person to Apply or Discard. The change argument is a string containing a complete JSON document. Example arguments: {\"change\":\"{\\\"format\\\":\\\"shumbark.changes\\\",\\\"version\\\":1,\\\"title\\\":\\\"Add a box\\\",\\\"groups\\\":[{\\\"title\\\":\\\"Box\\\",\\\"ops\\\":[{\\\"op\\\":\\\"create\\\",\\\"node\\\":\\\"box\\\",\\\"name\\\":\\\"Box\\\",\\\"params\\\":{\\\"width\\\":40,\\\"length\\\":60,\\\"height\\\":30},\\\"position\\\":[0,0,0]}]}]}\"}. Adapt the title, groups and operations to the request. Scene units are Z up. Use inspected object IDs for existing objects. Read validation errors and correct the proposal within this turn. Build furniture from primitives. A sun with params.hour sets daylight; an omni placed above the scene is a point light. Give new nodes an as alias to reference them in later operations. To refine a pending preview, describe it first and propose only the additional edits to the visible objects."
+          "document": "Stage one editable scene preview for the person to Apply or Discard. The change argument is a string containing a complete JSON document. Example arguments: {\"change\":\"{\\\"format\\\":\\\"shumbark.changes\\\",\\\"version\\\":1,\\\"title\\\":\\\"Add a box\\\",\\\"groups\\\":[{\\\"title\\\":\\\"Box\\\",\\\"ops\\\":[{\\\"op\\\":\\\"create\\\",\\\"node\\\":\\\"box\\\",\\\"name\\\":\\\"Box\\\",\\\"params\\\":{\\\"width\\\":40,\\\"length\\\":60,\\\"height\\\":30},\\\"position\\\":[0,0,0]}]}]}\"}. To name pieces, create a main object for each first. Set its name to the exact requested text, then add its other parts. groups[].title labels an Apply step. Each as alias is temporary. To build a hierarchy, link the parts to an actual parent. Scene units are Z up. Use inspected object IDs for existing objects. Read validation errors and correct the proposal within this turn. Build furniture from primitives. A sun with params.hour sets daylight; an omni placed above the scene is a point light. To refine a pending preview, describe it first and propose only the additional edits to the visible objects."
         },
         "request_schema": {
           "schema_id": "shumbark.document.propose.request.v1",

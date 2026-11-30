@@ -143,10 +143,20 @@ export function scenePage(stored: Scene, frame: number, offset: number, selectio
       boxes.push({ index, bounds });
     }
     const entry = isObject(node) ? objectEntry(scene, stored, node, bounds) : {id:node.id,name:node.name,type:"foreign"};
-    return JSON.stringify(entry).length < 550 ? entry : {id:node.id,name:node.name.slice(0,120),type:node.type};
+    if (JSON.stringify(entry).length < 550) return entry;
+    return {
+      id: node.id, type: node.type,
+      ...(node.name.length <= 120 ? { name: node.name } : { name_prefix: node.name.slice(0, 120) }),
+      ...(isObject(node) && node.parent !== undefined ? { parent: node.parent } : {}),
+    };
   });
   const page = {name:scene.name, units:scene.units, up:"z", frame, selection:selection.slice(0,16), view, preview,
+    offset, total_objects: scene.nodes.length,
     ...(offset === 0 ? {
+      object_naming: "For each named piece create its main object first with the exact requested name, then add its parts. "
+        + "A change group title labels a review step. An as alias lasts only during the change. "
+        + "Verify literal names in this page's objects[].name. If a name is missing and next is a number, read that offset. "
+        + "Only an object with type group is a scene group; parent identifies an actual link.",
       box_placement: "A new box has its pivot at the center of its base. Without rotation or scaling, width spans X, "
         + "length spans Y, and height extends from base Z to base Z + height. To stack positive-height boxes, place "
         + "the upper base at the lower top. For a thin upright flush with an edge, inset its center by half its "

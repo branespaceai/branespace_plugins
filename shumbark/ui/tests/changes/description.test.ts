@@ -103,6 +103,17 @@ describe("the scene described for a model", () => {
     expect(entry.bounds.max[2]).toBeGreaterThan(50);
   });
 
+  it("keeps actual parents on compact rows and labels shortened foreign names as prefixes", () => {
+    const parent = box("n1", { name: "Frame" });
+    const child = box("n2", { parent: parent.id, modifiers: Array.from({ length: 24 }, (_, i) => ({
+      type: "modifier", id: `m${i + 1}`, kind: "stretch", enabled: true, params: { stretch: 1 }, extraParams: {}, extra: {},
+    })) });
+    const foreign = { type: "foreign" as const, id: "n3", name: "F".repeat(850), kind: "future", raw: {} };
+    const page = JSON.parse(scenePage(scene(parent, child, foreign), 0, 0, [], {}));
+    expect(page.objects[1]).toEqual({ id: child.id, name: child.name, type: "primitive", parent: parent.id });
+    expect(page.objects[2]).toEqual({ id: foreign.id, name_prefix: "F".repeat(120), type: "foreign" });
+  });
+
   it("says what limits an edit: keys, controllers, instances, pivots", () => {
     const limited = box("n1", {
       instance: { group: "n1", reference: true }, offset: IDENTITY, frozen: true,

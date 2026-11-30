@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.55 is an R&D preview: you can build scenes from the standard
+Release 0.0.56 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -35,7 +35,7 @@ the conversation. Drag to turn it, click and scroll to zoom, or double-click to 
 The tool reads no file and changes nothing. A saved `.shumbark` file that a
 conversation holds opens the same way, with a Text | 3D switch in its card.
 
-## What works in 0.0.55
+## What works in 0.0.56
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -654,12 +654,13 @@ conversation holds opens the same way, with a Text | 3D switch in its card.
   and the picture comes back when you let go. Playback shows ordinary
   shading too, and a render pauses it. The picture has a pixel for each of
   the viewport's screen points, so a larger viewport takes longer.
-- **Working with an agent** (File > Apply Changes…): Branespace's agent, with
-  the `shumbark-scenes` skill installed, never changes a scene itself. Copy
-  the scene's description for it (the window's Copy Scene Description, or File
-  > Export Scene Description for a text file), and it answers with a change
-  set: plain data saying what should change and why. Paste that into the
-  window or choose its file. The window lists every change in plain words,
+- **Working with an agent**. AI > Open Conversation gives the agent access
+  to this document. It can inspect the scene, stage a preview and read it back
+  while you review it. Each page of the description gives the exact names of
+  the objects shown and the offset for the next page. For manual use, copy
+  the scene's description from File > Apply Changes… or use File > Export
+  Scene Description. Paste the resulting change set into the window or choose
+  its file. The window lists every change in plain words,
   group by group, from comparing the scene before and after, flags what is not
   as the agent read it or what was limited to its range, and says why a group
   cannot apply. Show Result shows the scene with and without what is ticked,
