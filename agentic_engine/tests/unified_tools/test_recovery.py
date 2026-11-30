@@ -68,9 +68,7 @@ class ProposalRecoveryTests(unittest.TestCase):
             self.check_initial_review_limits()
         for names in (("app.describe", "app.propose"), ("app.describe", "Other"), ("A", "B")):
             with self.subTest(names=names):
-                context = document_context(
-                    names=names, replies=(rejected(), "Draft.", "Reviewed.")
-                )
+                context = document_context(names=names, replies=(rejected(), "Draft.", "Reviewed."))
                 self.run_context(context)
                 first, repair, review = context.model_calls
                 if names == ("app.describe", "app.propose"):
@@ -81,7 +79,9 @@ class ProposalRecoveryTests(unittest.TestCase):
                         self.assertIn("exact names on the document items", call["instruction_text"])
                         self.assertIn("follow the next page", call["instruction_text"])
                         self.assertIn("report it as unverified", call["instruction_text"])
-                        self.assertIn("only reads to verify the same preview", call["instruction_text"])
+                        self.assertIn(
+                            "only reads to verify the same preview", call["instruction_text"]
+                        )
                 else:
                     for call in (first, review):
                         self.assertNotIn("app.describe", call["instruction_text"])
@@ -94,9 +94,11 @@ class ProposalRecoveryTests(unittest.TestCase):
                         checked = adapter.UnifiedContext(
                             replies=(tool, "Draft.", "Reviewed."),
                             maximum_model_rounds=rounds,
-                            observations=(function_fixture._observation(
-                                succeeded=True, alias=f"tool_{tool:04}"
-                            ),),
+                            observations=(
+                                function_fixture._observation(
+                                    succeeded=True, alias=f"tool_{tool:04}"
+                                ),
+                            ),
                         )
                         checked.tool_definitions = context.tool_definitions
                         self.run_context(checked)

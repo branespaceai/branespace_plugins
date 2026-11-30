@@ -206,7 +206,9 @@ class UnifiedStrategyTests(unittest.TestCase):
                     )
 
     def test_visual_recognition_finishes_on_the_call_with_the_image(self):
-        take_image = proposal("computer.acquire_artifact", {"schema_version": 1, "path": "/fixture/selected.png"})
+        take_image = proposal(
+            "computer.acquire_artifact", {"schema_version": 1, "path": "/fixture/selected.png"}
+        )
         answer = "A red tram at a station. I cannot reliably identify the game."
         context = UnifiedContext(replies=(take_image, answer))
         result = self.strategy.handle(_request("Can you recognize this screenshot?"), context)
@@ -220,28 +222,45 @@ class UnifiedStrategyTests(unittest.TestCase):
         self.assertNotIn(visual_review, context.model_calls[1]["context_text"])
 
     def test_corrected_proposals_do_not_reopen_completed_visual_work(self):
-        take_image = proposal("computer.acquire_artifact", {"schema_version": 1, "path": "/fixture/selected.png"})
-        context = UnifiedContext(replies=(
-            self.rejected("proposal_mixed_output"), take_image,
-            self.rejected("proposal_mixed_output"), "The screenshot shows a red tram.",
-        ))
+        take_image = proposal(
+            "computer.acquire_artifact", {"schema_version": 1, "path": "/fixture/selected.png"}
+        )
+        context = UnifiedContext(
+            replies=(
+                self.rejected("proposal_mixed_output"),
+                take_image,
+                self.rejected("proposal_mixed_output"),
+                "The screenshot shows a red tram.",
+            )
+        )
         result = self.strategy.handle(_request("Describe the screenshot."), context)
         self.assertEqual(result["output"][0]["text"], "The screenshot shows a red tram.")
         self.assertEqual(len(context.model_calls), 4)
         self.assertEqual(len(context.acquisitions), 1)
         self.assertEqual(context.web_search_calls, [])
-        self.assertIn("Review the whole current request against the image", context.model_calls[-1]["instruction_text"])
+        self.assertIn(
+            "Review the whole current request against the image",
+            context.model_calls[-1]["instruction_text"],
+        )
 
     def test_image_admission_after_other_tool_work_preserves_completion_review(self):
         context = UnifiedContext(
             replies=(
                 proposal("computer.execute", _computer_request("inspect")),
-                proposal("computer.acquire_artifact", {"schema_version": 1, "path": "/fixture/selected.png"}),
-                "A red tram.", "The folder contains one image showing a red tram.",
+                proposal(
+                    "computer.acquire_artifact",
+                    {"schema_version": 1, "path": "/fixture/selected.png"},
+                ),
+                "A red tram.",
+                "The folder contains one image showing a red tram.",
             ),
         )
-        result = self.strategy.handle(_request("List the files and describe the selected image."), context)
-        self.assertEqual(result["output"][0]["text"], "The folder contains one image showing a red tram.")
+        result = self.strategy.handle(
+            _request("List the files and describe the selected image."), context
+        )
+        self.assertEqual(
+            result["output"][0]["text"], "The folder contains one image showing a red tram."
+        )
         self.assertEqual(len(context.model_calls), 4)
         self.assertEqual(len(context.computer_calls), 1)
         self.assertEqual(len(context.acquisitions), 1)
@@ -250,20 +269,29 @@ class UnifiedStrategyTests(unittest.TestCase):
         self.assertIn("Branespace completion review", context.model_calls[-1]["instruction_text"])
 
     def test_visual_research_requested_by_user_can_continue_and_reviews_sources_once(self):
-        context = UnifiedContext(replies=(
-            proposal("computer.acquire_artifact", {"schema_version": 1, "path": "/fixture/selected.png"}),
-            proposal("web.search", {"query": "publisher of the game shown"}),
-            proposal("web.search", {"query": "the original release date"}),
-            "Both findings with sources.",
-        ))
+        context = UnifiedContext(
+            replies=(
+                proposal(
+                    "computer.acquire_artifact",
+                    {"schema_version": 1, "path": "/fixture/selected.png"},
+                ),
+                proposal("web.search", {"query": "publisher of the game shown"}),
+                proposal("web.search", {"query": "the original release date"}),
+                "Both findings with sources.",
+            )
+        )
         result = self.strategy.handle(
-            _request("Inspect the screenshot, then research its publisher and release date."), context,
+            _request("Inspect the screenshot, then research its publisher and release date."),
+            context,
         )
         self.assertEqual(result["output"][0]["text"], "Both findings with sources.")
         self.assertEqual(len(context.web_search_calls), 2)
         self.assertEqual(len(context.model_calls), 4)
         for call in context.model_calls[2:]:
-            self.assertEqual(call["instruction_text"].count("Review the current request against the Web answer"), 1)
+            self.assertEqual(
+                call["instruction_text"].count("Review the current request against the Web answer"),
+                1,
+            )
             self.assertNotIn("Bound public-web evidence.", call["context_text"])
             self.assertIs(call["transcript"], context.transcript)
 
@@ -272,11 +300,15 @@ class UnifiedStrategyTests(unittest.TestCase):
             replies=(1, "Found the requested entries.", "Found the requested entries."),
             observations=(function_fixture._observation(succeeded=True),),
         )
-        self.assertEqual(self.run_context(context)["output"][0]["text"], "Found the requested entries.")
+        self.assertEqual(
+            self.run_context(context)["output"][0]["text"], "Found the requested entries."
+        )
         self.assertEqual(len(context.model_calls), 3)
         for call in context.model_calls:
             self.assertIn("If it is missing, explain", call["instruction_text"])
-            self.assertIn("Do not search the computer for the missing integration", call["instruction_text"])
+            self.assertIn(
+                "Do not search the computer for the missing integration", call["instruction_text"]
+            )
             self.assertIn("Once the list covers the requested scope", call["instruction_text"])
             self.assertIn("remaining page", call["instruction_text"])
             self.assertIn("An empty collection is a valid result", call["instruction_text"])
@@ -302,7 +334,10 @@ class UnifiedStrategyTests(unittest.TestCase):
         self.assertNotIn("completion review", context.model_calls[3]["instruction_text"])
         self.assertIn('"computer_operations":[{', context.model_calls[-1]["context_text"])
         final_review = context.model_calls[-1]
-        self.assertIn('"web_search_operations":[{"operation_ordinal":1,"source_count":1}', final_review["context_text"])
+        self.assertIn(
+            '"web_search_operations":[{"operation_ordinal":1,"source_count":1}',
+            final_review["context_text"],
+        )
         self.assertNotIn("Bound public-web evidence.", final_review["context_text"])
         self.assertNotIn("https://example.test/source", final_review["context_text"])
         self.assertIs(final_review["transcript"], context.transcript)

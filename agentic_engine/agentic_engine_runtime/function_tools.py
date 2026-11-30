@@ -142,7 +142,9 @@ def handle(request, context):
         maximum_model_rounds=context.maximum_model_rounds,
         instruction_aware=instruction_aware,
         unavailable_file_guidance=(
-            _TEXT_ONLY_FILE_GUIDANCE if context.execution_profile == _TEXT_PROFILE else _ARTIFACT_UNAVAILABLE
+            _TEXT_ONLY_FILE_GUIDANCE
+            if context.execution_profile == _TEXT_PROFILE
+            else _ARTIFACT_UNAVAILABLE
         ),
         computer_artifact_acquisition_available=(
             context.execution_profile in (_ARTIFACT_PROFILE, _INSTRUCTION_PROFILE)
@@ -214,7 +216,12 @@ class _FunctionTools:
             if self.computer_artifact_acquisition_available
             else self._unavailable_file_guidance
         )
-        return ({"type": "text", "text": _INSTRUCTION + " " + _COLLECTION_GUIDANCE + "\n" + artifact_instruction},)
+        return (
+            {
+                "type": "text",
+                "text": _INSTRUCTION + " " + _COLLECTION_GUIDANCE + "\n" + artifact_instruction,
+            },
+        )
 
     @staticmethod
     def stop_instruction():

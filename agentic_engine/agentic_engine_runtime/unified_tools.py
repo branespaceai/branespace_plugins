@@ -160,7 +160,9 @@ class _UnifiedFunctionTools(_FunctionTools):
             context.plugin_settings["settings"], "response_guidance", DEFAULT_RESPONSE_GUIDANCE
         )
         instruction = (
-            _ACTION_INSTRUCTION_START + response + "\n"
+            _ACTION_INSTRUCTION_START
+            + response
+            + "\n"
             + self.final_only_instruction.format(reason=reason)
         )
         evidence = self._document_evidence(context)

@@ -665,8 +665,10 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 },
             )
         has_computer_or_generation = bool(computer_operations or image_generation_operations)
-        needs_review = review_document_drafts or has_computer_or_generation or bool(
-            web_search_operations or (function_tools and function_tools.observations)
+        needs_review = (
+            review_document_drafts
+            or has_computer_or_generation
+            or bool(web_search_operations or (function_tools and function_tools.observations))
         )
         final_only_reason = (
             function_tools.model_restriction(reviewing=reviewing, needs_review=needs_review)
@@ -690,7 +692,8 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                         "type": "text",
                         "text": (
                             function_tools.limited_response_guidance(context, final_only_reason)
-                            if unified else _FINAL_ONLY_REVIEW_INSTRUCTION.format(reason=final_only_reason)
+                            if unified
+                            else _FINAL_ONLY_REVIEW_INSTRUCTION.format(reason=final_only_reason)
                         ),
                     },
                 )
@@ -861,10 +864,18 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
             blocks = function_tools.acquire_artifact(context, action_value)
             if not unified:
                 transcript_handles.extend(context.seal_transient_blocks(blocks))
-            if not has_computer_or_generation and not web_search_operations and function_tools.only_admitted_images:
+            if (
+                not has_computer_or_generation
+                and not web_search_operations
+                and function_tools.only_admitted_images
+            ):
                 # The first answer that can see the pixels also checks the whole goal.
-                visual_review = context.seal_transient_blocks(({"type": "text", "text": _VISUAL_INPUT_REVIEW},))
-                review_handles, review_instructions = ((), visual_review) if instruction_aware else (visual_review, ())
+                visual_review = context.seal_transient_blocks(
+                    ({"type": "text", "text": _VISUAL_INPUT_REVIEW},)
+                )
+                review_handles, review_instructions = (
+                    ((), visual_review) if instruction_aware else (visual_review, ())
+                )
                 invalid_review_attempts = 0
             completed_moves += 1
             continue
@@ -950,13 +961,17 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                     record["source_count"] = len(tool_result["sources"])
                     if operation_ordinal == 1:
                         model_instructions.extend(
-                            context.seal_transient_blocks(({"type": "text", "text": _WEB_EVIDENCE_GUIDANCE},))
+                            context.seal_transient_blocks(
+                                ({"type": "text", "text": _WEB_EVIDENCE_GUIDANCE},)
+                            )
                         )
                     if not has_computer_or_generation and function_tools.only_admitted_images:
                         # Reviewed on the first call with the source, as with the image itself.
                         review_handles, invalid_review_attempts = (), 0
                 else:
-                    record.update(request=_plain_json(action_value), observation=_plain_json(tool_result))
+                    record.update(
+                        request=_plain_json(action_value), observation=_plain_json(tool_result)
+                    )
                 web_search_operations.append(record)
                 completed_summary = (
                     f"Web-search operation {operation_ordinal} returned bounded evidence; "
