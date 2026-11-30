@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import platform
 import sys
 import sysconfig
 
@@ -15,25 +14,11 @@ from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
     COMPUTER_EXECUTE_TRUSTED_HOST_WINDOWS_CREATE_PROCESS_CONTRACT_ID,
 )
 
+from .native import check_launch_primitives
 from .principal import observe_native_host
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_windows"
 PROVIDER_ID = PLUGIN_ID + ".current_user"
-_SUPPORTED_INTERPRETER = (
-    "cpython",
-    (3, 14, 8, "final", 0),
-    ("tags/v3.14.8:8e6e75d", "Sep 30 2026 18:19:33"),
-    "cp314-win_amd64",
-    0,
-    0,
-)
-_SUPPORTED_PLATFORMS = frozenset(
-    {
-        ("10.0.26100", "nt.26100.product.3", "x86_64"),
-        ("10.0.26300", "nt.26300.product.1", "x86_64"),
-        ("10.0.26300", "nt.26300.product.1", "arm64"),
-    }
-)
 
 
 class LocalWindowsProviderUnavailableError(RuntimeError):
@@ -43,8 +28,8 @@ class LocalWindowsProviderUnavailableError(RuntimeError):
 def _observe_interpreter_identity():
     return (
         sys.implementation.name,
-        tuple(sys.version_info),
-        platform.python_build(),
+        sys.version_info[:2],
+        sys.version_info.releaselevel,
         sysconfig.get_config_var("SOABI"),
         sysconfig.get_config_var("Py_DEBUG"),
         sysconfig.get_config_var("Py_GIL_DISABLED"),
@@ -55,18 +40,19 @@ def _require_supported_host():
     try:
         if sys.platform != "win32" or os.name != "nt":
             raise ValueError
-        identity = _observe_interpreter_identity()
-        if identity != _SUPPORTED_INTERPRETER or tuple(type(v) for v in identity) != (
-            str,
-            tuple,
-            tuple,
-            str,
-            int,
-            int,
+        name, version, level, abi, debug, gil_disabled = _observe_interpreter_identity()
+        if (name, version, level) != ("cpython", (3, 14), "final") or any(
+            type(flag) is not int or flag != 0 for flag in (debug, gil_disabled)
         ):
             raise ValueError
-        if observe_native_host()[:3] not in _SUPPORTED_PLATFORMS:
+        # Native token, product type, NT version and machine come directly from Windows.
+        _, _, architecture, _ = observe_native_host()
+        if not (
+            (abi == "cp314-win_amd64" and architecture in ("x86_64", "arm64"))
+            or (abi == "cp314-win_arm64" and architecture == "arm64")
+        ):
             raise ValueError
+        check_launch_primitives()
         return
     except Exception:
         pass

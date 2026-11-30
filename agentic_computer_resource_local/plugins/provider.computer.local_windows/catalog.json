@@ -2,5 +2,5 @@
   "schema_version": 1,
   "plugin_id": "ai.branespace.provider.computer.local_windows",
   "summary": "Run commands you approve under your standard Windows account.",
-  "description": "Gives Branespace access to a local Windows computer for tasks you approve. Commands run with your Windows account’s access to files and programs. The provider uses the x64 Python runtime on Windows 11 build 26300 (x64 or Arm64) and Windows Server 2025 build 26100 (x64). Use a standard Windows account for this feature."
+  "description": "Run approved commands with your standard Windows account’s access to files and programs. Branespace checks your Windows account and the operating system’s support for tracking and stopping the process before it offers this provider."
 }
