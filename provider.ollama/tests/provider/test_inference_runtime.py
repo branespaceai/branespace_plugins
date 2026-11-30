@@ -202,11 +202,11 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
                     "model": "llava:test",
                     "response": "image described",
                     "done": True,
-                    "done_reason": "stop",
+                    "done_reason": "length",
                 },
             ) as post_generate,
         ):
-            module.handle_model_infer(
+            result = module.handle_model_infer(
                 FakeModelInferRequest(dict(model_request.payload)),
                 FakeOllamaContext(settings={}),
             )
@@ -216,6 +216,12 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
             ["completion"],
         )
         self.assertEqual(post_generate.call_args.kwargs["payload"], payload)
+        post_generate.assert_called_once()
+        self.assertEqual(result["stop_reason"], "max_output_tokens")
+        self.assertEqual(result["output"], [{"type": "text", "text": "image described"}])
+        self.assertEqual(
+            result["provider_trace"]["request_schema"], "model.infer.request.contextual.v1"
+        )
 
     def test_ollama_contextual_request_maps_utf8_text_artifacts_without_vision(self) -> None:
         module = load_ollama_provider_module()
@@ -322,6 +328,7 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(post_generate.call_args.kwargs["payload"]["prompt"], expected_prompt)
         self.assertNotIn("images", post_generate.call_args.kwargs["payload"])
+        self.assertEqual(result["stop_reason"], "complete")
         self.assertEqual(
             result["provider_trace"]["request_schema"],
             "model.infer.request.contextual.v1",

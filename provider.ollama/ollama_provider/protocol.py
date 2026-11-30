@@ -462,7 +462,7 @@ def _ollama_stop_reason(response: Mapping[str, object]) -> str:
         or any(0xD800 <= ord(character) <= 0xDFFF for character in done_reason)
     ):
         raise OllamaProviderRuntimeError("provider response stop reason was invalid")
-    return "complete" if done_reason == "stop" else "provider_stopped"
+    return {"stop": "complete", "length": "max_output_tokens"}.get(done_reason, "provider_stopped")
 
 
 def _ollama_model_options_envelope(

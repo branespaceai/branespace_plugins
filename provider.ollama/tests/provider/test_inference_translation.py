@@ -345,32 +345,48 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
 
     def test_ollama_response_mapping_returns_model_infer_response(self) -> None:
         module = load_ollama_provider_module()
-
-        payload = module._model_response_from_ollama_response(
-            {
-                "model": "llama3.2:test",
-                "response": "local answer",
-                "done": True,
-                "done_reason": "stop",
-            },
-            expected_model_id="llama3.2:test",
+        model_id = "llama3.2:test"
+        request = FakeModelInferRequest(
+            model_request_payload(("Reply briefly.",), model_id=model_id, max_output_tokens=2)
         )
-
-        self.assertEqual(
-            payload,
-            {
-                "schema_version": 1,
-                "output": [{"type": "text", "text": "local answer"}],
-                "stop_reason": "complete",
-                "usage": {},
-                "provider_trace": {
-                    "provider_id": OLLAMA_PROVIDER_ID,
-                    "provider_plugin_id": OLLAMA_PLUGIN_ID,
-                    "request_schema": "model.infer.request.v1",
-                    "response_schema": "model.infer.response.v1",
-                },
-            },
-        )
+        for native_reason, expected in (
+            ("stop", "complete"),
+            ("length", "max_output_tokens"),
+            ("unload", "provider_stopped"),
+            ("unknown", "provider_stopped"),
+        ):
+            http = RecordingOllamaHTTP(
+                {
+                    "model": model_id,
+                    "response": "local answer",
+                    "done": True,
+                    "done_reason": native_reason,
+                }
+            )
+            with (
+                self.subTest(native_reason=native_reason),
+                patch.object(
+                    urllib.request, "build_opener", return_value=RecordingOllamaOpener(http)
+                ),
+            ):
+                payload = module.handle_model_infer(request, FakeOllamaContext(settings={}))
+                sent = [call["body"] for call in http.calls if call["url"].endswith("/generate")]
+                self.assertEqual([body["options"]["num_predict"] for body in sent], [2])
+                self.assertEqual(
+                    payload,
+                    {
+                        "schema_version": 1,
+                        "output": [{"type": "text", "text": "local answer"}],
+                        "stop_reason": expected,
+                        "usage": {},
+                        "provider_trace": {
+                            "provider_id": OLLAMA_PROVIDER_ID,
+                            "provider_plugin_id": OLLAMA_PLUGIN_ID,
+                            "request_schema": "model.infer.request.v1",
+                            "response_schema": "model.infer.response.v1",
+                        },
+                    },
+                )
 
     def test_ollama_response_mapping_requires_terminal_done_and_exact_reason(self) -> None:
         module = load_ollama_provider_module()
