@@ -151,7 +151,9 @@ class LinuxParentDeathTests(unittest.TestCase):
             )
             handles = []
             try:
-                deadline = time.monotonic() + 5
+                # An emulated host can take longer to start the fixture's Python processes.
+                # The parent-loss deadline starts after both subjects are observed alive.
+                deadline = time.monotonic() + 25
                 while not (state / "payload").exists() and time.monotonic() < deadline:
                     if process.poll() is not None:
                         self.fail("native parent-loss subject ended before dispatch")
