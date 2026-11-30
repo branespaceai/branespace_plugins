@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.core.agentic_engine",
   "name": "Core Agentic Engine",
-  "version": "0.3.41",
+  "version": "0.3.42",
   "type": "feature",
   "entrypoints": {
     "python": "agentic_engine_runtime.runtime:register"

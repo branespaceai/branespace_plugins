@@ -80,6 +80,25 @@ class ProposalRecoveryTests(unittest.TestCase):
                         self.assertNotIn("app.describe", call["instruction_text"])
                 self.assertIn("smaller complete", repair["instruction_text"])
                 self.assertEqual(context.function_calls, [])
+                rule = "Limit document verification to the requested fields"
+                self.assertNotIn(rule, review["instruction_text"])
+                for rounds, tool in ((8, 1), (3, 1), (8, 2)):
+                    with self.subTest(rounds=rounds, tool=tool):
+                        checked = adapter.UnifiedContext(
+                            replies=(tool, "Draft.", "Reviewed."),
+                            maximum_model_rounds=rounds,
+                            observations=(function_fixture._observation(
+                                succeeded=True, alias=f"tool_{tool:04}"
+                            ),),
+                        )
+                        checked.tool_definitions = context.tool_definitions
+                        self.run_context(checked)
+                        first_call, draft_call, review_call = checked.model_calls
+                        self.assertNotIn(rule, first_call["instruction_text"])
+                        read = names[tool - 1] == "app.describe"
+                        self.assertEqual(rule in review_call["instruction_text"], read)
+                        self.assertEqual(rule in draft_call["instruction_text"], read and rounds == 3)
+                        self.assertEqual(len(checked.function_calls), 1)
 
     def test_closed_recovery_guidance_is_current_bounded_and_allows_native_continuation(self):
         cases = (("tool_unavailable", alias) for alias in ("tool_0001", "tool_0032"))

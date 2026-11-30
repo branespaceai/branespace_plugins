@@ -116,12 +116,42 @@ class _UnifiedFunctionTools(_FunctionTools):
         "summarizing what those results establish, including anything still unverified."
     )
 
-    @classmethod
-    def limited_response_guidance(cls, context, reason):
+    def _document_readback(self, context):
+        aliases = {
+            item.definition.payload["tool_alias"]
+            for item in context.tool_definitions
+            if item.definition.payload["public_name"] == "app.describe"
+        }
+        if any(
+            observation.get("stage") == "response" and observation.get("tool_alias") in aliases
+            for observation in self.observations
+        ):
+            return (
+                "Limit document verification to the requested fields. Report each value exactly "
+                "as shown in the inspection results, or mark it unverified. A proposal describes "
+                "the intended edit. Its acknowledgement reports the operation's status. "
+                "Describe as verified only what the document read actually returned. Omit "
+                "extra component details and any inferred contents of unread pages."
+            )
+        return ""
+
+    def completion_instructions(self, completion_instruction, context):
+        instructions = super().completion_instructions(completion_instruction)
+        evidence = self._document_readback(context)
+        if evidence:
+            return (*instructions, {"type": "text", "text": evidence})
+        return instructions
+
+    def limited_response_guidance(self, context, reason):
         response = _configured_guidance(
             context.plugin_settings["settings"], "response_guidance", DEFAULT_RESPONSE_GUIDANCE
         )
-        return _ACTION_INSTRUCTION_START + response + "\n" + cls.final_only_instruction.format(reason=reason)
+        instruction = (
+            _ACTION_INSTRUCTION_START + response + "\n"
+            + self.final_only_instruction.format(reason=reason)
+        )
+        evidence = self._document_readback(context)
+        return instruction + "\n" + evidence if evidence else instruction
 
     @staticmethod
     def planning_input(context):

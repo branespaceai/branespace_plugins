@@ -428,7 +428,9 @@ class _FunctionTools:
         )
 
     @staticmethod
-    def completion_instructions(completion_instruction=_COMPLETION_FINALIZER_INSTRUCTION):
+    def completion_instructions(
+        completion_instruction=_COMPLETION_FINALIZER_INSTRUCTION, _context=None
+    ):
         return (
             {"type": "text", "text": completion_instruction},
             {"type": "text", "text": _COMPLETION_INSTRUCTION},
