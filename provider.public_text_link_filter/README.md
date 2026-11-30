@@ -128,10 +128,9 @@ cannot opt itself into arbitrary capability responses or durable events.
 
 ## Development
 
-For local development, pass the parent `branespace_plugins` directory as an
-explicit plugin source root. This checkout is not a publishable registry
-release until an origin, immutable commit, CI, and publication
-qualification are established.
+Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
+To install from a development checkout, pass the parent `branespace_plugins`
+directory and Core’s `plugins` directory as explicit source roots.
 
 Provider-owned conformance is deliberately Core-independent:
 

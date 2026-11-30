@@ -82,14 +82,13 @@ losslessly, while JPEG and WebP use explicit bounded compression. Core's
 `image.generate.v2` contract carries at most 8 MiB as individually canonical,
 padded base64 chunks instead of one oversized contract string.
 
-For local development, pass the parent `branespace_plugins` directory as an
-explicit plugin source root. This checkout is not a publishable registry
-release until an origin, immutable commit, CI, and publication
-qualification are established.
+Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
+To install from a development checkout, pass the parent `branespace_plugins`
+directory and Core’s `plugins` directory as explicit source roots.
 
-## Function tools under development
+## Function tools
 
-The R&D checkout adds `model.infer.tools.v1`, `model.infer.contextual_tools.v1`,
+The provider supports `model.infer.tools.v1`, `model.infer.contextual_tools.v1`,
 `model.infer.contextual_tools.v2`, `model.infer.contextual_tools.v3`, and
 `model.infer.contextual_tools.v4` using
 [Responses function calling](https://developers.openai.com/api/docs/guides/function-calling).
@@ -239,7 +238,7 @@ receipt.
 
 ## Structured inference under development
 
-The R&D checkout provides `model.infer.structured.v1` without a structured-model
+The provider supports `model.infer.structured.v1` without a structured-model
 allowlist or a native JSON-schema API prerequisite. It sends the exact selected
 model and ordered consumer text to the Responses endpoint, with the complete
 consumer schema in the documented

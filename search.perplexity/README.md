@@ -170,11 +170,7 @@ Core's virtual environment has no Ruff binary; use the `ruff` on your PATH.
 
 ## Status
 
-Version 0.1.0 is an R&D candidate. It has not been run against a live
-Perplexity account: every test uses synthetic responses shaped like the
-documented ones. This checkout is not a qualified registry release until it
-has an origin, an immutable commit, independent CI and canonical
-compatibility evidence.
+The tests use synthetic responses. A live Perplexity account has yet to be verified.
 
 ## License
 

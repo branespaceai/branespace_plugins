@@ -12,12 +12,9 @@ the bot's access token. The plugin provides only the Mattermost transport and
 fixed setup guidance. **It has not been run against a real Mattermost server.**
 Unit tests use in-process fakes of the Mattermost REST API and event stream.
 
-The native Branespace app installs only its bundled starter plugins. Until this
-plugin is published to a Registry (ADR-176), install it for development with
-`branespace plugins install`, `enable` and `activate`, passing this repository
-(the parent of this folder) as an explicit `--plugin-source-root` alongside
-Core's `plugins` folder. This checkout is not a publishable registry release
-until its origin, immutable commit, license, CI and publication qualification exist.
+Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
+To install from a development checkout, pass the parent `branespace_plugins`
+directory and Core’s `plugins` directory as explicit source roots.
 
 ## What leaves this computer
 

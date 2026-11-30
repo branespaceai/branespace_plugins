@@ -60,9 +60,9 @@ transport change alone does not establish Windows support. Activate 0.1.19 and
 review exact current bindings through the ordinary plugin lifecycle; no release
 artifact or dependent compatibility pin was produced for this R&D slice.
 
-## Structured output under development
+## Structured output
 
-The R&D checkout provides `model.infer.structured.v1` through ordinary Ollama
+The provider supports `model.infer.structured.v1` through ordinary Ollama
 [`/api/generate`](https://docs.ollama.com/api/generate). It sends the complete
 consumer schema in the `system` instruction, without requiring the native
 `format` schema option or a model-name allowlist. The exact selected local model,
@@ -113,9 +113,9 @@ bindings and permissions and explicitly rebuild affected indexes. Existing
 uncertain jobs stay inspectable and are never silently repeated. Source edits or
 a Core restart alone do not replace an activated provider release.
 
-## Function tools under development
+## Function tools
 
-The R&D checkout adds `model.infer.tools.v1`, `model.infer.contextual_tools.v1`,
+The provider supports `model.infer.tools.v1`, `model.infer.contextual_tools.v1`,
 `model.infer.contextual_tools.v3`, and `model.infer.contextual_tools.v4` through Ollama's
 [`/api/chat`](https://docs.ollama.com/api/chat) and
 [native function calling](https://docs.ollama.com/capabilities/tool-calling).

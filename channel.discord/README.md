@@ -12,11 +12,9 @@ the bot token. The plugin provides only the Discord transport and fixed setup
 guidance. **It has not been run against a live Discord bot.** Its tests use
 in-process fakes of Discord's HTTP API and Gateway.
 
-This checkout is not a Registry release. For development, install it with
-`branespace plugins install`, `enable` and `activate`, passing this repository
-(the parent of this folder) as an explicit `--plugin-source-root` alongside
-Core's `plugins` folder. The native Branespace app installs only its bundled
-starter plugins.
+Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
+To install from a development checkout, pass the parent `branespace_plugins`
+directory and Core’s `plugins` directory as explicit source roots.
 
 ## What leaves this computer
 

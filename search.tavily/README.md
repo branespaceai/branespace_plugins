@@ -179,8 +179,7 @@ ruff format --check --no-cache .
 
 Core's virtual environment ships no Ruff binary; use the `ruff` on `PATH`.
 
-This R&D checkout is not a qualified registry release until it has an origin,
-an immutable commit, independent CI, and canonical compatibility evidence.
+Find this search provider in the [Branespace Registry](https://registry.branespace.ai).
 
 ## License
 

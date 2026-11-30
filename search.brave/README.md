@@ -38,8 +38,7 @@ Windows execution remains unverified; run the real-child and parent-death tests
 on a Windows host before claiming support. The loopback fixtures send only
 synthetic data and never contact Brave.
 
-This R&D checkout is not a qualified registry release until it has an origin,
-an immutable commit, independent CI, and canonical compatibility evidence.
+Find this search provider in the [Branespace Registry](https://registry.branespace.ai).
 
 ## License
 

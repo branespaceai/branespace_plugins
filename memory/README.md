@@ -1,17 +1,16 @@
 # Local Vector Memory
 
-A first-party local semantic-memory provider for branespace. It decides what
-to retain and recalls relevant Memory through kernel-mediated capability
-contracts. Its logically private corpus is being moved into the instance's
-selected database; this branch is an incomplete R&D checkpoint.
+Local Vector Memory decides what to retain and recalls relevant memories
+through Core’s capability contracts. It stores its private corpus in the
+instance’s selected database.
 
 The product philosophy and architectural north star live in `VISION.md` in the
 Branespace Core repository. This repository documents only this plugin's
 current behavior and development boundary.
 
-## Selected-database R&D status
+## Storage and verification
 
-The approved single-database correction is in progress. The staged
+The
 [`selected_corpus.py`](memory_runtime/selected_corpus.py) path uses Core's scoped
 `branespace.plugin_api.memory.corpus_v1` interface for retention, receipts, active
 generation reads and recall. It issues no SQL and retains plugin-owned extraction,

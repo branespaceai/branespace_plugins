@@ -7,13 +7,10 @@ projection state, vectors, hashed lexical terms and operation receipts through
 typed, scoped interfaces. The plugin receives no SQL executor, native connection
 or DDL authority and has no private SQLite schema or migrations.
 
-This branch is an R&D integration checkpoint, not a qualified release. Source
-version `0.1.10` shares Core's canonical worker-request digest encoding, including
-multiline text, and rejects inconsistent retained receipt coverage or watermarks
-before they can supply recovery proof. Updating source files does not activate
-them; use Core's ordinary plugin lifecycle after the remaining integration gates pass.
-This source version requires Core's current `projection_storage_v1` SDK, including
-the shared `projection_request_digest` helper.
+Version `0.1.10` uses Core’s `projection_request_digest` to verify worker
+requests, including multiline text. It checks that retained receipts and
+watermarks cover the requested work before reporting recovery. Install,
+enable and activate the provider through the plugin lifecycle.
 
 ## Current supported slice
 

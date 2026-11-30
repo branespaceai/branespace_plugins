@@ -11,9 +11,9 @@ the bot token. The plugin provides only the Telegram transport and fixed setup
 guidance. **A live Telegram bot has not been connected yet.** Unit tests and a
 Core rehearsal use in-process fakes of the Bot API.
 
-For local development, pass the parent `branespace_plugins` directory as an
-explicit plugin source root. This checkout is not a publishable registry release
-until its origin, immutable commit, license, CI and publication qualification exist.
+Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
+To install from a development checkout, pass the parent `branespace_plugins`
+directory and Core’s `plugins` directory as explicit source roots.
 
 ## Platforms
 
