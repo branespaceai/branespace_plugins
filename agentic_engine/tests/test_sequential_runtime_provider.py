@@ -492,21 +492,12 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
 
 def _strategy_module() -> ModuleType:
-    loaded = sys.modules.get(_TEST_MODULE_NAME)
-    if loaded is not None:
-        if Path(loaded.__file__).resolve() != SEQUENTIAL_PATH:
-            raise AssertionError("sequential strategy test module identity changed")
-        return loaded
+    """Give the unit test its own module without registering a host import."""
     spec = importlib.util.spec_from_file_location(_TEST_MODULE_NAME, SEQUENTIAL_PATH)
     if spec is None or spec.loader is None:
         raise AssertionError("sequential strategy test module could not be loaded")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[_TEST_MODULE_NAME] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop(_TEST_MODULE_NAME, None)
-        raise
+    spec.loader.exec_module(module)
     return module
 
 
@@ -531,7 +522,9 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
     def test_worker_handler_has_the_exact_plain_structural_signature(self) -> None:
-        handle = _strategy_module().handle
+        strategy = _strategy_module()
+        self.assertNotIn(strategy.__name__, sys.modules)
+        handle = strategy.handle
         signature = inspect.signature(handle)
 
         self.assertEqual(tuple(signature.parameters), ("request", "context"))

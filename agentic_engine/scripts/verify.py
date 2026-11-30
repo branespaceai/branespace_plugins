@@ -676,10 +676,6 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
     payload = json.dumps(
         {
             "candidate_identity": identity,
-            "compaction_provider_commit": before[compaction.repository_root].commit,
-            "compaction_provider_subdirectory": compaction.project_root.relative_to(
-                compaction.repository_root
-            ).as_posix(),
             "core_import_root": str(core_import_root),
             "core_mode": core_mode,
             "expected_test_count": expected_test_count,

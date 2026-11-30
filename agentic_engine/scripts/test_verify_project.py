@@ -48,22 +48,27 @@ def commit(root: Path) -> None:
     )
 
 
+def write_fixture_source(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o644)
+
+
 def manifest(root: Path, plugin_id: str, artifacts: tuple[str, ...]) -> None:
     root.mkdir(parents=True, exist_ok=True)
-    (root / "plugin.json").write_text(
-        json.dumps({"id": plugin_id, "runtime_artifacts": artifacts}) + "\n"
+    write_fixture_source(
+        root / "plugin.json", json.dumps({"id": plugin_id, "runtime_artifacts": artifacts}) + "\n"
     )
     for relative in artifacts:
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("# runtime fixture\n")
+        write_fixture_source(target, "# runtime fixture\n")
 
 
 def catalog(root: Path) -> None:
     for name in ("core.models", "core.agent_runtime", "core.tools", "core.context_assembly"):
         directory = root / name
         directory.mkdir(parents=True)
-        (directory / "plugin.json").write_text(json.dumps({"id": "ai.branespace." + name}))
+        write_fixture_source(directory / "plugin.json", json.dumps({"id": "ai.branespace." + name}))
 
 
 class ProjectSourceTests(unittest.TestCase):
@@ -87,7 +92,7 @@ class ProjectSourceTests(unittest.TestCase):
         manifest(openai, "ai.branespace.provider.openai", ("provider/__init__.py",))
         manifest(ollama, "ai.branespace.provider.ollama", ("provider.py",))
         for root in (parent,) if shared else (engine, openai, ollama, compaction):
-            (root / ".gitignore").write_text("*.local\n")
+            write_fixture_source(root / ".gitignore", "*.local\n")
             git(root, "init", "-q", "-b", "main")
             commit(root)
         return engine, openai, ollama, compaction

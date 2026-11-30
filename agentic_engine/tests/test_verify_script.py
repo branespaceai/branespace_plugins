@@ -316,9 +316,12 @@ class InstalledVerifierContractTests(unittest.TestCase):
     def test_repository_state_rejects_ignored_bytecode(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir).resolve()
+            os.chown(root, -1, os.getegid())
             _run_git(root, "init", "-q")
             (root / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
             (root / "tracked.txt").write_text("candidate\n", encoding="utf-8")
+            for name in (".gitignore", "tracked.txt"):
+                (root / name).chmod(0o644)
             _run_git(root, "add", ".gitignore", "tracked.txt")
             _run_git(
                 root,
@@ -459,8 +462,10 @@ class InstalledVerifierContractTests(unittest.TestCase):
         for index_flag in ("--skip-worktree", "--assume-unchanged"):
             with self.subTest(index_flag=index_flag), tempfile.TemporaryDirectory() as tmpdir:
                 root = Path(tmpdir).resolve()
+                os.chown(root, -1, os.getegid())
                 _run_git(root, "init", "-q")
                 (root / "tracked.txt").write_text("candidate\n", encoding="utf-8")
+                (root / "tracked.txt").chmod(0o644)
                 _run_git(root, "add", "tracked.txt")
                 _run_git(
                     root,
