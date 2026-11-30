@@ -17,11 +17,22 @@ from time import monotonic, sleep
 from types import ModuleType
 from unittest.mock import patch
 
+from branespace.plugin_api.runtime.provider_failure_v1 import (
+    CapabilityProviderFailure,
+    CapabilityProviderFailureCode,
+)
 from tests.provider.raw_stall_server import (
     RawHTTPStallScenario,
     RawHTTPStallServer,
 )
-from tests.provider.support import PLUGIN_ROOT, TRANSPORT_PATH
+from tests.provider.support import (
+    PLUGIN_ROOT,
+    TRANSPORT_PATH,
+    FakeModelInferRequest,
+    FakeOllamaContext,
+    load_ollama_provider_module,
+    model_request_payload,
+)
 
 _OLLAMA_TRANSPORT_PATH = TRANSPORT_PATH
 _PROCESS_TIMEOUT_SECONDS = 0.6
@@ -94,9 +105,11 @@ class _RecordingTransportServer(ThreadingHTTPServer):
         *,
         redirect_url: str | None = None,
         response_body: bytes = b'{"response":"direct"}',
+        response_status: int = 200,
     ) -> None:
         self.redirect_url = redirect_url
         self.response_body = response_body
+        self.response_status = response_status
         self.request_bodies: list[bytes] = []
         super().__init__(("127.0.0.1", 0), _RecordingTransportHandler)
 
@@ -115,7 +128,7 @@ class _RecordingTransportHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         body = self.server.response_body
-        self.send_response(200)
+        self.send_response(self.server.response_status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -130,10 +143,12 @@ def _running_transport_server(
     *,
     redirect_url: str | None = None,
     response_body: bytes = b'{"response":"direct"}',
+    response_status: int = 200,
 ):
     server = _RecordingTransportServer(
         redirect_url=redirect_url,
         response_body=response_body,
+        response_status=response_status,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -227,6 +242,29 @@ class ProviderHTTPTransportAbsoluteDeadlineTests(unittest.TestCase):
         self.assertEqual(proxy.request_bodies, [])
         self.assertEqual(target.request_bodies, [b'{"prompt":"deadline probe"}'])
 
+    def test_explicit_http_error_is_a_closed_inference_failure_in_both_transports(self):
+        provider = load_ollama_provider_module(use_process_transport=True)
+        request = FakeModelInferRequest(model_request_payload(("Test.",), model_id="local:test"))
+        with (
+            _running_transport_server(
+                response_status=500, response_body=_SECRET_MARKER.encode()
+            ) as origin,
+            patch.object(
+                provider, "_require_current_ollama_local_model", return_value=("a" * 64, {})
+            ),
+        ):
+            for streaming in (False, True):
+                with self.subTest(streaming=streaming):
+                    context = FakeOllamaContext(settings={"base_url": origin.url("")})
+                    context.activity_available = streaming
+                    before = len(origin.request_bodies)
+                    result = provider.handle_model_infer(request, context)
+                    self.assertEqual(
+                        result,
+                        CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED),
+                    )
+                    self.assertEqual(len(origin.request_bodies), before + 1)
+
     def test_production_child_rejects_redirect_before_second_disclosure(self) -> None:
         with (
             _running_transport_server() as redirect_target,
@@ -239,6 +277,7 @@ class ProviderHTTPTransportAbsoluteDeadlineTests(unittest.TestCase):
             )
 
         self.assertEqual(str(raised.exception), "provider HTTP failure")
+        self.assertNotIsInstance(raised.exception, self.ollama.OllamaHttpErrorResponse)
         self.assertEqual(origin.request_bodies, [b'{"prompt":"deadline probe"}'])
         self.assertEqual(redirect_target.request_bodies, [])
 
@@ -494,6 +533,23 @@ class ProviderHTTPTransportParentValidationTests(unittest.TestCase):
             ):
                 runner(request, timeout=1)
             self.assertEqual(str(raised.exception), "provider network failure")
+
+    def test_error_frame_after_a_stream_chunk_remains_uncertain(self) -> None:
+        for module, runner, error_type, request in self._transport_cases():
+            header = module._HTTP_TRANSPORT_FRAME_HEADER
+            process = _StreamingOutputProcess(
+                header.pack(module._HTTP_TRANSPORT_CHUNK, 1)
+                + b"x"
+                + header.pack(module._HTTP_TRANSPORT_ERROR_RESPONSE, 0)
+            )
+            chunks = []
+            with (
+                patch.object(module.subprocess, "Popen", return_value=process),
+                self.assertRaises(error_type) as raised,
+            ):
+                runner(request, timeout=1, on_chunk=chunks.append)
+            self.assertNotIsInstance(raised.exception, module.OllamaHttpErrorResponse)
+            self.assertEqual(chunks, [b"x"])
 
     def test_streaming_frames_are_relayed_in_order_on_the_invoking_thread(self) -> None:
         invoking_thread = threading.get_ident()

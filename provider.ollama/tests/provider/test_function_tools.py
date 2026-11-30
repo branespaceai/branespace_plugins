@@ -392,6 +392,28 @@ class OllamaFunctionToolTests(unittest.TestCase):
             self.assertTrue(all(not call["url"].endswith("/chat") for call in calls))
             self.assertNotIn("Find notes", json.dumps(calls))
 
+    def test_explicit_chat_http_error_returns_one_closed_failure(self):
+        details = show_model(capabilities=["completion", "tools"])
+        with (
+            patch.object(
+                self.provider,
+                "_require_current_ollama_local_model",
+                return_value=(DIGEST_A, details),
+            ),
+            patch.object(
+                self.provider,
+                "_run_ollama_http_transport_process",
+                side_effect=self.provider.OllamaHttpErrorResponse,
+            ) as send,
+        ):
+            result = self.provider.handle_model_infer(
+                FakeModelInferRequest(request_payload()), FakeOllamaContext(settings={})
+            )
+        self.assertEqual(
+            result, CapabilityProviderFailure(CapabilityProviderFailureCode.PROVIDER_FAILED)
+        )
+        send.assert_called_once()
+
     def test_contextual_inputs_send_images_to_vision_models_and_keep_text_for_other_models(self):
         raw = b"small image fixture"
         payload = request_payload()
@@ -415,7 +437,9 @@ class OllamaFunctionToolTests(unittest.TestCase):
         )
         self.assertNotIn(CALL, json.dumps(calls))
         result, calls, _ = self.invoke(
-            payload, native_response(content="Text read"), details=show_model(capabilities=["tools", "completion"])
+            payload,
+            native_response(content="Text read"),
+            details=show_model(capabilities=["tools", "completion"]),
         )
         self.assertEqual(result["assistant_text"], "Text read")
         chats = [call["body"] for call in calls if call["url"].endswith("/chat")]

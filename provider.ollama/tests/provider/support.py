@@ -109,9 +109,11 @@ def _install_in_process_transport(module: ModuleType, transport: ModuleType) -> 
             raise transport.OllamaHttpTransportError("provider timeout") from exc
         except urllib.error.HTTPError as exc:
             try:
-                exc.close()
+                if 400 <= exc.code < 600:
+                    raise transport.OllamaHttpErrorResponse("provider HTTP failure") from None
+                raise transport.OllamaHttpTransportError("provider HTTP failure") from None
             finally:
-                raise transport.OllamaHttpTransportError("provider HTTP failure") from exc
+                exc.close()
         except urllib.error.URLError as exc:
             message = (
                 "provider timeout"

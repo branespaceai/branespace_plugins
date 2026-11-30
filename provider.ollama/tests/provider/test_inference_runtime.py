@@ -55,17 +55,23 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
         from types import SimpleNamespace
 
         from ollama_provider.protocol import apply_thinking_preference
+
         for override, levels, expected in (
-            (None, ["high", "low"], "high"), ("low", ["high", "low"], "low"),
-            ("default", ["high"], None), ("low", [True,False], None),
-            ("none", [True,False], False), ("none", [False], None), ("high", [], None),
+            (None, ["high", "low"], "high"),
+            ("low", ["high", "low"], "low"),
+            ("default", ["high"], None),
+            ("low", [True, False], None),
+            ("none", [True, False], False),
+            ("none", [False], None),
+            ("high", [], None),
         ):
             with self.subTest(override=override, levels=levels):
                 context = SimpleNamespace(model_reasoning_effort=override)
                 payload = {}
-                apply_thinking_preference(payload, context, {"reasoning_effort":"high"},
-                                          {"thinking":{"values":levels}})
-                self.assertEqual(payload, {} if expected is None else {"think":expected})
+                apply_thinking_preference(
+                    payload, context, {"reasoning_effort": "high"}, {"thinking": {"values": levels}}
+                )
+                self.assertEqual(payload, {} if expected is None else {"think": expected})
 
     def test_ollama_request_payload_maps_text_model_generation_and_connection_options(
         self,
@@ -185,7 +191,9 @@ class OllamaProviderRuntimeTests(unittest.TestCase):
 
         with (
             patch.object(
-                module, "_require_current_ollama_local_model", return_value=("a" * 64, {"capabilities": ["completion", "vision"]})
+                module,
+                "_require_current_ollama_local_model",
+                return_value=("a" * 64, {"capabilities": ["completion", "vision"]}),
             ) as require_model,
             patch.object(
                 module,

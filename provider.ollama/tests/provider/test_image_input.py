@@ -7,10 +7,17 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from branespace.plugin_api.runtime.provider_failure_v1 import CapabilityProviderFailure
+from branespace.plugin_api.runtime.provider_failure_v1 import (
+    CapabilityProviderFailure,
+    CapabilityProviderFailureCode,
+)
 from tests.provider.support import (
-    FakeModelInferRequest, FakeOllamaContext, load_ollama_provider_module, model_request_payload,
-    show_model, tag_model,
+    FakeModelInferRequest,
+    FakeOllamaContext,
+    load_ollama_provider_module,
+    model_request_payload,
+    show_model,
+    tag_model,
 )
 
 
@@ -20,15 +27,22 @@ class OllamaTableFollowUpTests(unittest.TestCase):
         digest = "a" * 64
         image = b"synthetic image"
         request = model_request_payload(("Put the data in a table.",), model_id=model)
-        request["input"].append({
-            "type": "artifact", "artifact_id": "11111111-1111-4111-8111-111111111111",
-            "artifact_version_id": "22222222-2222-4222-8222-222222222222",
-            "content_object_id": hashlib.sha256(image).hexdigest(), "display_name": "forecast.png",
-            "media_type": "image/png", "size_bytes": len(image), "encoding": "base64",
-            "data": base64.b64encode(image).decode(),
-        })
+        request["input"].append(
+            {
+                "type": "artifact",
+                "artifact_id": "11111111-1111-4111-8111-111111111111",
+                "artifact_version_id": "22222222-2222-4222-8222-222222222222",
+                "content_object_id": hashlib.sha256(image).hexdigest(),
+                "display_name": "forecast.png",
+                "media_type": "image/png",
+                "size_bytes": len(image),
+                "encoding": "base64",
+                "data": base64.b64encode(image).decode(),
+            }
+        )
         cases = (
-            (True, None, [True]), (False, None, [False]),
+            (True, None, [True]),
+            (False, None, [False]),
             (True, "this model does not support images", [True, False]),
             (True, "invalid image data", [True]),
         )
@@ -50,33 +64,55 @@ class OllamaTableFollowUpTests(unittest.TestCase):
                     else:
                         self.send_error(404)
 
-                def do_POST(self):
+                def do_POST(self, vision=vision, bodies=bodies, error=error):
                     body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                     if self.path == "/api/show":
-                        self.send_json(200, show_model(capabilities=["completion", "vision"] if vision else ["completion"]))
+                        self.send_json(
+                            200,
+                            show_model(
+                                capabilities=["completion", "vision"] if vision else ["completion"]
+                            ),
+                        )
                     elif self.path == "/api/generate":
                         bodies.append(body)
                         if error and body.get("images"):
                             self.send_json(400, {"error": error})
                         else:
-                            self.send_json(200, {"model": model, "response": "table", "done": True, "done_reason": "stop"})
+                            self.send_json(
+                                200,
+                                {
+                                    "model": model,
+                                    "response": "table",
+                                    "done": True,
+                                    "done_reason": "stop",
+                                },
+                            )
                     else:
                         self.send_error(404)
 
                 def log_message(self, *args):
                     pass
 
-            with self.subTest(vision=vision, error=error), ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            with (
+                self.subTest(vision=vision, error=error),
+                ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
+            ):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    context = FakeOllamaContext(settings={"base_url": f"http://127.0.0.1:{server.server_port}/api"})
+                    context = FakeOllamaContext(
+                        settings={"base_url": f"http://127.0.0.1:{server.server_port}/api"}
+                    )
                     provider = load_ollama_provider_module(use_process_transport=True)
+                    result = provider.handle_model_infer(FakeModelInferRequest(request), context)
                     if error == "invalid image data":
-                        with self.assertRaises(provider.OllamaProviderRuntimeError):
-                            provider.handle_model_infer(FakeModelInferRequest(request), context)
+                        self.assertEqual(
+                            result,
+                            CapabilityProviderFailure(
+                                CapabilityProviderFailureCode.PROVIDER_FAILED
+                            ),
+                        )
                     else:
-                        result = provider.handle_model_infer(FakeModelInferRequest(request), context)
                         self.assertNotIsInstance(result, CapabilityProviderFailure)
                         self.assertEqual(result["output"][0]["text"], "table")
                     self.assertEqual([bool(body.get("images")) for body in bodies], attempts)

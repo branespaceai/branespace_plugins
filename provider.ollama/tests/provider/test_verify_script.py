@@ -73,7 +73,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
         self.assertNotEqual(selected, resolved_interpreter)
         self.assertEqual(selected_ruff, ruff.absolute())
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify._EXPECTED_TEST_COUNT, 184)
+        self.assertEqual(verify._EXPECTED_TEST_COUNT, 191)
 
         passing_result = unittest.TestResult()
         passing_result.testsRun = verify._EXPECTED_TEST_COUNT

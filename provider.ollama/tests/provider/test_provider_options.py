@@ -40,9 +40,12 @@ class OllamaProviderOptionsTests(unittest.TestCase):
     def test_image_support_comes_from_the_exact_installed_model(self) -> None:
         models = {"gemma4:latest": ["completion", "vision"], "gemma4:text-build": ["completion"]}
         http = RouteOllamaHTTP(
-            tags_response={"models": [
-                tag_model(model, digest) for model, digest in zip(models, (DIGEST_A, DIGEST_B), strict=True)
-            ]},
+            tags_response={
+                "models": [
+                    tag_model(model, digest)
+                    for model, digest in zip(models, (DIGEST_A, DIGEST_B), strict=True)
+                ]
+            },
             show_responses={model: show_model(capabilities=caps) for model, caps in models.items()},
         )
         with patch("urllib.request.build_opener", return_value=http):

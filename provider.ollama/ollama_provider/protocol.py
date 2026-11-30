@@ -644,8 +644,10 @@ def apply_thinking_preference(native, context, settings, details):
         return
     if effort in values:
         native["think"] = effort
-    elif effort == "none" and any(value is False for value in values) and any(
-        value is True or type(value) is str for value in values
+    elif (
+        effort == "none"
+        and any(value is False for value in values)
+        and any(value is True or type(value) is str for value in values)
     ):
         native["think"] = False
 

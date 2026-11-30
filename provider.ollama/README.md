@@ -10,6 +10,8 @@ Find **Ollama** in the [Branespace Registry](https://registry.branespace.ai).
 For local development, pass the parent `branespace_plugins` directory as
 an explicit plugin source root.
 
+When Ollama returns an HTTP error before streaming any output, Branespace records the inference as failed. A lost reply after dispatch leaves the outcome uncertain. Inspect the original run before starting a new attempt.
+
 ## Reviewed runtime setup
 
 Version 0.1.25 adds separate `ollama.runtime.inspect.v1` and
@@ -230,7 +232,7 @@ under the exact lexical Core `.venv/` directory required to run that lane; those
 toolchain bytes are not qualified evidence. The provider candidate itself and
 installed mode remain zero-ignored.
 
-Both modes require the exact 70-test provider-owned suite with zero failures,
+Both modes require the exact 191-test provider-owned suite with zero failures,
 errors, skips, expected failures, or unexpected successes. This prevents a
 silently reduced suite from qualifying merely because its remaining tests pass.
 
