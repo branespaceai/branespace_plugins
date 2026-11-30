@@ -17,13 +17,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.engine_sources import command_output  # noqa: E402
-from tests.memory_aware_production_harness import (  # noqa: E402
+from memory_aware_private_content import assert_content_confined  # noqa: E402
+from memory_aware_production_harness import (  # noqa: E402
     load_memory_aware_production_timeouts,
     run_memory_aware_worker_batch,
 )
 
+from scripts.engine_sources import command_output, provider_runtime_files  # noqa: E402
+
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
+COMPACTION_PLUGIN_ID = "ai.branespace.context.compaction"
 MEMORY_AWARE_PROVIDER_ID = f"{PLUGIN_ID}.agent_run.memory_aware"
 MEMORY_AWARE_PROFILE = "agent.run.single_move.memory_aware.v1"
 PROMPT = "fixture input"
@@ -197,7 +200,7 @@ def _assert_exact_clean_core(*, core_repo: Path, expected_commit: str) -> None:
 
 
 def _import_core_fixtures() -> None:
-    global agent_run_commands
+    global read_agent_run_facts
     global database_path
     global memory_aware_bindings
     global AgentRunMemoryAwareContextUnavailable
@@ -207,37 +210,35 @@ def _import_core_fixtures() -> None:
     global plan_fixtures
     global profile_fixtures
     global _build_profile_fixture
-    global _seed_private_item
+    global _seed_corpus_item
+    global memory_scope_id
 
-    from branespace.app.services.agent_runs.core import commands as imported_commands
-    from branespace.app.services.agent_runs.memory_aware import (
+    from branespace.app.services.agents.runs.core.terminal_facts import (
+        read_agent_run_facts as imported_read_agent_run_facts,
+    )
+    from branespace.app.services.agents.runs.memory_aware import (
         bindings as imported_bindings,
     )
-    from branespace.app.services.agent_runs.memory_aware.context import (
+    from branespace.app.services.agents.runs.memory_aware.context import (
         AgentRunMemoryAwareContextUnavailable as ImportedContextUnavailable,
     )
     from branespace.data_layer.sqlite.database.manager import (
         database_path as imported_database_path,
     )
-    from tests.integration.agents.memory_aware import (
-        test_memory_aware_agent_coordinator as imported_coordinator,
-    )
-    from tests.integration.agents.memory_aware import (
-        test_memory_aware_agent_execution_preparation as imported_execution,
-    )
-    from tests.integration.memory.operations import (
-        test_memory_operation_plans as imported_plans,
-    )
-    from tests.support.memory import profile_fanout as imported_fanout
-    from tests.support.memory import profile_scoped_callers as imported_profiles
-    from tests.support.memory.profile_fanout import (
+    from tests.support.agents.memory_aware import coordination as imported_coordinator
+    from tests.support.agents.memory_aware import execution as imported_execution
+    from tests.support.memory.operations import operation_plans as imported_plans
+    from tests.support.memory.profiles import profile_fanout as imported_fanout
+    from tests.support.memory.profiles import profile_scoped_callers as imported_profiles
+    from tests.support.memory.profiles.profile_fanout import (
         _build_profile_fixture as imported_build_profile_fixture,
     )
-    from tests.support.memory.profile_fanout import (
-        _seed_private_item as imported_seed_private_item,
+    from tests.support.memory.profiles.profile_fanout import (
+        _seed_corpus_item as imported_seed_corpus_item,
     )
+    from tests.support.memory.profiles.selected_corpus import SCOPE_ID
 
-    agent_run_commands = imported_commands
+    read_agent_run_facts = imported_read_agent_run_facts
     database_path = imported_database_path
     memory_aware_bindings = imported_bindings
     AgentRunMemoryAwareContextUnavailable = ImportedContextUnavailable
@@ -247,7 +248,8 @@ def _import_core_fixtures() -> None:
     plan_fixtures = imported_plans
     profile_fixtures = imported_profiles
     _build_profile_fixture = imported_build_profile_fixture
-    _seed_private_item = imported_seed_private_item
+    _seed_corpus_item = imported_seed_corpus_item
+    memory_scope_id = SCOPE_ID
 
 
 @contextmanager
@@ -295,13 +297,17 @@ def _run_case(
                 recall_behaviors=recall_behaviors,
             )
             registration = _registration_summary(joined)
-            for provider_number, text in seeds:
-                plugin_id = (
+            owned_seeds = tuple(
+                (
                     plan_fixtures.PROVIDER_ONE_PLUGIN_ID
                     if provider_number == 1
-                    else plan_fixtures.PROVIDER_TWO_PLUGIN_ID
+                    else plan_fixtures.PROVIDER_TWO_PLUGIN_ID,
+                    text,
                 )
-                _seed_private_item(joined, plugin_id, text)
+                for provider_number, text in seeds
+            )
+            for plugin_id, text in owned_seeds:
+                _seed_corpus_item(joined, plugin_id, text)
 
             invocation_id = str(uuid4())
             captured_contexts: list[Any] = []
@@ -340,7 +346,7 @@ def _run_case(
                 raise AssertionError(
                     f"{name} model layout mismatch: {layout!r} != {expected_layout!r}"
                 )
-            facts = agent_run_commands.read_agent_run_facts(
+            facts = read_agent_run_facts(
                 app_home=joined.fixture.memory.app_home,
                 job_id=result.job_id,
             )
@@ -370,10 +376,12 @@ def _run_case(
             if capture_retained_context:
                 retained_denied = _assert_retained_context_denied(captured_contexts[0])
 
-            semantic_values = {PROMPT, MODEL_OUTPUT, *(text for _, text in seeds)}
-            durable = database_path(joined.fixture.memory.app_home).read_bytes()
-            if any(value.encode() in durable for value in semantic_values):
-                raise AssertionError(f"{name} persisted semantic content in the Core database")
+            assert_content_confined(
+                database_path(joined.fixture.memory.app_home),
+                transient=(PROMPT, MODEL_OUTPUT),
+                seeds=owned_seeds,
+                memory_scope_id=memory_scope_id,
+            )
 
             restart = None
             if run_restart:
@@ -401,7 +409,7 @@ def _run_case(
                 "selected_counts": selected_counts,
                 "observe_state": observations[0][0],
                 "observe_inputs": observations[0][1],
-                "content_non_persistent": True,
+                "content_confined_to_private_corpus": True,
                 "retained_context_denied": retained_denied,
                 "registration": registration,
                 "restart": restart,
@@ -422,7 +430,7 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
                 observe_count=1,
                 recall_behaviors=None,
             )
-            _seed_private_item(
+            _seed_corpus_item(
                 joined,
                 plan_fixtures.PROVIDER_ONE_PLUGIN_ID,
                 PROVIDER_ONE_MEMORY,
@@ -482,7 +490,7 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
                 raise AssertionError("reentrant Recall reached the model provider")
             if observations != (("failed", (PROMPT,), invocation_id),):
                 raise AssertionError("reentrant failure did not Observe the original prompt")
-            facts = agent_run_commands.read_agent_run_facts(
+            facts = read_agent_run_facts(
                 app_home=joined.fixture.memory.app_home,
                 job_id=result.job_id,
             )
@@ -493,10 +501,12 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
                 or facts.intent_event is not None
             ):
                 raise AssertionError(f"reentrant durable facts are invalid: {facts}")
-            durable = database_path(joined.fixture.memory.app_home).read_bytes()
-            for semantic in (PROMPT, PROVIDER_ONE_MEMORY, MODEL_OUTPUT):
-                if semantic.encode() in durable:
-                    raise AssertionError("reentrant invocation persisted semantic content in Core")
+            assert_content_confined(
+                database_path(joined.fixture.memory.app_home),
+                transient=(PROMPT, MODEL_OUTPUT),
+                seeds=((plan_fixtures.PROVIDER_ONE_PLUGIN_ID, PROVIDER_ONE_MEMORY),),
+                memory_scope_id=memory_scope_id,
+            )
             return {
                 "state": result.invocation_state,
                 "reason": result.invocation_reason,
@@ -504,7 +514,7 @@ def _run_reentrant_case(*, core_repo: Path, plugin_repo: Path) -> dict[str, Any]
                 "model_called": model_calls.exists(),
                 "observe_state": observations[0][0],
                 "observe_inputs": observations[0][1],
-                "content_non_persistent": True,
+                "content_confined_to_private_corpus": True,
             }
 
 
@@ -519,33 +529,47 @@ def _build_production_fixture(
     recall_behaviors: dict[int, str] | None,
 ) -> Any:
     original_writer = fanout_fixtures._ORIGINAL_OUTER_PLUGIN_WRITER
+    install = profile_fixtures.install_enable_activate_plugin
+    compaction_repo = Path(os.environ["BRANESPACE_CONTEXT_COMPACTION_REPOSITORY"])
+    if not compaction_repo.is_absolute() or compaction_repo != compaction_repo.resolve(strict=True):
+        raise AssertionError("Memory-aware probe requires the selected compaction repository")
 
     def write_production_outer_plugins(source_root: Path) -> None:
         original_writer(source_root)
         fixture_agent = source_root / "memory_profile_agent"
         if fixture_agent.is_dir():
             shutil.rmtree(fixture_agent)
-        production_agent = source_root / "agentic_engine"
-        production_agent.mkdir(parents=True)
-        shutil.copy2(plugin_repo / "plugin.json", production_agent / "plugin.json")
-        shutil.copytree(
-            plugin_repo / "agentic_engine_runtime",
-            production_agent / "agentic_engine_runtime",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        shutil.copytree(
-            core_repo / "plugins" / "core.agent_runtime",
-            source_root / "core.agent_runtime",
-        )
+        # Core's fixture already supplies core.models. Stage the other contracts
+        # and the declared runtime files from both actual distribution inputs.
+        for steward in ("core.agent_runtime", "core.tools", "core.context_assembly"):
+            directory = source_root / steward
+            directory.mkdir(exist_ok=True)
+            shutil.copy2(core_repo / "plugins" / steward / "plugin.json", directory / "plugin.json")
+        for directory, plugin_id, repository in (
+            ("agentic_engine", PLUGIN_ID, plugin_repo),
+            ("context.compaction", COMPACTION_PLUGIN_ID, compaction_repo),
+        ):
+            for relative in provider_runtime_files(repository, plugin_id=plugin_id):
+                destination = source_root / directory / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(repository / relative, destination)
         _install_strict_model_handler(
             source_root / "memory_profile_model" / "runtime.py",
             model_calls=model_calls,
         )
 
-    with patch.object(
-        fanout_fixtures,
-        "_ORIGINAL_OUTER_PLUGIN_WRITER",
-        new=write_production_outer_plugins,
+    def activate_with_engine_requirement(home: Path, plugin_id: str, source_root: Path) -> None:
+        if plugin_id == PLUGIN_ID:
+            install(home, COMPACTION_PLUGIN_ID, source_root, require_activated=True)
+        install(home, plugin_id, source_root, require_activated=True)
+
+    with (
+        patch.object(
+            fanout_fixtures, "_ORIGINAL_OUTER_PLUGIN_WRITER", write_production_outer_plugins
+        ),
+        patch.object(
+            profile_fixtures, "install_enable_activate_plugin", activate_with_engine_requirement
+        ),
     ):
         return _build_profile_fixture(
             root,
@@ -698,7 +722,7 @@ def _assert_restart_matches(
         "provider_plugin_id": PLUGIN_ID,
         "execution_profile": MEMORY_AWARE_PROFILE,
         "process_state": "fresh_read_only",
-        "content_non_persistent": True,
+        "content_confined_to_private_corpus": True,
         "inspection_state": "completed",
         "facts_state": "completed",
         "job_state": "completed",

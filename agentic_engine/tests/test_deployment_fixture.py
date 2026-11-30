@@ -6,11 +6,13 @@ import json
 import shutil
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 from tests.test_agentic_engine_plugin import (
     AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES,
+    COMPACTION_CONTRACT_REQUIREMENT,
     MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
     import_branespace_host,
 )
@@ -221,7 +223,8 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                         },
                         *MODEL_INFER_FUNCTION_TOOL_CONTRACT_REFERENCES,
                     ],
-                }
+                },
+                COMPACTION_CONTRACT_REQUIREMENT,
             ],
         )
         self.assertEqual(
@@ -230,27 +233,31 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 "agentic_engine_runtime/__init__.py",
                 "agentic_engine_runtime/runtime.py",
                 "agentic_engine_runtime/sequential.py",
+                "agentic_engine_runtime/model_context.py",
                 "agentic_engine_runtime/function_tools.py",
+                "agentic_engine_runtime/skills.py",
+                "agentic_engine_runtime/unified_tools.py",
             ],
         )
 
     def test_deployed_agent_fixture_runs_one_bound_model_move(self) -> None:
-        from branespace.app.services.agent_runs.core import (
+        from branespace.app.services.agents.runs.core import (
             grant_agent_run_authority,
             inspect_agent_run,
             invoke_agent_run,
         )
+        from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
         from branespace.app.services.models.inference import (
             grant_model_inference_authority,
         )
-        from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
-        from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import initialize_database
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            _fixture_store(Path(tmpdir)) as (app_home, storage),
+        ):
             root = Path(tmpdir)
             call_log = root / "agent-fixture-model-calls.log"
             source_root = _stage_fixture_catalog(
@@ -258,16 +265,16 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 downstream_call_log_path=call_log,
             )
             _write_caller_fixture(source_root, requires=["agent.run"])
-            app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
             for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID):
                 _install_enable_activate(app_home, source_root, plugin_id)
 
             runtime = load_plugin_runtime_providers(
+                storage_provider=storage,
                 home=app_home,
                 plugin_source_roots=(source_root,),
             )
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=PLUGIN_ID,
                 provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -276,6 +283,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             grant_agent_run_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 agent_provider_id=AGENT_PROVIDER_ID,
@@ -285,6 +293,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             result = invoke_agent_run(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 request_payload={
@@ -299,7 +308,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             assert result.job_id is not None
-            inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+            inspection = inspect_agent_run(
+                home=app_home, job_id=result.job_id, storage_provider=storage
+            )
             call_lines = call_log.read_text(encoding="utf-8").splitlines()
 
         agent_handler = next(
@@ -329,31 +340,28 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
     def test_deployed_fixture_routes_only_to_bound_downstream_and_records_valid_provenance(
         self,
     ) -> None:
+        from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
         from branespace.app.services.models.inference import (
             grant_model_inference_authority,
             inspect_model_invocation_delegated_model_inference_links,
             invoke_model_inference_with_trace,
             read_model_invocation_terminal_event_after,
         )
-        from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
-        from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import (
-            database_path,
-            initialize_database,
-        )
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            _fixture_store(Path(tmpdir)) as (app_home, storage),
+        ):
             root = Path(tmpdir)
             source_root = _stage_fixture_catalog(root)
-            app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
             for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID):
                 _install_enable_activate(app_home, source_root, plugin_id)
 
             runtime = load_plugin_runtime_providers(
+                storage_provider=storage,
                 home=app_home,
                 plugin_source_roots=(source_root,),
             )
@@ -363,6 +371,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 if handler.provider_id == PROVIDER_ID
             )
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 provider_id=PROVIDER_ID,
@@ -371,6 +380,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=PLUGIN_ID,
                 provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -379,6 +389,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 plugin_source_roots=(source_root,),
             )
             grant_model_inference_authority(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -388,6 +399,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
             )
 
             traced = invoke_model_inference_with_trace(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -399,12 +411,13 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
             request_envelope = traced.invocation_result.request_envelope
             assert request_envelope is not None
             parent_terminal = read_model_invocation_terminal_event_after(
-                database_path(app_home),
+                storage_provider=storage,
                 invocation_id=request_envelope.invocation_id,
                 after_sequence=0,
             )
             assert parent_terminal is not None
             provenance = inspect_model_invocation_delegated_model_inference_links(
+                storage_provider=storage,
                 home=app_home,
                 model_invocation_event_id=parent_terminal.event_id,
             )
@@ -458,21 +471,20 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
             grant_model_inference_authority,
             invoke_model_inference_with_trace,
         )
-        from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import initialize_database
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
 
         leaked_detail = "private-host-path secret-token-123"
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            _fixture_store(Path(tmpdir)) as (app_home, storage),
+        ):
             root = Path(tmpdir)
             source_root = _stage_fixture_catalog(
                 root,
                 downstream_failure_detail=leaked_detail,
             )
-            app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
             for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID):
                 _install_enable_activate(app_home, source_root, plugin_id)
             for caller_plugin_id, provider_id in (
@@ -481,6 +493,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 (PLUGIN_ID, DOWNSTREAM_PROVIDER_ID),
             ):
                 grant_model_inference_authority(
+                    storage_provider=storage,
                     home=app_home,
                     caller_plugin_id=caller_plugin_id,
                     provider_id=provider_id,
@@ -490,6 +503,7 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 )
 
             traced = invoke_model_inference_with_trace(
+                storage_provider=storage,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
@@ -521,10 +535,10 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 source_root,
                 text="authority denied",
             )
+            self.assertFalse(downstream_call_log.exists())
 
         self.assertEqual(traced.invocation_result.invocation_state, "provider_failed")
         self.assertIsNone(traced.invocation_result.response_envelope)
-        self.assertFalse(downstream_call_log.exists())
         self.assertEqual(provenance.relation_count, 1)
         relation = provenance.relations[0]
         self.assertIsNone(relation.relation_error)
@@ -563,14 +577,14 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
     def test_deployment_loaded_retention_probe_is_revoked_after_handler_completion(
         self,
     ) -> None:
-        from branespace.app.services.capabilities.invocation_envelopes.dtos import (
+        from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
+        from branespace.app.services.governance.capabilities.invocation_envelopes.dtos import (
             CapabilityInvocationEnvelopePreparationResult,
         )
-        from branespace.app.services.capabilities.invocations.queries import (
+        from branespace.app.services.governance.capabilities.invocations.queries import (
             invoke_provider_handler,
         )
-        from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
-        from branespace.app.services.runtime_connection_context import (
+        from branespace.app.services.governance.connection_context import (
             RuntimeConnectionResolutionError,
         )
         from branespace.kernel.domain.capabilities.capability_invocations import (
@@ -665,9 +679,9 @@ class DeploymentShapedCompositeFixtureTests(unittest.TestCase):
                 source_root,
                 text="override probe",
             )
+            self.assertFalse(downstream_call_log.exists())
 
         self.assertEqual(traced.invocation_result.invocation_state, "provider_failed")
-        self.assertFalse(downstream_call_log.exists())
         self.assertEqual(provenance.relation_count, 0)
 
 
@@ -835,6 +849,20 @@ def _write_primary_probe_runtime(plugin_dir: Path, probe: str) -> None:
     )
 
 
+@contextmanager
+def _fixture_store(root: Path):
+    from branespace.app.runtime.storage.selection import (
+        conversation_storage_scope,
+        initialize_selected_core,
+    )
+    from branespace.bootstrap.home.paths import ensure_home
+
+    home = ensure_home(root / ".branespace")
+    initialize_selected_core(home, engine="sqlite")
+    with conversation_storage_scope(home) as storage:
+        yield home, storage
+
+
 def _prepare_fixture_deployment(
     root: Path,
     *,
@@ -847,8 +875,6 @@ def _prepare_fixture_deployment(
     from branespace.app.services.models.inference import (
         grant_model_inference_authority,
     )
-    from branespace.bootstrap.home.paths import ensure_home
-    from branespace.data_layer.sqlite.database.manager import initialize_database
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = _stage_fixture_catalog(
@@ -858,35 +884,37 @@ def _prepare_fixture_deployment(
         downstream_call_log_path=downstream_call_log_path,
         primary_probe=primary_probe,
     )
-    app_home = ensure_home(root / ".branespace")
-    initialize_database(app_home)
-    for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID):
-        _install_enable_activate(app_home, source_root, plugin_id)
-    grant_model_inference_authority(
-        home=app_home,
-        caller_plugin_id=CALLER_PLUGIN_ID,
-        provider_id=PROVIDER_ID,
-        model_id=MODEL_ID,
-        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-        plugin_source_roots=(source_root,),
-    )
-    grant_model_inference_authority(
-        home=app_home,
-        caller_plugin_id=CALLER_PLUGIN_ID,
-        provider_id=DOWNSTREAM_PROVIDER_ID,
-        model_id=MODEL_ID,
-        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-        plugin_source_roots=(source_root,),
-    )
-    if grant_downstream_authority:
+    with _fixture_store(root) as (app_home, storage):
+        for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID):
+            _install_enable_activate(app_home, source_root, plugin_id)
         grant_model_inference_authority(
+            storage_provider=storage,
             home=app_home,
-            caller_plugin_id=PLUGIN_ID,
+            caller_plugin_id=CALLER_PLUGIN_ID,
+            provider_id=PROVIDER_ID,
+            model_id=MODEL_ID,
+            command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            plugin_source_roots=(source_root,),
+        )
+        grant_model_inference_authority(
+            storage_provider=storage,
+            home=app_home,
+            caller_plugin_id=CALLER_PLUGIN_ID,
             provider_id=DOWNSTREAM_PROVIDER_ID,
             model_id=MODEL_ID,
             command_origin=LOCAL_CLI_COMMAND_ORIGIN,
             plugin_source_roots=(source_root,),
         )
+        if grant_downstream_authority:
+            grant_model_inference_authority(
+                storage_provider=storage,
+                home=app_home,
+                caller_plugin_id=PLUGIN_ID,
+                provider_id=DOWNSTREAM_PROVIDER_ID,
+                model_id=MODEL_ID,
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                plugin_source_roots=(source_root,),
+            )
     return app_home, source_root
 
 
@@ -896,36 +924,39 @@ def _invoke_fixture_and_inspect(
     *,
     text: str,
 ) -> tuple[object, object]:
+    from branespace.app.runtime.storage.selection import conversation_storage_scope
     from branespace.app.services.models.inference import (
         inspect_model_invocation_delegated_model_inference_links,
         invoke_model_inference_with_trace,
         read_model_invocation_terminal_event_after,
     )
-    from branespace.data_layer.sqlite.database.manager import database_path
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
-    traced = invoke_model_inference_with_trace(
-        home=app_home,
-        caller_plugin_id=CALLER_PLUGIN_ID,
-        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-        payload=_model_request(text),
-        provider_id=PROVIDER_ID,
-        downstream_provider_id=DOWNSTREAM_PROVIDER_ID,
-        plugin_source_roots=(source_root,),
-    )
-    request_envelope = traced.invocation_result.request_envelope
-    assert request_envelope is not None
-    parent_terminal = read_model_invocation_terminal_event_after(
-        database_path(app_home),
-        invocation_id=request_envelope.invocation_id,
-        after_sequence=0,
-    )
-    assert parent_terminal is not None
-    provenance = inspect_model_invocation_delegated_model_inference_links(
-        home=app_home,
-        model_invocation_event_id=parent_terminal.event_id,
-    )
-    return traced, provenance
+    with conversation_storage_scope(app_home) as storage:
+        traced = invoke_model_inference_with_trace(
+            storage_provider=storage,
+            home=app_home,
+            caller_plugin_id=CALLER_PLUGIN_ID,
+            command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            payload=_model_request(text),
+            provider_id=PROVIDER_ID,
+            downstream_provider_id=DOWNSTREAM_PROVIDER_ID,
+            plugin_source_roots=(source_root,),
+        )
+        request_envelope = traced.invocation_result.request_envelope
+        assert request_envelope is not None
+        parent_terminal = read_model_invocation_terminal_event_after(
+            storage_provider=storage,
+            invocation_id=request_envelope.invocation_id,
+            after_sequence=0,
+        )
+        assert parent_terminal is not None
+        provenance = inspect_model_invocation_delegated_model_inference_links(
+            storage_provider=storage,
+            home=app_home,
+            model_invocation_event_id=parent_terminal.event_id,
+        )
+        return traced, provenance
 
 
 def _ready_binding_context() -> object:
@@ -1011,7 +1042,7 @@ def _write_manifest(
 
 
 def _install_enable_activate(app_home: Path, source_root: Path, plugin_id: str) -> None:
-    from branespace.app.services.plugin_management.lifecycle.commands import (
+    from branespace.app.services.extensions.management.lifecycle.commands import (
         activate_plugin,
         enable_plugin,
         install_plugin,
@@ -1025,6 +1056,7 @@ def _install_enable_activate(app_home: Path, source_root: Path, plugin_id: str) 
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
     )
     enable_plugin(
+        plugin_source_roots=(source_root,),
         home=app_home,
         plugin_id=plugin_id,
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,

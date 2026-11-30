@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
 from contextlib import contextmanager, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
@@ -32,73 +34,58 @@ smoke = _load_smoke_module()
 
 class LocalOllamaSmokeScriptTests(unittest.TestCase):
     def test_stages_only_exact_production_source_files(self) -> None:
-        core_repo = Path(
-            os.environ.get(
-                "BRANESPACE_REPO",
-                str(PROJECT_ROOT.parent.parent / "branespace"),
-            )
-        ).resolve()
         with tempfile.TemporaryDirectory() as tmpdir:
-            workspace = Path(tmpdir)
-            ollama_provider_repo = workspace / "ollama-provider"
-            ollama_provider_repo.mkdir()
-            provider_source = {
-                "plugin.json": b"fixture manifest\n",
-                "branespace_ollama_http_transport.py": b"fixture transport\n",
-                "ollama_provider.py": b"fixture provider\n",
-            }
-            for relative, content in provider_source.items():
-                (ollama_provider_repo / relative).write_bytes(content)
+            root = Path(tmpdir).resolve()
+            expected: dict[str, bytes] = {}
+            contracts = ("core.models", "core.agent_runtime", "core.tools", "core.context_assembly")
+            for name in contracts:
+                package = root / "core" / "plugins" / name
+                package.mkdir(parents=True)
+                manifest = json.dumps({"id": "ai.branespace." + name}).encode()
+                (package / "plugin.json").write_bytes(manifest)
+                (package / "catalog.json").write_text("unrelated")
+                expected[f"{name}/plugin.json"] = manifest
+            for name, plugin_id, artifacts in (
+                ("provider.ollama", smoke.OLLAMA_PLUGIN_ID, ("provider.py", "transport/http.py")),
+                ("context.compaction", smoke.COMPACTION_PLUGIN_ID, ("compaction/runtime.py",)),
+            ):
+                package = root / name
+                package.mkdir()
+                manifest = json.dumps({"id": plugin_id, "runtime_artifacts": artifacts}).encode()
+                (package / "plugin.json").write_bytes(manifest)
+                (package / "not-declared.py").write_text("unrelated")
+                expected[f"{name}/plugin.json"] = manifest
+                for relative in artifacts:
+                    member = package / relative
+                    member.parent.mkdir(parents=True, exist_ok=True)
+                    member.write_bytes(relative.encode())
+                    expected[f"{name}/{relative}"] = member.read_bytes()
+            manifest = json.loads((PROJECT_ROOT / "plugin.json").read_bytes())
+            for relative in ("plugin.json", *manifest["runtime_artifacts"]):
+                expected[f"agentic_engine/{relative}"] = (PROJECT_ROOT / relative).read_bytes()
             config = smoke.SmokeConfig(
-                core_repo=core_repo,
-                ollama_provider_repo=ollama_provider_repo,
+                core_repo=root / "core",
+                ollama_provider_repo=root / "provider.ollama",
+                compaction_provider_repo=root / "context.compaction",
                 branespace_python=Path(sys.executable),
                 model_id="fixture:model",
                 ollama_base_url="http://127.0.0.1:11434",
-                workspace=workspace,
+                workspace=root / "workspace",
             )
 
             smoke._stage_catalog(config)
 
-            staged = {
-                path.relative_to(config.catalog_root).as_posix()
+            actual = {
+                path.relative_to(config.catalog_root).as_posix(): path.read_bytes()
                 for path in config.catalog_root.rglob("*")
                 if path.is_file()
             }
-            self.assertEqual(
-                staged,
-                {
-                    "core.models/plugin.json",
-                    "core.agent_runtime/plugin.json",
-                    "provider.ollama/plugin.json",
-                    "provider.ollama/branespace_ollama_http_transport.py",
-                    "provider.ollama/ollama_provider.py",
-                    "agentic_engine/plugin.json",
-                    "agentic_engine/agentic_engine_runtime/__init__.py",
-                    "agentic_engine/agentic_engine_runtime/runtime.py",
-                    "agentic_engine/agentic_engine_runtime/sequential.py",
-                },
-            )
-            self.assertEqual(
-                (config.catalog_root / "agentic_engine" / "plugin.json").read_bytes(),
-                (PROJECT_ROOT / "plugin.json").read_bytes(),
-            )
-            for filename in ("__init__.py", "runtime.py", "sequential.py"):
-                self.assertEqual(
-                    (
-                        config.catalog_root / "agentic_engine" / "agentic_engine_runtime" / filename
-                    ).read_bytes(),
-                    (PROJECT_ROOT / "agentic_engine_runtime" / filename).read_bytes(),
-                )
-            for relative, content in provider_source.items():
-                self.assertEqual(
-                    (config.catalog_root / "provider.ollama" / relative).read_bytes(),
-                    content,
-                )
-            self.assertFalse(
-                (config.catalog_root / "agentic_engine" / "agentic_engine_plugin").exists()
-            )
-            self.assertFalse((config.catalog_root / "agentic_engine" / "tests").exists())
+            self.assertEqual(actual, expected)
+            declared = config.ollama_provider_repo / "transport" / "http.py"
+            declared.unlink()
+            declared.symlink_to(config.ollama_provider_repo / "provider.py")
+            with self.assertRaisesRegex(smoke.SmokeFailure, "declared runtime"):
+                smoke._stage_catalog(replace(config, workspace=root / "invalid"))
 
     def test_accepts_only_unambiguous_loopback_ollama_roots(self) -> None:
         accepted = {
@@ -132,6 +119,52 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
             )
             with self.assertRaises(smoke.SmokeFailure):
                 smoke._required_source_repository(Path("relative"), label="fixture")
+            compactor = repository / "context.compaction"
+            compactor.mkdir()
+            standalone = smoke.sources.ProjectSource(repository, repository)
+            shared = smoke.sources.ProjectSource(repository / "agentic_engine", repository)
+            with patch.dict(os.environ, {}, clear=True):
+                with patch.object(smoke.sources, "project_source", return_value=standalone):
+                    with self.assertRaisesRegex(smoke.SmokeFailure, "standalone"):
+                        smoke._compaction_source(None)
+                    self.assertEqual(smoke._compaction_source(compactor), compactor)
+                with patch.object(smoke.sources, "project_source", return_value=shared):
+                    self.assertEqual(smoke._compaction_source(None), compactor)
+
+            pin = "a" * 40
+            config = smoke.SmokeConfig(
+                repository,
+                compactor,
+                Path(sys.executable),
+                "model",
+                "http://127.0.0.1",
+                repository,
+                core_commit=pin,
+            )
+            with patch.object(
+                smoke,
+                "_run_process",
+                side_effect=(
+                    smoke.CliResult(0, pin, ""),
+                    smoke.CliResult(0, "", ""),
+                    smoke.CliResult(0, "", ""),
+                ),
+            ):
+                smoke._preflight_core(config)
+            with self.assertRaisesRegex(smoke.SmokeFailure, "40-hex"):
+                smoke._preflight_core(replace(config, core_commit="main"))
+            with (
+                patch.object(
+                    smoke,
+                    "_run_process",
+                    side_effect=(
+                        smoke.CliResult(0, "b" * 40, ""),
+                        smoke.CliResult(0, "", ""),
+                    ),
+                ),
+                self.assertRaisesRegex(smoke.SmokeFailure, "selected exact commit"),
+            ):
+                smoke._preflight_core(config)
 
     def test_subprocess_environment_excludes_credentials_and_routing(self) -> None:
         parent = {
@@ -160,6 +193,34 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
             "PYTHONHOME",
         ):
             self.assertNotIn(forbidden, child)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir).resolve()
+            executable = root / "interpreter"
+            executable.write_text("test executable")
+            executable.chmod(0o700)
+            launcher = root / ".venv" / "bin" / "python"
+            launcher.parent.mkdir(parents=True)
+            launcher.symlink_to(executable)
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(smoke._default_branespace_python(root), launcher)
+            for selected in (executable, launcher):
+                with patch.dict(os.environ, BRANESPACE_PYTHON=str(selected)):
+                    self.assertEqual(smoke._default_branespace_python(root), selected)
+            non_executable = root / "plain-file"
+            non_executable.touch(mode=0o600)
+            for invalid in (
+                "relative/python",
+                str(non_executable),
+                str(root),
+                str(root / "missing"),
+            ):
+                with (
+                    self.subTest(invalid=invalid),
+                    patch.dict(os.environ, BRANESPACE_PYTHON=invalid),
+                    self.assertRaises(smoke.SmokeFailure),
+                ):
+                    smoke._default_branespace_python(root)
 
     def test_server_capture_redacts_handoff_code(self) -> None:
         handoff_code = "one-time-secret-code"
@@ -504,6 +565,10 @@ class LocalOllamaSmokeScriptTests(unittest.TestCase):
         self.assertNotIn(authority_token, flattened_args)
         self.assertNotIn(handoff_code, flattened_args)
         labels = [label for label, _, _ in cli_calls]
+        self.assertEqual(
+            [args[2] for _, args, _ in cli_calls if args[:2] == ("plugins", "activate")],
+            [smoke.OLLAMA_PLUGIN_ID, smoke.COMPACTION_PLUGIN_ID, smoke.AGENTIC_PLUGIN_ID],
+        )
         self.assertIn("pre-grant agent denial", labels)
         self.assertIn("direct model inference", labels)
         self.assertIn("CLI agent success", labels)

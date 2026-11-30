@@ -60,7 +60,7 @@ def manifest(root: Path, plugin_id: str, artifacts: tuple[str, ...]) -> None:
 
 
 def catalog(root: Path) -> None:
-    for name in ("core.models", "core.agent_runtime", "core.tools"):
+    for name in ("core.models", "core.agent_runtime", "core.tools", "core.context_assembly"):
         directory = root / name
         directory.mkdir(parents=True)
         (directory / "plugin.json").write_text(json.dumps({"id": "ai.branespace." + name}))
@@ -76,24 +76,32 @@ class ProjectSourceTests(unittest.TestCase):
         self.catalog = self.work / "contracts"
         catalog(self.catalog)
 
-    def fixture(self, *, shared: bool = True) -> tuple[Path, Path, Path]:
+    def fixture(self, *, shared: bool = True) -> tuple[Path, Path, Path, Path]:
         parent = self.work / "plugins"
         engine = parent / "agentic_engine"
         openai = parent / "provider.openai"
         ollama = parent / "provider.ollama"
+        compaction = parent / "context.compaction"
+        manifest(compaction, "ai.branespace.context.compaction", ("compact.py",))
         manifest(engine, "ai.branespace.core.agentic_engine", verify.RUNTIME_ARTIFACTS)
         manifest(openai, "ai.branespace.provider.openai", ("provider/__init__.py",))
         manifest(ollama, "ai.branespace.provider.ollama", ("provider.py",))
-        for root in (parent,) if shared else (engine, openai, ollama):
+        for root in (parent,) if shared else (engine, openai, ollama, compaction):
             (root / ".gitignore").write_text("*.local\n")
             git(root, "init", "-q", "-b", "main")
             commit(root)
-        return engine, openai, ollama
+        return engine, openai, ollama, compaction
 
-    def run_verifier(self, projects: tuple[Path, Path, Path], *, phase=None):
-        engine, openai, ollama = projects
+    def run_verifier(
+        self, projects: tuple[Path, Path, Path, Path], *, phase=None, compaction_override=None
+    ):
+        engine, openai, ollama, compaction = projects
         arguments = argparse.Namespace(
             installed_core=True,
+            core_commit=None,
+            compaction_provider_repository=(
+                compaction_override if (engine.parent / ".git").is_dir() else compaction
+            ),
             core_contract_catalog=self.catalog,
             openai_provider_repository=openai,
             ollama_provider_repository=ollama,
@@ -125,11 +133,20 @@ class ProjectSourceTests(unittest.TestCase):
         self.assertEqual(result["agentic_engine_subdirectory"], "agentic_engine")
         self.assertEqual(result["openai_provider_subdirectory"], "provider.openai")
         self.assertEqual(result["ollama_provider_subdirectory"], "provider.ollama")
+        self.assertEqual(result["compaction_provider_subdirectory"], "context.compaction")
+        self.assertEqual(result["agentic_engine_commit"], result["compaction_provider_commit"])
         self.assertEqual(result["agentic_engine_commit"], result["openai_provider_commit"])
         self.assertEqual(result["agentic_engine_commit"], result["ollama_provider_commit"])
         environment = self.calls[0][1]["environment"]
         self.assertEqual(environment[verify.OPENAI_PROVIDER_REPOSITORY_ENV], str(projects[1]))
         self.assertEqual(environment[verify.OLLAMA_PROVIDER_REPOSITORY_ENV], str(projects[2]))
+        self.assertEqual(environment[verify.COMPACTION_REPOSITORY_ENV], str(projects[3]))
+
+    def test_shared_checkout_rejects_an_independent_compaction_override(self) -> None:
+        projects = self.fixture()
+        with self.assertRaisesRegex(sources.VerificationError, "Engine's shared checkout"):
+            self.run_verifier(projects, compaction_override=self.work / "outside")
+        self.assertEqual(self.calls, [])
 
     def test_standalone_projects_keep_separate_repository_identity(self) -> None:
         projects = self.fixture(shared=False)
@@ -137,8 +154,8 @@ class ProjectSourceTests(unittest.TestCase):
             sources, "repository_state", wraps=sources.repository_state
         ) as state:
             result = self.run_verifier(projects)
-        self.assertEqual(state.call_count, 6)
-        for name in ("agentic_engine", "openai_provider", "ollama_provider"):
+        self.assertEqual(state.call_count, 8)
+        for name in ("agentic_engine", "openai_provider", "ollama_provider", "compaction_provider"):
             self.assertEqual(result[f"{name}_subdirectory"], ".")
 
     def test_phase_working_directory_remains_the_engine_project(self) -> None:
@@ -188,9 +205,9 @@ class ProjectSourceTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_overlapping_project_arguments_are_rejected(self) -> None:
-        engine, openai, _ollama = self.fixture(shared=False)
+        engine, openai, _ollama, compaction = self.fixture(shared=False)
         with self.assertRaisesRegex(sources.VerificationError, "must not overlap"):
-            self.run_verifier((engine, openai, openai))
+            self.run_verifier((engine, openai, openai, compaction))
         self.assertEqual(self.calls, [])
 
     def test_nested_or_aliased_project_cannot_select_an_ancestor_checkout(self) -> None:
@@ -241,7 +258,7 @@ class ProjectSourceTests(unittest.TestCase):
         destination = self.work / "staged"
         destination.mkdir()
         repository = VERIFY_PATH.parents[2]
-        for name in ("provider.openai", "provider.ollama"):
+        for name in ("provider.openai", "provider.ollama", "context.compaction"):
             project = repository / name
             _stage_external_provider(
                 destination,

@@ -4,10 +4,10 @@ import sys
 import tempfile
 import types
 import unittest
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.agent_run_test_storage import initialize_run_home, on_run_storage, run_jobs, run_storage
 from tests.test_agentic_engine_plugin import import_branespace_host
 from tests.test_deployment_fixture import (
     CALLER_PLUGIN_ID,
@@ -40,7 +40,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         import_branespace_host()
 
     def test_zero_and_two_attempts_fail_with_host_enforced_cardinality(self) -> None:
-        from branespace.app.services.agent_runs.core import inspect_agent_run
+        from branespace.app.services.agents.runs.core import inspect_agent_run
 
         cases = (
             ("zero", "bound_model_not_attempted", 0),
@@ -60,20 +60,20 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                 )
                 result = _invoke_agent_probe(app_home, source_root)
                 assert result.job_id is not None
-                inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+                inspection = on_run_storage(inspect_agent_run, home=app_home, job_id=result.job_id)
                 calls = _read_call_count(call_log)
 
-            self.assertEqual(result.invocation_state, "failed")
-            self.assertEqual(result.invocation_reason, expected_reason)
-            self.assertIsNone(result.response_envelope)
-            self.assertEqual(calls, expected_model_calls)
-            self.assertEqual(inspection.inspection_state, "failed")
-            self.assertEqual(inspection.inspection_reason, expected_reason)
-            self.assertIsNotNone(inspection.failure_closure_event_id)
-            self.assertEqual(inspection.errors, ())
+                self.assertEqual(result.invocation_state, "failed")
+                self.assertEqual(result.invocation_reason, expected_reason)
+                self.assertIsNone(result.response_envelope)
+                self.assertEqual(calls, expected_model_calls)
+                self.assertEqual(inspection.inspection_state, "failed")
+                self.assertEqual(inspection.inspection_reason, expected_reason)
+                self.assertIsNotNone(inspection.failure_closure_event_id)
+                self.assertEqual(inspection.errors, ())
 
     def test_agent_provider_failure_and_invalid_result_close_canonically(self) -> None:
-        from branespace.app.services.agent_runs.core import inspect_agent_run
+        from branespace.app.services.agents.runs.core import inspect_agent_run
 
         cases = (
             ("provider_failure", "agent_provider_failed", 0),
@@ -93,20 +93,20 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                 )
                 result = _invoke_agent_probe(app_home, source_root)
                 assert result.job_id is not None
-                inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+                inspection = on_run_storage(inspect_agent_run, home=app_home, job_id=result.job_id)
                 calls = _read_call_count(call_log)
 
-            self.assertEqual(result.invocation_state, "failed")
-            self.assertEqual(result.invocation_reason, expected_reason)
-            self.assertIsNone(result.response_envelope)
-            self.assertEqual(calls, expected_model_calls)
-            self.assertEqual(inspection.inspection_state, "failed")
-            self.assertEqual(inspection.inspection_reason, expected_reason)
-            self.assertIsNotNone(inspection.failure_closure_event_id)
-            self.assertEqual(inspection.errors, ())
+                self.assertEqual(result.invocation_state, "failed")
+                self.assertEqual(result.invocation_reason, expected_reason)
+                self.assertIsNone(result.response_envelope)
+                self.assertEqual(calls, expected_model_calls)
+                self.assertEqual(inspection.inspection_state, "failed")
+                self.assertEqual(inspection.inspection_reason, expected_reason)
+                self.assertIsNotNone(inspection.failure_closure_event_id)
+                self.assertEqual(inspection.errors, ())
 
     def test_retained_agent_context_is_revoked_without_late_host_work(self) -> None:
-        from branespace.app.services.agent_runs.core import (
+        from branespace.app.services.agents.runs.core import (
             AgentRunContextUnavailable,
             inspect_agent_run,
         )
@@ -125,7 +125,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                 )
                 result = _invoke_agent_probe(app_home, source_root)
                 assert result.job_id is not None
-                before = inspect_agent_run(home=app_home, job_id=result.job_id)
+                before = on_run_storage(inspect_agent_run, home=app_home, job_id=result.job_id)
                 retained = sink.retained_context
                 self.assertIsNotNone(retained)
 
@@ -139,7 +139,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                         }
                     )
 
-                after = inspect_agent_run(home=app_home, job_id=result.job_id)
+                after = on_run_storage(inspect_agent_run, home=app_home, job_id=result.job_id)
                 calls = _read_call_count(call_log)
         finally:
             sys.modules.pop(sink.__name__, None)
@@ -151,12 +151,10 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         self.assertEqual(after.errors, ())
 
     def test_revoking_either_exact_authority_denies_before_lifecycle(self) -> None:
-        from branespace.app.services.agent_runs.core import revoke_agent_run_authority
+        from branespace.app.services.agents.runs.core import revoke_agent_run_authority
         from branespace.app.services.models.inference import (
             revoke_model_inference_authority,
         )
-        from branespace.data_layer.sqlite.database.manager import database_path
-        from branespace.data_layer.sqlite.runtime.store import read_jobs
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
@@ -175,7 +173,8 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                     grant_agent_authority=True,
                 )
                 if revoked_scope == "caller_agent":
-                    revoked = revoke_agent_run_authority(
+                    revoked = on_run_storage(
+                        revoke_agent_run_authority,
                         home=app_home,
                         caller_plugin_id=CALLER_PLUGIN_ID,
                         agent_provider_id=AGENT_PROVIDER_ID,
@@ -185,7 +184,8 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                         plugin_source_roots=(source_root,),
                     )
                 else:
-                    revoked = revoke_model_inference_authority(
+                    revoked = on_run_storage(
+                        revoke_model_inference_authority,
                         home=app_home,
                         caller_plugin_id=PLUGIN_ID,
                         provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -198,17 +198,17 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                     source_root,
                     goal=f"revoked {revoked_scope}",
                 )
-                jobs = read_jobs(database_path(app_home), limit=20)
+                jobs = run_jobs(app_home)
 
-            self.assertEqual(revoked.status, "revoked")
-            self.assertEqual(result.invocation_state, "admission_denied")
-            self.assertIsNone(result.job_id)
-            self.assertEqual(jobs, ())
-            self.assertFalse(call_log.exists())
+                self.assertEqual(revoked.status, "revoked")
+                self.assertEqual(result.invocation_state, "admission_denied")
+                self.assertIsNone(result.job_id)
+                self.assertEqual(jobs, ())
+                self.assertFalse(call_log.exists())
 
     def test_relation_write_failure_fails_without_provider_reinvocation(self) -> None:
-        from branespace.app.services.agent_runs.core import inspect_agent_run
-        from branespace.kernel.domain.agents.agent_run_primitives import (
+        from branespace.app.services.agents.runs.core import inspect_agent_run
+        from branespace.kernel.domain.agents.runs.agent_run_primitives import (
             AGENT_RUN_MODEL_INFERENCE_RELATION_TYPE,
         )
         from branespace.kernel.services.branes.service import BraneRegistryService
@@ -240,7 +240,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                     goal="relation failure",
                 )
             assert result.job_id is not None
-            inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+            inspection = on_run_storage(inspect_agent_run, home=app_home, job_id=result.job_id)
             calls = _read_call_count(call_log)
 
         self.assertEqual(result.invocation_state, "failed")
@@ -253,15 +253,10 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         self.assertEqual(inspection.errors, ())
 
     def test_malformed_child_fact_fails_provenance_without_relation(self) -> None:
-        from branespace.app.services.agent_runs.core import (
+        from branespace.app.services.agents.runs.core import (
             commands as agent_run_commands,
         )
-        from branespace.app.services.agent_runs.core import inspect_agent_run
-        from branespace.data_layer.sqlite.database.manager import (
-            connect_database,
-            database_path,
-        )
-        from branespace.data_layer.sqlite.events.store import SQLiteEventStore
+        from branespace.app.services.agents.runs.core import inspect_agent_run
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -277,14 +272,18 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
             def inject_malformed_child(**kwargs):
                 attempt = kwargs["attempt"]
                 assert attempt.trace_event is not None
-                with closing(connect_database(database_path(app_home))) as connection:
-                    SQLiteEventStore(connection).append(
+                with (
+                    run_storage(app_home) as provider,
+                    provider.session() as session,
+                    session.transaction() as scope,
+                ):
+                    session.events.append_in_current_transaction(
+                        scope=scope,
                         event_type=attempt.trace_event.event_type,
                         actor_id="ai.branespace.fixture.forged_actor",
                         source=attempt.trace_event.source,
                         payload=attempt.trace_event.payload,
                     )
-                    connection.commit()
                 return original(**kwargs)
 
             with patch.object(
@@ -298,7 +297,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                     goal="malformed child",
                 )
             assert result.job_id is not None
-            inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+            inspection = on_run_storage(inspect_agent_run, home=app_home, job_id=result.job_id)
             calls = _read_call_count(call_log)
 
         self.assertEqual(result.invocation_state, "failed")
@@ -317,13 +316,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
         )
 
     def test_same_plugin_and_composite_model_bindings_are_rejected(self) -> None:
-        from branespace.app.services.agent_runs.core import invoke_agent_run
-        from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import (
-            database_path,
-            initialize_database,
-        )
-        from branespace.data_layer.sqlite.runtime.store import read_jobs
+        from branespace.app.services.agents.runs.core import invoke_agent_run
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
@@ -337,7 +330,8 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                 downstream_call_log_path=call_log,
                 grant_agent_authority=True,
             )
-            same_plugin = invoke_agent_run(
+            same_plugin = on_run_storage(
+                invoke_agent_run,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 request_payload=_agent_request("same plugin"),
@@ -347,7 +341,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
                 plugin_source_roots=(source_root,),
             )
-            same_plugin_jobs = read_jobs(database_path(app_home), limit=20)
+            same_plugin_jobs = run_jobs(app_home)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -361,16 +355,17 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
             )
             _write_composite_model_fixture(source_root)
             _write_caller_fixture(source_root, requires=["agent.run"])
-            app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
+            app_home = initialize_run_home(root / ".branespace")
             for plugin_id in (
                 DOWNSTREAM_PLUGIN_ID,
+                "ai.branespace.context.compaction",
                 PLUGIN_ID,
                 COMPOSITE_MODEL_PLUGIN_ID,
                 CALLER_PLUGIN_ID,
             ):
                 _install_enable_activate(app_home, source_root, plugin_id)
-            composite = invoke_agent_run(
+            composite = on_run_storage(
+                invoke_agent_run,
                 home=app_home,
                 caller_plugin_id=CALLER_PLUGIN_ID,
                 request_payload=_agent_request("composite model"),
@@ -380,7 +375,7 @@ class AgentRunExternalGateMatrixTests(unittest.TestCase):
                 command_origin=LOCAL_CLI_COMMAND_ORIGIN,
                 plugin_source_roots=(source_root,),
             )
-            composite_jobs = read_jobs(database_path(app_home), limit=20)
+            composite_jobs = run_jobs(app_home)
 
         self.assertEqual(same_plugin.invocation_state, "not_routed")
         self.assertIsNone(same_plugin.job_id)
@@ -397,12 +392,10 @@ def _prepare_agent_probe_deployment(
     behavior: str,
     model_call_log: Path,
 ) -> tuple[Path, Path]:
-    from branespace.app.services.agent_runs.core import grant_agent_run_authority
+    from branespace.app.services.agents.runs.core import grant_agent_run_authority
     from branespace.app.services.models.inference import (
         grant_model_inference_authority,
     )
-    from branespace.bootstrap.home.paths import ensure_home
-    from branespace.data_layer.sqlite.database.manager import initialize_database
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
@@ -414,11 +407,11 @@ def _prepare_agent_probe_deployment(
     )
     _write_agent_probe_fixture(source_root, behavior=behavior)
     _write_caller_fixture(source_root, requires=["agent.run"])
-    app_home = ensure_home(root / ".branespace")
-    initialize_database(app_home)
+    app_home = initialize_run_home(root / ".branespace")
     for plugin_id in (DOWNSTREAM_PLUGIN_ID, AGENT_PROBE_PLUGIN_ID, CALLER_PLUGIN_ID):
         _install_enable_activate(app_home, source_root, plugin_id)
-    grant_model_inference_authority(
+    on_run_storage(
+        grant_model_inference_authority,
         home=app_home,
         caller_plugin_id=AGENT_PROBE_PLUGIN_ID,
         provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -426,7 +419,8 @@ def _prepare_agent_probe_deployment(
         command_origin=LOCAL_CLI_COMMAND_ORIGIN,
         plugin_source_roots=(source_root,),
     )
-    grant_agent_run_authority(
+    on_run_storage(
+        grant_agent_run_authority,
         home=app_home,
         caller_plugin_id=CALLER_PLUGIN_ID,
         agent_provider_id=AGENT_PROBE_PROVIDER_ID,
@@ -439,10 +433,11 @@ def _prepare_agent_probe_deployment(
 
 
 def _invoke_agent_probe(app_home: Path, source_root: Path):
-    from branespace.app.services.agent_runs.core import invoke_agent_run
+    from branespace.app.services.agents.runs.core import invoke_agent_run
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
-    return invoke_agent_run(
+    return on_run_storage(
+        invoke_agent_run,
         home=app_home,
         caller_plugin_id=CALLER_PLUGIN_ID,
         request_payload=_agent_request("probe goal"),

@@ -24,7 +24,13 @@ def main() -> int:
     job_id = sys.argv[3]
     prepare_core_import()
 
-    from branespace.app.runtime.storage.selection import select_core_storage
+    from tests.agent_run_test_storage import run_storage
+
+    with run_storage(app_home) as storage:
+        return _inspect(app_home, source_root, job_id, storage)
+
+
+def _inspect(app_home, source_root, job_id, storage) -> int:
     from branespace.app.services.agents.runs.core import inspect_agent_run
     from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
     from branespace.kernel.domain.agents.runs.agent_run_primitives import (
@@ -38,7 +44,6 @@ def main() -> int:
         MODEL_INVOCATION_STARTED_EVENT_TYPE,
     )
 
-    storage = select_core_storage(app_home).conversation_storage()
     runtime = load_plugin_runtime_providers(
         storage_provider=storage,
         home=app_home,

@@ -5,15 +5,10 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+from memory_aware_private_content import assert_content_confined
+
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 MEMORY_AWARE_PROVIDER_ID = f"{PLUGIN_ID}.agent_run.memory_aware"
-SEMANTIC_SENTINELS = (
-    "fixture input",
-    "production Memory-aware model output 4d2ab",
-    "memory-0-shared-4d2ab",
-    "memory-1-provider-one-4d2ab",
-    "memory-2-provider-two-4d2ab",
-)
 
 
 def main() -> int:
@@ -25,22 +20,29 @@ def main() -> int:
     job_id = sys.argv[3]
     sys.path.insert(0, str(core_repo))
 
-    from branespace.app.services.agent_runs.core import inspect_agent_run
+    from branespace.app.runtime.storage.selection import conversation_storage_scope
+    from branespace.app.services.agents.runs.core import inspect_agent_run
     from branespace.data_layer.sqlite.database.manager import (
         connect_readonly_database,
         database_path,
     )
-    from branespace.data_layer.sqlite.events.store import SQLiteEventStore
-    from branespace.data_layer.sqlite.relations.store import SQLiteRelationStore
-    from branespace.data_layer.sqlite.runtime.store import SQLiteRuntimeStore
-    from branespace.kernel.domain.agents.memory_aware_facts import (
+    from branespace.data_layer.sqlite.extensions.runtime.store import SQLiteRuntimeStore
+    from branespace.data_layer.sqlite.substrate.events.store import SQLiteEventStore
+    from branespace.data_layer.sqlite.substrate.relations.store import SQLiteRelationStore
+    from branespace.kernel.domain.agents.memory_aware.memory_aware_facts import (
         parse_agent_run_memory_aware_job_metadata_payload,
     )
     from branespace.kernel.services.agent_runs import validate_agent_run_facts
+    from tests.support.memory.operations.operation_plans import (
+        PROVIDER_ONE_PLUGIN_ID,
+        PROVIDER_TWO_PLUGIN_ID,
+    )
+    from tests.support.memory.profiles.selected_corpus import SCOPE_ID
 
-    inspection = inspect_agent_run(home=app_home, job_id=job_id)
     durable_path = database_path(app_home)
     durable_before = durable_path.read_bytes()
+    with conversation_storage_scope(app_home) as storage:
+        inspection = inspect_agent_run(home=app_home, job_id=job_id, storage_provider=storage)
     with closing(connect_readonly_database(durable_path)) as connection:
         facts = validate_agent_run_facts(
             runtime=SQLiteRuntimeStore(connection),
@@ -48,6 +50,17 @@ def main() -> int:
             relations=SQLiteRelationStore(connection),
             job_id=job_id,
         )
+    assert_content_confined(
+        durable_path,
+        transient=("fixture input", "production Memory-aware model output 4d2ab"),
+        seeds=(
+            (PROVIDER_ONE_PLUGIN_ID, "memory-0-shared-4d2ab"),
+            (PROVIDER_ONE_PLUGIN_ID, "memory-1-provider-one-4d2ab"),
+            (PROVIDER_TWO_PLUGIN_ID, "memory-0-shared-4d2ab"),
+            (PROVIDER_TWO_PLUGIN_ID, "memory-2-provider-two-4d2ab"),
+        ),
+        memory_scope_id=SCOPE_ID,
+    )
     durable_after = durable_path.read_bytes()
     if durable_after != durable_before:
         raise AssertionError("fresh read-only inspection changed the Core database")
@@ -61,9 +74,6 @@ def main() -> int:
         or job_metadata["agent_provider_plugin_id"] != PLUGIN_ID
     ):
         raise AssertionError("fresh process read the wrong durable agent provider")
-    content_non_persistent = all(
-        sentinel.encode() not in durable_after for sentinel in SEMANTIC_SENTINELS
-    )
 
     print(
         json.dumps(
@@ -72,7 +82,7 @@ def main() -> int:
                 "provider_id": job_metadata["agent_provider_id"],
                 "provider_plugin_id": job_metadata["agent_provider_plugin_id"],
                 "execution_profile": job_metadata["execution_profile"],
-                "content_non_persistent": content_non_persistent,
+                "content_confined_to_private_corpus": True,
                 "inspection_state": inspection.inspection_state,
                 "inspection_reason": inspection.inspection_reason,
                 "agent_run_invocation_id": inspection.agent_run_invocation_id,

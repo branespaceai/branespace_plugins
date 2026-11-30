@@ -1,12 +1,60 @@
 from __future__ import annotations
 
 import signal
+import sqlite3
 import subprocess
+import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import call, patch
 
 from tests import memory_aware_production_harness as harness
+from tests.memory_aware_private_content import assert_content_confined
+
+
+class MemoryAwareContentCustodyTests(unittest.TestCase):
+    def test_only_exact_owner_scope_and_private_proposition_can_contain_recalled_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "fixture.sqlite3"
+            expected = {
+                "seeds": (("first-provider", "seeded-text"),),
+                "transient": ("model-output",),
+                "memory_scope_id": "private-scope",
+            }
+            with closing(sqlite3.connect(db)) as fixture:
+                fixture.executescript(
+                    "CREATE TABLE memory_corpus_scopes(scope_key, plugin_id, memory_scope_id);"
+                    "CREATE TABLE memory_corpus_revisions(scope_key, proposition_text);"
+                    "CREATE TABLE execution_facts(payload);"
+                    "INSERT INTO memory_corpus_scopes VALUES ('p', 'first-provider', 'private-scope');"
+                    "INSERT INTO memory_corpus_revisions VALUES ('p', 'seeded-text');"
+                )
+                assert_content_confined(db, **expected)
+                for mutation in (
+                    "INSERT INTO execution_facts VALUES (CAST('received seeded-text' AS BLOB))",
+                    "INSERT INTO memory_corpus_revisions VALUES ('p', 'seeded-text')",
+                    "UPDATE memory_corpus_scopes SET plugin_id = 'other-provider'",
+                    "UPDATE memory_corpus_scopes SET memory_scope_id = 'other-scope'",
+                    "DELETE FROM memory_corpus_revisions",
+                ):
+                    with self.subTest(mutation=mutation):
+                        fixture.execute(mutation)
+                        fixture.commit()
+                        with self.assertRaises(AssertionError):
+                            assert_content_confined(db, **expected)
+                        # Restore only the qualification fixture's synthetic rows.
+                        fixture.executescript(
+                            "DELETE FROM execution_facts;"
+                            "DELETE FROM memory_corpus_revisions;"
+                            "INSERT INTO memory_corpus_revisions VALUES ('p', 'seeded-text');"
+                            "UPDATE memory_corpus_scopes SET plugin_id = 'first-provider', "
+                            "memory_scope_id = 'private-scope';"
+                        )
+                fixture.execute("INSERT INTO execution_facts VALUES ('model-output')")
+                fixture.commit()
+                with self.assertRaisesRegex(AssertionError, "transient"):
+                    assert_content_confined(db, **expected)
 
 
 class MemoryAwareProductionTimeoutTests(unittest.TestCase):

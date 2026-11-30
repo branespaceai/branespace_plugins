@@ -119,7 +119,7 @@ class ProductionMemoryAwareAcceptanceTests(unittest.TestCase):
                 self.assertEqual(actual["selected_counts"], expected["selected_counts"])
                 self.assertEqual(actual["observe_state"], "completed")
                 self.assertEqual(actual["observe_inputs"], ["fixture input"])
-                self.assertTrue(actual["content_non_persistent"])
+                self.assertTrue(actual["content_confined_to_private_corpus"])
 
         two = summary["cases"]["two_contributors_deduplicated"]
         self.assertTrue(two["retained_context_denied"])
@@ -128,7 +128,7 @@ class ProductionMemoryAwareAcceptanceTests(unittest.TestCase):
         self.assertEqual(two["restart"]["facts_state"], "completed")
         self.assertEqual(two["restart"]["provider_id"], MEMORY_AWARE_PROVIDER_ID)
         self.assertEqual(two["restart"]["execution_profile"], MEMORY_AWARE_PROFILE)
-        self.assertTrue(two["restart"]["content_non_persistent"])
+        self.assertTrue(two["restart"]["content_confined_to_private_corpus"])
         self.assertTrue(two["restart"]["selection_present"])
         self.assertTrue(two["restart"]["relation_present"])
 
@@ -141,7 +141,7 @@ class ProductionMemoryAwareAcceptanceTests(unittest.TestCase):
                 "model_called": False,
                 "observe_state": "failed",
                 "observe_inputs": ["fixture input"],
-                "content_non_persistent": True,
+                "content_confined_to_private_corpus": True,
             },
         )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.machinery
 import os
 import sys
 from pathlib import Path
@@ -93,6 +94,29 @@ def _installed_core_root() -> Path:
 
 def _require_module_under(module: ModuleType, root: Path, *, label: str) -> Path:
     origin = getattr(module, "__file__", None)
+    if origin is None:
+        parts = label.split(".")
+        if (
+            parts[0] != "branespace"
+            or len(parts) < 2
+            or not all(part.isidentifier() for part in parts)
+        ):
+            raise AssertionError(f"Invalid Core namespace identity: {label}")
+        expected = root.joinpath(*parts[1:])
+        spec = getattr(module, "__spec__", None)
+        locations = tuple(getattr(spec, "submodule_search_locations", ()) or ())
+        if (
+            getattr(module, "__name__", None) != label
+            or getattr(spec, "name", None) != label
+            or getattr(spec, "origin", None) is not None
+            or type(getattr(spec, "loader", None)) is not importlib.machinery.NamespaceLoader
+            or locations != (str(expected),)
+            or tuple(getattr(module, "__path__", ())) != locations
+            or not expected.is_dir()
+            or expected.resolve(strict=True) != expected
+        ):
+            raise AssertionError(f"{label} has no exact Core namespace origin")
+        return expected
     if not isinstance(origin, str):
         raise AssertionError(f"{label} has no file import origin")
     resolved = Path(origin).resolve(strict=True)

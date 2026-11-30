@@ -364,6 +364,43 @@ class ProductionCompositeRuntimeTests(unittest.TestCase):
             ],
         )
 
+    def test_each_agent_run_uses_only_its_own_bound_model_context(self) -> None:
+        from agentic_engine_runtime.runtime import handle_agent_run
+
+        contexts = []
+        for goal in ("first private goal", "second private goal"):
+            context = RecordingAgentRunContext(execution_profile=MODEL_ONLY_PROFILE)
+            request = SimpleNamespace(
+                payload={
+                    "schema_version": 1,
+                    "goal": [{"type": "text", "text": goal}],
+                    "metadata": {
+                        "requested_model_id": "unbound-model",
+                        "route_override": "unbound-route",
+                    },
+                }
+            )
+            handle_agent_run(request, context)
+            contexts.append(context)
+        for context, goal in zip(
+            contexts, ("first private goal", "second private goal"), strict=True
+        ):
+            self.assertEqual(context.read_calls, 0)
+            self.assertEqual(
+                context.invocations,
+                [
+                    (
+                        {
+                            "schema_version": 1,
+                            "input": [{"type": "text", "text": goal}],
+                            "generation": {},
+                            "metadata": {},
+                        },
+                        {},
+                    )
+                ],
+            )
+
     def test_agent_run_non_success_fails_with_fixed_message(self) -> None:
         from agentic_engine_runtime.runtime import (
             AgentRunInvocationError,

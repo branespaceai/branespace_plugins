@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
@@ -29,8 +31,8 @@ class InstalledVerifierContractTests(unittest.TestCase):
 
         self.assertEqual(installed.countTestCases(), verify.EXPECTED_INSTALLED_TEST_COUNT)
         self.assertEqual(source.countTestCases(), verify.EXPECTED_SOURCE_TEST_COUNT)
-        self.assertEqual(verify.EXPECTED_INSTALLED_TEST_COUNT, 27)
-        self.assertEqual(verify.EXPECTED_SOURCE_TEST_COUNT, 242)
+        self.assertEqual(verify.EXPECTED_INSTALLED_TEST_COUNT, 28)
+        self.assertEqual(verify.EXPECTED_SOURCE_TEST_COUNT, 251)
         self.assertNotIn("tests.test_verify_script", verify.INSTALLED_TEST_SELECTORS)
 
         user_home_prefix = "/" + "Users/"
@@ -60,6 +62,18 @@ class InstalledVerifierContractTests(unittest.TestCase):
         )
 
         self.assertTrue(arguments.installed_core)
+        self.assertIsNone(arguments.core_commit)
+        self.assertEqual(verify.parse_args(["--core-commit", "a" * 40]).core_commit, "a" * 40)
+        for arguments_to_reject in (
+            ["--core-commit", "main"],
+            ["--installed-core", "--core-commit", "a" * 40],
+        ):
+            with (
+                self.subTest(args=arguments_to_reject),
+                self.assertRaises(SystemExit),
+                patch("sys.stderr"),
+            ):
+                verify.parse_args(arguments_to_reject)
         self.assertEqual(arguments.core_contract_catalog, Path("/catalog"))
         self.assertEqual(arguments.openai_provider_repository, Path("/openai"))
         self.assertEqual(arguments.ollama_provider_repository, Path("/ollama"))
@@ -77,6 +91,8 @@ class InstalledVerifierContractTests(unittest.TestCase):
             "LANG": "hostile-locale",
             "LD_PRELOAD": "/hostile/injection.so",
             "PYTHONPATH": "/source",
+            verify.COMPACTION_REPOSITORY_ENV: "/another/compactor",
+            "BRANESPACE_CORE_COMMIT": "0" * 40,
             "PATH": "/hostile/bin",
             "TMPDIR": "/hostile/tmp",
         }
@@ -89,10 +105,13 @@ class InstalledVerifierContractTests(unittest.TestCase):
                     core_contract_catalog=Path("/catalog"),
                     openai_provider_repository=Path("/openai"),
                     ollama_provider_repository=Path("/ollama"),
+                    compaction_provider_repository=Path("/compaction"),
                     temporary_directory=private_temp,
                 )
 
+            self.assertEqual(environment[verify.COMPACTION_REPOSITORY_ENV], "/compaction")
             for forbidden in (
+                "BRANESPACE_CORE_COMMIT",
                 "OPENAI_API_KEY",
                 "HTTPS_PROXY",
                 "HTTP_PROXY",
@@ -211,7 +230,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
         for forbidden in ("OPENAI_API_KEY", "HTTPS_PROXY", "BRANESPACE_REPO"):
             self.assertNotIn(forbidden, environment)
 
-    def test_closed_contract_catalog_accepts_only_three_exact_manifests(self) -> None:
+    def test_closed_contract_catalog_accepts_only_four_exact_manifests(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir).resolve() / "catalog"
             _write_contract_catalog(root)
@@ -264,6 +283,22 @@ class InstalledVerifierContractTests(unittest.TestCase):
                     package,
                     label="branespace.fixture",
                 )
+
+            namespace_dir = package / "fixture"
+            namespace_dir.mkdir()
+            name = "branespace.fixture"
+            spec = importlib.machinery.ModuleSpec(name, loader=None, is_package=True)
+            spec.submodule_search_locations = [str(namespace_dir)]
+            namespace = importlib.util.module_from_spec(spec)
+            self.assertEqual(
+                core_runtime_mode._require_module_under(namespace, package, label=name),
+                namespace_dir,
+            )
+            with self.assertRaisesRegex(AssertionError, "namespace origin"):
+                core_runtime_mode._require_module_under(namespace, root, label=name)
+            namespace.__path__ = [str(namespace_dir), str(root)]
+            with self.assertRaisesRegex(AssertionError, "namespace origin"):
+                core_runtime_mode._require_module_under(namespace, package, label=name)
 
     def test_installed_package_root_cannot_be_spoofed_to_broad_root(self) -> None:
         with (
@@ -451,6 +486,7 @@ def _write_contract_catalog(root: Path) -> None:
         "core.models": "ai.branespace.core.models",
         "core.agent_runtime": "ai.branespace.core.agent_runtime",
         "core.tools": "ai.branespace.core.tools",
+        "core.context_assembly": "ai.branespace.core.context_assembly",
     }
     for dirname, plugin_id in manifests.items():
         directory = root / dirname

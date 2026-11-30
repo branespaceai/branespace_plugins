@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from tests.core_runtime_mode import source_core_repository  # noqa: E402
+from tests.core_runtime_mode import assert_loaded_core_origins, prepare_core_import  # noqa: E402
 
 
 def main() -> int:
@@ -18,25 +18,33 @@ def main() -> int:
 
     app_home = Path(sys.argv[1])
     source_root = Path(sys.argv[2])
-    branespace_repo = source_core_repository()
-    sys.path.insert(0, str(branespace_repo))
+    prepare_core_import()
 
-    from branespace.app.services.plugin_management.contract_inspection.queries import (
+    from branespace.app.runtime.storage.selection import conversation_storage_scope
+    from branespace.app.services.extensions.management.contract_inspection.queries import (
         list_plugin_contracts,
     )
-    from branespace.app.services.plugin_runtime import (
+    from branespace.app.services.extensions.runtime import (
         inspect_plugin_runtime_loading,
         load_plugin_runtime_providers,
     )
 
-    inspection = inspect_plugin_runtime_loading(
-        home=app_home,
-        plugin_source_roots=(source_root,),
-    )
-    runtime = load_plugin_runtime_providers(
-        home=app_home,
-        plugin_source_roots=(source_root,),
-    )
+    with conversation_storage_scope(app_home) as storage:
+        inspection = inspect_plugin_runtime_loading(
+            home=app_home,
+            plugin_source_roots=(source_root,),
+            storage_provider=storage,
+        )
+        with load_plugin_runtime_providers(
+            home=app_home,
+            plugin_source_roots=(source_root,),
+            storage_provider=storage,
+        ) as runtime:
+            memory_aware_requirements = tuple(
+                item
+                for item in runtime.agent_run_memory_aware_requirements
+                if item.provider_plugin_id == PLUGIN_ID
+            )
     identity = next(item for item in inspection.activated_plugins if item.plugin_id == PLUGIN_ID)
     sidecars = tuple(
         item
@@ -53,11 +61,6 @@ def main() -> int:
         item
         for item in contracts.capability_contract_references
         if item.declaring_plugin_id == PLUGIN_ID and item.direction == "requires"
-    )
-    memory_aware_requirements = tuple(
-        item
-        for item in runtime.agent_run_memory_aware_requirements
-        if item.provider_plugin_id == PLUGIN_ID
     )
 
     print(
@@ -113,6 +116,7 @@ def main() -> int:
             sort_keys=True,
         )
     )
+    assert_loaded_core_origins()
     return 0
 
 

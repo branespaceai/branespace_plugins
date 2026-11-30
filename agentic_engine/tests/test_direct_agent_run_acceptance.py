@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.agent_run_test_storage import initialize_run_home, on_run_storage, run_jobs, run_storage
 from tests.core_runtime_mode import (
     CORE_IMPORT_ROOT_ENV,
     CORE_MODE_ENV,
@@ -102,10 +103,9 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             connect_readonly_database,
             database_path,
         )
-        from branespace.data_layer.sqlite.permissions.scoped_store import (
+        from branespace.data_layer.sqlite.governance.permissions.scoped_store import (
             read_scoped_permission_grants,
         )
-        from branespace.data_layer.sqlite.runtime.store import read_jobs
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
@@ -122,7 +122,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             )
             request_body = _http_agent_run_body(goal=goal)
             with patch(
-                "branespace.app.server.application.main.generate_local_http_command_authority_token",
+                "branespace.app.server.application.main._generate_http_command_authority_secret",
                 return_value="external-direct-agent-secret",
             ):
                 app = create_server_app(
@@ -147,7 +147,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
                 self.assertEqual(denied.json()["result_state"], "admission_denied")
                 self.assertIsNone(denied.json()["agent_run_invocation_id"])
                 self.assertIsNone(denied.json()["response"])
-                self.assertEqual(read_jobs(database_path(app_home), limit=20), ())
+                self.assertEqual(run_jobs(app_home), ())
                 self.assertEqual(
                     read_scoped_permission_grants(
                         database_path(app_home),
@@ -157,7 +157,8 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
                 )
                 self.assertFalse(call_log.exists())
 
-                model_grant = grant_model_inference_authority(
+                model_grant = on_run_storage(
+                    grant_model_inference_authority,
                     home=app_home,
                     caller_plugin_id=PLUGIN_ID,
                     provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -233,7 +234,7 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             self.assertEqual(generic_model.status_code, 200, generic_model.text)
             self.assertEqual(generic_model.json()["result_state"], "command_denied")
 
-            jobs = read_jobs(database_path(app_home), limit=20)
+            jobs = run_jobs(app_home)
             self.assertEqual(len(jobs), 1)
             with closing(connect_readonly_database(database_path(app_home))) as connection:
                 idempotency_count = connection.execute(
@@ -278,7 +279,6 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
         discovery = deployment["discovery"]
         lifecycle_outputs = deployment["lifecycle_outputs"]
         lifecycle_plugin_ids = deployment["lifecycle_plugin_ids"]
-        runtime = deployment["runtime"]
         model_grant = deployment["model_grant"]
 
         self.assertEqual(discovery.errors, ())
@@ -288,6 +288,9 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
             {
                 CORE_AGENT_RUNTIME_PLUGIN_ID,
                 CORE_MODELS_PLUGIN_ID,
+                "ai.branespace.core.tools",
+                "ai.branespace.core.context_assembly",
+                "ai.branespace.context.compaction",
                 DOWNSTREAM_PLUGIN_ID,
                 PLUGIN_ID,
             },
@@ -295,28 +298,22 @@ class DirectAgentRunExternalAcceptanceTests(unittest.TestCase):
         self.assertNotIn(CALLER_PLUGIN_ID, lifecycle_plugin_ids)
         self.assertEqual(
             lifecycle_plugin_ids,
-            {DOWNSTREAM_PLUGIN_ID, PLUGIN_ID},
+            {DOWNSTREAM_PLUGIN_ID, "ai.branespace.context.compaction", PLUGIN_ID},
         )
-        self.assertEqual(set(lifecycle_outputs), {DOWNSTREAM_PLUGIN_ID, PLUGIN_ID})
+        self.assertEqual(
+            set(lifecycle_outputs),
+            {DOWNSTREAM_PLUGIN_ID, "ai.branespace.context.compaction", PLUGIN_ID},
+        )
         for plugin_id, output in lifecycle_outputs.items():
             self.assertIn(f"Installed plugin: {plugin_id}", output)
             self.assertIn(f"Enabled plugin: {plugin_id}", output)
             self.assertIn(f"Activated plugin: {plugin_id}", output)
         self.assertEqual(
-            runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
+            deployment["active_capabilities"],
             ("agent.run", "model.infer"),
         )
-        agent_handler = next(
-            handler
-            for handler in runtime.provider_handlers
-            if handler.provider_id == AGENT_PROVIDER_ID
-        )
-        self.assertTrue(agent_handler.accepts_context)
-        terminal_authority = next(
-            authority
-            for authority in runtime.model_inference_authorities
-            if authority.provider_id == DOWNSTREAM_PROVIDER_ID
-        )
+        self.assertTrue(deployment["agent_accepts_context"])
+        terminal_authority = deployment["terminal_authority"]
         self.assertEqual(terminal_authority.provider_plugin_id, DOWNSTREAM_PLUGIN_ID)
         self.assertEqual(terminal_authority.provider_class, "deterministic_test")
         self.assertEqual(terminal_authority.data_egress_class, "none")
@@ -397,17 +394,11 @@ def _prepare_direct_deployment(
     call_log: Path,
     grant_model_authority: bool,
 ) -> tuple[Path, Path, dict[str, object]]:
-    from branespace.app.runtime.plugin_sources import discover_source_plugins
+    from branespace.app.runtime.plugins.sources import discover_source_plugins
+    from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
     from branespace.app.services.models.inference import (
         grant_model_inference_authority,
     )
-    from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
-    from branespace.bootstrap.home.paths import ensure_home
-    from branespace.data_layer.sqlite.database.manager import (
-        database_path,
-        initialize_database,
-    )
-    from branespace.data_layer.sqlite.plugins.store import read_plugin_lifecycle_records
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
@@ -420,19 +411,30 @@ def _prepare_direct_deployment(
     )
     discovery = discover_source_plugins((source_root,))
 
-    app_home = ensure_home(root / ".branespace")
-    initialize_database(app_home)
+    app_home = initialize_run_home(root / ".branespace")
     lifecycle_outputs = {
         plugin_id: _run_cli_lifecycle(app_home, source_root, plugin_id)
-        for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID)
+        for plugin_id in (DOWNSTREAM_PLUGIN_ID, "ai.branespace.context.compaction", PLUGIN_ID)
     }
-    runtime = load_plugin_runtime_providers(
+    with load_plugin_runtime_providers(
         home=app_home,
         plugin_source_roots=(source_root,),
-    )
+    ) as runtime:
+        active_capabilities = runtime.active_capabilities.provided_by_plugin(PLUGIN_ID)
+        agent_handler = next(
+            handler
+            for handler in runtime.provider_handlers
+            if handler.provider_id == AGENT_PROVIDER_ID
+        )
+        terminal_authority = next(
+            authority
+            for authority in runtime.model_inference_authorities
+            if authority.provider_id == DOWNSTREAM_PROVIDER_ID
+        )
     model_grant = None
     if grant_model_authority:
-        model_grant = grant_model_inference_authority(
+        model_grant = on_run_storage(
+            grant_model_inference_authority,
             home=app_home,
             caller_plugin_id=PLUGIN_ID,
             provider_id=DOWNSTREAM_PROVIDER_ID,
@@ -440,9 +442,12 @@ def _prepare_direct_deployment(
             command_origin=LOCAL_CLI_COMMAND_ORIGIN,
             plugin_source_roots=(source_root,),
         )
-    lifecycle_plugin_ids = {
-        record.plugin_id for record in read_plugin_lifecycle_records(database_path(app_home))
-    }
+    with (
+        run_storage(app_home) as provider,
+        provider.session(readonly=True) as session,
+        session.read_snapshot(),
+    ):
+        lifecycle_plugin_ids = {record.plugin_id for record in session.lifecycle.list_records()}
     return (
         app_home,
         source_root,
@@ -450,7 +455,9 @@ def _prepare_direct_deployment(
             "discovery": discovery,
             "lifecycle_outputs": lifecycle_outputs,
             "lifecycle_plugin_ids": lifecycle_plugin_ids,
-            "runtime": runtime,
+            "active_capabilities": active_capabilities,
+            "agent_accepts_context": agent_handler.accepts_context,
+            "terminal_authority": terminal_authority,
             "model_grant": model_grant,
         },
     )

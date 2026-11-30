@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import stat
 import sys
 import tempfile
 import unittest
@@ -10,6 +12,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
+from scripts.engine_sources import provider_runtime_files
 from tests.core_runtime_mode import (
     core_contract_catalog,
     prepare_core_import,
@@ -20,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.45"
+PLUGIN_VERSION = "0.3.46"
 PLUGIN_DIRNAME = "agentic_engine"
 AGENTIC_ENGINE_SETTINGS_SCHEMA = {
     "type": "object",
@@ -227,7 +230,7 @@ MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
-    "sha256:63dcdeb3c77a97fa5df59bebd79bfe0c18c89941f4eb5387bba3b6ef56fcd757"
+    "sha256:82503209dd0b62eb1dcbc46f6f1e79b06091f8a58543388895f278b3d97dbe89"
 )
 
 
@@ -236,7 +239,10 @@ def load_root_manifest() -> dict[str, Any]:
 
 
 def load_core_baseline() -> dict[str, str]:
-    return json.loads(CORE_BASELINE_PATH.read_text(encoding="utf-8"))
+    baseline = json.loads(CORE_BASELINE_PATH.read_text(encoding="utf-8"))
+    if "BRANESPACE_CORE_COMMIT" in os.environ:
+        baseline["core_commit"] = os.environ["BRANESPACE_CORE_COMMIT"]
+    return baseline
 
 
 def branespace_repo() -> Path:
@@ -249,7 +255,12 @@ def import_branespace_host() -> None:
 
 def stage_core_contract_stewards(source_root: Path) -> None:
     catalog = core_contract_catalog()
-    for steward_dirname in ("core.models", "core.agent_runtime"):
+    for steward_dirname in (
+        "core.models",
+        "core.agent_runtime",
+        "core.tools",
+        "core.context_assembly",
+    ):
         plugin_dir = source_root / steward_dirname
         plugin_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(
@@ -258,8 +269,56 @@ def stage_core_contract_stewards(source_root: Path) -> None:
         )
 
 
+def _required_external_provider_repository(environment_name: str, *, label: str) -> Path:
+    configured = os.environ.get(environment_name)
+    if configured is None or not configured or configured != configured.strip():
+        raise AssertionError(f"{label} repository is not explicitly configured")
+    candidate = Path(configured)
+    if not candidate.is_absolute():
+        raise AssertionError(f"{label} repository path is not absolute")
+    try:
+        status = candidate.lstat()
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise AssertionError(f"{label} repository is unavailable") from exc
+    if candidate != resolved or not stat.S_ISDIR(status.st_mode):
+        raise AssertionError(f"{label} repository path is not canonical")
+    return resolved
+
+
+def _stage_external_provider(
+    source_root: Path,
+    *,
+    repository: Path,
+    plugin_dirname: str,
+    plugin_id: str,
+) -> None:
+    source_files = provider_runtime_files(repository, plugin_id=plugin_id)
+    destination = source_root / plugin_dirname
+    destination.mkdir()
+    for relative in source_files:
+        source = repository / relative
+        try:
+            status = source.lstat()
+        except OSError as exc:
+            raise AssertionError("required external provider source is unavailable") from exc
+        if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+            raise AssertionError("external provider source is not a regular single-link file")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
 def stage_plugin(source_root: Path) -> Path:
     stage_core_contract_stewards(source_root)
+    _stage_external_provider(
+        source_root,
+        repository=_required_external_provider_repository(
+            "BRANESPACE_CONTEXT_COMPACTION_REPOSITORY", label="Context Compaction"
+        ),
+        plugin_dirname="context.compaction",
+        plugin_id="ai.branespace.context.compaction",
+    )
     plugin_dir = source_root / PLUGIN_DIRNAME
     plugin_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PROJECT_ROOT / "plugin.json", plugin_dir / "plugin.json")
@@ -428,14 +487,28 @@ class AgenticEngineManifestTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
 
+def activate_engine_fixture_dependencies(app_home: Path, source_root: Path) -> None:
+    from tests.test_deployment_fixture import (
+        DOWNSTREAM_PLUGIN_ID,
+        _install_enable_activate,
+        _write_downstream_fixture,
+    )
+
+    _write_downstream_fixture(
+        source_root, behavior="success", failure_detail=None, call_log_path=None
+    )
+    for plugin_id in (DOWNSTREAM_PLUGIN_ID, "ai.branespace.context.compaction"):
+        _install_enable_activate(app_home, source_root, plugin_id)
+
+
 class AgenticEngineDeploymentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         import_branespace_host()
 
     def test_staged_plugin_is_discovered_from_catalog_root(self) -> None:
-        from branespace.app.runtime.plugin_sources import discover_source_plugins
-        from branespace.app.services.plugin_management.contract_inspection.queries import (
+        from branespace.app.runtime.plugins.sources import discover_source_plugins
+        from branespace.app.services.extensions.management.contract_inspection.queries import (
             list_plugin_contracts,
         )
 
@@ -459,6 +532,9 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 {
                     MODEL_CONTRACT_STEWARD_PLUGIN_ID,
                     AGENT_RUN_CONTRACT_STEWARD_PLUGIN_ID,
+                    "ai.branespace.core.tools",
+                    "ai.branespace.core.context_assembly",
+                    "ai.branespace.context.compaction",
                     PLUGIN_ID,
                 },
             )
@@ -477,6 +553,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                     for reference in plugin_references
                 },
                 {
+                    ("requires", "context.compact", "context.compact.v1"),
                     ("provides", AGENT_RUN_CAPABILITY, AGENT_RUN_CONTRACT_REFERENCE["contract_id"]),
                     (
                         "provides",
@@ -530,20 +607,20 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
     def test_install_enable_activate_and_runtime_loading_registers_both_providers(
         self,
     ) -> None:
-        from branespace.app.runtime.agent_run_worker import (
+        from branespace.app.runtime.agent_worker.session import (
             launch_agent_run_sequential_worker,
         )
-        from branespace.app.services.plugin_management.lifecycle.commands import (
+        from branespace.app.runtime.storage.selection import initialize_selected_core
+        from branespace.app.services.extensions.management.lifecycle.commands import (
             activate_plugin,
             enable_plugin,
             install_plugin,
         )
-        from branespace.app.services.plugin_runtime import (
+        from branespace.app.services.extensions.runtime import (
             PluginRuntimeLoadState,
             load_plugin_runtime_providers,
         )
         from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import initialize_database
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
@@ -553,7 +630,8 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
             source_root = root / "plugins"
             stage_plugin(source_root)
             app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
+            initialize_selected_core(app_home, engine="sqlite")
+            activate_engine_fixture_dependencies(app_home, source_root)
 
             installed = install_plugin(
                 home=app_home,
@@ -576,6 +654,7 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 home=app_home,
                 plugin_source_roots=(source_root,),
             )
+            self.addCleanup(runtime.close)
             runtime_result = next(
                 result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
             )
@@ -607,7 +686,10 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 },
             )
             self.assertTrue(all(handler.accepts_context for handler in plugin_handlers))
-            self.assertEqual(len(runtime.agent_run_sequential_worker_facets), 7)
+            self.assertEqual(
+                len(runtime.agent_run_sequential_worker_facets),
+                4 + len(AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES),
+            )
             sequential_facets = {
                 facet.runtime_requirement.execution_profile: facet
                 for facet in runtime.agent_run_sequential_worker_facets
@@ -657,8 +739,12 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 "agentic_engine_runtime.sequential",
             )
             self.assertEqual(sequential_facet.worker_launch_recipe.handler_name, "handle")
-            self.assertEqual(len(runtime.model_inference_authorities), 1)
-            authority = runtime.model_inference_authorities[0]
+            authorities = {item.provider_id: item for item in runtime.model_inference_authorities}
+            self.assertEqual(
+                set(authorities),
+                {f"{PLUGIN_ID}.default", "ai.branespace.fixture.bound_downstream.default"},
+            )
+            authority = authorities[f"{PLUGIN_ID}.default"]
             self.assertEqual(authority.provider_id, f"{PLUGIN_ID}.default")
             self.assertEqual(authority.provider_class, "composite_model")
             self.assertEqual(authority.data_egress_class, "delegated")
@@ -713,11 +799,12 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
                 memory_requirement.digest,
                 MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST,
             )
-            self.assertEqual(len(runtime.provider_contract_sidecars), 7)
             sidecars = {
                 (sidecar.provider_id, sidecar.contract_id): sidecar
                 for sidecar in runtime.provider_contract_sidecars
+                if sidecar.provider_plugin_id == PLUGIN_ID
             }
+            self.assertEqual(len(sidecars), 5 + len(AGENT_RUN_FUNCTION_TOOL_CONTRACT_REFERENCES))
             sidecar = sidecars[
                 (f"{PLUGIN_ID}.default", MODEL_INFER_CONTRACT_REFERENCE["contract_id"])
             ]
@@ -798,15 +885,16 @@ class AgenticEngineDeploymentTests(unittest.TestCase):
             self.assertEqual(runtime.app_lifecycle_hook_handlers, ())
 
     def test_cli_install_enable_and_activate_use_staged_catalog_root(self) -> None:
+        from branespace.app.runtime.storage.selection import initialize_selected_core
         from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import initialize_database
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             source_root = root / "plugins"
             stage_plugin(source_root)
             app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
+            initialize_selected_core(app_home, engine="sqlite")
+            activate_engine_fixture_dependencies(app_home, source_root)
 
             install_code, install_stdout, install_stderr = run_cli(
                 [

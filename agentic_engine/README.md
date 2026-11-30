@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.45`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.46`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -174,11 +174,7 @@ tool operation within the captured `maximum_model_rounds` policy supplied by Cor
 The engine does not impose a fixed model-round ceiling or grant additional calls;
 Core checks current policy before each model disclosure.
 
-These additions are R&D work against the matching development Core, which
-now supplies conversation/Profile composition, MCP/OAuth setup, and compatible
-model-provider adapters. Update those development sources together. The saved
-release baseline and qualification inventories have not been repinned for
-this work; source readiness does not update a separately installed release.
+Conversation profiles, MCP sign-in, and model-provider adapters depend on the Core interfaces in the recorded source baseline. For a release, use its compatibility lock to select matching Core and plugin versions.
 
 Historical conversation-sequential v1, v2, and v3 package identities remain
 readable by their owning Core lineage, but release 0.3.23 does not register
@@ -281,23 +277,21 @@ and predecessor-release assertions against its recorded Core revision.
 
 ## Qualify a release
 
-`scripts/verify.py` has two release tiers with explicit test inventories. Both require byte-clean
-Git repositories containing the Engine, OpenAI and Ollama projects, including no
-ignored files or bytecode; exact test cardinality; zero failures, errors,
-skips, expected failures, or unexpected successes; and Ruff check/format.
+`scripts/verify.py` has two release tiers with explicit test inventories. The
+Git checkouts for the Engine, Context Compaction, OpenAI, and Ollama must be clean, including ignored files and bytecode. Each tier checks the exact test count, requires every case to pass, and runs Ruff lint and format checks.
 
-The default source/freeze tier declares all 242 current source tests against the exact clean Core
-commit recorded in `acceptance/adr123-core-baseline.json`:
+The source tier runs 251 tests against one exact, clean Core checkout. Release qualification
+supplies its frozen runtime commit through `--core-commit`. Omitting this option
+selects the tested development baseline in `acceptance/adr123-core-baseline.json`.
 
 ```bash
 BRANESPACE_REPO=/path/to/exact-clean-branespace \
 BRANESPACE_OPENAI_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.openai \
 BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
-  python3 scripts/verify.py
+  python3 scripts/verify.py --core-commit "$CORE_RELEASE_COMMIT"
 ```
 
-The installed-artifact tier selects 27 tests: 19 runtime tests, seven
-production-harness tests, and one real OpenAI/Ollama composition scenario.
+The installed-artifact tier runs 19 runtime tests, eight production-harness tests, and one integration test using the real OpenAI and Ollama adapters with local test responses.
 The ten verifier self-tests remain in the
 source/freeze tier and the focused R&D loop; they do not expand the installed
 artifact boundary. The installed tier derives the
@@ -312,15 +306,16 @@ same frozen Core input. Its recursive inventory is exactly:
 ```text
 <catalog>/
   core.agent_runtime/plugin.json
+  core.context_assembly/plugin.json
   core.models/plugin.json
   core.tools/plugin.json
 ```
 
-Those three files are admitted only as inert contract-steward data; no Python
+Those four files are admitted only as inert contract-steward data; no Python
 source from that catalog is imported or executed. Run the installed tier with:
 
 ```bash
-BRANESPACE_AGENTIC_ENGINE_CORE_CONTRACT_CATALOG=/path/to/exact-three-file-catalog \
+BRANESPACE_AGENTIC_ENGINE_CORE_CONTRACT_CATALOG=/path/to/exact-four-file-catalog \
 BRANESPACE_OPENAI_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.openai \
 BRANESPACE_OLLAMA_PROVIDER_REPOSITORY=/path/to/exact-clean-provider.ollama \
   /path/to/artifact-venv/bin/python -I -B scripts/verify.py --installed-core
@@ -335,18 +330,15 @@ The verifier checks each whole repository before and after execution, while
 tests and staging use the selected project paths. The closed Core catalog
 must remain outside every plugin repository. Provider staging copies the
 manifest and its declared runtime files, including package subdirectories.
-The verifier never discovers sibling providers. Canonical release tooling separately locks and revalidates the
+The Engine’s declared Context Compaction dependency comes from the exact `context.compaction`
+project in the same locked monorepo. For a standalone Engine checkout, supply
+`--compaction-provider-repository` or `BRANESPACE_CONTEXT_COMPACTION_REPOSITORY`.
+Canonical release tooling separately locks and revalidates the
 exact source commits and must preserve the reported catalog digest.
 
-The current source inventory and shared-checkout support are R&D changes.
-They do not refresh the historical Core baseline or qualify this source.
-Run `python -I -B scripts/test_verify_project.py` for the focused layout and
-staging regressions; those checks are separate from both runtime inventories.
+Run `python -I -B scripts/test_verify_project.py` to check the supported Git layouts and the files staged from each project.
 
-Passing the installed verifier is standalone conformance evidence, not by
-itself a production classification. Production classification additionally
-requires the exact compatibility-lock wrapper to bind the artifact digest and
-record its qualification receipt.
+The installed verifier produces standalone conformance evidence. Core’s release runner binds that result to the artifact digest and compatibility lock in its qualification receipt.
 
 Run this gate only after focused and integrated development checks pass and
 the release candidate is frozen. Prefer a qualification host with no loaded
@@ -356,11 +348,7 @@ external rehearsal that must share a contended host may set
 `BRANESPACE_AGENTIC_ENGINE_TEST_TIMEOUT_MULTIPLIER=5`; the variable may
 otherwise be absent or exactly `1`, and no other value is accepted.
 
-For an optional live local Ollama rehearsal, see
-`scripts/smoke_local_ollama.py --help`. The harness requires an already-running
-loopback Ollama daemon, an already-installed model, and an explicit canonical
-`provider.ollama` source-repository path; it neither discovers sibling
-repositories, starts Ollama, nor downloads a model.
+For a live Ollama rehearsal, run `scripts/smoke_local_ollama.py --help`. Supply the path to `provider.ollama`, an installed model on a running loopback Ollama service, and the target Core revision with `--core-commit`. The harness stages Context Compaction from the same Plugins checkout. For separate checkouts, pass its path with `--compaction-provider-repository` or `BRANESPACE_CONTEXT_COMPACTION_REPOSITORY`.
 
 ## License
 

@@ -82,13 +82,16 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(duplicate_pin_files, [])
 
     def test_real_plugin_lifecycle_invocation_restart_and_provenance(self) -> None:
-        from branespace.app.runtime.plugin_sources import discover_source_plugins
+        from branespace.app.runtime.plugins.sources import discover_source_plugins
+        from branespace.app.runtime.storage.selection import (
+            conversation_storage_scope,
+            initialize_selected_core,
+        )
+        from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
         from branespace.app.services.models.inference import (
             grant_model_inference_authority,
         )
-        from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
         from branespace.bootstrap.home.paths import ensure_home
-        from branespace.data_layer.sqlite.database.manager import initialize_database
         from branespace.kernel.domain.governance.commands import (
             LOCAL_CLI_COMMAND_ORIGIN,
         )
@@ -108,39 +111,49 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             discovered_ids = {record.manifest.id for record in discovery.records}
 
             app_home = ensure_home(root / ".branespace")
-            initialize_database(app_home)
+            initialize_selected_core(app_home, engine="sqlite")
             lifecycle_outputs = {
                 plugin_id: _run_cli_lifecycle(app_home, source_root, plugin_id)
-                for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID)
+                for plugin_id in (
+                    DOWNSTREAM_PLUGIN_ID,
+                    "ai.branespace.context.compaction",
+                    PLUGIN_ID,
+                    CALLER_PLUGIN_ID,
+                )
             }
             runtime = load_plugin_runtime_providers(
                 home=app_home,
                 plugin_source_roots=(source_root,),
             )
-            grant_model_inference_authority(
-                home=app_home,
-                caller_plugin_id=CALLER_PLUGIN_ID,
-                provider_id=PROVIDER_ID,
-                model_id=MODEL_ID,
-                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-                plugin_source_roots=(source_root,),
-            )
-            grant_model_inference_authority(
-                home=app_home,
-                caller_plugin_id=PLUGIN_ID,
-                provider_id=DOWNSTREAM_PROVIDER_ID,
-                model_id=MODEL_ID,
-                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-                plugin_source_roots=(source_root,),
-            )
-            grant_model_inference_authority(
-                home=app_home,
-                caller_plugin_id=CALLER_PLUGIN_ID,
-                provider_id=DOWNSTREAM_PROVIDER_ID,
-                model_id=MODEL_ID,
-                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-                plugin_source_roots=(source_root,),
-            )
+            self.addCleanup(runtime.close)
+            with conversation_storage_scope(app_home) as storage:
+                grant_model_inference_authority(
+                    storage_provider=storage,
+                    home=app_home,
+                    caller_plugin_id=CALLER_PLUGIN_ID,
+                    provider_id=PROVIDER_ID,
+                    model_id=MODEL_ID,
+                    command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                    plugin_source_roots=(source_root,),
+                )
+                grant_model_inference_authority(
+                    storage_provider=storage,
+                    home=app_home,
+                    caller_plugin_id=PLUGIN_ID,
+                    provider_id=DOWNSTREAM_PROVIDER_ID,
+                    model_id=MODEL_ID,
+                    command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                    plugin_source_roots=(source_root,),
+                )
+                grant_model_inference_authority(
+                    storage_provider=storage,
+                    home=app_home,
+                    caller_plugin_id=CALLER_PLUGIN_ID,
+                    provider_id=DOWNSTREAM_PROVIDER_ID,
+                    model_id=MODEL_ID,
+                    command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                    plugin_source_roots=(source_root,),
+                )
             first, first_provenance = _invoke_fixture_and_inspect(
                 app_home,
                 source_root,
@@ -155,6 +168,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             {
                 "ai.branespace.core.agent_runtime",
                 "ai.branespace.core.models",
+                "ai.branespace.core.tools",
+                "ai.branespace.core.context_assembly",
+                "ai.branespace.context.compaction",
                 DOWNSTREAM_PLUGIN_ID,
                 PLUGIN_ID,
                 CALLER_PLUGIN_ID,
@@ -233,12 +249,13 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self.assertEqual(restarted["child_provider_id"], DOWNSTREAM_PROVIDER_ID)
 
     def test_real_agent_run_success_restart_provenance_and_content_policy(self) -> None:
-        from branespace.app.services.agent_runs.core import inspect_agent_run
+        from branespace.app.runtime.storage.selection import conversation_storage_scope
+        from branespace.app.services.agents.runs.core import inspect_agent_run
         from branespace.data_layer.sqlite.database.manager import (
             connect_readonly_database,
             database_path,
         )
-        from branespace.data_layer.sqlite.relations.store import SQLiteRelationStore
+        from branespace.data_layer.sqlite.substrate.relations.store import SQLiteRelationStore
 
         goal = "transient-agent-goal-adr116-success"
         expected_output = f"deterministic downstream: {goal}"
@@ -258,11 +275,15 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 downstream_behavior="success",
                 downstream_call_log_path=call_log,
                 grant_agent_authority=True,
+                runtime_cleanup=self.addCleanup,
             )
             result = _invoke_real_agent_run(app_home, source_root, goal=goal)
             assert result.job_id is not None
             assert result.move_id is not None
-            inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+            with conversation_storage_scope(app_home) as storage:
+                inspection = inspect_agent_run(
+                    home=app_home, storage_provider=storage, job_id=result.job_id
+                )
             with closing(connect_readonly_database(database_path(app_home))) as connection:
                 relations = SQLiteRelationStore(connection).list_relations_for_target_by_types(
                     target_type="move",
@@ -285,6 +306,9 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             {
                 "ai.branespace.core.agent_runtime",
                 "ai.branespace.core.models",
+                "ai.branespace.core.tools",
+                "ai.branespace.core.context_assembly",
+                "ai.branespace.context.compaction",
                 DOWNSTREAM_PLUGIN_ID,
                 PLUGIN_ID,
                 CALLER_PLUGIN_ID,
@@ -368,7 +392,8 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
     def test_real_agent_run_model_failures_close_canonical_failed_lifecycle(
         self,
     ) -> None:
-        from branespace.app.services.agent_runs.core import inspect_agent_run
+        from branespace.app.runtime.storage.selection import conversation_storage_scope
+        from branespace.app.services.agents.runs.core import inspect_agent_run
         from branespace.data_layer.sqlite.database.manager import database_path
 
         cases = (
@@ -393,7 +418,10 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
                 goal = f"transient-agent-goal-{behavior}"
                 result = _invoke_real_agent_run(app_home, source_root, goal=goal)
                 assert result.job_id is not None
-                inspection = inspect_agent_run(home=app_home, job_id=result.job_id)
+                with conversation_storage_scope(app_home) as storage:
+                    inspection = inspect_agent_run(
+                        home=app_home, storage_provider=storage, job_id=result.job_id
+                    )
                 durable_database = database_path(app_home).read_bytes()
 
                 self.assertEqual(result.invocation_state, "failed")
@@ -417,7 +445,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
         self,
     ) -> None:
         from branespace.data_layer.sqlite.database.manager import database_path
-        from branespace.data_layer.sqlite.runtime.store import read_jobs
+        from branespace.data_layer.sqlite.extensions.runtime.store import read_jobs
 
         goal = "transient-agent-goal-denied"
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -480,7 +508,7 @@ class ExternalPluginIntegrationAcceptanceTests(unittest.TestCase):
             manifest["entrypoints"],
             {"python": "agentic_engine_runtime.runtime:register"},
         )
-        self.assertEqual(manifest["version"], "0.3.45")
+        self.assertEqual(manifest["version"], "0.3.46")
         self.assertEqual(
             manifest["runtime_artifacts"],
             [
@@ -752,15 +780,19 @@ def _prepare_real_agent_run_deployment(
     downstream_failure_detail: str | None = None,
     downstream_call_log_path: Path | None = None,
     grant_agent_authority: bool,
+    runtime_cleanup=None,
 ) -> tuple[Path, Path, object, dict[str, str], object, object, object | None]:
-    from branespace.app.runtime.plugin_sources import discover_source_plugins
-    from branespace.app.services.agent_runs.core import grant_agent_run_authority
+    from branespace.app.runtime.plugins.sources import discover_source_plugins
+    from branespace.app.runtime.storage.selection import (
+        conversation_storage_scope,
+        initialize_selected_core,
+    )
+    from branespace.app.services.agents.runs.core import grant_agent_run_authority
+    from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
     from branespace.app.services.models.inference import (
         grant_model_inference_authority,
     )
-    from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
     from branespace.bootstrap.home.paths import ensure_home
-    from branespace.data_layer.sqlite.database.manager import initialize_database
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
     source_root = root / "plugins"
@@ -775,34 +807,45 @@ def _prepare_real_agent_run_deployment(
     discovery = discover_source_plugins((source_root,))
 
     app_home = ensure_home(root / ".branespace")
-    initialize_database(app_home)
+    initialize_selected_core(app_home, engine="sqlite")
     lifecycle_outputs = {
         plugin_id: _run_cli_lifecycle(app_home, source_root, plugin_id)
-        for plugin_id in (DOWNSTREAM_PLUGIN_ID, PLUGIN_ID, CALLER_PLUGIN_ID)
+        for plugin_id in (
+            DOWNSTREAM_PLUGIN_ID,
+            "ai.branespace.context.compaction",
+            PLUGIN_ID,
+            CALLER_PLUGIN_ID,
+        )
     }
-    runtime = load_plugin_runtime_providers(
-        home=app_home,
-        plugin_source_roots=(source_root,),
-    )
-    model_grant = grant_model_inference_authority(
-        home=app_home,
-        caller_plugin_id=PLUGIN_ID,
-        provider_id=DOWNSTREAM_PROVIDER_ID,
-        model_id=MODEL_ID,
-        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-        plugin_source_roots=(source_root,),
-    )
-    agent_grant = None
-    if grant_agent_authority:
-        agent_grant = grant_agent_run_authority(
+    runtime = None
+    if runtime_cleanup is not None:
+        runtime = load_plugin_runtime_providers(
             home=app_home,
-            caller_plugin_id=CALLER_PLUGIN_ID,
-            agent_provider_id=AGENT_PROVIDER_ID,
-            model_provider_id=DOWNSTREAM_PROVIDER_ID,
+            plugin_source_roots=(source_root,),
+        )
+        runtime_cleanup(runtime.close)
+    with conversation_storage_scope(app_home) as storage:
+        model_grant = grant_model_inference_authority(
+            storage_provider=storage,
+            home=app_home,
+            caller_plugin_id=PLUGIN_ID,
+            provider_id=DOWNSTREAM_PROVIDER_ID,
             model_id=MODEL_ID,
             command_origin=LOCAL_CLI_COMMAND_ORIGIN,
             plugin_source_roots=(source_root,),
         )
+        agent_grant = None
+        if grant_agent_authority:
+            agent_grant = grant_agent_run_authority(
+                storage_provider=storage,
+                home=app_home,
+                caller_plugin_id=CALLER_PLUGIN_ID,
+                agent_provider_id=AGENT_PROVIDER_ID,
+                model_provider_id=DOWNSTREAM_PROVIDER_ID,
+                model_id=MODEL_ID,
+                command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+                plugin_source_roots=(source_root,),
+            )
     return (
         app_home,
         source_root,
@@ -815,23 +858,27 @@ def _prepare_real_agent_run_deployment(
 
 
 def _invoke_real_agent_run(app_home: Path, source_root: Path, *, goal: str) -> object:
-    from branespace.app.services.agent_runs.core import invoke_agent_run
+    from branespace.app.runtime.storage.selection import select_core_storage
+    from branespace.app.services.agents.runs.core import invoke_agent_run
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
-    return invoke_agent_run(
-        home=app_home,
-        caller_plugin_id=CALLER_PLUGIN_ID,
-        request_payload={
-            "schema_version": 1,
-            "goal": [{"type": "text", "text": goal}],
-            "metadata": {},
-        },
-        agent_provider_id=AGENT_PROVIDER_ID,
-        model_provider_id=DOWNSTREAM_PROVIDER_ID,
-        model_id=MODEL_ID,
-        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-        plugin_source_roots=(source_root,),
-    )
+    with select_core_storage(app_home) as selected:
+        return invoke_agent_run(
+            storage_provider=selected.conversation_storage(),
+            native_stats_repository=selected.native_statistics_repository(),
+            home=app_home,
+            caller_plugin_id=CALLER_PLUGIN_ID,
+            request_payload={
+                "schema_version": 1,
+                "goal": [{"type": "text", "text": goal}],
+                "metadata": {},
+            },
+            agent_provider_id=AGENT_PROVIDER_ID,
+            model_provider_id=DOWNSTREAM_PROVIDER_ID,
+            model_id=MODEL_ID,
+            command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            plugin_source_roots=(source_root,),
+        )
 
 
 def _run_cli_lifecycle(app_home: Path, source_root: Path, plugin_id: str) -> str:

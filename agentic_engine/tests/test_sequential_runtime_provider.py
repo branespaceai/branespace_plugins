@@ -11,10 +11,11 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import Any
+from unittest.mock import patch
 
 from tests.core_runtime_mode import source_core_repository
 
@@ -36,7 +37,35 @@ def _core_sequential_runtime_support() -> ModuleType:
     core_tests_path = str(core_repo / "tests")
     if core_tests_path not in package_paths:
         package_paths.append(core_tests_path)
-    return importlib.import_module("tests.support.agents.sequential_runtime")
+    return importlib.import_module("tests.support.agents.sequential.runtime")
+
+
+@contextmanager
+def _packaged_sequential_fixture(support, root, **fixture_options):
+    """Stage the plugin's imported package along with the Core fixture handler."""
+    write_fixture = support._write_agent_plugin
+    declared = json.loads((PROJECT_ROOT / "plugin.json").read_bytes())["runtime_artifacts"]
+
+    def write_packaged_fixture(source_root, **options):
+        write_fixture(source_root, **options)
+        directory = source_root / "sequential_agent"
+        manifest_file = directory / "plugin.json"
+        manifest = json.loads(manifest_file.read_bytes())
+        for name in declared:
+            relative = Path(name)
+            if relative.parent != Path("agentic_engine_runtime") or relative.suffix != ".py":
+                raise AssertionError("Unexpected Engine runtime artifact in worker test")
+            target = directory / relative
+            target.parent.mkdir(exist_ok=True)
+            target.write_bytes((PROJECT_ROOT / relative).read_bytes())
+        manifest["runtime_artifacts"].extend(declared)
+        manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with (
+        patch.object(support, "_write_agent_plugin", write_packaged_fixture),
+        support.sequential_runtime_fixture(root, **fixture_options) as fixture,
+    ):
+        yield fixture
 
 
 def _exact_strategy_source_loaded_in_parent() -> bool:
@@ -56,27 +85,27 @@ def _exact_strategy_source_loaded_in_parent() -> bool:
 class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
     def test_exact_strategy_bytes_complete_one_real_ipc_model_move(self) -> None:
         runtime_support = _core_sequential_runtime_support()
-        from branespace.app.services.agent_runs.sequential.coordinator import (
+        from branespace.app.services.agents.runs.sequential.execution.coordinator.coordinator import (
             SequentialAgentRunCoordinator,
         )
-        from branespace.app.services.agent_runs.sequential.inspection import (
-            SequentialAgentRunInspector,
-        )
-        from branespace.app.services.agent_runs.sequential.lifecycle_types import (
+        from branespace.app.services.agents.runs.sequential.execution.lifecycle.lifecycle_types import (
             SEQUENTIAL_MODEL_INFERENCE_MOVE_TYPE,
         )
-        from branespace.app.services.agent_runs.sequential.sqlite_inspection import (
-            SQLiteSequentialInspectionSnapshotReader,
+        from branespace.app.services.agents.runs.sequential.inspection.inspection import (
+            SequentialAgentRunInspector,
         )
         from branespace.data_layer.sqlite.database.manager import (
             connect_existing_database,
             database_path,
         )
-        from branespace.data_layer.sqlite.runtime.store import SQLiteRuntimeStore
+        from branespace.data_layer.sqlite.extensions.runtime.store import SQLiteRuntimeStore
         from branespace.kernel.domain.extensions.runtime import (
             JobState,
             MoveState,
             RunState,
+        )
+        from tests.support.agents.storage_inspection.runs import (
+            SQLiteSequentialInspectionSnapshotReader,
         )
 
         source = SEQUENTIAL_PATH.read_text(encoding="utf-8")
@@ -86,7 +115,8 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as temporary,
-            runtime_support.sequential_runtime_fixture(
+            _packaged_sequential_fixture(
+                runtime_support,
                 Path(temporary),
                 handler_source=source,
                 handler_name="handle",
@@ -173,10 +203,10 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
     def test_exact_source_completes_real_model_directed_computer_moves(self) -> None:
         runtime_support = _core_sequential_runtime_support()
-        from branespace.app.services.agent_runs.sequential.coordinator import (
+        from branespace.app.services.agents.runs.sequential.execution.coordinator.coordinator import (
             SequentialAgentRunCoordinator,
         )
-        from branespace.app.services.agent_runs.sequential.lifecycle_types import (
+        from branespace.app.services.agents.runs.sequential.execution.lifecycle.lifecycle_types import (
             SEQUENTIAL_COMPUTER_EXECUTION_MOVE_TYPE,
             SEQUENTIAL_MODEL_INFERENCE_MOVE_TYPE,
         )
@@ -184,7 +214,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
             connect_existing_database,
             database_path,
         )
-        from branespace.kernel.domain.agents.sequential_computer_executions import (
+        from branespace.kernel.domain.agents.sequential.computer.sequential_computer_executions import (
             SEQUENTIAL_RUN_COMPUTER_EXECUTION_RELATION_TYPE,
             SEQUENTIAL_RUN_COMPUTER_TERMINAL_RECORDED_EVENT_TYPE,
         )
@@ -236,7 +266,8 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as temporary,
-            runtime_support.sequential_runtime_fixture(
+            _packaged_sequential_fixture(
+                runtime_support,
                 Path(temporary),
                 handler_source=source,
                 handler_name="handle",
@@ -394,7 +425,7 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
         self,
     ) -> None:
         runtime_support = _core_sequential_runtime_support()
-        from branespace.app.services.agent_runs.sequential.coordinator import (
+        from branespace.app.services.agents.runs.sequential.execution.coordinator.coordinator import (
             SequentialAgentRunCoordinator,
         )
         from branespace.data_layer.sqlite.database.manager import (
@@ -414,7 +445,8 @@ class CoreSequentialWorkerExecutionProofTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as temporary,
-            runtime_support.sequential_runtime_fixture(
+            _packaged_sequential_fixture(
+                runtime_support,
                 Path(temporary),
                 handler_source=SEQUENTIAL_PATH.read_text(encoding="utf-8"),
                 handler_name="handle",

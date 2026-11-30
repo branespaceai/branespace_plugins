@@ -23,8 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine_sources as sources  # noqa: E402
 
-EXPECTED_INSTALLED_TEST_COUNT = 27
-EXPECTED_SOURCE_TEST_COUNT = 242
+EXPECTED_INSTALLED_TEST_COUNT = 28
+EXPECTED_SOURCE_TEST_COUNT = 251
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TEST_PHASE_TIMEOUT_SECONDS = 2_700
 RUFF_PHASE_TIMEOUT_SECONDS = 120
@@ -35,6 +35,7 @@ CORE_IMPORT_ROOT_ENV = "BRANESPACE_AGENTIC_ENGINE_CORE_IMPORT_ROOT"
 CORE_MODE_ENV = "BRANESPACE_AGENTIC_ENGINE_CORE_MODE"
 OPENAI_PROVIDER_REPOSITORY_ENV = "BRANESPACE_OPENAI_PROVIDER_REPOSITORY"
 OLLAMA_PROVIDER_REPOSITORY_ENV = "BRANESPACE_OLLAMA_PROVIDER_REPOSITORY"
+COMPACTION_REPOSITORY_ENV = "BRANESPACE_CONTEXT_COMPACTION_REPOSITORY"
 TEST_TIMEOUT_MULTIPLIER_ENV = "BRANESPACE_AGENTIC_ENGINE_TEST_TIMEOUT_MULTIPLIER"
 INSTALLED_CORE_ENV_FORBIDDEN = (
     "BRANESPACE_CORE_COMMIT",
@@ -64,6 +65,7 @@ CORE_CONTRACT_FILES = (
     ("core.models/plugin.json", "ai.branespace.core.models"),
     ("core.agent_runtime/plugin.json", "ai.branespace.core.agent_runtime"),
     ("core.tools/plugin.json", "ai.branespace.core.tools"),
+    ("core.context_assembly/plugin.json", "ai.branespace.core.context_assembly"),
 )
 
 
@@ -159,14 +161,13 @@ else:
     )
 result = unittest.TextTestRunner(verbosity=2).run(suite)
 
+from tests.core_runtime_mode import _require_module_under
+
 loaded_core_modules = 0
 for module_name, module in tuple(sys.modules.items()):
     if module_name != "branespace" and not module_name.startswith("branespace."):
         continue
-    origin = getattr(module, "__file__", None)
-    if not isinstance(origin, str):
-        raise AssertionError(f"loaded Core module has no file origin: {module_name}")
-    require_under(origin, core_root, module_name)
+    _require_module_under(module, core_origin.parent, label=module_name)
     loaded_core_modules += 1
 if loaded_core_modules == 0:
     raise AssertionError("no Core modules were loaded")
@@ -212,7 +213,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "or Core installed under this Python prefix."
         )
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--core-commit",
+        help="the exact Core source revision supplied by the release lock",
+    )
+    mode.add_argument(
         "--installed-core",
         action="store_true",
         help="require every loaded branespace module under this Python's sys.prefix",
@@ -222,7 +228,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         type=Path,
         help=(
             "canonical closed catalog containing only core.models/plugin.json, "
-            "core.agent_runtime/plugin.json and core.tools/plugin.json in installed mode"
+            "core.agent_runtime/plugin.json, core.tools/plugin.json, and core.context_assembly/plugin.json"
         ),
     )
     parser.add_argument(
@@ -235,7 +241,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         type=Path,
         help="canonical provider.ollama project in a clean standalone or shared repository",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--compaction-provider-repository",
+        type=Path,
+        help="exact Context Compaction project for a standalone Engine checkout",
+    )
+    args = parser.parse_args(argv)
+    if args.core_commit is not None and sources.COMMIT_PATTERN.fullmatch(args.core_commit) is None:
+        parser.error("--core-commit requires a full lowercase Git commit ID")
+    return args
 
 
 def resolve_contract_catalog_root(value: Path) -> Path:
@@ -250,18 +264,12 @@ def resolve_contract_catalog_root(value: Path) -> Path:
         raise sources.VerificationError(
             "Core contract catalog must be one canonical nonsymlink directory"
         )
-    expected_inventory = {
-        "core.agent_runtime",
-        "core.agent_runtime/plugin.json",
-        "core.models",
-        "core.models/plugin.json",
-        "core.tools",
-        "core.tools/plugin.json",
-    }
+    directories = {Path(relative).parent.as_posix() for relative, _ in CORE_CONTRACT_FILES}
+    expected_inventory = directories | {relative for relative, _ in CORE_CONTRACT_FILES}
     inventory = {path.relative_to(root).as_posix() for path in root.rglob("*")}
     if inventory != expected_inventory:
         raise sources.VerificationError("Core contract catalog recursive inventory is not exact")
-    for relative in ("core.agent_runtime", "core.models", "core.tools"):
+    for relative in sorted(directories):
         directory = root / relative
         if (
             not stat.S_ISDIR(directory.lstat().st_mode)
@@ -418,6 +426,7 @@ def controlled_environment(
     core_contract_catalog: Path,
     openai_provider_repository: Path,
     ollama_provider_repository: Path,
+    compaction_provider_repository: Path,
     temporary_directory: Path,
 ) -> dict[str, str]:
     temporary_directory = require_private_temp_directory(temporary_directory)
@@ -434,6 +443,7 @@ def controlled_environment(
         CORE_CONTRACT_CATALOG_ENV: str(core_contract_catalog),
         OPENAI_PROVIDER_REPOSITORY_ENV: str(openai_provider_repository),
         OLLAMA_PROVIDER_REPOSITORY_ENV: str(ollama_provider_repository),
+        COMPACTION_REPOSITORY_ENV: str(compaction_provider_repository),
     }
     multiplier = os.environ.get(TEST_TIMEOUT_MULTIPLIER_ENV)
     if multiplier is not None:
@@ -573,7 +583,22 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         project_name="provider.ollama",
         label="Ollama provider",
     )
-    projects = (engine, openai, ollama)
+    compaction_path = args.compaction_provider_repository
+    if engine.repository_root != engine.project_root:
+        sibling = engine.repository_root / "context.compaction"
+        if compaction_path is not None and compaction_path != sibling:
+            raise sources.VerificationError(
+                "Context Compaction must come from the Engine's shared checkout"
+            )
+        compaction_path = sibling
+    compaction = sources.project_source(
+        required_repository_path(
+            compaction_path, environment_name=COMPACTION_REPOSITORY_ENV, label="Context Compaction"
+        ),
+        project_name="context.compaction",
+        label="Context Compaction",
+    )
+    projects = (engine, openai, ollama, compaction)
     for index, project in enumerate(projects):
         if any(
             paths_overlap(project.project_root, other.project_root)
@@ -582,6 +607,9 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
             raise sources.VerificationError("candidate and provider projects must not overlap")
     repositories = {project.repository_root for project in projects}
     before = {root: sources.repository_state(root) for root in repositories}
+    sources.provider_runtime_files(
+        compaction.project_root, plugin_id="ai.branespace.context.compaction"
+    )
     sources.provider_runtime_files(openai.project_root, plugin_id="ai.branespace.provider.openai")
     sources.provider_runtime_files(ollama.project_root, plugin_id="ai.branespace.provider.ollama")
 
@@ -620,7 +648,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         baseline_path = project_root / "acceptance" / "adr123-core-baseline.json"
         try:
             baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-            baseline_commit = baseline["core_commit"]
+            baseline_commit = args.core_commit or baseline["core_commit"]
         except (OSError, KeyError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
             raise sources.VerificationError("Core acceptance baseline is invalid") from exc
         if (
@@ -648,6 +676,10 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
     payload = json.dumps(
         {
             "candidate_identity": identity,
+            "compaction_provider_commit": before[compaction.repository_root].commit,
+            "compaction_provider_subdirectory": compaction.project_root.relative_to(
+                compaction.repository_root
+            ).as_posix(),
             "core_import_root": str(core_import_root),
             "core_mode": core_mode,
             "expected_test_count": expected_test_count,
@@ -669,8 +701,11 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
                 core_contract_catalog=contract_catalog,
                 openai_provider_repository=openai.project_root,
                 ollama_provider_repository=ollama.project_root,
+                compaction_provider_repository=compaction.project_root,
                 temporary_directory=private_temp,
             )
+            if core_mode == "source":
+                environment["BRANESPACE_CORE_COMMIT"] = core_commit
             run_checked(
                 (sys.executable, "-I", "-B", "-c", TEST_RUNNER, payload),
                 environment=environment,
@@ -720,6 +755,10 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         "core_source_commit": None if core_before is None else core_before.commit,
         "core_mode": core_mode,
         "expected_test_count": expected_test_count,
+        "compaction_provider_commit": before[compaction.repository_root].commit,
+        "compaction_provider_subdirectory": compaction.project_root.relative_to(
+            compaction.repository_root
+        ).as_posix(),
         "ollama_provider_commit": before[ollama.repository_root].commit,
         "ollama_provider_subdirectory": ollama.project_root.relative_to(
             ollama.repository_root

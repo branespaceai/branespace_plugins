@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import closing
 from pathlib import Path
 
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
@@ -24,49 +25,55 @@ def main() -> int:
     branespace_repo = source_core_repository()
     sys.path.insert(0, str(branespace_repo))
 
+    from branespace.app.runtime.storage.selection import conversation_storage_scope
+    from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
     from branespace.app.services.models.inference import (
         inspect_model_invocation_delegated_model_inference_links,
         invoke_model_inference_with_trace,
         read_model_invocation_terminal_event_after,
     )
-    from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
-    from branespace.data_layer.sqlite.database.manager import database_path
     from branespace.kernel.domain.governance.commands import LOCAL_CLI_COMMAND_ORIGIN
 
-    runtime = load_plugin_runtime_providers(
-        home=app_home,
-        plugin_source_roots=(source_root,),
-    )
-    plugin_result = next(
-        result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
-    )
-    traced = invoke_model_inference_with_trace(
-        home=app_home,
-        caller_plugin_id=CALLER_PLUGIN_ID,
-        command_origin=LOCAL_CLI_COMMAND_ORIGIN,
-        payload={
-            "schema_version": 1,
-            "input": [{"type": "text", "text": "after restart"}],
-            "generation": {},
-            "model": {"requested_model_id": MODEL_ID},
-            "metadata": {},
-        },
-        provider_id=PROVIDER_ID,
-        downstream_provider_id=DOWNSTREAM_PROVIDER_ID,
-        plugin_source_roots=(source_root,),
-    )
-    request_envelope = traced.invocation_result.request_envelope
-    assert request_envelope is not None
-    parent_terminal = read_model_invocation_terminal_event_after(
-        database_path(app_home),
-        invocation_id=request_envelope.invocation_id,
-        after_sequence=0,
-    )
-    assert parent_terminal is not None
-    provenance = inspect_model_invocation_delegated_model_inference_links(
-        home=app_home,
-        model_invocation_event_id=parent_terminal.event_id,
-    )
+    with conversation_storage_scope(app_home) as storage:
+        with closing(
+            load_plugin_runtime_providers(
+                home=app_home,
+                plugin_source_roots=(source_root,),
+                storage_provider=storage,
+            )
+        ) as runtime:
+            plugin_result = next(
+                result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
+            )
+        traced = invoke_model_inference_with_trace(
+            storage_provider=storage,
+            home=app_home,
+            caller_plugin_id=CALLER_PLUGIN_ID,
+            command_origin=LOCAL_CLI_COMMAND_ORIGIN,
+            payload={
+                "schema_version": 1,
+                "input": [{"type": "text", "text": "after restart"}],
+                "generation": {},
+                "model": {"requested_model_id": MODEL_ID},
+                "metadata": {},
+            },
+            provider_id=PROVIDER_ID,
+            downstream_provider_id=DOWNSTREAM_PROVIDER_ID,
+            plugin_source_roots=(source_root,),
+        )
+        request_envelope = traced.invocation_result.request_envelope
+        assert request_envelope is not None
+        parent_terminal = read_model_invocation_terminal_event_after(
+            storage_provider=storage,
+            invocation_id=request_envelope.invocation_id,
+            after_sequence=0,
+        )
+        assert parent_terminal is not None
+        provenance = inspect_model_invocation_delegated_model_inference_links(
+            storage_provider=storage,
+            home=app_home,
+            model_invocation_event_id=parent_terminal.event_id,
+        )
     assert traced.invocation_result.response_envelope is not None
     relation = provenance.relations[0]
     parent_sequence = relation.parent_model_invocation_event.sequence

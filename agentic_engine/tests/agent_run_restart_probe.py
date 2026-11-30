@@ -9,7 +9,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from tests.core_runtime_mode import source_core_repository  # noqa: E402
+from tests.agent_run_test_storage import on_run_storage  # noqa: E402
+from tests.core_runtime_mode import assert_loaded_core_origins, prepare_core_import  # noqa: E402
 
 
 def main() -> int:
@@ -19,26 +20,27 @@ def main() -> int:
     app_home = Path(sys.argv[1])
     source_root = Path(sys.argv[2])
     job_id = sys.argv[3]
-    branespace_repo = source_core_repository()
-    sys.path.insert(0, str(branespace_repo))
+    prepare_core_import()
 
-    from branespace.app.services.agent_runs.core import inspect_agent_run
-    from branespace.app.services.plugin_runtime import load_plugin_runtime_providers
+    from branespace.app.services.agents.runs.core import inspect_agent_run
+    from branespace.app.services.extensions.runtime import load_plugin_runtime_providers
 
-    runtime = load_plugin_runtime_providers(
+    with load_plugin_runtime_providers(
         home=app_home,
         plugin_source_roots=(source_root,),
-    )
-    plugin_result = next(
-        result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
-    )
-    inspection = inspect_agent_run(home=app_home, job_id=job_id)
+    ) as runtime:
+        plugin_result = next(
+            result for result in runtime.plugin_results if result.plugin_id == PLUGIN_ID
+        )
+        active_capabilities = runtime.active_capabilities.provided_by_plugin(PLUGIN_ID)
+    inspection = on_run_storage(inspect_agent_run, home=app_home, job_id=job_id)
 
+    assert_loaded_core_origins()
     print(
         json.dumps(
             {
                 "runtime_state": plugin_result.state.value,
-                "active_capabilities": runtime.active_capabilities.provided_by_plugin(PLUGIN_ID),
+                "active_capabilities": active_capabilities,
                 "inspection_state": inspection.inspection_state,
                 "inspection_reason": inspection.inspection_reason,
                 "agent_run_invocation_id": inspection.agent_run_invocation_id,

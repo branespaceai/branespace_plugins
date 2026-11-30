@@ -23,25 +23,30 @@ class SkillRealWorkerTests(unittest.TestCase):
         _core_sequential_runtime_support()
         from fastapi.testclient import TestClient
 
-        from branespace.app.runtime.agent_run_worker import launch_agent_run_sequential_worker
-        from branespace.app.runtime.agent_run_worker_semantic_protocol import (
+        from branespace.app.runtime.agent_worker.semantic_protocol import (
             AgentRunSequentialWorkerSemanticInput,
         )
-        from branespace.app.server.features.plugin_management.skills import (
+        from branespace.app.runtime.agent_worker.session import launch_agent_run_sequential_worker
+        from branespace.app.runtime.storage.selection import (
+            initialize_selected_core,
+            select_core_storage,
+        )
+        from branespace.app.server.features.extensions.plugin_management.skills import (
             AppSkillManagementEndpoint,
         )
-        from branespace.app.services.plugin_management.skills.provenance import (
+        from branespace.app.services.extensions.management.skills.catalog import installed_skills
+        from branespace.app.services.extensions.management.skills.provenance import (
             skill_provenance_recorder,
         )
-        from branespace.app.services.plugin_management.skills.run_resources import RunSkillResources
+        from branespace.app.services.extensions.management.skills.run_resources import (
+            RunSkillResources,
+        )
         from branespace.bootstrap.home.paths import ensure_home
         from branespace.data_layer.sqlite.database.manager import (
             connect_database,
             database_path,
-            initialize_database,
         )
-        from branespace.data_layer.sqlite.events.store import SQLiteEventStore
-        from branespace.data_layer.sqlite.transactions.unit_of_work import SQLiteUnitOfWork
+        from branespace.data_layer.sqlite.substrate.events.store import SQLiteEventStore
         from branespace.kernel.domain.substrate.json_values import to_json_compatible
         from branespace.surfaces.http.application.asgi import create_asgi_app
         from tests.integration.extensions.lifecycle.test_http_plugin_lifecycle import (
@@ -52,7 +57,7 @@ class SkillRealWorkerTests(unittest.TestCase):
             RecordingHostCallbacks,
             _semantic_input,
         )
-        from tests.support.agents.sequential_worker import stage_sequential_worker_recipe
+        from tests.support.agents.sequential.worker import stage_sequential_worker_recipe
 
         manifest = json.loads((PROJECT_ROOT / "plugin.json").read_text())
         sources = {
@@ -64,8 +69,9 @@ class SkillRealWorkerTests(unittest.TestCase):
                     Path(temporary), sources, module_name="agentic_engine_runtime.sequential"
                 )
                 home = ensure_home(home)
-                initialize_database(home)
-                endpoint = AppSkillManagementEndpoint(home=home, roots=())
+                initialize_selected_core(home, engine="sqlite")
+                storage = select_core_storage(home).conversation_storage()
+                endpoint = AppSkillManagementEndpoint(home=home, roots=(), storage_provider=storage)
                 services = replace(
                     lifecycle_http_services(command=None, requester=lambda: True),
                     skill_management_endpoint=endpoint,
@@ -111,10 +117,10 @@ class SkillRealWorkerTests(unittest.TestCase):
                         "goal": [{"type": "text", "text": goal}],
                         "metadata": {
                             "branespace.conversation_turn.v1": _conversation_turn_metadata(),
-                            "branespace.conversation_context.v1": {
-                                "schema_version": 1,
-                                "truncated": False,
-                                "messages": [],
+                            "branespace.conversation_context.v2": {
+                                "schema_version": 2,
+                                "message_count": 0,
+                                "coverage_digest": "sha256:" + "a" * 64,
                             },
                             "branespace.operation_workspace.v1": {
                                 "schema_version": 1,
@@ -139,15 +145,20 @@ class SkillRealWorkerTests(unittest.TestCase):
                     run_id=original.run_id,
                     session_id=original.session_id,
                 )
-                with closing(connect_database(database_path(home))) as connection:
+                with (
+                    storage.session() as session,
+                    closing(connect_database(database_path(home))) as connection,
+                ):
+                    with session.read_snapshot():
+                        history = session.history.current()
                     resources = RunSkillResources(
                         home=home,
-                        roots=(),
+                        skills=installed_skills(home, (), storage_provider=storage),
                         goal=(goal,),
                         workspace=SimpleNamespace(inputs=inputs),
                         record=skill_provenance_recorder(
-                            connection=connection,
-                            transactions=SQLiteUnitOfWork(connection),
+                            storage=session,
+                            expected_history=history,
                             run_id=original.run_id,
                             actor_id=manifest["id"],
                         ),

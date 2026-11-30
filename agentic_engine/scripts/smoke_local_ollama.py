@@ -26,9 +26,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+# Isolated Python omits the script directory. Use the verifier's own source checks.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import engine_sources as sources  # noqa: E402
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 
+CORE_CONTRACTS = ("core.models", "core.agent_runtime", "core.tools", "core.context_assembly")
+COMPACTION_PLUGIN_ID = "ai.branespace.context.compaction"
 OLLAMA_PLUGIN_ID = "ai.branespace.provider.ollama"
 OLLAMA_PROVIDER_ID = "ai.branespace.provider.ollama.local"
 OLLAMA_CONNECTION_TYPE_ID = "ai.branespace.provider.ollama.connection.runtime"
@@ -77,6 +83,8 @@ class SmokeConfig:
     model_id: str
     ollama_base_url: str
     workspace: Path
+    compaction_provider_repo: Path | None = None
+    core_commit: str | None = None
 
     @property
     def catalog_root(self) -> Path:
@@ -231,6 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.ollama_provider_repository,
             label="Ollama provider",
         )
+        compaction_provider_repo = _compaction_source(args.compaction_provider_repository)
         branespace_python = _default_branespace_python(core_repo)
         ollama_base_url = _require_loopback_ollama_root(args.ollama_base_url)
         with _isolated_workspace(keep=args.keep_workspace) as workspace:
@@ -241,6 +250,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 model_id=_require_unpadded("model", args.model),
                 ollama_base_url=ollama_base_url,
                 workspace=workspace,
+                compaction_provider_repo=compaction_provider_repo,
+                core_commit=args.core_commit,
             )
             outcome = run_smoke(config)
         print("Local Ollama agent smoke: PASS")
@@ -454,6 +465,16 @@ def _argument_parser() -> argparse.ArgumentParser:
         help="Loopback Ollama root. Defaults to http://127.0.0.1:11434.",
     )
     parser.add_argument(
+        "--compaction-provider-repository",
+        type=Path,
+        help="Context Compaction source. Defaults to BRANESPACE_CONTEXT_COMPACTION_REPOSITORY "
+        "or the context.compaction project in the same Plugins checkout.",
+    )
+    parser.add_argument(
+        "--core-commit",
+        help="Exact lowercase 40-hex Core commit. Defaults to the recorded acceptance baseline.",
+    )
+    parser.add_argument(
         "--keep-workspace",
         action="store_true",
         help="Preserve the isolated smoke workspace for manual inspection.",
@@ -492,10 +513,28 @@ def _default_branespace_python(core_repo: Path) -> Path:
     candidate = (
         Path(configured) if configured else core_repo / ".venv" / "bin" / "python"
     ).expanduser()
-    resolved = candidate.resolve()
-    if not resolved.is_file() or not os.access(resolved, os.X_OK):
-        raise SmokeFailure("Branespace Python is unavailable; set BRANESPACE_PYTHON explicitly.")
-    return resolved
+    if not candidate.is_absolute() or not candidate.is_file() or not os.access(candidate, os.X_OK):
+        raise SmokeFailure("BRANESPACE_PYTHON must identify an absolute executable file.")
+    # The venv is selected by the path of its launcher, even when that file is a symlink.
+    return candidate
+
+
+def _compaction_source(explicit: Path | None) -> Path:
+    if explicit is None and (
+        configured := os.environ.get("BRANESPACE_CONTEXT_COMPACTION_REPOSITORY")
+    ):
+        explicit = Path(configured)
+    if explicit is None:
+        try:
+            engine = sources.project_source(
+                PROJECT_ROOT, project_name="agentic_engine", label="Agentic Engine"
+            )
+        except sources.VerificationError as exc:
+            raise SmokeFailure("The Agentic Engine source layout is unavailable.") from exc
+        if engine.repository_root == engine.project_root:
+            raise SmokeFailure("Supply --compaction-provider-repository for a standalone Engine.")
+        explicit = engine.repository_root / "context.compaction"
+    return _required_source_repository(explicit, label="Context Compaction")
 
 
 @contextmanager
@@ -521,7 +560,13 @@ def _remove_workspace(workspace: Path) -> None:
 
 def _preflight_core(config: SmokeConfig) -> None:
     baseline = _read_json_object(BASELINE_PATH)
-    expected_commit = _required_string(baseline, "core_commit")
+    expected_commit = (
+        _required_string(baseline, "core_commit")
+        if config.core_commit is None
+        else config.core_commit
+    )
+    if sources.COMMIT_PATTERN.fullmatch(expected_commit) is None:
+        raise SmokeFailure("The Core reference must be an exact lowercase 40-hex commit.")
     expected_status = _required_string(baseline, "core_status")
     if expected_status != "clean_including_untracked":
         raise SmokeFailure("The external acceptance baseline has an unsupported status.")
@@ -537,7 +582,7 @@ def _preflight_core(config: SmokeConfig) -> None:
         label="Core status inspection",
     ).stdout.strip()
     if commit != expected_commit:
-        raise SmokeFailure("Core checkout does not match the exact external baseline.")
+        raise SmokeFailure("Core checkout does not match the selected exact commit.")
     if status:
         raise SmokeFailure("Core checkout is not fully clean.")
 
@@ -580,78 +625,44 @@ def _ollama_models(base_url: str) -> frozenset[str]:
 def _stage_catalog(config: SmokeConfig) -> None:
     catalog = config.catalog_root
     catalog.mkdir(parents=True)
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
-    for dirname in (
-        "core.models",
-        "core.agent_runtime",
-    ):
-        source = config.core_repo / "plugins" / dirname
-        if not source.is_dir():
-            raise SmokeFailure("A required Core source plugin is unavailable.")
-        shutil.copytree(source, catalog / dirname, ignore=ignore)
-
-    ollama = catalog / "provider.ollama"
-    ollama.mkdir()
-    for relative in (
-        "plugin.json",
-        "branespace_ollama_http_transport.py",
-        "ollama_provider.py",
-    ):
-        _copy_regular_source_file(
-            config.ollama_provider_repo / relative,
-            ollama / relative,
-            label="Ollama provider source",
-        )
-
-    agentic = catalog / "agentic_engine"
-    runtime = agentic / "agentic_engine_runtime"
-    runtime.mkdir(parents=True)
-    shutil.copy2(PROJECT_ROOT / "plugin.json", agentic / "plugin.json")
-    shutil.copy2(
-        PROJECT_ROOT / "agentic_engine_runtime" / "__init__.py",
-        runtime / "__init__.py",
-    )
-    shutil.copy2(
-        PROJECT_ROOT / "agentic_engine_runtime" / "runtime.py",
-        runtime / "runtime.py",
-    )
-    shutil.copy2(
-        PROJECT_ROOT / "agentic_engine_runtime" / "sequential.py",
-        runtime / "sequential.py",
-    )
-
-    staged = {path.relative_to(catalog).as_posix() for path in catalog.rglob("*") if path.is_file()}
-    expected = {
-        "core.models/plugin.json",
-        "core.agent_runtime/plugin.json",
-        "provider.ollama/plugin.json",
-        "provider.ollama/branespace_ollama_http_transport.py",
-        "provider.ollama/ollama_provider.py",
-        "agentic_engine/plugin.json",
-        "agentic_engine/agentic_engine_runtime/__init__.py",
-        "agentic_engine/agentic_engine_runtime/runtime.py",
-        "agentic_engine/agentic_engine_runtime/sequential.py",
-    }
-    if staged != expected:
+    files: dict[Path, Path] = {}
+    try:
+        for name in CORE_CONTRACTS:
+            relative = Path(name) / "plugin.json"
+            source = sources.require_regular_single_link(
+                config.core_repo / "plugins", relative.as_posix(), label="Core contract"
+            )
+            sources.validate_manifest_identity(
+                source, expected_plugin_id=f"ai.branespace.{name}", label="Core contract"
+            )
+            files[relative] = source
+        for name, project, plugin_id in (
+            ("agentic_engine", PROJECT_ROOT, AGENTIC_PLUGIN_ID),
+            (
+                "context.compaction",
+                config.compaction_provider_repo or _compaction_source(None),
+                COMPACTION_PLUGIN_ID,
+            ),
+            ("provider.ollama", config.ollama_provider_repo, OLLAMA_PLUGIN_ID),
+        ):
+            for relative in sources.provider_runtime_files(project, plugin_id=plugin_id):
+                files[Path(name) / relative] = project / relative
+        for relative, source in files.items():
+            destination = catalog / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination, follow_symlinks=False)
+    except (OSError, sources.VerificationError) as exc:
+        raise SmokeFailure(
+            "A required smoke manifest or declared runtime file could not be staged."
+        ) from exc
+    if {path.relative_to(catalog) for path in catalog.rglob("*") if path.is_file()} != files.keys():
         raise SmokeFailure("The isolated production source catalog is not exact.")
-
-
-def _copy_regular_source_file(source: Path, destination: Path, *, label: str) -> None:
-    try:
-        status = source.lstat()
-    except OSError as exc:
-        raise SmokeFailure(f"{label} is unavailable.") from exc
-    if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
-        raise SmokeFailure(f"{label} is not a regular single-link file.")
-    try:
-        shutil.copy2(source, destination, follow_symlinks=False)
-    except OSError as exc:
-        raise SmokeFailure(f"{label} could not be staged.") from exc
 
 
 def _activate_plugins(config: SmokeConfig) -> None:
     for plugin_id in (
         OLLAMA_PLUGIN_ID,
+        COMPACTION_PLUGIN_ID,
         AGENTIC_PLUGIN_ID,
     ):
         _run_cli(

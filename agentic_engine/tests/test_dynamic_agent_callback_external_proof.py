@@ -25,36 +25,22 @@ from tests.test_agentic_engine_plugin import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CORE_PROOF_RELATIVE_DIRECTORY = Path("tests/system/agents/runs")
+CORE_PROOF_RELATIVE_DIRECTORY = Path("tests/system/agents/runs/dynamic_callbacks")
 PRODUCTION_HASHES = {
-    "plugin.json": "081095637f35b3dd62fa0beafdbbb93a83866f1be9ba2dff49c10b0a504fe523",
-    "agentic_engine_runtime/__init__.py": (
-        "621cb0d5e13e0b1f3eca5193c30d2a0a4ca4ab5d65ba4b2c8d8a73a52e53a84c"
-    ),
-    "agentic_engine_runtime/runtime.py": (
-        "82255fd05fd954a0035d77faae11641cf4970b5b66af0d38b11bbe72f444a6b5"
-    ),
-    "agentic_engine_runtime/sequential.py": (
-        "e91f7e566ca9aa05dfb6d970f5a4129deb61300fee945891f7558d4dcebc75c0"
-    ),
-    "agentic_engine_plugin/__init__.py": (
-        "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a"
-    ),
-    "agentic_engine_plugin/bindings.py": (
-        "516518fab724e38ec068a2d7c1d80448deb1868615d6f4b2e33bf20bc1d088aa"
-    ),
-    "agentic_engine_plugin/downstream.py": (
-        "4a2437581c958753ce3516fb45fcd48559a92aac6a4e8e0a04d235ccfd8dc446"
-    ),
-    "agentic_engine_plugin/engine_contracts.py": (
-        "7a70e19a032c688e085c49f317b390fb8e516d11add451ed7823b6e936e6c7c6"
-    ),
-    "agentic_engine_plugin/model_infer_adapter.py": (
-        "cc80cb1c87fd7931a77b5879a286851eb12d9d7c7554fd9b41f6513ca8e62b99"
-    ),
-    "agentic_engine_plugin/provider_contract.py": (
-        "9cdf95631f1c86dbb401f3e72632c832cd959368df16bc1cd187ccfc59006a4b"
-    ),
+    "agentic_engine_runtime/__init__.py": "621cb0d5e13e0b1f3eca5193c30d2a0a4ca4ab5d65ba4b2c8d8a73a52e53a84c",
+    "agentic_engine_runtime/function_tools.py": "5ff49f091c85c94e5dce8862f4f3ce2a973e1a77c54acf2d4811dd0fba37f664",
+    "agentic_engine_runtime/model_context.py": "63141030492abd1e0971204f352de8c949ff3f4ff991079487e7bedde6e58bd8",
+    "agentic_engine_runtime/runtime.py": "a9da1593f9c7f69ffea5ae8384a8170d27205663a403d55d17a10086ec911769",
+    "agentic_engine_runtime/sequential.py": "a46815e87595edf2b2ef5eed67768325dcd1358b1c3de750e2314ff05b6770a9",
+    "agentic_engine_runtime/skills.py": "6db8983c14093369a3e2801172bfc740558fe93e875ef746871b58affe44f96d",
+    "agentic_engine_runtime/unified_tools.py": "35d18401415e152f21a99bd5a3c019c5a3da12513d2f4747980cea12771ce2db",
+    "plugin.json": "602b924be6f108a8c3b10cc9ab59a6688c2f00a989ba42141b4fe8400dad6bdb",
+    "agentic_engine_plugin/__init__.py": "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a",
+    "agentic_engine_plugin/bindings.py": "516518fab724e38ec068a2d7c1d80448deb1868615d6f4b2e33bf20bc1d088aa",
+    "agentic_engine_plugin/downstream.py": "4a2437581c958753ce3516fb45fcd48559a92aac6a4e8e0a04d235ccfd8dc446",
+    "agentic_engine_plugin/engine_contracts.py": "7a70e19a032c688e085c49f317b390fb8e516d11add451ed7823b6e936e6c7c6",
+    "agentic_engine_plugin/model_infer_adapter.py": "cc80cb1c87fd7931a77b5879a286851eb12d9d7c7554fd9b41f6513ca8e62b99",
+    "agentic_engine_plugin/provider_contract.py": "9cdf95631f1c86dbb401f3e72632c832cd959368df16bc1cd187ccfc59006a4b",
 }
 FORBIDDEN_POLICY_KEYS = {
     "max_moves",
@@ -153,7 +139,7 @@ def _load_exact_core_test_module(stem: str) -> ModuleType:
 def _load_exact_core_support_module(stem: str) -> ModuleType:
     repo, _commit = _exact_clean_core_checkout()
     _mount_exact_core_tests_package(repo)
-    module_name = f"tests.system.agents.runs.{stem}"
+    module_name = f"tests.system.agents.runs.dynamic_callbacks.{stem}"
     module = importlib.import_module(module_name)
     path = (repo / CORE_PROOF_RELATIVE_DIRECTORY / f"{stem}.py").resolve()
     if not isinstance(module, ModuleType) or Path(module.__file__).resolve() != path:
@@ -235,11 +221,11 @@ def _keyword(call: ast.Call, name: str) -> ast.expr | None:
 class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.proof = _load_exact_core_test_module("dynamic_agent_callback_proof")
-        cls.inspector = _load_exact_core_test_module("dynamic_agent_callback_restart_probe")
-        cls.preparation = _load_exact_core_support_module("dynamic_agent_preparation_fixture")
-        cls.operation = _load_exact_core_support_module("dynamic_agent_operation")
-        cls.readback = _load_exact_core_support_module("dynamic_agent_proof_readback")
+        cls.proof = _load_exact_core_test_module("proof")
+        cls.inspector = _load_exact_core_test_module("restart_inspection")
+        cls.preparation = _load_exact_core_support_module("preparation_fixture")
+        cls.operation = _load_exact_core_support_module("operation")
+        cls.readback = _load_exact_core_support_module("proof_readback")
 
     def test_exact_pinned_loader_keeps_all_module_identities_in_core(self) -> None:
         repo = branespace_repo()
@@ -249,8 +235,8 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
             {(PROJECT_ROOT / "tests").resolve(), (repo / "tests").resolve()},
         )
         for module, stem in (
-            (self.proof, "dynamic_agent_callback_proof"),
-            (self.inspector, "dynamic_agent_callback_restart_probe"),
+            (self.proof, "proof"),
+            (self.inspector, "restart_inspection"),
         ):
             with self.subTest(stem=stem):
                 self.assertEqual(
@@ -260,16 +246,18 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 self.assertFalse(module.__name__.startswith("tests."))
                 self.assertIs(sys.modules[module.__name__], module)
         for module, stem in (
-            (self.preparation, "dynamic_agent_preparation_fixture"),
-            (self.operation, "dynamic_agent_operation"),
-            (self.readback, "dynamic_agent_proof_readback"),
+            (self.preparation, "preparation_fixture"),
+            (self.operation, "operation"),
+            (self.readback, "proof_readback"),
         ):
             with self.subTest(stem=stem):
                 self.assertEqual(
                     Path(module.__file__).resolve(),
                     (repo / CORE_PROOF_RELATIVE_DIRECTORY / f"{stem}.py").resolve(),
                 )
-                self.assertEqual(module.__name__, f"tests.system.agents.runs.{stem}")
+                self.assertEqual(
+                    module.__name__, f"tests.system.agents.runs.dynamic_callbacks.{stem}"
+                )
                 self.assertIs(sys.modules[module.__name__], module)
         _assert_exact_core_system_test_modules(repo)
 
@@ -432,9 +420,18 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
         )
         self.assertIn("operation_binding_context", ast.unparse(handler))
         self.assertIn("conversation_history_handles", ast.unparse(handler))
-        self.assertFalse(
-            any(isinstance(node, (ast.For, ast.While, ast.AsyncFor)) for node in ast.walk(handler))
-        )
+        # Iteration may group an already bounded history. It must never add host calls.
+        for loop in (
+            node
+            for node in ast.walk(handler)
+            if isinstance(node, (ast.For, ast.While, ast.AsyncFor))
+        ):
+            self.assertIsInstance(loop, ast.For)
+            self.assertEqual(ast.unparse(loop.iter), "history.messages")
+            self.assertEqual(
+                {ast.unparse(node.func) for node in ast.walk(loop) if isinstance(node, ast.Call)},
+                {"len", "groups.append"},
+            )
         self.assertFalse(
             any(isinstance(node, (ast.Global, ast.Nonlocal)) for node in ast.walk(handler))
         )
@@ -508,9 +505,23 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 "contract_id",
             },
         )
+        # v4 dispatches its unified function-tool contract to a dedicated worker.
+        module_arguments = [_keyword(call, "staged_module_name") for call in worker_handler_calls]
         self.assertEqual(
-            {ast.unparse(_keyword(call, "staged_module_name")) for call in worker_handler_calls},
-            {"'agentic_engine_runtime.sequential'", "'agentic_engine_runtime.function_tools'"},
+            [arg.value for arg in module_arguments if isinstance(arg, ast.Constant)],
+            ["agentic_engine_runtime.sequential"] * 4,
+        )
+        conditional = [arg for arg in module_arguments if isinstance(arg, ast.IfExp)]
+        self.assertEqual(len(conditional), 1)
+        self.assertEqual(
+            ast.unparse(conditional[0].test),
+            "contract_id == 'agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4'",
+        )
+        self.assertEqual(
+            ast.literal_eval(conditional[0].body), "agentic_engine_runtime.unified_tools"
+        )
+        self.assertEqual(
+            ast.literal_eval(conditional[0].orelse), "agentic_engine_runtime.function_tools"
         )
         self.assertEqual(
             {ast.unparse(_keyword(call, "handler_name")) for call in worker_handler_calls},
@@ -537,6 +548,9 @@ class DynamicAgentCallbackExternalProofTests(unittest.TestCase):
                 "agent.run.sequential.conversation_contextual_tools_trusted_host.v5",
                 "agent.run.sequential.conversation_function_tools_trusted_host.v1",
                 "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v1",
+                "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v2",
+                "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v3",
+                "agent.run.sequential.conversation_contextual_function_tools_trusted_host.v4",
             },
         )
 

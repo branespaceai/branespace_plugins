@@ -2,19 +2,17 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
-import stat
 import tempfile
 import unittest
 import urllib.error
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.engine_sources import provider_runtime_files
-from tests.core_runtime_mode import core_contract_catalog
 from tests.test_agentic_engine_plugin import (
+    _required_external_provider_repository,
+    _stage_external_provider,
     import_branespace_host,
     run_cli,
 )
@@ -96,11 +94,13 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             with (
+                ExitStack() as owners,
                 patch.dict(os.environ, {"OPENAI_API_KEY": OPENAI_SECRET}),
                 _patched_snapshot_provider_transports(router) as patched_transports,
             ):
                 app_home, source_root, deployment = _prepare_production_deployment(
                     root,
+                    owners=owners,
                     openai_provider_repository=openai_provider_repository,
                     ollama_provider_repository=ollama_provider_repository,
                 )
@@ -330,6 +330,7 @@ class ProductionProviderCompositionAcceptanceTests(unittest.TestCase):
 def _prepare_production_deployment(
     root: Path,
     *,
+    owners: ExitStack,
     openai_provider_repository: Path,
     ollama_provider_repository: Path,
 ) -> tuple[Path, Path, dict[str, object]]:
@@ -353,11 +354,6 @@ def _prepare_production_deployment(
 
     source_root = root / "plugins"
     _stage_real_agentic_plugin(source_root)
-    tools_directory = source_root / "core.tools"
-    tools_directory.mkdir()
-    shutil.copy2(
-        core_contract_catalog() / "core.tools/plugin.json", tools_directory / "plugin.json"
-    )
     _stage_model_caller(source_root)
     _stage_external_provider(
         source_root,
@@ -375,12 +371,13 @@ def _prepare_production_deployment(
 
     app_home = ensure_home(root / ".branespace")
     initialize_selected_core(app_home, engine="sqlite")
-    storage = select_core_storage(app_home).conversation_storage()
+    storage = owners.enter_context(select_core_storage(app_home)).conversation_storage()
     lifecycle_outputs = {
         plugin_id: _run_cli_lifecycle(app_home, source_root, plugin_id)
         for plugin_id in (
             OPENAI_PLUGIN_ID,
             OLLAMA_PLUGIN_ID,
+            "ai.branespace.context.compaction",
             AGENTIC_PLUGIN_ID,
             MODEL_CALLER_PLUGIN_ID,
         )
@@ -425,6 +422,7 @@ def _prepare_production_deployment(
         home=app_home,
         plugin_source_roots=(source_root,),
     )
+    owners.callback(runtime.close)
     grants = []
     for provider_id, model_id in (
         (OPENAI_PROVIDER_ID, OPENAI_MODEL_ID),
@@ -474,46 +472,6 @@ def _prepare_production_deployment(
             "grants": grants,
         },
     )
-
-
-def _required_external_provider_repository(environment_name: str, *, label: str) -> Path:
-    configured = os.environ.get(environment_name)
-    if configured is None or not configured or configured != configured.strip():
-        raise AssertionError(f"{label} repository is not explicitly configured")
-    candidate = Path(configured)
-    if not candidate.is_absolute():
-        raise AssertionError(f"{label} repository path is not absolute")
-    try:
-        status = candidate.lstat()
-        resolved = candidate.resolve(strict=True)
-    except OSError as exc:
-        raise AssertionError(f"{label} repository is unavailable") from exc
-    if candidate != resolved or not stat.S_ISDIR(status.st_mode):
-        raise AssertionError(f"{label} repository path is not canonical")
-    return resolved
-
-
-def _stage_external_provider(
-    source_root: Path,
-    *,
-    repository: Path,
-    plugin_dirname: str,
-    plugin_id: str,
-) -> None:
-    source_files = provider_runtime_files(repository, plugin_id=plugin_id)
-    destination = source_root / plugin_dirname
-    destination.mkdir()
-    for relative in source_files:
-        source = repository / relative
-        try:
-            status = source.lstat()
-        except OSError as exc:
-            raise AssertionError("required external provider source is unavailable") from exc
-        if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
-            raise AssertionError("external provider source is not a regular single-link file")
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target, follow_symlinks=False)
 
 
 def _stage_model_caller(source_root: Path) -> None:
@@ -623,6 +581,7 @@ def _assert_production_deployment(
     lifecycle_outputs = deployment["lifecycle_outputs"]
     grants = deployment["grants"]
     expected_lifecycle_plugins = {
+        "ai.branespace.context.compaction",
         AGENTIC_PLUGIN_ID,
         MODEL_CALLER_PLUGIN_ID,
         OPENAI_PLUGIN_ID,
@@ -632,6 +591,7 @@ def _assert_production_deployment(
         CORE_AGENT_RUNTIME_PLUGIN_ID,
         CORE_MODELS_PLUGIN_ID,
         "ai.branespace.core.tools",
+        "ai.branespace.core.context_assembly",
         *expected_lifecycle_plugins,
     }
 
@@ -647,6 +607,7 @@ def _assert_production_deployment(
         {
             AGENT_PROVIDER_ID,
             MEMORY_AWARE_AGENT_PROVIDER_ID,
+            "ai.branespace.context.compaction.default",
             COMPOSITE_PROVIDER_ID,
             OPENAI_EMBEDDING_PROVIDER_ID,
             OPENAI_PROVIDER_ID,
@@ -654,6 +615,8 @@ def _assert_production_deployment(
             "ai.branespace.provider.openai.web_search",
             OLLAMA_EMBEDDING_PROVIDER_ID,
             OLLAMA_PROVIDER_ID,
+            "ai.branespace.provider.ollama.setup",
+            "ai.branespace.provider.ollama.inspect",
         },
     )
     testcase.assertTrue(all(handler.accepts_context for handler in runtime.provider_handlers))
