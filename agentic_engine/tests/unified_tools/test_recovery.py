@@ -1,6 +1,7 @@
 """Bounded no-effect proposal correction and final-only completion policy."""
 
 import importlib
+import json
 import unittest
 
 from tests import test_function_tool_runtime_provider as function_fixture
@@ -25,6 +26,25 @@ def rejected(code="proposal_malformed", *, recovery="repair_arguments"):
     return function_fixture.ToolObservation(value)
 
 
+def document_context(*, names=("app.describe", "app.propose"), **options):
+    context = adapter.UnifiedContext(**options)
+    context.tool_definitions = tuple(
+        function_fixture.BoundToolDefinition(
+            item.handle,
+            function_fixture.AgentToolDefinition.create(
+                tool_alias=item.definition.payload["tool_alias"],
+                public_name=name,
+                public_description="Fixture operation",
+                arguments_schema=function_fixture.AgentToolArgumentsSchema(
+                    json.loads(item.definition.payload["arguments_schema_canonical_json"])
+                ),
+            ),
+        )
+        for item, name in zip(context.tool_definitions, names, strict=True)
+    )
+    return context
+
+
 class ProposalRecoveryTests(unittest.TestCase):
     def setUp(self):
         owner = adapter.UnifiedStrategyTests()
@@ -42,27 +62,14 @@ class ProposalRecoveryTests(unittest.TestCase):
         return handler(_request("CURRENT_GOAL"), context)
 
     def test_live_edit_planning_and_malformed_repair_use_small_complete_previews(self):
+        with self.subTest(initial_answer="direct answer or unfinished request"):
+            self.check_initial_document_draft()
+        with self.subTest(initial_answer="limited or failed review"):
+            self.check_initial_review_limits()
         for names in (("app.describe", "app.propose"), ("app.describe", "Other"), ("A", "B")):
             with self.subTest(names=names):
-                context = adapter.UnifiedContext(replies=(rejected(), "Draft.", "Reviewed."))
-                context.tool_definitions = tuple(
-                    function_fixture.BoundToolDefinition(
-                        item.handle,
-                        function_fixture.AgentToolDefinition.create(
-                            tool_alias=item.definition.payload["tool_alias"],
-                            public_name=name,
-                            public_description="Fixture operation",
-                            arguments_schema=function_fixture.AgentToolArgumentsSchema(
-                                {
-                                    "type": "object",
-                                    "properties": {},
-                                    "required": [],
-                                    "additionalProperties": False,
-                                }
-                            ),
-                        ),
-                    )
-                    for item, name in zip(context.tool_definitions, names, strict=True)
+                context = document_context(
+                    names=names, replies=(rejected(), "Draft.", "Reviewed.")
                 )
                 self.run_context(context)
                 first, repair, review = context.model_calls
@@ -99,6 +106,86 @@ class ProposalRecoveryTests(unittest.TestCase):
                         self.assertEqual(rule in review_call["instruction_text"], read)
                         self.assertEqual(rule in draft_call["instruction_text"], read)
                         self.assertEqual(len(checked.function_calls), 1)
+
+    def check_initial_document_draft(self):
+        for names, allowance, count in (
+            (("app.describe", "app.propose"), 8, 2),
+            (("app.describe", "app.propose"), 2, 2),
+            (("app.describe", "A"), 1, 1),
+            (("A", "B"), 1, 1),
+        ):
+            with self.subTest(names=names, allowance=allowance):
+                answer = "A cube has six faces."
+                context = document_context(
+                    names=names, replies=(answer,) * count, maximum_model_rounds=allowance
+                )
+                output = self.strategy.handle(_request("How many faces does a cube have?"), context)
+                self.assertEqual(output["output"][0]["text"], answer)
+                self.assertEqual(context.move_roles, ["model"] * count)
+                self.assertEqual(context.function_calls, [])
+
+        draft = "I will stage the preview now. DRAFT_SENTINEL"
+        context = document_context(
+            replies=(draft, 1, 2, "Work staged.", "Reviewed the staged work."),
+            observations=tuple(
+                function_fixture._observation(succeeded=True, alias=alias)
+                for alias in ("tool_0001", "tool_0002")
+            ),
+        )
+        result = self.strategy.handle(_request("Inspect the document and stage a change."), context)
+        self.assertEqual(result["output"][0]["text"], "Reviewed the staged work.")
+        self.assertEqual(
+            [call[1] for call in context.function_calls],
+            [item.handle for item in context.tool_definitions],
+        )
+        first, review, *following = context.model_calls
+        self.assertNotIn("completion review", first["instruction_text"])
+        self.assertIn("completion review", review["instruction_text"])
+        self.assertIn("No document operation has run", review["instruction_text"])
+        self.assertIn("DRAFT_SENTINEL", review["context_text"])
+        self.assertTrue(
+            all("DRAFT_SENTINEL" not in call["instruction_text"] for call in context.model_calls)
+        )
+        self.assertTrue(
+            all(
+                "No document operation has run" not in call["instruction_text"]
+                for call in following
+            )
+        )
+
+    def check_initial_review_limits(self):
+        draft = "I will inspect that now."
+        for options, error, model_calls in (
+            (
+                {"replies": (draft,), "maximum_model_rounds": 1},
+                "cannot reserve completion review",
+                0,
+            ),
+            ({"replies": (draft,), "settings": {"max_moves": 1}}, "move limit is insufficient", 1),
+            ({"replies": (draft, 1), "maximum_model_rounds": 2}, "finalizer output is invalid", 2),
+            ({"replies": (draft, RuntimeError("review reply lost"))}, "review reply lost", 2),
+        ):
+            with self.subTest(error=error):
+                context = document_context(**options)
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.run_context(context)
+                self.assertEqual(len(context.model_calls), model_calls)
+                self.assertEqual(context.function_calls, [])
+                if options.get("maximum_model_rounds") == 2:
+                    self.assertIn(
+                        "No document operation has run", context.model_calls[-1]["instruction_text"]
+                    )
+                    self.assertIn(
+                        "final response only", context.model_calls[-1]["instruction_text"]
+                    )
+
+        context = document_context(
+            replies=(draft, 2), observations=(RuntimeError("outcome unknown"),)
+        )
+        with self.assertRaisesRegex(RuntimeError, "outcome unknown"):
+            self.run_context(context)
+        self.assertEqual(len(context.function_calls), 1)
+        self.assertEqual(len(context.model_calls), 2)
 
     def test_closed_recovery_guidance_is_current_bounded_and_allows_native_continuation(self):
         cases = (("tool_unavailable", alias) for alias in ("tool_0001", "tool_0032"))

@@ -116,7 +116,19 @@ class _UnifiedFunctionTools(_FunctionTools):
         "summarizing what those results establish, including anything still unverified."
     )
 
-    def _document_readback(self, context):
+    @staticmethod
+    def has_document_tools(context):
+        names = {item.definition.payload["public_name"] for item in context.tool_definitions}
+        return {"app.describe", "app.propose"} <= names
+
+    def _document_evidence(self, context):
+        if not self.observations and self.has_document_tools(context):
+            return (
+                "No document operation has run in this turn. A direct question may be answered "
+                "from the available context. If the user requested document work, an intention "
+                "to do it leaves the work unfinished. Continue with a relevant bound function "
+                "when permitted, or state what remains if continuation is unavailable."
+            )
         aliases = {
             item.definition.payload["tool_alias"]
             for item in context.tool_definitions
@@ -137,7 +149,7 @@ class _UnifiedFunctionTools(_FunctionTools):
 
     def _current_instructions(self, context):
         recovery = super()._current_instructions(context)
-        evidence = self._document_readback(context)
+        evidence = self._document_evidence(context)
         if evidence:
             readback = context.seal_transient_blocks(({"type": "text", "text": evidence},))
             return (*readback, *recovery)
@@ -151,7 +163,7 @@ class _UnifiedFunctionTools(_FunctionTools):
             _ACTION_INSTRUCTION_START + response + "\n"
             + self.final_only_instruction.format(reason=reason)
         )
-        evidence = self._document_readback(context)
+        evidence = self._document_evidence(context)
         return instruction + "\n" + evidence if evidence else instruction
 
     @staticmethod
@@ -162,8 +174,7 @@ class _UnifiedFunctionTools(_FunctionTools):
         planning = _configured_guidance(settings, "planning_guidance", DEFAULT_PLANNING_GUIDANCE)
         response = _configured_guidance(settings, "response_guidance", DEFAULT_RESPONSE_GUIDANCE)
         instruction = _ACTION_INSTRUCTION_START + planning
-        names = {item.definition.payload["public_name"] for item in context.tool_definitions}
-        if {"app.describe", "app.propose"} <= names:
+        if _UnifiedFunctionTools.has_document_tools(context):
             instruction += (
                 "\nFor a requested edit to the open workspace document, call app.describe first, "
                 "even for a blank document. Then use app.propose to stage a small, complete "
