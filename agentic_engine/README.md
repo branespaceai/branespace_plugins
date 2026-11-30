@@ -248,11 +248,23 @@ The function-tool development scenarios use the same explicit Core selection
 with `tests.test_function_tool_runtime_provider`. They cover recovery strategy
 and exact staged Engine bytes over real v2 IPC with private Core custody. Their
 model and tool observations are deterministic; no external model or tool is
-contacted. `AgenticEngineDeploymentTests` separately checks real plugin
-activation and both v2 worker facets in a disposable home.
+contacted.
 
-The deterministic candidate checks may use a compatible development Core
-checkout. They are feedback for development, not release evidence.
+From the Engine project in the Plugins checkout, run the current deployment
+check with an explicit Core and Plugins source catalog.
+
+```bash
+BRANESPACE_REPO=/path/to/branespace \
+  /path/to/branespace/.venv/bin/python -B scripts/check_development_deployment.py \
+  --plugins /path/to/branespace_plugins
+```
+
+The check installs Ollama, Context Compaction, and the Engine with the Core
+CLI in a temporary home. A fresh Core process verifies the recorded activation.
+Runtime inspection then checks the staged Engine revision, its three bound
+handlers, and each sequential profile in its manifest. It runs offline.
+The frozen source tier below also contains the historical ADR-123 deployment
+and predecessor-release assertions against its recorded Core revision.
 
 ## Qualify a release
 
