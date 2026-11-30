@@ -31,10 +31,19 @@ def _fixture_git(root: Path, *arguments: str) -> subprocess.CompletedProcess[byt
     return completed
 
 
-def _create_committed_repository(root: Path) -> None:
+def _initialize_fixture_repository(root: Path) -> None:
+    # A private macOS temp directory can inherit the system temp group's ownership.
+    os.chown(root, -1, os.getegid())
     _fixture_git(root, "init", "-b", "main")
-    (root / ".gitignore").write_text("*.cache\n", encoding="utf-8")
-    (root / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    verify.sources._git_boundary(root)
+
+
+def _create_committed_repository(root: Path) -> None:
+    _initialize_fixture_repository(root)
+    for name, content in ((".gitignore", "*.cache\n"), ("tracked.txt", "tracked\n")):
+        path = root / name
+        path.write_text(content, encoding="utf-8")
+        path.chmod(0o644)
     _fixture_git(root, "add", "-A")
     _fixture_git(
         root,
@@ -280,7 +289,7 @@ class ProductionVerifierTests(unittest.TestCase):
         for boundary_kind in ("gitfile", "symlink"):
             with self.subTest(boundary_kind=boundary_kind), tempfile.TemporaryDirectory() as tmpdir:
                 root = Path(tmpdir).resolve()
-                _fixture_git(root, "init", "-b", "main")
+                _initialize_fixture_repository(root)
                 metadata = root / ".metadata"
                 (root / ".git").rename(metadata)
                 if boundary_kind == "gitfile":
@@ -302,7 +311,7 @@ class ProductionVerifierTests(unittest.TestCase):
         ):
             with self.subTest(relative=relative), tempfile.TemporaryDirectory() as tmpdir:
                 root = Path(tmpdir).resolve()
-                _fixture_git(root, "init", "-b", "main")
+                _initialize_fixture_repository(root)
                 candidate = root / ".git" / relative
                 candidate.parent.mkdir(parents=True, exist_ok=True)
                 if relative == "refs/replace":
@@ -333,7 +342,7 @@ class ProductionVerifierTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as tmpdir,
             ):
                 root = Path(tmpdir).resolve()
-                _fixture_git(root, "init", "-b", "main")
+                _initialize_fixture_repository(root)
                 candidate = root / ".git" / relative
 
                 def run_then_create_and_delete_redirect(

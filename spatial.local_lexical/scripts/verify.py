@@ -278,7 +278,7 @@ def _manifest_contract_directions(manifest: Any) -> tuple[tuple[str, str, str, s
 
 def _require_manifest_and_runtime(provider_root: Path) -> None:
     try:
-        from branespace.app.runtime.plugin_manifest_io import load_plugin_manifest
+        from branespace.app.runtime.plugins.manifest_io import load_plugin_manifest
         from branespace.kernel.domain.extensions.plugins import ManifestValidationPhase
         from branespace.plugin_api.contracts.spatial import (
             semantic_neighborhood_rank_v1 as contract,

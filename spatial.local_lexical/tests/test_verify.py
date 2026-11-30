@@ -57,9 +57,14 @@ def _fixture_git(root: Path, *arguments: str) -> subprocess.CompletedProcess[byt
 
 
 def _create_committed_repository(root: Path) -> None:
+    # A private macOS temp directory can inherit the system temp group's ownership.
+    os.chown(root, -1, os.getegid())
     _fixture_git(root, "init", "-b", "main")
-    (root / ".gitignore").write_text("*.cache\n", encoding="utf-8")
-    (root / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    verify.sources._git_boundary(root)
+    for name, content in ((".gitignore", "*.cache\n"), ("tracked.txt", "tracked\n")):
+        path = root / name
+        path.write_text(content, encoding="utf-8")
+        path.chmod(0o644)
     _fixture_git(root, "add", "-A")
     _fixture_git(
         root,
