@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.43`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.44`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -132,6 +132,14 @@ the Engine retains the native completion dossier without duplicating action JSON
 model context. Earlier profiles, grants and saved selections are unchanged; using v4
 requires exact compatible Core/model-provider sources and explicit profile selection
 and permission review. There is no fallback to an older model contract.
+
+When the bound catalogue contains both workspace document functions, the first
+assistant-only draft receives a completion review even if no document operation
+has run. An informational question can finish in that review without touching
+the document. For an action request, the reviewer can propose a permitted next
+step or explain a limit. A direct answer in this context uses one extra call
+to the selected model. The Run needs room for a draft and its review. If it
+cannot reserve the review, it fails before publishing the draft.
 
 When Core explicitly offers local artifact acquisition to the contextual function-tool
 v2, v3 or v4 profile, the engine can request one exact absolute file path through its optional

@@ -537,6 +537,7 @@ def handle(request: dict[str, Any], context: Any) -> dict[str, Any]:
 def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[str, Any]:
     """Shared native strategy; the new entrypoint supplies explicit v2 tool state."""
     unified = function_tools is not None and function_tools.unified
+    review_document_drafts = unified and function_tools.has_document_tools(context)
     if function_tools is None:
         planning, completion = _configured_instructions(context)
         authored, facts = _planning_input_blocks(context, planning)
@@ -662,7 +663,7 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                 },
             )
         has_computer_or_generation = bool(computer_operations or image_generation_operations)
-        needs_review = has_computer_or_generation or bool(
+        needs_review = review_document_drafts or has_computer_or_generation or bool(
             web_search_operations or (function_tools and function_tools.observations)
         )
         final_only_reason = (
