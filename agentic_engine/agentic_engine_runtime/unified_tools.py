@@ -136,11 +136,14 @@ class _UnifiedFunctionTools(_FunctionTools):
             instruction += (
                 "\nFor a requested edit to the open workspace document, call app.describe first, "
                 "even for a blank document. Then use app.propose to stage a small, complete "
-                "preview. Use the app's documented presets or repetition operations when available. "
+                "preview. Put the user's exact names on the document items they identify. "
+                "Use the app's documented presets or repetition operations when available. "
                 "If the edit needs several steps and the app supports refinement, read the pending "
                 "preview before proposing only the next additions. Once a complete preview is staged, "
-                "verify it with app.describe. A request to check that preview needs only a read. "
-                "Leave the staged edit in place and report the evidence the read returned. "
+                "verify it with app.describe. Check exact names and requested values against "
+                "items returned by the read. If a requested item is missing from a page, "
+                "follow the next page when available. If a detail is still missing or unread, "
+                "report it as unverified. Use only reads to verify the same preview. "
                 "The user controls Apply and Save.\n"
             )
         if response != DEFAULT_RESPONSE_GUIDANCE:

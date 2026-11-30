@@ -65,13 +65,19 @@ class ProposalRecoveryTests(unittest.TestCase):
                     for item, name in zip(context.tool_definitions, names, strict=True)
                 )
                 self.run_context(context)
-                first, repair, _review = context.model_calls
+                first, repair, review = context.model_calls
                 if names == ("app.describe", "app.propose"):
                     self.assertIn("app.describe first", first["instruction_text"])
                     self.assertIn("blank", first["instruction_text"])
                     self.assertIn("pending preview", first["instruction_text"])
+                    for call in (first, review):
+                        self.assertIn("exact names on the document items", call["instruction_text"])
+                        self.assertIn("follow the next page", call["instruction_text"])
+                        self.assertIn("report it as unverified", call["instruction_text"])
+                        self.assertIn("only reads to verify the same preview", call["instruction_text"])
                 else:
-                    self.assertNotIn("app.describe", first["instruction_text"])
+                    for call in (first, review):
+                        self.assertNotIn("app.describe", call["instruction_text"])
                 self.assertIn("smaller complete", repair["instruction_text"])
                 self.assertEqual(context.function_calls, [])
 
