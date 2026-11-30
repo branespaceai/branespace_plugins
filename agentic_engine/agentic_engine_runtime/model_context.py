@@ -57,8 +57,14 @@ _COMPUTER_ACTION_INSTRUCTION = (
     '"action":"computer.execute","request":{"schema_version":1,'
     '"executable":"absolute path","arguments":["literal argv entries"],'
     '"cwd":"absolute path"}}. '
+)
+
+_COMPUTER_WITH_FUNCTION_TOOLS = (
     "This computer action remains available alongside native function calls and after "
     "their results. The function list is not an inventory of programs on the computer. "
+)
+
+_BOUND_COMPUTER_GUIDANCE = (
     "When the current goal requires computer work, assess the exact bound computer plan "
     "before concluding that the work is unavailable. Do not probe unrelated integrations "
     "to discover computer capabilities. Do not perform effects the current goal does not require. "
@@ -353,7 +359,10 @@ def _instruction_blocks(context: Any) -> tuple[dict[str, str], ...]:
 
 
 def _planning_input_blocks(
-    context: Any, planning_instruction: str = _ACTION_INSTRUCTION_PREFIX
+    context: Any,
+    planning_instruction: str = _ACTION_INSTRUCTION_PREFIX,
+    *,
+    native_function_tools: bool = False,
 ) -> tuple[tuple[dict[str, str], ...], tuple[dict[str, str], ...]]:
     """Author strategy separately from the host's operation facts."""
 
@@ -363,6 +372,9 @@ def _planning_input_blocks(
     image_generation_available = _image_generation_available(context)
     web_search_available = _web_search_available(context)
     action_instruction = planning_instruction + _COMPUTER_ACTION_INSTRUCTION
+    if native_function_tools:
+        action_instruction += _COMPUTER_WITH_FUNCTION_TOOLS
+    action_instruction += _BOUND_COMPUTER_GUIDANCE
     if any(
         isinstance(predicate, Mapping)
         and predicate.get("predicate_kind") == "exact_executable"

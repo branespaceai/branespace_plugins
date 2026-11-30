@@ -1338,6 +1338,10 @@ class SequentialWorkerStrategyTests(unittest.TestCase):
         self.assertEqual(context.move_roles, ["model", "computer", "model", "model"])
         self.assertEqual(context.computer_calls, [request])
         self.assertEqual(len(context.transient_seals), 5)
+        instructions = context.transient_seals[0][0]["text"]
+        self.assertIn('"action":"computer.execute"', instructions)
+        self.assertNotIn("alongside native function calls", instructions)
+        self.assertNotIn("The function list", instructions)
         self.assertEqual(
             json.loads(context.transient_seals[2][0]["text"]),
             {"settled_context": {"role": "computer_execution", "operation_ordinal": 1}},

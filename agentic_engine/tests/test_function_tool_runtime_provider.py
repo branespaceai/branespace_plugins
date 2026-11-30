@@ -601,6 +601,10 @@ class FunctionToolStrategyTests(unittest.TestCase):
         self.run_context(context)
         self.assertEqual(context.computer_calls, [command])
         self.assertEqual(len(context.function_calls), 1)
+        instructions = context.transient_seals[0][0]["text"]
+        self.assertIn('"action":"computer.execute"', instructions)
+        self.assertIn("alongside native function calls", instructions)
+        self.assertIn("The function list", instructions)
         self.assertEqual(
             context.move_roles, ["model", "computer", "model", "function_tool", "model", "model"]
         )

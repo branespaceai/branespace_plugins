@@ -176,7 +176,7 @@ class _FunctionTools:
     @staticmethod
     def planning_input(context):
         planning, completion = _configured_instructions(context)
-        authored, facts = _planning_input_blocks(context, planning)
+        authored, facts = _planning_input_blocks(context, planning, native_function_tools=True)
         return completion, authored, facts
 
     def model_action(self, result):
