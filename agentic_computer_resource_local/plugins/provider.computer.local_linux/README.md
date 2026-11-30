@@ -15,9 +15,11 @@ The application’s verified Linux x86-64 and ARM64 CPython executables are
 eligible on a Linux host with the required process facilities. Registration
 checks the non-debug, GIL-enabled GNU CPython 3.14 ABI and executable digest,
 the exact private POSIX launcher, an ordinary current principal, and the
-kernel’s exact-PID wait operations. It checks signal permission with signal
-zero and observes immediate EOF on a private nonblocking pipe using the same
-selector used for launch. Registration starts no process.
+kernel’s exact-PID wait operations. Signal zero checks the current PID and,
+when it can be addressed individually, the group bearing that PID. That group
+may be absent until a new session is created. The provider also observes
+immediate EOF on a private nonblocking pipe using the launch selector.
+Registration starts no process.
 
 The launcher instruments CPython’s error pipe and adopts the exact child PID.
 Its Python function, signature and native fork/exec implementation must remain

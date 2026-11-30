@@ -112,6 +112,7 @@ class NativeProcessCompatibilityTests(unittest.TestCase):
     def test_permission_and_wait_probes_start_no_payload_or_signal_delivery(self):
         with (
             patch.object(compatibility, "_wait_primitives_available", return_value=True),
+            patch.object(os, "getpid", return_value=7),
             patch.object(compatibility.os, "kill") as signal_one,
             patch.object(compatibility.os, "killpg") as signal_group,
             patch.object(os, "fork", side_effect=AssertionError),
@@ -119,13 +120,32 @@ class NativeProcessCompatibilityTests(unittest.TestCase):
         ):
             self.assertTrue(compatibility.process_primitives_available())
             signal_one.assert_called_once_with(os.getpid(), 0)
-            signal_group.assert_called_once_with(os.getpgrp(), 0)
+            signal_group.assert_called_once_with(os.getpid(), 0)
+
+    def test_group_lookup_uses_only_own_pid_and_accepts_a_group_not_yet_created(self):
+        for pid, checked_group in ((7, True), (1, False)):
+            with (
+                self.subTest(pid=pid),
+                patch.object(os, "getpid", return_value=pid),
+                patch.object(os, "getpgrp", side_effect=AssertionError),
+                patch.object(os, "kill") as signal_one,
+                patch.object(
+                    os, "killpg", side_effect=ProcessLookupError(errno.ESRCH, "absent")
+                ) as signal_group,
+            ):
+                self.assertTrue(compatibility._signal_primitives_available())
+                signal_one.assert_called_once_with(pid, 0)
+                if checked_group:
+                    signal_group.assert_called_once_with(pid, 0)
+                else:
+                    signal_group.assert_not_called()
 
     def test_wait_or_signal_permissions_refuse_before_allocating_descriptors(self):
         for waits, signal_error in ((False, None), (True, PermissionError)):
             with (
                 self.subTest(waits=waits, signal=signal_error),
                 patch.object(compatibility, "_wait_primitives_available", return_value=waits),
+                patch.object(os, "getpid", return_value=7),
                 patch.object(os, "kill") as signal_one,
                 patch.object(os, "killpg", side_effect=signal_error),
                 patch.object(os, "pipe") as pipe,

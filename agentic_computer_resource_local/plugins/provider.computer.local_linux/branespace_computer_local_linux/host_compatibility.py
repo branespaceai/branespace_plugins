@@ -81,12 +81,26 @@ def packaged_interpreter_matches(identity: tuple, machine: str) -> bool:
     )
 
 
+def _signal_primitives_available() -> bool:
+    # Each approved child starts a new session and owns the group bearing its
+    # PID. The inherited group can be outside this process's PID namespace.
+    pid = os.getpid()
+    os.kill(pid, 0)
+    if pid == 1:
+        # killpg(1, ...) maps to kill(-1, ...) on Linux. Avoid that address.
+        return callable(os.killpg)
+    try:
+        # An own-PID group may not exist yet. ESRCH demonstrates group lookup;
+        # ownership and termination of the real child are checked at execution.
+        os.killpg(pid, 0)
+    except ProcessLookupError as error:
+        return error.errno == errno.ESRCH
+    return True
+
+
 def process_primitives_available() -> bool:
-    if not _wait_primitives_available():
+    if not _wait_primitives_available() or not _signal_primitives_available():
         return False
-    # Signal zero asks the kernel for permission without delivering a signal.
-    os.kill(os.getpid(), 0)
-    os.killpg(os.getpgrp(), 0)
     # A private, closed pipe gives immediate EOF. Exercise the same nonblocking
     # descriptor and selector operations used during launch without a payload.
     read_fd, write_fd = os.pipe()
