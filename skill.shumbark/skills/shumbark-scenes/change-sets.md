@@ -53,11 +53,15 @@ no file paths, no addresses.
 ## Naming things
 
 `create.name` and `rename.name` set an object's name in the scene. For a
-request naming several pieces, create each piece's principal object with the
-exact requested spelling first, then add its components. A change group's
-`title` appears in the review. Use `link` with a real parent ID or earlier
-alias when the pieces should form a hierarchy. A live description identifies
-links by `parent` and Studio group heads by `type: "group"`.
+request naming several multipart pieces, create one main object with each
+exact requested name, then give the components their own descriptive names.
+When a part should move with its piece, use its alias in `link.targets` and
+the main object's alias in `link.parent`. For example, given a `Stand` with
+alias `base` and `Stand post` with alias `post`, use
+`{"op":"link","targets":["post"],"parent":"base"}`. The link keeps the
+parts in place. A live description gives the resulting parent ID in `parent`.
+A change group's `title` appears in the review. The Studio identifies an
+actual group head by `type: "group"`.
 
 `target`, `targets`, `parent` and `material` take an id from the description, or
 an `as` name that an earlier operation of the change set gave to something it

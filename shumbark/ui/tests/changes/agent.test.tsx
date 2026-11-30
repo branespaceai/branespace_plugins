@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import manifest from "../../../plugin.json";
 import type { AppAgentCall, AppAgentDocument, AppAgentPreviewCall, BraneView } from "../../vendor/branespace_app_api/plugin-app-api";
 import { DocumentSession } from "../../src/app/session";
 import { AgentPreview, reasonOf } from "../../src/changes/AgentPreview";
@@ -98,6 +99,40 @@ function studio(setUp?: (session: DocumentSession) => void, files?: BraneView) {
 }
 
 describe("an Agent preview", () => {
+  it("stages the published multipart example and reopens its separately named, linked objects", async () => {
+    const files = fakeView();
+    const t = studio(undefined, files.view);
+    const contract = manifest.capabilities.contracts.find(item => item.contract_id === "shumbark.document.propose.v1")!;
+    const example = /Example arguments: (\{.+?\})\.(?: |$)/.exec(contract.semantic_profile.document);
+    expect(example).not.toBeNull();
+    expect(await t.handlers().propose(JSON.parse(example![1]!), t.preview("example"))).toEqual({ status: "previewed" });
+    const offset = t.table.nodes.length;
+    const read = async () => JSON.parse((await t.handlers().describe({ offset }, t.read())).page);
+    const staged = await read();
+    expect(staged.objects.map((node: { name: string }) => node.name)).toEqual(["Stand", "Stand post"]);
+    const [stand, post] = staged.objects;
+    expect(post.parent).toBe(stand.id);
+    expect(post.bounds.min[2]).toBe(stand.bounds.max[2]);
+    expect(staged.box_top_contacts).toEqual([{ below: 0, above: 1, overlap_xy: [4, 4] }]);
+    t.press("Apply");
+    expect(files.calls).toEqual([]);
+    files.push({ outcome: "saved", name: "Stand.shumbark", target: "example-file" });
+    await t.session.save();
+    const snapshot = files.calls[0]!.snapshot!;
+    files.push({ outcome: "opened", name: "Stand.shumbark", mediaType: snapshot.mediaType!, blob: snapshot.blob, target: "example-file" });
+    expect(await t.session.open()).toBe(true);
+    expect((await read()).objects).toEqual(staged.objects);
+  });
+
+  it("keeps explicitly repeated display names on independent objects", async () => {
+    const t = studio();
+    const pin = { op: "create", node: "box", name: "Pin" };
+    expect(await t.propose([pin, pin], t.preview("pins"))).toEqual({ status: "previewed" });
+    const { objects } = JSON.parse((await t.handlers().describe({ offset: t.table.nodes.length }, t.read())).page);
+    expect(objects.map((node: { name: string; parent?: string }) => [node.name, node.parent])).toEqual([["Pin", undefined], ["Pin", undefined]]);
+    expect(objects[0].id).not.toBe(objects[1].id);
+  });
+
   it("reads exact preview names and parent IDs from their own pages", async () => {
     const t = studio();
     const ops = [

@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.shumbark",
   "name": "Shumbark Studio 3D",
-  "version": "0.0.56",
+  "version": "0.0.57",
   "type": "feature",
   "entrypoints": {
     "python": "agent_tools:register"
@@ -72,7 +72,7 @@
         "semantic_profile": {
           "profile_id": "shumbark.document.propose.semantics.v1",
           "media_type": "text/markdown;charset=utf-8",
-          "document": "Stage one editable scene preview for the person to Apply or Discard. The change argument is a string containing a complete JSON document. Example arguments: {\"change\":\"{\\\"format\\\":\\\"shumbark.changes\\\",\\\"version\\\":1,\\\"title\\\":\\\"Add a box\\\",\\\"groups\\\":[{\\\"title\\\":\\\"Box\\\",\\\"ops\\\":[{\\\"op\\\":\\\"create\\\",\\\"node\\\":\\\"box\\\",\\\"name\\\":\\\"Box\\\",\\\"params\\\":{\\\"width\\\":40,\\\"length\\\":60,\\\"height\\\":30},\\\"position\\\":[0,0,0]}]}]}\"}. To name pieces, create a main object for each first. Set its name to the exact requested text, then add its other parts. groups[].title labels an Apply step. Each as alias is temporary. To build a hierarchy, link the parts to an actual parent. Scene units are Z up. Use inspected object IDs for existing objects. Read validation errors and correct the proposal within this turn. Build furniture from primitives. A sun with params.hour sets daylight; an omni placed above the scene is a point light. To refine a pending preview, describe it first and propose only the additional edits to the visible objects."
+          "document": "Stage a preview for the person to Apply or Discard. The change string holds a complete JSON change set. For named multipart pieces, create all main objects first, giving each its exact requested name once. Give parts distinct descriptive names unless repeated names were requested. When the parts should move with the main object, link their aliases to its alias after creation. Linking preserves world placement. Example arguments: {\"change\":\"{\\\"format\\\":\\\"shumbark.changes\\\",\\\"version\\\":1,\\\"title\\\":\\\"Make a stand\\\",\\\"groups\\\":[{\\\"title\\\":\\\"Stand\\\",\\\"ops\\\":[{\\\"op\\\":\\\"create\\\",\\\"node\\\":\\\"box\\\",\\\"name\\\":\\\"Stand\\\",\\\"as\\\":\\\"base\\\",\\\"params\\\":{\\\"width\\\":20,\\\"length\\\":12,\\\"height\\\":4},\\\"position\\\":[8,0,0]},{\\\"op\\\":\\\"create\\\",\\\"node\\\":\\\"box\\\",\\\"name\\\":\\\"Stand post\\\",\\\"as\\\":\\\"post\\\",\\\"params\\\":{\\\"width\\\":4,\\\"length\\\":4,\\\"height\\\":16},\\\"position\\\":[8,0,4]},{\\\"op\\\":\\\"link\\\",\\\"targets\\\":[\\\"post\\\"],\\\"parent\\\":\\\"base\\\"}]}]}\"}. groups[].title labels a review step. Each as alias is temporary. Use scene units, Z up, and inspected IDs for existing objects. Build furniture from primitives. A sun with params.hour sets daylight; an omni above the scene is a point light. Correct reported validation errors. To refine a preview, describe it first and propose only the additional edits."
         },
         "request_schema": {
           "schema_id": "shumbark.document.propose.request.v1",

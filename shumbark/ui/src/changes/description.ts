@@ -12,7 +12,7 @@ import { paramSpecs, modifierSpecs } from "../document/animation";
 import { sceneRevision } from "../files/scene/sceneFile";
 import type { ParamSpec, ParamValues } from "../geometry/objects/params";
 import { Box3, Vector3 } from "three";
-import { geometryMatrix, nodeById, worldMatrix } from "../hierarchy/links";
+import { ancestorsOf, geometryMatrix, nodeById, worldMatrix } from "../hierarchy/links";
 
 export const DESCRIPTION_FORMAT = "shumbark.description";
 export const DESCRIPTION_VERSION = 1;
@@ -111,10 +111,15 @@ function fitting(entries: readonly Record<string, unknown>[], room: number): { k
 
 interface PageBox { index: number; bounds: Box3 }
 
-function plainTranslatedBox(node: Scene["nodes"][number]) {
-  return node.type === "primitive" && node.kind === "box" && !node.parent && !node.offset && !node.motion
-    && !node.instance && !node.skin && !node.warps?.length && !node.modifiers.length
+function translationOnly(node: Scene["nodes"][number] | undefined) {
+  return node !== undefined && isObject(node) && !node.motion
     && node.transform.rotation.every(angle => angle === 0) && node.transform.scale.every(scale => scale === 1);
+}
+
+function plainTranslatedBox(scene: Scene, node: Scene["nodes"][number]) {
+  return node.type === "primitive" && node.kind === "box" && !node.offset && !node.instance
+    && !node.skin && !node.warps?.length && !node.modifiers.length && translationOnly(node)
+    && ancestorsOf(scene, node.id).every(id => translationOnly(nodeById(scene, id)));
 }
 
 /** The unrounded world bounds are exact for these boxes. Indices address the current page's objects. */
@@ -138,7 +143,7 @@ export function scenePage(stored: Scene, frame: number, offset: number, selectio
   const boxes: PageBox[] = [];
   const objects = nodes.map((node, index) => {
     const bounds = isGeometry(node) ? worldBounds(scene, node) : undefined;
-    if (preview && bounds && plainTranslatedBox(node)
+    if (preview && bounds && plainTranslatedBox(scene, node)
       && bounds.min.x < bounds.max.x && bounds.min.y < bounds.max.y && bounds.min.z < bounds.max.z) {
       boxes.push({ index, bounds });
     }
@@ -153,7 +158,9 @@ export function scenePage(stored: Scene, frame: number, offset: number, selectio
   const page = {name:scene.name, units:scene.units, up:"z", frame, selection:selection.slice(0,16), view, preview,
     offset, total_objects: scene.nodes.length,
     ...(offset === 0 ? {
-      object_naming: "For each named piece create its main object first with the exact requested name, then add its parts. "
+      object_naming: "For named multipart pieces, create the main objects first. Give each requested name to its main object once. "
+        + "Give parts distinct descriptive names unless repeated names were requested. For parts that move with their piece, set as aliases and use "
+        + '{"op":"link","targets":["part"],"parent":"main"} after creating them. Linking preserves world placement. '
         + "A change group title labels a review step. An as alias lasts only during the change. "
         + "Verify literal names in this page's objects[].name. If a name is missing and next is a number, read that offset. "
         + "Only an object with type group is a scene group; parent identifies an actual link.",

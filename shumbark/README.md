@@ -4,7 +4,7 @@ A 3D modelling studio for Branespace, in the spirit of the classic desktop
 modellers of the late 1990s: a main menu, four viewports on a home grid,
 and scenes kept in ordinary files on your computer.
 
-Release 0.0.56 is an R&D preview: you can build scenes from the standard
+Release 0.0.57 is an R&D preview: you can build scenes from the standard
 primitives, draw shapes and splines and extrude, lathe, bevel or loft them
 into objects, cut and join objects with booleans, move, rotate, scale, copy, instance, mirror and array them,
 shape them with a modifier stack and blend them between shapes, edit them as meshes, give them materials
@@ -35,7 +35,7 @@ the conversation. Drag to turn it, click and scroll to zoom, or double-click to 
 The tool reads no file and changes nothing. A saved `.shumbark` file that a
 conversation holds opens the same way, with a Text | 3D switch in its card.
 
-## What works in 0.0.56
+## What works in 0.0.57
 
 - **Objects**: Box, Cone, Sphere, GeoSphere, Cylinder, Tube, Torus,
   Pyramid, Teapot and Plane. Choose one in the Command Panel's Create tab
@@ -657,7 +657,9 @@ conversation holds opens the same way, with a Text | 3D switch in its card.
 - **Working with an agent**. AI > Open Conversation gives the agent access
   to this document. It can inspect the scene, stage a preview and read it back
   while you review it. Each page of the description gives the exact names of
-  the objects shown and the offset for the next page. For manual use, copy
+  the objects shown and the offset for the next page. For a multipart piece,
+  its main object can carry the piece name and its separately named parts can
+  move with it through parent links. For manual use, copy
   the scene's description from File > Apply Changes… or use File > Export
   Scene Description. Paste the resulting change set into the window or choose
   its file. The window lists every change in plain words,

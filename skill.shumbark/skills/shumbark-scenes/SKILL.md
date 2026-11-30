@@ -41,11 +41,14 @@ fenced `json` block for File > Apply Changes… in the Studio.
 - **Few groups, each one idea.** The person accepts or refuses a whole group.
   "A low, warm sun" and "Copper for the kettle" are two groups. Give each a
   short title and, where it is not obvious, a one-line `why`.
-- **Name the pieces.** Give each main object the exact requested `name` when
-  you create it. Create these main objects first and add details afterwards.
-  A change group's title labels its review step. An `as` alias refers to
-  an object only while that change set is running. A node of type `group`
-  identifies a Studio group. Read `parent` for actual hierarchy links.
+- **Name the pieces.** Create each main object with its exact requested `name`
+  once. Then give each part a distinct descriptive name unless repeated names
+  were requested. A piece named `Stand` can have a part named `Stand post`.
+  Give them `as` aliases and
+  use `link` when the parts should move with the main object. Linking preserves
+  their world placement. Read `parent` for the actual parent ID. A change
+  group's title labels the review step and aliases last for this change set.
+  Studio group heads have `type: "group"`.
 - **Mind the units.** The description gives `units` and `metres_per_unit`.
   Every length in a change set is in scene units: a 75 cm table is 75 high in
   centimetres, 0.75 in metres and about 29.5 in generic units, which count as

@@ -72,6 +72,27 @@ describe("the scene described for a model", () => {
     expect(JSON.parse(scenePage(assembly, 0, 0, [], {})).box_top_contacts).toBeUndefined();
   });
 
+  it("measures only same-page linked boxes whose world placement comes from translations", () => {
+    const root = box("root", { name: "Off-page root label", transform: { ...IDENTITY, position: [7, 13, 19] } });
+    const middle = box("middle", { parent: root.id, transform: { ...IDENTITY, position: [11, 3, 2] } });
+    const base = box("base", { parent: middle.id, params: { ...defaults(PRIMITIVES.box.params), width: 12, length: 6, height: 5 } });
+    const cap = box("cap", { parent: base.id, transform: { ...IDENTITY, position: [1, 0, 5] }, params: { ...defaults(PRIMITIVES.box.params), width: 2, length: 4 } });
+    const read = (head = root, pivot = middle, top = cap, offset = 2) => JSON.parse(scenePage(scene(head, pivot, base, top), 0, offset, [], {}, "Assembly"));
+    const page = read();
+    expect(page.box_top_contacts).toEqual([{ below: 0, above: 1, overlap_xy: [2, 4] }]);
+    expect(page.objects.map((node: { id: string }) => node.id)).toEqual([base.id, cap.id]);
+    expect(JSON.stringify(page)).not.toContain(root.name);
+    expect(read(root, middle, cap, 3).box_top_contacts).toEqual([]);
+    for (const position of [[7.00001, 0, 5], [0, 0, 5.00001]] as const) {
+      expect(read(root, middle, { ...cap, transform: { ...IDENTITY, position } }).box_top_contacts).toEqual([]);
+    }
+    const turned = { ...middle, transform: { ...IDENTITY, rotation: [0, 0, 30] as const } };
+    const scaled = { ...root, transform: { ...IDENTITY, scale: [2, 1, 1] as const } };
+    expect(read(root, turned).box_top_contacts).toEqual([]);
+    expect(read(scaled).box_top_contacts).toEqual([]);
+    expect(read(scaled, turned).box_top_contacts).toEqual([]);
+  });
+
   it("paginates dense box contacts within the live contract and keeps the next object addressable", () => {
     const id = (prefix: string, i: number) => prefix.repeat(37) + String(i).padStart(3, "0");
     const nodes = Array.from({ length: 16 }, (_, i) => box(id("n", i), {
