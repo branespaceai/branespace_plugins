@@ -135,12 +135,13 @@ class _UnifiedFunctionTools(_FunctionTools):
             )
         return ""
 
-    def completion_instructions(self, completion_instruction, context):
-        instructions = super().completion_instructions(completion_instruction)
+    def _current_instructions(self, context):
+        recovery = super()._current_instructions(context)
         evidence = self._document_readback(context)
         if evidence:
-            return (*instructions, {"type": "text", "text": evidence})
-        return instructions
+            readback = context.seal_transient_blocks(({"type": "text", "text": evidence},))
+            return (*readback, *recovery)
+        return recovery
 
     def limited_response_guidance(self, context, reason):
         response = _configured_guidance(

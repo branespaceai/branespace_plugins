@@ -266,7 +266,7 @@ class _FunctionTools:
                 # final-only round keeps the exchange and its text-only guidance.
                 instructions = restriction if self.unified else (*instructions, *restriction)
             else:
-                instructions = (*instructions, *self._current_recovery(context))
+                instructions = (*instructions, *self._current_instructions(context))
             return callback(
                 instructions=instructions,
                 layout=layout,
@@ -278,7 +278,7 @@ class _FunctionTools:
             raise RuntimeError("agent strategy composed model input is unavailable.")
         return callback(layout=layout, generation=generation, transcript=self.transcript)
 
-    def _current_recovery(self, context):
+    def _current_instructions(self, context):
         # Only closed host diagnostics and exact bound aliases become strategy.
         # Full observations/results stay in Core's untrusted function exchange.
         if self.stopped or self._proposal_repairs_exhausted:
@@ -428,9 +428,7 @@ class _FunctionTools:
         )
 
     @staticmethod
-    def completion_instructions(
-        completion_instruction=_COMPLETION_FINALIZER_INSTRUCTION, _context=None
-    ):
+    def completion_instructions(completion_instruction=_COMPLETION_FINALIZER_INSTRUCTION):
         return (
             {"type": "text", "text": completion_instruction},
             {"type": "text", "text": _COMPLETION_INSTRUCTION},

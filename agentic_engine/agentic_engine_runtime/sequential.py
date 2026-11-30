@@ -824,7 +824,7 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
                     )
                     if instruction_aware:
                         review_instructions = context.seal_transient_blocks(
-                            function_tools.completion_instructions(completion, context)
+                            function_tools.completion_instructions(completion)
                         )
                 invalid_review_attempts = 0
                 _emit_activity(

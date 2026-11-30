@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.42`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.43`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |

@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.42"
+PLUGIN_VERSION = "0.3.43"
 PLUGIN_DIRNAME = "agentic_engine"
 AGENTIC_ENGINE_SETTINGS_SCHEMA = {
     "type": "object",

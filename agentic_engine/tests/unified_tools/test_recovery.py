@@ -97,7 +97,7 @@ class ProposalRecoveryTests(unittest.TestCase):
                         self.assertNotIn(rule, first_call["instruction_text"])
                         read = names[tool - 1] == "app.describe"
                         self.assertEqual(rule in review_call["instruction_text"], read)
-                        self.assertEqual(rule in draft_call["instruction_text"], read and rounds == 3)
+                        self.assertEqual(rule in draft_call["instruction_text"], read)
                         self.assertEqual(len(checked.function_calls), 1)
 
     def test_closed_recovery_guidance_is_current_bounded_and_allows_native_continuation(self):
