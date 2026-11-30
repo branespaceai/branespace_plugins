@@ -34,11 +34,15 @@ def _fixture_git(
 
 def _create_committed_repository(root: Path) -> None:
     _fixture_git(root, "init", "-q", "-b", "main")
-    (root / ".gitignore").write_text(
+    gitignore = root / ".gitignore"
+    gitignore.write_text(
         "__pycache__/\n.venv/\n.venv-sibling/\n",
         encoding="utf-8",
     )
-    (root / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    gitignore.chmod(0o644)
+    tracked = root / "tracked.txt"
+    tracked.write_text("tracked\n", encoding="utf-8")
+    tracked.chmod(0o644)
     _fixture_git(root, "add", ".gitignore", "tracked.txt")
     _fixture_git(
         root,
@@ -333,6 +337,7 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                 verify.sources._require_clean_checkout(repository)
             tracked.unlink()
             tracked.write_bytes(original)
+            tracked.chmod(0o644)
 
             hardlink = repository / ".git" / "tracked-hardlink"
             os.link(tracked, hardlink)
@@ -340,9 +345,11 @@ class VerifyInterpreterCustodyTests(unittest.TestCase):
                 verify.sources._require_clean_checkout(repository)
             hardlink.unlink()
 
-            tracked.chmod(0o755)
-            with self.assertRaisesRegex(SystemExit, "unsafe identity"):
-                verify.sources._require_clean_checkout(repository)
+            for mode in (0o600, 0o755):
+                with self.subTest(mode=oct(mode)):
+                    tracked.chmod(mode)
+                    with self.assertRaisesRegex(SystemExit, "unsafe identity"):
+                        verify.sources._require_clean_checkout(repository)
             tracked.chmod(0o644)
             verify.sources._require_clean_checkout(repository)
 
