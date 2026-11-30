@@ -54,11 +54,9 @@ has not been run against a live Atlassian account.
   so it cannot reach Jira or Confluence Data Center. See
   [Products and plans](#products-and-plans).
 
-The plugin is not yet published to a Registry, and the native app installs
-only its bundled starter plugins, so install it for development with
-`branespace plugins` and explicit `--plugin-source-root` folders, as below.
-The commands use a POSIX-style shell such as bash or zsh; adapt the variable
-syntax for other shells.
+Find **Atlassian** in the [Branespace Registry](https://registry.branespace.ai).
+To work from a checkout, use the explicit plugin source roots below. The
+examples use bash or zsh.
 
 ## 1. Check your Atlassian organization's settings
 

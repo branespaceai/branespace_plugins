@@ -6,10 +6,9 @@ Independent first-party Branespace plugin source for local Ollama inference and
 embeddings. This repository was extracted from Core so its runtime,
 compatibility, and publication can be versioned independently.
 
-For local development, pass the parent `branespace_plugins` directory as an
-explicit plugin source root. This checkout has no public release coordinate
-until it has an origin, an immutable commit, its own CI, and a
-qualified registry publication.
+Find **Ollama** in the [Branespace Registry](https://registry.branespace.ai).
+For local development, pass the parent `branespace_plugins` directory as
+an explicit plugin source root.
 
 ## Reviewed runtime setup
 

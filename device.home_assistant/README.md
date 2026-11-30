@@ -83,10 +83,9 @@ differ.
 
 ## Install for development
 
-The native Branespace app installs only its bundled starter plugins, and this
-plugin is not yet published to a Registry. For development, install it from
-this repository as an explicit plugin source root, beside Core's `plugins`
-folder:
+Find **Home Assistant** in the [Branespace Registry](https://registry.branespace.ai).
+To install from a development checkout, supply this repository and Core’s
+`plugins` directory as source roots.
 
 ```bash
 branespace plugins install ai.branespace.device.home_assistant --plugin-source-root /path/to/branespace/plugins --plugin-source-root /path/to/branespace_plugins
