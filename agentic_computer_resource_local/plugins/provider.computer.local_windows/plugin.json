@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.computer.local_windows",
   "name": "Local Windows Computer Provider",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "provider",
   "entrypoints": {
     "python": "branespace_computer_local_windows.runtime:register"

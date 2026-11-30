@@ -240,7 +240,7 @@ class NativeAttempt:
             raise WindowsNativeUnavailable()
         return pair
 
-    def launch(self, *, executable, command_line, cwd, before_create):
+    def prepare_handles(self):
         self.job = self.retain(self.api.create_job(None, None))
         limits = ExtendedJobLimits()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -250,17 +250,17 @@ class NativeAttempt:
         self.stdout, stdout_writer = self.pipe(parent_reads=True)
         self.stderr, stderr_writer = self.pipe(parent_reads=True)
         self.release(stdin_writer)  # EOF stdin from the first instruction.
+        return stdin, stdout_writer, stderr_writer
+
+    def launch(self, *, executable, command_line, cwd, before_create):
+        child_handles = self.prepare_handles()
         environment = self.api.environment()
         command = c.create_unicode_buffer(command_line)
-        with self.api.attributes((stdin, stdout_writer, stderr_writer), self.job) as attributes:
+        with self.api.attributes(child_handles, self.job) as attributes:
             startup = StartupInfoEx()
             startup.startup.size = c.sizeof(startup)
             startup.startup.flags = 0x100
-            startup.startup.stdin, startup.startup.stdout, startup.startup.stderr = (
-                stdin,
-                stdout_writer,
-                stderr_writer,
-            )
+            startup.startup.stdin, startup.startup.stdout, startup.startup.stderr = child_handles
             startup.attributes = c.addressof(attributes)
             info = self.process_info
             before_create()
@@ -288,7 +288,7 @@ class NativeAttempt:
                 raise WindowsNativeUnavailable()
             self.release(info.thread)
             info.thread = None
-        for handle in (stdin, stdout_writer, stderr_writer):
+        for handle in child_handles:
             self.release(handle)
 
     def terminate(self):
@@ -328,3 +328,14 @@ class NativeAttempt:
                 failed = True
         if failed:
             raise WindowsNativeUnavailable()
+
+
+def check_launch_primitives():
+    """Prepare private handles and both process attributes without creating a process."""
+    attempt = NativeAttempt(NativeApi())
+    try:
+        handles = attempt.prepare_handles()
+        with attempt.api.attributes(handles, attempt.job):
+            pass
+    finally:
+        attempt.close()

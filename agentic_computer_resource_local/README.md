@@ -87,8 +87,9 @@ A separate
 [Windows R&D candidate](plugins/provider.computer.local_windows/README.md) now
 passes signed-package installation, activation, approved execution and remount on
 the exact CPython 3.14.8/Server 2025 build 26100/x86-64 test envelope.
-It also selects the same x64 Python runtime on Windows 11 workstation build
-26300 on x64 and Arm64. Each target requires independent native testing.
+Registration checks the CPython 3.14 ABI, Windows token, machine and required
+Job and process-handle primitives. Each operation records the actual Windows
+build and product type. The provider README identifies its native test hosts.
 Use a standard Windows account for local computer tasks. Each platform has a separate
 identity and native gate. The
 historical Debian fixtures remain NO_GO evidence, not Linux readiness.
