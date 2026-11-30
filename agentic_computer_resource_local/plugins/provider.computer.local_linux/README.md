@@ -7,7 +7,7 @@ It imports no macOS provider and supplies no cross-platform fallback.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.0`) |
+| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.1`) |
 | Provider | `ai.branespace.provider.computer.local_linux.current_user` |
 | Logical resource | `local_linux.current_user` |
 
@@ -22,8 +22,9 @@ require `aarch64`, non-debug GIL-enabled CPython, ABI
 
 The LinuxKit builds must match within the same row.
 
-The Ubuntu R&D profile admits Ubuntu 24.04's `7.0.0-N-azure` kernel series
-from ABI 1020 on x86-64 and aarch64. The vendor identity, Ubuntu kernel build
+The Ubuntu R&D profile admits Ubuntu 24.04's `7.0.0-N-generic` Desktop series
+from ABI 31 on x86-64 and `7.0.0-N-azure` from ABI 1020 on x86-64 and aarch64.
+The vendor identity, Ubuntu kernel build
 marker, architecture and GNU CPython ABI must agree. The running executable
 must match the application's SHA-256-pinned CPython 3.14.8 build for that
 architecture. The provider checks the private launcher implementation, the
@@ -32,10 +33,14 @@ starts no test payload. Each command still requires separate Core authority.
 
 A same-series kernel security update can change the ABI counter and build
 timestamp. The resolver and Core still seal the full current kernel release
-and build, so a changed kernel requires a fresh binding and authority. The
-current Ubuntu R&D scope covers the Azure kernel flavour. Desktop generic
-kernels, enterprise kernels and production qualification require their own
-native rehearsals.
+and build, so a changed kernel requires a fresh binding and authority.
+
+CentOS Stream 10 uses its own vendor identity, EL10 kernel release and
+architecture checks. Its examined stream is `6.12.0-N.el10.ARCH` from
+release 284, using the application's packaged CPython and the same exact
+launcher and direct-child wait checks. The provider follows the guest's own
+system `/bin/sh`. It resolved to bash on CentOS and dash on Ubuntu.
+RHEL and other distributions require independent native evidence.
 
 On 2026-11-30, both native Ubuntu 24.04 runners used their architecture's
 application-selected Python, glibc 2.39, kernel `7.0.0-1020-azure` and an
@@ -46,6 +51,20 @@ release and build and checked that Core refused the old binding. An actual
 kernel upgrade across a reboot remains a separate installed-system check.
 [x86-64 rehearsal](https://github.com/branespaceai/branespace/actions/runs/46443909801/job/141936027816)
 and [ARM64 rehearsal](https://github.com/branespaceai/branespace/actions/runs/46443909801/job/141936028286).
+
+Version `0.2.1` passed all 43 Linux owner tests with the same provider and
+test bytes on six host/kernel combinations. The Canonical Ubuntu Desktop
+24.04.5.1 live image ran GNOME on x86-64 with `7.0.0-31-generic`; the two
+Ubuntu Azure hosts used `7.0.0-1020-azure`. CentOS Stream 10 booted its signed
+`6.12.0-284.el10` kernel on x86-64 and aarch64 and the later signed
+`6.12.0-289.el10` kernel on aarch64. Each run used the packaged interpreter,
+an installed Core wheel and an ordinary user, with zero skips. Both real EL
+kernel builds produced fresh matching host and provider facts. Within each
+run, the controlled stale-binding test separately varied only the previously
+sealed kernel release or build and verified rejection.
+[Ubuntu Desktop](https://github.com/branespaceai/branespace/actions/runs/46447286875),
+[CentOS x86-64](https://github.com/branespaceai/branespace/actions/runs/46447286974),
+and [both Ubuntu Azure hosts](https://github.com/branespaceai/branespace/actions/runs/46447202652).
 
 On 2026-10-15 the second pair passed 27 focused tests with zero skips against the
 installed Core `b2264f457591d18ecd8b5e16bb197432b5da4780` and portable Python

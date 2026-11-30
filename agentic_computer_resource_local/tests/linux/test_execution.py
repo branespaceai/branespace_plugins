@@ -66,7 +66,9 @@ class LinuxNativeExecutionTests(unittest.TestCase):
             ),
         )
         self.assertEqual(resource.provider_resource_id, "local_linux.current_user")
-        self.assertEqual(resource.shell_profiles[0].executable, "/usr/bin/dash")
+        self.assertEqual(
+            resource.shell_profiles[0].executable, os.path.realpath("/bin/sh", strict=True)
+        )
         self.assertNotEqual(resource.provider_principal_revision, facts.host_principal_revision)
 
     def test_real_literal_argv_empty_whitespace_unicode_and_no_shell(self):

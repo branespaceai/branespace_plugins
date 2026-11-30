@@ -16,8 +16,8 @@ from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
     COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
 )
 
+from .distributions import matches as matches_distribution
 from .principal import observe_principal
-from .ubuntu import matches as matches_ubuntu
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_linux"
 PROVIDER_ID = f"{PLUGIN_ID}.current_user"
@@ -90,7 +90,9 @@ def _require_supported_host():
             raise ValueError
         uname = os.uname()
         kernel = (uname.sysname, uname.release, uname.version, uname.machine)
-        if (identity, kernel) not in _NATIVE_ENVELOPES and not matches_ubuntu(identity, kernel):
+        if (identity, kernel) not in _NATIVE_ENVELOPES and not matches_distribution(
+            identity, kernel
+        ):
             raise ValueError
         observe_principal()
         return

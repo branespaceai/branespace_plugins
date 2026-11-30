@@ -1,4 +1,4 @@
-"""Admission for the packaged CPython builds on the examined Ubuntu kernel series."""
+"""Admission for packaged CPython on the independently examined Linux kernel series."""
 
 from __future__ import annotations
 
@@ -17,8 +17,9 @@ _EXECUTABLES = {
     "x86_64": "1fd534136499c05c3031d9453d279b257e225072341c68a1d0c4b30b96dc5d17",
     "aarch64": "0e473f6ddc7f9a99b4197c8c051452f6c483f96f18e847e674378048b580c42d",
 }
-_RELEASE = re.compile(r"7\.0\.0-([1-9][0-9]{0,5})-azure", re.ASCII)
-_BUILD = re.compile(r"#[1-9][0-9]{0,5}~24\.04(?:\.[0-9]{1,2})?-Ubuntu ", re.ASCII)
+_UBUNTU_RELEASE = re.compile(r"7\.0\.0-([1-9][0-9]{0,5})-(azure|generic)", re.ASCII)
+_UBUNTU_BUILD = re.compile(r"#[1-9][0-9]{0,5}~24\.04(?:\.[0-9]{1,2})?-Ubuntu ", re.ASCII)
+_CENTOS_RELEASE = re.compile(r"6\.12\.0-([1-9][0-9]{0,5})\.el10\.(aarch64|x86_64)", re.ASCII)
 _OS_RELEASE = "/usr/lib/os-release"
 _RUNNING_EXECUTABLE = "/proc/self/exe"
 
@@ -46,15 +47,15 @@ def _executable_digest(identity: tuple[int, ...]) -> str:
         return digest
 
 
-def _vendor_release() -> bool:
-    # Ubuntu's vendor file is in a fixed root-owned directory. No environment,
+def _vendor_release() -> tuple[str, str] | None:
+    # The vendor file is in a fixed root-owned directory. No environment,
     # caller-supplied file or general shell syntax participates in admission.
     for name in ("/", "/usr", "/usr/lib"):
         info = os.stat(name, follow_symlinks=False)
         if not (stat.S_ISDIR(info.st_mode) and info.st_uid == info.st_gid == 0):
-            return False
+            return None
         if info.st_mode & 0o022:
-            return False
+            return None
     fd = os.open(_OS_RELEASE, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -64,7 +65,7 @@ def _vendor_release() -> bool:
             and not info.st_mode & 0o022
             and 0 < info.st_size <= 8192
         ):
-            return False
+            return None
         content = stream.read(8193)
         after = os.stat(_OS_RELEASE, follow_symlinks=False)
         if (
@@ -73,15 +74,30 @@ def _vendor_release() -> bool:
             or (info.st_dev, info.st_ino, info.st_ctime_ns)
             != (after.st_dev, after.st_ino, after.st_ctime_ns)
         ):
-            return False
-    return _ubuntu_version(content)
+            return None
+    return _distribution(content)
 
 
-def _ubuntu_version(content: bytes) -> bool:
-    identities = [
-        line for line in content.splitlines() if line.startswith((b"ID=", b"VERSION_ID="))
-    ]
-    return sorted(identities) == [b"ID=ubuntu", b'VERSION_ID="24.04"']
+def _distribution(content: bytes) -> tuple[str, str] | None:
+    fields = {}
+    for line in content.splitlines():
+        key, separator, value = line.partition(b"=")
+        if key in {b"ID", b"VERSION_ID", b"NAME", b"PLATFORM_ID"}:
+            if not separator or key in fields:
+                return None
+            if value.startswith(b'"') and value.endswith(b'"'):
+                value = value[1:-1]
+            fields[key] = value
+    if fields.get(b"ID") == b"ubuntu" and fields.get(b"VERSION_ID") == b"24.04":
+        return "ubuntu", "24.04"
+    if (
+        fields.get(b"ID") == b"centos"
+        and fields.get(b"VERSION_ID") == b"10"
+        and fields.get(b"NAME") == b"CentOS Stream"
+        and fields.get(b"PLATFORM_ID") == b"platform:el10"
+    ):
+        return "centos", "10"
+    return None
 
 
 def _wait_primitives_available() -> bool:
@@ -113,11 +129,28 @@ def matches(interpreter: tuple, kernel: tuple) -> bool:
         or interpreter[3:] != (f"cpython-314-{machine}-linux-gnu", 0, 0)
     ):
         return False
-    series = _RELEASE.fullmatch(release)
-    if not series or int(series[1]) < 1020 or not _BUILD.match(build):
+    ubuntu = _UBUNTU_RELEASE.fullmatch(release)
+    centos = _CENTOS_RELEASE.fullmatch(release)
+    if (
+        ubuntu
+        and _UBUNTU_BUILD.match(build)
+        and (
+            (ubuntu[2] == "azure" and int(ubuntu[1]) >= 1020)
+            or (ubuntu[2] == "generic" and machine == "x86_64" and int(ubuntu[1]) >= 31)
+        )
+    ):
+        expected_distribution = ("ubuntu", "24.04")
+    elif (
+        centos
+        and centos[2] == machine
+        and int(centos[1]) >= 284
+        and build.startswith("#1 SMP PREEMPT_DYNAMIC ")
+    ):
+        expected_distribution = ("centos", "10")
+    else:
         return False
     return (
-        _vendor_release()
+        _vendor_release() == expected_distribution
         and _packaged_executable() == _EXECUTABLES[machine]
         and _wait_primitives_available()
     )

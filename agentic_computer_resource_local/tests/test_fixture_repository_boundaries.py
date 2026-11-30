@@ -29,6 +29,7 @@ PLATFORM_RUNTIME_FILES = {
     "provider.computer.local_linux": (
         "__init__.py",
         "custody.py",
+        "distributions.py",
         "errors.py",
         "execution.py",
         "launch.py",
@@ -38,7 +39,6 @@ PLATFORM_RUNTIME_FILES = {
         "shell.py",
         "streams.py",
         "types.py",
-        "ubuntu.py",
     ),
     "provider.computer.local_windows": (
         "__init__.py",
