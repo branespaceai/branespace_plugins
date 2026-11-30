@@ -28,13 +28,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_PROOF_RELATIVE_DIRECTORY = Path("tests/system/agents/runs/dynamic_callbacks")
 PRODUCTION_HASHES = {
     "agentic_engine_runtime/__init__.py": "621cb0d5e13e0b1f3eca5193c30d2a0a4ca4ab5d65ba4b2c8d8a73a52e53a84c",
-    "agentic_engine_runtime/function_tools.py": "5ff49f091c85c94e5dce8862f4f3ce2a973e1a77c54acf2d4811dd0fba37f664",
-    "agentic_engine_runtime/model_context.py": "63141030492abd1e0971204f352de8c949ff3f4ff991079487e7bedde6e58bd8",
-    "agentic_engine_runtime/runtime.py": "a9da1593f9c7f69ffea5ae8384a8170d27205663a403d55d17a10086ec911769",
+    "agentic_engine_runtime/function_tools.py": "727b19bb1b6cf3b35cdace41ce1f84b4c8291f3f624c6294a6a75439fe6ec791",
+    "agentic_engine_runtime/model_context.py": "1de4480d97f329ae8f7e606cce90ab7374b90ffc0fe5af9101c61356770a9329",
+    "agentic_engine_runtime/runtime.py": "d32b5e1d9825a36d58a366adb442571fd4d0ce57e68d9685bec3514023c9be72",
     "agentic_engine_runtime/sequential.py": "a46815e87595edf2b2ef5eed67768325dcd1358b1c3de750e2314ff05b6770a9",
     "agentic_engine_runtime/skills.py": "6db8983c14093369a3e2801172bfc740558fe93e875ef746871b58affe44f96d",
     "agentic_engine_runtime/unified_tools.py": "35d18401415e152f21a99bd5a3c019c5a3da12513d2f4747980cea12771ce2db",
-    "plugin.json": "602b924be6f108a8c3b10cc9ab59a6688c2f00a989ba42141b4fe8400dad6bdb",
+    "plugin.json": "e22526ce29d1ab377afce26a32be12d417d38b62834913804b8853a7001fa874",
     "agentic_engine_plugin/__init__.py": "f9c09ae9c71e63032d82bf02805fd21d92a6c73427cb49f293f2cc419c7ee29a",
     "agentic_engine_plugin/bindings.py": "516518fab724e38ec068a2d7c1d80448deb1868615d6f4b2e33bf20bc1d088aa",
     "agentic_engine_plugin/downstream.py": "4a2437581c958753ce3516fb45fcd48559a92aac6a4e8e0a04d235ccfd8dc446",
