@@ -63,7 +63,9 @@ class PublishedModelEvidenceTests(unittest.TestCase):
 
     def test_input_support_uses_the_published_card_for_the_exact_requested_model(self):
         def option(model):
-            query = SimpleNamespace(requested_model_id=model, max_options=1, include_input_support=True)
+            query = SimpleNamespace(
+                requested_model_id=model, max_options=1, include_input_support=True
+            )
             return openai_provider.resolve_openai_inference_options(query, object())["options"][0]
 
         self.install_card(CARD)

@@ -234,14 +234,33 @@ class OpenAIHTTPTransportRealChildTests(unittest.TestCase):
             (403, "This model does not support image inputs.", False),
             (429, "This model does not support image inputs.", False),
         ):
-            body = json.dumps({"error": {"type": "invalid_request_error", "message": message, "other": PRIVATE_MARKER}}).encode()
+            body = json.dumps(
+                {
+                    "error": {
+                        "type": "invalid_request_error",
+                        "message": message,
+                        "other": PRIVATE_MARKER,
+                    }
+                }
+            ).encode()
             with ResponseServer(status=status, body=body) as server:
                 url = server.url()
                 request = openai_request(url)
-                request.data = json.dumps({"model": "fixture", "input": [{"role": "user", "content": [{"type": "input_image"}]}]}).encode()
-                with self.subTest(status=status, message=message), loopback_child_program(url), self.assertRaises(transport.OpenAIHttpTransportError) as raised:
+                request.data = json.dumps(
+                    {
+                        "model": "fixture",
+                        "input": [{"role": "user", "content": [{"type": "input_image"}]}],
+                    }
+                ).encode()
+                with (
+                    self.subTest(status=status, message=message),
+                    loopback_child_program(url),
+                    self.assertRaises(transport.OpenAIHttpTransportError) as raised,
+                ):
                     transport.run_openai_http_transport_process(request, timeout=2)
-                self.assertEqual(isinstance(raised.exception, transport.OpenAIImageInputUnsupported), expected)
+                self.assertEqual(
+                    isinstance(raised.exception, transport.OpenAIImageInputUnsupported), expected
+                )
                 self.assertNotIn(PRIVATE_MARKER, str(raised.exception))
 
     def test_child_rejects_redirect_without_a_second_request(self) -> None:

@@ -476,29 +476,42 @@ class OpenAIInferenceHandlerTests(unittest.TestCase):
         )
 
     def test_sol_sends_image_and_preserves_the_document_on_a_specific_modality_rejection(self):
-        from branespace_openai_http_transport import OpenAIHttpTransportError, OpenAIImageInputUnsupported
+        from branespace_openai_http_transport import (
+            OpenAIHttpTransportError,
+            OpenAIImageInputUnsupported,
+        )
 
-        request = SimpleNamespace(payload=contextual_request(
-            image=b"synthetic image", document=b"keep this document", model_id="gpt-6.2-sol",
-        ))
+        request = SimpleNamespace(
+            payload=contextual_request(
+                image=b"synthetic image",
+                document=b"keep this document",
+                model_id="gpt-6.2-sol",
+            )
+        )
         for failure, attempts in (
-            (None, 1), (OpenAIImageInputUnsupported("request_rejected"), 2),
-            (OpenAIHttpTransportError("request_rejected"), 1), (OpenAIHttpTransportError("timeout"), 1),
+            (None, 1),
+            (OpenAIImageInputUnsupported("request_rejected"), 2),
+            (OpenAIHttpTransportError("request_rejected"), 1),
+            (OpenAIHttpTransportError("timeout"), 1),
         ):
             with self.subTest(failure=type(failure).__name__):
                 bodies = []
 
-                def post(**kwargs):
+                def post(*, bodies=bodies, failure=failure, **kwargs):
                     bodies.append(kwargs["payload"])
                     if len(bodies) == 1 and failure is not None:
                         raise failure
                     return completed_response()
 
                 with patch.object(openai_provider, "_post_openai_json", side_effect=post):
-                    outcome = openai_provider.handle_model_infer(request, ProviderOperationContext())
+                    outcome = openai_provider.handle_model_infer(
+                        request, ProviderOperationContext()
+                    )
                 self.assertEqual(len(bodies), attempts)
                 full = bodies[0]["input"][0]["content"]
-                self.assertEqual([part["type"] for part in full], ["input_text", "input_image", "input_file"])
+                self.assertEqual(
+                    [part["type"] for part in full], ["input_text", "input_image", "input_file"]
+                )
                 if attempts == 2:
                     reduced = bodies[1]["input"][0]["content"]
                     self.assertEqual(reduced[:2], [full[0], full[2]])
@@ -513,7 +526,9 @@ class OpenAIInferenceHandlerTests(unittest.TestCase):
         from branespace_openai_http_transport import OpenAIImageInputUnsupported
         from openai_provider.context import prepare_model_request
 
-        request = SimpleNamespace(payload=contextual_request(image=b"image", document=b"notes", model_id="gpt-6.2-sol"))
+        request = SimpleNamespace(
+            payload=contextual_request(image=b"image", document=b"notes", model_id="gpt-6.2-sol")
+        )
         bodies = []
 
         def count(**kwargs):
@@ -526,8 +541,10 @@ class OpenAIInferenceHandlerTests(unittest.TestCase):
             prepared = prepare_model_request(request, ProviderOperationContext())
         self.assertEqual(prepared.measurement.input_tokens, 21)
         self.assertIsNone(prepared.image_fallback_digest)
-        self.assertEqual([part["type"] for part in prepared.native_request["input"][0]["content"]],
-                         ["input_text", "input_file", "input_text"])
+        self.assertEqual(
+            [part["type"] for part in prepared.native_request["input"][0]["content"]],
+            ["input_text", "input_file", "input_text"],
+        )
         self.assertEqual(len(bodies), 2)
 
     def test_streaming_contextual_handler_relays_deltas_and_maps_terminal_response(self) -> None:

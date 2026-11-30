@@ -72,7 +72,7 @@ class ManifestConformanceTests(unittest.TestCase):
         manifest = json.loads((REPOSITORY_ROOT / "plugin.json").read_text(encoding="utf-8"))
 
         self.assertEqual(manifest["id"], OPENAI_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.51")
+        self.assertEqual(manifest["version"], "0.1.52")
         self.assertEqual(
             manifest["capabilities"]["provides"],
             [
@@ -229,7 +229,9 @@ class RuntimeRegistrationConformanceTests(unittest.TestCase):
         context.declare_static_model_context = Mock()
         openai_provider.register(context)
         context.declare_static_model_context.assert_called_once_with(
-            provider_id=openai_provider.OPENAI_PROVIDER_ID, facts=CONTEXT_FACTS, accounting_method=ACCOUNTING_METHOD,
+            provider_id=openai_provider.OPENAI_PROVIDER_ID,
+            facts=CONTEXT_FACTS,
+            accounting_method=ACCOUNTING_METHOD,
         )
 
     def test_register_declares_exact_handlers_contracts_authorities_and_resolvers(self) -> None:

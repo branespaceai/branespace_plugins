@@ -257,7 +257,9 @@ class OpenAIFunctionToolTests(unittest.TestCase):
         transport = RecordingTransport(
             response if type(response) is bytes else json.dumps(response).encode()
         )
-        context = context or ProviderOperationContext(settings={"reasoning_effort":"none"}, activity_available=True)
+        context = context or ProviderOperationContext(
+            settings={"reasoning_effort": "none"}, activity_available=True
+        )
         with patch.object(openai_provider, "_run_openai_http_transport_process", transport):
             result = openai_provider.handle_model_infer(SimpleNamespace(payload=payload), context)
         return result, transport.calls, context

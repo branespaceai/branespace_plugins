@@ -225,7 +225,7 @@ clean provider HEAD, but may ignore only material beneath Core's exact lexical
 `.venv/` directory so the selected interpreter can live there. Provider ignored
 material and every other ignored Core path remain forbidden. Installed mode
 rejects Core source-path environment and requires `branespace` to resolve
-beneath the selected Python's prefix. Both modes require the exact 190-test
+beneath the selected Python's prefix. Both modes require the exact 197-test
 provider-owned suite with zero skips, expected failures, unexpected successes,
 failures, or errors; run Ruff without a cache; and recheck repository
 currentness after the gate.

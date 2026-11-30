@@ -52,6 +52,8 @@ def _create_committed_repository(verify: ModuleType, root: Path) -> None:
     _fixture_git(verify, root, "init", "-q", "-b", "main")
     (root / ".gitignore").write_text(".venv/\n__pycache__/\n", encoding="utf-8")
     (root / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+    for name in (".gitignore", "tracked.txt"):
+        (root / name).chmod(0o644)
     _fixture_git(verify, root, "add", ".gitignore", "tracked.txt")
     _fixture_git(
         verify,
@@ -156,9 +158,9 @@ class VerifyScriptTests(unittest.TestCase):
 
         self.assertEqual(selected, expected_ruff.resolve(strict=False))
         self.assertTrue(os.path.isabs(selected))
-        self.assertEqual(verify.EXPECTED_TEST_COUNT, 191)
+        self.assertEqual(verify.EXPECTED_TEST_COUNT, 197)
 
-        def execute_test_result_fence(tests_run: int) -> None:
+        def execute_test_result_fence(tests_run: int, **outcomes: int) -> None:
             result = mock.Mock(testsRun=tests_run)
             result.wasSuccessful.return_value = True
             counts = {
@@ -169,6 +171,7 @@ class VerifyScriptTests(unittest.TestCase):
                 "skipped": 0,
                 "tests_run": tests_run,
                 "unexpected_successes": 0,
+                **outcomes,
             }
             exec(
                 verify.TEST_RESULT_FENCE,
@@ -186,6 +189,9 @@ class VerifyScriptTests(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 execute_test_result_fence(drifted_count)
+        for name in ("errors", "expected_failures", "failures", "skipped", "unexpected_successes"):
+            with self.subTest(outcome=name), self.assertRaises(SystemExit):
+                execute_test_result_fence(verify.EXPECTED_TEST_COUNT, **{name: 1})
 
         sensitive_environment = {
             "ALL_PROXY": "http://private-proxy.invalid",
@@ -208,7 +214,11 @@ class VerifyScriptTests(unittest.TestCase):
             private_temp.mkdir(mode=0o700)
             repository = temporary_root / "candidate"
             repository.mkdir()
-            _create_committed_repository(verify, repository)
+            prior_umask = os.umask(0o077)
+            try:
+                _create_committed_repository(verify, repository)
+            finally:
+                os.umask(prior_umask)
             fake_bin = temporary_root / "fake-bin"
             fake_bin.mkdir()
             fake_git = fake_bin / "git"

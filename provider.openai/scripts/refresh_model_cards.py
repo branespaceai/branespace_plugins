@@ -96,7 +96,8 @@ def card_facts(slug: str, content: bytes, guide: str = "") -> dict | None:
         efforts.update(re.findall(r"\b(" + EFFORT + r")\b", offered[1]))
     for rejected in re.finditer(
         r"(?:rejects requests that set reasoning effort to|does not support) (`[^.]*?`)(?:\.|$)",
-        flat, re.I,
+        flat,
+        re.I,
     ):
         efforts.difference_update(re.findall(r"`(" + EFFORT + r")`", rejected[1]))
     return {
