@@ -99,6 +99,43 @@ def outgoing(url, *, method="POST"):
     return request
 
 
+@contextmanager
+def wire_deadline_after_child_startup(launched):
+    """Start the wire-stall clock once this real child is ready to read its frame."""
+    with tempfile.TemporaryDirectory() as directory:
+        ready = Path(directory) / "ready"
+        entry = "raise SystemExit(main())"
+        program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
+        assert program.endswith(entry + "\n")
+        program = program.removesuffix(entry + "\n") + (
+            f"with open({str(ready)!r}, 'xb'):\n    pass\n" + entry + "\n"
+        )
+        child_index = len(launched)
+        startup_deadline = monotonic() + 5
+        wire_start = None
+
+        def wire_elapsed():
+            nonlocal wire_start
+            if wire_start is None:
+                if monotonic() >= startup_deadline:
+                    raise AssertionError("Groq fixture child did not finish startup")
+                if len(launched) == child_index:
+                    return 0.0
+                child = launched[child_index]
+                while not ready.exists():
+                    if child.poll() is not None or monotonic() >= startup_deadline:
+                        raise AssertionError("Groq fixture child did not finish startup")
+                    sleep(0.01)
+                wire_start = monotonic()
+            return monotonic() - wire_start
+
+        with (
+            patch.object(transport, "_HTTP_TRANSPORT_CHILD_PROGRAM", program),
+            patch.object(transport, "monotonic", wire_elapsed),
+        ):
+            yield wire_elapsed
+
+
 class RealChildTests(unittest.TestCase):
     def test_exact_body_and_scoped_key_travel_only_through_stdin(self):
         with Peer(body=b'{"ok":true}') as peer, loopback_groq(peer.url()), children() as launched:
@@ -283,6 +320,39 @@ class RealChildTests(unittest.TestCase):
                 )
         self.assertEqual((len(target.requests), proxy.requests), (1, []))
 
+    def test_deadline_before_dispatch_sends_nothing_and_reaps_child(self):
+        server = RawHTTPStallServer("accepted_no_headers")
+        before = open_file_descriptor_count()
+        with server, children() as launched:
+            url = server.url("/openai/v1/chat/completions")
+            with loopback_groq(url):
+                # Hold the real child before HTTP. Acquiring and starting it still
+                # consumes the same wall-clock budget as sending the request.
+                hook = "def perform(payload):\n"
+                program = transport._HTTP_TRANSPORT_CHILD_PROGRAM
+                self.assertEqual(program.count(hook), 1)
+                with (
+                    patch.object(
+                        transport,
+                        "_HTTP_TRANSPORT_CHILD_PROGRAM",
+                        program.replace(hook, hook + "    threading.Event().wait()\n"),
+                    ),
+                    self.assertRaises(transport.GroqHttpTransportError) as raised,
+                ):
+                    started = monotonic()
+                    transport.run_groq_http_transport_process(outgoing(url), timeout=0.6)
+                elapsed = monotonic() - started
+            self.assertEqual(raised.exception.failure_code, "timeout")
+            self.assertGreaterEqual(elapsed, 0.45)
+            self.assertLess(elapsed, 1.4)
+            self.assertEqual(len(launched), 1)
+            self.assertIsNotNone(launched[0].returncode)
+            self.assertFalse(server.request_received.is_set())
+        server.assert_clean()
+        after = open_file_descriptor_count()
+        if before is not None and after is not None:
+            self.assertLessEqual(after, before)
+
     def test_one_absolute_deadline_and_every_child_is_reaped(self):
         before = open_file_descriptor_count()
         scenarios = ("accepted_no_headers", "slow_headers", "slow_body")
@@ -291,11 +361,13 @@ class RealChildTests(unittest.TestCase):
                 server = RawHTTPStallServer(scenario)
                 with self.subTest(scenario=scenario), server:
                     url = server.url("/openai/v1/chat/completions")
-                    with loopback_groq(url):
-                        started = monotonic()
+                    with (
+                        loopback_groq(url),
+                        wire_deadline_after_child_startup(launched) as wire_elapsed,
+                    ):
                         with self.assertRaises(transport.GroqHttpTransportError) as raised:
                             transport.run_groq_http_transport_process(outgoing(url), timeout=0.6)
-                        elapsed = monotonic() - started
+                        elapsed = wire_elapsed()
                     self.assertEqual(raised.exception.failure_code, "timeout")
                     self.assertGreaterEqual(elapsed, 0.45)
                     self.assertLess(elapsed, 1.4)
@@ -303,7 +375,7 @@ class RealChildTests(unittest.TestCase):
                     self.assertTrue(server.wait_for_peer_disconnect())
                 server.assert_clean()
         self.assertEqual(len(launched), len(scenarios))
-        self.assertTrue(all(process.poll() is not None for process in launched))
+        self.assertTrue(all(process.returncode is not None for process in launched))
         after = open_file_descriptor_count()
         if before is not None and after is not None:
             self.assertLessEqual(after, before)
