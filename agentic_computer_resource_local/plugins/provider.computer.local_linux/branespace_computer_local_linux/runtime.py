@@ -1,4 +1,4 @@
-"""Linux-only registration with exact, separately tested native envelopes."""
+"""Register the Linux current-user provider on a compatible native runtime."""
 
 from __future__ import annotations
 
@@ -16,45 +16,27 @@ from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
     COMPUTER_EXECUTE_TRUSTED_HOST_POSIX_ARGV_CONTRACT_ID,
 )
 
-from .distributions import matches as matches_distribution
+from .host_compatibility import packaged_interpreter_matches, process_primitives_available
 from .principal import observe_principal
 
 PLUGIN_ID = "ai.branespace.provider.computer.local_linux"
 PROVIDER_ID = f"{PLUGIN_ID}.current_user"
-# Keep each interpreter and kernel paired: independent allowlists would admit
-# combinations without native evidence. No setting can widen this source list.
-_NATIVE_ENVELOPES = (
+# This earlier development checkpoint did not record an executable digest.
+# Preserve only its original, independently tested interpreter/kernel pairing.
+_LEGACY_3147 = (
     (
-        (
-            "cpython",
-            (3, 14, 7, "final", 0),
-            ("main", "Sep 19 2026 01:05:36"),
-            "cpython-314-aarch64-linux-gnu",
-            0,
-            0,
-        ),
-        (
-            "Linux",
-            "7.0.12-linuxkit",
-            "#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026",
-            "aarch64",
-        ),
+        "cpython",
+        (3, 14, 7, "final", 0),
+        ("main", "Sep 19 2026 01:05:36"),
+        "cpython-314-aarch64-linux-gnu",
+        0,
+        0,
     ),
     (
-        (
-            "cpython",
-            (3, 14, 8, "final", 0),
-            ("main", "Oct 14 2026 01:05:37"),
-            "cpython-314-aarch64-linux-gnu",
-            0,
-            0,
-        ),
-        (
-            "Linux",
-            "7.0.14-linuxkit",
-            "#1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026",
-            "aarch64",
-        ),
+        "Linux",
+        "7.0.12-linuxkit",
+        "#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026",
+        "aarch64",
     ),
 )
 
@@ -90,9 +72,13 @@ def _require_supported_host():
             raise ValueError
         uname = os.uname()
         kernel = (uname.sysname, uname.release, uname.version, uname.machine)
-        if (identity, kernel) not in _NATIVE_ENVELOPES and not matches_distribution(
-            identity, kernel
+        if uname.sysname != "Linux":
+            raise ValueError
+        if (identity, kernel) != _LEGACY_3147 and not packaged_interpreter_matches(
+            identity, uname.machine
         ):
+            raise ValueError
+        if not process_primitives_available():
             raise ValueError
         observe_principal()
         return

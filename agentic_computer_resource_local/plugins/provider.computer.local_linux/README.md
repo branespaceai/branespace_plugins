@@ -7,44 +7,37 @@ It imports no macOS provider and supplies no cross-platform fallback.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.2`) |
+| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.3`) |
 | Provider | `ai.branespace.provider.computer.local_linux.current_user` |
 | Logical resource | `local_linux.current_user` |
 
-The two original LinuxKit interpreter/kernel pairs remain admitted. Both
-require `aarch64`, non-debug GIL-enabled CPython, ABI
-`cpython-314-aarch64-linux-gnu`, and the exact checked POSIX launcher source.
+The application’s verified Linux x86-64 and ARM64 CPython executables are
+eligible on a Linux host with the required process facilities. Registration
+checks the non-debug, GIL-enabled GNU CPython 3.14 ABI and executable digest,
+the exact private POSIX launcher, an ordinary current principal, and the
+kernel’s exact-PID wait operations. It checks signal permission with signal
+zero and observes immediate EOF on a private nonblocking pipe using the same
+selector used for launch. Registration starts no process.
 
-| CPython | Interpreter build | Linux kernel | Kernel build |
-| --- | --- | --- | --- |
-| `3.14.7` | `main / Sep 19 2026 01:05:36` | `7.0.12-linuxkit` | `#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026` |
-| `3.14.8` | `main / Oct 14 2026 01:05:37` | `7.0.14-linuxkit` | `#1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026` |
+The launcher instruments CPython’s error pipe and adopts the exact child PID.
+Its Python function, signature and native fork/exec implementation must remain
+compatible for the provider to distinguish a failed launch from an uncertain
+operation. The executable digests identify the qualified native implementation.
+A different interpreter requires independent native conformance.
 
-The LinuxKit builds must match within the same row.
+The packaged path reads no distribution identifier. Core and the provider still
+measure the full running kernel release, build, architecture, principal and
+system shell when resolving a resource. A change requires a fresh binding
+and approval. Real execution, termination and cancellation are verified in
+the native owner suite on each tested system.
 
-The Ubuntu R&D profile admits Ubuntu 24.04's `7.0.0-N-generic` Desktop series
-from ABI 31 on x86-64 and `7.0.0-N-azure` from ABI 1020 on x86-64 and aarch64.
-The vendor identity, Ubuntu kernel build
-marker, architecture and GNU CPython ABI must agree. The running executable
-must match the application's SHA-256-pinned CPython 3.14.8 build for that
-architecture. The provider checks the private launcher implementation, the
-ordinary thread principal, and Linux's exact-PID wait operations. Registration
-starts no test payload. Each command still requires separate Core authority.
-
-A same-series kernel security update can change the ABI counter and build
-timestamp. The resolver and Core still seal the full current kernel release
-and build, so a changed kernel requires a fresh binding and authority.
-
-CentOS Stream 10 uses its own vendor identity, EL10 kernel release and
-architecture checks. Its examined stream is `6.12.0-N.el10.ARCH` from
-release 284, using the application's packaged CPython and the same exact
-launcher and direct-child wait checks. The provider follows the guest's own
-system `/bin/sh`. It resolved to bash on CentOS and dash on Ubuntu.
-The RHEL 10.3 x86-64 profile in `0.2.2` selects the DVD kernel
-`6.12.0-264.14.1.el10_3.x86_64` with build
-`#1 SMP PREEMPT_DYNAMIC Sun Nov  1 20:26:12 EST 2026`. It checks Red Hat’s
-system-owned enterprise release identity, the packaged x86-64 interpreter
-and the same direct-child wait and launcher checks.
+The portable CPython 3.14.8 ARM64 executable used with Debian 13 on LinuxKit is
+also recognized by its measured digest. The earlier portable CPython 3.14.7
+record identifies only the non-debug GIL-enabled ARM64 build
+`main / Sep 19 2026 01:05:36` on `7.0.12-linuxkit` build
+`#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026`. That legacy pairing remains
+available under the same passive checks. It is separate from the packaged
+interpreter delivered with Branespace 0.1.0.
 
 On 2026-11-30, both native Ubuntu 24.04 runners used their architecture's
 application-selected Python, glibc 2.39, kernel `7.0.0-1020-azure` and an
@@ -70,7 +63,7 @@ sealed kernel release or build and verified rejection.
 [CentOS x86-64](https://github.com/branespaceai/branespace/actions/runs/46447286974),
 and [both Ubuntu Azure hosts](https://github.com/branespaceai/branespace/actions/runs/46447202652).
 
-On 2026-10-15 the second pair passed 27 focused tests with zero skips against the
+On 2026-10-15 the portable CPython 3.14.8 and LinuxKit 7.0.14 pair passed 27 focused tests with zero skips against the
 installed Core `b2264f457591d18ecd8b5e16bb197432b5da4780` and portable Python
 3.14.8 in Debian 13, as uid/gid 65534 with external networking disconnected.
 Coverage included source admission/principal/shell regressions, real literal
@@ -93,7 +86,8 @@ proves its host/principal binding and supplies each operation's exact authority.
 
 Resource discovery follows the fixed `/bin/sh` system path through at most 16
 symlinks and 128 components. It advertises the exact resolved executable,
-currently `/usr/bin/dash` in the observed envelope. Root ownership, ordinary
+observed as `/usr/bin/dash` on Ubuntu and Debian and `/usr/bin/bash` on CentOS.
+Root ownership, ordinary
 Linux permission bits, every route identity, and bounded executable bytes are
 checked before and after observation. Executing a later absolute path is not
 an atomic executable snapshot and is not protection against host compromise.

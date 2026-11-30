@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.computer.local_linux",
   "name": "Local Linux Computer Provider",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "provider",
   "entrypoints": {
     "python": "branespace_computer_local_linux.runtime:register"
@@ -9,9 +9,9 @@
   "runtime_artifacts": [
     "branespace_computer_local_linux/__init__.py",
     "branespace_computer_local_linux/custody.py",
-    "branespace_computer_local_linux/distributions.py",
     "branespace_computer_local_linux/errors.py",
     "branespace_computer_local_linux/execution.py",
+    "branespace_computer_local_linux/host_compatibility.py",
     "branespace_computer_local_linux/launch.py",
     "branespace_computer_local_linux/principal.py",
     "branespace_computer_local_linux/resources.py",

@@ -29,9 +29,9 @@ PLATFORM_RUNTIME_FILES = {
     "provider.computer.local_linux": (
         "__init__.py",
         "custody.py",
-        "distributions.py",
         "errors.py",
         "execution.py",
+        "host_compatibility.py",
         "launch.py",
         "principal.py",
         "resources.py",

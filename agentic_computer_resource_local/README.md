@@ -76,14 +76,12 @@ same for shell identity. Native evidence applies only to the host and macOS
 release on which it was produced; passing source tests on another host is not
 execution-readiness evidence.
 
-The macOS provider retains its existing native boundary. A separate
-[Linux R&D candidate](plugins/provider.computer.local_linux/README.md) covers two
-exact aarch64 LinuxKit pairs, Ubuntu 24.04's Linux 7.0.0 x86-64 Desktop
-generic and Azure kernels, and CentOS Stream 10's 6.12.0 enterprise kernel
-series from release 284 with the packaged CPython 3.14.8. The Ubuntu Azure
-profile also admits aarch64. Actual kernel builds remain bound to each operation.
-The RHEL 10.3 x86-64 profile selects the DVD’s `6.12.0-264.14.1.el10_3.x86_64`
-kernel and its exact Red Hat build.
+The [Linux provider](plugins/provider.computer.local_linux/README.md) checks
+the packaged interpreter, its private launcher and the kernel operations used
+to supervise a process. It runs commands as the current user. Core binds the
+observed kernel release, build, architecture, principal and system shell to
+each approval. The provider documents its LinuxKit, Ubuntu and CentOS native
+rehearsals and the older portable Python compatibility exception.
 A separate
 [Windows R&D candidate](plugins/provider.computer.local_windows/README.md) now
 passes signed-package installation, activation, approved execution and remount on
