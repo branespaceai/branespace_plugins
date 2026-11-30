@@ -77,12 +77,12 @@ release on which it was produced; passing source tests on another host is not
 execution-readiness evidence.
 
 The macOS provider retains its existing native boundary. A separate
-[Linux R&D candidate](plugins/provider.computer.local_linux/README.md) now exists
-for two exact, separately tested aarch64 LinuxKit container envelopes:
-CPython 3.14.7/kernel 7.0.12 and CPython 3.14.8/kernel 7.0.14. Interpreter and
-kernel builds remain paired; its container-native evidence does not establish
-desktop Linux, wider OS/ABI ranges or production qualification. Other Linux
-runtimes fail closed. A separate
+[Linux R&D candidate](plugins/provider.computer.local_linux/README.md) covers two
+exact aarch64 LinuxKit pairs and Ubuntu 24.04's Linux 7.0.0 Azure kernel series
+from ABI 1020 on x86-64 and aarch64 with the packaged CPython 3.14.8. Actual
+kernel builds remain bound to each operation. Ubuntu Desktop generic kernels,
+enterprise Linux guests and production qualification require separate evidence.
+A separate
 [Windows R&D candidate](plugins/provider.computer.local_windows/README.md) now
 passes signed-package installation, activation, approved execution and remount on
 the exact CPython 3.14.8/Server 2025 build 26100/x86-64 test envelope. Windows

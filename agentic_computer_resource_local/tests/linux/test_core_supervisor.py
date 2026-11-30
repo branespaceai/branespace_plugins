@@ -11,12 +11,19 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
 from branespace.app.runtime.computer.supervisor import (
     ComputerProviderSupervisorOutcomeUnknownError,
     ComputerProviderSupervisorUnavailableError,
+)
+from branespace.kernel.domain.computer.resources.execution_bindings import (
+    revalidate_computer_execution_binding_against_mounted_resource,
+)
+from branespace.kernel.domain.computer.resources.resource_primitives import (
+    ComputerResourceBindingValidationError,
 )
 from branespace_computer_local_linux import runtime
 from native_support import NativeSupervisor
@@ -75,6 +82,29 @@ class LinuxCoreSupervisorTests(unittest.TestCase):
         self.assertEqual(len(done), 1)
         self.assertFalse(isinstance(done[0], BaseException), type(done[0]))
         self.assertEqual(done[0].outcome, "cancelled")
+
+    def test_kernel_release_or_build_drift_refuses_the_previous_binding(self):
+        declaration = self.fixture.declaration
+        validate = revalidate_computer_execution_binding_against_mounted_resource
+        self.assertEqual(
+            validate(
+                self.fixture.binding, mounted_resource=self.fixture.mounted, declaration=declaration
+            ),
+            self.fixture.binding,
+        )
+        for change in (
+            {"platform_build": declaration.platform_build + " updated"},
+            {"platform_release": declaration.platform_release + ".1"},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaises(ComputerResourceBindingValidationError),
+            ):
+                validate(
+                    self.fixture.binding,
+                    mounted_resource=self.fixture.mounted,
+                    declaration=replace(declaration, **change),
+                )
 
     def test_real_worker_death_before_freeze_is_unavailable(self):
         custody = object.__getattribute__(self.fixture.proxy, "_custody")

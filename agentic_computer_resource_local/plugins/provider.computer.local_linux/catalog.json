@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.provider.computer.local_linux",
-  "summary": "Run approved commands on the exact tested Linux runtimes.",
-  "description": "Separate Linux current-user computer provider. Its supported runtime pairs CPython 3.14.7 with LinuxKit 7.0.12, or CPython 3.14.8 with LinuxKit 7.0.14, on aarch64 with exact build checks. Other Linux desktops and Windows are not supported by this candidate. Each operation requires Core authority and approval. Trusted-host execution is not a sandbox; installation grants no execution authority."
+  "summary": "Run approved commands as the current user on the examined Linux profiles.",
+  "description": "R&D profiles cover Ubuntu 24.04's Linux 7.0.0 Azure kernel series from ABI 1020 on x86-64 and aarch64 with the packaged CPython 3.14.8, plus two exact aarch64 LinuxKit builds. Each operation requires Core authority and approval for the exact current host binding. Commands run with the account's ambient access."
 }

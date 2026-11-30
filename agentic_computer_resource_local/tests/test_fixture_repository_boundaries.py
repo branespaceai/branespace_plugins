@@ -38,6 +38,7 @@ PLATFORM_RUNTIME_FILES = {
         "shell.py",
         "streams.py",
         "types.py",
+        "ubuntu.py",
     ),
     "provider.computer.local_windows": (
         "__init__.py",

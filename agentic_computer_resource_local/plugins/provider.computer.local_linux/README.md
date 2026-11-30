@@ -7,11 +7,11 @@ It imports no macOS provider and supplies no cross-platform fallback.
 
 | Identity | Value |
 | --- | --- |
-| Plugin | `ai.branespace.provider.computer.local_linux` (`0.1.2`) |
+| Plugin | `ai.branespace.provider.computer.local_linux` (`0.2.0`) |
 | Provider | `ai.branespace.provider.computer.local_linux.current_user` |
 | Logical resource | `local_linux.current_user` |
 
-Registration admits two separately tested R&D interpreter/kernel pairs. Both
+The two original LinuxKit interpreter/kernel pairs remain admitted. Both
 require `aarch64`, non-debug GIL-enabled CPython, ABI
 `cpython-314-aarch64-linux-gnu`, and the exact checked POSIX launcher source.
 
@@ -20,15 +20,32 @@ require `aarch64`, non-debug GIL-enabled CPython, ABI
 | `3.14.7` | `main / Sep 19 2026 01:05:36` | `7.0.12-linuxkit` | `#1 SMP PREEMPT Thu Aug 27 14:02:21 UTC 2026` |
 | `3.14.8` | `main / Oct 14 2026 01:05:37` | `7.0.14-linuxkit` | `#1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026` |
 
-These are paired observations, not independent interpreter and kernel allowlists:
-unobserved cross-combinations also fail closed before contributing a handler.
-The original pair remains admitted. The new version preserves exact launcher
-recognition and independent principal checks; it does not widen effect authority.
-Passing these container tests does not qualify a Linux desktop, other OS/ABI
-bounds, another architecture or interpreter, or a production release. Wider
-public support bounds still require native evidence; this candidate does not
-make ordinary Linux distributions generally supported. Expanding admission
-requires a source change, with no runtime override setting.
+The LinuxKit builds must match within the same row.
+
+The Ubuntu R&D profile admits Ubuntu 24.04's `7.0.0-N-azure` kernel series
+from ABI 1020 on x86-64 and aarch64. The vendor identity, Ubuntu kernel build
+marker, architecture and GNU CPython ABI must agree. The running executable
+must match the application's SHA-256-pinned CPython 3.14.8 build for that
+architecture. The provider checks the private launcher implementation, the
+ordinary thread principal, and Linux's exact-PID wait operations. Registration
+starts no test payload. Each command still requires separate Core authority.
+
+A same-series kernel security update can change the ABI counter and build
+timestamp. The resolver and Core still seal the full current kernel release
+and build, so a changed kernel requires a fresh binding and authority. The
+current Ubuntu R&D scope covers the Azure kernel flavour. Desktop generic
+kernels, enterprise kernels and production qualification require their own
+native rehearsals.
+
+On 2026-11-30, both native Ubuntu 24.04 runners used their architecture's
+application-selected Python, glibc 2.39, kernel `7.0.0-1020-azure` and an
+installed Core wheel. All 41 owner tests passed on each host with zero skips.
+They exercised actual staged-provider supervision, exact child completion,
+cancellation and no replay. A separate regression changed the observed kernel
+release and build and checked that Core refused the old binding. An actual
+kernel upgrade across a reboot remains a separate installed-system check.
+[x86-64 rehearsal](https://github.com/branespaceai/branespace/actions/runs/46443909801/job/141936027816)
+and [ARM64 rehearsal](https://github.com/branespaceai/branespace/actions/runs/46443909801/job/141936028286).
 
 On 2026-10-15 the second pair passed 27 focused tests with zero skips against the
 installed Core `b2264f457591d18ecd8b5e16bb197432b5da4780` and portable Python
