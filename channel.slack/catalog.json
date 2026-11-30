@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.channel.slack",
-  "summary": "Talk with your Branespace Agent from a Slack direct message (R&D).",
-  "description": "Pairs one Slack workspace user's direct message with the Branespace app to a saved Agent Profile, over Socket Mode without a public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. Where no browser can be opened, setup shows the manual steps. Replies, status and one-use approvals return to the same DM. Tokens are held by Branespace connections. R&D candidate: not verified against a live workspace."
+  "summary": "Talk with your Branespace Agent from a Slack direct message.",
+  "description": "Pairs one Slack workspace user's direct message with the Branespace app to a saved Agent Profile, over Socket Mode without a public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. Where no browser can be opened, setup shows the manual steps. Replies, status and one-use approvals return to the same DM. Tokens are held by Branespace connections. Not verified against a live workspace."
 }

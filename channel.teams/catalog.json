@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.channel.teams",
-  "summary": "Talk with your Branespace Agent from a personal Microsoft Teams chat (R&D).",
-  "description": "Pairs your personal chat with your own Teams bot to a saved Agent Profile; replies and approvals return there. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. Needs a work or school Microsoft 365 tenant that allows custom apps. Teams pushes messages via a Dev Tunnel you run: anyone with its URL can reach a listener on the computer running Branespace, which processes only Microsoft-signed requests. Branespace connections hold the client secret. Messages pass through Microsoft's cloud and are lost while the tunnel or listener is down. R&D candidate: not verified with a live tenant or tunnel."
+  "summary": "Talk with your Branespace Agent from a personal Microsoft Teams chat.",
+  "description": "Pairs your personal chat with your own Teams bot to a saved Agent Profile; replies and approvals return there. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. Needs a work or school Microsoft 365 tenant that allows custom apps. Teams pushes messages via a Dev Tunnel you run: anyone with its URL can reach a listener on the computer running Branespace, which processes only Microsoft-signed requests. Branespace connections hold the client secret. Messages pass through Microsoft's cloud and are lost while the tunnel or listener is down. Not verified with a live tenant or tunnel."
 }

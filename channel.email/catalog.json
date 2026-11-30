@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.channel.email",
-  "summary": "Talk with your Branespace Agent by email from one paired address (R&D).",
-  "description": "Pairs one sender address with a mail account you set aside for Branespace, so you can email a saved Agent Profile and approve its actions with one-use codes. Branespace reads one folder of that account over IMAP and sends replies, status and approval reviews to your address over SMTP, both only with verified TLS. Those messages pass through your mail providers and are usually not end-to-end encrypted. A message counts only when the receiving server's Authentication-Results field shows a DMARC pass, or a DKIM pass signed by your address's domain; this authenticates the domain, not a person or device. The app password is held by Branespace connections. R&D candidate: it has not been run against a real mail account."
+  "summary": "Talk with your Branespace Agent by email from one paired address.",
+  "description": "Pairs one sender address with a mail account you set aside for Branespace, so you can email a saved Agent Profile and approve its actions with one-use codes. Branespace reads one folder of that account over IMAP and sends replies, status and approval reviews to your address over SMTP, both only with verified TLS. Those messages pass through your mail providers and are usually not end-to-end encrypted. A message counts only when the receiving server's Authentication-Results field shows a DMARC pass, or a DKIM pass signed by your address's domain; this authenticates the domain, not a person or device. The app password is held by Branespace connections. It has not been run against a real mail account."
 }

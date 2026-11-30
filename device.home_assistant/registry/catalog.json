@@ -2,5 +2,5 @@
   "schema_version": 1,
   "plugin_id": "ai.branespace.device.home_assistant",
   "summary": "Read-only Home Assistant entity states, areas, devices and recent history as live records, with a device tile and a read tool.",
-  "description": "Independent plugin, not made or endorsed by the Home Assistant project. After you switch its data authority to Home Assistant, it reads your instance live with GET requests and one short WebSocket registry exchange to the one address you configure, using a long-lived token from a dedicated non-administrator Home Assistant user. It never changes anything in Home Assistant. Records are not stored in Branespace. R&D candidate; not yet run against a real Home Assistant instance."
+  "description": "Independent plugin, not made or endorsed by the Home Assistant project. After you switch its data authority to Home Assistant, it reads your instance live with GET requests and one short WebSocket registry exchange to the one address you configure, using a long-lived token from a dedicated non-administrator Home Assistant user. It never changes anything in Home Assistant. Records are not stored in Branespace. Not yet run against a real Home Assistant instance."
 }

@@ -518,8 +518,7 @@ you what it saw and asks, also when you ask for the export again.
   it connects, so connecting and any renewal of the sign-in count too, and a
   Run allows a limited number of commands. Only the sign-in in your own
   terminal waits about five minutes.
-- Channel routes are not supported, and Core cannot yet install packages from
-  the Registry.
+- Channel routes are not supported.
 - Newer mcporter versions or changes to Canva's server may rename options,
   tools or argument keys; the skill's commands may then fail until the skill
   is updated.

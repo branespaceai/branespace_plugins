@@ -492,8 +492,7 @@ after you agree.
   working session; there is no supported long-lived user token.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and Core cannot yet install packages
-  from the Registry.
+- Channel routes are not supported.
 
 ## Development
 

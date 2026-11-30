@@ -504,8 +504,7 @@ first and reads only what you need.
   characters in arguments. That is a Core matter, outside this plugin.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and Core cannot yet install packages from
-  the Registry.
+- Channel routes are not supported.
 - Newer gog versions may rename commands or flags; the exact allowlist would
   then refuse them (exit code 2) rather than run something else.
 

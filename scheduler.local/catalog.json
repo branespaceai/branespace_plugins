@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.scheduler.local",
+  "summary": "Run tasks once or on a recurring schedule in your time zone.",
+  "description": "Set hourly, daily, weekly or monthly schedules, or choose a single time. Branespace calculates the next occurrence locally and skips times missed while the computer was asleep or Core was stopped."
+}

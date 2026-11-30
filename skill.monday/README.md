@@ -486,8 +486,7 @@ reads of the board and the item show the same user, account, board and values.
   reset at midnight UTC; the skill never retries by itself.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and Core cannot yet install packages from
-  the Registry.
+- Channel routes are not supported.
 
 ## Development
 

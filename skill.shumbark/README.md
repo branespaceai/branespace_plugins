@@ -7,7 +7,7 @@ preview is pending. Choose Apply to keep the edit as one undo step, or Discard.
 In another conversation you can share a copied or exported scene description
 and paste the resulting JSON into the Studio's File > Apply Changes dialog.
 
-This is an R&D preview. Install it beside Shumbark Studio 3D, at the same
+Install this skill beside Shumbark Studio 3D, at the same
 version. It is a separate plugin because Branespace does not yet accept one
 plugin that is both a view application and a skill.
 

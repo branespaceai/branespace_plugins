@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.skill.shumbark",
-  "summary": "Teaches an Agent to propose changes to scenes in Shumbark Studio 3D, which you review and apply in the Studio (R&D).",
+  "summary": "Ask an agent to propose scene edits and review them in Shumbark Studio 3D.",
   "description": "Ask the Agent to model, light or restyle a Shumbark Studio 3D scene. In the Studio's conversation, the Agent can inspect the open document and stage a change in the viewports. Review it and choose Apply to keep it as one undo step, or Discard. For other conversations, copy or export a scene description and paste the resulting JSON into File > Apply Changes. The selected model receives scene details included in its conversation. Install the skill beside Shumbark Studio 3D at the same version."
 }

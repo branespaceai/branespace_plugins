@@ -528,8 +528,7 @@ stored tokens does not revoke the consent at Microsoft.
   longer. Subfolders below the top level cannot be listed.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and Core cannot yet install packages from
-  the Registry.
+- Channel routes are not supported.
 - Newer Himalaya versions may rename commands or options or change the
   configuration format; Himalaya then usually refuses the command (exit code
   2).

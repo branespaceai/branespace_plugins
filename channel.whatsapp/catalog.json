@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.channel.whatsapp",
-  "summary": "Talk with your Branespace Agent from your WhatsApp self-chat (R&D).",
-  "description": "Links the computer running Branespace as a WhatsApp linked device through the unofficial Baileys client, with no public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. It serves only your \"Message yourself\" chat, paired to a saved Agent Profile; any device linked to that account can message the Agent. Needs Node.js 22.13 or later, and a browser on that computer to show the QR code you scan with your phone. Messages pass through WhatsApp, which may restrict accounts using unofficial clients. Device keys are kept locally. R&D candidate: not verified with a live phone."
+  "summary": "Talk with your Branespace Agent from your WhatsApp self-chat.",
+  "description": "Links the computer running Branespace as a WhatsApp linked device through the unofficial Baileys client, with no public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. It serves only your \"Message yourself\" chat, paired to a saved Agent Profile; any device linked to that account can message the Agent. Needs Node.js 22.13 or later, and a browser on that computer to show the QR code you scan with your phone. Messages pass through WhatsApp, which may restrict accounts using unofficial clients. Device keys are kept locally. Not verified with a live phone."
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.channel.signal",
-  "summary": "Talk with your Branespace Agent from your own Signal Note to Self (R&D).",
-  "description": "Makes the computer running Branespace a linked device of your Signal account via signal-cli 0.14 or later, an unofficial client installed separately, with no public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. On Windows it needs signal-cli's JVM build and Java 25 or later. Only Note to Self is served: notes starting with !brane go to a saved Agent Profile; replies, status and one-use approvals return there via Signal. Any device on your account can send requests. Keys are kept in a private local folder; signal-cli can read all new messages. R&D candidate: not verified with a real signal-cli or phone."
+  "summary": "Talk with your Branespace Agent from your own Signal Note to Self.",
+  "description": "Makes the computer running Branespace a linked device of your Signal account via signal-cli 0.14 or later, an unofficial client installed separately, with no public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. On Windows it needs signal-cli's JVM build and Java 25 or later. Only Note to Self is served: notes starting with !brane go to a saved Agent Profile; replies, status and one-use approvals return there via Signal. Any device on your account can send requests. Keys are kept in a private local folder; signal-cli can read all new messages. Not verified with a real signal-cli or phone."
 }

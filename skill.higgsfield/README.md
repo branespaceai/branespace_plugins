@@ -23,8 +23,7 @@ This skill works with Higgsfield. It is not made or endorsed by Higgsfield.
 The name Higgsfield is used only to say what it works with. No Higgsfield
 logo or brand asset is included.
 
-Release status: an R&D candidate intended for the Branespace Registry; it is
-not published there yet, so for now it is installed from a local folder.
+Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
 Status: 0.1.0, written against Higgsfield's public developer documentation
 as of October 2026. R&D candidate: not yet run against a live Higgsfield

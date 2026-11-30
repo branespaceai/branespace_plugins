@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.channel.telegram",
-  "summary": "Talk with your Branespace Agent in a chat with your own Telegram bot (R&D).",
-  "description": "Pairs your private chat with your own Telegram bot to a saved Agent Profile, over outbound HTTPS long polling without a webhook or public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. Replies, status and one-use approvals return to the same chat; other people, groups and channels are ignored. Create a bot in BotFather for Branespace alone and paste its token; Branespace connections hold it. Bot chats pass through Telegram's cloud and are not end-to-end encrypted. R&D candidate: not verified with a live bot."
+  "summary": "Talk with your Branespace Agent in a chat with your own Telegram bot.",
+  "description": "Pairs your private chat with your own Telegram bot to a saved Agent Profile, over outbound HTTPS long polling without a webhook or public listener. Supports macOS, Linux and Windows; its tests pass on macOS and Linux, and it has not yet run on a real Windows computer. Replies, status and one-use approvals return to the same chat; other people, groups and channels are ignored. Create a bot in BotFather for Branespace alone and paste its token; Branespace connections hold it. Bot chats pass through Telegram's cloud and are not end-to-end encrypted. Not verified with a live bot."
 }

@@ -536,8 +536,7 @@ defaults to 16); a task usually needs two or three commands.
   refresh, which rewrites gog's keyring entry, shows a dialog.
 - The skill is instructions to the model, not enforcement: the approval
   dialog is the enforcement.
-- Channel routes are not supported, and Core cannot yet install packages from
-  the Registry.
+- Channel routes are not supported.
 - Newer gog versions may rename commands or flags; the exact allowlist would
   then refuse them (exit code 2) rather than run something else.
 

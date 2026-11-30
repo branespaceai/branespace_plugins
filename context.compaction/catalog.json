@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.context.compaction",
+  "summary": "Keep longer conversations within your model’s context window.",
+  "description": "Summarize older, settled parts of a conversation with the model selected in your profile. The original messages remain available in your workspace. Summarization can use additional model tokens."
+}

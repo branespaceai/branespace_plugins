@@ -432,8 +432,7 @@ outcome is unclear.
   around words and in code are fine.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and Core cannot yet install packages from
-  the Registry.
+- Channel routes are not supported.
 - Newer gh versions may rename commands, options or JSON fields; gh then
   fails with an error rather than doing something else.
 

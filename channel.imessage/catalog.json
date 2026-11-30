@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.channel.imessage",
+  "summary": "Talk to your Branespace agent in a paired iMessage chat.",
+  "description": "Connect a direct iMessage conversation through Messages on your Mac. Send requests, read replies, check progress and approve individual actions from the paired chat. Requires a Mac signed in to Messages and the imsg helper."
+}

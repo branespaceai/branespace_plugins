@@ -23,9 +23,7 @@ You choose Mailopoly yourself. This skill works with Mailopoly. It is not
 made or endorsed by Mailopoly. The name Mailopoly is used only to say what it
 works with.
 
-Release status: an R&D candidate intended for the Branespace Registry; Core
-cannot yet install packages from the Registry, so for now it is installed
-from a local folder.
+Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
 Status: R&D candidate 0.1.0, written against Mailopoly's public pages and
 unauthenticated metadata as of October 2026. R&D candidate: not yet run

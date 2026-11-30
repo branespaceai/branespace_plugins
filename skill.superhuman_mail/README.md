@@ -637,8 +637,7 @@ you ask for the draft again, the Agent runs the check first.
   allowed-tools list and the approval dialog are the enforcement.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and Core cannot yet install packages
-  from the Registry.
+- Channel routes are not supported.
 - Newer mcporter versions or changes to Superhuman's server may rename
   options, tools or argument keys; the skill's commands may then fail until
   the skill is updated.

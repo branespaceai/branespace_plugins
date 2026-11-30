@@ -16,9 +16,7 @@ pages and the script. It has no entrypoint, settings or capability, and
 installing it grants the Agent nothing. Core never imports or runs the
 script; only a computer command you approve does.
 
-Release status: an R&D candidate intended for the Branespace Registry; Core
-cannot yet install packages from the Registry, so for now it is installed from
-a local folder.
+Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
 Status: R&D candidate 0.1.0, written against Figma's REST API documentation
 as of October 2026. It has not been run against a live Figma account; see
