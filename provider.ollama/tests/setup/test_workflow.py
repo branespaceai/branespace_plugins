@@ -51,6 +51,8 @@ class WorkflowTests(unittest.TestCase):
         )
         self.stack = contextlib.ExitStack()
         self.addCleanup(self.stack.close)
+        self.home = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.object(Path, "home", return_value=self.home))
         self.stack.enter_context(patch.object(platforms, "host", return_value=("linux", "amd64")))
         self.stack.enter_context(
             patch.object(platforms, "destination", return_value=Path(plan()["install_path"]))
@@ -159,6 +161,31 @@ class WorkflowTests(unittest.TestCase):
         install.assert_called_once()
         start.assert_called_once()
         pull.assert_not_called()
+
+    def test_linux_download_uses_reviewed_home_space_and_removes_partial_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+
+            def interrupted_download(review, path, progress):
+                self.assertEqual(path.parent.parent, self.home)
+                self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+                path.write_bytes(b"incomplete")
+                raise network.SetupUnavailable()
+
+            with (
+                patch.object(tempfile, "tempdir", str(temporary)),
+                patch.object(inspection, "runtime_status", return_value=""),
+                patch.object(platforms, "existing_runtime", return_value=""),
+                patch.object(workflow, "download", side_effect=interrupted_download) as download,
+                patch.object(platforms, "install") as install,
+                self.assertRaises(network.SetupUnavailable),
+            ):
+                workflow.setup(setup_request(plan()), self.context)
+
+            download.assert_called_once()
+            install.assert_not_called()
+            self.assertEqual(list(self.home.iterdir()), [])
+            self.assertEqual(list(temporary.iterdir()), [])
 
     def test_changed_path_release_or_remote_model_never_effects(self):
         for key, value in (

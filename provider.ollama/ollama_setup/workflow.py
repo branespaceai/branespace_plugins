@@ -127,9 +127,13 @@ def setup(request, context):
                 size = plan["asset_bytes"] + sum(
                     max(0, plan[key]) for key in ("inference_bytes", "embedding_bytes")
                 )
-                if shutil.disk_usage(Path.home()).free < size:
+                home = Path.home()
+                if shutil.disk_usage(home).free < size:
                     raise SetupUnavailable()
-                with tempfile.TemporaryDirectory(prefix="branespace-ollama-download-") as temporary:
+                # Linux /tmp can be a small tmpfs separate from the reviewed home disk.
+                with tempfile.TemporaryDirectory(
+                    prefix=".branespace-ollama-download-", dir=home if system == "linux" else None
+                ) as temporary:
                     archive = Path(temporary) / plan["asset_name"]
                     download(plan, archive, progress)
                     runtime = platforms.install(plan, archive, progress)
