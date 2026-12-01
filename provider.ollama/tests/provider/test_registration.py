@@ -31,7 +31,7 @@ class OllamaRegistrationTests(unittest.TestCase):
     def test_ollama_manifest_declares_runtime_entrypoint_capability_and_settings(self) -> None:
         manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], OLLAMA_PLUGIN_ID)
-        self.assertEqual(manifest["version"], "0.1.32")
+        self.assertEqual(manifest["version"], "0.1.33")
         self.assertEqual(manifest["entrypoints"], {"python": "ollama_provider.runtime:register"})
         self.assertEqual(
             manifest["runtime_artifacts"],
