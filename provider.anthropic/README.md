@@ -2,14 +2,19 @@
 
 The connection’s reasoning effort can be overridden on a saved run profile. The plugin sends a selected effort when the Models API reports support for that level.
 
-Source version **0.1.3** implements `model.infer.v1`,
+Source version **0.1.4** implements `model.infer.v1`,
 `model.infer.contextual.v1` and `model.infer.structured.v1` using Anthropic's
 nonstreaming Messages API. Provider ID: `ai.branespace.provider.anthropic.default`.
 
-Create an Anthropic account connection and store `api_key` through Core's secret
-custody. Requests use the fixed `https://api.anthropic.com/v1` endpoint and
-`anthropic-version: 2023-06-01`. The optional historical `base_url` setting accepts
-only that endpoint or its origin. Arbitrary proxies and endpoints are rejected.
+In the Inference step, choose Anthropic, enter a workspace-scoped Developer API
+key from the Claude Console, leave **Base URL** at its default and click **Fetch
+models**. If editing a saved connection, re-enter the key when changing its
+settings. Choose a separate provider for embeddings.
+
+Core stores the key in its credential vault. The plugin uses fixed models and
+messages routes under `https://api.anthropic.com/v1` and sends
+`anthropic-version: 2023-06-01`. Existing connections can specify the origin,
+the versioned base or the official Messages URL, with or without a trailing slash.
 Prompts and attached content leave the device only through the admitted model
 capability and its current connection authority.
 
@@ -45,9 +50,8 @@ pipe conveys parent custody; Windows uses an explicit inherited native read hand
 while POSIX retains `pass_fds`. This is lifecycle custody, not a sandbox or a guarantee
 that a timed-out external request had no effect.
 
-This is R&D source, not an activated, published or release-qualified bundle. Tests
-use synthetic responses and disposable loopback HTTP servers; no paid Anthropic
-request has been made. Native Windows execution remains to be verified.
+The [official Registry](https://registry.branespace.ai/) lists published versions.
+Local tests use synthetic responses and disposable loopback HTTP servers.
 
 Focused tests (Core Python 3.14 and checkout on `PYTHONPATH`):
 

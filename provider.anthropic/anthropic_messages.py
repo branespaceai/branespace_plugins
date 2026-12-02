@@ -46,9 +46,11 @@ def require_model_id(value: object) -> str:
 def require_settings(value: object) -> None:
     if not isinstance(value, Mapping) or set(value) - {"base_url", "reasoning_effort"}:
         raise AnthropicProviderError("unsupported connection settings")
-    if value.get("base_url", "https://api.anthropic.com") not in (
+    endpoint = value.get("base_url", "https://api.anthropic.com")
+    if not isinstance(endpoint, str) or endpoint.removesuffix("/") not in (
         "https://api.anthropic.com",
         "https://api.anthropic.com/v1",
+        MESSAGES_URL,
     ):
         raise AnthropicProviderError("unsupported provider endpoint")
 

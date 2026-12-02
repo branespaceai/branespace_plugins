@@ -250,6 +250,35 @@ class AnthropicInferenceTests(unittest.TestCase):
 
 
 class AnthropicDiscoveryTests(unittest.TestCase):
+    def test_onboarding_urls_all_fetch_the_fixed_catalog(self):
+        query = SimpleNamespace(schema_id="model.provider_account_catalog.query.v1", max_models=7)
+        for endpoint in (None, "https://api.anthropic.com", "https://api.anthropic.com/v1", MESSAGES_URL):
+            spellings = (None,) if endpoint is None else (endpoint, endpoint + "/")
+            for value in spellings:
+                ctx = context()
+                if value is not None:
+                    ctx.require_bound_connection.return_value.settings = {"base_url": value}
+                with self.subTest(value=value), patch.object(
+                    provider, "run_anthropic_http_transport_process", return_value=json.dumps(catalog()).encode()
+                ) as transport:
+                    result = provider.resolve_catalog(query, ctx)
+                    self.assertEqual(result["models"][0]["model_id"], MODEL)
+                    self.assertEqual(transport.call_count, 1)
+                    self.assertEqual(transport.call_args.args[0].full_url, CATALOG_URL)
+                    self.assertEqual(transport.call_args.args[0].get_method(), "GET")
+
+    def test_unrecognized_urls_stop_before_reading_the_key(self):
+        query = SimpleNamespace(schema_id="model.provider_account_catalog.query.v1", max_models=7)
+        for value in ("https://other.invalid", MESSAGES_URL + "/unrecognized", MESSAGES_URL + "?q=1",
+                      "http://api.anthropic.com", "https://api.anthropic.com:444", [], ""):
+            ctx = context()
+            ctx.require_bound_connection.return_value.settings = {"base_url": value}
+            with self.subTest(value=value), patch.object(provider, "run_anthropic_http_transport_process") as transport:
+                with self.assertRaises(AnthropicProviderError):
+                    provider.resolve_catalog(query, ctx)
+                ctx.require_bound_connection.return_value.require_secret.assert_not_called()
+                transport.assert_not_called()
+
     def test_secretless_options_have_no_default_or_model_name_list(self):
         ctx = Mock()
         for model in (None, MODEL, "arbitrary-future-model-500"):
@@ -316,7 +345,7 @@ class AnthropicDiscoveryTests(unittest.TestCase):
         provider.register(ctx)
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["entrypoints"]["python"], "anthropic_provider:register")
-        self.assertEqual(manifest["version"], "0.1.3")
+        self.assertEqual(manifest["version"], "0.1.4")
         refs = manifest["capabilities"]["provides"][0]["contract_references"]
         self.assertEqual(
             {call.kwargs["contract_id"] for call in ctx.declare_provider_contract.call_args_list},
