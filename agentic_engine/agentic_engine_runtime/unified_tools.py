@@ -13,11 +13,11 @@ from agentic_engine_runtime.function_tools import _COLLECTION_GUIDANCE, _Functio
 from agentic_engine_runtime.model_context import (
     _ACTION_INSTRUCTION_START,
     _COMPLETION_FINALIZER_PREFIX,
-    _ENV_LAUNCHER_INSTRUCTION,
     DEFAULT_PLANNING_GUIDANCE,
     DEFAULT_RESPONSE_GUIDANCE,
     _configured_guidance,
     _planning_input_blocks,
+    _shell_guidance,
 )
 from agentic_engine_runtime.sequential import (
     _computer_request,
@@ -194,13 +194,9 @@ class _UnifiedFunctionTools(_FunctionTools):
             instruction += "\n[Branespace response guidance]\n" + response + "\n"
         # Reuse exactly the existing provider-free facts; legacy action prose is not released.
         _, facts = _planning_input_blocks(context)
-        if any(
-            isinstance(predicate, Mapping)
-            and predicate.get("predicate_kind") == "exact_executable"
-            and predicate.get("executable") == "/usr/bin/env"
-            for predicate in context.computer_plan.get("approved_predicates", ())
-        ):
-            instruction += " " + _ENV_LAUNCHER_INSTRUCTION
+        shell_guidance = _shell_guidance(context.computer_plan)
+        if shell_guidance:
+            instruction += " " + shell_guidance
         completion = (
             _COMPLETION_FINALIZER_PREFIX.replace(
                 "ordered assistant-action/tool-result transcript",

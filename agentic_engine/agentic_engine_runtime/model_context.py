@@ -81,6 +81,18 @@ _ENV_LAUNCHER_INSTRUCTION = (
     "advertised-shell permission or broader authority from this explanation. "
 )
 
+_POWERSHELL_FLAGS = ("-NoLogo", "-NoProfile", "-NonInteractive", "-Command")
+_POWERSHELL_INSTRUCTION = (
+    "For the advertised Windows PowerShell Desktop shell, copy its exact executable and "
+    "the plan's approved_cwd into the computer request. Use five literal arguments: "
+    '["-NoLogo","-NoProfile","-NonInteractive","-Command","<complete PowerShell script>"]. '
+    "Write the entire intended script in that final string, preserving its quotes, Unicode "
+    "and empty string literals. Leave command-line quoting to the host. This shell can run "
+    "arbitrary code. Each proposal needs per-operation review of the executable, working "
+    "directory and full arguments. If you cannot show the intended script directly, explain "
+    "the limitation. Never substitute encoded commands, script files or another launcher. "
+)
+
 _IMAGE_GENERATION_ACTION_INSTRUCTION = (
     "The bound image-generation operation creates one original raster image from a textual "
     "description and retains the result in Run-scoped Core custody. Preserve an explicitly "
@@ -358,6 +370,63 @@ def _instruction_blocks(context: Any) -> tuple[dict[str, str], ...]:
     return (*instructions, *operation_context)
 
 
+def _powershell_predicate(plan):
+    return next(
+        (
+            predicate
+            for predicate in plan.get("approved_predicates", ())
+            if isinstance(predicate, Mapping)
+            and predicate.get("predicate_kind") == "advertised_shell"
+            and predicate.get("shell_profile_id") == "shell.windows.powershell.desktop.v1"
+        ),
+        None,
+    )
+
+
+def _reviewable_powershell(plan, predicate):
+    """Core validates both absolute paths. Match its advertised identities verbatim."""
+    descriptor = plan.get("safe_resource_descriptor")
+    cwd = plan.get("approved_cwd")
+    executable = predicate.get("executable")
+    revision = predicate.get("executable_revision")
+    if not (
+        isinstance(descriptor, Mapping)
+        and descriptor.get("platform_family") == "windows"
+        and isinstance(cwd, str)
+        and cwd
+        and isinstance(executable, str)
+        and executable
+        and isinstance(revision, str)
+        and revision.startswith("sha256:")
+        and len(revision) == 71
+        and all(char in "0123456789abcdef" for char in revision[7:])
+        and predicate.get("dialect_id") == "shell.powershell.desktop.v1"
+        and predicate.get("arbitrary_shell_script") is True
+        and predicate.get("approval_requirement") == "per_operation"
+    ):
+        return False
+    fields = ("shell_profile_id", "executable", "executable_revision", "dialect_id")
+    return any(
+        isinstance(profile, Mapping) and all(profile.get(key) == predicate[key] for key in fields)
+        for profile in descriptor.get("shell_profiles", ())
+    )
+
+
+def _shell_guidance(plan):
+    advice = ""
+    if any(
+        isinstance(predicate, Mapping)
+        and predicate.get("predicate_kind") == "exact_executable"
+        and predicate.get("executable") == "/usr/bin/env"
+        for predicate in plan.get("approved_predicates", ())
+    ):
+        advice += _ENV_LAUNCHER_INSTRUCTION
+    powershell = _powershell_predicate(plan)
+    if powershell is not None and _reviewable_powershell(plan, powershell):
+        advice += _POWERSHELL_INSTRUCTION
+    return advice
+
+
 def _planning_input_blocks(
     context: Any,
     planning_instruction: str = _ACTION_INSTRUCTION_PREFIX,
@@ -374,14 +443,7 @@ def _planning_input_blocks(
     action_instruction = planning_instruction + _COMPUTER_ACTION_INSTRUCTION
     if native_function_tools:
         action_instruction += _COMPUTER_WITH_FUNCTION_TOOLS
-    action_instruction += _BOUND_COMPUTER_GUIDANCE
-    if any(
-        isinstance(predicate, Mapping)
-        and predicate.get("predicate_kind") == "exact_executable"
-        and predicate.get("executable") == "/usr/bin/env"
-        for predicate in plan.get("approved_predicates", ())
-    ):
-        action_instruction += _ENV_LAUNCHER_INSTRUCTION
+    action_instruction += _BOUND_COMPUTER_GUIDANCE + _shell_guidance(plan)
     if image_generation_available:
         action_instruction += _IMAGE_GENERATION_ACTION_INSTRUCTION
     if web_search_available:

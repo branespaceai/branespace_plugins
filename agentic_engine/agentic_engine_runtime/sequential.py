@@ -15,6 +15,7 @@ from agentic_engine_runtime.model_context import (
     _INVALID_COMPLETION_INSTRUCTION,
     _INVALID_REVIEW_INSTRUCTION,
     _MEMORY_CONTEXT_INSTRUCTION,
+    _POWERSHELL_FLAGS,
     _VISUAL_INPUT_REVIEW,
     _WEB_EVIDENCE_GUIDANCE,
     _completion_finalizer_blocks,
@@ -26,6 +27,8 @@ from agentic_engine_runtime.model_context import (
     _operation_workspace_blocks,
     _plain_json,
     _planning_input_blocks,
+    _powershell_predicate,
+    _reviewable_powershell,
     _web_search_available,
 )
 
@@ -136,6 +139,30 @@ def _validated_final_output(value: Any) -> tuple[dict[str, str], ...]:
         return _validated_output({"output": tuple(value)})
     except RuntimeError:
         raise RuntimeError("agent strategy model action is invalid.") from None
+
+
+def _require_visible_powershell_request(plan: Mapping, request: Mapping) -> None:
+    powershell = _powershell_predicate(plan)
+    if powershell is None:
+        return
+    executable = request["executable"]
+    if executable != powershell.get("executable") and any(
+        isinstance(other, Mapping) and other.get("executable") == executable
+        for other in plan["approved_predicates"]
+    ):
+        return
+    arguments = request["arguments"]
+    if (
+        _reviewable_powershell(plan, powershell)
+        and executable == powershell["executable"]
+        and request["cwd"] == plan["approved_cwd"]
+        and len(arguments) == 5
+        and tuple(arguments[:4]) == _POWERSHELL_FLAGS
+        and arguments[4].strip() not in {"", "-"}
+        and not any(char == "\x00" or unicodedata.category(char) == "Cs" for char in arguments[4])
+    ):
+        return
+    raise RuntimeError("agent strategy requires a visible, reviewable PowerShell request.")
 
 
 def _computer_request(value: Any) -> dict[str, Any]:
@@ -880,6 +907,7 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
             completed_moves += 1
             continue
         if action == "computer.execute":
+            _require_visible_powershell_request(context.computer_plan, action_value)
             if computer_moves >= computer_allowance:
                 raise RuntimeError("agent strategy computer allowance is insufficient.")
             operation_ordinal = computer_moves + 1

@@ -11,7 +11,7 @@ current behavior and development boundary.
 
 ## What it provides
 
-Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.47`).
+Plugin identity: `ai.branespace.core.agentic_engine` (`0.3.48`).
 
 | Provider | Capability | Execution profile |
 | --- | --- | --- |
@@ -82,6 +82,12 @@ planning Move, and the finalizer Move before dispatching an effect. If omitted,
 the plugin imposes no private Move ceiling; the admitted computer allowance,
 approved predicates, operation lifetime, and bound roles still constrain
 execution.
+
+When a Run binds the advertised Windows PowerShell Desktop dialect for per-operation
+review, the Engine proposes the exact executable and working directory from the bound
+plan. The proposal carries `-NoLogo`, `-NoProfile`, `-NonInteractive`, `-Command`,
+and the complete script as five literal arguments. The user reviews each proposal
+before Core can dispatch it.
 
 The optional `preferred_computer_allowance` setting is a positive integer owned
 by this engine. It has no implicit numeric default. When it exceeds the allowance
@@ -284,7 +290,7 @@ and predecessor-release assertions against its recorded Core revision.
 `scripts/verify.py` has two release tiers with explicit test inventories. The
 Git checkouts for the Engine, Context Compaction, OpenAI, and Ollama must be clean, including ignored files and bytecode. Each tier checks the exact test count, requires every case to pass, and runs Ruff lint and format checks.
 
-The source tier runs 251 tests against one exact, clean Core checkout. Release qualification
+The source tier runs 255 tests against one exact, clean Core checkout. Release qualification
 supplies its frozen runtime commit through `--core-commit`. Omitting this option
 selects the tested development baseline in `acceptance/adr123-core-baseline.json`.
 
