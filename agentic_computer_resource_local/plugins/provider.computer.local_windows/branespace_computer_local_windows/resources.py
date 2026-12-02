@@ -11,6 +11,7 @@ from branespace.plugin_api.contracts.computer.trusted_host_v1 import (
 )
 
 from .principal import observe_native_host
+from .shell import inbox_powershell_profiles
 
 
 def resolve_local_windows_current_user_resource():
@@ -25,7 +26,7 @@ def resolve_local_windows_current_user_resource():
         platform_release=release,
         platform_build=build,
         architecture=architecture,
-        shell_profiles=(),
+        shell_profiles=inbox_powershell_profiles(),
         principal_class="current_user",
         trust_class="trusted_host",
         containment="none",

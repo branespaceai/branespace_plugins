@@ -3,12 +3,18 @@
 Native one-attempt mechanics for the Accepted ADR-122 Windows CreateProcessW
 contract. First-party source is AGPL-3.0-only under the repository LICENSE.
 
-The candidate has an installable source manifest and seven declared runtime
-artifacts. Real Core startup, installation, activation, command approval,
-execution and restart have passed on the native test host. The same lifecycle
+Version 0.1.3 adds an optional Windows PowerShell Desktop profile. The provider
+reads the inbox executable under the native Windows system directory, verifies
+its PE product metadata, and identifies the observed bytes by SHA-256. Discovery
+starts no process. Core binds the exact path, revision and dialect to the
+selected resource. If the inbox image is unavailable, the resource can still
+serve explicit executable requests.
+
+Earlier direct-executable R&D covered Core startup, installation, activation,
+command approval, execution and restart on the native test host. The same lifecycle
 passed after acquisition from a disposable TUF-signed HTTP repository, including
 offline receipt reconciliation and two fresh approvals in the real Windows
-console. It has not been published to the Registry or release-qualified.
+console.
 
 The runner passes an explicit application path and Core's MSVCRT command-line
 renderer to CreateProcessW, provides EOF stdin and a sealed environment, and

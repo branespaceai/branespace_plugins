@@ -48,6 +48,7 @@ PLATFORM_RUNTIME_FILES = {
         "principal.py",
         "resources.py",
         "runtime.py",
+        "shell.py",
     ),
 }
 PLATFORM_MANIFESTS = {
