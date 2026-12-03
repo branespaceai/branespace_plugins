@@ -21,9 +21,13 @@ def host():
     system = {"Darwin": "macos", "Windows": "windows", "Linux": "linux"}.get(
         platform.system(), "unsupported"
     )
-    arch = {"aarch64": "arm64", "arm64": "arm64", "AMD64": "amd64", "x86_64": "amd64"}.get(
-        platform.machine(), "unsupported"
-    )
+    arch = {
+        "aarch64": "arm64",
+        "arm64": "arm64",
+        "ARM64": "arm64",
+        "AMD64": "amd64",
+        "x86_64": "amd64",
+    }.get(platform.machine(), "unsupported")
     if arch == "unsupported":
         system = "unsupported"
     if system == "macos" and int(platform.mac_ver()[0].split(".")[0]) < 14:
