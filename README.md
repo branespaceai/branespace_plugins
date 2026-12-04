@@ -4,7 +4,7 @@
 [![Plugin SDK documentation](https://img.shields.io/badge/Plugin_SDK-Documentation-246782)](https://docs.branespace.ai/sdk-today)
 [![License AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-61368c)](LICENSE)
 
-These are the official plugin sources for Branespace. A plugin can connect an agent to a model, give it a tool or skill, or add an application to the Web Shell. For example, a conversation can show an interactive CRM chart and a 3D scene side by side. Each plugin declares its capabilities in its own `plugin.json`.
+These are the official plugin sources for Branespace. Any part of your software can be delivered as a plugin. Once installed and activated, it is part of the larger system and connected to the AI stack, on a personal computer or in a team deployment. A plugin can connect an agent to a model, give it a tool or skill, or add an application to the Web Shell. For example, a conversation can show an interactive CRM chart and a 3D scene side by side. Each plugin declares its capabilities in its own `plugin.json`.
 
 [Browse plugin releases](https://registry.branespace.ai/plugins)
 
