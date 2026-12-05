@@ -333,10 +333,7 @@ the review prints as `timezone`.
 
 SKILL.md's template restates the review in one answer of at most about
 5,000 characters: the old agenda only as its length and first characters,
-and the new text once. Core refuses to start a turn when the turn before it,
-user text plus answer, holds more than 12,000 characters, so a user message
-of more than about 7,000 characters in the turn of the agreement could stop
-the user's next message. The write comes only in a later turn, after the
+and the new text once. The write comes only in a later turn, after the
 user's explicit yes.
 
 ## 11. Create the agreed meeting
@@ -458,7 +455,7 @@ stdout holds two lines: the script's own line, then the result;
 saved. A refusal by the prefix checks prints only the result line.
 
 ```text
-{"event": "script", "name": "zoom_rest.py", "version": "0.1.0", "sha256": {"zoom_fetch.py": "...", "zoom_model.py": "...", "zoom_rest.py": "...", "zoom_review.py": "...", "zoom_signin.py": "...", "zoom_store.py": "...", "zoom_write.py": "..."}}
+{"event": "script", "name": "zoom_rest.py", "version": "0.2.0", "sha256": {"zoom_fetch.py": "...", "zoom_model.py": "...", "zoom_rest.py": "...", "zoom_review.py": "...", "zoom_signin.py": "...", "zoom_store.py": "...", "zoom_write.py": "..."}}
 {"schema": "branespace.skill.zoom.result.v1", "command", "status": "ok", "exit": 0, "calls": [{"endpoint", "status"}], "untrusted", "data", "coverage", "next", "next_status", "truncated"}
 {"schema", "command", "status": "error", "exit", "calls", "untrusted": false, "error": {"code", "message", ...}, "truncated": false}
 ```

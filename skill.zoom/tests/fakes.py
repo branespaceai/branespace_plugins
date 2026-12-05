@@ -460,7 +460,7 @@ class ScriptTestCase(unittest.TestCase):
         self.assertEqual(secret_fragments(text), [], "no piece of a secret is printed")
         self.assertNotIn(FAKE_KEY, text)
         if event:
-            first = {"event": "script", "name": "zoom_" + name + ".py", "version": "0.1.0"}
+            first = {"event": "script", "name": "zoom_" + name + ".py", "version": "0.2.0"}
             self.assertEqual(json.loads(lines[0]), dict(first, sha256=digests()))
         envelope = json.loads(lines[-1])
         self.assertEqual(envelope["schema"], "branespace.skill.zoom.result.v1")

@@ -84,7 +84,7 @@ class TranscriptTests(ScriptTestCase):
             download["headers"],
             {
                 "Accept-Encoding": "identity",
-                "User-Agent": "branespace-skill-zoom/0.1.0",
+                "User-Agent": "branespace-skill-zoom/0.2.0",
                 "Authorization": "Bearer " + FAKE_ACCESS,
             },
         )

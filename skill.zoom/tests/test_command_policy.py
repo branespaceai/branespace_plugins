@@ -144,8 +144,6 @@ SENTINELS = {
         "The bytes are kept nowhere.",
         "every other host is refused before any connection and named (`download_refused`)",
         "Uses the read app and changes nothing in Zoom.",
-        "a user message of more than about 7,000 characters in the turn of the agreement could stop the"
-        " user's next message",
         "The write uses the write app only, never a Server-to-Server app (`credential_route`)",
         "The receipt, saved durably before anything is sent",
         "Exactly one request, never retried",
@@ -485,7 +483,7 @@ class DocumentTests(unittest.TestCase):
 
 class AgreementTests(WriteTestCase):
     """SKILL.md's agreement, filled with the longest values the scripts allow, stays short enough
-    for Core's 12,000-character limit on the turn after it."""
+    to check in one reply."""
 
     def template(self):
         (block,) = fenced_blocks(read_text(SKILL_MD), "text")
