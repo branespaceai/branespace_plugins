@@ -71,7 +71,7 @@ class AttachmentTextTests(ScriptTestCase):
         self.assertEqual(connection["target"], "/a/b/notes.txt?sig=fake-signature-for-tests")
         self.assertEqual(
             connection["headers"],
-            {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-asana/0.1.0"},
+            {"Accept-Encoding": "identity", "User-Agent": "branespace-skill-asana/0.2.0"},
         )
         self.assertTrue(connection["closed"])
         self.assertNotIn(FAKE_PAT, json.dumps(connection))

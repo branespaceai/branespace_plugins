@@ -1,4 +1,4 @@
-"""Read-only Asana REST client of the Branespace asana skill, 0.1.0. Stdlib only.
+"""Read-only Asana REST client of the Branespace asana skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B asana_rest.py COMMAND --name=value ... on Python 3.9 or
 later (commands.md). It reads the user's private credential and policy files and contacts only
@@ -21,7 +21,7 @@ try:
 except ImportError:  # not POSIX: the self-check refuses with unsupported_platform
     pwd = None
 
-VERSION, SCHEMA = "0.1.0", "branespace.skill.asana.result.v1"
+VERSION, SCHEMA = "0.2.0", "branespace.skill.asana.result.v1"
 USER_AGENT, API_ROOT = "branespace-skill-asana/" + VERSION, "https://app.asana.com/api/1.0"
 TOKEN_INFO_URL = "https://app.asana.com/-/token_info"
 OAUTH_TOKEN_URL = "https://app.asana.com/-/oauth_token"
@@ -66,7 +66,7 @@ ERRORS = {
     "premium_required": (4, "Asana says this needs a paid plan."),
     "legal_blocked": (4, "Asana refused the request for legal reasons."),
     "scope_excess": (4, "The OAuth token holds scopes beyond the read scopes; nothing was read."),
-    "refresh_rotated": (4, "Asana returned a new refresh token, which 0.1.0 cannot keep."),
+    "refresh_rotated": (4, "Asana returned a new refresh token, which the skill cannot keep."),
     "sign_in_refused": (4, "Asana refused the code or the app credentials; nothing was saved."),
     "outside_allowlist": (5, "The object is outside the policy's allowlists; nothing is shown."),
     "not_found": (6, "Asana returned no object with this id."),

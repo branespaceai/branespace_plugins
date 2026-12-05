@@ -19,6 +19,7 @@ from tests.support import (
     SKILL_DIR,
     SKILL_FILES,
     SKILL_MD,
+    STALE_PLATFORM_PHRASES,
     normalized,
     read_text,
 )
@@ -120,8 +121,9 @@ class StructureTests(unittest.TestCase):
 
     def test_document_budgets(self) -> None:
         """The design's line budgets (section 10.1); setup.md, README.md and AGENTS.md were raised
-        by 10, 20 and 5 lines for the review's OAuth scope, rotation and retention facts."""
-        for path, lines in ((SKILL_MD, 240), (SKILL_DIR / "commands.md", 340), (SAFETY_MD, 170)):
+        by 10, 20 and 5 lines for the review's OAuth scope, rotation and retention facts, and
+        SKILL.md by 2 on 2026-12-05 for the Windows computer resource fact."""
+        for path, lines in ((SKILL_MD, 242), (SKILL_DIR / "commands.md", 340), (SAFETY_MD, 170)):
             self.assertLessEqual(read_text(path).count("\n"), lines, path.name)
         for path, lines in ((SETUP_MD, 160), (README_MD, 520), (AGENTS_MD, 195)):
             self.assertLessEqual(read_text(path).count("\n"), lines, path.name)
@@ -158,7 +160,7 @@ class WordingTests(unittest.TestCase):
         for text in (
             "on macOS",
             "this computer",
-            "Core's computer resource runs on macOS and Linux",
+            "Core's computer resource runs on macOS, Linux and Windows",
         ):
             self.assertNotRegex(text, _DEVICE_WORDING)
         for text in ("Core's computer resource is " + _OS + "-only today.", "only on " + _OS):
@@ -167,11 +169,13 @@ class WordingTests(unittest.TestCase):
         self.assertNotRegex("This script runs only on " + _OS + " or Linux.", _SINGLE_PLATFORM)
 
     def test_platform_status_is_stated_plainly(self) -> None:
-        """macOS and Linux have a computer resource, Windows none, and Linux is untested."""
+        """Windows has a computer resource but cannot run these commands; Linux is untested."""
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON, AGENTS_MD):
             text = normalized(read_text(path)).replace("`", "")
             for phrase in PLATFORM_PHRASES:
                 self.assertIn(phrase.replace("`", ""), text, path.name)
+            for phrase in STALE_PLATFORM_PHRASES:
+                self.assertNotIn(phrase, text, path.name)
         self.assertIn(
             "On Linux it is the distribution's python3 package.", normalized(read_text(SETUP_MD))
         )

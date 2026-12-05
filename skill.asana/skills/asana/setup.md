@@ -58,7 +58,7 @@ and a task's memberships, since Asana says an endpoint without a scope needs
 Full permissions, names no scope for sections, and ties a task's
 `memberships` field, which every command that reads a task requests, to
 `project_sections:read`, a scope it does not offer; and whether Asana
-rotates the refresh token, which 0.1.0 cannot keep. If the console refuses
+rotates the refresh token, which the skill cannot keep. If the console refuses
 the redirect, or `sections` or a command that reads a task fails with exit
 code 4, `forbidden`, for an object the account can open in Asana, the user
 takes the personal access token of step 3b instead. On `refresh_rotated`

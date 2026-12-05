@@ -15,7 +15,7 @@ import socket
 import ssl
 import urllib.parse
 
-# Exact download hosts. Empty in 0.1.0: Asana documents no real host, so every download is
+# Exact download hosts. Empty: Asana documents no real host, so every download is
 # refused with the host's name until an owner decision adds exact hosts after a live check.
 DOWNLOAD_HOSTS = frozenset()
 MAX_URL, MAX_FILE, MAX_ANSWERS, READ_CHUNK, TIMEOUT = (16384, 5 * 1024 * 1024, 32, 65536, 25)
