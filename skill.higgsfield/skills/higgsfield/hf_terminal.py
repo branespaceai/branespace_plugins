@@ -1,4 +1,4 @@
-"""The user's own terminal steps of the Branespace higgsfield skill, 0.1.0. Stdlib only.
+"""The user's own terminal steps of the Branespace higgsfield skill. Stdlib only.
 
 Run only in the user's own terminal (setup.md): signin saves the user's Higgsfield key in the
 operating system's credential store after one status read of a request that does not exist;
@@ -16,7 +16,7 @@ import select
 import sys
 import warnings
 
-NAME, VERSION = "hf_terminal.py", "0.1.0"
+NAME, VERSION = "hf_terminal.py", "0.2.0"
 WORDS = USER_WORDS = ("signin", "signout", "caps", "resolve")
 REPLAY_WINDOW, MAX_REPLAYS, RESOLVE_ANSWER_SECONDS = 3600, 3, 120
 

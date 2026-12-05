@@ -1,4 +1,4 @@
-"""The estimate of the Branespace higgsfield skill, 0.1.0. Stdlib only.
+"""The estimate of the Branespace higgsfield skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B hf_review.py estimate ... (commands.md), from a turn's
 work folder with that turn's own script copy. It asks Higgsfield to price the exact settings
@@ -14,7 +14,7 @@ import json
 import os
 import sys
 
-NAME, VERSION = "hf_review.py", "0.1.0"
+NAME, VERSION = "hf_review.py", "0.2.0"
 WORDS, TURN_WORDS = ("estimate",), ("estimate",)
 REVIEW_SECONDS, DUPLICATE_WINDOW, LAST_CHECK_WINDOW = 900, 3600, 3600
 

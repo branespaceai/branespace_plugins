@@ -47,7 +47,7 @@ CONSENT = (
 )
 HEADERS = {"Accept": "application/json", "Accept-Encoding": "identity"}
 HEADERS.update(
-    {"Content-Type": "application/json", "User-Agent": "branespace-skill-higgsfield/0.1.0"}
+    {"Content-Type": "application/json", "User-Agent": "branespace-skill-higgsfield/0.2.0"}
 )
 HEADERS["Authorization"] = "Key " + S.FAKE_KEY_ID + ":" + S.FAKE_SECRET
 DATA_KEYS = sorted(
@@ -388,7 +388,8 @@ class ConsentTests(ResolveCase):
     def test_the_typed_receipt_id_is_required(self):
         rid = self.blocked()
         before = self.receipt(rid)
-        for typed in ("0123456789abcdef", rid.upper(), "replay", ""):
+        # A random ID may be all digits, so its upper case can equal it: skip that case.
+        for typed in [t for t in ("0123456789abcdef", rid.upper(), "replay", "") if t != rid]:
             with self.subTest(typed=typed):
                 steps = (net.estimate_reply("0.035"), net.submit_reply(OTHER))
                 result = self.resolve(rid, *steps, answers=["replay", typed, "replay"])

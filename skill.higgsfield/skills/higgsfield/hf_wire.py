@@ -19,7 +19,7 @@ import socket
 import ssl
 import urllib.parse
 
-VERSION, API_HOST = "0.1.0", "api.higgsfield.ai"
+VERSION, API_HOST = "0.2.0", "api.higgsfield.ai"
 API_ORIGIN, USER_AGENT = "https://" + API_HOST, "branespace-skill-higgsfield/" + VERSION
 JSON_TYPE, MAX_REQUESTS, MAX_RESPONSE, MAX_ERROR_BODY = "application/json", 17, 1048576, 16384
 SOCKET_TIMEOUT, CONNECT_TIMEOUT, MIN_SECONDS, READ_CHUNK = 15, 5, 15, 65536

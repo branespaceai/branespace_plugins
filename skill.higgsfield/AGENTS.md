@@ -147,11 +147,23 @@
   message per error code, nothing on stderr outside the terminal dialogs.
   The README's ten `SHA-256` lines match the shipped files (tested), so any
   script change also changes the README and the version.
-- **Release status.** Owner decision O7: an R&D candidate intended for the
-  Branespace Registry. `README.md` and `catalog.json` each carry the one
-  release-status sentence that `tests/higgsfield_harness/support.py` pins
-  (P8), and name the Registry nowhere else; both also carry P1 to P9.
-  Change all of them together.
+- **Release status.** Owner decision O7 made this an R&D candidate intended
+  for the Branespace Registry, and it is now in Core's 0.1.0 Registry lock
+  (`docs/release/locks/0.1.0/official-plugin-archives.json`, line 1:
+  `ai.branespace.skill.higgsfield` 0.1.0). Since the owner's catalog rewrite
+  of 2026-11-30, `catalog.json` carries no release status and names no
+  Registry: its description is the head and P1 to P7 and P9 that
+  `tests/higgsfield_harness/support.py` pins, in that order. `README.md`
+  carries those sentences and P8, its one install sentence and the only
+  place it names the Registry. Change all of them together.
+- **Approval choice.** Since Core commit `73677b440` (2026-11-25) the
+  approval dialog offers "Approve once", "Allow for this request" and
+  "Deny"; "Allow for this request" lets the identical command, with the
+  same arguments and folder, run again without asking until the prompt
+  finishes (Core `.github/SECURITY.md:244-245`). Added on 2026-12-04: the
+  README names the three choices, and SKILL.md asks the user to choose
+  "Approve once" for every `hf_write.py` command, never "Allow for this
+  request", so that no generation or cancel runs twice on one approval.
 - **Owner decisions.** O1 a wider fixed set of models; O2 estimate and caps;
   O3 every platform's own store; O4 a results folder and attach on request;
   O5 the placeholder estimate; O6 the six profiles; O7 Registry R&D; O8 the
@@ -177,13 +189,15 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Core's local computer resource runs on macOS. Its Linux and Windows computer
-  resources are R&D candidates that start only on the exact environments they
-  were tested on: the Linux one on two container runtimes, neither known to
-  provide the /usr/bin/python3 that this skill's Agent commands need, and the
-  Windows one on Windows Server 2025; Agent turns admit only the executable
-  /usr/bin/env, which Windows does not have. So this skill's Agent commands
-  are supported only on macOS today; on Linux and Windows only its terminal
-  steps are.
+  resources start only on their supported environments: the Linux one,
+  which has not yet run this skill's Agent commands, where Branespace
+  runs on a Python build it has verified, and the Windows one on Windows 10
+  or later or Windows Server 2016 or later, on x86-64 or ARM64 and not on a
+  domain controller, tested only on Windows Server 2025. There a conversation
+  may run only Windows PowerShell commands, each approved on its own, not the
+  /usr/bin/env commands this skill uses. So this skill's Agent commands are
+  supported only on macOS today; on Linux and Windows only its terminal steps
+  are.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory
   and 1,000 lines per file; every script under 64 KiB within its line budget
   (`hf_model.py`, `hf_store.py` 950, `hf_rest.py` 900, `os_vault.py` 850,
@@ -203,6 +217,19 @@
 Checked read-only against Core commit `051f5bbd` (re-checked at `f7716749`).
 Paths are under `branespace/` unless they start with `shell/` or `docs/`.
 
+2026-12-05: the dated corrections below were checked against Core
+`278569a48`. The Windows facts in the invariants come from Core `73695ea44`
+(2026-10-13, native Windows computer execution), `2b924ca60` and
+`f03817206` (2026-12-02, Windows PowerShell commands reviewed in a
+conversation), and the Windows provider in the plugins repository,
+`agentic_computer_resource_local/plugins/provider.computer.local_windows`
+(added in `a6c374e` on 2026-10-13): `principal.py:209-216` refuses any
+Windows but NT 10.0 or later, a workstation or server edition but not a
+domain controller (product type 1 or 3), and a native x86-64 or ARM64
+process, and `README.md:27-28` names the only test host, Windows Server
+2025 Standard, build 26100, x86-64. Windows 10 and Windows Server 2016 are
+the first releases that report NT 10.0, an outside fact not checked here.
+
 - Agent turns admit exactly `/usr/bin/env`, per operation, with the turn's
   `work` folder as cwd
   (`app/services/agents/sessions/runtime/sequential_runtime.py:401-410`).
@@ -216,6 +243,10 @@ Paths are under `branespace/` unless they start with `shell/` or `docs/`.
 - The newest earlier turn, user text plus answer, may hold at most 12,000
   characters, or the next turn does not start
   (`kernel/domain/agents/sessions/history_contracts.py:16`).
+- 2026-12-05 correction to the record above: since Core commit 305c0dd10
+  (2026-10-25) earlier turns have no fixed size limit; Core replaces them
+  with a summary when a conversation outgrows the model's context budget
+  (`kernel/domain/agents/sessions/history_contracts.py:1-5`, `:19-27`).
 - Skill reads: at most 32 per Run, 64 KiB each, 256 KiB in total; each skill
   copy is `inputs/skill-<uuid4 hex>`, files 0600, folder 0700
   (`app/services/extensions/management/skills/run_resources.py`,

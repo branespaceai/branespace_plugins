@@ -857,7 +857,7 @@ class SealedProcessTests(unittest.TestCase):
         }
         self.assertEqual(
             lines[0],
-            {"event": "script", "name": "hf_rest.py", "version": "0.1.0", "sha256": digests},
+            {"event": "script", "name": "hf_rest.py", "version": "0.2.0", "sha256": digests},
         )
         self.assertEqual(sorted(lines[0]["sha256"]), sorted(S.SCRIPT_FILES), "all ten files")
         data = lines[1]["data"]

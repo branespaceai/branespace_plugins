@@ -1,4 +1,4 @@
-"""Pure rules of the Branespace higgsfield skill, 0.1.0: option values, prompt rules, money,
+"""Pure rules of the Branespace higgsfield skill: option values, prompt rules, money,
 canonical JSON, keyed digests, stamps and codes, the scrub, the reflection checks, the status
 projection, media magic and dimensions, the key format and the stored value, and fixed texts.
 
@@ -18,7 +18,7 @@ import math
 import re
 import unicodedata
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 CENT, MAX_USD_CEILING = decimal.Decimal("0.01"), decimal.Decimal("5.00")
 USD_LIMIT, CREDITS_LIMIT = decimal.Decimal("1000"), decimal.Decimal("1000000")
 PROMPT_MIN, PROMPT_MAX, PROMPT_MAX_BYTES, PROMPT_MAX_LINES = 3, 2000, 7000, 20

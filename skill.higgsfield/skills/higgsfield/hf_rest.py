@@ -1,5 +1,5 @@
 """Status, save, attach, receipts and check, and the shared runtime of the Branespace higgsfield
-skill, 0.1.0. Stdlib only.
+skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B hf_rest.py COMMAND --name=value ... (commands.md). It reads
 the status of a recorded request, lists receipts and the setup without a network request, and
@@ -20,7 +20,7 @@ try:
 except ImportError:  # not POSIX: only hf_terminal.py runs there, without pwd
     pwd = None
 
-VERSION, SCHEMA, NAME = "0.1.0", "branespace.skill.higgsfield.result.v1", "hf_rest.py"
+VERSION, SCHEMA, NAME = "0.2.0", "branespace.skill.higgsfield.result.v1", "hf_rest.py"
 WORKSPACES, PLATFORMS = "agent-session-workspaces", ("posix",)
 SCRIPT_FILES = ("hf_model.py", "hf_profiles.py", "hf_rest.py", "hf_results.py", "hf_review.py")
 SCRIPT_FILES += ("hf_store.py", "hf_terminal.py", "hf_wire.py", "hf_write.py", "os_vault.py")
