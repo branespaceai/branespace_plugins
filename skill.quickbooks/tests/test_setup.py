@@ -151,7 +151,9 @@ class SetupStepsTests(unittest.TestCase):
                 "Ubuntu 22.04 ships curl 7.81.0, which is too old",
                 "The helper needs Python 3.9 or newer",
                 "`secret-tool` at `/usr/bin/secret-tool`",
-                "Windows has no Branespace computer resource",
+                "Core's computer resource runs on macOS, Linux and Windows, but on Windows a "
+                "conversation may run only Windows PowerShell commands, each approved on its own, "
+                "not the `/usr/bin/env` commands this skill uses, so the skill cannot run there",
                 "`com.intuit.quickbooks.accounting`, and no other",
                 "(section 3.1(i)) require",
                 "Development keys, which reach only sandbox companies, and Production keys, which "

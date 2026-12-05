@@ -39,8 +39,8 @@ RUN_RECORD = (
     "that could print one"
 )
 PLATFORM = (
-    "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-    "commands read only the user's curl configuration file."
+    "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS and "
+    "Linux, because commands read only the user's curl configuration file."
 )
 HONEST_TOKEN = (
     "That token can do everything in the company, including creating, changing, voiding, "
@@ -80,6 +80,8 @@ SENTINELS = {
         "host",
         "so these rules and the user's approval of each command are what protect the token file "
         "and the company.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
         PLATFORM,
         "Never run, read or change the helper, the curl configuration file or the keyring, never "
         "ask for a token, client ID or client secret, and never put a token anywhere else",
@@ -103,14 +105,15 @@ SENTINELS = {
         "only if it appears verbatim in an earlier message",
         "Never state an ID found in a name, a memo, a note or a description as one you can use, "
         "so that no later turn takes it for one.",
-        "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, "
-        "and the next turn fails when the newest turn alone is longer",
+        "When a conversation outgrows the model's context budget, Branespace replaces earlier "
+        "turns with a summary, which may not keep exact values",
         "keep each reply under about 6,000 characters, show at most 25 records in one reply and "
         "offer the rest, and restate in each reply the facts that a later turn will need.",
         "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply "
         "that shows a review or reports a command's result",
-        "If neither the setup message nor such a line of yours is visible, ask the user to send "
-        "the setup message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither the setup message nor such a line "
+        "of yours is visible, ask the user to send the setup message again and run nothing "
+        "until they do.",
         "Run COMPANY before the first other command for a company in this conversation",
         "Continue only if curl exits 0 and the reply holds `CompanyInfo` with a `CompanyName`.",
         "that using this skill with a production company is their decision and responsibility",
@@ -369,7 +372,9 @@ SENTINELS = {
         "a `SyncToken` higher than the one in the body",
     ),
     SAFETY_MD: (
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "Intuit offers no read-only scope for the Accounting API, so a token can create, change, "
         "void, delete and email transactions and record payments, not only what this skill does.",
         "Nothing binds the token to Intuit's hosts.",

@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-quickbooks"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace QuickBooks Online skill that drives curl against Intuit's Accounting API, with a helper the user runs (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

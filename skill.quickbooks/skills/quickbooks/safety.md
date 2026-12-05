@@ -256,12 +256,14 @@ provider, so the user denies anything outside the exact shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring or terminal, and the helper runs in the user's own terminal on macOS
-or Linux. The forms need curl 7.87.0 or newer; Ubuntu 22.04 ships 7.81.0,
-which is too old, and before 8.4.0 `--max-filesize` stops only responses
-whose size is known in advance. Branespace runs curl without the user's
-proxy and certificate variables, so the skill does not work on a network
-that allows web traffic only through a proxy. Windows has no Branespace
-computer resource. None of this has been run against Intuit.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring or terminal, and the helper runs in the
+user's own terminal on macOS or Linux. The forms need curl 7.87.0 or newer;
+Ubuntu 22.04 ships 7.81.0, which is too old, and before 8.4.0 `--max-filesize`
+stops only responses whose size is known in advance. Branespace runs curl
+without the user's proxy and certificate variables, so the skill does not work
+on a network that allows web traffic only through a proxy. On Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there. None of this has been run against Intuit.

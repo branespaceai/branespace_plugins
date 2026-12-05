@@ -65,7 +65,10 @@ Python from python.org on macOS can check Intuit's certificate only after
 the user has run its Install Certificates command once; until then the
 helper says so and sends nothing.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there.
 
 ## 2. Create the Intuit app
 
