@@ -118,11 +118,13 @@
   Every printed server string and key is scrubbed, then cut. The README's
   nine `SHA-256` lines match the shipped files (tested), so any script change
   also changes the README and the version.
-- **Release status.** Owner decision D3 of 2026-10-08: the skill is an R&D
-  candidate intended for the Branespace Registry. `README.md` and
-  `catalog.json` each carry the one release-status sentence that
-  `tests/mailopoly_harness/fakes_data.py` pins, and name the Registry nowhere
-  else; both also carry the D3 statements on Mailopoly's AI processing, its
+- **Release status.** Owner decision D3 of 2026-10-08: an R&D candidate for
+  the Branespace Registry; it is now in Core's 0.1.0 Registry lock
+  (`docs/release/locks/0.1.0/official-plugin-archives.json`). Only the
+  README's install sentence, pinned in
+  `tests/mailopoly_harness/fakes_data.py`, names the Registry; the catalog
+  does not (owner's catalog rewrite of 2026-11-30). The README and the
+  catalog both carry the D3 statements on Mailopoly's AI processing, its
   storage, its age and inconsistent claims, no affiliation and the model
   provider. `README.md`, `safety.md` and `SKILL.md` each carry those five
   statements and D4's residual-risk sentence once, and name Mailopoly's six
@@ -153,10 +155,12 @@
   list, the digests and the frontmatter.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
-  Core's computer resource runs on macOS and Linux, and Windows has none. On
-  Linux the skill is untested: Core's Linux computer resource starts only on
-  the one container runtime it was tested on, and that image has no
-  `/usr/bin/python3`.
+  Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. On Linux the skill is untested: Core's Linux computer resource
+  starts only where Branespace runs on a Python build it
+  has verified.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; every script under 64 KiB within its line budget
   (`mailopoly_read.py` and `mailopoly_store.py` 950, `mailopoly_model.py` and
@@ -192,6 +196,10 @@ Checked read-only against Core commit `cd9cfe78`. Paths are under
   characters, or the next turn does not start
   (`kernel/domain/agents/sessions/history_contracts.py:16`;
   `app/services/agents/sessions/context/history.py:145-153`).
+- 2026-12-05 correction to the record above: since Core commit 305c0dd10
+  (2026-10-25) earlier turns have no fixed size limit; Core replaces them
+  with a summary when a conversation outgrows the model's context budget
+  (`kernel/domain/agents/sessions/history_contracts.py:1-5`, `:19-27`).
 - The approval dialog shows each argument through `JSON.stringify`
   (`shell/web/src/modules/agentic/sessions/computerApproval.ts:357`); a phone
   approval ASCII-quotes each argument

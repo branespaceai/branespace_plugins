@@ -81,10 +81,8 @@ DESCRIPTION = (
     " provides. Requires the user's own Mailopoly account, signed in by the user in their own"
     " terminal without the send permission, and /usr/bin/python3 3.9 or later."
 )
-SUMMARY = (
-    "Lets an Agent read your Mailopoly inbox and save one email draft after you agree, one approved"
-    " command at a time, through tools you activate yourself; works with Mailopoly (R&D)."
-)
+# The summary as the owner's catalog rewrite of 2026-11-30 gives it.
+SUMMARY = "Read your Mailopoly inbox and save a draft for review."
 # The catalog description's statements, in the order design 15.2 gives them.
 CATALOG_ORDER = (
     "A skill that teaches a Branespace Agent to read your own Mailopoly inbox",
@@ -102,7 +100,6 @@ CATALOG_ORDER = (
     "so a separate Mailopoly Profile without them is recommended.",
     *S.D3_STATEMENTS[:3],
     S.PLATFORM_PHRASES[0],
-    S.RELEASE_STATUS,
     S.D3_STATEMENTS[5],
 )
 IMPORTS = {
@@ -342,7 +339,7 @@ class ManifestTests(unittest.TestCase):
         identity = {key: self.manifest[key] for key in ("id", "name", "version", "type")}
         self.assertEqual(
             identity,
-            {"id": S.PLUGIN_ID, "name": S.DISPLAY_NAME, "version": "0.1.0", "type": "skill"},
+            {"id": S.PLUGIN_ID, "name": S.DISPLAY_NAME, "version": "0.2.0", "type": "skill"},
         )
         self.assertTrue(is_skill_only_manifest(self.manifest))
         self.assertEqual((self.manifest["entrypoints"], self.manifest["settings_schema"]), ({}, {}))
@@ -350,7 +347,7 @@ class ManifestTests(unittest.TestCase):
         for field in ("brane_types", "relation_types", "event_types", "projections", "streams"):
             self.assertEqual(self.manifest[field], [], field)
         self.assertEqual(self.manifest["migrations"], [])
-        self.assertIn('version = "0.1.0"', (ROOT / "pyproject.toml").read_text(encoding="ascii"))
+        self.assertIn('version = "0.2.0"', (ROOT / "pyproject.toml").read_text(encoding="ascii"))
 
     def test_skill_declaration_and_runtime_artifacts(self) -> None:
         artifacts = self.manifest["runtime_artifacts"]
@@ -415,18 +412,21 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("keyring", self.description)
 
     def test_release_status_is_one_sentence_in_one_place(self) -> None:
-        for text in (self.description, read_text(S.README_MD)):
-            text = normalized(text)
-            self.assertEqual(text.count(S.RELEASE_STATUS), 1)
-            self.assertEqual(text.count("Release status"), 1)
-            self.assertEqual(text.count("Registry"), S.RELEASE_STATUS.count("Registry"))
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry; the catalog names it nowhere.
+        readme = normalized(read_text(S.README_MD))
+        self.assertEqual(readme.count(S.RELEASE_STATUS), 1)
+        self.assertEqual(readme.count("Registry"), S.RELEASE_STATUS.count("Registry"))
+        for text in (self.description, readme):
+            self.assertNotIn("Release status", text)
+        self.assertNotIn("Registry", self.description)
+        self.assertNotIn("Registry", self.raw["summary"], "the summary names no Registry")
         for path in (S.SKILL_MD, S.COMMANDS_MD, S.SAFETY_MD, S.SETUP_MD, S.AGENTS_MD):
             self.assertNotIn(S.RELEASE_STATUS, normalized(read_text(path)), path.name)
         for path in (S.SKILL_MD, S.COMMANDS_MD, S.SAFETY_MD, S.SETUP_MD):
             self.assertNotIn("Registry", read_text(path), path.name)
-        self.assertNotIn("Registry", self.raw["summary"], "the summary names no Registry")
         for statement in S.D3_STATEMENTS:
-            self.assertIn(statement, normalized(read_text(S.README_MD)))
+            self.assertIn(statement, readme)
 
 
 class SkillPackageTests(unittest.TestCase):
@@ -610,6 +610,8 @@ class HygieneTests(unittest.TestCase):
             text = normalized(read_text(path)).replace("`", "")
             for phrase in S.PLATFORM_PHRASES:
                 self.assertIn(phrase.replace("`", ""), text, path.name)
+            for phrase in S.STALE_PLATFORM_PHRASES:
+                self.assertNotIn(phrase, text, path.name)
 
 
 class ScriptSyntaxTests(unittest.TestCase):

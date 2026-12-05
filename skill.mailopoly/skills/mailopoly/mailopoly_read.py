@@ -1,4 +1,4 @@
-"""Reads and the shared runtime of the Branespace mailopoly skill, 0.1.0. Stdlib only.
+"""Reads and the shared runtime of the Branespace mailopoly skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B mailopoly_read.py COMMAND --name=value ... (commands.md). It
 contacts only https://fastapi.prod.aws.mailopoly.com on fixed routes, opens one MCP session per
@@ -19,7 +19,7 @@ try:
 except ImportError:  # not POSIX: the self-check refuses with unsupported_platform
     pwd = None
 
-VERSION, SCHEMA, NAME = "0.1.0", "branespace.skill.mailopoly.result.v1", "mailopoly_read.py"
+VERSION, SCHEMA, NAME = "0.2.0", "branespace.skill.mailopoly.result.v1", "mailopoly_read.py"
 WORKSPACES = "agent-session-workspaces"
 SCRIPT_FILES = tuple("mailopoly_" + n + ".py" for n in "admit draft model read review".split())
 SCRIPT_FILES += tuple("mailopoly_" + n + ".py" for n in "schema signin store wire".split())

@@ -20,7 +20,7 @@ import secrets
 import socket
 import urllib.parse
 
-VERSION, LOOPBACK, PORT = "0.1.0", "127.0.0.1", 41735
+VERSION, LOOPBACK, PORT = "0.2.0", "127.0.0.1", 41735
 WAIT_SECONDS, READ_SECONDS, MAX_REQUEST, MAX_STRAYS, MAX_CODE = 600, 10, 8192, 10, 2048
 CLIENT_NAME, SHOWN = "Branespace mailopoly skill (local scripts)", 8192
 CALLBACK_ERRORS = ("access_denied", "invalid_request", "invalid_scope", "unauthorized_client")

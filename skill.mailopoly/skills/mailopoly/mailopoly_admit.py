@@ -14,7 +14,7 @@ import json
 import re
 import unicodedata
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 _SEPARATE = re.compile("[^A-Za-z0-9]+")
 _CAMEL = re.compile("[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
 # Clauses end at these after NFKC (U+FF0E, U+FF1B and the like become ASCII); inside a clause a

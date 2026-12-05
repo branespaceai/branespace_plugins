@@ -1,4 +1,4 @@
-"""The one draft command of the Branespace mailopoly skill, 0.1.0. Stdlib only.
+"""The one draft command of the Branespace mailopoly skill. Stdlib only.
 
 Run only as /usr/bin/python3 -I -S -B mailopoly_draft.py draft ... (commands.md), from a turn
 later than the review's. This is the only script whose route table lets an M1 carry a tools/call
@@ -14,7 +14,7 @@ import os
 import signal
 import sys
 
-NAME, VERSION = "mailopoly_draft.py", "0.1.0"
+NAME, VERSION = "mailopoly_draft.py", "0.2.0"
 WORDS, TURN_WORDS, USER_ONLY = ("draft", "resolve"), ("draft",), ("resolve",)
 DAILY_CAP, MIN_LOCAL, MIN_DISPATCH, DEFAULT_PAUSE, MAX_PAUSE = 20, 45, 30, 60, 86400
 FLAGS = {"stop": False}

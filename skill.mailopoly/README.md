@@ -25,7 +25,7 @@ works with.
 
 Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
-Status: R&D candidate 0.1.0, written against Mailopoly's public pages and
+Status: R&D candidate 0.2.0, written against Mailopoly's public pages and
 unauthenticated metadata as of October 2026. R&D candidate: not yet run
 against a live Mailopoly account. See
 [Limitations](#limitations-and-unverified-items).
@@ -158,8 +158,13 @@ stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only. Before approving,
+this computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request"
+lets the identical command, with the same arguments in the same folder, run
+again without asking until the current prompt finishes; a new prompt asks
+again. Choose "Approve once" for every command that saves a draft, so that no
+draft can be saved a second time without your approval. Before approving,
 check that:
 
 - the executable is `/usr/bin/env`, and the next arguments are exactly
@@ -254,14 +259,16 @@ Nothing enforces this Profile; it is your choice.
 
 - The scripts are portable Python 3.9 or later for POSIX systems, such as
   macOS and Linux, and refuse to run on any other system.
-- Core's computer resource runs on macOS and Linux, and Windows has none.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses.
   Windows is not supported: Core prepares a skill's copy for a turn only on
   POSIX systems, and Windows has no `/usr/bin/env`.
-- On Linux the skill is untested: Core's Linux computer resource starts only
-  on the one container runtime it was tested on, and that image has no
-  `/usr/bin/python3`. No other Linux system has Core's computer resource
-  today, so the skill's commands cannot run there at all; only your own
-  terminal steps can.
+- On Linux the skill is untested: Core's Linux computer resource
+  starts only where Branespace runs on a Python build it has
+  verified, such as the one delivered with Branespace, and the skill's
+  commands also need `/usr/bin/python3` 3.9 or later. No command has been run
+  through it yet.
 - On macOS, `/usr/bin/python3` 3.9 uses LibreSSL with TLS 1.2, which
   completed a TLS handshake with Mailopoly's metadata host in October 2026.
 - The scripts keep their state in
@@ -396,23 +403,23 @@ line, which the Agent sees and you do not. To check your copy before you
 install or import it, compare these with the output of `shasum -a 256` on
 macOS, or `sha256sum` on Linux, for the files in `skills/mailopoly/`:
 
-Read SHA-256: 5bf0c1e00c383c998304751a2aa2959454d7b9583829806c6a5f50ce6b55368f
+Read SHA-256: dab54480bcb63db42eba317b5488ff48a2507f80d2cb5c972197189634ff6831
 
-Review SHA-256: 1b046bf9a9470b05530cb1e51d7ce2bee683e2df43e60da3b5f97d14d463a639
+Review SHA-256: acc77aafbaa1724350ba54b622b27a0135d211e633d7ef56bc633c6da53acb2e
 
-Draft SHA-256: 6358c3e2314d12963d9c2759a88b210523550128207c26de2fcfbaa870b42c05
+Draft SHA-256: 9c94c84f6ccbf56a49f286177ac68e14ea633ac625d1b38e9cad0725e971925d
 
-Model SHA-256: fcecf0aed18ff86d287c137578bb7a89b00b58925d3d9dd6e82bb643f1214834
+Model SHA-256: 6067f440fd3d3a1fbd38992ea47e1077c1aa3a4db1c5e609b9d92b17ad3fb1b0
 
-Admit SHA-256: 4fed6decd4140f3f64801c153d6bb92190664493622c146f883dcf99219bc55a
+Admit SHA-256: 09971544d47386d1e2f5f5af87ae7e823667a7cf490ee32767bebd8372d81b46
 
-Schema SHA-256: 187254d746f9ce8c156a2d41c5309defd9e0a6f2abacceff8bf387c154af886d
+Schema SHA-256: 255f3c9d64477a4145517bde7149ddc4e7bc3aa82a7174f8242f50cbf5c29a0c
 
-Store SHA-256: 140a43b2c026e9544d3a89093da2bf2dc815184fef62a0caf853e4459a18f845
+Store SHA-256: c635fbccc9a68ce063c50e1049153c2f18b68e99cddc435558aeb533b9fcf132
 
-Wire SHA-256: b00c8a49842085cac196670d063f133c2253770067732c6612e681bbe02f5738
+Wire SHA-256: f65daedfc1f53a7ee6533265f3715bbb5d937d43fa2ad74fee1ac02ed6dd3afc
 
-Sign-in SHA-256: 718af15c8a4791de7315a505dda0298c198227973f5cf96f33800ff9dbc0595e
+Sign-in SHA-256: 871a46fa52944f54ef6e06d6c59404f630e9a2b3a30f5aea0ed055ccb0043aae
 
 ## Limitations and unverified items
 
