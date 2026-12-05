@@ -38,7 +38,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Outlook Calendar")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_manifest_is_skill_only_and_declares_no_authority(self) -> None:
@@ -108,7 +108,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_egress_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         description = raw["description"]
         for phrase in (
             "never to invite anyone",
@@ -124,16 +123,13 @@ class CatalogTests(unittest.TestCase):
             "Each command sends its request to Microsoft",
             "selected model provider",
             "treats all calendar content as untrusted data",
-            "runs on macOS and Linux",
-            "the skill works on both",
+            "which runs on macOS, Linux and Windows; the skill works on macOS and Linux.",
             "not made or endorsed by Microsoft",
             # The curl skills' caveat: the token files are protected only by shapes and approval.
             "curl can read and send any local file, so the exact command shapes, the pinned API "
             "host and your approval of every command are what protect your calendar and the token "
             "files.",
-            "This plugin has not been published to a Registry yet, so for now it is installed from "
-            "a local folder.",
-            "R&D candidate: not yet run against a live Microsoft account or a real Ortie binary.",
+            "Not yet run against a live Microsoft account or a real Ortie binary.",
         ):
             self.assertIn(phrase, description)
         # Core installs signed Registry packages since ADR-176.

@@ -41,11 +41,11 @@ skill cannot do it and that they can do it in Outlook.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because its commands read only the user's curl
-   configuration files.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux
+   and Windows, and this skill works on macOS and Linux, because its commands
+   read only the user's curl configuration files.
 2. **Setup is the user's.** The user registers their own Microsoft Entra
    apps, signs in with Ortie and writes the current access token into a
    curl configuration file, all in their own terminal

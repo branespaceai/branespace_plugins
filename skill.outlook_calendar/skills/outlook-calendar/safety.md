@@ -257,12 +257,14 @@ ever pasted into a conversation.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both, because its commands read only the user's curl configuration files.
-Ortie runs only in the user's own terminal, where the keyring is reachable:
-on macOS through `/usr/bin/security`, on Linux through `secret-tool` and the
-desktop session's Secret Service. Branespace's sealed environment has no
-D-Bus session address, so a command run by Branespace could not reach a
-Linux keyring; the skill never needs it to. curl must be 7.87.0 or newer,
-and Ubuntu 22.04's curl 7.81.0 is too old. None of this has been tried on
-either system. Windows has no Branespace computer resource.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux, because its commands read only the user's curl
+configuration files. Ortie runs only in the user's own terminal, where the
+keyring is reachable: on macOS through `/usr/bin/security`, on Linux through
+`secret-tool` and the desktop session's Secret Service. Branespace's sealed
+environment has no D-Bus session address, so a command run by Branespace
+could not reach a Linux keyring; the skill never needs it to. curl must be
+7.87.0 or newer, and Ubuntu 22.04's curl 7.81.0 is too old. None of this has
+been tried on either system. On Windows a conversation may run only Windows
+PowerShell commands, each approved on its own, not the `/usr/bin/env`
+commands this skill uses, so the skill cannot run there.
