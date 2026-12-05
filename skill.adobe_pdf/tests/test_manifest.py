@@ -37,7 +37,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Adobe PDF Services (bundled script)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_manifest_is_skill_only_and_declares_no_authority(self) -> None:
@@ -110,7 +110,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_egress_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
+        for job in ("PDF properties", "extract text and tables", "compress", "Adobe PDF Services"):
+            self.assertIn(job, raw["summary"])
         description = raw["description"]
         # Core accepts 4,096 bytes; the owner's release-status wording needs more than the
         # design's first bound of 1,604 characters.
@@ -126,9 +127,10 @@ class CatalogTests(unittest.TestCase):
             "selected model provider",
             "Powered by Adobe Document Cloud",
             "not made or endorsed by Adobe",
-            "which Core provides on macOS and Linux; on Linux the script needs the"
-            " distribution's /usr/bin/python3 and is untested",
-            "not yet run against a live Adobe account",
+            "which Core provides on macOS, Linux and Windows, but on Windows a conversation"
+            " may run only Windows PowerShell commands, so the skill cannot run there; on Linux"
+            " the script needs the distribution's /usr/bin/python3 and is untested",
+            "Live testing with Adobe PDF Services is pending",
         ):
             self.assertIn(phrase, description)
 

@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.skill.adobe_pdf",
   "name": "Adobe PDF Services (bundled script)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "skill",
   "entrypoints": {},
   "capabilities": {"provides": [], "requires": []},
