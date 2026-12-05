@@ -2,7 +2,7 @@
 
 An independent Branespace provider for Core's exact high-risk `web.search.v1`
 contract, backed by Tavily's Search API. This plugin is not made or endorsed by
-Tavily. It is an R&D candidate, version 0.1.0, and it has not been run against a
+Tavily. It is an R&D candidate, version 0.2.0, and it has not been run against a
 live Tavily account: its tests use synthetic responses shaped like Tavily's
 documented ones and never contact Tavily.
 

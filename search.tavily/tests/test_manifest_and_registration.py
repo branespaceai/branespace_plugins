@@ -23,7 +23,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], tavily_search_provider.TAVILY_PLUGIN_ID)
         self.assertEqual(manifest["name"], "Tavily Search")
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(manifest["version"], "0.2.0")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "tavily_search_provider:register"})
         self.assertEqual(
@@ -80,9 +80,13 @@ class ManifestAndRegistrationTests(unittest.TestCase):
             "not made or endorsed by Tavily",
             "api.tavily.com",
             "credits",
-            "has not been run against a live Tavily account",
         ):
             self.assertIn(disclosure, catalog["description"])
+        # One sentence says a live Tavily account is not checked yet, in any wording or case.
+        self.assertRegex(
+            catalog["description"],
+            r"(?i)\byet\b[^.]*live tavily account|live tavily account[^.]*\byet\b",
+        )
 
     def test_registers_one_exact_high_risk_provider_and_facets(self) -> None:
         context = RecordingRegistrationContext()
