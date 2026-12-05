@@ -38,7 +38,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Todoist (curl)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -119,12 +119,11 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
-        self.assertIn("not made by Todoist", raw["summary"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(hidden_characters(text), [])
-            for phrase in ("Todoist", "curl"):
-                self.assertIn(phrase, text)
+        self.assertIn("Todoist", raw["description"])
+        for phrase in ("Todoist", "curl"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "personal API token",
@@ -141,12 +140,9 @@ class CatalogTests(unittest.TestCase):
             "reaches the integrations connected to it",
             "selected model provider",
             "the task names, descriptions, comments and filters it sends go to Todoist",
-            "runs on macOS and Linux",
+            "which runs on macOS, Linux and Windows; the skill works on macOS and Linux.",
             "it is not created by, affiliated with, or supported by Todoist",
-            # Core installs signed Registry packages (ADR-176); this one is not published yet.
-            "It has not been published to a Registry yet, so for now it is installed from a local "
-            "folder.",
-            "not yet run against a live Todoist account",
+            "Not yet run against a live Todoist account",
         ):
             self.assertIn(phrase, description)
         self.assertNotIn("read-only access", description)

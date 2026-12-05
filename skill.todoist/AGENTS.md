@@ -65,7 +65,10 @@ These owner decisions of `skill.clickup` (2026-10-02) and `skill.notion`
   exact text, one write per approval, and are never retried after an unclear
   outcome; a refusal with the service's error body counts as not applied.
 - Core's computer resource runs on macOS and Linux (Windows has none), and
-  this skill runs on both.
+  this skill runs on both. (Corrected 2026-12-05: Core has had a Windows
+  computer resource since 2026-10-13; since 2026-12-02 a conversation there
+  may run Windows PowerShell commands, each approved on its own, but not the
+  `/usr/bin/env` commands this skill uses, so the skill cannot run there.)
 - Plugins never change Core.
 - 2026-10-16: the hardening of the Runway, Hostinger Email, QuickBooks and
   Superhuman Mail reviews, ported to both templates in R&D, applies here at
@@ -218,8 +221,10 @@ that day:
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill runs on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill runs on macOS and Linux, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands,
+  each approved on its own.
 - **Files.** Printable ASCII and LF only, no trailing spaces, and prose
   wrapped at 78 columns. At most 15 entries per directory and about 700
   lines per file; no directory below the plugin root mixes files and
