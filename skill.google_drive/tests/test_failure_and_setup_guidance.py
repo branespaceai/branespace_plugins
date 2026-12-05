@@ -161,11 +161,12 @@ class GogBehaviourTests(unittest.TestCase):
         platforms = section(read_text(README_MD), "## Platforms")
         self.assertIn(README_LINUX_KEYRING, normalized(platforms))
         self.assertNotIn("Credential Manager", platforms)
-        # Its own paragraph, after the Keychain paragraph.
+        # Its own paragraph, after the Keychain paragraph and before the Windows one.
         limits = section(read_text(SAFETY_MD), "## Platform limits").rstrip("\n").split("\n\n")
-        self.assertEqual(len(limits), 3)
+        self.assertEqual(len(limits), 4)
         self.assertEqual(normalized(limits[2]), SAFETY_LINUX_KEYRING)
-        self.assertIn("Keychain dialog", limits[1])
+        self.assertIn("Keychain dialog", normalized(limits[1]))
+        self.assertIn("only Windows PowerShell commands", normalized(limits[3]))
         for path in DOCUMENTS:
             self.assertNotIn("has no D-Bus session, so", normalized(read_text(path)), path.name)
 
