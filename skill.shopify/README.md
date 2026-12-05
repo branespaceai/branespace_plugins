@@ -20,7 +20,7 @@ or runs the script; only a computer command you approve does.
 
 Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins), or use a local source folder for development.
 
-Status: R&D candidate 0.1.0, written against Shopify's Admin GraphQL API
+Status: R&D candidate 0.2.0, written against Shopify's Admin GraphQL API
 version 2026-10 documentation as of October 2026. It has not been run
 against a live Shopify store; see
 [Limitations](#limitations-and-unverified-items). This skill is not made or
@@ -239,9 +239,12 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only. Before approving,
-check that:
+this computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request"
+lets the identical command, with the same arguments in the same folder, run
+again without asking until the current prompt finishes; a new prompt asks
+again. Before approving, check that:
 
 - the executable is `/usr/bin/env`, and the next arguments are exactly
   `/usr/bin/python3`, `-I`, `-S` and `-B`, then the script path;
@@ -283,15 +286,17 @@ can return up to 100 rows, so a task usually needs two to four.
 
 - The script is portable Python 3.9 or later for POSIX systems, such as
   macOS and Linux, and refuses to run on any other system.
-- Core's computer resource runs on macOS and Linux, and Windows has none. On
-  Windows the skill loads, but its commands cannot run, and Windows has no
-  `/usr/bin/env`.
-- On Linux the skill is untested: Core's Linux computer resource starts only
-  on the one container runtime it was tested on, and that image has no
-  `/usr/bin/python3`. No other Linux system has Core's computer resource
-  today, so the skill's commands cannot run there at all; only your own
-  terminal check of setup step 6 can, and whether the distribution's
-  OpenSSL behaves as the script expects is unverified.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses. Windows is not
+  supported: Core prepares a skill's copy for a turn only on POSIX systems,
+  and Windows has no `/usr/bin/env`.
+- On Linux the skill is untested: Core's Linux computer resource
+  starts only where Branespace runs on a Python build it has
+  verified, such as the one delivered with Branespace, and the skill's
+  commands also need `/usr/bin/python3` 3.9 or later. No command has been run
+  through it yet, and whether the distribution's OpenSSL behaves as the script
+  expects is unverified.
 - On macOS, `/usr/bin/python3` 3.9 uses LibreSSL with TLS 1.2 and the
   system's certificate file; whether it completes TLS to Shopify has not been
   tried.
@@ -411,7 +416,7 @@ compare these with the output of `shasum -a 256` on macOS, or `sha256sum` on
 Linux, for `skills/shopify/shopify_admin.py` and
 `skills/shopify/shopify_model.py`. The released files' digests are:
 
-Script SHA-256: e2225f73dfcdf036cddd696ed6319424a6a5508d9b66fe9000091b670c7f8299
+Script SHA-256: 8749e59178c51cb934b74187f867a084bba5b0239dd857593b9aad3ec0dc1268
 
 Model SHA-256: c6f12b10b1763e7397eefc21547f56220efadc953823a529956854c634c700a9
 

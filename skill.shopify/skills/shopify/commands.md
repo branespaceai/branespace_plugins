@@ -257,7 +257,7 @@ stdout holds two lines: the script's own line, then the result. A refusal
 by the prefix checks prints only the result line.
 
 ```text
-{"event": "script", "version": "0.1.0", "sha256", "model_sha256"}
+{"event": "script", "version": "0.2.0", "sha256", "model_sha256"}
 {"schema": "branespace.skill.shopify.result.v1", "command", "status": "ok", "exit": 0,
  "calls": [{"endpoint", "cost"}], "untrusted", "data", "coverage", "next", "next_status",
  "truncated"}

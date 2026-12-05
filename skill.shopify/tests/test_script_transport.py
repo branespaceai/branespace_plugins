@@ -90,7 +90,7 @@ class RequestShapeTests(ScriptTestCase):
             {
                 "Accept": "application/json",
                 "Content-type": "application/x-www-form-urlencoded",
-                "User-agent": "BranespaceShopifySkill/0.1.0",
+                "User-agent": "BranespaceShopifySkill/0.2.0",
             },
         )
         for request in queries:
@@ -100,7 +100,7 @@ class RequestShapeTests(ScriptTestCase):
                 {
                     "Accept": "application/json",
                     "Content-type": "application/json",
-                    "User-agent": "BranespaceShopifySkill/0.1.0",
+                    "User-agent": "BranespaceShopifySkill/0.2.0",
                     "X-shopify-access-token": FAKE_TOKEN,
                 },
             )
