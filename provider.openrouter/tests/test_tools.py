@@ -16,6 +16,7 @@ from tool_fixtures import (
 
 from openrouter_provider.api import OpenRouterProviderError
 from openrouter_provider.protocol import parse_request, translate_response
+from openrouter_provider.tools import CONTINUE_AFTER_EXCHANGE
 
 
 class ToolCodecTests(unittest.TestCase):
@@ -73,16 +74,29 @@ class ToolCodecTests(unittest.TestCase):
         _, body = parse_request(tool_request(3, entries))
         messages = body["messages"]
         self.assertEqual(messages[0], {"role": "system", "content": INSTRUCTIONS})
-        self.assertEqual([message["role"] for message in messages], ["system", "user", "assistant"])
-        self.assertEqual(json.loads(messages[-1]["content"].split("\n", 1)[1]), entries)
-        self.assertIn(NOTE, messages[-1]["content"])
-        self.assertNotIn("tool_calls", messages[-1])
+        self.assertEqual(
+            [message["role"] for message in messages], ["system", "user", "assistant", "user"]
+        )
+        self.assertEqual(json.loads(messages[-2]["content"].split("\n", 1)[1]), entries)
+        self.assertIn(NOTE, messages[-2]["content"])
+        self.assertNotIn("tool_calls", messages[-2])
+        self.assertEqual(messages[-1], {"role": "user", "content": CONTINUE_AFTER_EXCHANGE})
+        self.assertNotIn(NOTE, messages[-1]["content"])
         with self.assertRaises(OpenRouterProviderError):
             parse_request(tool_request(3, entries[:1]))
         invalid = tool_request(4)
         invalid["result_schema"] = {}
         with self.assertRaises(OpenRouterProviderError):
             parse_request(invalid)
+
+    def test_every_tool_round_ends_with_a_user_message(self):
+        # OpenRouter treats a last assistant message as a prefill, which Claude 4.6 and
+        # later reject with HTTP 400.
+        for version in (1, 2, 3, 4):
+            with self.subTest(version=version):
+                _, body = parse_request(tool_request(version, settled_exchange()))
+                self.assertEqual(body["messages"][-1]["role"], "user")
+                self.assertEqual(body["messages"][-2]["role"], "assistant")
 
     def test_incomplete_mixed_multiple_and_invalid_proposals_have_no_callable_result(self):
         parsed, _ = parse_request(tool_request(4))

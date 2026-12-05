@@ -56,7 +56,7 @@ class RegistrationTests(unittest.TestCase):
         send.assert_not_called()
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["entrypoints"]["python"], "openrouter_provider.runtime:register")
-        self.assertEqual(manifest["version"], "0.2.0")
+        self.assertEqual(manifest["version"], "0.3.0")
         declared = {
             (ref["contract_id"], ref["contract_digest"])
             for capability in manifest["capabilities"]["provides"]
@@ -213,6 +213,9 @@ class DispatchTests(unittest.TestCase):
     def test_card_lookup_failures_and_private_exceptions_are_sanitized(self):
         for answer, code in (
             (OpenRouterHttpTransportError("resource_unavailable"), "resource_unavailable"),
+            # Nothing has been sent yet, so the outcome is definite, not uncertain.
+            (OpenRouterHttpTransportError("timeout"), "provider_unavailable"),
+            (OpenRouterHttpTransportError("transport_failed"), "provider_unavailable"),
             (RuntimeError(PRIVATE), "provider_failed"),
             ({"data": card(architecture={"tokenizer": "Router"})}, "request_rejected"),
         ):

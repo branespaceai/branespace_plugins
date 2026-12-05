@@ -131,7 +131,10 @@ list `tools` and the request must set `provider.require_parameters` at the
 privacy level selected for the connection. Keep each tool round stateless.
 Core's settled exchange may enter a fresh request as untrusted data at
 assistant priority. Preserve the separation between Engine instructions and
-exchange data. Return at most one native client-function proposal to Core.
+exchange data. End every tool round with the fixed user turn
+`CONTINUE_AFTER_EXCHANGE`: OpenRouter treats a last assistant message as a
+prefill, which Claude 4.6 and later reject with HTTP 400 (found 2026-12-04).
+Return at most one native client-function proposal to Core.
 
 ## Core limitation and proposal: refusing a changed model before release
 
@@ -173,6 +176,14 @@ compare it after release.
   `--plugin-source-root` (see README). First-run setup offers OpenRouter when
   the package is installed or an explicit source root contains it. The Web Shell
   also supports configuring its connection in Settings.
+
+## Audit changes
+
+- 2026-12-04: When the content-free model-card read (`catalog.model_card`)
+  that comes before preparation and dispatch timed out or could not connect,
+  the failure was the uncertain `timeout` or `transport_failed`, although
+  nothing had been sent. It is now `provider_unavailable`; other failures of
+  that read keep their codes. `tests/test_runtime.py` checks both cases.
 
 ## R&D and release qualification
 

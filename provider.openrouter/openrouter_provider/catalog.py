@@ -71,12 +71,20 @@ def image_support(card):
 
 def model_card(connection, model, timeout=10, *, tools=False):
     """OpenRouter's own lookup and alias resolution for the exact selected id."""
-    raw = api.request_json(
-        connection=connection,
-        url=api.model_url(model),
-        timeout=timeout,
-        max_response_bytes=1024 * 1024,
-    )
+    try:
+        raw = api.request_json(
+            connection=connection,
+            url=api.model_url(model),
+            timeout=timeout,
+            max_response_bytes=1024 * 1024,
+        )
+    except OpenRouterHttpTransportError as error:
+        # This content-free read comes before anything is sent. An unreachable or
+        # silent OpenRouter is therefore a definite provider_unavailable, not the
+        # uncertain timeout or transport_failed of a request that may have run.
+        if error.failure_code in ("timeout", "transport_failed"):
+            raise OpenRouterHttpTransportError("provider_unavailable") from None
+        raise
     card = raw.get("data")
     if type(card) is not dict or not routable_model_id(card.get("id")):
         raise OpenRouterProviderError()

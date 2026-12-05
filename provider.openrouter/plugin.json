@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.openrouter",
   "name": "OpenRouter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "provider",
   "entrypoints": {
     "python": "openrouter_provider.runtime:register"
