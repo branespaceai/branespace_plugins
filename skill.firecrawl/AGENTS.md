@@ -32,7 +32,10 @@
 - R&D: nothing has run against the live API, neither the kick-start nor
   this skill.
 - Core's computer resource runs on macOS and Linux (Windows has none), and
-  this skill runs on both.
+  this skill runs on both. (Corrected 2026-12-05: Core has had a Windows
+  computer resource since 2026-10-13; since 2026-12-02 a conversation there
+  may run Windows PowerShell commands, each approved on its own, but not the
+  `/usr/bin/env` commands this skill uses, so the skill cannot run there.)
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
   QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
@@ -48,6 +51,11 @@
   `enum` strings hold no ASCII double quote; CURL is refused in folders that
   other accounts or removable disks can fill, and CONFIG is pinned to the
   user's home folder.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 
 ## Repository invariants
 
@@ -98,9 +106,37 @@
   number is refused (the URL Standard's test, deliberately not the
   kick-start's broader hex rule, which refused names such as `cafe.de`). The
   skill also refuses X (Twitter) hosts, because Firecrawl answers X profile
-  and post URLs through xAI's Grok at 30 credits a page. The documents say
-  plainly that these checks are textual and that Firecrawl fetches from its
-  own servers.
+  and post URLs through xAI's Grok at 30 credits a page, and LinkedIn hosts,
+  because Firecrawl answers LinkedIn profile and company pages through
+  third-party data providers at 5 to 40 credits a page plus format
+  surcharges. Both rules refuse the domain and every subdomain on every
+  path, in any letter case. The documents say plainly that these checks are
+  textual and that Firecrawl fetches from its own servers.
+- **LinkedIn targets (found 2026-12-04).** Firecrawl's billing page
+  (https://docs.firecrawl.dev/billing.md, section "Provider-routed URLs")
+  says that a scrape of a LinkedIn person profile or company page is
+  answered by the third-party data providers chosen in the enrichment
+  settings and costs the credits they charged in place of the 1-credit
+  scrape base: Apollo 30, Data Legion 10 (base) or 40 (premium) and
+  FullEnrich 5 credits a page, with format surcharges still applied (34 for
+  a JSON scrape that Apollo serves). Firecrawl's scrape documentation
+  (https://docs.firecrawl.dev/features/scrape.md, same section) adds that
+  Firecrawl does not scrape LinkedIn, that country and mobile subdomains
+  such as `uk.linkedin.com` and batch scrapes route the same way, and that
+  the request fails with HTTP 403 when enrichment is off. The skill's bodies
+  hold none of the options that this page says such a request cannot use.
+  The skill stated 1 credit a scrape, 5 an extraction and 1 a batch URL, and
+  accepted these URLs, so the user could approve those figures and be billed
+  up to 40 or 44 credits a page. It now refuses `linkedin.com` and every
+  subdomain on every path, as it refuses X. `lnkd.in` short links stay
+  allowed, as `t.co` does for X: Firecrawl names only `linkedin.com` URLs,
+  and no textual check sees where a link redirects. The README (Limits and
+  unverified items) says so and adds that Firecrawl may refuse such a link or
+  have the providers answer it at their prices: Firecrawl's billing, scrape
+  and errors pages (https://docs.firecrawl.dev/api-reference/errors.md, read
+  2026-12-05) say nothing about short links or redirects; the errors page
+  lists `UNSUPPORTED_SITE` (403) for a site that Firecrawl does not scrape and
+  no provider serves. Which happens is not verified.
 - **Costs and consent.** The credit check runs before the first billable
   command and after HTTP 401 or 402. The Agent states each billable
   command's maximum cost first, and runs extraction, crawls, batches and
@@ -139,12 +175,24 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill runs on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill runs on macOS and Linux, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands, each
+  approved on its own.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory
   and 1,000 lines per file; no directory below the plugin root mixes files
   and folders, so the reference pages sit beside `SKILL.md` rather than in
   a `references/` folder.
+- **Approval choice.** Since Core commit `73677b440` (2026-11-25) the approval
+  dialog offers "Approve once", "Allow for this request" and "Deny"; "Allow
+  for this request" lets the identical command, with the same arguments and
+  folder, run again without asking until the prompt finishes (Core
+  `.github/SECURITY.md:244-245` and
+  `shell/web/src/modules/agentic/workspace/view.ts:215-225`, read at
+  `278569a48`). Added on 2026-12-04: the README names the three choices, and
+  `SKILL.md` (Before the first command, item 6) asks the user to choose
+  "Approve once" for every billable command, never "Allow for this request",
+  so that no command spends credits twice on one approval.
 - **Versioning.** Any changed manifest or runtime-artifact byte requires a
   new plugin version.
 - **Boundaries.** Work only in this repository. Never change Core, its ADRs,

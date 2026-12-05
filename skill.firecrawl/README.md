@@ -23,7 +23,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against curl 8.7.1, the Firecrawl v2 API
+Status: R&D candidate 0.2.0, written against curl 8.7.1, the Firecrawl v2 API
 documentation and Firecrawl's open-source server at tag v2.11.444. It has not
 been run against the live Firecrawl API; see
 [Limits](#limits-and-unverified-items).
@@ -71,8 +71,9 @@ forms that send a body use one of six fixed bodies. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill runs on
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); this skill runs on
   macOS and Linux (see [Platforms](#platforms)).
 - curl 7.83.0 or newer on the same computer; 8.4.0 or newer is recommended.
 - A Firecrawl account with credits, and a network that reaches
@@ -100,8 +101,10 @@ with the skill's `-sS` it prints no warning. curl 8.4.0 or newer stops
 oversized responses more reliably; the skill was written against curl 8.7.1.
 macOS includes curl at `/usr/bin/curl`. Linux distributions ship different
 versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill has
-no other form for it. Windows has no Branespace computer resource, so the
-skill cannot run there.
+no other form for it. Core's computer resource runs on macOS, Linux and
+Windows, but on Windows a conversation may run only Windows PowerShell
+commands, each approved on its own, not the `/usr/bin/env` commands this skill
+uses, so the skill cannot run there.
 
 ### 2. Create a dedicated Firecrawl key
 
@@ -227,11 +230,10 @@ rm ~/.config/brane-firecrawl/firecrawl.curl
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/firecrawl` folder. Core
@@ -263,9 +265,14 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every curl command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
-Before approving, check that:
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for
+every billable command, so that none can spend credits a second time
+without your approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is the curl path
   from the setup message;
@@ -310,8 +317,8 @@ Before approving, check that:
   extraction;
 - every target URL in a body is one that was given or picked in the
   conversation: a public `http://` or `https://` address without a user name,
-  password, unusual port or secret-looking query, and not on `x.com` or
-  `twitter.com`;
+  password, unusual port or secret-looking query, and not on `x.com`,
+  `twitter.com` or `linkedin.com`;
 - nothing else: no second `-K`, no `-H`, `-d`, `--data-binary`, `-F`, `-T`,
   `-o`, `-O`, `-v`, `--trace`, `-D`, `-i`, `-w`, `-L`, `-k`, `-x`, `--url` or
   `--next`, no `@` before a file name, no `-X` other than `DELETE`, no
@@ -336,9 +343,11 @@ cancels only when you ask for that operation.
 
 - The skill text is platform-neutral, and curl runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill runs on macOS and Linux: the Agent's commands read only the curl
-  configuration file and need no keyring or terminal.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill runs on macOS and Linux: the Agent's commands read
+  only the curl configuration file and need no keyring or terminal.
 - Linux distributions ship different curl versions; the forms need 7.83.0 or
   newer, so Ubuntu 22.04's curl 7.81.0 is too old.
 - Branespace runs curl without your terminal's proxy and certificate
@@ -432,6 +441,15 @@ cancels only when you ask for that operation.
   JSON extraction), and xAI receives the handle or post ID, so the skill
   refuses `x.com` and `twitter.com` targets, including their subdomains, on
   every path.
+- No LinkedIn pages: Firecrawl does not fetch LinkedIn but answers profile
+  and company pages through the third-party data providers chosen in its
+  dashboard's enrichment settings, for the 5 to 40 credits a page that they
+  charge (4 more with JSON extraction), and each provider it tries receives
+  the URL, so the skill refuses `linkedin.com` targets, including its
+  subdomains, on every path. A short link to LinkedIn, such as an `lnkd.in`
+  link, is not refused, because the Agent cannot see where a link leads, and
+  Firecrawl's documentation does not say how it treats one: Firecrawl may
+  refuse it, or have those providers answer it at their prices. Not verified.
 - The skill is instructions to the model, not enforcement: Firecrawl's
   account limits and the approval dialog are the enforcement.
 - No logins, cookies, forms, browser actions, screenshots, PDF or file

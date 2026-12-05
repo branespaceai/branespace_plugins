@@ -267,6 +267,11 @@ class SkillShapeTests(unittest.TestCase):
             ("the host is not `x.com`", "https://x.com/firecrawl"),
             ("`mobile.twitter.com`", "https://mobile.twitter.com/firecrawl"),
             ("does not end in `.x.com` or `.twitter.com`", "https://www.x.com/firecrawl"),
+            ("the host is not `linkedin.com`", "https://linkedin.com/in/jane-doe"),
+            ("does not end in `.linkedin.com`", "https://www.linkedin.com/company/acme-corp/"),
+            ("`uk.linkedin.com`", "https://uk.linkedin.com/in/jane-doe"),
+            ("`m.linkedin.com`", "https://m.linkedin.com/in/jane-doe"),
+            ("every `linkedin.com` host and path", "https://www.linkedin.com/jobs/view/123"),
             ("ignoring case", "https://example.com/?ApiKey=x"),
             ("`api-key`", "https://example.com/?api-key=x"),
             ("`api.key`", "https://example.com/?api.key=x"),
@@ -289,6 +294,23 @@ class SkillShapeTests(unittest.TestCase):
         # The rules' way out for a double quote is the one policy.py accepts.
         self.assertIn("and write `\"` as `%22`, as browsers do", rules)
         check_target("https://example.com/a%22b")
+
+    def test_documents_that_refuse_x_also_refuse_linkedin(self) -> None:
+        # Firecrawl bills X and LinkedIn pages through third parties at higher rates, so every
+        # document that states the X refusal states the LinkedIn one beside it.
+        for path in DOCUMENTS:
+            text = normalized(read_text(path))
+            self.assertEqual("X (Twitter)" in text, "LinkedIn" in text, path.name)
+        for path in (SKILL_MD, SAFETY_MD, README_MD):
+            self.assertIn("`linkedin.com`", read_text(path), path.name)
+        # A short link to LinkedIn passes the textual check, and Firecrawl's documentation does
+        # not say how it treats one (review finding of 2026-12-05), so the README says so.
+        readme = normalized(read_text(README_MD))
+        for phrase in (
+            "A short link to LinkedIn, such as an `lnkd.in` link, is not refused",
+            "Firecrawl may refuse it, or have those providers answer it at their prices.",
+        ):
+            self.assertIn(phrase, readme)
 
     def test_documents_do_not_understate_retention_or_curl(self) -> None:
         # The API serves job results for 24 hours, but Firecrawl's dashboard shows them after
@@ -417,7 +439,7 @@ class SkillShapeTests(unittest.TestCase):
             "a `json` format appears only in a scrape for an extraction that was asked for",
             "one that was given or picked in the conversation",
             "without a user name, password, unusual port or secret-looking query",
-            "not on `x.com` or `twitter.com`",
+            "not on `x.com`, `twitter.com` or `linkedin.com`",
             "no second `-K`",
             "no `@` before a file name",
             "no `-X` other than `DELETE`",
