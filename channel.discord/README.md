@@ -1,6 +1,6 @@
 # Branespace Discord channel
 
-`ai.branespace.channel.discord` 0.1.0 is a standalone R&D plugin for talking to a
+`ai.branespace.channel.discord` 0.2.0 is a standalone R&D plugin for talking to a
 Branespace Agent from your direct message with your own Discord bot, including
 one-use approvals. It follows Accepted ADR-170 and the Telegram and Slack channel
 plugins' boundaries. It is an independent plugin: it is not made, reviewed or
@@ -14,7 +14,7 @@ in-process fakes of Discord's HTTP API and Gateway.
 
 Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
 To install from a development checkout, pass the parent `branespace_plugins`
-directory and Core’s `plugins` directory as explicit source roots.
+directory and Core's `plugins` directory as explicit source roots.
 
 ## What leaves this computer
 
@@ -55,10 +55,11 @@ The tests pass on macOS and on Linux (a `python:3.14-slim` container). Windows
 branches are covered only by injected doubles and have not run on Windows.
 
 The **Bot token** field on the module page stores the token in Core's credential
-store, which today is the macOS Keychain or, on Linux, an unlocked desktop Secret
-Service. Elsewhere Core can read the token through a read-only `env:` reference,
-for example (run with the same `--home` and `--plugin-source-root` options you use
-with `branespace plugins`, with `DISCORD_BOT_TOKEN` set there and in the Core
+store: the macOS Keychain, an encrypted vault for your account on Windows or, on
+Linux, an unlocked desktop Secret Service. Where that store is unavailable, Core
+can read the token through a read-only `env:` reference, for example (run with
+the same `--home` and `--plugin-source-root` options you use with
+`branespace plugins`, with `DISCORD_BOT_TOKEN` set there and in the Core
 backend's environment):
 
 ```sh
