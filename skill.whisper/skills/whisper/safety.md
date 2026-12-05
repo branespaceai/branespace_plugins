@@ -30,6 +30,12 @@ do less and ask.
    WAV, and `-protocol_whitelist file` allows only the `file` protocol for
    the input, which FFmpeg documents as the way to keep a crafted media
    file from making it fetch a network address; this was not tested here.
+   `-format_whitelist` lets it open the input only as one of the 54 listed
+   audio and video formats, each of which reads only the input itself.
+   Without it, a file named like a recording but written as FFmpeg's concat
+   script made ffmpeg convert another recording from the same folder, which
+   was then transcribed (tested with ffmpeg 9.1 on 2026-12-04); with it,
+   ffmpeg refuses such a file, and playlists and image sequences too.
    whisper-cli has no such guards, which is why the check runs first.
 4. **This skill's text.** It is guidance only and grants no authority.
    Installing or selecting it gives the Agent no computer, network or
@@ -51,9 +57,13 @@ If the user asks what to look for in the approval dialog:
   recording or the converted WAV, in this order, each value as a separate
   argument;
 - for ffmpeg, the arguments are exactly `-nostdin -hide_banner -loglevel
-  error -n -protocol_whitelist file -t 600 -i`, the recording,
+  error -n -protocol_whitelist file -format_whitelist
+  mov,matroska,ogg,wav,w64,mp3,flac,aac,loas,ac3,eac3,dts,dtshd,truehd,mlp,aiff,caf,au,voc,sox,amr,amrnb,amrwb,qcp,dss,gsm,g722,avi,asf,xwma,flv,mpeg,mpegts,mxf,dv,nut,wtv,nuv,wv,ape,tta,tak,mpc,mpc8,shn,dsf,iff,oma,vqf,qoa,lc3,iamf,ircam,nistsphere
+  -t 600 -i`, the recording,
   `-vn -ac 1 -ar 16000 -c:a pcm_s16le` and the new WAV, whose name ends in
-  `.16k.wav`;
+  `.16k.wav`; the list after `-format_whitelist` names none of `concat`,
+  `hls`, `dash`, `image2` or `imf`, formats that make ffmpeg open other
+  files;
 - every path is absolute and is the recording, the folder or a new file
   beside the recording or in the folder that was named, and none is under
   `/tmp`, `/Volumes` or another folder that other accounts or removable
@@ -163,10 +173,12 @@ saved file again.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and Windows has none.
-This skill is written for both and has not yet been run on either. On
-Apple Silicon, whisper.cpp runs its model on the GPU through Metal by
-default; whether that works the same in a command started by Branespace
-has not been tried. On Linux, whether whisper-cli uses a GPU depends on
-how it was built; the skill does not choose. Channel routes, such as a
-phone channel, admit only a shell, so the skill does not run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there. This skill is written for macOS and Linux and has not yet been
+run on either. On Apple Silicon, whisper.cpp runs its model on the GPU
+through Metal by default; whether that works the same in a command started
+by Branespace has not been tried. On Linux, whether whisper-cli uses a GPU
+depends on how it was built; the skill does not choose. Channel routes, such
+as a phone channel, admit only a shell, so the skill does not run there.
