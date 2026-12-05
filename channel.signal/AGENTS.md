@@ -19,7 +19,10 @@
 - One live signal-cli session per linked device, opened only by an active Core
   receive context and holding the device lock. Sends use that exact route's live
   session; without one, send dispatches nothing. Never add a restart, catch-up,
-  queue or retry.
+  queue or retry. Drop every notification that cannot be this account's own Note
+  to Self on the plugin's thread that reads signal-cli's output
+  (`may_be_note_to_self`), before `RpcClient`'s own bounded notification queue
+  (128 by default), so a burst of other traffic cannot fill it.
 - Uncertain sends and links stay `outcome_unknown`. Never retry them
   automatically, and never report acceptance as delivery.
 - Keys stay in the private per-user state folder: 0700 on macOS and Linux. On

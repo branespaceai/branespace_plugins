@@ -11,6 +11,7 @@ from signal_channel.routing import (
     InvalidEvidence,
     Route,
     admit_message,
+    may_be_note_to_self,
     note_to_self_label,
     signal_aci,
     signal_number,
@@ -55,6 +56,18 @@ class RouteTests(unittest.TestCase):
             value.update(changes)
             with self.subTest(changes=changes), self.assertRaises(InvalidEvidence):
                 Route.from_route(value)
+
+    def test_the_reader_thread_keeps_only_possible_notes_to_self(self):
+        self.assertTrue(may_be_note_to_self(note(), ACI))
+        receipt = note()
+        envelope(receipt)["receiptMessage"] = envelope(receipt).pop("syncMessage")
+        to_other, from_other = note(), note()
+        sent(to_other)["destinationUuid"] = OTHER
+        envelope(from_other)["sourceUuid"] = OTHER
+        for params in (receipt, to_other, from_other, None, [], {}, {"result": []}):
+            with self.subTest(params=params):
+                self.assertFalse(may_be_note_to_self(params, ACI))
+        self.assertFalse(may_be_note_to_self(note(), OTHER))
 
     def test_identities_and_labels(self):
         self.assertEqual(signal_aci(ACI), ACI)
