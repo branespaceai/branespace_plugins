@@ -91,8 +91,8 @@ class RepositoryContractTests(unittest.TestCase):
             "cannot be installed from the app today",
             "docs/development/plugin-workspace-and-local-registry.md",
             'branespace plugins enable ai.branespace.search.tavily --home "$BRANESPACE_DEV_HOME"',
-            "Known limitation: when two or more independent Web-search providers are ready",
-            "runtime_composition_unavailable",
+            "leaves Web search out of",
+            "select it explicitly in a custom Profile",
         ):
             self.assertIn(statement, readme)
         self.assertNotIn("plugin management", readme)

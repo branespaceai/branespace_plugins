@@ -102,18 +102,10 @@ stores or returns it.
 
 Under ADR-148, the standard Agent profile uses the chat model provider's own
 Web-search route when it has one. Otherwise it uses an independent search
-provider only when exactly one is ready. To use Tavily Search next to another
-ready independent provider, select it explicitly in a custom Profile.
-
-Known limitation: when two or more independent Web-search providers are ready
-(for example Brave Search and Tavily Search) and the chat model's own provider
-has no Web search, Core's onboarding currently cannot build the default Agent
-profile. Each Onboarding Wizard run stops with `runtime_composition_unavailable`
-("Core could not assemble the default Agent profile"), instead of leaving search
-out as ADR-148 describes (Core
-`branespace/app/services/onboarding/agent_tool_selection.py`). This is a Core
-issue and the plugin does not work around it; until Core changes, keep only one
-independent search provider ready whenever you run the Onboarding Wizard.
+provider only when exactly one is ready. When two or more are ready (for
+example Brave Search and Tavily Search), onboarding leaves Web search out of
+the default Agent profile. To use Tavily Search next to another ready
+independent provider, select it explicitly in a custom Profile.
 
 ## Limits and failures
 

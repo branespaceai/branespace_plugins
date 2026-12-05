@@ -75,7 +75,8 @@ against a live Tavily account.
   contact Tavily.
 - Printable ASCII and LF only, at most 15 entries per directory and 1,000
   lines per file, enforced by `tests/test_repository_contract.py`.
-- Core's onboarding cannot build the default Agent profile while two or more
-  independent Web-search providers are ready (README, "Known limitation").
-  That is a Core issue: per the 2026-11-28 review round, do not work around it
-  in the plugin.
+- With two or more ready independent Web-search providers, Core's onboarding
+  leaves Web search out of the default Agent profile, as ADR-148 describes
+  (Core e93ea2777, 2026-11-30; it used to stop with
+  `runtime_composition_unavailable`). The plugin never works around Core's
+  tool selection.
