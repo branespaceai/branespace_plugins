@@ -92,6 +92,24 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(result.code.value, "resource_unavailable")
             send.assert_not_called()
 
+    def test_unreachable_server_before_dispatch_is_unavailable_and_nothing_is_sent(self):
+        # LM Studio closed or silent: the model list read fails before anything is sent,
+        # so the outcome is definite, not the uncertain timeout or transport_failed.
+        for failure in ("transport_failed", "timeout"):
+            with (
+                self.subTest(failure=failure),
+                patch.object(
+                    discovery, "request_json", side_effect=LmStudioHttpTransportError(failure)
+                ),
+                patch.object(runtime, "request_json") as send,
+            ):
+                result = runtime.handle_model_infer(
+                    SimpleNamespace(payload=request()), invocation()
+                )
+            self.assertIsInstance(result, CapabilityProviderFailure)
+            self.assertEqual(result.code.value, "provider_unavailable")
+            send.assert_not_called()
+
     def test_failure_is_sanitized_without_retry(self):
         for failure, code in (
             (LmStudioHttpTransportError("timeout"), "timeout"),
