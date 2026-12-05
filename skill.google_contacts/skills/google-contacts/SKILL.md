@@ -27,12 +27,15 @@ can do it in Google Contacts.
 ## Before the first command
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
-   executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and stop.
-   Core's computer resource runs on macOS and Linux, but on Linux gog run by
-   Branespace cannot read its saved sign-in, so this skill works only on macOS
-   today.
+   executable `/usr/bin/env` (Web Shell conversations on macOS and Linux do).
+   Use the plan's working directory as `cwd`. If the plan admits only a
+   shell, such as Windows PowerShell or `/bin/sh`, or no computer, tell the
+   user this skill cannot run here and stop. Core's computer resource runs on
+   macOS, Linux and Windows, but on Windows a conversation may run only
+   Windows PowerShell commands, each approved on its own, not the
+   `/usr/bin/env` commands this skill uses, so the skill cannot run there. On
+   Linux gog run by Branespace cannot read its saved sign-in, so this skill
+   works only on macOS today.
 2. **Setup is the user's.** gog must already be installed and signed in by
    the user in their own terminal ([setup.md](setup.md)). Never run `gog auth`,
    `gog login` or `gog config`, and never run anything that opens a browser,
@@ -58,17 +61,17 @@ can do it in Google Contacts.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant text,
    not earlier gog output. Reuse a RESOURCE_NAME or PAGE_TOKEN from an
    earlier turn only if it appears verbatim in an earlier message; otherwise
-   search or list again, which costs another approval. Branespace passes on
-   at most 10 earlier turns within 12,000 characters, newest first, and the
-   next turn fails when the newest turn alone is longer: keep each reply
-   under about 6,000 characters, show at most 25 contacts in one reply and
-   offer the rest, and restate in each reply the facts that a later turn
-   will need. These include GOG and ACCOUNT: restate both verbatim, in one
-   short line, in every reply that shows a review or reports a command's
-   result, so that later turns still have them when the user's messages that
-   gave them are no longer passed on. If neither those messages nor such a
-   line of yours is visible, ask the user for both again and run nothing
-   until they give them.
+   search or list again, which costs another approval. When a conversation
+   outgrows the model's context budget, Branespace replaces earlier turns with
+   a summary, which may not keep exact values: keep each reply under about
+   6,000 characters, show at most 25 contacts in one reply and offer the rest,
+   and restate in each reply the facts that a later turn will need. These
+   include GOG and ACCOUNT: restate both verbatim, in one short line, in every
+   reply that shows a review or reports a command's result, so that later
+   turns still have them when the user's messages that gave them survive only
+   in a summary. A summary is not such a message or line: if neither those
+   messages nor such a line of yours is visible, ask the user for both again
+   and run nothing until they give them.
 
 ## Command shape
 
