@@ -156,21 +156,26 @@ class WordingTests(unittest.TestCase):
         for text in (
             "on macOS",
             "this computer",
-            "Core's computer resource runs on macOS and Linux",
+            "Core's computer resource runs on macOS, Linux and Windows",
         ):
             self.assertNotRegex(text, _DEVICE_WORDING)
 
     def test_platform_status_is_stated_plainly(self) -> None:
-        """macOS and Linux have a computer resource, Windows none, and Linux is barely tried."""
+        """Windows has a computer resource but cannot run these commands; Linux is barely tried."""
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON, AGENTS_MD):
             text = normalized(read_text(path))
             for phrase in PLATFORM_PHRASES:
                 self.assertIn(phrase, text, path.name)
 
     def test_the_linux_runtime_qualifier_goes_with_the_platform_status(self) -> None:
-        phrase = "starts only on the one Linux runtime it was tested on, a container"
+        phrase = "starts only where Branespace runs on a Python build"
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON):
-            self.assertIn(phrase, normalized(read_text(path)), path.name)
+            text = normalized(read_text(path))
+            self.assertIn(phrase, text, path.name)
+            # Core's Linux resource is no longer limited to one tested runtime, and the skill
+            # still cannot run on Windows.
+            for stale in ("one Linux runtime it was tested on", "the skill loads"):
+                self.assertNotIn(stale, text, path.name)
 
     def test_no_file_says_the_computer_resource_is_for_one_system_only(self) -> None:
         for path in _files():

@@ -1,4 +1,4 @@
-"""Read-only Figma REST client of the Branespace figma skill, 0.1.0. Standard library only.
+"""Read-only Figma REST client of the Branespace figma skill. Standard library only.
 
 Run only as `PYTHON -I -S -B figma_rest.py COMMAND --name=value ...` with Python 3.9 or later.
 It reads one fixed token file, contacts only https://api.figma.com and exact render hosts, prints
@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import zlib
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 SCHEMA = "branespace.skill.figma.result.v1"
 API = "https://api.figma.com"
 USER_AGENT = "BranespaceFigmaSkill/" + VERSION
