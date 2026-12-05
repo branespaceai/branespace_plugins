@@ -27,6 +27,11 @@ awaiting owner confirmation" until the owner accepts it here.
   `runtime_composition_unavailable` instead, and a second ready independent
   provider, such as Brave Search, causes the same failure (README, known
   limitation). That is a Core issue; do not work around it here.
+- 2026-12-05 correction to the record above: since Core e93ea2777
+  (2026-11-30), onboarding leaves the ambiguous role out, as ADR-148 says,
+  instead of stopping with `runtime_composition_unavailable`. The README's
+  known limitation is gone. A second target would still make the selection
+  ambiguous, so the plugin keeps one.
 - `max_results` equals the request's source limit (one to eight), following
   Perplexity's advice to request only the results you use. There is no
   larger candidate pool, so a skipped result can leave fewer sources.

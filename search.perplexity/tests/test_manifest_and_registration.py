@@ -154,8 +154,8 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         # `enable` takes no source root: activation follows it directly.
         self.assertIn(f"branespace plugins enable {plugin} branespace plugins activate", readme)
         self.assertIn(f"branespace plugins activate {plugin} {roots}", readme)
-        self.assertIn("Known limitation: when two or more independent web-search", readme)
-        self.assertIn("runtime_composition_unavailable", readme)
+        self.assertIn("leaves web search out of", readme)
+        self.assertNotIn("runtime_composition_unavailable", readme)
 
     def test_registers_one_exact_high_risk_provider_and_facets(self) -> None:
         context = RecordingRegistrationContext()

@@ -49,14 +49,11 @@ authorize its use. Core retains connection selection, secret custody, policy,
 authority and capability validation; the plugin resolves the connection only
 inside an authorized operation and never logs or returns the key.
 
-Known limitation: when two or more independent web-search providers are
-ready (for example Brave Search and this one, each with a saved API key) and
-the chat model's own provider has no web search, Core's onboarding currently
-cannot build the default Agent profile and stops with
-`runtime_composition_unavailable` (Core
-`branespace/app/services/onboarding/agent_tool_selection.py`), although
-ADR-148 says the ambiguous role should be left out. This is reported as a
-Core issue, and the plugin does not work around it.
+When two or more independent web-search providers are ready (for example
+Brave Search and this one, each with a saved API key) and the chat model's own
+provider has no web search, Core's onboarding leaves web search out of the
+default Agent profile, as ADR-148 describes. To use this one then, select it
+explicitly in a custom profile.
 
 The plugin owns one exact service target, `perplexity-search-web-v1`.
 
