@@ -75,47 +75,66 @@ def _use(action_id, can_open):
     return f"use {title}" if can_open else f"open {url} yourself"
 
 
+_PASTE = (
+    "Open the downloaded file, copy all of it and paste it into the key field on this page; "
+    "Branespace stores it as the default Google Chat connection secret"
+)
+_CLEAR = (
+    "delete the file and clear the clipboard. Clipboard history and clipboard sync to other "
+    "devices keep copies, so turn them off or clear them as well."
+)
+# Where Core's credential vault keeps the key, after _PASTE. Core has a writable vault only on
+# these systems, and on Linux only under the conditions named here.
+_VAULTS = {
+    "darwin": ".",
+    "win32": " in its credential vault, which Windows encrypts for your account.",
+    "linux": (
+        " in the Secret Service of the desktop session that the Branespace backend runs in. "
+        "That service must already be running with its default collection unlocked, and "
+        "libsecret must be installed; Branespace never starts or unlocks it."
+    ),
+}
+_WINDOWS_LAUNCHER = (
+    "keep the downloaded file where only your account can read it, start the Branespace "
+    "backend from a PowerShell launcher that sets $env:GOOGLE_CHAT_KEY = "
+    "(Get-Content -Raw FILE).Trim() in that one process, and add env:GOOGLE_CHAT_KEY under "
+    "System > Settings > Connections. Never use setx, System Properties or a profile script."
+)
+_POSIX_LAUNCHER = (
+    "keep the downloaded file where only you can read it (chmod 600 FILE), start the "
+    'Branespace backend from a launcher that runs export GOOGLE_CHAT_KEY="$(cat FILE)" and '
+    "then execs only the backend, and add env:GOOGLE_CHAT_KEY under System > Settings > "
+    "Connections. Never use a systemd Environment= line (systemd shows it to other local "
+    "users), user scope or a shell profile."
+)
+_ENVIRONMENT = (
+    "Delete every other copy. Programs running as your user, and helpers Branespace starts, "
+    "can read that environment: weaker custody than"
+)
+
+
 def _key_storage(system):
     if system == "darwin":
+        return f"{_PASTE}{_VAULTS[system]} Then {_CLEAR}"
+    launcher = _WINDOWS_LAUNCHER if system == "win32" else _POSIX_LAUNCHER
+    vault = _VAULTS.get("linux" if system.startswith("linux") else system)
+    if vault is None:
         return (
-            "Open the downloaded file, copy all of it and paste it into the key field on this "
-            "page; Branespace stores it as the default Google Chat connection secret. Then "
-            "delete the file and clear the clipboard. Clipboard history and clipboard sync to "
-            "other devices keep copies, so turn them off or clear them as well."
-        )
-    if system == "win32":
-        launcher = (
-            "keep the downloaded file where only your account can read it, start the "
-            "Branespace backend from a PowerShell launcher that sets $env:GOOGLE_CHAT_KEY = "
-            "(Get-Content -Raw FILE).Trim() in that one process, and add env:GOOGLE_CHAT_KEY "
-            "under System > Settings > Connections. Never use setx, System Properties or a "
-            "profile script."
-        )
-    else:
-        launcher = (
-            "keep the downloaded file where only you can read it (chmod 600 FILE), start the "
-            'Branespace backend from a launcher that runs export GOOGLE_CHAT_KEY="$(cat FILE)" '
-            "and then execs only the backend, and add env:GOOGLE_CHAT_KEY under System > "
-            "Settings > Connections. Never use a systemd Environment= line (systemd shows it "
-            "to other local users), user scope or a shell profile."
+            f"Branespace has no writable credential vault on this system yet, so {launcher} "
+            f"{_ENVIRONMENT} a credential vault."
         )
     return (
-        f"Branespace has no writable credential vault on this system yet, so {launcher} "
-        "Delete every other copy. Programs running as your user, and helpers Branespace "
-        "starts, can read that environment: weaker custody than the macOS vault."
+        f"{_PASTE}{vault} Once the key is saved, {_CLEAR} If the field cannot save the key, "
+        "clear the clipboard anyway, as it still holds the key; clear its history and synced "
+        f"copies too. Then {launcher} {_ENVIRONMENT} the vault."
     )
 
 
-def _platform(system, can_open):
+def _platform(can_open):
     detail = "The built-in Google Chat client needs no helper installation."
     if not can_open:
         detail += " No browser can be opened from this computer; open the addresses named here "
         detail += "yourself."
-    if system != "darwin":
-        detail += (
-            " Pairing currently needs an Agent Profile with a computer resource, which Core "
-            "provides only on macOS."
-        )
     return detail
 
 
@@ -128,7 +147,7 @@ def inspect_setup(*, access=None):
         "helper_state": "identified",
         "settings_json": SETTINGS_JSON,
         "checks": [
-            _check("platform", "This computer", "ready", _platform(system, can_open)),
+            _check("platform", "This computer", "ready", _platform(can_open)),
             _check(
                 "requirements",
                 "Workspace and Cloud project",

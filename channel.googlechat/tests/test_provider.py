@@ -97,7 +97,7 @@ class ManifestTests(ProviderTestCase):
         self.assertEqual(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", text)
         self.assertEqual(
             (manifest["id"], manifest["name"], manifest["version"]),
-            (provider.PLUGIN_ID, "Google Chat", "0.1.0"),
+            (provider.PLUGIN_ID, "Google Chat", "0.2.0"),
         )
         self.assertEqual(
             manifest["entrypoints"], {"python": "googlechat_channel.provider:register"}
@@ -139,7 +139,7 @@ class ManifestTests(ProviderTestCase):
         }
         self.assertEqual(declared, shipped)
         pyproject = (ROOT / "pyproject.toml").read_text()
-        self.assertIn('version = "0.1.0"', pyproject)
+        self.assertIn('version = "0.2.0"', pyproject)
         catalog = json.loads((ROOT / "catalog.json").read_text())
         self.assertEqual(catalog["plugin_id"], provider.PLUGIN_ID)
 
