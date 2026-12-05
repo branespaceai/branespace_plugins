@@ -121,9 +121,10 @@ MIN_DURATION = 15
 MAX_DURATION = 240
 MAX_QUESTION = 500
 MAX_SUBJECT = 200
-# A review shows the whole body and the read-back shows it again, so it stays well within the
-# about 6,000 characters of one reply that SKILL.md allows (Before the first command, item 5).
-MAX_BODY = 3000
+# A review shows the whole body, so it stays within the about 6,000 characters of one reply
+# that SKILL.md allows (Before the first command, item 5). The owner raised it from 3,000 on
+# 2026-12-05, once compaction had replaced Core's old window of earlier turns.
+MAX_BODY = 5000
 
 # The config file the user writes, stated identically in README.md and setup.md.
 REQUESTED_SCOPE = "openid email profile offline_access"

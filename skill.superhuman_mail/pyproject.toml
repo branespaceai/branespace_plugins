@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-superhuman-mail"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Superhuman Mail skill that drives mcporter against Superhuman's hosted MCP server (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

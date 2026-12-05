@@ -48,6 +48,11 @@
 - Core's computer resource runs on macOS and Linux (Windows has none). The
   skill is supported only on macOS today, because mcporter has a standalone
   build only for macOS and its Node.js form has not been verified.
+- 2026-12-05 correction: Core has had a Windows computer resource since
+  2026-10-13; since 2026-12-02 a conversation there may run Windows
+  PowerShell commands, each approved on its own, but not the `/usr/bin/env`
+  commands this skill uses, so the skill cannot run there. The owner had the
+  documents' "Windows has no computer resource" wording corrected.
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Runway, Hostinger Email and
   QuickBooks reviews ported here, in R&D, keeping the version at 0.1.0: an
@@ -61,6 +66,12 @@
   and questions hold no three spaces in a row and bodies no three line breaks
   in a row, and a subject holds no ASCII double quote, which could make its
   text look like the body in the approval dialog.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept, except the body's cap of 3,000 characters, which was raised
+  to 5,000 on 2026-12-05 (see the record below).
 - 2026-10-16: the owner had the curl skills' refusal of folders that other
   accounts or removable disks can fill ported to MCPORTER, node's path and the
   `dist/cli.js` path, in R&D, keeping the version at 0.1.0: none of them is
@@ -68,6 +79,14 @@
   `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
   `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
   folder whose name starts with a dot, in any letter case.
+- 2026-12-05: the owner raised the body's cap from 3,000 to 5,000
+  characters, because the 3,000 were chosen to fit Core's old window of
+  earlier turns, which compaction replaced. 5,000 keeps a review near the
+  6,000 characters that SKILL.md asks of one reply, and ordinary text, with
+  line breaks and some characters outside ASCII, still fits the 8,192 bytes
+  that Core's computer resource allows one argument; long text with many
+  quotes, many line breaks or many characters outside ASCII can exceed them,
+  and then the Agent asks the user to shorten it.
 
 Defaults chosen with those decisions: the ten tools below, with exactly one
 write tool, because mcporter calls the closest allowed tool name once when
@@ -89,6 +108,10 @@ and no ASCII double quote in a subject, and 1 to 10 recipients; the hidden
 characters of `skill.monday`; and, after a draft, every failure other than
 nothing sent checked by reading, an `auth` issue once the user has signed in
 again.
+
+2026-12-05 correction to the defaults above: a draft's body now holds at
+most 5,000 characters, not 3,000, as the owner decided that day (see the
+record of 2026-12-05 above).
 
 ## Repository invariants
 
@@ -168,8 +191,10 @@ again.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that the skill is supported only on macOS today.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that the skill cannot run on Windows, where a conversation may
+  run only Windows PowerShell commands, and that it is supported only on
+  macOS today.
 - **Files.** Printable ASCII and LF only, no trailing spaces, and prose
   wrapped at 78 columns. At most 15 entries per directory and about 650
   lines per file; no directory below the plugin root mixes files and
