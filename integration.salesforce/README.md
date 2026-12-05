@@ -48,7 +48,7 @@ same URL rules, and their tools change your org:
 Every tool acts as the signed-in user, with that user's permissions. Changes
 made in Salesforce are real, and Branespace cannot undo them.
 
-The My Domain forms, `.../v1/d/<my-domain>/...`, are refused in 0.1.0. Orgs
+The My Domain forms, `.../v1/d/<my-domain>/...`, are refused. Orgs
 that disable login at `login.salesforce.com` or `test.salesforce.com` need
 them, so this version cannot connect to those orgs.
 
@@ -161,17 +161,21 @@ registers this confidential client only from a controlling terminal. Find the
 source ID and revision with `agent-tools remote-sources list`, then:
 
 ```sh
-"$BRANESPACE_CORE/.venv/bin/branespace" connections oauth-client-registrations register --source SOURCE_ID --expected-source-revision 1 --issuer-constraint https://login.salesforce.com --resource-constraint https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads --client-id CONSUMER_KEY --client-class confidential --client-auth client_secret_post --client-secret-requirement client_secret --core-port 8765 --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+"$BRANESPACE_CORE/.venv/bin/branespace" connections oauth-client-registrations register --source SOURCE_ID --expected-source-revision 1 --issuer-constraint https://login.salesforce.com --resource-constraint https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads --client-id CONSUMER_KEY --client-class confidential --client-auth client_secret_post --client-secret-requirement client_secret --default-scope mcp_api --allowed-scope mcp_api --core-port 8765 --home "$BRANESPACE_HOME" "${ROOTS[@]}"
 "$BRANESPACE_CORE/.venv/bin/branespace" connections oauth-client-selections select --source SOURCE_ID --expected-source-revision 1 --core-port 8765 --home "$BRANESPACE_HOME" "${ROOTS[@]}"
 ```
 
 `--issuer-constraint` must match the Server URL: `https://login.salesforce.com`
 for a production URL, `https://test.salesforce.com` for a `/v1/sandbox/` URL.
-`--resource-constraint` must equal the Server URL exactly. Pass no
-`--default-scope` or `--allowed-scope`: Salesforce's metadata names `mcp_api`
-and `refresh_token`, and Core requests those. Each command shows the full
-record and asks for its confirmation phrase. The command records only the
-requirement name; the secret stays in Core's vault.
+`--resource-constraint` must equal the Server URL exactly. Keep
+`--default-scope mcp_api --allowed-scope mcp_api`. With a default scope, Core
+names the scopes it requests: `mcp_api` and the `refresh_token` that
+Salesforce's metadata lists, plus `offline_access` when you allow background
+refresh. If Salesforce's token response names any other scope, Core refuses
+the grant and sign-in fails. Without a default scope, Core requests no scopes,
+and Salesforce grants whatever the External Client App holds. Each command
+shows the full record and asks for its confirmation phrase. The command records
+only the requirement name; the secret stays in Core's vault.
 
 ## 5. Sign in
 
@@ -240,15 +244,22 @@ Two checks, both outside Branespace, settle the first blockers early:
 2. Make one token request with Postman, following Salesforce's Postman guide,
    with a temporary External Client App that has the same settings and
    Postman's callback. Enter its consumer secret in Postman: the guide leaves
-   it blank, but these settings require it. Record key names and codes, never
+   it blank, but these settings require it. Request exactly the scopes
+   Branespace will request: `mcp_api offline_access refresh_token` if you will
+   allow background refresh, as the terminal sign-in in step 5 does, or
+   `mcp_api refresh_token` if you will not. Record key names and codes, never
    token values: whether the token response contains `expires_in`; the
-   `scope` string; any response header name that appears more than once,
-   other than `Set-Cookie`; and the `error` code of one failed request, such
-   as a reused authorization code. Then delete the temporary app.
+   `scope` string, and whether it names any scope you did not request; any
+   response header name that appears more than once, other than `Set-Cookie`;
+   and the `error` code of one failed request, such as a reused authorization
+   code. Then delete the temporary app.
 
-Core refuses a token response without `expires_in`, with scopes beyond those
-it requested, with a repeated header other than `Set-Cookie`, or with a
-non-standard error code, so these answers predict whether sign-in can finish.
+Core refuses a token response without `expires_in`, with a `scope` that names
+anything it did not request, with a repeated header other than `Set-Cookie`,
+or with a non-standard error code, so these answers predict whether sign-in
+can finish. Salesforce documents the response's `scope` only as the scopes
+associated with the access token, not whether it stays within the requested
+ones, so only this check shows it.
 
 ## Development checks
 
