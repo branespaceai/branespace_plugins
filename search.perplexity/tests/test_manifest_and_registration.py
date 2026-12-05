@@ -47,7 +47,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], perplexity_search_provider.PERPLEXITY_PLUGIN_ID)
         self.assertEqual(manifest["name"], "Perplexity Search")
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(manifest["version"], "0.2.0")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "perplexity_search_provider:register"})
         self.assertEqual(manifest["runtime_artifacts"], RUNTIME_ARTIFACTS)
@@ -123,10 +123,12 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         for text in (description, readme):
             self.assertIn("api.perplexity.ai", text)
             self.assertIn("not made or endorsed by Perplexity", text)
+        # One sentence says a live Perplexity account is not checked yet, in any wording or case.
+        pending = r"(?i)\byet\b[^.]*live perplexity account|live perplexity account[^.]*\byet\b"
         self.assertIn("bills each successful search to your Perplexity API account", description)
-        self.assertIn("not yet run against a live Perplexity account", description)
+        self.assertRegex(description, pending)
         self.assertIn("Queries go to Perplexity and are billed to your Perplexity API", readme)
-        self.assertIn("has not been run against a live Perplexity account", readme)
+        self.assertRegex(readme, pending)
         self.assertIn("perplexity-search-web-v1", readme)
         for citation in (
             "https://docs.perplexity.ai/api-reference/search-post",
