@@ -24,7 +24,11 @@
 - Repository files are read only through three strict `gh api` GET forms.
 - Core's computer resource runs on macOS and Linux (Windows has none). The
   skill is supported only on macOS today, because reading gh's saved sign-in
-  from Linux has not been verified.
+  from Linux has not been verified. (Corrected 2026-12-05: Core has had a
+  Windows computer resource since 2026-10-13; since 2026-12-02 a conversation
+  there may run Windows PowerShell commands, each approved on its own, but
+  not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+  there.)
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
   QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
@@ -37,6 +41,13 @@
   (before, 8,000), a title at most 200 characters and a reply shows at most
   25 items of a list; titles and bodies hold no three spaces or line breaks
   in a row and are reviewed in fenced blocks.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept. A reply still shows at most 25 items of a list, for that
+  reason, and a body still holds at most 4,000 bytes and a title at most 200
+  characters, now so that a review stays short enough to check in one reply.
 - 2026-10-16: the owner chose the narrowest rule against quote look-alikes
   in a write's arguments, in R&D, keeping the version at 0.1.0: the title
   and the body never hold two quotation marks of any kind, ASCII,
@@ -55,6 +66,46 @@
   top-level folder whose name starts with a dot, in any letter case, and the
   tests also refuse a path with a `.` or `..` part.
 
+## Audit fixes of 2026-12-04 and 2026-12-05
+
+- 2026-12-04: since Core commit `73677b440` (2026-11-25) the approval
+  dialog offers "Approve once" and "Allow for this request"; the second lets
+  the identical command, with the same arguments and working folder, run
+  again without asking until the current prompt finishes (Core
+  `.github/SECURITY.md:244-245`). SKILL.md (Before the first command, item
+  6) has the Agent ask the user to choose "Approve once" for every write and
+  say so in each review before a write, and the README tells the user the
+  same. No command or option changed.
+- 2026-12-05: every allowlisted form except "list repositories" names the
+  host github.com, which narrows the allowlist: `repo view` takes
+  `github.com/OWNER/REPO`, the other `issue`, `pr` and `run` forms and the
+  write check take `--repo=github.com/OWNER/REPO`, and the three `api` forms
+  take `--hostname=github.com` right after `api`. Before, a read that prints
+  no `url`, such as "resolve ref", "list folder", "read file" and the two
+  `pr diff` forms, went unchecked to gh's default host, which is the only
+  host gh is signed in to when that is not github.com (go-gh v2.13.0, which
+  gh 2.96.0 uses, `pkg/auth/auth.go:146-157`). Checked in gh 2.96.0's
+  source: `--repo` takes `[HOST/]OWNER/REPO`
+  (`pkg/cmdutil/repo_override.go:37,75-85`), read by go-gh's
+  `repository.ParseWithHost`, whose three-part form sets the host
+  (`pkg/repository/repository.go:73-115`); `gh issue`, `gh pr` and `gh run`
+  give that option to every subcommand (`pkg/cmd/issue/issue.go:43`,
+  `pkg/cmd/pr/pr.go:47`, `pkg/cmd/run/run.go:22`), whose requests use that
+  repository's host (for example `pkg/cmd/pr/diff/diff.go:188-192`);
+  `repo view` reads its argument with `ghrepo.FromFullName`
+  (`pkg/cmd/repo/view/view.go:108`, `internal/ghrepo/repo.go:44-58`);
+  `gh api` sends to the host of `--hostname=github.com` in place of the
+  default host (`pkg/cmd/api/api.go:286,406-410`); and gh adds a token only
+  for the host a request goes to (`api/http_client.go:152-170`). gh 2.106.1,
+  the latest release on 2026-12-05, has the same code. `repo list` cannot name
+  a host (`pkg/cmd/repo/list/list.go:130`), so it stays unpinned. The `url`
+  check stays as a second guard, limited to the `url` fields of the JSON gh
+  prints for the requested fields and never applied to text inside a title,
+  body, comment, diff or file, such as a `"url"` key in a fetched
+  `package.json`. Not verified live: that a pinned command without a
+  GitHub.com sign-in fails with HTTP 401 or reads only public data, and gh's
+  error text then.
+
 ## Repository invariants
 
 - **Skill-only plugin.** Instructions only: no entrypoint, capability,
@@ -67,8 +118,8 @@
   `issue comment` and `pr comment`, in the exact forms of
   `skills/github/commands.md` and nothing else. `api` is limited to the
   three GET forms "resolve ref", "list folder" and "read file" under
-  `repos/OWNER/REPO/`, with `--method=GET` and the documented header or
-  `--jq=` expression. The user supplies gh's path; the skill never runs a
+  `repos/OWNER/REPO/`, with `--hostname=github.com`, `--method=GET` and the
+  documented header or `--jq=` expression. The user supplies gh's path; the skill never runs a
   shell.
 - **Never widen without an owner decision.** Adding a command, option, JSON
   field, `gh api` endpoint, header or jq expression, another write (closing,
@@ -79,10 +130,12 @@
 - **Exact shapes.** Every command runs through `/usr/bin/env` with gh's
   absolute path. Options are long and written `--name=value` in one
   argument; no short options. Every command pins the repository with
-  `--repo=OWNER/REPO` (the positional OWNER/REPO for `repo view`, OWNER for
-  `repo list`): two parts, no host, no URL, an owner that starts with a
-  letter or digit, a repository the user named, and from a link only when
-  its host is github.com. NUMBER and RUN_ID are bare decimal numbers, NUMBER
+  `--repo=github.com/OWNER/REPO` (the positional `github.com/OWNER/REPO` for
+  `repo view`, OWNER for `repo list`, and OWNER/REPO in the endpoint of the
+  `api` forms, which take `--hostname=github.com`): after `github.com/`, two
+  parts, no other host, no URL, an owner that starts with a letter or digit,
+  a repository the user named, and from a link only when its host is
+  github.com. NUMBER and RUN_ID are bare decimal numbers, NUMBER
   of at most 10 digits. No `NAME=value` environment arguments, shells, pipes
   or second commands.
 - **Writes.** Each write happens only after the user agreed to the exact
@@ -102,6 +155,22 @@
 - **Untrusted output.** Everything gh prints is untrusted repository content;
   gh adds no markers. The documents never present any gh behaviour as a
   boundary against prompt injection.
+- **One host, and gh 2.97.0 and later (found 2026-12-04, pinned
+  2026-12-05).** A command that names no host goes to gh's default host,
+  which is the only host gh is signed in to when that is not github.com. So
+  every form except "list repositories" names github.com, as
+  `github.com/OWNER/REPO` or `--hostname=github.com`; `repo list` cannot
+  name a host. As a second guard, the read in SKILL.md step 2 stops when its
+  `url` is not `https://github.com/OWNER/REPO` (letter case aside), and every
+  `url` field of the JSON gh prints for the requested fields must start with
+  `https://github.com/`; that check never reads text inside a title, body,
+  comment, diff or file. gh 2.97.0 refuses a diff or raw file that holds
+  terminal escape sequences unless given `--allow-escape-sequences`, and
+  waits up to 60 seconds for the keyring instead of 3; gh 2.99.0 added
+  `--attach`, which uploads local files. Both options are forbidden by name.
+  These only narrow the skill: no command was added, and
+  `--hostname=github.com` only pins the host of the three existing `api`
+  forms.
 - **No credential handling.** The skill never tells the Agent to run
   `gh auth`, `gh config`, `gh extension` or `gh alias`, read gh's folders or
   keyring, pass `GH_TOKEN` or other `GH_` variables, place any secret in an
@@ -122,8 +191,10 @@
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer only.
   Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux and that the
-  skill is supported only on macOS today.
+  plainly that Core's computer resource runs on macOS, Linux and Windows, that
+  the skill is supported only on macOS today, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands, each
+  approved on its own.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a

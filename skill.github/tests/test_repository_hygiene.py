@@ -100,7 +100,8 @@ class WordingTests(unittest.TestCase):
         for path in (SKILL_MD, README_MD, CATALOG_JSON):
             self.assertIn("supported only on macOS today", normalized(read_text(path)), path.name)
         for path in (SKILL_MD, SAFETY_MD, CATALOG_JSON):
-            self.assertIn("runs on macOS and Linux", normalized(read_text(path)), path.name)
+            text = normalized(read_text(path))
+            self.assertIn("runs on macOS, Linux and Windows", text, path.name)
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON):
             self.assertNotIn("macOS-only", read_text(path), path.name)
 

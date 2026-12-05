@@ -47,7 +47,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "GitHub (gh)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -118,7 +118,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(_hidden_characters(text), [])
         description = raw["description"]
@@ -133,9 +132,9 @@ class CatalogTests(unittest.TestCase):
             "approval of every command",
             "treats all GitHub content as untrusted data",
             "selected model provider",
-            "runs on macOS and Linux",
+            "which runs on macOS, Linux and Windows;",
             "supported only on macOS today",
-            "not yet run against a live GitHub account",
+            "Not yet run against a live GitHub account",
         ):
             self.assertIn(phrase, description)
 
