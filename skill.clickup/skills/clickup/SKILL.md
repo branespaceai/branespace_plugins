@@ -46,11 +46,11 @@ it in ClickUp themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, and this skill works on macOS and Linux, because commands read
+   only the user's curl configuration file.
 2. **Setup is the user's.** The user generates a personal API token in
    ClickUp and saves it in a curl configuration file, CONFIG, in their own
    terminal ([setup.md](setup.md)). Never read, print, copy or change that
@@ -84,17 +84,17 @@ it in ClickUp themselves.
    a marker from an earlier turn only if it appears verbatim in an earlier
    message; otherwise read again, which costs another approval. So state
    every ID, time and marker that you may need again in your reply.
-   Branespace passes on at most 10 earlier turns within 12,000 characters,
-   newest first, and the next turn fails when the newest turn alone is
-   longer: keep each reply under about 6,000 characters, show at most 25
-   tasks or comments in one reply and offer the rest, and restate in each
-   reply the facts that a later turn will need. These include CURL, CONFIG
-   and any Workspace ID from the setup message: restate them verbatim, in
-   one short line, in every reply that shows a review or reports a
-   command's result, so that later turns still have them when the setup
-   message is no longer passed on. If neither the setup message nor such a
-   line of yours is visible, ask the user to send the setup message again
-   and run nothing until they do.
+   When a conversation outgrows the model's context budget, Branespace
+   replaces earlier turns with a summary, which may not keep exact values:
+   keep each reply under about 6,000 characters, show at most 25 tasks or
+   comments in one reply and offer the rest, and restate in each reply the
+   facts that a later turn will need. These include CURL, CONFIG and any
+   Workspace ID from the setup message: restate them verbatim, in one short
+   line, in every reply that shows a review or reports a command's result,
+   so that later turns still have them when the setup message survives only
+   in a summary. A summary is not such a message or line: if neither the
+   setup message nor such a line of yours is visible, ask the user to send
+   the setup message again and run nothing until they do.
 5. **Identity check.** Run USER before the first other command of the
    conversation, again after HTTP 401 or 403 or when the user says that the
    token or the key file changed, and right before each write (Writes, step
@@ -105,6 +105,11 @@ it in ClickUp themselves.
    window from the user: for "this week" or "since Monday", ask for the
    first and last day or for today's date, and never infer it from ClickUp
    content. Each write's review states the write's date (Writes, step 4).
+7. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every write, never "Allow for this request", which would let the
+   identical command, with the same arguments in the same folder, run again
+   without asking until the current prompt finishes. Say so in each review
+   before a write.
 
 ## Command shape
 
