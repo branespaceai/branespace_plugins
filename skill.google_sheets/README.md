@@ -24,7 +24,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against gog v0.48.1. It has not been run
+Status: R&D candidate 0.2.0, written against gog v0.48.1. It has not been run
 against a live Google account or a real gog binary; see
 [Limitations](#limitations-and-unverified-items).
 
@@ -64,9 +64,10 @@ The five allowed commands are `drive ls`, `sheets metadata`, `sheets get`,
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`), but this skill works
-  only on macOS today (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`, an R&D candidate), but
+  this skill works only on macOS today (see [Platforms](#platforms)).
 - gog installed on the same computer, and a Google account (personal or
   Google Workspace).
 - A Google Cloud project you control, used only for your own OAuth client,
@@ -368,9 +369,10 @@ full Drive and Sheets access.
 
 ## Enable it in Branespace
 
-Core installs signed packages from a Branespace Registry (Accepted ADR-176),
-but this plugin has not been published to a Registry yet, so for now install
-it from a local copy of this repository, in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/google-sheets` folder.
@@ -466,19 +468,21 @@ needs two to four commands.
 
 - The skill text is platform-neutral, and gog runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill works only on macOS today, because on Linux gog run by
-  Branespace cannot read its saved sign-in; the skill loads there, but its
-  commands fail.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. This skill works only on macOS today, because on Linux
+  gog run by Branespace cannot read its saved sign-in; the skill loads
+  there, but its commands fail.
 - Keyrings: macOS uses the Keychain. On Linux, commands run by Branespace get
   no D-Bus session address, so gog always uses its encrypted file keyring,
   even on a desktop, and that keyring's password cannot be supplied through
   Branespace's sealed command environment; a Secret Service keyring filled
   from your terminal is not used.
 - The skill runs gog only through the exact `/usr/bin/env` executable that
-  Web Shell conversations admit. Channel routes, such as a phone channel,
-  admit only a shell, so the skill does not run there; it never builds gog
-  commands as shell scripts.
+  Web Shell conversations admit on macOS and Linux. Channel routes, such as
+  a phone channel, admit only a shell, so the skill does not run there; it
+  never builds gog commands as shell scripts.
 
 ## Security
 
@@ -503,12 +507,27 @@ needs two to four commands.
   to the exact values, always with `--input=RAW`, so that text never becomes
   a formula, appends with `--insert=INSERT_ROWS`, so that no existing value
   is overwritten, never writes empty text over a cell, and updates only the
-  cells you asked to change, never with values copied from a read. The
-  review comes in one reply and the write after your agreement, in the next
-  prompt; choose Approve once for each write. The Agent never repeats a
-  write whose result is unclear: it reads the range again after an update,
-  and asks you to check after an append. Google Sheets keeps a version
-  history in which you can see and restore earlier versions.
+  cells you asked to change, never with values copied from a read, except
+  when you ask to put back a snapshot. The review comes in one reply and the
+  write after your agreement, in the next prompt; choose Approve once for
+  each write. Right before an update, the Agent reads the range again, a
+  snapshot, and writes only if it still shows the values you reviewed;
+  otherwise it writes nothing and shows you what changed, because a sort or
+  an inserted row since the review could make the update overwrite another
+  record. After the write it shows the snapshot, so that you can ask to put
+  those values back, as a new update that you review again; if the values
+  are too long for one reply, it shows only the range, and version history
+  holds them. That narrows the window but does not close it: someone can
+  still edit the range between the snapshot and the write, usually seconds
+  apart, while the write's approval waits for you. The Agent never repeats
+  a write whose result is unclear: it reads the range again after an
+  update, and asks you to check after an append. gog itself repeats a
+  request once after a Google server error (HTTP 5xx), with no option to
+  turn that off, so even an append reported as one success can add the rows
+  twice; after each append the Agent tells you how many rows should be new.
+  Google Sheets keeps a version history (File > Version history) in which
+  you can see and restore earlier versions; it is the other way to undo a
+  write, an append included.
 - **Nothing saved to disk.** Values come back on gog's standard output; the
   skill never exports a spreadsheet and never lets gog read a file on this
   computer.
@@ -579,6 +598,19 @@ needs two to four commands.
   cannot be used.
 - An update covers only the cells you asked to change; cells that do not
   form one rectangle take one update, and one approval, each.
+- An update writes to cells by their position, and Google's API offers no
+  check that they still hold what you reviewed. The Agent reads them again
+  right before the write and stops on any difference, but an edit in the
+  seconds between, while the write's approval waits, is not caught, and
+  neither is a sort or an inserted row that leaves the same values in the
+  range, nor a change after the first 100 characters of a long value. Putting
+  a snapshot back writes the text the read showed, and a plain decimal such as
+  `3.5` as a number, so formulas, dates, percentages and formatted numbers do
+  not come back as they were, a number shown rounded comes back rounded, text
+  that looks like a plain decimal, such as a code `42`, comes back as a
+  number, and an empty cell cannot be emptied again; version history can
+  restore them as they were. Appends are not read again before the write,
+  because they insert new rows and overwrite nothing.
 - Appends go after the table that starts at A1 of a sheet and insert whole
   rows, so values to the right of the table move down too; if the table has
   an empty row, Google inserts the new rows there.
@@ -607,8 +639,7 @@ needs two to four commands.
   refresh, which rewrites gog's keyring entry, shows a dialog.
 - The skill is instructions to the model, not enforcement: the approval
   dialog is the enforcement.
-- Channel routes are not supported, and this plugin has not been published to
-  a Registry yet, so for now it is installed from a local folder.
+- Channel routes are not supported.
 - Newer gog versions may rename commands or flags; the exact allowlist would
   then refuse them (exit code 2) rather than run something else.
 

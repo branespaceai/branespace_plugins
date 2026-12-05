@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-google-sheets"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Google Sheets skill that drives the gog command-line tool (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

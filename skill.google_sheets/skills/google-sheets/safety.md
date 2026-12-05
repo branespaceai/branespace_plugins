@@ -190,7 +190,59 @@ never uses a shell.
   agreement starts a new one, which sees the review but not the earlier gog
   output. The write uses the review's spreadsheet ID, sheet title, range and
   values verbatim, including its statement that the user can edit the
-  spreadsheet, and does not repeat the listing, the metadata or the read.
+  spreadsheet, and does not repeat the listing or the metadata. An update
+  first reads its range once more, as the snapshot below.
+- **Snapshot before an update.** A range names cells by their position, and
+  Google's update overwrites whatever those cells hold when it arrives: it
+  has no precondition, version check or lock. Between the review and the
+  user's agreement, which can be hours apart, someone can sort the sheet or
+  insert or delete a row, and the reviewed cells then hold another record. So,
+  right before an update, in the Run of the agreement, the Agent reads the
+  same range once more and writes only if every cell still shows what the
+  review showed; otherwise it writes nothing, shows what changed and offers
+  a new review. The review shows the current values as JSON, every cell as
+  text, with `""` for each empty cell, including those Google leaves out at
+  the end of a row or of the range, and each text longer than 100 characters
+  cut to its first 100 followed by `...`; the snapshot is written the same way
+  and must match it character for character, so an empty cell matches only an
+  empty cell. After the write it states that snapshot, the range and the
+  values it held, so that the user can ask to put them back; if the values are
+  too long for one reply, it states only the range and points to version
+  history. This narrows the window but does not close it: the snapshot and the
+  write are separate requests, usually seconds apart, with the write's
+  approval between them, and someone can edit the cells in that time; a sort
+  or an inserted row that leaves the same values in the range, such as another
+  row with the same amount, matches too; a change after the first 100
+  characters of a long value does not show; and a value whose shown text
+  changes by itself, such as a formula with the current time, never matches.
+- **Putting values back.** A restore is a new update, reviewed and approved
+  like any other, with its own snapshot. It is the one update whose values
+  come from a read, because the user asks for exactly those values. The
+  snapshot holds the text Google Sheets showed, so a formula comes back as
+  its last result, and a date, a percentage or a formatted number such as
+  `$1,200.00` as text that sums ignore. Only a plain decimal in its shortest
+  form, such as `3.5` or `-12`, is written as a number: `007` and `3.50` come
+  back as text, text that looks like such a number, such as a code `42` stored
+  as text, comes back as a number, and a number the sheet showed rounded, such
+  as `3.14` for 3.14159, comes back rounded. A cell that was empty cannot be
+  emptied again, because an update never writes empty text, and a value that
+  was cut, or that VALUES does not allow, cannot be put back. If rows moved
+  between the snapshot and the write, the update changed another record, whose
+  earlier values the snapshot does not hold. The Agent never puts back a
+  snapshot that it no longer sees verbatim, such as one kept only in a summary
+  of earlier turns.
+- **No snapshot for an append.** An append reuses no reviewed position:
+  Google finds the end of the table when it writes and, with
+  `--insert=INSERT_ROWS`, inserts new rows, so a sort or an inserted row
+  before the write cannot make it overwrite anything, and there is nothing
+  for a snapshot to put back. Reading the header again would catch only a
+  change to the table's first rows or columns, such as an inserted column or
+  a blank row above the header, neither of which makes an append overwrite a
+  value: a misplaced append shows in `updatedRange`, and the user checks the
+  end of the table, and that each new value sits under the right heading,
+  after every append anyway. The extra read would cost one more approval and
+  send the top rows to the model provider again for every append, so the
+  Agent does not make it.
 - **Text stays text.** With `--input=RAW`, a date such as `2026-11-27` or a
   percentage is stored as text, and only a value written as a JSON number is
   a number. Text that starts with `=`, `+`, `-` or `@` is never written, so
@@ -216,7 +268,7 @@ never uses a shell.
   therefore never writes two quotation marks of any kind with only spaces
   between them into VALUES, refuses a sheet title that has such a pair, and
   rewords text that has one; quotes around words stay.
-- **No automatic retry.** A timeout or a transient error can happen after
+- **No retry by the Agent.** A timeout or a transient error can happen after
   Google already stored the values. A repeated update writes the same values
   again, but a repeated append adds the rows twice. Treat such an outcome as
   unknown: for an update, read the same range once; for an append, ask the
@@ -225,8 +277,20 @@ never uses a shell.
   interrupted or failed turn. Until the check is complete, each reply
   restates the write, because a summary of earlier turns may not keep its
   details.
+- **gog's own retry.** gog repeats a request once, after one second, when
+  Google answers with a server error (HTTP 5xx), and offers no option to
+  turn that off. If Google had stored an append before answering with the
+  error, the rows are added twice although gog reports one success. So after
+  every append the Agent tells the user how many rows should be new and asks
+  them to check the end of the table. A rate-limit failure (exit code 7)
+  can follow such a repeat, so for a write it is an uncertain outcome too.
 - **Version history.** Google Sheets keeps a version history of each
-  spreadsheet, where the user can see and restore earlier values.
+  spreadsheet (File > Version history), where the user can see and restore
+  earlier values. It is the other way to undo a write; for an append, whose
+  rows this skill cannot remove, the user removes them in Google Sheets or
+  restores a version. Restoring a version returns the whole spreadsheet to
+  it and so also takes back later changes by others; in a shared
+  spreadsheet the user may rather copy the earlier values from it.
 
 ## Other people's data
 
@@ -312,14 +376,17 @@ carries the JSON itself.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, but the Agent can run gog
-only when Branespace runs on macOS (see below). There, if a Keychain dialog
-is pending, gog gives up after about 30 seconds (exit code 1,
-`keyring connection timed out`). The user then runs the setup step 7 check
-in their own terminal (answering N if gog asks to re-authorize) and chooses
-Always Allow only if the dialog names gog, for every such dialog; a dialog
-that names `security`, a shell, `python` or any other program must be
-denied. `gog auth list` alone does not read the saved OAuth client secret,
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there. On Linux, gog run by Branespace cannot read its saved sign-in
+(see below), so the Agent can run gog only when Branespace runs on macOS.
+There, if a Keychain dialog is pending, gog gives up after about 30 seconds
+(exit code 1, `keyring connection timed out`). The user then runs the setup
+step 7 check in their own terminal (answering N if gog asks to
+re-authorize) and chooses Always Allow only if the dialog names gog, for
+every such dialog; a dialog that names `security`, a shell, `python` or any
+other program must be denied. `gog auth list` alone does not read the saved OAuth client secret,
 which each command also reads. The skill never runs keychain tools. Whether
 commands started by Branespace can then read the item without a dialog has
 not been verified.
