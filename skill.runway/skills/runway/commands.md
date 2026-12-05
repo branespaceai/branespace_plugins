@@ -320,10 +320,10 @@ it, states the charge.
 After a generation whose outcome is unknown (SKILL.md, Generating, step 10),
 never send it again. State in your reply at once, and again in each later
 reply until the user has checked, the request, the model, the agreed cost
-and the start of the prompt: Branespace keeps only the newest turns, so
-these statements are what a later check works from. Runway documents no
-idempotency key and no request that lists tasks, so the skill cannot find a
-lost task ID:
+and the start of the prompt: a later turn may see older turns only as a
+summary, so these statements are what a later check works from. Runway
+documents no idempotency key and no request that lists tasks, so the skill
+cannot find a lost task ID:
 
 1. Ask the user to look in Runway's developer portal under Manage, then
    Request History, for that request (from Runway's troubleshooting guide;
@@ -353,7 +353,7 @@ happens only when the user asks after that read, as a new review.
 | Result | Meaning | What to do |
 | --- | --- | --- |
 | 0 | Runway answered. | For a read, check that the reply is the expected one (SKILL.md, Reading results); anything else, such as a redirect page, is a failure. For a generation or a cancel, check the outcome (SKILL.md, Generating and Cancelling). |
-| 22, HTTP 400 | Runway refused the request's values: `error`, `issues` with each field's `path` when the request did not fit the schema, sometimes a `reason`, such as `DEPRECATED_MODEL`, `QUOTA`, `FORBIDDEN` or a `SAFETY.` code, and a `docUrl`. No task was created (inferred). | Tell the user what `error`, `issues` and `reason` say; never open `docUrl`. Fix a request only within the forms and with the user's agreement to the change; never rephrase a prompt to get around a `SAFETY.` reason, and never send that prompt with those image links again, even when the user asks. After a generation or a cancel, follow the closing paragraph below. |
+| 22, HTTP 400 | Runway refused the request's values: `error`, `issues` with each field's `path` when the request did not fit the schema, sometimes a `reason`, such as `DEPRECATED_MODEL`, `QUOTA`, `FORBIDDEN` or a `SAFETY.` code, and a `docUrl`. No task was created (inferred). | Tell the user what `error`, `issues` and `reason` say; never open `docUrl`. Fix a request only within the forms and with the user's agreement to the change; never rephrase a prompt to get around a `SAFETY.` reason, and never send that prompt with those image links again, even when the user asks, and restate the blocked request as SKILL.md's Reading results says. After a generation or a cancel, follow the closing paragraph below. |
 | 22, HTTP 401 | CONFIG holds no key, or a key that Runway does not accept: wrong, disabled, or of a suspended account (Runway's troubleshooting guide). | Stop. Ask the user to check their key file and key in their own terminal and in the developer portal (setup steps 3, 5 and 6), then run ORG again. Never ask for the key. |
 | 22, HTTP 403 | Refused; Runway documents no 403 for these routes. | Tell the user. Never suggest another key or wider access. After a generation or a cancel, follow the closing paragraph below. |
 | 22, HTTP 404 | No such task for this key, or one that was cancelled or deleted; on another route, a problem with the route. | Never guess another task ID. It is not proof that a generation never ran. After a generation or a cancel, follow the closing paragraph below. |

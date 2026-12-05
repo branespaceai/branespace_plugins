@@ -171,9 +171,17 @@ costs $0.01, and sales tax may apply:
   Runway's default applies, and it never rephrases a prompt to get around
   a refusal, nor sends a blocked prompt with the same image links again,
   even when the user asks, because moderated generations are charged and
-  repeated ones can get the account suspended. Runway's usage policy
-  forbids using another person's image, video or audio without their
-  permission; the Agent reminds the user in each review.
+  repeated ones can get the account suspended. A later turn may see a
+  blocked request only in a summary, so each later reply that shows a
+  review or a result restates every blocked request in one short line:
+  the request, the model, the prompt's length and its first 100
+  characters, and each image link's host and last path part. Without the
+  full prompt, the same length and start count as the same prompt; with
+  neither the request nor such a line in view, the Agent asks the user to
+  confirm that a new prompt or image links differ before any review.
+  Runway's usage policy forbids using another person's image, video or
+  audio without their permission; the Agent reminds the user in each
+  review.
 - **Checks are not a lock.** Right before a generation the Agent runs ORG
   again and stops unless the balance still covers the cost. ORG does not
   show which project a key belongs to, so this catches another key only
@@ -276,12 +284,14 @@ shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring or terminal. The forms need curl 7.83.0 or newer; Ubuntu 22.04 ships
-7.81.0, which is too old, and before 8.4.0 `--max-filesize` stops only
-responses whose size is known in advance. Branespace runs curl without the
-user's proxy and certificate variables, so the skill does not work on a
-network that allows web traffic only through a proxy. Windows has no
-Branespace computer resource. None of this has been run against the live
-Runway API.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring or terminal. The forms need curl 7.83.0
+or newer; Ubuntu 22.04 ships 7.81.0, which is too old, and before 8.4.0
+`--max-filesize` stops only responses whose size is known in advance.
+Branespace runs curl without the user's proxy and certificate variables, so
+the skill does not work on a network that allows web traffic only through a
+proxy. On Windows a conversation may run only Windows PowerShell commands,
+each approved on its own, not the `/usr/bin/env` commands this skill uses, so
+the skill cannot run there. None of this has been run against the live Runway
+API.

@@ -45,7 +45,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Runway (curl)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -114,13 +114,15 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_spending_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
-        self.assertIn("each only after you agree to its exact prompt, inputs and credit cost",
-                      raw["summary"])
+        self.assertIn(
+            "only after you agree to its exact prompt, image links, settings and credit cost",
+            raw["description"],
+        )
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(hidden_characters(text), [])
-            for phrase in ("Runway", "curl", "credit"):
-                self.assertIn(phrase, text)
+        self.assertIn("Runway", raw["description"])
+        for phrase in ("Runway", "curl", "credit"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "credits",
@@ -141,8 +143,8 @@ class CatalogTests(unittest.TestCase):
             "approval of every command",
             "curl can read and send any local file",
             "selected model provider",
-            "runs on macOS and Linux",
-            "not yet run against the live Runway API",
+            "which runs on macOS, Linux and Windows; the skill works on macOS and Linux.",
+            "Not yet run against the live Runway API",
         ):
             self.assertIn(phrase, description)
         self.assertNotIn("read-only access", description)
