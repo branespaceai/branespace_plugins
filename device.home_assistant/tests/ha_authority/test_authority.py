@@ -19,7 +19,7 @@ from ha_runtime.records import (
 )
 from ha_runtime.transport import parse_base_url
 from tests.ha_harness.fake_ha import FakeHomeAssistant
-from tests.ha_harness.fixtures import LATEST_MODIFIED, MODIFIED, TOKEN, build_home
+from tests.ha_harness.fixtures import LATEST_MODIFIED, MODIFIED, NOW, TOKEN, build_home, iso
 from tests.ha_harness.support import (
     call,
     documents,
@@ -256,6 +256,57 @@ class RevisionTests(AuthorityTestCase):
                 entry["entity_id"] = "climate.hallway"
         self.fake.home = home
         self.assertEqual(self.entity_row("climate.hallway")["record_id"], before)
+
+    def test_unnamed_entity_with_a_long_id_gets_a_bounded_name(self) -> None:
+        # Home Assistant allows 255-character ids; the record schemas cap a name at 160.
+        long_id = "sensor." + "garage_door_battery_" * 10
+        home = copy.deepcopy(self.fake.home)
+        home["states"].append(
+            {
+                "entity_id": long_id,
+                "state": "87",
+                "attributes": {"unit_of_measurement": "%"},
+                "last_changed": iso(NOW - 60),
+                "last_updated": iso(NOW - 60),
+                "last_reported": iso(NOW - 60),
+                "context": {"id": "01J", "parent_id": None, "user_id": None},
+            }
+        )
+        self.fake.home = home
+        document = json.loads(self.entity_row(long_id)["document_json"])
+        self.assertEqual((document["entity_id"], document["name"]), (long_id, long_id[:160]))
+        snapshot = call(self.fake, request("semantic_snapshot", limit=257))
+        ids = [json.loads(row["document_json"]).get("entity_id") for row in snapshot["records"]]
+        self.assertIn(long_id, ids)
+
+    def test_unnamed_area_with_a_long_id_gets_a_bounded_name(self) -> None:
+        # Area keys may hold 255 bytes; the record schemas cap a name at 160, also as the
+        # area_name of a device or entity in that area.
+        long_area = "garage_annex_" * 15
+        home = copy.deepcopy(self.fake.home)
+        home["areas"].append({**home["areas"][0], "area_id": long_area, "name": ""})
+        for device in home["devices"]:
+            if device["id"] == "dev_kitchen_light":
+                device["area_id"] = long_area
+        for entry in home["entities"]:
+            if entry["entity_id"] == "switch.coffee_maker":
+                entry["area_id"] = long_area
+        self.fake.home = home
+        names = {
+            document["identity_key"]: document["name"]
+            for document in (json.loads(row["document_json"]) for row in self.query_all(AREA))
+        }
+        self.assertEqual(names[long_area], long_area[:160])
+        devices = {
+            document["identity_key"]: document.get("area_name")
+            for document in (json.loads(row["document_json"]) for row in self.query_all(DEVICE))
+        }
+        self.assertEqual(devices["dev_kitchen_light"], long_area[:160])
+        for entity_id in ("switch.coffee_maker", "light.kitchen_ceiling"):
+            document = json.loads(self.entity_row(entity_id)["document_json"])
+            self.assertEqual(document["area_name"], long_area[:160])
+        snapshot = call(self.fake, request("semantic_snapshot", limit=257))
+        self.assertIn(long_area[:160], [document.get("name") for document in documents(snapshot)])
 
 
 class SnapshotInspectionAndWriteTests(AuthorityTestCase):
