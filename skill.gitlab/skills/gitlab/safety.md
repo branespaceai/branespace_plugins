@@ -130,10 +130,23 @@ never uses a shell.
   that has such a pair; quotes around words and in code stay.
 - **The right target.** Issue and merge request numbers are counted
   separately in each project, so `#5` and `!5` are different items. A read
-  in the same Run, with a `web_url` ending in `/-/issues/NUMBER` for an issue
-  or `/-/merge_requests/NUMBER` for a merge request, confirms the type, the
-  number and the project's current path; a moved project shows its new path
-  and stops the write.
+  in the same Run confirms the type, the number and the project's current
+  path: for an issue an `issue_type` of `issue` or `incident` and a `web_url`
+  ending in `/-/work_items/NUMBER` or `/-/issues/NUMBER`, and for a merge
+  request a `web_url` ending in `/-/merge_requests/NUMBER`; a moved project
+  shows its new path and stops the write. Current GitLab links an issue as
+  `/-/work_items/NUMBER`, the form that tasks and other work items share,
+  and older GitLab as `/-/issues/NUMBER`, the form that incidents keep, and
+  glab checks no type before `glab issue note` posts, so only `issue_type`
+  shows that the target is an issue or an incident. GitLab's Support Bot,
+  user name `support-bot`, is the author of every Service Desk ticket, and
+  a project's Service Desk template can give a ticket the type `issue`, so
+  the Agent also stops when "read issue" shows `author` `support-bot`:
+  GitLab emails each public note on a ticket to its external participants,
+  people without a GitLab account. It cannot detect a Support Bot with
+  another user name, which self-managed GitLab gives it when `support-bot`
+  was taken, or external participants added to an issue or incident with
+  `/add_email`, who get the same emails.
 - **Plain notes.** `glab mr note create` starts a resolvable thread by
   default, and in a project that requires all threads to be resolved such a
   thread blocks merging until someone resolves it. `--resolvable=false`
@@ -223,17 +236,19 @@ relays them. A token must never be pasted into a conversation.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, but this skill is
+Core's computer resource runs on macOS, Linux and Windows, but this skill is
 supported only on macOS today. On macOS, glab keeps the token in the login
 Keychain through `/usr/bin/security`, which both saves and reads it, and
 macOS normally lets the program that created an item read it without asking;
 whether a command started by Branespace reads it without a dialog has not
-been verified. When glab cannot read the token from the keyring, it stops with
-`failed to read the access token` before contacting GitLab, so nothing is
-sent without the token. On Linux, glab reads the token from a Secret Service
-keyring over D-Bus. Branespace's sealed environment passes no D-Bus session
-address, so whether glab reaches the keyring there is unknown. None of this
-has been tried. Storing the token in plain text with `--insecure-storage`
-would avoid the keyring, but it is not recommended, because any approved
-command could then read the file. Windows has no Branespace computer
-resource.
+been verified. When glab cannot read the token from the keyring, it stops
+with `failed to read the access token` before contacting GitLab, so nothing
+is sent without the token. On Linux, glab reads the token from a Secret
+Service keyring over D-Bus. Branespace's sealed environment passes no D-Bus
+session address, so whether glab reaches the keyring there is unknown. None
+of this has been tried. Storing the token in plain text with
+`--insecure-storage` would avoid the keyring, but it is not recommended,
+because any approved command could then read the file. On Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there.

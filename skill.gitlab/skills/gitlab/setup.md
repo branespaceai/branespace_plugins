@@ -18,8 +18,10 @@ HOST is `gitlab.com`, or the user's one self-managed GitLab host, such as
   releases page. Other packages are maintained by their communities and can
   be older; the Snap package cannot reach the keyring without an extra step
   that this setup does not cover.
-- Windows has no Branespace computer resource, so the skill cannot run
-  there.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there.
 
 Then check it:
 

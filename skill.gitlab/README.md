@@ -23,9 +23,8 @@ GitLab. The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and
 three reference pages. It has no code, entrypoint, settings or capability,
 and installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against glab 1.133.0. It has not been
-run against a live GitLab account; see
-[Limitations](#limitations-and-unverified-items).
+Status: 0.2.0, written against glab 1.133.0. It has not been run against a
+live GitLab account; see [Limitations](#limitations-and-unverified-items).
 
 ## What the Agent can do
 
@@ -71,9 +70,11 @@ projects and folders and read files. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill is
-  supported only on macOS today (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`),
+  Linux (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`, Windows PowerShell
+  commands only); this skill is supported only on macOS today (see
+  [Platforms](#platforms)).
 - glab installed on the same computer, and an account on gitlab.com or on
   one self-managed GitLab host (GitLab Self-Managed or Dedicated) served
   over HTTPS at the root of its address. A host on another port or under a
@@ -107,7 +108,10 @@ not cover. The skill was written against glab 1.133.0. glab runs `git` for
 every command; on macOS, `/usr/bin/git` needs Apple's Command Line Tools,
 which Homebrew needs too.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+run there.
 
 ### 2. Check the terminal's environment
 
@@ -252,9 +256,10 @@ still fail, a variable from step 2 is the likely cause. Ignore any
 
 ## Enable it in Branespace
 
-Core installs signed packages from a Branespace Registry, but this plugin
-has not been published to a Registry yet. For now, install it from a local
-copy of this repository, in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/gitlab` folder. Core
@@ -345,10 +350,12 @@ outcome is unclear.
 
 - The skill text is platform-neutral, and glab runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill is supported only on macOS today: whether glab run by
-  Branespace can read its saved sign-in on Linux has not been verified, so
-  the skill loads there, but it is not supported.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. This skill is supported only on macOS today: whether
+  glab run by Branespace can read its saved sign-in on Linux has not been
+  verified, so the skill loads there, but it is not supported.
 - Keyrings: on macOS, glab keeps the token in the login Keychain through
   `/usr/bin/security`, which both saves and reads it; whether a command
   started by Branespace reads it without a dialog has not been verified. On
@@ -456,10 +463,22 @@ outcome is unclear.
   between them, such as `" "`, because in the approval dialog such a pair
   can look like the end of one argument and the start of another; quotes
   around words and in code are fine.
+- A note goes only on a merge request or on an issue of the type `issue` or
+  `incident` whose author is not `support-bot`, never on a task, a test case
+  or another kind of work item. GitLab's Support Bot, user name
+  `support-bot`, is the author of every Service Desk ticket, and a project's
+  Service Desk template can give a ticket the type `issue`, so the Agent
+  checks the author too. It cannot tell a Support Bot with another user
+  name, which self-managed GitLab gives it when `support-bot` was taken, or
+  an issue or incident with external participants added with `/add_email`.
+  GitLab emails each public note on a ticket, or on an item with external
+  participants, to those people outside GitLab. GitLab now links issues as
+  `/-/work_items/NUMBER`, as it links tasks, and older GitLab as
+  `/-/issues/NUMBER`, as it still links incidents, so the Agent accepts both
+  forms and checks the type before each note.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
-- Channel routes are not supported, and the plugin has not been published to
-  a Registry yet, so it is installed from a local folder.
+- Channel routes are not supported.
 - glab releases often; newer versions may rename commands, options or JSON
   fields. The `--jq=` expressions then print `null` for a renamed field, and
   stop with a `--jq error` when glab no longer prints its list of notes,
@@ -505,7 +524,12 @@ the [groups API](https://docs.gitlab.com/api/groups/),
 the [projects API](https://docs.gitlab.com/api/projects/),
 [quick actions](https://docs.gitlab.com/user/project/quick_actions/) and
 [GitLab Flavored Markdown](https://docs.gitlab.com/user/markdown/)
-(references), all read on 2026-11-27.
+(references), all read on 2026-11-27. The links GitLab gives issues and
+other work items come from its REST API's answers for public projects on
+gitlab.com, its source (`lib/gitlab/url_builder.rb` and
+`app/helpers/routing/projects_helper.rb`) and
+[work items](https://docs.gitlab.com/user/work_items/), all read on
+2026-12-04.
 
 ## Development
 
