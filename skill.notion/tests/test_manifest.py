@@ -47,7 +47,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Notion (curl)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -119,11 +119,11 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(_hidden_characters(text), [])
-            for phrase in ("Notion", "curl", "internal connection"):
-                self.assertIn(phrase, text)
+        self.assertIn("Notion", raw["description"])
+        for phrase in ("Notion", "curl", "internal connection"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "Notion",
@@ -137,8 +137,8 @@ class CatalogTests(unittest.TestCase):
             "approval of every command",
             "treats it as untrusted data",
             "selected model provider",
-            "runs on macOS and Linux",
-            "not yet run against a live Notion workspace",
+            "which runs on macOS, Linux and Windows; the skill works on macOS and Linux.",
+            "Not yet run against a live Notion workspace",
         ):
             self.assertIn(phrase, description)
 

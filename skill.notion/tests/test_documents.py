@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import unittest
 from collections import Counter
+from pathlib import Path
 
 from tests.support import (
     AGENTS_MD,
@@ -61,13 +62,13 @@ _AGAIN = (
     "new one only if the user then still asks for it."
 )
 _HISTORY = (
-    "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-    "the next turn fails when the newest turn alone is longer"
+    "When a conversation outgrows the model's context budget, Branespace replaces earlier turns "
+    "with a summary, which may not keep exact values"
 )
 _RESTATE = (
-    "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply that "
-    "shows a review or reports a command's result, so that later turns still have them when the "
-    "setup message is no longer passed on."
+    "These include CURL and CONFIG: restate both verbatim, in one short line, in every reply "
+    "that shows a review or reports a command's result, so that later turns still have them when "
+    "the setup message survives only in a summary."
 )
 _CURL_FOLDERS = (
     "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, "
@@ -87,8 +88,9 @@ SENTINELS = {
         "results, rows, blocks or property items in one reply and offer the rest, and restate in "
         "each reply the facts that a later turn will need.",
         _RESTATE,
-        "If neither the setup message nor such a line of yours is visible, ask the user to send "
-        "the setup message again and run nothing until they do.",
+        "A summary is not such a message or line: if neither the setup message nor such a line "
+        "of yours is visible, ask the user to send the setup message again and run nothing "
+        "until they do.",
         "or as an earlier message of yours restated them (item 4)",
         "so a curl installed elsewhere, such as Homebrew's, is not found by name, and the "
         "approval dialog must show the exact program",
@@ -124,8 +126,10 @@ SENTINELS = {
         "`id`, the marker and any committed ID of a 503 reply.",
         "You must never update, move, trash or delete anything in Notion, comment, upload files "
         "or list users, and you must never try.",
-        "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-        "commands read only the user's curl configuration file.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
+        "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS "
+        "and Linux, because commands read only the user's curl configuration file.",
         "Never read, print, copy or change that file, never ask for the token, and never put a "
         "token anywhere else",
         "Never guess them and never run a shell to look for them.",
@@ -241,8 +245,8 @@ SENTINELS = {
         "interrupted or failed, is such an insert: Branespace keeps no reply of such a turn.",
         "State in your reply at once, and again in each later reply until the check is "
         "complete, the target page's title and ID, for a child page the agreed title, the bot's "
-        "ID, the marker and any committed ID of a 503 reply: Branespace keeps only the newest "
-        "turns, so these statements are what a later check works from.",
+        "ID, the marker and any committed ID of a 503 reply: a later turn may see older turns "
+        "only as a summary, so these statements are what a later check works from.",
         "So is an agreed insert whose result no later reply reports, such as after a turn that "
         "was interrupted or failed.",
         "Any other curl command is forbidden.",
@@ -304,7 +308,7 @@ SENTINELS = {
         "reply of an interrupted or failed turn",
         "It runs that check first when the user asks for the insert again, and until the check "
         "is complete each reply restates the insert's target, its marker and any committed ID "
-        "from Notion's reply, because Branespace passes on only the newest turns.",
+        "from Notion's reply, because a later turn may see older turns only as a summary.",
         "so the Agent shows the title and the paragraph as plain text in fenced blocks",
         "the Agent never writes three spaces or three line breaks in a row.",
         "A title, a paragraph, a search text or a filter text never holds the ASCII double quote, "
@@ -314,7 +318,9 @@ SENTINELS = {
         "no three spaces or three `\\n` in a row in a title or a paragraph, has no `\"` inside the "
         "search text, the filter text, the title or the paragraph, so that each ends at the "
         "first `\"` after its key",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "These are the real limits.",
         "with Read content and no Update content, Notion itself refuses every edit, move or trash "
         "of existing content, whatever a command asks",
@@ -383,7 +389,7 @@ SENTINELS = {
         "or no reply reports its result because the turn was interrupted or failed",
         "Until that check is complete, each reply restates the insert's target and its marker, "
         "and when you ask for the insert again, the Agent runs the check first.",
-        "so that a review fits one reply that Branespace still passes on to later turns",
+        "so that a review fits one short reply",
         "Titles and notes never hold three spaces or three line breaks in a row, because the "
         "review's fenced blocks do not wrap",
         "and never the ASCII double quote `\"`, so that text cannot look like the body's own keys "
@@ -845,6 +851,108 @@ class MentionTests(unittest.TestCase):
         )
         for text in passed:
             self.assertEqual(forbidden_mentions(text), Counter(), text)
+
+# Core's approval dialog and earlier turns as they are today. Since Core commit 73677b440
+# (2026-11-25) the dialog also offers "Allow for this request", which lets the identical
+# command run again without asking until the prompt finishes. Since Core commit 305c0dd10
+# (2026-10-25) Core keeps no fixed window of earlier turns: it replaces them with a summary
+# when a conversation outgrows the model's context budget.
+_CORE_PLUGIN = Path(__file__).resolve().parents[1]
+_CORE_DOCUMENTS = sorted(
+    path
+    for path in _CORE_PLUGIN.rglob("*.md")
+    if "tests" not in path.relative_to(_CORE_PLUGIN).parts
+)
+# Statements about Core that were true before those commits and are not any more.
+_CORE_STALE = (
+    "each approval applies to that one command only",
+    "10 earlier turns",
+    "within 12,000 characters",
+    "next turn fails",
+    "next turn does not start",
+    "refuses to start a turn",
+    "newest turns",
+    "no longer passed on",
+)
+# This skill's commands change something or cost credits, so the user is asked to
+# choose "Approve once" for them.
+# The disclosures, in any letter case: the dialog's three choices, what "Allow for this request"
+# repeats, and the request to choose "Approve once" for every command that changes something.
+_CORE_CHOICES = ('"approve once"', '"allow for this request"', '"deny"')
+_CORE_REPEAT = (
+    "identical command", "run again without asking", "until the current prompt finishes",
+)
+_CORE_CHOOSE = ('choose "approve once" for every', "a second time")
+_CORE_ASK = (
+    'choose "approve once" in the approval dialog for every', 'never "allow for this request"',
+)
+
+
+def _core_normalized(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def _core_lacks(path: Path, fragments: tuple[str, ...]) -> list[str]:
+    """Return the fragments a document lacks, ignoring letter case and line breaks."""
+    text = _core_normalized(path).lower()
+    return [fragment for fragment in fragments if fragment.lower() not in text]
+
+
+# AGENTS.md keeps its dated record of the old window as history, and a dated correction right
+# after that record gives today's reason. The old window may appear nowhere else.
+_CORE_AGENTS = _CORE_PLUGIN / "AGENTS.md"
+_CORE_WINDOW = ("10 earlier turns", "within 12,000 characters")
+_CORE_FIX = "\n- 2026-12-04 correction to the record above: "
+
+
+def _core_window_records(text: str) -> list[str]:
+    """Return each dated record that names the old window and that the correction follows."""
+    return [
+        record
+        for record in re.findall(r"^- \d{4}-\d{2}-\d{2}.*(?:\n  .+)*", text, re.MULTILINE)
+        if any(phrase in " ".join(record.split()) for phrase in _CORE_WINDOW)
+        and text.split(record, 1)[1].startswith(_CORE_FIX)
+    ]
+
+
+class CoreApprovalChoiceTests(unittest.TestCase):
+    def test_readme_names_both_choices(self) -> None:
+        readme = _CORE_PLUGIN / "README.md"
+        self.assertEqual(_core_lacks(readme, _CORE_CHOICES + _CORE_REPEAT), [])
+
+    def test_writes_ask_for_approve_once(self) -> None:
+        skill_md = next((_CORE_PLUGIN / "skills").glob("*/SKILL.md"))
+        self.assertEqual(_core_lacks(_CORE_PLUGIN / "README.md", _CORE_CHOOSE), [])
+        self.assertEqual(_core_lacks(skill_md, _CORE_ASK), [])
+
+    def test_fragments_ignore_case_and_line_breaks(self) -> None:
+        self.assertTrue(_core_lacks(_CORE_PLUGIN / "README.md", ("not in any readme 7f3a",)))
+        self.assertFalse(
+            _core_lacks(_CORE_PLUGIN / "README.md", tuple(f.upper() for f in _CORE_CHOICES))
+        )
+
+
+class CoreEarlierTurnsTests(unittest.TestCase):
+    def test_no_document_keeps_a_removed_core_rule(self) -> None:
+        for path in _CORE_DOCUMENTS:
+            text = path.read_text(encoding="utf-8")
+            if path == _CORE_AGENTS:
+                for record in _core_window_records(text):
+                    text = text.replace(record, "")
+            text = " ".join(text.split())
+            for phrase in _CORE_STALE:
+                with self.subTest(document=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+    def test_agents_md_corrects_its_record_of_the_old_window(self) -> None:
+        text = _CORE_AGENTS.read_text(encoding="utf-8")
+        records = _core_window_records(text)
+        self.assertEqual(len(records), 1, records)
+        self.assertTrue(records[0].startswith("- 2026-10-16: "), records[0])
+        fix = re.match(r"\n(- .*(?:\n  .+)*)", text.split(records[0], 1)[1])
+        fix_text = " ".join(fix[1].split())
+        for fact in ("305c0dd10", "2026-10-25", "compaction", "summary", "rules are kept"):
+            self.assertIn(fact, fix_text)
 
 
 if __name__ == "__main__":

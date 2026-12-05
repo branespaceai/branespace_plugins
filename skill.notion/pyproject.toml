@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-notion"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Notion skill that drives curl against the Notion API with an internal connection (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []
