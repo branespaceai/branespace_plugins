@@ -142,12 +142,19 @@ never uses a shell.
   the user what it found. It runs that check first when the user asks for the
   change again, and until the check is complete each reply restates the
   target, the agreed values with the values before and, for an update, the
-  newest update before it, because Branespace passes on only the newest turns.
-  A match it finds may not come from this change, so it never reports one as
-  created on its own; for a new item it looks for the agreed name in every
-  group, since an automation may have moved the item, and for an update it
-  notes the newest update right before the change and counts every newer
-  update by the user. Only on the user's explicit request does it prepare a
+  newest update before it, because a later turn may see older turns only as a
+  summary. A match it finds may not come from this change, so it never reports
+  one as created on its own; for a new item it looks for the agreed name in
+  every group, since an automation may have moved the item, and for an update
+  it counts every update by the user that is newer than the newest update
+  named in the review. The review names that baseline before the user agrees,
+  because a turn that fails right after the change leaves no reply, and
+  counting from a newest update read after the change could miss the very
+  update the change posted. When no message of the Agent's states the baseline
+  any more, for example when older turns survive only as a summary, it never
+  takes a new one: it counts the user's updates with the agreed text, keeps
+  the outcome unknown even when there is none, and asks the user to check the
+  item in monday.com. Only on the user's explicit request does it prepare a
   new review. A change that timed out can still land later, so the Agent reads
   again right before any repeat the user asks for.
 - **No undo.** The skill cannot undo a change and never deletes or archives
@@ -216,12 +223,14 @@ outside the exact shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring or terminal. The forms need curl 7.83.0 or newer; Ubuntu 22.04 ships
-7.81.0, which is too old, and before 8.4.0 `--max-filesize` stops only
-responses whose size is known in advance. Branespace runs curl without the
-user's proxy and certificate variables, so the skill does not work on a
-network that allows web traffic only through a proxy. Windows has no
-Branespace computer resource. None of this has been run against a live
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring or terminal. The forms need curl 7.83.0
+or newer; Ubuntu 22.04 ships 7.81.0, which is too old, and before 8.4.0
+`--max-filesize` stops only responses whose size is known in advance.
+Branespace runs curl without the user's proxy and certificate variables, so
+the skill does not work on a network that allows web traffic only through a
+proxy. On Windows a conversation may run only Windows PowerShell commands,
+each approved on its own, not the `/usr/bin/env` commands this skill uses, so
+the skill cannot run there. None of this has been run against a live
 monday.com account.

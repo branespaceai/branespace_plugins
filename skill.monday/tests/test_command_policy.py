@@ -283,12 +283,13 @@ class SkillShapeTests(unittest.TestCase):
             "Change only when the user asks for that change in this conversation",
             "The update body is `<p>`",
             "Read BOARD, and for CHANGE and POST_UPDATE also ITEM, and show the user",
+            "For POST_UPDATE, also read UPDATES page 1 in the same Run and show the baseline",
             "Wait for the user's explicit agreement to that exact target and change.",
             "If anything changes, show it again.",
             "Right before the change, in the same Run, run CHECK first.",
             "Then run BOARD, and stop unless",
             "For CHANGE and POST_UPDATE then run ITEM",
-            "For POST_UPDATE then run UPDATES page 1",
+            "For POST_UPDATE, the baseline is the one that the review stated",
             "If this change repeats one whose outcome was unknown",
             "Send exactly one CHANGE, CREATE, CREATE_NAME or POST_UPDATE",
             "**Success.**",
@@ -299,6 +300,11 @@ class SkillShapeTests(unittest.TestCase):
         positions = [steps.find(step) for step in order]
         self.assertNotIn(-1, positions)
         self.assertEqual(positions, sorted(positions))
+        # An update's baseline is read in the review, before the agreement: a turn that fails
+        # right after the change leaves no reply, and a newest update read after the agreement
+        # may be the one the change posted. So the reads right before the change take none.
+        checks = steps[steps.find("Right before the change"):steps.find("Send exactly one")]
+        self.assertNotIn("run UPDATES", checks)
         numbers = re.findall(r"(?m)^([0-9]+)\. ", section(read_text(SKILL_MD), "## Changes"))
         self.assertEqual(numbers, [str(n) for n in range(1, len(numbers) + 1)])
 

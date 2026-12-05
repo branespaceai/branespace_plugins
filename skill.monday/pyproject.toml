@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-monday"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace monday.com skill that drives curl against the monday.com GraphQL API with a personal API token (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []
