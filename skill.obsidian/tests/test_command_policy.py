@@ -86,7 +86,7 @@ _CHECKLIST_MENTIONS = Counter(
     }
 )
 PERMITTED_MENTIONS = {
-    # "If the plan admits only a shell such as `/bin/sh`".
+    # "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`".
     SKILL_MD: Counter({"/bin/sh": 1}),
     COMMANDS_MD: Counter(),
     SAFETY_MD: _CHECKLIST_MENTIONS,

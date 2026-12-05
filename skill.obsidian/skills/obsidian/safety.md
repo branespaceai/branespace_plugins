@@ -148,10 +148,12 @@ has been tried.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and the skill's commands
-use only tools that both ship in `/usr/bin`: on macOS, find and grep from
-FreeBSD, and on Linux, GNU findutils, grep and coreutils. Their output
-differs slightly, for example in error text and in the spaces before the
-size that wc prints. A Linux system that keeps grep only in `/bin` cannot
-run the skill. Windows has no Branespace computer resource. None of the
-commands has been run through Branespace or against a real vault.
+Core's computer resource runs on macOS, Linux and Windows, and the skill's
+commands use only tools that macOS and Linux both ship in `/usr/bin`: on
+macOS, find and grep from FreeBSD, and on Linux, GNU findutils, grep and
+coreutils. Their output differs slightly, for example in error text and in
+the spaces before the size that wc prints. A Linux system that keeps grep
+only in `/bin` cannot run the skill. On Windows a conversation may run only
+Windows PowerShell commands, each approved on its own, not the `/usr/bin/env`
+commands this skill uses, so the skill cannot run there. None of the commands
+has been run through Branespace or against a real vault.
