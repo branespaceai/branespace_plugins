@@ -120,10 +120,10 @@ class WordingTests(unittest.TestCase):
     def test_platform_support_is_stated_plainly(self) -> None:
         for path in (README_MD, SKILL_MD, SAFETY_MD):
             self.assertIn(
-                "computer resource runs on macOS and Linux", normalized(read_text(path)), path.name
+                "computer resource runs on macOS, Linux and Windows", normalized(read_text(path)), path.name
             )
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON):
-            self.assertIn("can run on both", normalized(read_text(path)), path.name)
+            self.assertIn("can run on macOS and Linux", normalized(read_text(path)), path.name)
         platforms = normalized(section(read_text(README_MD), "## Platforms"))
         self.assertIn("Neither has been tried live.", platforms)
         for path in _files():

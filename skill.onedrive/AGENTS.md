@@ -105,6 +105,12 @@ token-file sign-in:
 - Registry: Core installs signed Registry packages (ADR-176, accepted). This
   plugin has not been published to a Registry yet, so for now it is
   installed from a local folder.
+- 2026-12-05 correction: the plugin has since been published. Core's 0.1.0
+  Registry lock, `docs/release/locks/0.1.0/official-plugin-archives.json`,
+  first committed on 2026-11-30 (Core `eef61d32f`), lists
+  `ai.branespace.skill.onedrive` 0.1.0, and the public Registry snapshot read
+  on 2026-12-05 shows that version published on 2026-12-01. A local folder
+  is for development.
 
 ## New choices (proposed 2026-11-28, awaiting owner confirmation)
 
@@ -178,9 +184,11 @@ token-file sign-in:
   checklist, the safety sentences that must stay, and every place a document
   names a forbidden curl option, method, route or Ortie command.
 - **Neutral platform wording.** Say "this computer" or "the computer running
-  Branespace"; never write as if Branespace ran on one kind of computer only.
-  Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux.
+  Branespace"; never write as if Branespace ran on one kind of computer
+  only. Name an operating system only for something specific to it, and
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows and that the skill can run on macOS and Linux but not on Windows,
+  where a conversation may run only Windows PowerShell commands.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a
