@@ -45,7 +45,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Hostinger Email (curl)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -111,12 +111,12 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
-        self.assertIn("whose exact recipients, subject and text you agreed to", raw["summary"])
+        self.assertIn("only after you agree to the exact recipients, subject and text", raw["description"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(hidden_characters(text), [])
-            for phrase in ("Hostinger", "curl"):
-                self.assertIn(phrase, text)
+        self.assertIn("Hostinger", raw["description"])
+        for phrase in ("Hostinger", "curl"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "never deletes",
@@ -135,8 +135,9 @@ class CatalogTests(unittest.TestCase):
             "treats it as untrusted data",
             "sent mail cannot be recalled",
             "selected model provider",
-            "runs on macOS and Linux",
-            "not yet run against a live Hostinger mailbox",
+            "runs on macOS, Linux and Windows",
+            "on Windows, where a conversation may run only Windows PowerShell commands",
+            "Not yet run against a live Hostinger mailbox",
         ):
             self.assertIn(phrase, description)
         self.assertNotIn("read-only access", description)

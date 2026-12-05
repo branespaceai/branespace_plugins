@@ -25,9 +25,11 @@ opened, where curl 7.82.0 carries on and sends the request without the
 token, with no warning under the skill's `-sS`. curl 8.4.0 or newer stops
 oversized responses more reliably; the skill was written against curl 8.7.1.
 macOS includes curl at `/usr/bin/curl`. Linux distributions ship different
-versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill has
-no other form for it. Windows has no Branespace computer resource, so the
-skill cannot run there.
+versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill
+has no other form for it. Core's computer resource runs on macOS, Linux and
+Windows, but on Windows a conversation may run only Windows PowerShell
+commands, each approved on its own, not the `/usr/bin/env` commands this
+skill uses, so the skill cannot run there.
 
 ## 2. Create a Mail API token
 

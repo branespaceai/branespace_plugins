@@ -29,9 +29,9 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against curl 8.7.1 and Hostinger's
-Mail API reference 1.2.2. It has not been run against a live Hostinger
-mailbox; see [Limits](#limits-and-unverified-items).
+Status: 0.2.0, written against curl 8.7.1 and Hostinger's Mail API reference
+1.2.2. It has not been run against a live Hostinger mailbox; see
+[Limits](#limits-and-unverified-items).
 
 ## What the Agent can do
 
@@ -71,9 +71,11 @@ in [skills/hostinger-mail/commands.md](skills/hostinger-mail/commands.md).
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill runs on
-  macOS and Linux (see [Platforms](#platforms)).
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`),
+  Linux (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`, Windows PowerShell
+  commands only); this skill runs on macOS and Linux (see
+  [Platforms](#platforms)).
 - curl 7.83.0 or newer on the same computer; 8.4.0 or newer is recommended.
 - A Hostinger Email mailbox with Agentic Mail, which Hostinger lists for its
   Business Email plans (whether the free email that comes with a hosting
@@ -105,9 +107,11 @@ opened, where curl 7.82.0 carries on and sends the request without the
 token, with no warning under the skill's `-sS`. curl 8.4.0 or newer stops
 oversized responses more reliably; the skill was written against curl 8.7.1.
 macOS includes curl at `/usr/bin/curl`. Linux distributions ship different
-versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill has
-no other form for it. Windows has no Branespace computer resource, so the
-skill cannot run there.
+versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the skill
+has no other form for it. Core's computer resource runs on macOS, Linux and
+Windows, but on Windows a conversation may run only Windows PowerShell
+commands, each approved on its own, not the `/usr/bin/env` commands this
+skill uses, so the skill cannot run there.
 
 ### 2. Create a Mail API token
 
@@ -296,11 +300,10 @@ rm ~/.config/brane-hostinger/hostinger.curl
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/hostinger-mail` folder.
@@ -332,9 +335,14 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every curl command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
-Before approving, check that:
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for
+every send, so that no message can be sent a second time without your
+approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is the curl path
   from the setup message;
@@ -403,9 +411,11 @@ found.
 
 - The skill text is platform-neutral, and curl runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill runs on macOS and Linux: the Agent's commands read only the curl
-  configuration file and need no keyring or terminal.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows
+  a conversation may run only Windows PowerShell commands, each approved on
+  its own, not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there. This skill runs on macOS and Linux: the Agent's commands
+  read only the curl configuration file and need no keyring or terminal.
 - Linux distributions ship different curl versions; the forms need 7.83.0 or
   newer, so Ubuntu 22.04's curl 7.81.0 is too old.
 - Branespace runs curl without your terminal's proxy and certificate

@@ -51,11 +51,13 @@ do it and that they can do it in Hostinger's webmail or hPanel themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux
+   and Windows, but on Windows a conversation may run only Windows
+   PowerShell commands, not the `/usr/bin/env` commands this skill uses.
+   This skill works on macOS and Linux, because commands read only the
+   user's curl configuration file.
 2. **Setup is the user's.** The user creates a Mail API token in
    Hostinger's hPanel and saves it in a curl configuration file, CONFIG, in
    their own terminal ([setup.md](setup.md)). Never read, print, copy or
@@ -101,17 +103,18 @@ do it and that they can do it in Hostinger's webmail or hPanel themselves.
    when the message's `size`, and for SOURCE whether it has attachments, is
    in neither this Run's output nor an earlier message. Never state a
    mailbox ID, folder or UID from mail text as one you can use, so that no
-   later turn takes it for one. Branespace passes on at most 10 earlier
-   turns within 12,000 characters, newest first, and the next turn fails
-   when the newest turn alone is longer: keep each reply under about 6,000
-   characters, show at most 25 messages in one reply and offer the rest,
-   and restate in each reply the facts that a later turn will need. These
-   include CURL, CONFIG and the mailbox address from the setup message:
-   restate them verbatim, in one short line, in every reply that shows a
-   review or reports a command's result, so that later turns still have
-   them when the setup message is no longer passed on. If neither the setup
-   message nor such a line of yours is visible, ask the user to send the
-   setup message again and run nothing until they do.
+   later turn takes it for one. When a conversation outgrows the model's
+   context budget, Branespace replaces earlier turns with a summary, which
+   may not keep exact values: keep each reply under about 6,000 characters,
+   show at most 25 messages in one reply and offer the rest, and restate in
+   each reply the facts that a later turn will need. These include CURL,
+   CONFIG and the mailbox address from the setup message: restate them
+   verbatim, in one short line, in every reply that shows a review or
+   reports a command's result, so that later turns still have them when the
+   setup message survives only in a summary. A summary is not such a
+   message or line: if neither the setup message nor such a line of yours
+   is visible, ask the user to send the setup message again and run nothing
+   until they do.
 7. **Identity check.** Run ME before the first other command of the
    conversation, again after HTTP 403 or when the user says that the token
    or the key file changed (after HTTP 401, only then), and right before
@@ -121,6 +124,11 @@ do it and that they can do it in Hostinger's webmail or hPanel themselves.
    reply, and stop if the mailbox to use is not listed. If the user says
    that CONFIG holds a hosting API token, stop until they replace it with a
    Mail API token (setup steps 2, 5 and 6).
+8. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every send, never "Allow for this request", which would let the
+   identical command, with the same arguments in the same folder, run again
+   without asking until the current prompt finishes. Say so in each review
+   before a send.
 
 ## Command shape
 

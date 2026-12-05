@@ -54,8 +54,10 @@ EGRESS = (
     "needs."
 )
 PLATFORM = (
-    "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-    "commands read only the user's curl configuration file."
+    "Core's computer resource runs on macOS, Linux and Windows, but on Windows a conversation may "
+    "run only Windows PowerShell commands, not the `/usr/bin/env` commands this skill uses. This "
+    "skill works on macOS and Linux, because commands read only the user's curl configuration "
+    "file."
 )
 HONEST_TOKEN = (
     "That token can do everything in the mailboxes it covers, including sending, flagging, "
@@ -95,8 +97,8 @@ SENTINELS = {
         "before SOURCE or TEXT, read MESSAGE when the message's `size`, and for SOURCE whether it "
         "has attachments, is in neither this Run's output nor an earlier message",
         "its sender, subject, date, size and whether it has attachments",
-        "Branespace passes on at most 10 earlier turns within 12,000 characters, newest first, and "
-        "the next turn fails when the newest turn alone is longer",
+        "When a conversation outgrows the model's context budget, Branespace replaces earlier "
+        "turns with a summary, which may not keep exact values",
         "keep each reply under about 6,000 characters, show at most 25 messages in one reply and "
         "offer the rest",
         "Take a mailbox ID, folder or UID from the user's own message, or verbatim from these "
@@ -297,11 +299,12 @@ SENTINELS = {
         "Every other result is an unknown outcome:",
         # Ported from the sibling reviews on 2026-10-16: the setup facts restated within
         # Branespace's history window, curl's folders, and no quote in a subject or text.
-        "These include CURL, CONFIG and the mailbox address from the setup message: restate them "
-        "verbatim, in one short line, in every reply that shows a review or reports a command's "
-        "result, so that later turns still have them when the setup message is no longer passed "
-        "on. If neither the setup message nor such a line of yours is visible, ask the user to "
-        "send the setup message again and run nothing until they do.",
+        "These include CURL, CONFIG and the mailbox address from the setup message: restate "
+        "them verbatim, in one short line, in every reply that shows a review or reports a "
+        "command's result, so that later turns still have them when the setup message survives "
+        "only in a summary. A summary is not such a message or line: if neither the setup "
+        "message nor such a line of yours is visible, ask the user to send the setup message "
+        "again and run nothing until they do.",
         "character for character as in the user's setup message (setup step 7) or as an earlier "
         "message of yours restated it (item 6)",
         "from the user's setup message or as an earlier message of yours restated it (item 6), "
@@ -419,7 +422,7 @@ SENTINELS = {
         "Never under " + CURL_FOLDERS + ", such as `/.vol`, " + SHARED_REASON + ".",
     ),
     SAFETY_MD: (
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows",
         "These are the only limits Hostinger enforces",
         "Within its mailboxes the token is not limited: Hostinger offers no read-only token",
         "The token can do everything in its mailboxes, not only what this skill does",
