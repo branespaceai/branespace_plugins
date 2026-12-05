@@ -143,9 +143,9 @@ never uses a shell.
   never retries by itself: it reads the row again, tells the user what it
   found and asks. It reads the row first when the user asks for the update
   again, and until it has, each reply restates the table, the full key, the
-  reviewed revision and the agreed values, because Branespace passes on only
-  the newest turns. If the revision is N + 1 with the agreed values, the
-  update happened.
+  reviewed revision and the agreed values, because a later turn may see older
+  turns only as a summary. If the revision is N + 1 with the agreed values,
+  the update happened.
 - **Side effects.** Database triggers, webhooks and Realtime subscribers of
   the project can react to an update. The one-row limit does not bound what
   they do.
@@ -214,12 +214,14 @@ the user denies anything outside the exact shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring, D-Bus session or terminal. The user's routine runs in their own
-terminal, where it uses the macOS Keychain through `/usr/bin/security` or a
-Secret Service keyring through `secret-tool` on Linux. The forms need curl
-7.87.0 or newer; some Linux distributions still ship older curl, and
-before 8.4.0 `--max-filesize` stops only responses whose size is known in
-advance. Windows has no Branespace computer resource. None of this has been
-run against a live Supabase project.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring, D-Bus session or terminal. The user's
+routine runs in their own terminal, where it uses the macOS Keychain through
+`/usr/bin/security` or a Secret Service keyring through `secret-tool` on
+Linux. The forms need curl 7.87.0 or newer; some Linux distributions still
+ship older curl, and before 8.4.0 `--max-filesize` stops only responses whose
+size is known in advance. On Windows a conversation may run only Windows
+PowerShell commands, each approved on its own, not the `/usr/bin/env` commands
+this skill uses, so the skill cannot run there. None of this has been run
+against a live Supabase project.

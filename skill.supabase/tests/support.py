@@ -69,8 +69,8 @@ PAGE = 50
 MAX_OFFSET = 5000
 MAX_FILTERS = 4
 MAX_KEY_COLUMNS = 4
-# Down from 8,000 on 2026-10-16, so that the review of an update's values fits in one reply:
-# Branespace passes on at most 10 earlier turns within 12,000 characters.
+# Down from 8,000 on 2026-10-16, so that the review of an update's values fits in one short
+# reply.
 MAX_BODY_BYTES = 3000
 MAX_BODY_COLUMNS = 20
 MAX_ARGUMENTS = 128
