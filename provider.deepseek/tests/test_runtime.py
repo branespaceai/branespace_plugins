@@ -47,7 +47,7 @@ class PackageTests(unittest.TestCase):
         send.assert_not_called()
         manifest = json.loads((ROOT / "plugin.json").read_text())
         PluginManifest.from_source_mapping(manifest)
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.2.0")
         self.assertEqual(manifest["entrypoints"]["python"], "deepseek_provider.runtime:register")
         declared = {
             (ref["contract_id"], ref["contract_digest"])
