@@ -12,6 +12,59 @@ _ARM_ABI = (*_X64_ABI[:3], "cp314-win_arm64", 0, 0)
 
 
 class WindowsRuntimeTests(unittest.TestCase):
+    def test_registration_checks_the_same_token_and_keeps_transient_ids_out_of_identity(self):
+        account = {"user": "synthetic", "groups": (("S-1-5-4", 7),)}
+        api = Mock()
+        api.platform.return_value = ("10.0.26100", "nt.26100.product.1", "x86_64")
+        api.principal.side_effect = [
+            (token, account) for token in (b"A", b"A", b"B", b"B", b"B", b"C")
+        ]
+        with (
+            patch.object(principal.sys, "platform", "win32"),
+            patch.object(principal, "_WindowsHostApi", return_value=api),
+        ):
+            self.assertEqual(principal.observe_native_host(), principal.observe_native_host())
+            with self.assertRaises(principal.WindowsNativeUnavailable):
+                principal.observe_native_host()
+
+    def test_ordinary_interactive_token_and_limits_of_filtered_membership(self):
+        user, admin, interactive = "S-1-5-21-111-1001", "S-1-5-32-544", "S-1-5-4"
+
+        def admitted(
+            elevation=3,
+            identity=user,
+            session=1,
+            admin_flags=16,
+            logon=interactive,
+            flags=7,
+            extra=(),
+        ):
+            groups = ((admin, admin_flags), (logon, flags), *extra)
+            return principal._ordinary_token(elevation, identity, session, groups)
+
+        self.assertTrue(admitted())
+        self.assertTrue(admitted(admin_flags=17))
+        self.assertTrue(principal._ordinary_token(1, user, 1, (("S-1-5-32-545", 7),)))
+        for kwargs in (
+            {"elevation": 2},
+            {"elevation": 1},
+            {"elevation": 0},
+            {"session": 0},
+            {"session": 0xFFFFFFFF},
+            {"flags": 16},
+            {"admin_flags": 7},
+            {"admin_flags": 0},
+            {"admin_flags": 20},
+            {"admin_flags": 24},
+            {"identity": "S-1-5-80-123"},
+            {"identity": "S-1-5-82-123"},
+            {"logon": "S-1-5-2"},
+            {"extra": (("S-1-5-3", 7),)},
+            {"extra": (("S-1-5-6", 7),)},
+        ):
+            with self.subTest(case=kwargs):
+                self.assertFalse(admitted(**kwargs))
+
     def test_synthetic_windows_feature_builds_register_after_abi_token_and_primitive_checks(self):
         for build, role, architecture, abi in (
             (26100, 3, "x86_64", _X64_ABI),

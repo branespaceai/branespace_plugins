@@ -89,7 +89,7 @@ the exact CPython 3.14.8/Server 2025 build 26100/x86-64 test envelope.
 Registration checks the CPython 3.14 ABI, Windows token, machine and required
 Job and process-handle primitives. Each operation records the actual Windows
 build and product type. The provider README identifies its native test hosts.
-Use a standard Windows account for local computer tasks. Each platform has a separate
+Open Branespace normally from your Windows desktop for local computer tasks. Each platform has a separate
 identity and native gate. The
 historical Debian fixtures remain NO_GO evidence, not Linux readiness.
 No universal runtime or cross-platform fallback is provided.

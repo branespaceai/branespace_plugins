@@ -22,6 +22,11 @@ _BOOL = c.c_int32
 _MAX_TOKEN_BYTES = 65_536
 _MAX_TOKEN_ENTRIES = 256
 _ADMINISTRATORS = "S-1-5-32-544"
+_INTERACTIVE = "S-1-5-4"
+_NONINTERACTIVE_GROUPS = frozenset(("S-1-5-2", "S-1-5-3", "S-1-5-6"))
+_GROUP_ENABLED = 0x04
+_GROUP_DENY_ONLY = 0x10
+_GROUP_MANDATORY = 0x01
 # An ordinary desktop token may carry these ambient user privileges. Reject
 # additional authority even when currently disabled: its holder can enable it.
 _ORDINARY_PRIVILEGES = frozenset(
@@ -90,6 +95,23 @@ def _unavailable() -> WindowsNativeUnavailable:
     return WindowsNativeUnavailable()
 
 
+def _ordinary_token(elevation_type, user, session, groups):
+    memberships = dict(groups)
+    if elevation_type == 1:  # TokenElevationTypeDefault
+        return _ADMINISTRATORS not in memberships
+    interactive = memberships.get(_INTERACTIVE, 0)
+    return (
+        elevation_type == 3  # TokenElevationTypeLimited
+        and memberships.get(_ADMINISTRATORS)
+        in (_GROUP_DENY_ONLY, _GROUP_DENY_ONLY | _GROUP_MANDATORY)
+        and bool(interactive & _GROUP_ENABLED)
+        and not interactive & _GROUP_DENY_ONLY
+        and not _NONINTERACTIVE_GROUPS.intersection(memberships)
+        and session not in (0, 0xFFFFFFFF)
+        and not user.startswith(("S-1-5-80-", "S-1-5-82-"))
+    )
+
+
 def observe_native_host() -> tuple[str, str, str, str]:
     """Snapshot one stable, non-elevated process token and native OS identity."""
     try:
@@ -101,7 +123,7 @@ def observe_native_host() -> tuple[str, str, str, str]:
         if before != api.principal():
             raise _unavailable()
         canonical = json.dumps(
-            {"domain": "computer.provider.windows.principal.v1", **before},
+            {"domain": "computer.provider.windows.principal.v1", **before[1]},
             ensure_ascii=True,
             sort_keys=True,
             separators=(",", ":"),
@@ -286,7 +308,7 @@ class _WindowsHostApi:
             raise _unavailable()
         return tuple(sorted(result))
 
-    def principal(self) -> dict[str, object]:
+    def principal(self) -> tuple[bytes, dict[str, object]]:
         with self._token() as token:
             before = bytes(self._information(token, 10))  # TOKEN_STATISTICS
             if len(before) != c.sizeof(_TokenStatistics):
@@ -300,24 +322,23 @@ class _WindowsHostApi:
             integrity_sid = _sid(integrity, _SidAttributes.from_buffer(integrity).sid)
             groups = _groups(self._information(token, 2))
             privileges = self._privilege_names(_privileges(self._information(token, 3)))
+            session = self._number(token, 12)
             if (
                 self._number(token, 8) != 1
-                or self._number(token, 18) != 1
+                or not _ordinary_token(self._number(token, 18), user_sid, session, groups)
                 or self._number(token, 20) != 0
                 or self._number(token, 29) != 0
                 or integrity_sid != "S-1-16-8192"
                 or user_sid in ("S-1-5-18", "S-1-5-19", "S-1-5-20", _ADMINISTRATORS)
-                or any(sid == _ADMINISTRATORS for sid, _ in groups)
                 or _groups(self._information(token, 11))
                 or stats.token_type != 1
                 or stats.group_count != len(groups)
                 or stats.privilege_count != len(privileges)
             ):
                 raise _unavailable()
-            session = self._number(token, 12)
             if before != bytes(self._information(token, 10)):
                 raise _unavailable()
-            return {
+            return before, {
                 "user": user_sid,
                 "integrity": integrity_sid,
                 "groups": groups,

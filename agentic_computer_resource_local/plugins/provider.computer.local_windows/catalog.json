@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "plugin_id": "ai.branespace.provider.computer.local_windows",
-  "summary": "Run commands you approve under your standard Windows account.",
-  "description": "Run approved commands with your standard Windows account’s access to files and programs. Branespace checks your Windows account and the operating system’s support for tracking and stopping the process before it offers this provider."
+  "summary": "Review and run commands from your Windows desktop.",
+  "description": "Run approved commands with your ordinary Windows permissions. Open Branespace normally, including on an account that can administer the PC. You review each command and its working folder."
 }

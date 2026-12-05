@@ -3,7 +3,9 @@
 Native one-attempt mechanics for the Accepted ADR-122 Windows CreateProcessW
 contract. First-party source is AGPL-3.0-only under the repository LICENSE.
 
-Version 0.1.3 adds an optional Windows PowerShell Desktop profile. The provider
+Version 0.1.4 supports a normal desktop launch by a member of the local Administrators group.
+Core and the provider independently verify the non-elevated interactive token.
+Version 0.1.3 added an optional Windows PowerShell Desktop profile. The provider
 reads the inbox executable under the native Windows system directory, verifies
 its PE product metadata, and identifies the observed bytes by SHA-256. Discovery
 starts no process. Core binds the exact path, revision and dialect to the
@@ -42,7 +44,7 @@ machine's actual NT release, build and product type stay in the computer
 resource used by Core for each operation. Windows reports its base build
 here, so cumulative updates within that build can share the same identity.
 
-Use a standard Windows user account for local computer tasks. The provider
+Open Branespace normally from your Windows desktop for local computer tasks. The provider
 checks its token whenever it resolves the resource.
 
 Core separately owns native supervision, private artifact and Registry custody,
