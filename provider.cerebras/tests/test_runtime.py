@@ -52,7 +52,7 @@ class RegistrationTests(unittest.TestCase):
             runtime.register(ctx)
         send.assert_not_called()
         self.assertEqual(MANIFEST["entrypoints"]["python"], "cerebras_provider.runtime:register")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.1.1")
         declared = {
             (ref["contract_id"], ref["contract_digest"])
             for capability in MANIFEST["capabilities"]["provides"]

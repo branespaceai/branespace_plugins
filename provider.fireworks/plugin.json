@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.fireworks",
   "name": "Fireworks AI Provider",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "fireworks_provider.runtime:register"

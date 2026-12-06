@@ -49,7 +49,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], linkup_search_provider.LINKUP_PLUGIN_ID)
         self.assertEqual(manifest["name"], "Linkup Search")
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(manifest["version"], "0.1.1")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "linkup_search_provider:register"})
         self.assertEqual(manifest["runtime_artifacts"], RUNTIME_ARTIFACTS)
@@ -177,7 +177,9 @@ class ManifestAndRegistrationTests(unittest.TestCase):
             '--plugin-source-root "$BRANESPACE_PLUGINS"'
         )
 
-        self.assertIn("cannot be installed from the app today", readme)
+        self.assertNotIn("cannot be installed from the app", readme)
+        self.assertIn("[Branespace Registry](https://registry.branespace.ai/plugins)", readme)
+        self.assertIn("System > Settings > Plugins Manager", readme)
         self.assertIn("docs/development/plugin-workspace-and-local-registry.md", readme)
         self.assertIn(f"branespace plugins install {plugin} {roots}", readme)
         self.assertIn(f"branespace plugins enable {plugin} branespace plugins activate", readme)

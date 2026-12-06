@@ -14,10 +14,9 @@ depend on an inference provider.
 
 ## Setup
 
-The native Branespace app installs only its bundled starter plugins, and this
-plugin is not one of them, so it cannot be installed from the app today. Once
-it is published to a Branespace Registry (ADR-176), it can be installed from
-there.
+Signed releases are in the
+[Branespace Registry](https://registry.branespace.ai/plugins): install, enable
+and activate one in the Web Shell under **System > Settings > Plugins Manager**.
 
 For local development, install, enable and activate it with
 `branespace plugins`, passing a checkout of this repository as an explicit
@@ -39,12 +38,12 @@ branespace plugins activate ai.branespace.search.perplexity \
   --plugin-source-root "$BRANESPACE_PLUGINS"
 ```
 
-Core loads the plugin only from the source roots it is given, so start
-`branespace serve` with the same two roots (plus any others you use), as that
-guide shows. Then, in Settings, add the
+For a checkout install, Core loads the plugin only from the source roots it is
+given, so start `branespace serve` with the same two roots (plus any others you
+use), as that guide shows. Whichever way you installed it, add the
 `ai.branespace.search.perplexity.connection.account` connection ("Perplexity
-Search") with the required `api_key` secret, a key created in the Perplexity
-API Console. Select this search provider in a compatible profile and
+Search") in Settings with the required `api_key` secret, a key created in the
+Perplexity API Console. Select this search provider in a compatible profile and
 authorize its use. Core retains connection selection, secret custody, policy,
 authority and capability validation; the plugin resolves the connection only
 inside an authorized operation and never logs or returns the key.

@@ -2,7 +2,7 @@
 
 Connects Branespace to Cerebras Inference, Cerebras's cloud API for fast
 open-model inference. This plugin works with Cerebras; it is not made or
-endorsed by Cerebras. Version **0.1.0** has not been run against a live
+endorsed by Cerebras. Version **0.1.1** has not been run against a live
 Cerebras account: every check uses synthetic responses shaped like Cerebras's
 documentation and disposable loopback servers, described under Verification.
 
@@ -21,8 +21,10 @@ through Cerebras's OpenAI-compatible Chat Completions API, without streaming:
 
 ## Setup
 
-Install the plugin from the Branespace Registry once it is published there, or
-from a plugin source root. For a checkout, install, enable and activate it with
+Install, enable and activate a signed release from the
+[Branespace Registry](https://registry.branespace.ai/plugins) in the Web Shell
+under **System > Settings > Plugins Manager**, or install the plugin from a
+plugin source root. For a checkout, install, enable and activate it with
 `branespace plugins`, passing this repository as an explicit
 `--plugin-source-root` alongside Core's `plugins` folder (`enable` takes no
 source roots). A new home first needs Core's `ai.branespace.core.models`, the
@@ -36,10 +38,13 @@ branespace plugins activate --plugin-source-root /path/to/branespace/plugins \
   --plugin-source-root /path/to/branespace_plugins ai.branespace.provider.cerebras
 ```
 
-Then create the default connection of type
+Whichever way you installed it, create the default connection of type
 `ai.branespace.provider.cerebras.connection.account` (shown as **Cerebras**)
-with a Cerebras API key as its `api_key` secret. With
-`--secret-values-json-stdin`, the command reads `{"api_key": "..."}` from
+with a Cerebras API key as its `api_key` secret. In the Web Shell, add it under
+**System > Settings > Connections** and keep **Use as the default connection for
+this service** ticked; after a checkout install, start `branespace serve` with
+the same source roots first. For a checkout, the command below also creates it.
+With `--secret-values-json-stdin`, the command reads `{"api_key": "..."}` from
 standard input, so the key never appears in a command line:
 
 ```sh

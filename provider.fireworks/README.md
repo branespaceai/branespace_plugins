@@ -2,7 +2,7 @@
 
 Connects Branespace to Fireworks AI's serverless API, which hosts open models
 for chat, vision and function calling. This plugin works with Fireworks AI; it
-is not made or endorsed by Fireworks AI. Version **0.1.0** has not been run
+is not made or endorsed by Fireworks AI. Version **0.1.1** has not been run
 against a live Fireworks AI account: every check uses synthetic responses
 shaped like Fireworks' documentation, plus Fireworks' replies to requests made
 without a key, described under Verification.
@@ -49,8 +49,10 @@ uploading, validating or failed; otherwise the request fails as
 
 ## Setup
 
-Install the plugin from the Branespace Registry once it is published there, or
-from a plugin source root. For a checkout, install, enable and activate it with
+Install, enable and activate a signed release from the
+[Branespace Registry](https://registry.branespace.ai/plugins) in the Web Shell
+under **System > Settings > Plugins Manager**, or install the plugin from a
+plugin source root. For a checkout, install, enable and activate it with
 `branespace plugins`, passing this repository as an explicit
 `--plugin-source-root` alongside Core's `plugins` folder (`enable` takes no
 source roots). A new home first needs Core's `ai.branespace.core.models`, the
@@ -64,11 +66,15 @@ branespace plugins activate --plugin-source-root /path/to/branespace/plugins \
   --plugin-source-root /path/to/branespace_plugins ai.branespace.provider.fireworks
 ```
 
-Then create the default connection of type
+Whichever way you installed it, create the default connection of type
 `ai.branespace.provider.fireworks.connection.account` (shown as **Fireworks
-AI**) with a Fireworks API key as its `api_key` secret. With
-`--secret-values-json-stdin`, the command reads `{"api_key": "..."}` from
-standard input, so the key never appears in a command line:
+AI**) with a Fireworks API key as its `api_key` secret. In the Web Shell, add it
+under **System > Settings > Connections** and keep **Use as the default
+connection for this service** ticked; after a checkout install, start
+`branespace serve` with the same source roots first. For a checkout, the command
+below also creates it. With `--secret-values-json-stdin`, the command reads
+`{"api_key": "..."}` from standard input, so the key never appears in a command
+line:
 
 ```sh
 branespace connections onboard --plugin-source-root /path/to/branespace/plugins \

@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.search.exa",
   "name": "Exa Search",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "exa_search_provider:register"

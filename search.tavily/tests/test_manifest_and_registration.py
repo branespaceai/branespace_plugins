@@ -23,7 +23,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], tavily_search_provider.TAVILY_PLUGIN_ID)
         self.assertEqual(manifest["name"], "Tavily Search")
-        self.assertEqual(manifest["version"], "0.2.0")
+        self.assertEqual(manifest["version"], "0.2.1")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "tavily_search_provider:register"})
         self.assertEqual(

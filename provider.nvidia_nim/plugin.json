@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.nvidia_nim",
   "name": "NVIDIA NIM",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "nvidia_nim_provider.runtime:register"
