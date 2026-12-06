@@ -3,7 +3,7 @@
 An independent Branespace provider for Core's exact high-risk `web.search.v1`
 contract, backed by Linkup's Search API. This plugin works with Linkup. It is
 not made or endorsed by Linkup, and the name Linkup is used only to say what
-it works with. Version 0.1.0 has not been run against a live Linkup account:
+it works with. Version 0.1.1 has not been run against a live Linkup account:
 its tests use synthetic responses shaped like Linkup's documented ones and
 never contact Linkup.
 
@@ -80,9 +80,9 @@ calls are never retried.
 
 ## Setup
 
-The native Branespace app installs only its bundled starter plugins, so this
-plugin cannot be installed from the app today. Once it is published to a
-Branespace Registry (ADR-176), it can be installed from that Registry.
+Signed releases are in the
+[Branespace Registry](https://registry.branespace.ai/plugins): install, enable
+and activate one in the Web Shell under **System > Settings > Plugins Manager**.
 
 For local development, follow Core's
 `docs/development/plugin-workspace-and-local-registry.md`. In a clean home,
@@ -104,7 +104,7 @@ Keep both roots on every `branespace` command that loads plugins, including
 `branespace serve`. Core's `plugins` folder supplies the
 `ai.branespace.core.tools` steward that owns the `web.search.v1` contract.
 
-Then, in Settings, add a **Linkup Search** connection
+Whichever way you installed it, add a **Linkup Search** connection in Settings
 (`ai.branespace.search.linkup.connection.account`) with the required **API
 key** secret, a key from the Linkup app. Select Linkup Search as the
 Web-search provider in a compatible Profile and authorize its exact
@@ -236,7 +236,7 @@ Core's virtual environment ships no Ruff binary; use the `ruff` on `PATH`.
 
 ## Status
 
-Version 0.1.0. The tests use synthetic responses and a loopback server; the
+Version 0.1.1. The tests use synthetic responses and a loopback server; the
 plugin has not yet been run against a live Linkup account.
 
 ## License
