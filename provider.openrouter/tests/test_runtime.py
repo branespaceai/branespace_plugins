@@ -56,7 +56,7 @@ class RegistrationTests(unittest.TestCase):
         send.assert_not_called()
         manifest = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
         self.assertEqual(manifest["entrypoints"]["python"], "openrouter_provider.runtime:register")
-        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertEqual(manifest["version"], "0.3.1")
         declared = {
             (ref["contract_id"], ref["contract_digest"])
             for capability in manifest["capabilities"]["provides"]
