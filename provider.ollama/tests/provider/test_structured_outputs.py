@@ -499,6 +499,62 @@ class StructuredOutputsTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_structured_inference_disables_unrequested_thinking_without_changing_ordinary_calls(
+        self,
+    ):
+        module = load_ollama_provider_module()
+        show_thinking = {
+            "capabilities": ["completion", "thinking"],
+            "thinking": {"values": [False, True]},
+        }
+        http_structured = RecordingOllamaHTTP(native_response(), show_response=show_thinking)
+        with patch(
+            "urllib.request.build_opener", return_value=RecordingOllamaOpener(http_structured)
+        ):
+            result = module.handle_model_infer(
+                SimpleNamespace(payload=request_payload()), FakeOllamaContext(settings={})
+            )
+        with (
+            patch(
+                "ollama_provider.runtime._require_current_ollama_local_model",
+                return_value=("a" * 64, show_thinking),
+            ),
+            patch("ollama_provider.runtime._get_ollama_json", return_value={"models": []}),
+        ):
+            prepared = module.prepare_model_request(
+                SimpleNamespace(payload=request_payload()), FakeOllamaContext(settings={})
+            )
+        self.assertEqual(result["outcome"], "complete")
+        generated = [call for call in http_structured.calls if call["url"].endswith("/generate")]
+        self.assertEqual(len(generated), 1)
+        self.assertIs(generated[0]["body"].get("think"), False)
+        self.assertIs(prepared.native_request.get("think"), False)
+
+        http_explicit = RecordingOllamaHTTP(native_response(), show_response=show_thinking)
+        with patch(
+            "urllib.request.build_opener", return_value=RecordingOllamaOpener(http_explicit)
+        ):
+            module.handle_model_infer(
+                SimpleNamespace(payload=request_payload()),
+                FakeOllamaContext(settings={"reasoning_effort": "none"}),
+            )
+        explicit_gen = [call for call in http_explicit.calls if call["url"].endswith("/generate")]
+        self.assertIs(explicit_gen[0]["body"].get("think"), False)
+
+        http_ordinary = RecordingOllamaHTTP(
+            native_response("ordinary answer"), show_response=show_thinking
+        )
+        with patch(
+            "urllib.request.build_opener", return_value=RecordingOllamaOpener(http_ordinary)
+        ):
+            ordinary = module.handle_model_infer(
+                SimpleNamespace(payload=model_request_payload(("Hello",), "llama3.2:test")),
+                FakeOllamaContext(settings={}),
+            )
+        self.assertEqual(ordinary["output"][0]["text"], "ordinary answer")
+        ordinary_gen = [call for call in http_ordinary.calls if call["url"].endswith("/generate")]
+        self.assertNotIn("think", ordinary_gen[0]["body"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine_sources as sources  # noqa: E402
 
 EXPECTED_INSTALLED_TEST_COUNT = 28
-EXPECTED_SOURCE_TEST_COUNT = 255
+EXPECTED_SOURCE_TEST_COUNT = 256
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TEST_PHASE_TIMEOUT_SECONDS = 2_700
 RUFF_PHASE_TIMEOUT_SECONDS = 120

@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORE_BASELINE_PATH = PROJECT_ROOT / "acceptance" / "adr123-core-baseline.json"
 PLUGIN_ID = "ai.branespace.core.agentic_engine"
 PLUGIN_NAME = "Core Agentic Engine"
-PLUGIN_VERSION = "0.3.48"
+PLUGIN_VERSION = "0.3.49"
 PLUGIN_DIRNAME = "agentic_engine"
 AGENTIC_ENGINE_SETTINGS_SCHEMA = {
     "type": "object",
@@ -230,7 +230,7 @@ MEMORY_AWARE_AGENT_RUN_REQUIREMENT_DIGEST = (
     "sha256:76aeb106be46b8d0b41445aaedc3e5b4f33f867bd5747a6d9bfa6ba0686c588e"
 )
 AGENTIC_ENGINE_RUNTIME_ARTIFACT_REVISION = (
-    "sha256:100767c97a637a5d31804c9b2cd306a0d20cff1426550801db7400b1f9402411"
+    "sha256:9aeed6fe25b40ee035fbaaa6ba1bb27f43322160b299d75d5f7decc45599bd34"
 )
 
 

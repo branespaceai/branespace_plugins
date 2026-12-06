@@ -632,15 +632,23 @@ def _require_ollama_model_digest(value: Any) -> str:
     return value
 
 
-def apply_thinking_preference(native, context, settings, details):
+def apply_thinking_preference(native, context, settings, details, *, structured=False):
     from branespace.plugin_api.model_context import requested_reasoning_effort
 
     effort = requested_reasoning_effort(context, settings)
     controls = details.get("thinking")
-    if not effort or not isinstance(controls, Mapping):
+    if not isinstance(controls, Mapping):
         return
     values = controls.get("values")
     if not isinstance(values, (list, tuple)):
+        return
+    if not effort:
+        if (
+            structured
+            and any(value is False for value in values)
+            and any(value is True or type(value) is str for value in values)
+        ):
+            native["think"] = False
         return
     if effort in values:
         native["think"] = effort
@@ -743,7 +751,13 @@ def prepare_model_request(request, context):
         model_id=native["model"],
         required_capability=capability,
     )
-    apply_thinking_preference(native, context, settings, details)
+    apply_thinking_preference(
+        native,
+        context,
+        settings,
+        details,
+        structured=isinstance(request.payload, Mapping) and "result_schema" in request.payload,
+    )
     running = _get_ollama_json(url=base_url + "/ps", timeout=10)
     facts = parse_model_context_facts(
         inference_context_facts(

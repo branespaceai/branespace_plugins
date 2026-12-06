@@ -182,8 +182,12 @@ _COMPLETION_FINALIZER_INSTRUCTION = _COMPLETION_FINALIZER_PREFIX + DEFAULT_RESPO
 
 _INVALID_ACTION_INSTRUCTION = (
     "The previous model response did not satisfy the exact action grammar. "
-    "Reconsider the goal and return exactly one valid action JSON object with "
-    "no Markdown fence or surrounding prose. "
+    'Every action JSON object must use exact "schema_id":"agentic_engine.action.v1" '
+    'and "schema_version":1 (for a direct reply, '
+    '{"schema_id":"agentic_engine.action.v1","schema_version":1,"action":"final",'
+    '"output":[{"type":"text","text":"..."}]}). '
+    "Reconsider the goal and return ONLY one valid action JSON object with "
+    "no Markdown fence, trailing newline, or surrounding prose. "
 )
 _INVALID_COMPLETION_INSTRUCTION = (
     "The previous completion-finalizer response was not one exact final action. "
@@ -259,9 +263,9 @@ def _invalid_action_context_blocks(
             "type": "text",
             "text": (
                 "[Branespace invalid assistant action; no computer effect was dispatched]\n"
-                + (_INVALID_ACTION_INSTRUCTION if include_instructions else "")
                 + "Previous response:\n"
                 + _canonical_text(list(output))
+                + ("\n" + _INVALID_ACTION_INSTRUCTION if include_instructions else "")
             ),
         },
     )
@@ -427,6 +431,48 @@ def _shell_guidance(plan):
     return advice
 
 
+def _model_facing_computer_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep task-relevant computer facts while omitting internal digests and schema IDs."""
+
+    omitted_top = {
+        "schema_id",
+        "schema_version",
+        "role_alias",
+        "delegation_expires_at",
+        "principal_class",
+        "computer_output_flow_id",
+        "mediated_callbacks_only",
+        "agent_worker_containment",
+    }
+    projected = {key: value for key, value in plan.items() if key not in omitted_top}
+    descriptor = projected.get("safe_resource_descriptor")
+    if isinstance(descriptor, Mapping):
+        projected["safe_resource_descriptor"] = {
+            key: value
+            for key, value in descriptor.items()
+            if key not in {"schema_id", "schema_version", "shell_profiles"}
+        }
+    predicates = projected.get("approved_predicates")
+    if isinstance(predicates, (list, tuple)):
+        projected["approved_predicates"] = [
+            {
+                key: value
+                for key, value in item.items()
+                if key
+                not in {
+                    "schema_id",
+                    "schema_version",
+                    "predicate_ordinal",
+                    "executable_revision",
+                }
+            }
+            if isinstance(item, Mapping)
+            else item
+            for item in predicates
+        ]
+    return projected
+
+
 def _planning_input_blocks(
     context: Any,
     planning_instruction: str = _ACTION_INSTRUCTION_PREFIX,
@@ -453,7 +499,8 @@ def _planning_input_blocks(
     operation_context: list[dict[str, str]] = [
         {
             "type": "text",
-            "text": "[Branespace bound computer plan]\n" + _canonical_text(plan),
+            "text": "[Branespace bound computer plan]\n"
+            + _canonical_text(_model_facing_computer_plan(plan)),
         },
     ]
     if image_generation_available or web_search_available:

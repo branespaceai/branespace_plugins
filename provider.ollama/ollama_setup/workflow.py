@@ -132,22 +132,34 @@ def setup(request, context):
                     raise SetupUnavailable()
                 # Linux /tmp can be a small tmpfs separate from the reviewed home disk.
                 with tempfile.TemporaryDirectory(
-                    prefix=".branespace-ollama-download-", dir=home if system == "linux" else None
+                    prefix=".branespace-ollama-download-",
+                    dir=home if system == "linux" else None,
+                    ignore_cleanup_errors=system == "windows",
                 ) as temporary:
                     archive = Path(temporary) / plan["asset_name"]
                     download(plan, archive, progress)
                     runtime = platforms.install(plan, archive, progress)
-                    # The official Windows installer launches the app itself.
-                    # Wait for that daemon; never race it with a second server.
+                    with contextlib.suppress(OSError):
+                        archive.unlink(missing_ok=True)
                     native_started = system == "windows"
-            if not inspection.runtime_status() and not native_started:
+            status = inspection.runtime_status()
+            if not status and native_started:
+                for _ in range(3):
+                    progress("starting")
+                    time.sleep(0.5)
+                    status = inspection.runtime_status()
+                    if status:
+                        break
+            if not status:
                 platforms.start(plan, runtime, progress)
+                status = inspection.runtime_status()
             deadline = time.monotonic() + 60
-            while not inspection.runtime_status():
+            while not status:
                 progress("starting")
                 if time.monotonic() >= deadline:
                     raise SetupUnavailable()
                 time.sleep(0.5)
+                status = inspection.runtime_status()
         for key, capability in (
             ("inference_model", "completion"),
             ("embedding_model", "embedding"),

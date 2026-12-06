@@ -199,3 +199,83 @@ class PowerShellStrategyTests(unittest.TestCase):
                     strategy, context = self.subject(mode, selected, request)
                     strategy.handle(_request("Display the requested example."), context)
                     self.assertEqual(context.computer_calls, [request])
+
+    def test_computer_plan_projection_and_action_repair_preserve_exact_action_schema(self):
+        enriched = {
+            **plan(),
+            "schema_id": "agent.run.sequential.computer_plan.v1",
+            "schema_version": 1,
+            "role_alias": "agent.worker",
+            "delegation_expires_at": "2026-12-06T10:00:00Z",
+            "principal_class": "agent_worker",
+            "computer_output_flow_id": "flow-sentinel",
+            "mediated_callbacks_only": True,
+            "agent_worker_containment": {"network": "none"},
+            "display_label": "CUSTOM_PLAN_LABEL",
+        }
+        enriched["safe_resource_descriptor"] = {
+            **enriched["safe_resource_descriptor"],
+            "schema_id": "agent.run.sequential.safe_resource.v1",
+            "schema_version": 1,
+        }
+        enriched["approved_predicates"] = [
+            {
+                **enriched["approved_predicates"][0],
+                "schema_id": "agent.run.sequential.computer_predicate.v1",
+                "schema_version": 1,
+                "predicate_ordinal": 0,
+            }
+        ]
+        drifted = (
+            '{"schema_id":"agent_engine.action.v1","schema_version":1,'
+            '"action":"final","output":[{"type":"text","text":"Hello!"}]}'
+        )
+        valid = _final_action_document("Hello!")
+        strategy = importlib.import_module("agentic_engine_runtime.sequential")
+        context = RecordingSequentialContext(
+            memory_mode="disabled",
+            settings={},
+            model_results=(_model_result(drifted), _model_result(valid)),
+        )
+        context.computer_plan = {**context.computer_plan, **enriched}
+        result = strategy.handle(_request("hi"), context)
+        self.assertEqual(result["output"], [{"type": "text", "text": "Hello!"}])
+
+        plan_block = next(
+            block["text"]
+            for seal in context.transient_seals
+            for block in seal
+            if block["text"].startswith("[Branespace bound computer plan]\n")
+        )
+        self.assertIn("CUSTOM_PLAN_LABEL", plan_block)
+        self.assertIn(EXE.replace("\\", "\\\\"), plan_block)
+        for omitted in (
+            "agent.run.sequential.computer_plan.v1",
+            "agent.run.sequential.computer_predicate.v1",
+            "executable_revision",
+            "f" * 64,
+            "shell_profiles",
+            "computer_output_flow_id",
+        ):
+            self.assertNotIn(omitted, plan_block)
+
+        goal_block = next(
+            seal[0]["text"]
+            for seal in context.transient_seals
+            if seal[0]["text"].startswith("[Branespace current submitted turn;")
+        )
+        self.assertIn('"schema_id":"agentic_engine.action.v1"', goal_block)
+
+        repair_block = context.transient_seals[-1][0]["text"]
+        quoted_index = repair_block.index("agent_engine.action.v1")
+        schema_index = repair_block.index('"schema_id":"agentic_engine.action.v1"')
+        self.assertGreater(schema_index, quoted_index)
+
+        unified_strategy, unified_context = self.subject("unified_tools", enriched)
+        unified_strategy.handle(_request("hi"), unified_context)
+        unified_goal = next(
+            seal[0]["text"]
+            for seal in unified_context.transient_seals
+            if seal[0]["text"].startswith("[Branespace current submitted turn;")
+        )
+        self.assertNotIn("agentic_engine.action.v1", unified_goal)

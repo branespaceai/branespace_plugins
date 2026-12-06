@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import tempfile
 import threading
@@ -21,9 +22,15 @@ def host():
     system = {"Darwin": "macos", "Windows": "windows", "Linux": "linux"}.get(
         platform.system(), "unsupported"
     )
-    arch = {"aarch64": "arm64", "arm64": "arm64", "AMD64": "amd64", "x86_64": "amd64"}.get(
-        platform.machine(), "unsupported"
-    )
+    arch = {
+        "aarch64": "arm64",
+        "arm64": "arm64",
+        "ARM64": "arm64",
+        "win-arm64": "arm64",
+        "AMD64": "amd64",
+        "x86_64": "amd64",
+        "win-amd64": "amd64",
+    }.get(platform.machine() or sysconfig.get_platform(), "unsupported")
     if arch == "unsupported":
         system = "unsupported"
     if system == "macos" and int(platform.mac_ver()[0].split(".")[0]) < 14:
@@ -115,7 +122,6 @@ def install(plan, archive, progress):
         raise SetupUnavailable()
     progress("installing")
     if system == "windows":
-        # Fixed native installer; interactive native approval is part of review.
         shell = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         env = {**setup_environment(), "BRANESPACE_OLLAMA_INSTALLER": str(archive)}
         run_owned(
@@ -130,7 +136,19 @@ def install(plan, archive, progress):
             progress,
             env=env,
         )
-        run_owned([str(archive), "/CURRENTUSER", "/DIR=" + str(target)], progress, timeout=1800)
+        run_owned(
+            [
+                str(archive),
+                "/SP-",
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/CURRENTUSER",
+                "/DIR=" + str(target),
+            ],
+            progress,
+            timeout=1800,
+        )
     elif system == "macos":
         safe_zip(archive)
         with tempfile.TemporaryDirectory(prefix="ollama-verified-") as temporary:
@@ -176,16 +194,24 @@ def start(plan, runtime, progress):
         key: os.environ[key]
         for key in (
             "HOME",
+            "PATH",
             "USERPROFILE",
             "LOCALAPPDATA",
+            "APPDATA",
             "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "OS",
             "TMPDIR",
             "TEMP",
+            "TMP",
             "OLLAMA_MODELS",
         )
         if key in os.environ
     }
+    if system == "windows" and "APPDATA" not in env and "USERPROFILE" in env:
+        env["APPDATA"] = str(Path(env["USERPROFILE"]) / "AppData" / "Roaming")
     env.update({"OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_NO_CLOUD": "1"})
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if system == "windows" else 0
     process = subprocess.Popen(
         [runtime, "serve"],
         stdin=subprocess.DEVNULL,
@@ -193,6 +219,7 @@ def start(plan, runtime, progress):
         stderr=subprocess.DEVNULL,
         env=env,
         start_new_session=system != "windows",
+        creationflags=creationflags,
     )
     # Popen owns the short-lived observation; this is a persistent runtime, not
     # an invocation child whose successful lifetime ends with setup.

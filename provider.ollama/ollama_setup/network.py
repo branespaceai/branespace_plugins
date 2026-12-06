@@ -13,7 +13,7 @@ LOOPBACK = "http://127.0.0.1:11434"
 RELEASE_URL = re.compile(
     r"https://github\.com/ollama/ollama/releases/download/v[0-9][0-9A-Za-z.\-]*/[A-Za-z0-9.\-]+"
 )
-MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}")
+MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}")
 
 
 class SetupUnavailable(RuntimeError):
@@ -43,8 +43,12 @@ def allowed(url):
     return (
         url == RELEASE_API
         or RELEASE_URL.fullmatch(url)
-        or re.fullmatch(
-            r"https://registry\.ollama\.ai/v2/library/[a-z0-9_-]+/manifests/[a-z0-9._-]+", url
+        or (
+            ".." not in url
+            and re.fullmatch(
+                r"https://registry\.ollama\.ai/v2/library/[a-z0-9][a-z0-9._-]*/manifests/[a-z0-9._-]+",
+                url,
+            )
         )
         or url
         in {LOOPBACK + path for path in ("/api/version", "/api/tags", "/api/show", "/api/pull")}
@@ -121,7 +125,16 @@ def download(plan, target, progress):
 
 
 def model_name(value):
-    if type(value) is not str or not MODEL_NAME.fullmatch(value) or "cloud" in value.split(":")[1]:
+    if type(value) is not str:
+        raise SetupUnavailable()
+    if ":" not in value:
+        value = f"{value}:latest"
+    if (
+        ".." in value
+        or not MODEL_NAME.fullmatch(value)
+        or value.split(":")[0].endswith(".")
+        or "cloud" in value.split(":")[1]
+    ):
         raise SetupUnavailable()
     return value
 

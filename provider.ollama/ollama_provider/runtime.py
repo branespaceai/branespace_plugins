@@ -324,7 +324,9 @@ def _handle_model_infer_structured(request, context):
             model_id=provider_payload["model"],
             required_capability="completion",
         )
-        apply_thinking_preference(provider_payload, context, connection.settings, details)
+        apply_thinking_preference(
+            provider_payload, context, connection.settings, details, structured=True
+        )
         provider_payload = model_native_payload(
             context, request.payload, provider_payload, model_revision=digest
         )

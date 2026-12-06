@@ -664,8 +664,15 @@ def _run(request: dict[str, Any], context: Any, *, function_tools=None) -> dict[
         if blocks:
             fixed_layout.extend(context.seal_transient_blocks(blocks))
     goal_position = len(fixed_layout)
+    goal_instruction = (
+        _CURRENT_GOAL_INSTRUCTION
+        if unified
+        else _CURRENT_GOAL_INSTRUCTION
+        + '\nRespond with ONLY one JSON object using exact "schema_id":"agentic_engine.action.v1"'
+        ' and "schema_version":1 (no Markdown fences or surrounding prose).'
+    )
     fixed_layout.extend(
-        context.seal_transient_blocks(({"type": "text", "text": _CURRENT_GOAL_INSTRUCTION},))
+        context.seal_transient_blocks(({"type": "text", "text": goal_instruction},))
     )
     fixed_layout.extend(base_handles)
     transcript_handles: list[Any] = []

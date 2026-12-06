@@ -12,6 +12,8 @@ an explicit plugin source root.
 
 When Ollama returns an HTTP error before streaming any output, Branespace records the inference as failed. A lost reply after dispatch leaves the outcome uncertain. Inspect the original run before starting a new attempt.
 
+Version 0.1.34 runs per-user Windows runtime setup non-interactively, starts the local daemon when the silent installer does not launch it, accepts dotted library model families and bare `:latest` model names during setup, and disables unrequested chain-of-thought during structured JSON schema extraction.
+
 Version 0.1.33 downloads the reviewed Linux runtime archive into a temporary directory under the current user’s home. Setup checks free space on that filesystem, so the download can proceed when `/tmp` is smaller than the archive.
 
 Version 0.1.32 reports `max_output_tokens` for text and contextual responses when Ollama ends generation with its `length` reason.

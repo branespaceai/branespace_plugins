@@ -88,7 +88,7 @@ def inspect(request, progress):
         "asset_sha256": "",
         "asset_bytes": 0,
         "release_version": "",
-        "native_approval_required": system == "windows" and state == "missing",
+        "native_approval_required": False,
         "inference_model": inference,
         "embedding_model": embedding,
         "inference_ready": inference_ready,

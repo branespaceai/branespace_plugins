@@ -32,7 +32,7 @@ class InstalledVerifierContractTests(unittest.TestCase):
         self.assertEqual(installed.countTestCases(), verify.EXPECTED_INSTALLED_TEST_COUNT)
         self.assertEqual(source.countTestCases(), verify.EXPECTED_SOURCE_TEST_COUNT)
         self.assertEqual(verify.EXPECTED_INSTALLED_TEST_COUNT, 28)
-        self.assertEqual(verify.EXPECTED_SOURCE_TEST_COUNT, 255)
+        self.assertEqual(verify.EXPECTED_SOURCE_TEST_COUNT, 256)
         self.assertNotIn("tests.test_verify_script", verify.INSTALLED_TEST_SELECTORS)
 
         user_home_prefix = "/" + "Users/"

@@ -11,6 +11,8 @@ from unittest.mock import Mock, patch
 
 from ollama_setup import inspection, network, platforms, workflow
 
+REAL_HOST = platforms.host
+
 
 def plan():
     return {
@@ -219,6 +221,98 @@ class WorkflowTests(unittest.TestCase):
         ):
             self.assertEqual(workflow.setup(setup_request(value), self.context)["state"], "ready")
         start.assert_not_called()
+
+    def test_windows_silent_installer_starts_local_daemon_when_installer_leaves_it_stopped(self):
+        value = {
+            **plan(),
+            "platform": "windows",
+            "asset_name": "OllamaSetup.exe",
+            "asset_url": "https://github.com/ollama/ollama/releases/download/v1.2.3/OllamaSetup.exe",
+        }
+        with (
+            patch.object(platforms, "host", return_value=("windows", "amd64")),
+            patch.object(
+                inspection,
+                "runtime_status",
+                side_effect=["", "", "", "", "", "", "1.2.3", "1.2.3"],
+            ),
+            patch.object(platforms, "existing_runtime", return_value=""),
+            patch.object(workflow, "download"),
+            patch.object(platforms, "install", return_value=r"C:\Ollama\ollama.exe"),
+            patch.object(platforms, "start") as start,
+            patch.object(inspection, "has_model", return_value=True),
+            patch.object(workflow.time, "sleep"),
+        ):
+            self.assertEqual(workflow.setup(setup_request(value), self.context)["state"], "ready")
+        start.assert_called_once()
+        self.assertEqual(start.call_args.args[1], r"C:\Ollama\ollama.exe")
+
+    def test_windows_host_detection_and_silent_per_user_installer_flags(self):
+        version = SimpleNamespace(build=22631)
+        for machine, py_platform, expected in (
+            ("", "win-amd64", ("windows", "amd64")),
+            ("", "win-arm64", ("windows", "arm64")),
+            ("ARM64", "win-arm64", ("windows", "arm64")),
+        ):
+            with (
+                self.subTest(machine=machine, py_platform=py_platform),
+                patch.object(platforms.platform, "system", return_value="Windows"),
+                patch.object(platforms.platform, "machine", return_value=machine),
+                patch.object(platforms.sysconfig, "get_platform", return_value=py_platform),
+                patch.object(platforms.sys, "getwindowsversion", return_value=version, create=True),
+            ):
+                self.assertEqual(REAL_HOST(), expected)
+        target = self.home / "AppData" / "Local" / "Programs" / "Ollama"
+        archive = self.home / "OllamaSetup.exe"
+        archive.write_bytes(b"MZ")
+        calls = []
+
+        def fake_run_owned(args, progress, **kwargs):
+            calls.append((args, kwargs))
+            if args[0] == str(archive):
+                target.mkdir(parents=True, exist_ok=True)
+                (target / "ollama.exe").write_bytes(b"MZ")
+
+        win_plan = {
+            **plan(),
+            "platform": "windows",
+            "architecture": "amd64",
+            "install_path": str(target),
+        }
+        with (
+            patch.object(platforms, "host", return_value=("windows", "amd64")),
+            patch.object(platforms, "destination", return_value=target),
+            patch.dict(platforms.os.environ, {"SYSTEMROOT": r"C:\Windows"}, clear=False),
+            patch.object(platforms, "run_owned", side_effect=fake_run_owned),
+        ):
+            installed = platforms.install(win_plan, archive, self.progress)
+        self.assertEqual(installed, str(target / "ollama.exe"))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            calls[1][0],
+            [
+                str(archive),
+                "/SP-",
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/CURRENTUSER",
+                "/DIR=" + str(target),
+            ],
+        )
+
+    def test_model_names_accept_dotted_families_and_bare_tags_while_rejecting_traversal_or_cloud(
+        self,
+    ):
+        self.assertEqual(network.model_name("llama3.2:3b"), "llama3.2:3b")
+        self.assertEqual(network.model_name("qwen2.5:0.5b"), "qwen2.5:0.5b")
+        self.assertEqual(network.model_name("embeddinggemma"), "embeddinggemma:latest")
+        self.assertTrue(
+            network.allowed("https://registry.ollama.ai/v2/library/llama3.2/manifests/3b")
+        )
+        for invalid in ("", "llama3..2:3b", "llama3.2.:3b", "model:cloud", "../escape:latest"):
+            with self.subTest(invalid=invalid), self.assertRaises(network.SetupUnavailable):
+                network.model_name(invalid)
 
     def test_malformed_and_remote_model_facts_never_count_as_ready(self):
         values = [
