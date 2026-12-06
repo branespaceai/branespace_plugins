@@ -197,7 +197,7 @@ mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
 read -rs DEEPL_KEY
-case "$DEEPL_KEY" in *[^A-Za-z0-9:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
+case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
 [ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
 unset DEEPL_KEY DEEPL_FILE
@@ -207,12 +207,14 @@ After `read -rs DEEPL_KEY`, paste the key and press Return; nothing is shown.
 `umask 077` makes new files readable only by you, until you close that
 terminal window. `read -rs` keeps the key off the screen and out of the shell
 history. The `case` line picks the file from the key itself: a key ending in
-`:fx` goes to `free.curl` and any other key of letters, digits and hyphens to
-`pro.curl`, and nothing is written for an empty key, a key with any other
-character, or another suffix such as the `:adm` of DeepL's admin keys. This is
-what keeps a free key away from the paid host and a paid key away from the
-free host. `printf` is built into the shell (zsh and bash), so the key is in
-no program's command line. The file holds exactly one line,
+`:fx` goes to `free.curl` and any other key of the letters A to Z and a to z,
+digits and hyphens to `pro.curl`, and nothing is written for an empty key, a
+key with any other character, or another suffix such as the `:adm` of DeepL's
+admin keys. The letters are spelled out one by one because macOS's bash lets a
+range such as `A-Z` match accented letters too. This is what keeps a free key
+away from the paid host and a paid key away from the free host. `printf` is
+built into the shell (zsh and bash), so the key is in no program's command
+line. The file holds exactly one line,
 `header = "Authorization: DeepL-Auth-Key ..."`, which curl reads with `-K`.
 `>|` replaces an existing key file even when your shell's `noclobber` option
 is set, and if writing the file fails, `DEEPL_FILE=` clears the name. The last

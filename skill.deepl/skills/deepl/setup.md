@@ -82,7 +82,7 @@ mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
 read -rs DEEPL_KEY
-case "$DEEPL_KEY" in *[^A-Za-z0-9:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
+case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
 [ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
 unset DEEPL_KEY DEEPL_FILE
@@ -96,9 +96,11 @@ nothing is shown. In these lines:
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - the `case` line picks the file from the key itself: a key ending in `:fx`
-  goes to `free.curl` and any other key of letters, digits and hyphens to
-  `pro.curl`, and nothing is written for an empty key, a key with any other
-  character, or another suffix such as the `:adm` of DeepL's admin keys;
+  goes to `free.curl` and any other key of the letters A to Z and a to z,
+  digits and hyphens to `pro.curl`, and nothing is written for an empty key,
+  a key with any other character, or another suffix such as the `:adm` of
+  DeepL's admin keys; the letters are spelled out one by one because macOS's
+  bash lets a range such as `A-Z` match accented letters too;
 - `printf` is built into the shell (zsh and bash), so the key is in no
   program's command line;
 - the file holds exactly one line,

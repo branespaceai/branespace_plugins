@@ -7,6 +7,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,11 @@ _ROUTED = {
     "test\\key": None,
     "test$key": None,
     "test/key:fx": None,
+    # Letters outside A to Z, which a range such as A-Z matches in macOS's bash 3.2 under a
+    # UTF-8 locale.
+    "test-k\u00e9y:fx": None,
+    "Stra\u00dfe-Key": None,
+    "test-\uff41-key": None,
 }
 
 
@@ -54,6 +60,18 @@ def _setup_message(path: Path) -> list[str]:
     return [
         block for block in fenced_blocks(read_text(path), "text") if block.startswith("DeepL setup")
     ]
+
+
+def _locales() -> list[str]:
+    """The C locale, and a UTF-8 locale where one is installed."""
+    try:
+        listed = subprocess.run(
+            ["locale", "-a"], capture_output=True, text=True, timeout=30, check=False
+        ).stdout.split()
+    except OSError:
+        listed = []
+    utf8 = [name for name in ("en_US.UTF-8", "en_US.utf8", "C.UTF-8", "C.utf8") if name in listed]
+    return ["C", *utf8[:1]]
 
 
 def _shells() -> dict[str, list[str]]:
@@ -118,37 +136,43 @@ class UserTerminalTests(unittest.TestCase):
         script = "\n".join(KEY_LINES)
         shells = _shells()
         self.assertIn("bash", shells)
-        for shell, command in shells.items():
-            for key, expected in _ROUTED.items():
-                with tempfile.TemporaryDirectory() as home:
-                    environment = {"HOME": home, "PATH": "/usr/bin:/bin", "LANG": "C"}
-                    result = subprocess.run(
-                        [*command, script], input=key + "\n", capture_output=True, text=True,
-                        env=environment, cwd=home, timeout=30, check=False,
-                    )
-                    label = (shell, key)
-                    self.assertEqual(result.returncode, 0, (label, result.stderr))
-                    self.assertEqual(result.stderr, "", label)
-                    folder = Path(home, ".config", "brane-deepl")
-                    self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700, label)
-                    written = sorted(entry.name for entry in folder.iterdir())
-                    if key.strip():
-                        self.assertNotIn(key.strip(), result.stdout, label)
-                    if expected is None:
-                        self.assertEqual(written, [], label)
-                        self.assertEqual(
-                            result.stdout, "DeepL key file: none; this key was not saved\n", label
-                        )
-                        continue
-                    self.assertEqual(written, [expected], label)
-                    self.assertEqual(result.stdout, f"DeepL key file: {expected}\n", label)
-                    key_file = folder / expected
-                    self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+        locales = _locales()
+        if sys.platform == "darwin":
+            self.assertEqual(len(locales), 2, locales)
+        cases = [(shell, locale, key) for shell in shells for locale in locales for key in _ROUTED]
+        for shell, locale, key in cases:
+            command, expected = shells[shell], _ROUTED[key]
+            with tempfile.TemporaryDirectory() as home:
+                environment = {
+                    "HOME": home, "PATH": "/usr/bin:/bin", "LANG": locale, "LC_ALL": locale
+                }
+                result = subprocess.run(
+                    [*command, script], input=key + "\n", capture_output=True, text=True,
+                    env=environment, cwd=home, timeout=30, check=False,
+                )
+                label = (shell, locale, key)
+                self.assertEqual(result.returncode, 0, (label, result.stderr))
+                self.assertEqual(result.stderr, "", label)
+                folder = Path(home, ".config", "brane-deepl")
+                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700, label)
+                written = sorted(entry.name for entry in folder.iterdir())
+                if key.strip():
+                    self.assertNotIn(key.strip(), result.stdout, label)
+                if expected is None:
+                    self.assertEqual(written, [], label)
                     self.assertEqual(
-                        key_file.read_text(encoding="utf-8"),
-                        f'header = "Authorization: DeepL-Auth-Key {key.strip()}"\n',
-                        label,
+                        result.stdout, "DeepL key file: none; this key was not saved\n", label
                     )
+                    continue
+                self.assertEqual(written, [expected], label)
+                self.assertEqual(result.stdout, f"DeepL key file: {expected}\n", label)
+                key_file = folder / expected
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+                self.assertEqual(
+                    key_file.read_text(encoding="utf-8"),
+                    f'header = "Authorization: DeepL-Auth-Key {key.strip()}"\n',
+                    label,
+                )
 
     def test_key_lines_replace_a_key_under_noclobber_and_report_a_failed_write(self) -> None:
         # Some users set noclobber in their shell, and a write can fail; neither may leave an

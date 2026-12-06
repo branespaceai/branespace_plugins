@@ -78,13 +78,16 @@ ENV_LINE = (
 # written by the shell's own printf, so it is in no command line, no history and no other
 # process's argv, and a free key can only reach free.curl. `>|` replaces the file even when
 # the shell's noclobber option is set, and a failed write clears the name, so the last line
-# reports that no key was saved.
+# reports that no key was saved. The allowed characters are listed one by one: in a UTF-8 locale,
+# macOS's bash 3.2 lets a range such as A-Z match accented and full-width letters too.
 KEY_LINES = (
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
     "read -rs DEEPL_KEY",
-    'case "$DEEPL_KEY" in *[^A-Za-z0-9:-]*|\'\'|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; '
+    'case "$DEEPL_KEY" in '
+    "*[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*"
+    "|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; "
     "*:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac",
     '[ -n "$DEEPL_FILE" ] && printf \'header = "Authorization: DeepL-Auth-Key %s"\\n\' '
     f'"$DEEPL_KEY" >| {CONFIG_HOME}/"$DEEPL_FILE" && chmod 600 {CONFIG_HOME}/"$DEEPL_FILE" '
