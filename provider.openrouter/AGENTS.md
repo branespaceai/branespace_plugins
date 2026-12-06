@@ -171,7 +171,7 @@ compare it after release.
 - **Boundaries.** Never change Core, its ADRs, docs or onboarding list, or
   another plugin, from here. The native app installs only its bundled starter
   plugins (Core `branespace/app/runtime/desktop/catalog.py`), so this plugin is
-  installed from a Registry once published (ADR-176), or for local development
+  installed from the official Registry (ADR-176), or for local development
   with `branespace plugins` and this repository as an explicit
   `--plugin-source-root` (see README). First-run setup offers OpenRouter when
   the package is installed or an explicit source root contains it. The Web Shell

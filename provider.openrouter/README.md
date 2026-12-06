@@ -1,7 +1,7 @@
 # OpenRouter provider
 
 Connect Branespace to [OpenRouter](https://openrouter.ai), a service that offers
-models from many vendors through one API key. Source version **0.3.0** is an R&D
+models from many vendors through one API key. Source version **0.3.1** is an R&D
 candidate. It implements `model.infer.v1`, `model.infer.contextual.v1` (image
 input), structured responses and reviewed function tools with OpenRouter's non-streaming,
 OpenAI-compatible Chat Completions API. Provider ID:
@@ -13,7 +13,10 @@ been run against a live OpenRouter account; tests use synthetic responses only.
 ## Setup
 
 First-run setup offers OpenRouter when the package is installed or its source
-folder is available to Core. Registry publication is pending. To install from
+folder is available to Core. Signed releases are in the
+[Branespace Registry](https://registry.branespace.ai/plugins); install, enable
+and activate one in the Web Shell under **System > Settings > Plugins Manager**.
+To install from
 a checkout in a development home, stop any Core process using that home,
 then install, enable and activate the plugin with
 `branespace plugins`, passing this repository as an explicit
@@ -29,10 +32,11 @@ export BRANESPACE_HOME=/absolute/path/to/home
 "$BRANESPACE_CORE/.venv/bin/branespace" plugins activate ai.branespace.provider.openrouter --home "$BRANESPACE_HOME" --plugin-source-root "$BRANESPACE_CORE/plugins" --plugin-source-root "$BRANESPACE_PLUGINS"
 ```
 
-Then start Core (`branespace serve`) with the same home and both source roots,
-open its Web Shell, and under **System > Settings > Connections > Add
-connection** add an **OpenRouter** connection, entering your OpenRouter API key
-in its separate **API key** field. The key stays in Core's vault as the
+After a checkout install, start Core (`branespace serve`) with the same home
+and both source roots. Whichever way you installed it, open the Web Shell and
+under **System > Settings > Connections > Add connection** add an **OpenRouter**
+connection, entering your OpenRouter API key in its separate **API key** field.
+The key stays in Core's vault as the
 connection's `api_key` secret. It is never a setting, and it is sent only as
 `Authorization: Bearer` to `https://openrouter.ai`. A missing, revoked or
 unreadable key fails closed; there is no anonymous request.
