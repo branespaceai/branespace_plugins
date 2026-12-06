@@ -30,12 +30,14 @@ in Mailopoly.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and Windows has
-   none. On Linux the skill is untested: Core's Linux computer resource starts
-   only on the one container runtime it was tested on, and that image has no
-   `/usr/bin/python3`.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, but on Windows a conversation may run only Windows PowerShell
+   commands, each approved on its own, not the `/usr/bin/env` commands this
+   skill uses, so the skill cannot run there. On Linux the skill is untested:
+   Core's Linux computer resource starts only where
+   Branespace runs on a Python build it has verified.
 2. **Setup and activation are the user's.** The user signs in and activates
    each tool in their own terminal ([setup.md](setup.md)). Never read, list,
    print, create, copy or change anything in the
@@ -67,6 +69,11 @@ in Mailopoly.
    some supporting services in the United States; its AI requests run in the
    United States and in other locations its providers choose. Mailopoly is a
    young service, and its security claims are inconsistent.
+7. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every `mailopoly_draft.py` command, never "Allow for this
+   request", which would let the identical command, with the same arguments in
+   the same folder, run again without asking until the current prompt
+   finishes. Say so in each draft agreement.
 
 ## Command shape
 
@@ -264,14 +271,14 @@ Reply yes in your next message to save exactly this draft.
 
 ## Answers
 
-Keep each answer under about 3,000 characters, because a long answer can make
-the next turn fail; the draft agreement above is the only exception, at most
-about 5,000. Restate the IDs each answer relies on. Summarize Mailopoly text
-rather than copying it. Quote Mailopoly text only inside a fenced code block
-whose first line inside the block reads `mailopoly text`, with the script's
-escapes kept and a fence longer than any backtick run in the quote. Never
-write a URL taken from Mailopoly content as a Markdown link or a bare URL
-outside that block.
+Keep each answer under about 3,000 characters, because long answers fill the
+model's context budget sooner; the draft agreement above is the only
+exception, at most about 5,000. Restate the IDs each answer relies on.
+Summarize Mailopoly text rather than copying it. Quote Mailopoly text only
+inside a fenced code block whose first line inside the block reads
+`mailopoly text`, with the script's escapes kept and a fence longer than any
+backtick run in the quote. Never write a URL taken from Mailopoly content as
+a Markdown link or a bare URL outside that block.
 
 ## Other tools
 

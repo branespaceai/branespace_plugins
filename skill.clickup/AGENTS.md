@@ -45,7 +45,10 @@
 - R&D: nothing has run against a live ClickUp account, neither the
   kick-start nor this skill.
 - Core's computer resource runs on macOS and Linux (Windows has none), and
-  this skill runs on both.
+  this skill runs on both. (Corrected 2026-12-05: Core has had a Windows
+  computer resource since 2026-10-13; since 2026-12-02 a conversation there
+  may run Windows PowerShell commands, each approved on its own, but not the
+  `/usr/bin/env` commands this skill uses, so the skill cannot run there.)
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
   QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
@@ -58,6 +61,11 @@
   three spaces or line breaks in a row and are reviewed in fenced blocks; CURL
   is refused in folders that other accounts or removable disks can fill, and
   CONFIG is pinned to the user's home folder.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 
 Defaults chosen with those decisions: no version header, since version 2
 has none; `--max-time 90`, like the siblings; the kick-start's query strings
@@ -169,13 +177,25 @@ task's ID, pasted by the user in their own message.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill runs on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill runs on macOS and Linux, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands, each
+  approved on its own.
 - **Files.** Printable ASCII and LF only, no trailing spaces, and prose
   wrapped at 78 columns. At most 15 entries per directory and about 700
   lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a
   `references/` folder.
+- **Approval choice.** Since Core commit `73677b440` (2026-11-25) the approval
+  dialog offers "Approve once", "Allow for this request" and "Deny"; "Allow
+  for this request" lets the identical command, with the same arguments and
+  folder, run again without asking until the prompt finishes (Core
+  `.github/SECURITY.md:244-245` and lines 215-225 of `view.ts` in
+  `shell/web/src/modules/agentic/workspace`, read at `278569a48`). Added on
+  2026-12-04: the README names the three choices, and `SKILL.md` (Before the
+  first command, item 7) asks the user to choose "Approve once" for every
+  write, never "Allow for this request", so that no write runs twice on one
+  approval.
 - **Versioning.** Any changed manifest or runtime-artifact byte requires a
   new plugin version.
 - **Boundaries.** Work only in this repository. Never change Core, its ADRs,

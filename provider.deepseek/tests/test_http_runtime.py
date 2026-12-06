@@ -118,7 +118,7 @@ class WireTests(unittest.TestCase):
         self.assertEqual(tool_body["thinking"], {"type": "disabled"})
         self.assertEqual(
             [message["role"] for message in tool_body["messages"]],
-            ["user", "assistant", "tool", "assistant"],
+            ["user", "assistant", "tool", "assistant", "user"],
         )
         self.assertEqual(denied.code.value, "authentication_failed")
         self.assertEqual(len(received), 2)

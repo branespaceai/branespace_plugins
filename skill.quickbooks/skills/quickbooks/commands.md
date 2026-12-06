@@ -323,8 +323,9 @@ Output: `Estimate` with a new `Id`, `SyncToken` `0`, `DocNumber`,
 After a write whose outcome is unknown (SKILL.md, Editing an estimate,
 step 10, and Creating an estimate, step 10), never send it again. State in
 your reply at once, and again in each later reply until it is checked, what
-the write was, with each agreed value, and its RID: Branespace keeps only
-the newest turns, so these statements are what a later check works from.
+the write was, with each agreed value, and its RID: a later turn may see
+older turns only as a summary, so these statements are what a later check
+works from.
 
 1. For an update, read the estimate with section 3. The reviewed
    `SyncToken` with the old values means that the update was not applied; a

@@ -19,7 +19,7 @@ import secrets
 import socket
 import urllib.parse
 
-AUTHORIZE_URL, LOOPBACK, VERSION = "https://zoom.us/oauth/authorize", "127.0.0.1", "0.1.0"
+AUTHORIZE_URL, LOOPBACK, VERSION = "https://zoom.us/oauth/authorize", "127.0.0.1", "0.2.0"
 WAIT_SECONDS, READ_SECONDS, MAX_REQUEST, MAX_STRAYS, MAX_CODE = 600, 10, 8192, 10, 2048
 _PAGE = "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\n"
 _PAGE += "Content-Length: {length}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"

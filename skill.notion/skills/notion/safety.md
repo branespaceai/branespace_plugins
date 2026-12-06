@@ -158,9 +158,9 @@ never uses a shell.
   looking for the marker, and tells the user what it found. It runs that
   check first when the user asks for the insert again, and until the check
   is complete each reply restates the insert's target, its marker and any
-  committed ID from Notion's reply, because Branespace passes on only the
-  newest turns. Only on the user's explicit request does it prepare a new
-  review, with a new marker.
+  committed ID from Notion's reply, because a later turn may see older turns
+  only as a summary. Only on the user's explicit request does it prepare a
+  new review, with a new marker.
 - **No undo.** The skill cannot undo an insert, and it cannot edit or
   delete one; the user can do that in Notion.
 
@@ -225,12 +225,14 @@ shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring or terminal. The forms need curl 7.87.0 or newer; Ubuntu 22.04 ships
-7.81.0, which is too old, and before 8.4.0 `--max-filesize` stops only
-responses whose size is known in advance. Branespace runs curl without the
-user's proxy and certificate variables, so the skill does not work on a
-network that allows web traffic only through a proxy. Windows has no
-Branespace computer resource. None of this has been run against a live
-Notion workspace.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring or terminal. The forms need curl
+7.87.0 or newer; Ubuntu 22.04 ships 7.81.0, which is too old, and before
+8.4.0 `--max-filesize` stops only responses whose size is known in advance.
+Branespace runs curl without the user's proxy and certificate variables, so
+the skill does not work on a network that allows web traffic only through a
+proxy. On Windows a conversation may run only Windows PowerShell commands,
+each approved on its own, not the `/usr/bin/env` commands this skill uses, so
+the skill cannot run there. None of this has been run against a live Notion
+workspace.

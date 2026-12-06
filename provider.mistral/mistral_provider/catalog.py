@@ -48,12 +48,20 @@ def _validate_card(row):
 
 def model_cards(connection, timeout=CATALOG_TIMEOUT_SECONDS):
     """One content-free GET /v1/models; malformed or duplicate cards fail closed."""
-    raw = request_json(
-        connection=connection,
-        url=MODELS_URL,
-        timeout=timeout,
-        max_response_bytes=CATALOG_MAX_RESPONSE_BYTES,
-    )
+    try:
+        raw = request_json(
+            connection=connection,
+            url=MODELS_URL,
+            timeout=timeout,
+            max_response_bytes=CATALOG_MAX_RESPONSE_BYTES,
+        )
+    except MistralHttpTransportError as error:
+        # This read comes before anything is sent. An unreachable or silent Mistral
+        # is therefore a definite provider_unavailable, not the uncertain timeout
+        # or transport_failed of a request that may have run.
+        if error.failure_code in ("timeout", "transport_failed"):
+            raise MistralHttpTransportError("provider_unavailable") from None
+        raise
     rows = raw.get("data")
     if raw.get("object", "list") != "list" or type(rows) is not list or len(rows) > 4096:
         raise MistralProviderError()

@@ -186,10 +186,12 @@ hours of a suspected compromise.
 ## 7. Platform limits
 
 Core's local computer resource runs on macOS. Its Linux and Windows computer
-resources are R&D candidates that start only on the exact environments they
-were tested on: the Linux one on two container runtimes, neither known to
-provide the /usr/bin/python3 that this skill's Agent commands need, and the
-Windows one on Windows Server 2025; Agent turns admit only the executable
-/usr/bin/env, which Windows does not have. So this skill's Agent commands
-are supported only on macOS today; on Linux and Windows only its terminal
-steps are.
+resources start only on their supported environments: the Linux one,
+which has not yet run this skill's Agent commands, where Branespace
+runs on a Python build it has verified, and the Windows one on Windows 10 or
+later or Windows Server 2016 or later, on x86-64 or ARM64 and not on a domain
+controller, tested only on Windows Server 2025. There a conversation may run
+only Windows PowerShell commands, each approved on its own, not the
+/usr/bin/env commands this skill uses. So this skill's Agent commands are
+supported only on macOS today; on Linux and Windows only its terminal steps
+are.

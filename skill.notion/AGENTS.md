@@ -39,7 +39,10 @@
 - R&D: nothing has run against a live Notion workspace, neither the
   kick-start nor this skill.
 - Core's computer resource runs on macOS and Linux (Windows has none), and
-  this skill runs on both.
+  this skill runs on both. (Corrected 2026-12-05: Core has had a Windows
+  computer resource since 2026-10-13; since 2026-12-02 a conversation there
+  may run Windows PowerShell commands, each approved on its own, but not the
+  `/usr/bin/env` commands this skill uses, so the skill cannot run there.)
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Runway, Hostinger Email,
   QuickBooks and Superhuman Mail reviews ported here, in R&D, keeping the
@@ -55,6 +58,11 @@
   refused in folders that other accounts or removable disks can fill, and
   CONFIG is pinned to the user's home folder. The check after an unclear
   insert is not tied to a date, so the Agent needs no date for it.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 
 Defaults chosen with those decisions: `Notion-Version: 2026-03-11` in the
 fixed arguments, so that every approval shows it; `--max-time 90`, so that
@@ -148,8 +156,10 @@ pastes it in their own message.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill runs on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill runs on macOS and Linux, and that it cannot run
+  on Windows, where a conversation may run only Windows PowerShell commands,
+  each approved on its own.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory
   and 1,000 lines per file; no directory below the plugin root mixes files
   and folders, so the reference pages sit beside `SKILL.md` rather than in a

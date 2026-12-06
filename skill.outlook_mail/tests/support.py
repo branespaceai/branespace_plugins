@@ -36,10 +36,15 @@ TEXT_PREFIX = ("HIMALAYA", f"--account={READ_ACCOUNT_NAME}")
 DRAFT_PREFIX = ("HIMALAYA", f"--account={DRAFTS_ACCOUNT_NAME}", "--json")
 VERSION_ARGUMENTS = ("HIMALAYA", "--version")
 
+# Himalaya 3 finds a Graph message only in the folder --mailbox= names, so every list also
+# selects parentFolderId for "read message" (owner decision, 2026-12-05).
 SELECT = (
-    "--select=id,conversationId,internetMessageId,receivedDateTime,from,replyTo,subject,"
-    "isRead,hasAttachments"
+    "--select=id,parentFolderId,conversationId,internetMessageId,receivedDateTime,from,replyTo,"
+    "subject,isRead,hasAttachments"
 )
+# The only Himalaya release the documents were checked against (src/cli.rs and Cargo.toml at
+# tag v3.0.0); the Agent's --version check stops on any other.
+HIMALAYA_VERSION = "3.0.0"
 # Himalaya always sends `$orderby=receivedDateTime desc` without --search, and Graph refuses a
 # filter that does not start with the ordered field (InefficientFilter).
 DATE_GUARD = "receivedDateTime ge 1900-01-01T00:00:00Z and "
@@ -55,7 +60,7 @@ TAILS = {
         "msgraph", "message", "list", "--folder=FOLDER", "--top=10", SELECT, '--search="WORDS"',
     ),
     "read conversation": ("msgraph", "message", "list", "--top=25", SELECT, CONVERSATION_FILTER),
-    "read message": ("message", "read", "MESSAGE_ID", "--mailbox=inbox", "--backend=msgraph"),
+    "read message": ("message", "read", "MESSAGE_ID", "--mailbox=FOLDER_ID", "--backend=msgraph"),
     "list attachments": ("msgraph", "attachment", "list", "MESSAGE_ID"),
     "create draft": ("msgraph", "message", "create", "--folder=drafts", "--", "MIME"),
 }
@@ -82,8 +87,8 @@ TAIL_COMMANDS = {
     "create draft": "msgraph message create",
 }
 MAX_TOP = 25
-# The review repeats the whole draft, and Branespace passes on at most 10 earlier turns within
-# 12,000 characters, so a draft holds at most 4,000 bytes (8,000 before 2026-10-16).
+# The review repeats the whole draft, so a draft holds at most 4,000 bytes (8,000 before
+# 2026-10-16) to keep the review short.
 MAX_MIME_BYTES = 4000
 MAX_LINE_BYTES = 900
 MAX_ARGUMENT_BYTES = 8192
@@ -112,17 +117,23 @@ _FIXED_HEADERS = {
 }
 _OPTIONAL_HEADERS = frozenset({"Cc", "Bcc", "In-Reply-To", "References"})
 
-# The terminal lines the user runs, in this order, in README.md and setup.md alike.
-ENV_CHECK = "env | grep -oE '^(HIMALAYA_[A-Z_]*|ORTIE_[A-Z_]*|XDG_CONFIG_HOME)='"
+# The terminal lines the user runs, in this order, in README.md and setup.md alike. Himalaya 3
+# and Ortie 3 read no HIMALAYA_CONFIG or ORTIE_CONFIG; on Linux, XDG_CONFIG_HOME still moves
+# Himalaya's first configuration file (dirs 7.0.0, src/lin.rs).
+ENV_CHECK = "printenv XDG_CONFIG_HOME"
+ORTIE_DIR = "~/.config/brane-outlook-mail"
 USER_TERMINAL_LINES = (
     "brew install himalaya",
+    "brew install pimalaya/tap/ortie",
     "himalaya --version",
     "ortie --version",
     ENV_CHECK,
-    "ortie -a outlook-read auth get",
-    "ortie -a outlook-read token inspect",
-    "ortie -a outlook-drafts auth get",
-    "ortie -a outlook-drafts token inspect",
+    f"mkdir -p -m 700 {ORTIE_DIR}",
+    f"chmod 700 {ORTIE_DIR}",
+    f"ortie -c {ORTIE_DIR}/ortie.toml -a outlook-read auth get",
+    f"ortie -c {ORTIE_DIR}/ortie.toml -a outlook-read token inspect",
+    f"ortie -c {ORTIE_DIR}/ortie.toml -a outlook-drafts auth get",
+    f"ortie -c {ORTIE_DIR}/ortie.toml -a outlook-drafts token inspect",
     "himalaya --account=outlook-read msgraph mail-folder list --top=5",
     "himalaya --account=outlook-drafts msgraph mail-folder list --top=1",
     "security delete-generic-password -s ortie -a outlook-read",
@@ -145,6 +156,8 @@ SCOPES = {
 }
 CLIENT_IDS = {READ_ACCOUNT_NAME: "READ-APP-CLIENT-ID", DRAFTS_ACCOUNT_NAME: "DRAFTS-APP-CLIENT-ID"}
 ORTIE_PATH = "/absolute/path/to/ortie"
+# Ortie's own file for this skill, which Himalaya passes with -c; no shell expands "~" there.
+ORTIE_FILE = "/absolute/path/to/ortie.toml"
 
 _FENCE = re.compile(r"^```([a-z]*)\n(.*?)^```$", re.DOTALL | re.MULTILINE)
 _SPAN = re.compile(r"`([^`]+)`")
@@ -160,8 +173,12 @@ _SHARED_FOLDER = re.compile(
     r"|users/shared|library/caches|library/appstore)/",
     re.IGNORECASE,
 )
-# Graph IDs as Himalaya receives them; it puts them into the request path unencoded.
+# Graph IDs as Graph prints them. The skill admits nothing else in an ID, so that no ID can end
+# the quoted value of the conversation filter or read as a folder name or another option.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_=-]{0,1023}")
+# Himalaya 3 takes a --mailbox= value as a folder ID only from this length on (src/msgraph/
+# client.rs, is_folder_id).
+_MIN_FOLDER_ID = 32
 _ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 _MESSAGE_ID = re.compile(r"<[!-;=?-~]+@[!-;=?-~]+>")
 _SEARCH = re.compile(r'--search="(.*)"')
@@ -187,46 +204,66 @@ QUOTE_MARKS = frozenset(
 # gap; an invisible format character neither shows nor ends it.
 _GAP_SPACES = frozenset({"Zs", "Zl", "Zp"})
 
-# Himalaya v2.1.0's command tree (src/cli.rs, src/msgraph/*/cli.rs, src/shared/message/cli.rs,
-# src/account/cli.rs), names and aliases spelled as Himalaya accepts them. None means a group
-# whose subcommands this skill never names, so any next word counts as one; () is a command
-# with no subcommand.
+# Himalaya v3.0.0's command tree (src/cli.rs, src/msgraph/cli.rs, src/msgraph/*/cli.rs,
+# src/unified/message/cli.rs, src/account/cli.rs), names and aliases spelled as Himalaya
+# accepts them. Under msgraph the plural names are canonical; the singular mail-folder, message
+# and attachment the skill uses are hidden aliases of them. None means a group whose
+# subcommands this skill never names, so any next word counts as one; () is a command with no
+# subcommand.
 _MAIL_FOLDER = (
-    "list", "child-folders", "children", "child", "get", "create", "rename", "copy", "move",
-    "delete", "del", "remove", "rm",
+    "list", "child-folders", "children", "child-folder", "child", "get", "create", "rename",
+    "copy", "move", "delete", "del", "remove", "rm",
 )
 _GRAPH_MESSAGE = (
-    "list", "get", "create", "update", "send", "copy", "move", "delete", "del", "remove", "rm",
+    "list", "get", "create", "update", "send", "send-draft", "copy", "move", "delete", "del",
+    "remove", "rm",
 )
 _GRAPH_ATTACHMENT = ("list", "get", "create", "delete", "del", "remove", "rm")
 _MSGRAPH = {
+    # Any Microsoft Graph request, method and path given on the command line.
+    "request": (),
     "profile": ("get",),
-    **dict.fromkeys(("mail-folder", "mail-folders", "folder", "folders"), _MAIL_FOLDER),
-    **dict.fromkeys(("message", "messages", "msg"), _GRAPH_MESSAGE),
-    **dict.fromkeys(("attachment", "attachments"), _GRAPH_ATTACHMENT),
+    **dict.fromkeys(("mail-folders", "folders", "mail-folder", "folder"), _MAIL_FOLDER),
+    **dict.fromkeys(("messages", "msg", "message"), _GRAPH_MESSAGE),
+    **dict.fromkeys(("attachments", "attachment"), _GRAPH_ATTACHMENT),
 }
 _SHARED_MESSAGE = (
-    "add", "save", "compose", "write", "new", "copy", "cp", "delete", "rm", "remove",
-    "forward", "fwd", "move", "mv", "read", "reply", "send",
+    "read", "parse", "compose", "write", "new", "reply", "forward", "fwd", "send", "add", "save",
+    "copy", "cp", "move", "mv", "delete", "rm", "remove",
 )
 _HIMALAYA = {
     "msgraph": _MSGRAPH,
     **dict.fromkeys(("message", "msg", "messages"), _SHARED_MESSAGE),
-    "account": ("list", "ls", "check"),
+    "account": ("list", "ls", "check", "capability", "capabilities", "caps"),
     **dict.fromkeys(
         (
-            "mailbox", "mbox", "mailboxes", "envelope", "envelopes", "flag", "flags",
-            "attachment", "attachments", "imap", "jmap", "gmail", "maildir", "m2dir", "smtp",
+            "mailbox", "mailboxes", "envelope", "envelopes", "flag", "flags", "attachment",
+            "attachments", "vacation", "imap", "jmap", "gmail", "maildir", "mbox", "pimdir",
+            "smtp", "sieve",
         ),
         None,
     ),
-    **dict.fromkeys(("configure", "wizard", "completion", "manual", "json-schema"), ()),
+    **dict.fromkeys(
+        (
+            "repl", "mcp", "completion", "completions", "manual", "manuals", "json-schema",
+            "json-schemas",
+        ),
+        (),
+    ),
 }
-# Ortie v2.2.0's command tree (src/cli.rs, src/auth.rs, src/token.rs). The skill runs none.
+# Ortie v3.1.0's command tree (src/cli.rs, src/auth.rs, src/token.rs, src/account.rs). The
+# skill runs none.
 _ORTIE = {
-    "auth": ("get", "resume", "continue"),
-    "token": ("show", "inspect", "refresh"),
-    **dict.fromkeys(("configure", "wizard", "repl", "manuals", "mans", "completions"), ()),
+    "auth": ("get", "listen", "resume", "continue"),
+    "token": ("show", "get", "inspect", "refresh", "revoke"),
+    **dict.fromkeys(("account", "accounts"), ("list", "ls", "show", "check")),
+    **dict.fromkeys(
+        (
+            "repl", "mcp", "completion", "completions", "manual", "manuals", "mans",
+            "json-schema", "json-schemas",
+        ),
+        (),
+    ),
 }
 HIMALAYA_ROOT_WORDS = frozenset(_HIMALAYA)
 ORTIE_ROOT_WORDS = frozenset(_ORTIE)
@@ -450,8 +487,11 @@ def _classify_tail(tail: tuple[str, ...]) -> str:
             return "list folders"
         case ("msgraph", "message", "list", *options):
             return _classify_list(list(options))
-        case ("message", "read", identifier, "--mailbox=inbox", "--backend=msgraph"):
+        case ("message", "read", identifier, mailbox, "--backend=msgraph") if mailbox.startswith(
+            "--mailbox="
+        ):
             _check_id(identifier, "MESSAGE_ID")
+            _check_folder_id(mailbox.removeprefix("--mailbox="))
             return "read message"
         case ("msgraph", "attachment", "list", identifier):
             _check_id(identifier, "MESSAGE_ID")
@@ -502,6 +542,19 @@ def _classify_list(options: list[str]) -> str:
 def _check_id(value: str, placeholder: str) -> None:
     if value != placeholder and not _ID.fullmatch(value):
         raise AssertionError(f"{placeholder} must be a Graph ID from earlier output: {value!r}")
+
+
+def _check_folder_id(value: str) -> None:
+    """The read's --mailbox= is the message's parentFolderId, never a folder name.
+
+    Himalaya 3 finds a Graph message only in the folder --mailbox= names (src/msgraph/
+    backend.rs, get_message). It takes a value of 32 or more letters, digits, "-", "_" and "="
+    as a folder ID (src/msgraph/client.rs, is_folder_id); a shorter one, such as "inbox", is
+    looked up as a folder name or a well-known folder, which finds no message listed elsewhere.
+    """
+    _check_id(value, "FOLDER_ID")
+    if value != "FOLDER_ID" and len(value) < _MIN_FOLDER_ID:
+        raise AssertionError(f"--mailbox= takes the message's parentFolderId: {value!r}")
 
 
 def _check_search(option: str) -> None:

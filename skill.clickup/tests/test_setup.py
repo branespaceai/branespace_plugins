@@ -174,7 +174,9 @@ class SetupStepsTests(unittest.TestCase):
                 "with no warning under the skill's `-sS`",
                 "8.4.0",
                 "Ubuntu 22.04 ships curl 7.81.0, which is too old",
-                "Windows has no Branespace computer resource",
+                "Core's computer resource runs on macOS, Linux and Windows, but on Windows a "
+                "conversation may run only Windows PowerShell commands, each approved on its own, "
+                "not the `/usr/bin/env` commands this skill uses, so the skill cannot run there",
                 "Branespace runs curl without them",
                 "`CURL_HOME` does not matter",
                 "`umask 077`",

@@ -44,6 +44,12 @@ R&D, keeping the version at 0.1.0:
 - Core's computer resource runs on macOS and Linux (Windows has none). The
   skill is supported only on macOS today, because reading glab's saved
   sign-in from Linux has not been verified.
+- 2026-12-05 correction: Core has had a Windows computer resource since
+  2026-10-13 (Core `73695ea44`); since 2026-12-02 (Core `2b924ca60` and
+  `f03817206`) a conversation there may run Windows PowerShell commands,
+  each approved on its own, but not the `/usr/bin/env` commands this skill
+  uses, so the skill cannot run there. The owner had the documents'
+  "Windows has no computer resource" wording corrected.
 - Plugins never change Core.
 - An agreed write that no later reply reports is an unknown outcome,
   checked by reading before any repeat, with its facts restated in each
@@ -121,6 +127,12 @@ The owner approved this fix round on 2026-11-28, keeping the version at
   and the rule against retrying an unknown write outcome names the reason.
 - Core installs signed Registry packages (ADR-176). This plugin has not
   been published to a Registry yet, so it is installed from a local folder.
+- 2026-12-05 correction: the plugin has since been published. Core's 0.1.0
+  Registry lock, `docs/release/locks/0.1.0/official-plugin-archives.json`,
+  first committed on 2026-11-30 (Core `eef61d32f`), lists
+  `ai.branespace.skill.gitlab` 0.1.0, and the public Registry snapshot read
+  on 2026-12-05 shows that version published on 2026-12-01. A local folder
+  is for development.
 
 ### Proposed 2026-11-28, awaiting owner confirmation
 
@@ -135,6 +147,77 @@ The owner approved this fix round on 2026-11-28, keeping the version at
 - The Agent never takes a value from a summary of earlier turns or earlier
   command results, and asks again when GLAB, the host or the project is no
   longer visible word for word.
+
+## Issue links fix of 2026-12-04
+
+Found on 2026-12-04 in an audit of the plugins and fixed in R&D. GitLab now
+gives ordinary issues `/-/work_items/` web URLs. Asked anonymously that day,
+GitLab's public API listed issue 8836 of `gitlab-org/cli` with `issue_type`
+`issue` and the `web_url`
+`https://gitlab.com/gitlab-org/cli/-/work_items/8836`, while the project's
+merge requests kept links such as
+`https://gitlab.com/gitlab-org/cli/-/merge_requests/4653`. GitLab's
+`lib/gitlab/url_builder.rb` builds an issue's URL with `work_item_url`,
+which gives `/-/work_items/IID` unless the type keeps the legacy view, and
+then `/-/issues/IID`. Incidents keep the legacy view (an incident of
+`gitlab-com/gl-infra/production` showed a `/-/issues/` link), as do test
+cases and, unless a feature flag moves them, Service Desk tickets in
+GitLab's source. GitLab's work items documentation says that
+`/issues/:iid` URLs redirect to `/work_items/:iid`. glab 1.133.0 prints the
+`web_url` unchanged: `glab issue create` prints it without a terminal, and
+`glab issue note` prints it followed by `#note_` and the note's ID. The
+skill accepted only `https://HOST/PROJECT/-/issues/NUMBER`, so on gitlab.com
+"note on issue" stopped at every ordinary issue but let an incident through,
+and every issue it created was reported as an unknown outcome.
+
+- The target of a note on an issue and the result of a write accept
+  `https://HOST/PROJECT/-/work_items/NUMBER` as well as
+  `https://HOST/PROJECT/-/issues/NUMBER`, each followed by `#note_ID` for a
+  note, and a new issue's `https://HOST/PROJECT/-/work_items/N` or
+  `https://HOST/PROJECT/-/issues/N`. HOST, PROJECT, in any letter case, and
+  NUMBER must still match exactly.
+- Tasks and other work items share the `/-/work_items/` form (a task of
+  `gitlab-org/gitlab` showed `issue_type` `task` and such a link), and glab
+  checks no type before `glab issue note` posts, so a note on an issue also
+  needs `issue_type` `issue` in "read issue". This is narrower than before:
+  incidents and the other types that keep `/-/issues/` links, which the old
+  check let through, take no note now. "read issue" already printed
+  `issue_type`, so no command, option, `--jq=` expression or field changed.
+- 2026-12-05: the owner allowed notes on incidents again ("I see no reason
+  why they shouldn't be allowed"), so the check accepts `issue_type`
+  `issue` or `incident`. Tasks, test cases, Service Desk tickets and other
+  work items still take no note: the owner's answer covered incidents, and
+  a public note on a Service Desk ticket is also emailed to the person
+  outside GitLab who opened it.
+- 2026-12-05: a review found that a Service Desk ticket can have the type
+  `issue`, so the type alone did not keep notes off tickets. GitLab creates
+  a ticket with the type `ticket` unless the project's Service Desk
+  template sets another type with a quick action, always as the Support Bot
+  (`lib/gitlab/email/handler/service_desk_handler.rb:147-162` and
+  `:232-249` on GitLab's master branch, read that day), and converting an
+  issue to a ticket makes the Support Bot its author
+  (`app/services/issues/convert_to_ticket_service.rb:36-45`). The Support
+  Bot's user name is `support-bot` (`lib/users/internal.rb:79-82`), and
+  gitlab.com's public `api/v4/users?username=support-bot` returned the
+  "GitLab Support Bot" that day. So "read issue" must also show an
+  `author` other than `support-bot`; `author` was already printed, so no
+  command, option, `--jq=` expression or field changed. Not detected: a
+  Support Bot with another user name, which GitLab gives it when a
+  namespace `support-bot` already exists at the time the bot is created,
+  or, for an organization other than the first, with that organization's
+  path appended (`lib/users/internal.rb:171-175`, `:201-205` and
+  `:232-235`), and external participants added to an issue or incident
+  with `/add_email`, who receive every public note by email
+  (`doc/user/project/service_desk/external_participants.md:22-23` and
+  `:106-111`). GitLab's Issues API also returns `service_desk_reply_to`,
+  a ticket's external author, whatever the bot's name
+  (`lib/api/entities/issue.rb:76-83`); whether glab passes it through was
+  not checked, and printing it would be a new `--jq=` field that sends that
+  email address to the model provider, so it needs an owner decision. Not
+  verified live.
+- The tests model both link forms, the type check and the refusals, and pin
+  the new sentences in every document. The runtime artifacts changed, so
+  this needs a new plugin version, which the owner decides.
 
 ## Repository invariants
 
@@ -171,12 +254,14 @@ The owner approved this fix round on 2026-11-28, keeping the version at
   second commands.
 - **Writes.** Each write happens only after the user agreed to the exact
   text, one per approval, after reads in the same Run that confirm the
-  project and the target type. The review tells the user to choose Approve
-  once, never Allow for this request, and shows the title and the body in
-  fenced blocks; a title holds at most 200 characters, a body at most 4,000
-  bytes, and neither three spaces or three line breaks in a row. No title or
-  body holds two quotation marks of any kind with only spaces between them.
-  No line of a title or body starts with `/`. The body ends with a fresh
+  project and the target type, for an issue `issue_type` `issue` or
+  `incident` and an `author` other than `support-bot`. The review tells the
+  user to choose Approve once, never Allow for this request, and shows the
+  title and the body in fenced blocks; a title holds
+  at most 200 characters, a body at most 4,000 bytes, and neither three
+  spaces or three line breaks in a row. No title or body holds two quotation
+  marks of any kind with only spaces between them. No line of a title or
+  body starts with `/`. The body ends with a fresh
   `<!-- branespace-gitlab:ID -->` marker. Exit code 126 or 127, launch
   failed (no exit code or output), an option error that starts with
   `unknown flag:`, `unknown shorthand flag:`, `flag needs an argument:` or
@@ -207,10 +292,12 @@ The owner approved this fix round on 2026-11-28, keeping the version at
   the frontmatter, the approval checklist, the safety sentences that must
   stay, and every place a document names a forbidden glab command or option.
 - **Neutral platform wording.** Say "this computer" or "the computer running
-  Branespace"; never write as if Branespace ran on one kind of computer only.
-  Name an operating system only for something specific to it, and state
-  plainly that Core's computer resource runs on macOS and Linux and that the
-  skill is supported only on macOS today.
+  Branespace"; never write as if Branespace ran on one kind of computer
+  only. Name an operating system only for something specific to it, and
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that the skill cannot run on Windows, where a conversation may
+  run only Windows PowerShell commands, and that it is supported only on
+  macOS today.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a

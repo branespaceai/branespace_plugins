@@ -94,8 +94,8 @@ class SyntaxTests(unittest.TestCase):
 
     def test_every_script_carries_the_plugin_version(self):
         for name in ("zoom_rest.py",):
-            self.assertIn('VERSION, SCHEMA, NAME = "0.1.0"', (SKILL_DIR / name).read_text())
-        self.assertEqual(load("rest").USER_AGENT, "branespace-skill-zoom/0.1.0")
+            self.assertIn('VERSION, SCHEMA, NAME = "0.2.0"', (SKILL_DIR / name).read_text())
+        self.assertEqual(load("rest").USER_AGENT, "branespace-skill-zoom/0.2.0")
         for name in ("review", "write"):
             self.assertEqual(load(name).REST.VERSION, load("rest").VERSION)
 

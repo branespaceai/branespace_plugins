@@ -61,16 +61,18 @@ SAMPLES = {
     "N": "20",
 }
 
-# The one sentence about release status; README.md and catalog.json each carry it once and
-# name the Registry nowhere else.
+# The README's one install sentence and the only place that names the Registry: since the
+# owner's catalog rewrite of 2026-11-30 catalog.json carries no release status and names no
+# Registry.
 RELEASE_STATUS = (
-    "Release status: an R&D candidate intended for the Branespace Registry; Core cannot yet"
-    " install packages from the Registry, so for now it is installed from a local folder."
+    "Install a signed release through the [Branespace Registry]"
+    "(https://registry.branespace.ai/plugins), or use a local source folder for development."
 )
-# What the user-facing documents say about platforms (owner update of 2026-10-01).
+# What the user-facing documents say about platforms (owner update of 2026-10-01;
+# Windows corrected 2026-12-05).
 PLATFORM_PHRASES = (
-    "Core's computer resource runs on macOS and Linux",
-    "Windows has none",
+    "Core's computer resource runs on macOS, Linux and Windows",
+    "on Windows a conversation may run only Windows PowerShell commands",
     "in a test container",
 )
 

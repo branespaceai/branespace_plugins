@@ -111,6 +111,13 @@ class SetupTests(unittest.TestCase):
         self.assertIn("untested", platform["detail"])
         self.assertEqual(result["helper_state"], "identified")
 
+    def test_the_conversation_check_says_a_listening_conversation_must_pause_first(self):
+        # Choosing a conversation is refused while this app listens in this backend.
+        detail = check(inspect(Access()), "conversation")["detail"].lower()
+        self.assertIn("listening", detail)
+        self.assertIn("refused", detail)
+        self.assertIn("pause it first", detail)
+
     def test_wording_never_assumes_a_mac(self):
         texts = []
         for supported in (True, False):

@@ -175,8 +175,6 @@ SENTINELS = {
         "The `outputSchema` is never matched.",
         "Keywords are read by position, never by name: a property named `pattern` is data.",
         "No default is ever filled in.",
-        "a user message of more than about 7,000 characters in the turn of the agreement could stop"
-        " the user's next message.",
         "The server's `instructions`, JSON-RPC error messages, log notifications and every error body"
         " are never printed.",
         "`PWD` names that same folder",
@@ -549,8 +547,7 @@ class DocumentTests(unittest.TestCase):
 
 class AgreementTests(DraftTestCase):
     """SKILL.md's agreement, filled with the longest values the scripts allow, stays within 5,000
-    characters, so that Core's 12,000-character limit on the turn before the draft holds with a
-    user message of 3,000 characters plus margin (11.4)."""
+    characters, so that it stays short enough to check in one reply (11.4)."""
 
     def template(self):
         (block,) = fenced_blocks(read_text(SKILL_MD), "text")

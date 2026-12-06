@@ -188,30 +188,52 @@ class SetupTests(unittest.TestCase):
         self.assertIn("stop listening", result["message"])
         self.assertIn("also sees that code in your reply", result["message"])
 
-    def test_the_key_goes_to_the_vault_only_where_core_has_one(self):
+    def test_the_key_goes_to_the_vault_core_has_on_each_system(self):
         mac = detail(inspect(Access(system="darwin")), "key")
         self.assertIn("key field on this page", mac)
         self.assertIn("delete the file and clear the clipboard", mac)
         self.assertNotIn("env:", mac)
+        # Core writes to its credential vault on Windows and Linux too; where that vault cannot
+        # take the key, a read-only env: reference set for the backend alone is the fallback.
         for system in ("linux", "win32"):
             with self.subTest(system=system):
                 result = inspect(Access(system=system))
                 key = detail(result, "key")
+                self.assertIn("key field on this page", key)
+                self.assertIn("Once the key is saved, delete the file and clear the clipboard", key)
+                self.assertIn("If the field cannot save the key", key)
+                # The failed paste left the key on the clipboard, so the fallback clears it too.
+                fallback = key.lower().split("if the field cannot save the key", 1)[1]
+                self.assertIn("clear the clipboard", fallback)
+                self.assertIn("still holds the key", fallback)
                 self.assertIn("add env:GOOGLE_CHAT_KEY under System > Settings > Connections", key)
                 self.assertIn("in that one process" if system == "win32" else "execs only", key)
                 self.assertIn("Delete every other copy", key)
                 self.assertIn("Programs running as your user", key)
                 self.assertIn("helpers Branespace starts", key)
-                self.assertIn("computer resource", detail(result, "platform"))
+                self.assertIn("weaker custody than the vault", key)
+                self.assertNotIn("no writable credential vault", key)
+                self.assertNotIn("macOS", key)
+                self.assertNotIn("computer resource", detail(result, "platform"))
         linux = detail(inspect(Access(system="linux")), "key")
+        for fact in ("Secret Service", "default collection unlocked", "libsecret"):
+            self.assertIn(fact, linux)
+        self.assertIn("Branespace never starts or unlocks it", linux)
         self.assertIn("chmod 600", linux)
         self.assertIn("Never use a systemd Environment= line", linux)
         self.assertIn("shell profile", linux)
         self.assertNotIn("PowerShell", linux)
         windows = detail(inspect(Access(system="win32")), "key")
+        self.assertIn("which Windows encrypts for your account", windows)
         self.assertIn("(Get-Content -Raw FILE).Trim()", windows)
         self.assertIn("Never use setx", windows)
         self.assertNotIn("systemd", windows)
+        self.assertNotIn("Secret Service", windows)
+        other = detail(inspect(Access(system="freebsd14")), "key")
+        self.assertIn("no writable credential vault on this system", other)
+        self.assertIn("chmod 600", other)
+        self.assertIn("add env:GOOGLE_CHAT_KEY under System > Settings > Connections", other)
+        self.assertNotIn("key field on this page", other)
         self.assertNotIn("computer resource", detail(inspect(Access()), "platform"))
 
     def test_without_an_opener_the_page_shows_the_addresses(self):

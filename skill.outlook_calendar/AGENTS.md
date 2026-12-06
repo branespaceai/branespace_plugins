@@ -60,7 +60,10 @@ owner on 2026-11-28:
   for each review, which the check of an unclear outcome looks for.
 - Platforms: Core's computer resource runs on macOS and Linux, and this
   skill works on both, because its commands read only the curl
-  configuration files.
+  configuration files. (Corrected 2026-12-05: Core has had a Windows
+  computer resource since 2026-10-13; since 2026-12-02 a conversation there
+  may run Windows PowerShell commands, each approved on its own, but not the
+  `/usr/bin/env` commands this skill uses, so the skill cannot run there.)
 
 ## Changes of the 2026-11-28 fix round
 
@@ -230,8 +233,10 @@ here unchanged in substance; none was made for this plugin:
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill works on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill works on macOS and Linux, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands, each
+  approved on its own.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory and
   1,000 lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a

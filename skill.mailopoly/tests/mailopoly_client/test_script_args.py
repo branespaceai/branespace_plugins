@@ -652,7 +652,7 @@ class SealedProcessTests(unittest.TestCase):
     def script_line(self, name):
         files = {file: (self.turn.skill / file).read_bytes() for file in harness.SCRIPT_FILES}
         digests = {key: hashlib.sha256(value).hexdigest() for key, value in files.items()}
-        return {"event": "script", "name": name, "version": "0.1.0", "sha256": digests}
+        return {"event": "script", "name": name, "version": "0.2.0", "sha256": digests}
 
     def test_the_guard_blocks_the_network_in_the_child(self):
         probe = self.temp / "probe.py"

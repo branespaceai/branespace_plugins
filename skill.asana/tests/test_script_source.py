@@ -260,7 +260,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(asana.API_ROOT, "https://app.asana.com/api/1.0")
         self.assertEqual(asana.CONFIG_FOLDER, (".config", "branespace-asana"))
         self.assertEqual((asana.TOKEN_FILE, asana.POLICY_FILE), ("token.json", "policy.json"))
-        self.assertEqual(asana.USER_AGENT, "branespace-skill-asana/0.1.0")
+        self.assertEqual(asana.USER_AGENT, "branespace-skill-asana/0.2.0")
 
     def test_only_whoami_and_oauth_send_the_token_check(self):
         tree = _tree(SCRIPT)

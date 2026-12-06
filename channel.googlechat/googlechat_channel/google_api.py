@@ -33,7 +33,7 @@ MAX_RESPONSE_BYTES = 1_048_576
 MAX_PULL_BYTES = 16 * 1_048_576
 _DIRECT_MESSAGES = 'spaceType = "DIRECT_MESSAGE"'
 _HUMANS = 'member.type = "HUMAN"'
-_USER_AGENT = "Branespace-Google-Chat-Channel/0.1"
+_USER_AGENT = "Branespace-Google-Chat-Channel/0.2"
 
 
 class GoogleUnavailable(RuntimeError):

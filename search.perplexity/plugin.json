@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.search.perplexity",
   "name": "Perplexity Search",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "provider",
   "entrypoints": {
     "python": "perplexity_search_provider:register"

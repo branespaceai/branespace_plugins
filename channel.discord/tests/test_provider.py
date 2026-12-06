@@ -123,7 +123,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_one_version_everywhere(self):
         version = self.manifest["version"]
-        self.assertEqual(version, "0.1.0")
+        self.assertEqual(version, "0.2.0")
         project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
         self.assertEqual(project["version"], version)
         release = ".".join(version.split(".")[:2])

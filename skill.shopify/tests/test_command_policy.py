@@ -239,7 +239,8 @@ SENTINELS = {
         " credential has gone to Shopify",
         "Staff also write the shop's name and the prefix and suffix of every order name",
         "on Linux the skill is untested (see [Platforms](#platforms))",
-        "No other Linux system has Core's computer resource today",
+        "No command has been run through it yet, and whether the distribution's OpenSSL behaves as the"
+        " script expects is unverified.",
         "Whether it marks the cut, for example with an ellipsis, is unverified",
         "The script is portable Python 3.9 or later for POSIX systems, such as macOS and Linux,"
         " and refuses to run on any other system.",
@@ -251,12 +252,14 @@ SENTINELS = {
         " host or GraphQL.",
         "Its values never appear in arguments, the environment, stdout, stderr, errors or files",
         "The skill never creates, reads or prints the file; setup belongs to the user.",
-        "None. 0.1.0 stores no state, cache, receipt or artifact.",
+        "None. It stores no state, cache, receipt or artifact.",
         "before it loads OpenSSL or touches a file or the network",
         "or only the result line when the prefix or environment check refuses",
         "after its token request and before any resource query",
-        "Owner decision D14 of 2026-10-01: the skill is an R&D candidate intended for the Branespace"
-        " Registry.",
+        # The owner's decision, and the release that followed it (Core's 0.1.0 Registry lock).
+        "Owner decision D14 of 2026-10-01 made the skill an R&D candidate intended for the"
+        " Branespace Registry",
+        "it is now in Core's 0.1.0 Registry lock",
     ),
 }
 _SHOP_FILE = '~/.config/branespace-shopify/"$SHOP".json)'

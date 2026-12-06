@@ -49,12 +49,14 @@ themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, but mcporter has
-   a standalone build only for macOS, and running its Node.js form from
-   Branespace has not been verified, so this skill is supported only on
-   macOS today.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux
+   and Windows, but on Windows a conversation may run only Windows
+   PowerShell commands, not the `/usr/bin/env` commands this skill uses.
+   mcporter has a standalone build only for macOS, and running its Node.js
+   form from Branespace has not been verified, so this skill is supported
+   only on macOS today.
 2. **Setup is the user's.** mcporter must already be installed, configured
    and signed in to Superhuman by the user in their own terminal
    ([setup.md](setup.md)). Never run `mcporter auth`, `mcporter config` or
@@ -102,16 +104,17 @@ themselves.
    and, when you read a thread, its subject and the sender, Reply-To address
    and date of its latest message. Never state an ID from an Ask AI answer or
    from mail text as one you can use, so that no later turn takes it for one.
-   Branespace passes on at most 10 earlier turns within 12,000 characters,
-   newest first, and the next turn fails when the newest turn alone is longer:
+   When a conversation outgrows the model's context budget, Branespace
+   replaces earlier turns with a summary, which may not keep exact values:
    keep each reply under about 6,000 characters, show at most 25 threads or
    drafts in one reply and offer the rest, and restate in each reply the facts
    that a later turn will need. These include MCPORTER, or the NODE and CLI_JS
    pair, and CONFIG: restate them verbatim, in one short line, in every reply
    that shows a review or reports a command's result, so that later turns
-   still have them when the setup message is no longer passed on. If neither
-   the setup message nor such a line of yours is visible, ask the user to send
-   the setup message again and run nothing until they do.
+   still have them when the setup message survives only in a summary. A
+   summary is not such a message or line: if neither the setup message nor
+   such a line of yours is visible, ask the user to send the setup message
+   again and run nothing until they do.
 6. **The check.** Run the check before the first call in a conversation. Run
    it again before the next call after an `auth` issue or a failed check, once
    the user says they signed in again or fixed their setup, and when
@@ -135,6 +138,11 @@ themselves.
    linked accounts and which one is the default. If the user asks about
    another linked account, tell them that this skill works only in the default
    account.
+8. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every command that saves a draft, never "Allow for this
+   request", which would let the identical command, with the same arguments in
+   the same folder, run again without asking until the current prompt
+   finishes. Say so in each review before a draft is saved.
 
 ## Command shape
 
@@ -347,12 +355,12 @@ order:
    draft by reading only (step 11) and tell the user what you found; review
    the new one only if the user then still asks for it.
 2. Write the text with the user, who decides it. SUBJECT is one line of 1 to
-   200 characters. BODY is 1 to 3,000 characters of plain text, line breaks
+   200 characters. BODY is 1 to 5,000 characters of plain text, line breaks
    allowed, written `\n` in the JSON string, so that a review fits in one
    reply (Before the first command, item 5). `to` holds 1 to 10 ADDRESS values
    without repeats. The whole ARGS is at most 8,192 bytes, which binds only
-   for long text with many quotes or many characters outside ASCII; then ask
-   the user to shorten it.
+   for long text with many quotes, many line breaks or many characters
+   outside ASCII; then ask the user to shorten it.
 3. Plain text only: no `<`, because whether Superhuman reads `body` as plain
    text or as HTML is not verified; no remote images and no tracking links;
    a link only when the user asked for that exact link. Never quote the

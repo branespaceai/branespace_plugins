@@ -47,7 +47,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "GitLab (glab)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -120,7 +120,6 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(_hidden_characters(text), [])
         description = raw["description"]
@@ -138,10 +137,10 @@ class CatalogTests(unittest.TestCase):
             "glab sends its requests to the GitLab host you named",
             "selected model provider",
             "turns off glab's telemetry and update check",
-            "runs on macOS and Linux",
+            "runs on macOS, Linux and Windows",
             "supported only on macOS today",
             "This plugin is independent: it is not made or endorsed by GitLab.",
-            "not yet run against a live GitLab account",
+            "Not yet run against a live GitLab account",
         ):
             self.assertIn(phrase, description)
 

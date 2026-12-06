@@ -60,6 +60,14 @@
 - User-facing text says "this computer" or "the computer running Branespace",
   never "this Mac". Keep macOS words only where they are macOS-specific.
 
+## Audit changes
+
+- 2026-12-04: The message age limit was 120 seconds, the same as Core's own
+  window, which Core checks again at queue admission, slightly later (Core
+  `channel_transport.py`, `require_channel_message`). A message close to the
+  limit could pass here and then be refused by Core. `routing.MAX_AGE_SECONDS`
+  is now 100 seconds; `tests/test_routing.py` checks 90 and 110 seconds.
+
 ## R&D and release qualification
 
 Default to R&D mode: define one narrow observable outcome, use the closest real

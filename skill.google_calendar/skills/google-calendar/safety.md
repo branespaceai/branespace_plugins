@@ -161,9 +161,9 @@ a conversation.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, but the Agent can run gog
-only when Branespace runs on macOS (see below). There, if a Keychain dialog
-is pending, gog gives up after about 30 seconds (exit code 1,
+Core's computer resource runs on macOS, Linux and Windows, but the Agent can
+run gog only when Branespace runs on macOS (see below). There, if a Keychain
+dialog is pending, gog gives up after about 30 seconds (exit code 1,
 `keyring connection timed out`). The user then runs the setup step 7
 calendar check in their own terminal (answering N if gog asks to
 re-authorize) and chooses Always Allow only if the dialog names gog, for
@@ -179,3 +179,7 @@ session, and that keyring needs a password (`GOG_KEYRING_PASSWORD`) that the
 sealed environment does not supply. Sign-ins saved in a Secret Service
 keyring from the user's terminal are not visible to it, so the skill cannot
 run on Linux today.
+
+On Windows a conversation may run only Windows PowerShell commands, each
+approved on its own, not the `/usr/bin/env` commands this skill uses, so the
+skill cannot run there.

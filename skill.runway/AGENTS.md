@@ -50,7 +50,11 @@
 - R&D: nothing has run against the live Runway API, neither the kick-start
   nor this skill.
 - Core's computer resource runs on macOS and Linux (Windows has none), and
-  this skill runs on both, with curl only.
+  this skill runs on both, with curl only. (Corrected 2026-12-05: Core has
+  had a Windows computer resource since 2026-10-13; since 2026-12-02 a
+  conversation there may run Windows PowerShell commands, each approved on
+  its own, but not the `/usr/bin/env` commands this skill uses, so the skill
+  cannot run there.)
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the QuickBooks review ported
   here, in R&D, keeping the version at 0.1.0: CURL is also refused under
@@ -140,6 +144,16 @@ result and never rephrased around moderation; curl 7.83.0 or newer and
   in that Run, checked by the user in the developer portal's Request
   History, a changed balance being only a weak hint; an agreed generation
   whose result no reply reported is an unknown outcome too.
+- **Blocked requests (found 2026-12-04).** Never sending a blocked prompt
+  with the same image links again needs the blocked request, which a later
+  turn may see only in a summary. So every reply that shows a review or
+  reports a result restates each request that moderation blocked in one
+  short line (request, model, the prompt's length and first 100
+  characters, each image link's host and last path part); without the full
+  prompt, the same length and start count as the same prompt; and when a
+  summary mentions a block whose request and line are both gone, the Agent
+  asks the user to confirm that a new prompt or image links differ before
+  any review. This only narrows the skill.
 - **Cancels.** Only for a task the user asked to cancel, right after a
   TASK read in the same Run that shows it `PENDING`, `THROTTLED` or
   `RUNNING`, after a review that names the deletion risk; never twice, and
@@ -171,8 +185,10 @@ result and never rephrased around moderation; curl 7.83.0 or newer and
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill runs on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill runs on macOS and Linux, and that it cannot run on
+  Windows, where a conversation may run only Windows PowerShell commands, each
+  approved on its own.
 - **Files.** Printable ASCII and LF only, no trailing spaces, and prose
   wrapped at 78 columns. At most 15 entries per directory and about 650
   lines per file; no directory below the plugin root mixes files and

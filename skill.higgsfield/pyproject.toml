@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-higgsfield"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Higgsfield skill with bundled image and video generation scripts (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

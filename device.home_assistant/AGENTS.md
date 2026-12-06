@@ -3,7 +3,7 @@
 ## Scope
 
 These instructions apply to this plugin folder. The plugin is independent: it
-is not made, endorsed or supported by the Home Assistant project. Version 0.1.0
+is not made, endorsed or supported by the Home Assistant project. Version 0.2.0
 is an R&D candidate that has never been run against a real Home Assistant.
 
 ## Boundaries
@@ -60,6 +60,18 @@ open. 0.1.0 applies every recommended default:
    commit and bytes as Simple CRM) and applies the appearance itself: four
    canonical files contain non-ASCII text and must not be patched.
 8. Numeric means the current state parses as a number, for charts and days.
+
+## Audit changes
+
+- 2026-12-04: An entity with no friendly name and no registry name used its
+  entity id as its name. Entity ids may hold 255 characters, but the record
+  schemas cap a name at 160, so one such entity failed Core's record
+  validation, which fails the whole page or snapshot that carries it.
+  `Catalog.entity_name` now cuts the id to `MAX_NAME_BYTES`.
+- 2026-12-05: `Catalog._area_name` had the same gap: an area with no name used
+  its id, which `_text_key` keeps up to 255 bytes, as the area's name and as
+  the `area_name` of its devices and entities, all capped at 160. It is now cut
+  the same way. `tests/ha_authority/test_authority.py` checks both cases.
 
 ## Build notes
 

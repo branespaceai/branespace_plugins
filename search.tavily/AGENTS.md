@@ -67,15 +67,78 @@ against a live Tavily account.
   contract and provider-failure modules: no other plugin and no inference
   provider.
 - One HTTP child per search. One allowed URL, pinned in both parent and
-  child; POST only; no redirects; no ambient proxy; one 30-second absolute
-  deadline; a 1 MiB response limit; error bodies never read; no automatic
-  retry.
+  child; POST only; no redirects; no ambient proxy; urllib's default TLS
+  verification; one 30-second absolute deadline; a 1 MiB response limit;
+  error bodies never read; no automatic retry.
+- Failure codes are definite or uncertain. Only `timeout` and
+  `transport_failed` are reported as an unknown outcome. They cover a
+  deadline that passes after a claimed child was handed the frame, even when
+  the child answered meanwhile; a connection that fails with an error after
+  it was established; a child that exits abnormally after it was handed the
+  frame; Tavily's 408 and 504; an interim 1xx status; an answer cut short of
+  its length or chunked framing; and a 2xx answer that only the connection's
+  close ended and that does not decode. Every other code is definite: Tavily
+  gave a final answer, or no request byte left the process. Definite does
+  not mean that the search did not run or spent no credits: a 5xx, a
+  redirect (such as a 303 after a POST) or a 200 with no usable result can
+  follow a search that ran.
+  - A status outside the map, a non-integer status and any redirect are
+    `provider_failed`, through the child's `F` result byte: Tavily gave its
+    final answer, so the outcome is not unknown. Tavily's own 432 to 434 stay
+    `rate_or_quota_limited`.
+  - An interim 1xx status other than 100 is `transport_failed`: http.client
+    skips only 100 Continue, so a 102 or 103 ends the read while Tavily may
+    still run the request. So is an answer cut short of its `Content-Length`:
+    `read1` returns `b""` at the end of the stream without raising, so
+    `read_body` raises `IncompleteRead` while `response.length` is still
+    positive, as http.client itself does for a cut chunked body.
+  - Only the connection's close ends a 2xx body without a valid
+    `Content-Length` or chunked framing (none sent, an invalid value, or
+    headers cut before it), and a cut body ends the same way, a ragged TLS
+    close included. So the child's success frame carries `P` when the
+    declared length (0 included) was reached or the chunked terminator
+    arrived, and `C` when only the close ended the body; a failure frame
+    carries `-`. The parent refuses any other flag as `provider_failed`, as
+    it does a bad status or length, and passes `end_proven` on. A body that
+    does not decode as UTF-8 JSON is `transport_failed` when its end was not
+    proven and `provider_failed` when it was. A decoded document of the
+    wrong shape stays `provider_failed`: a cut cannot leave a whole JSON
+    object. One cut stays unseen: http.client reads a lone leading "0" left by
+    a cut inside a zero-padded chunk size or Content-Length as a real zero, so
+    that cut counts as a proven end. nginx, Go, h11 and Envoy do not pad
+    sizes, and the plugin does not override http.client's private parsing for
+    this.
+  - The child sets `ConnectionState.established` only after the TCP connect
+    and the TLS handshake return, through `HTTPConnection` and
+    `HTTPSConnection` subclasses installed by `HTTPHandler` and
+    `HTTPSHandler` subclasses. The HTTPS handler is built without arguments,
+    so urllib's default verifying context and hostname check are unchanged.
+    http.client writes no request byte before `connect()` returns, so an
+    `OSError` before the flag, timeouts included (a refused or unreachable
+    connection, a failed TLS handshake, which urllib raises as `URLError`),
+    is `provider_unavailable`, and any other error before it is
+    `provider_failed`. After the flag a timeout is `timeout` and anything
+    else `transport_failed`, including a `BaseException` that escapes to the
+    child's `main()`.
+  - The parent's pre-dispatch failures (an invalid timeout or frame, a failed
+    pipe or spawn) are `provider_failed`. So is a spawn that stalls past the
+    deadline: the frame is the child's only copy of the request and the key,
+    it is written only to a child that `acquire_until` claimed before the
+    deadline, and a child that starts later is killed and reaped without
+    being sent it (the late-spawn tests check that its only `communicate`
+    call carries no input). A deadline that passes between the claim and the
+    write is `provider_failed` for the same reason.
+  - A connection attempt that stalls until the deadline is still `timeout`.
+    The child's socket timeout equals the whole budget but starts later than
+    the parent's deadline clock, so the parent kills the child first and
+    cannot see whether a connection was established.
 - Secrets come only through the connection's `api_key` requirement and Core's
   vault, never in settings, logs, errors, fixtures or tests. Tests never
   contact Tavily.
 - Printable ASCII and LF only, at most 15 entries per directory and 1,000
   lines per file, enforced by `tests/test_repository_contract.py`.
-- Core's onboarding cannot build the default Agent profile while two or more
-  independent Web-search providers are ready (README, "Known limitation").
-  That is a Core issue: per the 2026-11-28 review round, do not work around it
-  in the plugin.
+- When two or more independent Web-search providers are ready and the chat
+  model's own provider has no search, Core's onboarding leaves Web search out
+  of the default Agent profile, as ADR-148 describes (Core e93ea2777,
+  2026-11-30; it used to stop with `runtime_composition_unavailable`). The
+  plugin never works around Core's tool selection.

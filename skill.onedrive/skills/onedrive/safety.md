@@ -267,10 +267,12 @@ conversation.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill can run on
-both: the Agent's commands run only curl, which reads the token file and
-needs no keyring, and Ortie runs only in the user's own terminal, which has
-the keyring. Neither platform has been tried live. Branespace's sealed
-environment drops proxy and certificate variables, so a network that needs a
-proxy or inspects encrypted traffic does not work. Windows has no Branespace
-computer resource.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+can run on macOS and Linux: the Agent's commands run only curl, which reads
+the token file and needs no keyring, and Ortie runs only in the user's own
+terminal, which has the keyring. Neither platform has been tried live.
+Branespace's sealed environment drops proxy and certificate variables, so a
+network that needs a proxy or inspects encrypted traffic does not work. On
+Windows a conversation may run only Windows PowerShell commands, each
+approved on its own, not the `/usr/bin/env` commands this skill uses, so the
+skill cannot run there.

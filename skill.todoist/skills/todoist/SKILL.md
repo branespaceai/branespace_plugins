@@ -47,11 +47,11 @@ in Todoist themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, and this skill works on macOS and Linux, because commands read
+   only the user's curl configuration file.
 2. **Setup is the user's.** The user copies their personal API token in
    Todoist and saves it in a curl configuration file, CONFIG, in their own
    terminal ([setup.md](setup.md)). Never read, print, copy or change that

@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-zoom"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Zoom skill with bundled meeting, recording and transcript scripts (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

@@ -144,13 +144,19 @@ With the notes:
 
 Output: one JSON object. `description` is the raw Markdown, including any
 HTML comments. `issue_type` is, for example, `issue`, `incident`,
-`test_case` or `task`. `notes`, only with `--comments`, holds every user
-note in order, which glab fetches page by page; GitLab's system notes about
-labels, states and mentions are left out. If glab prints no `Notes` field at
-all, as a later release of glab might, the expression stops with a `--jq error`
-instead of printing an empty `notes`. A note with `internal` true is
-visible only to project members. A long discussion can pass the output
-limit: read without notes, or ask which part the user needs.
+`test_case`, `task` or `ticket`, and a note goes only on `issue` or
+`incident` whose `author` is not `support-bot` (section 12).
+`web_url` is `https://HOST/PROJECT/-/work_items/NUMBER` on current GitLab,
+the form that tasks and other work items share, or
+`https://HOST/PROJECT/-/issues/NUMBER` on older GitLab and for types that
+keep the legacy issue view, such as incidents. `notes`, only with
+`--comments`, holds every user note in order, which glab fetches page by
+page; GitLab's system notes about labels, states and mentions are left out.
+If glab prints no `Notes` field at all, as a later release of glab might,
+the expression stops with a `--jq error` instead of printing an empty
+`notes`. A note with `internal` true is visible only to project members. A
+long discussion can pass the output limit: read without notes, or ask which
+part the user needs.
 
 ## 5. List merge requests
 
@@ -326,16 +332,20 @@ Rules:
   other side effects.
 
 Output: on success, glab prints `- Creating issue in PROJECT` on stderr and
-one line on stdout, `https://HOST/PROJECT/-/issues/N`. glab reads the
-project first and fails with `Issues are disabled for project` if issues
-are off for the token's account; as after any other error, check by reading
-only. When the request to create the issue fails, glab saves the title and
-the description in a recovery file under its configuration folder and
-suggests `--recover`: never use it.
+one line on stdout, the new issue's `web_url`:
+`https://HOST/PROJECT/-/work_items/N`, or `https://HOST/PROJECT/-/issues/N`
+on older GitLab. glab reads the project first and fails with
+`Issues are disabled for project` if issues are off for the token's
+account; as after any other error, check by reading only. When the request
+to create the issue fails, glab saves the title and the description in a
+recovery file under its configuration folder and suggests `--recover`:
+never use it.
 
 ## 12. Note on an issue or merge request
 
-On an issue, only after "read issue" in this Run showed a `web_url` of
+On an issue, only after "read issue" in this Run showed an `issue_type` of
+`issue` or `incident`, an `author` other than `support-bot` and a `web_url`
+of `https://HOST/PROJECT/-/work_items/NUMBER` or
 `https://HOST/PROJECT/-/issues/NUMBER` (PROJECT may differ in upper and
 lower case):
 
@@ -370,11 +380,19 @@ Rules:
   `--line` or `--old-line`: they hide the note from most readers, upload
   files, reply in another thread or comment on a line of the diff.
 
-Output: on success, one line with the note's URL,
-`https://HOST/PROJECT/-/issues/NUMBER#note_ID` or
-`https://HOST/PROJECT/-/merge_requests/NUMBER#note_ID`. glab reads the issue
-or merge request first. This form comes from glab's source and is not
-verified live.
+Output: on success, one line on stdout with the note's URL, which is the
+target's `web_url` followed by `#note_ID`:
+`https://HOST/PROJECT/-/work_items/NUMBER#note_ID` or
+`https://HOST/PROJECT/-/issues/NUMBER#note_ID` on an issue, and
+`https://HOST/PROJECT/-/merge_requests/NUMBER#note_ID` on a merge request.
+glab reads the issue or merge request first, and it checks no type before
+`glab issue note` posts, which is why "read issue" must show `issue_type`
+`issue` or `incident`. GitLab's Support Bot, user name `support-bot`, is
+the author of every Service Desk ticket, even one that the project's
+Service Desk template gave the type `issue`, which is why `author` must not
+be `support-bot`. A Support Bot with another user name and external
+participants added with `/add_email` are not detected (SKILL.md, Writes,
+step 2). This form comes from glab's source and is not verified live.
 
 ## 13. Check an uncertain write
 

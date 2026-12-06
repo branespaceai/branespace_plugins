@@ -28,7 +28,7 @@ FIRST = {
     "Content-Type": "application/json",
     "Accept": "application/json, text/event-stream",
     "Accept-Encoding": "identity",
-    "User-Agent": "branespace-skill-mailopoly/0.1.0",
+    "User-Agent": "branespace-skill-mailopoly/0.2.0",
 }
 LATER = dict(FIRST, **{"Mcp-Session-Id": D.FAKE_SESSION, "MCP-Protocol-Version": "2025-11-25"})
 # Refused on Python 3.9 and 3.14 alike; is_global alone admits several of them on either.

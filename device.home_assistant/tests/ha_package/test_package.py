@@ -85,7 +85,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(
             (value["id"], value["name"], value["type"]), (PLUGIN_ID, "Home Assistant", "feature")
         )
-        self.assertEqual(value["version"], "0.1.0")
+        self.assertEqual(value["version"], "0.2.0")
         self.assertEqual(project["project"]["version"], value["version"])
         self.assertEqual(project["project"]["license"], "AGPL-3.0-only")
         self.assertIn(f"Version {value['version']}", readme)
@@ -107,7 +107,7 @@ class ManifestTests(unittest.TestCase):
             self.assertNotIn(stale, readme)
         self.assertEqual(catalog["plugin_id"], PLUGIN_ID)
         self.assertIn("not made or endorsed by the Home Assistant project", catalog["description"])
-        self.assertIn("not yet run against a real Home Assistant", catalog["description"])
+        self.assertIn("Not yet run against a real Home Assistant", catalog["description"])
 
     def test_authority_has_one_local_default_and_one_external_mode(self) -> None:
         value = manifest()

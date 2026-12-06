@@ -53,3 +53,15 @@ These choices were made while building 0.1.0 and accepted by the owner on
     take it maps to `provider_failed` (the code it had before; OpenRouter uses
     `access_denied`), and Core then reports its own custody or authority result.
     The unprepared path keeps its image-support read after the connection.
+
+## Audit changes
+
+- 2026-12-04: HTTP 408 and 504 map to `timeout`, as in the DeepSeek, Groq,
+  Mistral and OpenRouter providers, because xAI may already have run and billed
+  the request. Before, 408 was `provider_failed` and 504
+  `provider_unavailable`, both definite failures.
+- 2026-12-05: A request never ends with an assistant item: when the data or a
+  rejected proposal's observation would come last, the fixed user turn
+  `CONTINUE_AFTER_EXCHANGE` follows, as in `provider.openrouter`. xAI documents
+  no rule for a last assistant item, and no live run checked it. On 2026-12-05
+  the owner said they have no xAI API key, so no live run is possible.

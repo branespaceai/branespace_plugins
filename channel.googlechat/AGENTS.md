@@ -1,4 +1,4 @@
-# AGENTS.md — Google Chat channel
+# AGENTS.md - Google Chat channel
 
 ## Read for the task
 
@@ -82,8 +82,9 @@
 - Windows is implemented but has never run on real Windows; its branches are
   covered only by injected doubles. Never describe it as tested.
 - Use neutral wording ("this computer", "the computer running Branespace").
-  Name an OS only for something truly specific to it, such as Core's macOS-only
-  computer resource and credential vault.
+  Name an OS only for something truly specific to it, such as the page opener
+  each one uses or the Secret Service that Core's credential vault needs on
+  Linux.
 
 ## R&D and release qualification
 

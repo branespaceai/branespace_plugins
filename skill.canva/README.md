@@ -24,7 +24,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against mcporter 0.14.1 and Canva's
+Status: R&D candidate 0.2.0, written against mcporter 0.14.1 and Canva's
 hosted MCP server as documented on 2026-10-01. It has not been run against a
 live Canva account. It stays R&D until a first live sign-in, a command after
 the access token has expired, and an export have succeeded; see
@@ -73,8 +73,9 @@ exact forms are in [skills/canva/commands.md](skills/canva/commands.md).
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill is
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); this skill is
   supported only on macOS today (see [Platforms](#platforms)).
 - mcporter installed on the same computer, and a Canva account. The twelve
   tools the skill uses are available on every Canva plan.
@@ -115,7 +116,10 @@ verified.
 Linux: use npm with Node.js 24 or later; mcporter publishes no standalone
 build for Linux. Not verified.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there.
 
 Then check it:
 
@@ -313,11 +317,10 @@ still gets an `auth` issue, `XDG_DATA_HOME` from step 2 is the likely cause.
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/canva` folder. Core
@@ -349,8 +352,13 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every mcporter command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for every
+export, so that no export can run a second time without your approval.
 Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is your mcporter
@@ -411,8 +419,10 @@ you what it saw and asks, also when you ask for the export again.
 
 - The skill text is platform-neutral. mcporter is a Node.js program that
   needs Node.js 24 or later, and it also ships a standalone build for macOS.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill is supported only on macOS today: mcporter publishes a
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill is supported only on macOS today: mcporter publishes a
   standalone build only for macOS, and starting an npm install by naming
   node and the script has not been tried under Branespace, so the skill
   loads on Linux, but it is not supported there.

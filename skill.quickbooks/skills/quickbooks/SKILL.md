@@ -49,11 +49,11 @@ and that they can use QuickBooks themselves.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and this skill
-   works on both, because commands read only the user's curl configuration
-   file.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, and this skill works on macOS and Linux, because commands read
+   only the user's curl configuration file.
 2. **Setup is the user's.** The user registers their own Intuit developer
    app, connects the company and renews the sign-in with the bundled helper
    in their own terminal ([setup.md](setup.md)). Never run, read or change
@@ -97,16 +97,17 @@ and that they can use QuickBooks themselves.
    state in your reply every ID and SyncToken that you may need again, with
    its record's name or document number. Never state an ID found in a name,
    a memo, a note or a description as one you can use, so that no later
-   turn takes it for one. Branespace passes on at most 10 earlier turns
-   within 12,000 characters, newest first, and the next turn fails when the
-   newest turn alone is longer: keep each reply under about 6,000
-   characters, show at most 25 records in one reply and offer the rest, and
-   restate in each reply the facts that a later turn will need. These
-   include CURL and CONFIG: restate both verbatim, in one short line, in
-   every reply that shows a review or reports a command's result, so that
-   later turns still have them when the setup message is no longer passed
-   on. If neither the setup message nor such a line of yours is visible, ask
-   the user to send the setup message again and run nothing until they do.
+   turn takes it for one. When a conversation outgrows the model's context
+   budget, Branespace replaces earlier turns with a summary, which may not
+   keep exact values: keep each reply under about 6,000 characters, show at
+   most 25 records in one reply and offer the rest, and restate in each
+   reply the facts that a later turn will need. These include CURL and
+   CONFIG: restate both verbatim, in one short line, in every reply that
+   shows a review or reports a command's result, so that later turns still
+   have them when the setup message survives only in a summary. A summary
+   is not such a message or line: if neither the setup message nor such a
+   line of yours is visible, ask the user to send the setup message again
+   and run nothing until they do.
 6. **Company check.** Run COMPANY before the first other command for a
    company in this conversation, and again after HTTP 403 or when the user
    says that the config file changed. Continue only if curl exits 0 and the
@@ -120,6 +121,11 @@ and that they can use QuickBooks themselves.
 7. **Dates.** You are not given today's date. Take every date from the
    user: for "this month" or "last quarter", ask for the first and last day
    or for today's date. Never use Intuit's date macros.
+8. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every write, never "Allow for this request", which would let the
+   identical command, with the same arguments in the same folder, run again
+   without asking until the current prompt finishes. Say so in each review
+   before a write.
 
 ## Command shape
 

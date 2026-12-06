@@ -98,7 +98,7 @@ class RegistrationTests(unittest.TestCase):
             api.PROVIDER_ID,
         )
         self.assertEqual(MANIFEST["entrypoints"]["python"], "mistral_provider.runtime:register")
-        self.assertEqual(MANIFEST["version"], "0.1.1")
+        self.assertEqual(MANIFEST["version"], "0.2.0")
         self.assertEqual(connection_type["id"], api.CONNECTION_TYPE)
         self.assertEqual(
             connection_type["secret_requirements"],
@@ -244,6 +244,20 @@ class InferenceHandlerTests(unittest.TestCase):
             result = runtime.handle_model_infer(SimpleNamespace(payload=request()), ctx)
         self.assertEqual(result.code.value, "authentication_failed")
         send.assert_not_called()
+
+    def test_unanswered_model_list_before_dispatch_is_unavailable(self):
+        # Nothing has been sent yet, so the outcome is definite, not uncertain.
+        for failure in ("timeout", "transport_failed"):
+            with (
+                self.subTest(failure=failure),
+                patch.object(
+                    catalog, "request_json", side_effect=MistralHttpTransportError(failure)
+                ),
+                patch.object(runtime, "request_json") as send,
+            ):
+                result = runtime.handle_model_infer(SimpleNamespace(payload=request()), context())
+            self.assertEqual(result.code.value, "provider_unavailable")
+            send.assert_not_called()
 
     def test_card_alias_response_preserves_the_exact_requested_model(self):
         result, send, _, _ = invoke(reply=response(model=CANONICAL))

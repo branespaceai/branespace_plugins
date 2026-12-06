@@ -1,6 +1,6 @@
 # Branespace email channel
 
-`ai.branespace.channel.email` 0.1.0 is a standalone R&D plugin for talking to a
+`ai.branespace.channel.email` 0.2.0 is a standalone R&D plugin for talking to a
 Branespace Agent by email from one paired address, including one-use approvals.
 It follows Accepted ADR-170 and the Telegram and Slack channel plugins'
 boundaries. It is a conversation route: unlike the mail skills, which let an
@@ -14,7 +14,7 @@ in-process fake IMAP and SMTP servers.
 
 Find this plugin in the [Branespace Registry](https://registry.branespace.ai).
 To install from a development checkout, pass the parent `branespace_plugins`
-directory and Core’s `plugins` directory as explicit source roots.
+directory and Core's `plugins` directory as explicit source roots.
 
 ## What leaves this computer
 
@@ -78,11 +78,11 @@ There is no public listener, webhook or tunnel: the plugin only makes outbound
 IMAP and SMTP connections.
 
 Core keeps the app password in this computer's secret store where it has one
-(the macOS Keychain or the Linux Secret Service). Where Core cannot store it,
-it can read a read-only `env:` reference instead. Set `EMAIL_APP_PASSWORD`
-both where you run the command and in the Core backend's environment, then run
-this with the same `--home` and `--plugin-source-root` options you use with
-`branespace plugins`:
+(the macOS Keychain, an encrypted vault for your account on Windows, or the
+Linux Secret Service). Where Core cannot store it, it can read a read-only
+`env:` reference instead. Set `EMAIL_APP_PASSWORD` both where you run the
+command and in the Core backend's environment, then run this with the same
+`--home` and `--plugin-source-root` options you use with `branespace plugins`:
 
 ```sh
 branespace connections onboard \

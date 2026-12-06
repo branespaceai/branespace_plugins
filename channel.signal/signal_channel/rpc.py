@@ -43,6 +43,7 @@ class RpcClient:
         cwd: str,
         env: dict[str, str],
         notifications: frozenset[str],
+        keep=None,
         notification_limit: int = 128,
     ):
         if not argv or any(type(x) is not str or not x or "\0" in x for x in argv):
@@ -55,6 +56,8 @@ class RpcClient:
             raise ValueError("invalid_helper_environment")
         if type(notification_limit) is not int or not 1 <= notification_limit <= 256:
             raise ValueError("invalid_notification_limit")
+        if keep is not None and not callable(keep):
+            raise ValueError("invalid_notification_filter")
         self._transport = LineTransport(
             argv,
             cwd=cwd,
@@ -65,6 +68,7 @@ class RpcClient:
             name="signal-rpc",
         )
         self._methods = frozenset(notifications)
+        self._keep = keep
         self._notifications = queue.Queue(maxsize=notification_limit)
         self._guard = threading.RLock()
         self._writes = threading.Lock()
@@ -185,6 +189,8 @@ class RpcClient:
                     raise ValueError
                 if packet["method"] not in self._methods:
                     return  # signal-cli's other notifications carry nothing admissible.
+                if self._keep is not None and self._keep(packet["params"]) is not True:
+                    return  # Dropped before the bounded queue, so it cannot fill it.
                 try:
                     self._notifications.put_nowait((packet["method"], packet["params"]))
                 except queue.Full:

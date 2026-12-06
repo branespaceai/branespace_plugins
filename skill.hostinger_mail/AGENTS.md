@@ -47,6 +47,11 @@
   kick-start nor this skill.
 - Core's computer resource runs on macOS and Linux (Windows has none), and
   this skill runs on both, with curl only.
+- 2026-12-05 correction: Core has had a Windows computer resource since
+  2026-10-13; since 2026-12-02 a conversation there may run Windows
+  PowerShell commands, each approved on its own, but not the `/usr/bin/env`
+  commands this skill uses, so the skill cannot run there. The owner had the
+  documents' "Windows has no computer resource" wording corrected.
 - Plugins never change Core.
 - 2026-10-16: the owner had the hardening of the Runway and QuickBooks
   reviews ported here, in R&D, keeping the version at 0.1.0: CURL, CONFIG
@@ -59,6 +64,11 @@
   can fill; and the tests accept the documents' placeholders only together,
   never mixed with real values, and find a claim that the skill must never
   make whatever else its sentence says.
+- 2026-12-04 correction to the record above: the reason it gives is out of
+  date. Core replaced that window of earlier turns with compaction in commit
+  305c0dd10 on 2026-10-25, so a later turn may see older turns only as a
+  summary that need not keep them verbatim; that is the reason now, and the
+  rules are kept.
 
 Defaults chosen with those decisions: a token for selected mailboxes with
 Manage all SMTP/IMAP actions only, never Manage webhooks and never a hosting
@@ -168,13 +178,24 @@ and described how search matches.
 - **Neutral platform wording.** Say "this computer" or "the computer running
   Branespace"; never write as if Branespace ran on one kind of computer
   only. Name an operating system only for something specific to it, and
-  state plainly that Core's computer resource runs on macOS and Linux and
-  that this skill runs on both.
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows and that this skill runs on macOS and Linux but not on Windows,
+  where a conversation may run only Windows PowerShell commands.
 - **Files.** Printable ASCII and LF only, no trailing spaces, and prose
   wrapped at 78 columns. At most 15 entries per directory and about 650
   lines per file; no directory below the plugin root mixes files and
   folders, so the reference pages sit beside `SKILL.md` rather than in a
   `references/` folder.
+- **Approval choice.** Since Core commit `73677b440` (2026-11-25) the approval
+  dialog offers "Approve once", "Allow for this request" and "Deny"; "Allow
+  for this request" lets the identical command, with the same arguments and
+  folder, run again without asking until the prompt finishes (Core
+  `.github/SECURITY.md:244-245` and
+  `shell/web/src/modules/agentic/workspace/view.ts:215-225`, read at
+  `278569a48`). Added on 2026-12-04: the README names the three choices, and
+  `SKILL.md` (Before the first command, item 8) asks the user to choose
+  "Approve once" for every send, never "Allow for this request", so that no
+  message is sent twice on one approval.
 - **Versioning.** Any changed manifest or runtime-artifact byte requires a
   new plugin version.
 - **Boundaries.** Work only in this repository. Never change Core, its ADRs,

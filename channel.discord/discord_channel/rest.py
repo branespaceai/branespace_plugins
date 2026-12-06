@@ -33,7 +33,7 @@ FIXED = frozenset(
 _MESSAGES = re.compile(r"/channels/([1-9][0-9]{0,19})/messages")
 _KEPT = ("retry-after", "x-ratelimit-remaining", "x-ratelimit-reset-after")
 _MAX_WAIT_SECONDS = 3600.0
-_USER_AGENT = "DiscordBot (https://branespace.ai, 0.1)"
+_USER_AGENT = "DiscordBot (https://branespace.ai, 0.2)"
 
 
 class DiscordUnavailable(RuntimeError):

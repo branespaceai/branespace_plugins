@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .devices import DeviceLock
-from .routing import Route
+from .routing import Route, may_be_note_to_self
 from .rpc import PROTOCOL_REFUSALS, RpcClient, RpcError, RpcUnavailable
 
 NOTIFICATIONS = frozenset(("receive",))
@@ -169,7 +169,13 @@ class SessionRegistry:
         session = lock = None
         try:
             lock = DeviceLock(device).acquire(timeout=3)
-            client = RpcClient(command, cwd=str(device), env=env, notifications=NOTIFICATIONS)
+            client = RpcClient(
+                command,
+                cwd=str(device),
+                env=env,
+                notifications=NOTIFICATIONS,
+                keep=lambda params: may_be_note_to_self(params, route.account),
+            )
             session = LiveSession(key, route, client, lock)
             client.open()
             session.start(deadline=time.monotonic() + start_timeout, active=active)

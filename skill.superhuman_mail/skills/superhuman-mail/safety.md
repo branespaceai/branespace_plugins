@@ -156,7 +156,7 @@ the skill never uses a shell and never downloads.
   user deletes extra drafts in Superhuman. It runs that check first when the
   user asks for the draft again, and until the check is complete each reply
   restates the account, the recipients or thread, the subject and the opening
-  of the body, because Branespace passes on only the newest turns.
+  of the body, because a later turn may see older turns only as a summary.
 - **One write tool.** `create_or_update_draft` can also change an existing
   draft when given that draft's ID, and its AI mode writes text from
   instructions; the exact forms allow neither.
@@ -264,12 +264,14 @@ was not a full audit.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, but this skill is
+Core's computer resource runs on macOS, Linux and Windows, but this skill is
 supported only on macOS today. mcporter publishes a standalone build only
 for macOS. An npm or Homebrew install is a Node.js script that starts with
 `#!/usr/bin/env node`, which cannot find node under Branespace's sealed
 `PATH`; naming node and the script by their absolute paths should work but
 has not been tried, on macOS or on Linux. mcporter keeps its sign-in in a
-file, not a keyring, so no keyring access is involved on either system.
-Windows has no Branespace computer resource. None of this has been run
-against a live Superhuman account.
+file, not a keyring, so no keyring access is involved on either system. On
+Windows a conversation may run only Windows PowerShell commands, each
+approved on its own, not the `/usr/bin/env` commands this skill uses, so the
+skill cannot run there. None of this has been run against a live Superhuman
+account.

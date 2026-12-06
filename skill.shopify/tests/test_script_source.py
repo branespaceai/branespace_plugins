@@ -213,7 +213,7 @@ class SourceTests(unittest.TestCase):
             source = path.read_text(encoding="ascii")
             for word in FORBIDDEN_WORDS:
                 self.assertNotRegex(source, rf"(?<![A-Za-z_]){re.escape(word)}(?![A-Za-z_])", word)
-            self.assertNotIn("mutation", source.lower(), "0.1.0 has no write document at all")
+            self.assertNotIn("mutation", source.lower(), "the script has no write document at all")
 
     def test_os_use_is_limited_to_the_reviewed_set(self):
         used, used_path = set(), set()

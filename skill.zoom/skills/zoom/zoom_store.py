@@ -21,7 +21,7 @@ import stat
 import sys
 import time
 
-VERSION, CONFIG = "0.1.0", (".config", "branespace-zoom")
+VERSION, CONFIG = "0.2.0", (".config", "branespace-zoom")
 STATE_FOLDERS = {"darwin": ("Library", "Application Support", "Branespace", "Zoom")}
 OTHER_STATE_FOLDER = (".local", "share", "branespace", "zoom")
 MAX_FILE, KEY_FILE, STATE_KEY, MAX_REVIEWS = 32768, "local.key", "state.key", 20

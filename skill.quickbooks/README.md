@@ -32,7 +32,7 @@ your own terminal: a `SKILL.md`, three reference pages and
 Agent never runs the helper, and installing the plugin grants the Agent
 nothing.
 
-Status: R&D candidate 0.1.0, written against curl 8.7.1 and the Accounting
+Status: R&D candidate 0.2.0, written against curl 8.7.1 and the Accounting
 API's minor version 75. It has not been run against Intuit; see
 [Limits](#limits-and-unverified-items).
 
@@ -91,8 +91,9 @@ not settled.
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill runs on
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); this skill runs on
   macOS and Linux (see [Platforms](#platforms)).
 - curl 7.87.0 or newer on the same computer; 8.4.0 or newer is recommended.
 - Python 3.9 or newer for the helper, and on Linux `secret-tool` with an
@@ -144,7 +145,10 @@ Python from python.org on macOS can check Intuit's certificate only after
 you have run its Install Certificates command once; until then the helper
 says so and sends nothing.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there.
 
 ### 2. Create the Intuit app
 
@@ -394,11 +398,10 @@ there; this skill deletes nothing outside its own files.
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/quickbooks` folder.
@@ -431,9 +434,14 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every curl command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
-Before approving, check that:
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for
+every write, so that no write can run a second time without your
+approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is the curl path
   from the setup message;
@@ -501,10 +509,12 @@ policy defaults to 16), so the Agent reads only what you need.
 
 - The skill text is platform-neutral, and curl runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill runs on macOS and Linux: the Agent's commands read only the
-  curl configuration file and need no keyring or terminal, and the helper
-  runs in your own terminal on macOS or Linux.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill runs on macOS and Linux: the Agent's commands read
+  only the curl configuration file and need no keyring or terminal, and the
+  helper runs in your own terminal on macOS or Linux.
 - Linux distributions ship different curl versions; the forms need 7.87.0
   or newer, so Ubuntu 22.04's curl 7.81.0 is too old.
 - Branespace runs curl without your terminal's proxy and certificate

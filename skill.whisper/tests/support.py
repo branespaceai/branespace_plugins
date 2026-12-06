@@ -51,9 +51,18 @@ MAX_MINUTES = 10
 MAX_DURATION_MS = MAX_MINUTES * 60_000
 DURATIONS = frozenset(str(minutes * 60_000) for minutes in range(1, MAX_MINUTES + 1))
 CONVERT_SECONDS = "600"
+# The demuxers "convert" may open: 54 audio and video formats that each read only their own
+# file. FFmpeg's concat, playlist and image-sequence formats are left out, so a crafted file
+# named like a recording cannot pull in another local recording (2026-12-04, widened from 14
+# on 2026-12-05).
+FORMAT_WHITELIST = (
+    "mov,matroska,ogg,wav,w64,mp3,flac,aac,loas,ac3,eac3,dts,dtshd,truehd,mlp,aiff,caf,au,voc,"
+    "sox,amr,amrnb,amrwb,qcp,dss,gsm,g722,avi,asf,xwma,flv,mpeg,mpegts,mxf,dv,nut,wtv,nuv,wv,"
+    "ape,tta,tak,mpc,mpc8,shn,dsf,iff,oma,vqf,qoa,lc3,iamf,ircam,nistsphere"
+)
 CONVERT_BEFORE_INPUT = (
     "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist", "file",
-    "-t", CONVERT_SECONDS, "-i",
+    "-format_whitelist", FORMAT_WHITELIST, "-t", CONVERT_SECONDS, "-i",
 )
 CONVERT_AFTER_INPUT = ("-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le")
 WHISPER_OPTIONS = (

@@ -60,6 +60,36 @@ round together with the scope; the choices added in the fix round of
   FFmpeg documents it (not tested), and `-t 600` reads at most the first 600
   seconds. WAV is `STEM.16k.wav` in the output folder and stays there; the
   skill never deletes it.
+- **Demuxer list** (proposed 2026-12-04, awaiting owner confirmation). The
+  conversion form also carries `-format_whitelist
+  mov,matroska,ogg,wav,w64,mp3,flac,aac,loas,ac3,eac3,dts,dtshd,truehd,mlp,aiff,caf,au,voc,sox,amr,amrnb,amrwb,qcp,dss,gsm,g722,avi,asf,xwma,flv,mpeg,mpegts,mxf,dv,nut,wtv,nuv,wv,ape,tta,tak,mpc,mpc8,shn,dsf,iff,oma,vqf,qoa,lc3,iamf,ircam,nistsphere`
+  right after `-protocol_whitelist file`, so ffmpeg opens the input only as
+  one of those demuxers. Found by review on 2026-12-04: a file named
+  `standup.m4a` that holds an ffconcat script naming `sub/board-meeting.wav`
+  made the accepted form convert that other recording, which "transcribe"
+  then sent to the model provider (reproduced with ffmpeg 9.1; `safe=1`
+  stops only absolute paths and `..`). With the list, ffmpeg exits 234 with
+  `Format not on whitelist`, and MP4, MOV, M4A, 3GP, MKV, WebM, Ogg, Opus,
+  WAV, MP3, FLAC, AAC, AVI, WMA, AIFF, CAF, MPEG-PS and MPEG-TS samples
+  still convert. Alternative: keep the accepted form and state the risk. On
+  2026-12-05 the owner asked why ffmpeg should be limited at all. The answer
+  given: the limit takes nothing from ffmpeg's decoding, only the input
+  formats that are instructions to open other files (concat scripts, HLS and
+  DASH playlists, image sequences, IMF packages, filter graphs), and ffmpeg
+  has no option that refuses only those, so the list names the formats it
+  may use. The list was widened that day from 14 demuxers to 54 audio and
+  video demuxers that each read only their own file (MOV with its default of
+  no references to other files): phone, dictation, camera, broadcast, music
+  and speech-corpus formats. RealMedia is left out because its demuxer is
+  named `rm`, which reads like the delete command in the approval dialog.
+  With ffmpeg 9.1, 38 samples that ffmpeg itself wrote in 31 of the listed
+  formats converted; the other 23 need encoders or writers that this build
+  lacks and were not tested. A file with no audio stream failed as before,
+  and the concat script was refused with exit 234. A review the same day
+  added to the user's approval checklist (README.md and safety.md) that the
+  list names none of `concat`, `hls`, `dash`, `image2` or `imf`, because a
+  name inserted mid-list is easy to miss. Still proposed until the owner
+  confirms the list or asks for the accepted form without it.
 - **Formats read directly** (accepted by the owner on 2026-11-28). `.wav`,
   `.mp3`, `.flac` and `.ogg`, as whisper-cli's help text lists; everything
   else is converted first, and so is such a file when whisper-cli exits 11
@@ -188,12 +218,13 @@ round together with the scope; the choices added in the fix round of
   lines, the frontmatter, the approval checklist, the safety sentences
   that must stay, and every place a document names a forbidden program or
   option. Fenced blocks are tagged `json`, `text` or `sh`, never untagged.
-- **Neutral platform wording.** Say "this computer" or "the computer
-  running Branespace"; never write as if Branespace ran on one kind of
-  computer only. Name an operating system only for something specific to
-  it, and state plainly that Core's computer resource runs on macOS and
-  Linux and that this skill is written for both and has not yet been run
-  on either.
+- **Neutral platform wording.** Say "this computer" or "the computer running
+  Branespace"; never write as if Branespace ran on one kind of computer
+  only. Name an operating system only for something specific to it, and
+  state plainly that Core's computer resource runs on macOS, Linux and
+  Windows, that this skill cannot run on Windows, where a conversation may
+  run only Windows PowerShell commands, and that it is written for macOS and
+  Linux and has not yet been run on either.
 - **Independence.** `README.md` and `catalog.json` say that the plugin is
   not made or endorsed by the whisper.cpp project or by FFmpeg, and that it
   is not yet run on real recordings.

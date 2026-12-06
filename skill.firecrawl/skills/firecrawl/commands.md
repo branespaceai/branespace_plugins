@@ -365,12 +365,12 @@ A start whose result no later reply reports, such as after a turn that was
 interrupted or failed, is such a start: Branespace keeps no reply of such a
 turn. State in your reply at once, and again in each later reply until the
 check is complete, whether it was a crawl or a batch, its start URL or, for a
-batch, its first URL, and the date (UTC) on which it was sent: Branespace
-keeps only the newest turns, so these statements are what a later check works
-from. If you do not know the date, ask the user for it: you are not given
-today's date. The check is complete once the user has picked a job and you
-have read its status, or once the user has said that none of the candidates is
-theirs.
+batch, its first URL, and the date (UTC) on which it was sent: a later turn
+may see older turns only as a summary, so these statements are what a later
+check works from. If you do not know the date, ask the user for it: you are
+not given today's date. The check is complete once the user has picked a job
+and you have read its status, or once the user has said that none of the
+candidates is theirs.
 
 The activity forms return `"success":true` and `data`, the team's 20 most
 recent crawls or batches of the last 24 hours, each with `id`, `endpoint`,

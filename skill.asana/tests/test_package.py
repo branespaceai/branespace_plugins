@@ -65,7 +65,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_and_skill_only_shape(self) -> None:
         self.assertEqual(
             {key: self.manifest[key] for key in ("id", "name", "version", "type")},
-            {"id": PLUGIN_ID, "name": "Asana (REST)", "version": "0.1.0", "type": "skill"},
+            {"id": PLUGIN_ID, "name": "Asana (REST)", "version": "0.2.0", "type": "skill"},
         )
         self.assertTrue(is_skill_only_manifest(self.manifest))
         self.assertEqual(self.manifest["entrypoints"], {})
@@ -128,7 +128,6 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(
             (metadata["summary"], metadata["description"]), (raw["summary"], raw["description"])
         )
-        self.assertIn("(R&D)", raw["summary"])
 
     def test_sidecar_is_honest_about_credential_custody_egress_and_platform(self) -> None:
         for phrase in (
@@ -156,29 +155,31 @@ class CatalogTests(unittest.TestCase):
             " selected model provider",
             "can reach any web search, image generation, run-delegated tool or Memory in the same Profile"
             " without another approval, so a separate Asana Profile without them is recommended.",
-            "Core's computer resource runs on macOS and Linux, and Windows has none.",
-            "On Linux the skill is untested: Core's Linux computer resource starts only on the one container"
-            " runtime it was tested on, and that image has no /usr/bin/python3.",
+            "Core's computer resource runs on macOS, Linux and Windows, but on Windows a"
+            " conversation may run only Windows PowerShell commands, so the skill cannot run"
+            " there.",
+            "On Linux the skill is untested: Core's Linux computer resource starts only where",
+            "starts only where Branespace runs on a Python build it has verified",
             "Asana's Developer Terms apply to your use of the API with your own credential, and a legal"
             " reading of how they apply to this skill is still pending.",
             "Not made or endorsed by Asana.",
             "Data from Asana: Asana is not responsible for the privacy, security or integrity of Asana"
             " content once it leaves Asana.",
-            "R&D candidate: not yet run against a live Asana account.",
+            "Not yet run against a live Asana account.",
         ):
             self.assertIn(phrase, self.description)
         self.assertNotIn("keyring", self.description)
 
     def test_release_status_is_one_sentence_in_one_place(self) -> None:
-        for text in (self.description, normalized(read_text(README_MD))):
-            self.assertEqual(normalized(text).count(RELEASE_STATUS), 1)
-            self.assertEqual(text.count("Release status"), 1)
-            self.assertEqual(text.count("Registry"), RELEASE_STATUS.count("Registry"))
-        terms = self.description.index("Asana's Developer Terms")
-        self.assertLess(terms, self.description.index("Release status"))
-        self.assertNotIn(
-            "Registry", self.description[terms : self.description.index("Release status")]
-        )
+        # Since the owner's catalog rewrite of 2026-11-30 the README's install sentence is the
+        # one place that names the Registry; the catalog names it nowhere.
+        readme = normalized(read_text(README_MD))
+        self.assertEqual(readme.count(RELEASE_STATUS), 1)
+        self.assertEqual(readme.count("Registry"), RELEASE_STATUS.count("Registry"))
+        for text in (self.description, readme):
+            self.assertNotIn("Release status", text)
+        self.assertNotIn("Registry", self.description)
+        self.assertNotIn("Registry", json.loads(read_text(CATALOG_JSON))["summary"])
 
 
 class SkillPackageTests(unittest.TestCase):

@@ -45,6 +45,7 @@ from mailopoly_harness.fakes_data import (
     SAMPLES,
     SCRIPT_OF as SCRIPT_OF,
     SKILL_FOLDER,
+    STALE_PLATFORM_PHRASES as STALE_PLATFORM_PHRASES,
     TAILS,
     TAILS_ALLOWED as TAILS_ALLOWED,
     TURNS,
@@ -375,7 +376,7 @@ class ScriptTestCase(unittest.TestCase):
         self.assertEqual(secret_fragments(text), [], "no piece of a secret is printed")
         self.assertNotIn(FAKE_KEY, text)
         if event:
-            first = {"event": "script", "name": "mailopoly_" + name + ".py", "version": "0.1.0"}
+            first = {"event": "script", "name": "mailopoly_" + name + ".py", "version": "0.2.0"}
             self.assertEqual(json.loads(lines[0]), dict(first, sha256=digests()))
         envelope = json.loads(lines[-1])
         self.assertEqual(

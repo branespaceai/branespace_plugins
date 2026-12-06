@@ -16,6 +16,7 @@ from tests.support import (
     ProviderOperationContext,
     searxng_response,
     searxng_result,
+    transport_answer,
     web_search_request,
 )
 
@@ -53,7 +54,9 @@ class SearxngFailureTests(unittest.TestCase):
         body = json.dumps(
             searxng_response(searxng_result("https://example.test/", "Title", "Snippet"))
         ).encode("utf-8")
-        with patch.object(searxng_search_provider, TRANSPORT, return_value=body) as transport:
+        with patch.object(
+            searxng_search_provider, TRANSPORT, return_value=transport_answer(body)
+        ) as transport:
             result = searxng_search_provider.handle_web_search(
                 SimpleNamespace(payload=web_search_request(query="x" * 2048)),
                 ProviderOperationContext(),
@@ -139,18 +142,73 @@ class SearxngFailureTests(unittest.TestCase):
         for body, expected_code in cases:
             with (
                 self.subTest(body=body[:40]),
-                patch.object(searxng_search_provider, TRANSPORT, return_value=body.encode("utf-8")),
+                patch.object(
+                    searxng_search_provider,
+                    TRANSPORT,
+                    return_value=transport_answer(body.encode("utf-8")),
+                ),
             ):
                 result = searxng_search_provider.handle_web_search(
                     SimpleNamespace(payload=web_search_request()), ProviderOperationContext()
                 )
             self.assert_failure(result, expected_code)
 
-        with patch.object(searxng_search_provider, TRANSPORT, return_value=b"\xff\xfe"):
+        with patch.object(
+            searxng_search_provider, TRANSPORT, return_value=transport_answer(b"\xff\xfe")
+        ):
             result = searxng_search_provider.handle_web_search(
                 SimpleNamespace(payload=web_search_request()), ProviderOperationContext()
             )
         self.assert_failure(result, CapabilityProviderFailureCode.PROVIDER_FAILED)
+
+    def test_an_undecodable_body_is_uncertain_only_when_the_close_ended_it(self) -> None:
+        # Without length or chunked framing only the connection's close ended the
+        # body, and a cut body looks whole, so one that does not decode is an
+        # unknown outcome. A decoded document of the wrong shape is no cut.
+        uncertain = CapabilityProviderFailureCode.TRANSPORT_FAILED
+        definite = CapabilityProviderFailureCode.PROVIDER_FAILED
+        cases = (
+            (b'{"results":', False, uncertain),
+            (b"\xff\xfe", False, uncertain),
+            (b"", False, uncertain),
+            (b"[" * 100_000, False, uncertain),
+            (b"1" * 5_000, False, uncertain),
+            (b'{"results":', True, definite),
+            (b"\xff\xfe", True, definite),
+            (b"[" * 100_000, True, definite),
+            (b"[]", False, definite),
+            (b'"results"', False, definite),
+        )
+        for body, end_proven, expected in cases:
+            with (
+                self.subTest(body=body[:20], end_proven=end_proven),
+                patch.object(
+                    searxng_search_provider,
+                    "_run_searxng_http_transport_process",
+                    return_value=transport_answer(body, end_proven=end_proven),
+                ),
+            ):
+                result = searxng_search_provider.handle_web_search(
+                    SimpleNamespace(payload=web_search_request()), ProviderOperationContext()
+                )
+            self.assertIs(type(result), CapabilityProviderFailure)
+            self.assertIs(result.code, expected)
+
+        whole = json.dumps(
+            searxng_response(searxng_result("https://example.test/a", "A", "Passage"))
+        ).encode("utf-8")
+        with patch.object(
+            searxng_search_provider,
+            "_run_searxng_http_transport_process",
+            return_value=transport_answer(whole, end_proven=False),
+        ):
+            result = searxng_search_provider.handle_web_search(
+                SimpleNamespace(payload=web_search_request()), ProviderOperationContext()
+            )
+        # A whole document that only the close ended is still used.
+        self.assertEqual(
+            [source["url"] for source in result["sources"]], ["https://example.test/a"]
+        )
 
     def test_query_never_crosses_the_failure_boundary(self) -> None:
         query = "private-marker query text"

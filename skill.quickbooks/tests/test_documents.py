@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 import unittest
+from pathlib import Path
 
 from tests.support import (
     AGENTS_MD,
@@ -305,6 +306,77 @@ class ClaimTests(unittest.TestCase):
                      "Intuit's terms approve this use.", "Intuit's terms cover this use.",
                      "Intuit's developer terms allow this use."):
             self.assertTrue(_unsupported_claims(text), text)
+
+# Core's approval dialog and earlier turns as they are today. Since Core commit 73677b440
+# (2026-11-25) the dialog also offers "Allow for this request", which lets the identical
+# command run again without asking until the prompt finishes. Since Core commit 305c0dd10
+# (2026-10-25) Core keeps no fixed window of earlier turns: it replaces them with a summary
+# when a conversation outgrows the model's context budget.
+_CORE_PLUGIN = Path(__file__).resolve().parents[1]
+_CORE_DOCUMENTS = sorted(
+    path
+    for path in _CORE_PLUGIN.rglob("*.md")
+    if "tests" not in path.relative_to(_CORE_PLUGIN).parts
+)
+# Statements about Core that were true before those commits and are not any more.
+_CORE_STALE = (
+    "each approval applies to that one command only",
+    "10 earlier turns",
+    "within 12,000 characters",
+    "next turn fails",
+    "next turn does not start",
+    "refuses to start a turn",
+    "newest turns",
+    "no longer passed on",
+)
+# This skill's commands change something or cost credits, so the user is asked to
+# choose "Approve once" for them.
+# The disclosures, in any letter case: the dialog's three choices, what "Allow for this request"
+# repeats, and the request to choose "Approve once" for every command that changes something.
+_CORE_CHOICES = ('"approve once"', '"allow for this request"', '"deny"')
+_CORE_REPEAT = (
+    "identical command", "run again without asking", "until the current prompt finishes",
+)
+_CORE_CHOOSE = ('choose "approve once" for every', "a second time")
+_CORE_ASK = (
+    'choose "approve once" in the approval dialog for every', 'never "allow for this request"',
+)
+
+
+def _core_normalized(path: Path) -> str:
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def _core_lacks(path: Path, fragments: tuple[str, ...]) -> list[str]:
+    """Return the fragments a document lacks, ignoring letter case and line breaks."""
+    text = _core_normalized(path).lower()
+    return [fragment for fragment in fragments if fragment.lower() not in text]
+
+
+class CoreApprovalChoiceTests(unittest.TestCase):
+    def test_readme_names_both_choices(self) -> None:
+        readme = _CORE_PLUGIN / "README.md"
+        self.assertEqual(_core_lacks(readme, _CORE_CHOICES + _CORE_REPEAT), [])
+
+    def test_writes_ask_for_approve_once(self) -> None:
+        skill_md = next((_CORE_PLUGIN / "skills").glob("*/SKILL.md"))
+        self.assertEqual(_core_lacks(_CORE_PLUGIN / "README.md", _CORE_CHOOSE), [])
+        self.assertEqual(_core_lacks(skill_md, _CORE_ASK), [])
+
+    def test_fragments_ignore_case_and_line_breaks(self) -> None:
+        self.assertTrue(_core_lacks(_CORE_PLUGIN / "README.md", ("not in any readme 7f3a",)))
+        self.assertFalse(
+            _core_lacks(_CORE_PLUGIN / "README.md", tuple(f.upper() for f in _CORE_CHOICES))
+        )
+
+
+class CoreEarlierTurnsTests(unittest.TestCase):
+    def test_no_document_keeps_a_removed_core_rule(self) -> None:
+        for path in _CORE_DOCUMENTS:
+            text = _core_normalized(path)
+            for phrase in _CORE_STALE:
+                with self.subTest(document=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
 
 
 if __name__ == "__main__":

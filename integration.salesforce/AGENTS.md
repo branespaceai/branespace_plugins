@@ -33,6 +33,12 @@
   `refresh_token`. Core itself adds `offline_access` when background refresh
   is allowed. Authorization and token endpoints are exactly the issuer's
   `/services/oauth2/authorize` and `/services/oauth2/token`.
+- The README registers the client with `--default-scope mcp_api
+  --allowed-scope mcp_api`. Core names and caps the requested scopes only when
+  the registration has a default scope; without one it requests no scopes and
+  accepts any grant (found 2026-12-04). With one, a token response whose
+  `scope` names anything else fails sign-in (`scope_changed`), so the README's
+  Postman pre-check requests exactly the scopes Core will request.
 - This plugin never reads, stores or transmits the consumer secret or tokens.
   Core's vault and OAuth ceremony own them; the manifest names only the
   `client_secret` requirement.

@@ -25,7 +25,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against curl 8.7.1 and the Notion API
+Status: R&D candidate 0.2.0, written against curl 8.7.1 and the Notion API
 documentation for version 2026-03-11. It has not been run against a live
 Notion workspace; see [Limits](#limits-and-unverified-items).
 
@@ -68,8 +68,9 @@ fixed bodies. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill runs on
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); this skill runs on
   macOS and Linux (see [Platforms](#platforms)).
 - curl 7.87.0 or newer on the same computer; 8.4.0 or newer is recommended.
 - A Notion workspace where you are a Workspace Owner, or where one creates
@@ -98,8 +99,10 @@ without the token, with no warning under the skill's `-sS`. curl 8.4.0 or
 newer stops oversized responses more reliably; the skill was written against
 curl 8.7.1. macOS includes curl at `/usr/bin/curl`. Linux distributions ship
 different versions: Ubuntu 22.04 ships curl 7.81.0, which is too old, and the
-skill has no other form for it. Windows has no Branespace computer resource,
-so the skill cannot run there.
+skill has no other form for it. Core's computer resource runs on macOS, Linux
+and Windows, but on Windows a conversation may run only Windows PowerShell
+commands, each approved on its own, not the `/usr/bin/env` commands this skill
+uses, so the skill cannot run there.
 
 ### 2. Create an internal connection
 
@@ -257,11 +260,10 @@ rm ~/.config/brane-notion/notion.curl
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/notion` folder. Core
@@ -292,9 +294,14 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every curl command is a separate computer operation. The Web Shell asks
-"Allow this computer operation?" and shows the exact executable, every
-argument and the folder; each approval applies to that one command only.
-Before approving, check that:
+"Allow this computer operation?", shows the exact executable, every
+argument and the folder, and offers "Approve once", "Allow for this
+request" and "Deny". "Approve once" applies to that one command only.
+"Allow for this request" lets the identical command, with the same
+arguments in the same folder, run again without asking until the current
+prompt finishes; a new prompt asks again. Choose "Approve once" for
+every insert, so that no insert can run a second time without your
+approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is the curl path
   from the setup message;
@@ -372,9 +379,11 @@ bot and workspace.
 
 - The skill text is platform-neutral, and curl runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill runs on macOS and Linux: the Agent's commands read only the curl
-  configuration file and need no keyring or terminal.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill runs on macOS and Linux: the Agent's commands read
+  only the curl configuration file and need no keyring or terminal.
 - Linux distributions ship different curl versions; the forms need 7.87.0 or
   newer, so Ubuntu 22.04's curl 7.81.0 is too old.
 - Branespace runs curl without your terminal's proxy and certificate
@@ -452,17 +461,16 @@ bot and workspace.
   cut is an estimate (not verified).
 - Queries list rows newest edit first, optionally only rows whose title
   contains a text; no other filters or sorts.
-- Inserts: a note of at most 3,000 characters, so that a review fits one reply
-  that Branespace still passes on to later turns (the kick-start allowed
-  8,000, which does not fit one 8,192-byte argument), split into text items of
-  at most 1,900 characters, and a child page title of one line of at most 200
-  characters; plain text only. Titles and notes never hold three spaces or
-  three line breaks in a row, because the review's fenced blocks do not wrap,
-  and never the ASCII double quote `"`, so that text cannot look like the
-  body's own keys in the approval dialog: use typographic or single quotes
-  instead. The Agent refuses a target with 200 or more immediate children, so
-  that the check after an unclear insert can read every child in 4 reads; if
-  it cannot, the outcome stays unknown.
+- Inserts: a note of at most 3,000 characters, so that a review fits one short
+  reply (the kick-start allowed 8,000, which does not fit one 8,192-byte
+  argument), split into text items of at most 1,900 characters, and a child
+  page title of one line of at most 200 characters; plain text only. Titles
+  and notes never hold three spaces or three line breaks in a row, because the
+  review's fenced blocks do not wrap, and never the ASCII double quote `"`, so
+  that text cannot look like the body's own keys in the approval dialog: use
+  typographic or single quotes instead. The Agent refuses a target with 200 or
+  more immediate children, so that the check after an unclear insert can read
+  every child in 4 reads; if it cannot, the outcome stays unknown.
 - The title shape of a new child page follows Notion's guide and has not
   been sent to a live workspace (not verified). Whether Notion counts an
   emoji as two characters in its 2,000-character limit is not verified.

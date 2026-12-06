@@ -22,7 +22,7 @@ METHODS = frozenset(
 )
 MAX_RESPONSE_BYTES = 1_048_576
 _ERROR = re.compile(r"[a-z0-9_]{1,64}")
-_USER_AGENT = "Branespace-Slack-Channel/0.3"
+_USER_AGENT = "Branespace-Slack-Channel/0.4"
 
 
 class SlackUnavailable(RuntimeError):

@@ -25,12 +25,15 @@ Gmail.
 ## Before the first command
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
-   executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and stop.
-   Core's computer resource runs on macOS and Linux, but on Linux gog run by
-   Branespace cannot read its saved sign-in, so this skill works only on macOS
-   today.
+   executable `/usr/bin/env` (Web Shell conversations on macOS and Linux do).
+   Use the plan's working directory as `cwd`. If the plan admits only a
+   shell, such as Windows PowerShell or `/bin/sh`, or no computer, tell the
+   user this skill cannot run here and stop. Core's computer resource runs on
+   macOS, Linux and Windows, but on Windows a conversation may run only
+   Windows PowerShell commands, each approved on its own, not the
+   `/usr/bin/env` commands this skill uses, so the skill cannot run there. On
+   Linux gog run by Branespace cannot read its saved sign-in, so this skill
+   works only on macOS today.
 2. **Setup is the user's.** gog must already be installed and signed in by
    the user in their own terminal ([setup.md](setup.md)). Never run `gog auth`,
    `gog login` or `gog config`, and never run anything that opens a browser,
@@ -55,17 +58,22 @@ Gmail.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant text,
    not earlier gog output. Reuse a THREAD_ID or MESSAGE_ID from an earlier
    turn only if it appears verbatim in an earlier message; otherwise search
-   again, which costs another approval. Branespace passes on at most 10
-   earlier turns within 12,000 characters, newest first, and the next turn
-   fails when the newest turn alone is longer: keep each reply under about
-   6,000 characters, show at most 25 threads, messages, labels or drafts in
-   one reply and offer the rest, and restate in each reply the facts that a
-   later turn will need. These include GOG and ACCOUNT: restate both
-   verbatim, in one short line, in every reply that shows a review or
-   reports a command's result, so that later turns still have them when the
-   user's messages that gave them are no longer passed on. If neither those
-   messages nor such a line of yours is visible, ask the user for both again
-   and run nothing until they give them.
+   again, which costs another approval. When a conversation outgrows the
+   model's context budget, Branespace replaces earlier turns with a summary,
+   which may not keep exact values: keep each reply under about 6,000
+   characters, show at most 25 threads, messages, labels or drafts in one
+   reply and offer the rest, and restate in each reply the facts that a later
+   turn will need. These include GOG and ACCOUNT: restate both verbatim, in
+   one short line, in every reply that shows a review or reports a command's
+   result, so that later turns still have them when the user's messages that
+   gave them survive only in a summary. A summary is not such a message or
+   line: if neither those messages nor such a line of yours is visible, ask
+   the user for both again and run nothing until they give them.
+6. **Approval choice.** Ask the user to choose "Approve once" in the approval
+   dialog for every command that saves a draft, never "Allow for this
+   request", which would let the identical command, with the same arguments in
+   the same folder, run again without asking until the current prompt
+   finishes. Say so in each review before a draft is saved.
 
 ## Command shape
 
@@ -184,14 +192,14 @@ Exact syntax, output shapes and exit codes are in [commands.md](commands.md).
    parts, and say so in the review. Typographic quotes in place of `"` do
    not help: the dialog shows them without a backslash.
 7. Keep the body to at most 3,000 characters and 8,000 bytes (it is one
-   argument): the review repeats it, and the next turn fails when one turn
-   is longer than 12,000 characters (Before the first command, item 5), so
-   ask the user to shorten a longer text before any review. Write line
-   breaks as real newlines (`\n` inside the JSON string); gog does not
-   convert the two characters backslash and n.
-8. Run one create per agreed draft. A timeout, exit code 1 or 8, or output
-   without a `draftId` is an uncertain outcome: the draft may have been
-   saved. So is an agreed draft whose result no later reply of yours
+   argument): the review repeats it, and long replies fill the model's
+   context budget sooner (Before the first command, item 5), so ask the
+   user to shorten a longer text before any review. Write line breaks as
+   real newlines (`\n` inside the JSON string); gog does not convert the
+   two characters backslash and n.
+8. Run one create per agreed draft. A timeout, exit code 1, 7 or 8, or
+   output without a `draftId` is an uncertain outcome: the draft may have
+   been saved. So is an agreed draft whose result no later reply of yours
    reports, for example after a turn that was interrupted or failed or an
    approval that was never answered: Branespace keeps no reply of such a
    turn. Then never retry by yourself. Check by reading only: search threads
@@ -201,7 +209,9 @@ Exact syntax, output shapes and exit codes are in [commands.md](commands.md).
    draft's recipients, its subject and the opening of its body.
 9. After success, give the user the draft's subject and `draftId`. Tell them
    to check its recipients and body in Gmail's Drafts folder and to send it
-   from there themselves.
+   from there themselves. gog itself repeats a request once after a Google
+   server error (HTTP 5xx), so even a success can mean the draft was saved
+   twice: tell them to delete one copy if Drafts shows two.
 
 ## Forbidden
 

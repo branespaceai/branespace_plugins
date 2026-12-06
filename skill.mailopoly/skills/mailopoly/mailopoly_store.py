@@ -22,7 +22,7 @@ import stat
 import sys
 import time
 
-VERSION, CONFIG = "0.1.0", (".config", "branespace-mailopoly")
+VERSION, CONFIG = "0.2.0", (".config", "branespace-mailopoly")
 STATE_FOLDERS = {"darwin": ("Library", "Application Support", "Branespace", "Mailopoly")}
 OTHER_STATE_FOLDER = (".local", "share", "branespace", "mailopoly")
 MAX_FILE, MAX_REVIEWS, MAX_NOTES, MAX_ACTIVATIONS, MAX_KEYS, MAX_SECRET = (

@@ -1,7 +1,7 @@
 # OpenRouter provider
 
 Connect Branespace to [OpenRouter](https://openrouter.ai), a service that offers
-models from many vendors through one API key. Source version **0.2.0** is an R&D
+models from many vendors through one API key. Source version **0.3.0** is an R&D
 candidate. It implements `model.infer.v1`, `model.infer.contextual.v1` (image
 input), structured responses and reviewed function tools with OpenRouter's non-streaming,
 OpenAI-compatible Chat Completions API. Provider ID:
@@ -175,6 +175,7 @@ body or header is passed on.
 | 404 | `resource_unavailable` |
 | 408, 504, 524 | `timeout` |
 | other 5xx, including 503 (no provider meets the routing limits) | `provider_unavailable` |
+| no answer to the model card read, before anything is sent | `provider_unavailable` |
 
 An error reported inside an HTTP 200 body is classified by its numeric code only.
 There is no automatic retry. A timed-out request may still have been processed
@@ -195,6 +196,8 @@ Every tool round starts a fresh request. It includes Core's validated prior
 exchange as assistant-role data. Some routed endpoints need the original
 private reasoning blocks for native continuation. This adapter keeps reasoning
 inside the original call. [OpenRouter reasoning tokens](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens).
+A fixed user message ends each tool round, because OpenRouter treats a last
+assistant message as a prefill, which Claude 4.6 and later models reject.
 
 ## Not provided
 

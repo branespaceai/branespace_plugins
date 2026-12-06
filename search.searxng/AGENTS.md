@@ -23,12 +23,82 @@
   `127.0.0.1`); every other host needs HTTPS with Python's default certificate
   and host name verification. The parent and the child check destinations with
   the same rules; keep them identical (`tests/test_http_transport.py`).
+- Failure codes are definite or uncertain. Only `timeout` and
+  `transport_failed` are reported as an unknown outcome. They cover a
+  deadline that passes after a claimed child was handed the frame, even when
+  the child answered meanwhile; a connection that fails with an error after
+  it was established; a child that exits abnormally after it was handed the
+  frame; the instance's 408 and 504; an interim 1xx status; an answer cut
+  short of its length or chunked framing; and a 2xx answer that only the
+  connection's close ended and that does not decode. Every other code is
+  definite: the instance gave a final answer, or no request byte left the
+  process. Definite does not mean that the search did not run on the
+  instance's engines: a 5xx, a redirect (such as a 303 after a POST, or
+  SearXNG's answer to an external bang) or a 200 that is not usable SearXNG
+  output can follow a search that ran.
+  - A status outside the map, a non-integer status and any redirect are
+    `provider_failed`, through the child's `F` result byte: the instance gave
+    its final answer, so the outcome is not unknown.
+  - An interim 1xx status other than 100 is `transport_failed`: http.client
+    skips only 100 Continue, so a 102 or 103 ends the read while the instance
+    may still run the query. So is an answer cut short of its
+    `Content-Length`: `read1` returns `b""` at the end of the stream without
+    raising, so `read_body` raises `IncompleteRead` while `response.length`
+    is still positive, as http.client itself does for a cut chunked body.
+  - Only the connection's close ends a 2xx body without a valid
+    `Content-Length` or chunked framing (none sent, an invalid value, or
+    headers cut before it), and a cut body ends the same way, a ragged TLS
+    close included. So the child's success frame carries `P` when the
+    declared length (0 included) was reached or the chunked terminator
+    arrived, and `C` when only the close ended the body; a failure frame
+    carries `-`. The parent refuses any other flag as `provider_failed`, as
+    it does a bad status or length, and passes `end_proven` on. A body that
+    does not decode as UTF-8 JSON is `transport_failed` when its end was not
+    proven and `provider_failed` when it was. A decoded document of the
+    wrong shape stays `provider_failed`: a cut cannot leave a whole JSON
+    object. One cut stays unseen: http.client reads a lone leading "0" left by
+    a cut inside a zero-padded chunk size or Content-Length as a real zero, so
+    that cut counts as a proven end. nginx, Go, h11 and Envoy do not pad
+    sizes, and the plugin does not override http.client's private parsing for
+    this.
+  - A destination either check refuses is `provider_failed`: the parent's
+    `_require_searxng_url` raises it, and the child's `require_url` failure
+    writes `F`. Neither check's rules change.
+  - The child sets `ConnectionState.established` only after the TCP connect
+    and the TLS handshake return, through `HTTPConnection` and
+    `HTTPSConnection` subclasses installed by `HTTPHandler` and
+    `HTTPSHandler` subclasses. The HTTPS handler is built without arguments,
+    so Python's default verifying context and host name check are unchanged.
+    http.client writes no request byte before `connect()` returns, so an
+    `OSError` before the flag, timeouts included (a refused or unreachable
+    connection, a failed TLS handshake such as an untrusted certificate,
+    which urllib raises as `URLError`), is `provider_unavailable`, and any
+    other error before it is `provider_failed`. After the flag a timeout is
+    `timeout` and anything else `transport_failed`, including a
+    `BaseException` that escapes to the child's `main()`.
+  - The parent's pre-dispatch failures (an invalid timeout or frame, a failed
+    pipe or spawn) are `provider_failed`. So is a spawn that stalls past the
+    deadline: the frame is the child's only copy of the request, it is
+    written only to a child that `acquire_until` claimed before the deadline,
+    and a child that starts later is killed and reaped without being sent it
+    (the late-spawn tests check that its only `communicate` call carries no
+    input). A deadline that passes between the claim and the write is
+    `provider_failed` for the same reason.
+  - A connection attempt that stalls until the deadline is still `timeout`.
+    The child's socket timeout equals the whole budget but starts later than
+    the parent's deadline clock, so the parent kills the child first and
+    cannot see whether a connection was established.
 - The connection holds only `base_url`. It has no secret; adding one is a scope
   change for the owner.
 - The answer is built only from result titles and snippets. Results stay
   untrusted evidence; never fetch result URLs.
 - Data egress stays declared as `external_provider`: every query reaches the
   instance's search engines.
+- When two or more independent web-search providers are ready and the chat
+  model's own provider has no search, Core's onboarding leaves Web search out
+  of the default Agent profile, as ADR-148 describes (Core e93ea2777,
+  2026-11-30; it used to fail to build that profile). The plugin never works
+  around Core's tool selection.
 - Every file stays printable ASCII with LF, at most 1,000 lines; at most 15
   entries per directory. Any changed manifest or runtime-artifact byte
   requires a new plugin version.
@@ -69,6 +139,14 @@ added no new choice.
 12. The request keeps urllib's default `User-Agent` and does not imitate a
     browser, so instances with SearXNG's limiter enabled refuse it.
 
+2026-12-05 correction to choice 6: the failure mapping no longer follows
+`search.brave`. A redirect, including SearXNG's answer to an external bang,
+and a status outside the map are `provider_failed`, not `transport_failed`;
+a refused or unreachable connection, or a failed TLS handshake, is
+`provider_unavailable`. The transport's own destination checks now refuse
+with `provider_failed` as well, as the provider's address check already did.
+See the failure-code invariant above.
+
 ## Core limitations (stated, not changed)
 
 - `CapabilityProviderFailure` carries only a closed code, and the Shell shows a
@@ -81,11 +159,6 @@ added no new choice.
   Proposal: allow a connection-bound provider to declare a closed mapping from
   validated connection settings to an egress class that Core evaluates when it
   derives the grant scope.
-- With two or more ready independent web-search providers (for example Brave
-  Search and this one) and no search from the chat model's own provider, Core's
-  onboarding cannot build the default Agent profile
-  (`branespace/app/services/onboarding/agent_tool_selection.py`, lines 102-105).
-  It has been reported to Core; do not work around it in this plugin.
 - The native app installs only its bundled starter plugins
   (`branespace/app/runtime/desktop/catalog.py`), so this plugin reaches users
   only through a Registry (ADR-176) or explicit `--plugin-source-root`

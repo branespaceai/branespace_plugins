@@ -23,7 +23,7 @@ MAX_MESSAGE_BYTES = 1_048_576
 EVENT_PATH = "/api/v4/websocket"
 _GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_HANDSHAKE_BYTES = 16_384
-_USER_AGENT = "Branespace-Mattermost-Channel/0.1"
+_USER_AGENT = "Branespace-Mattermost-Channel/0.2"
 
 
 class WebSocketClosed(RuntimeError):

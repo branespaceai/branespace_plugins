@@ -34,7 +34,10 @@ with a running Secret Service keyring such as GNOME Keyring:
 command -v secret-tool
 ```
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there.
 
 ## 2. Create a dedicated agent user
 

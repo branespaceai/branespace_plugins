@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -114,6 +115,53 @@ def certificate_environment(cafile: Path | None) -> Iterator[None]:
         yield
 
 
+@contextmanager
+def recorded_child_frames() -> Iterator[list[bytes]]:
+    """Record each child's raw output frame as the parent parses it."""
+
+    frames: list[bytes] = []
+    real_parse_output = transport._parse_output
+
+    def record(output, *, max_response_bytes):
+        frames.append(output)
+        return real_parse_output(output, max_response_bytes=max_response_bytes)
+
+    with patch.object(transport, "_parse_output", record):
+        yield frames
+
+
+def empty_frame(status: bytes) -> bytes:
+    return transport._FRAME_HEADER.pack(status, transport._NO_BODY, 0)
+
+
+def raw_answer(body: bytes, *, declared_length: int | None = None) -> bytes:
+    """A whole HTTP/1.1 200 head, then the body, which may be shorter than declared."""
+
+    length = len(body) if declared_length is None else declared_length
+    return (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+        + str(length).encode("ascii")
+        + b"\r\nConnection: close\r\n\r\n"
+        + body
+    )
+
+
+def search_over_loopback(url: str) -> object:
+    """One search through the real provider, transport and child, sent to url."""
+
+    payload = web_search_request(query="synthetic query", max_sources=1)
+    context = ProviderOperationContext(settings={"base_url": url.removesuffix("/search")})
+    return provider.handle_web_search(SimpleNamespace(payload=payload), context)
+
+
+def whole_search_body() -> bytes:
+    return json.dumps(
+        searxng_response(
+            searxng_result("https://example.test/result", "Result", "Synthetic snippet")
+        )
+    ).encode("utf-8")
+
+
 class ResponseServer:
     def __init__(
         self,
@@ -121,11 +169,13 @@ class ResponseServer:
         status: int = 200,
         body: bytes = b"{}",
         redirect_url: str | None = None,
+        redirect_status: int = 302,
         certificate: tuple[Path, Path] | None = None,
     ) -> None:
         self.status = status
         self.body = body
         self.redirect_url = redirect_url
+        self.redirect_status = redirect_status
         self.requests: list[str] = []
         self.request_bodies: list[bytes] = []
         self.request_headers: list[dict[str, str]] = []
@@ -140,7 +190,7 @@ class ResponseServer:
                     {name.casefold(): value for name, value in self.headers.items()}
                 )
                 if owner.redirect_url is not None:
-                    self.send_response(302)
+                    self.send_response(owner.redirect_status)
                     self.send_header("Location", owner.redirect_url)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
@@ -228,7 +278,9 @@ class SearxngHttpTransportRealChildTests(unittest.TestCase):
                     searxng_request(url), timeout=2
                 )
 
-        self.assertEqual(result, b'{"results":[]}')
+        self.assertEqual(
+            result, transport.SearxngHttpResponse(body=b'{"results":[]}', end_proven=True)
+        )
         self.assertEqual(server.requests, ["/search"])
         self.assertEqual(server.request_bodies, [FORM_BODY])
         self.assertEqual(server.request_headers[0]["accept"], "application/json")
@@ -241,7 +293,13 @@ class SearxngHttpTransportRealChildTests(unittest.TestCase):
             (401, "authentication_failed"),
             (403, "access_denied"),
             (404, "resource_unavailable"),
-            (405, "transport_failed"),
+            # Answered but not mapped, including a redirect status without a target.
+            (301, "provider_failed"),
+            (308, "provider_failed"),
+            (405, "provider_failed"),
+            (418, "provider_failed"),
+            (431, "provider_failed"),
+            (432, "provider_failed"),
             (408, "timeout"),
             (429, "rate_or_quota_limited"),
             (500, "provider_unavailable"),
@@ -264,18 +322,172 @@ class SearxngHttpTransportRealChildTests(unittest.TestCase):
             self.assertNotIn("marker", str(raised.exception))
             self.assertEqual(server.requests, ["/search"])
 
-    def test_real_child_rejects_redirect_before_second_request(self) -> None:
-        with (
-            ResponseServer() as target,
-            ResponseServer(redirect_url=target.url("/collect")) as origin,
-        ):
-            url = origin.url()
-            with self.assertRaises(transport.SearxngHttpTransportError) as raised:
-                transport.run_searxng_http_transport_process(searxng_request(url), timeout=2)
+    def test_real_child_rejects_redirects_before_second_request(self) -> None:
+        for redirect_status in (301, 302, 308):
+            with (
+                self.subTest(redirect_status=redirect_status),
+                ResponseServer() as target,
+                ResponseServer(
+                    redirect_url=target.url("/collect"), redirect_status=redirect_status
+                ) as origin,
+            ):
+                url = origin.url()
+                with self.assertRaises(transport.SearxngHttpTransportError) as raised:
+                    transport.run_searxng_http_transport_process(searxng_request(url), timeout=2)
+                self.assertEqual(raised.exception.failure_code, "provider_failed")
+                self.assertEqual(origin.requests, ["/search"])
+                self.assertEqual(target.requests, [])
 
+    def test_real_child_reports_a_refused_connection_as_definite(self) -> None:
+        # A loopback port with no socket refuses the connection, so no request
+        # byte can be written; the child's frame carries no body.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        url = f"http://127.0.0.1:{port}/search"
+        with (
+            recorded_child_frames() as frames,
+            self.assertRaises(transport.SearxngHttpTransportError) as raised,
+        ):
+            transport.run_searxng_http_transport_process(searxng_request(url), timeout=5)
+
+        self.assertEqual(raised.exception.failure_code, "provider_unavailable")
+        self.assertEqual(frames, [empty_frame(transport._PROVIDER_UNAVAILABLE)])
+
+    def test_real_child_reports_a_reset_after_the_request_as_uncertain(self) -> None:
+        server = RawHTTPStallServer(reset_after_request=True)
+        with server:
+            url = server.url()
+            with (
+                recorded_child_frames() as frames,
+                self.assertRaises(transport.SearxngHttpTransportError) as raised,
+            ):
+                transport.run_searxng_http_transport_process(searxng_request(url), timeout=5)
+            self.assertTrue(server.wait_for_request())
+        server.assert_clean()
         self.assertEqual(raised.exception.failure_code, "transport_failed")
-        self.assertEqual(origin.requests, ["/search"])
-        self.assertEqual(target.requests, [])
+        self.assertEqual(frames, [empty_frame(transport._NETWORK_FAILURE)])
+
+    def test_real_child_reports_an_interim_answer_as_uncertain(self) -> None:
+        # http.client skips only 100 Continue. A 102 or 103 ends the read while
+        # the service keeps working, so the whole answer that follows is never read.
+        for interim in (b"102 Processing", b"103 Early Hints"):
+            with self.subTest(interim=interim):
+                server = RawHTTPStallServer(
+                    replies=(
+                        b"HTTP/1.1 " + interim + b"\r\nLink: </a.css>; rel=preload\r\n\r\n",
+                        raw_answer(b'{"results":[]}'),
+                    )
+                )
+                with server:
+                    url = server.url()
+                    with (
+                        recorded_child_frames() as frames,
+                        self.assertRaises(transport.SearxngHttpTransportError) as raised,
+                    ):
+                        transport.run_searxng_http_transport_process(
+                            searxng_request(url), timeout=5
+                        )
+                    self.assertTrue(server.wait_for_request())
+                server.assert_clean()
+                self.assertEqual(raised.exception.failure_code, "transport_failed")
+                self.assertEqual(frames, [empty_frame(transport._NETWORK_FAILURE)])
+
+    def test_real_child_reports_a_body_cut_short_as_uncertain(self) -> None:
+        # The peer ends the stream before the body it declared: the search may
+        # have run, but its answer never arrived whole.
+        cut_answers = {
+            "declared length": raw_answer(b'{"results":', declared_length=100),
+            "chunked": (
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b'Transfer-Encoding: chunked\r\n\r\n40\r\n{"results":'
+            ),
+        }
+        for name, answer in cut_answers.items():
+            with self.subTest(body=name):
+                server = RawHTTPStallServer(replies=(answer,))
+                with server:
+                    url = server.url()
+                    with (
+                        recorded_child_frames() as frames,
+                        self.assertRaises(transport.SearxngHttpTransportError) as raised,
+                    ):
+                        transport.run_searxng_http_transport_process(
+                            searxng_request(url), timeout=5
+                        )
+                    self.assertTrue(server.wait_for_request())
+                server.assert_clean()
+                self.assertEqual(raised.exception.failure_code, "transport_failed")
+                self.assertEqual(frames, [empty_frame(transport._NETWORK_FAILURE)])
+
+    def test_real_search_reports_a_cut_body_that_only_the_close_ended_as_uncertain(self) -> None:
+        # Without a length or chunked framing only the connection's close ends a
+        # body, so a cut one looks whole. One that does not decode is an unknown
+        # outcome; a whole one still succeeds, and a framed invalid one is definite.
+        whole = whole_search_body()
+        head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+        ended_by_close = head + b"Connection: close\r\n\r\n"
+        proven, at_close = transport._END_PROVEN, transport._END_AT_CLOSE
+        cases = {
+            "ended by close, cut": (ended_by_close + whole[:-1], at_close, "transport_failed"),
+            "ended by close, whole": (ended_by_close + whole, at_close, None),
+            "invalid length, cut": (
+                head + b"Content-Length: many\r\n\r\n" + whole[:-1],
+                at_close,
+                "transport_failed",
+            ),
+            "headers cut before the length": (head, at_close, "transport_failed"),
+            "dropped after the status line": (b"HTTP/1.1 200 OK\r\n", at_close, "transport_failed"),
+            "whole invalid body with a length": (
+                head + b"Content-Length: 9\r\n\r\nnot json!",
+                proven,
+                "provider_failed",
+            ),
+        }
+        for name, (answer, end, expected) in cases.items():
+            with self.subTest(answer=name):
+                server = RawHTTPStallServer(replies=(answer,))
+                with server, recorded_child_frames() as frames:
+                    result = search_over_loopback(server.url())
+                    self.assertTrue(server.wait_for_request())
+                server.assert_clean()
+                body = answer.partition(b"\r\n\r\n")[2]
+                self.assertEqual(
+                    frames,
+                    [transport._FRAME_HEADER.pack(transport._SUCCESS, end, len(body)) + body],
+                )
+                if expected is None:
+                    self.assertEqual(result["answer"], "Result\nSynthetic snippet")
+                else:
+                    self.assertEqual(result.code, expected)
+
+    def test_real_child_reports_its_own_read_timeout_as_timeout(self) -> None:
+        # The child's socket timeout is set below the parent deadline, so the
+        # child's own timeout path writes the frame the parent reads.
+        real_input_frame = transport._input_frame
+
+        def short_child_timeout(request, *, timeout_seconds, max_response_bytes):
+            del timeout_seconds
+            return real_input_frame(
+                request, timeout_seconds=0.3, max_response_bytes=max_response_bytes
+            )
+
+        server = RawHTTPStallServer()
+        with server:
+            url = server.url()
+            started = monotonic()
+            with (
+                patch.object(transport, "_input_frame", short_child_timeout),
+                recorded_child_frames() as frames,
+                self.assertRaises(transport.SearxngHttpTransportError) as raised,
+            ):
+                transport.run_searxng_http_transport_process(searxng_request(url), timeout=10)
+            elapsed = monotonic() - started
+            self.assertTrue(server.wait_for_request())
+        server.assert_clean()
+        self.assertEqual(raised.exception.failure_code, "timeout")
+        self.assertEqual(frames, [empty_frame(transport._TIMEOUT)])
+        self.assertLess(elapsed, 5.0)
 
     def test_real_child_refuses_unadmitted_destination_without_parent_check(self) -> None:
         with ResponseServer(body=b'{"results":[]}') as server:
@@ -283,11 +495,13 @@ class SearxngHttpTransportRealChildTests(unittest.TestCase):
             with (
                 patch.object(transport, "_require_searxng_url"),
                 capture_transport_processes() as processes,
+                recorded_child_frames() as frames,
                 self.assertRaises(transport.SearxngHttpTransportError) as raised,
             ):
                 transport.run_searxng_http_transport_process(searxng_request(url), timeout=2)
 
-        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+        self.assertEqual(frames, [empty_frame(transport._PROVIDER_FAILED)])
         self.assertEqual(server.requests, [])
         self.assertEqual(len(processes), 1)
         self.assertIsNotNone(processes[0].poll())
@@ -314,7 +528,9 @@ class SearxngHttpTransportRealChildTests(unittest.TestCase):
                     searxng_request(target_url), timeout=2
                 )
 
-        self.assertEqual(result, b'{"ok":true}')
+        self.assertEqual(
+            result, transport.SearxngHttpResponse(body=b'{"ok":true}', end_proven=True)
+        )
         self.assertEqual(target.requests, ["/search"])
         self.assertEqual(proxy.requests, [])
 
@@ -362,11 +578,13 @@ class SearxngHttpsRealChildTests(unittest.TestCase):
             self.assertTrue(url.startswith("https://127.0.0.1:"))
             with (
                 certificate_environment(None),
+                recorded_child_frames() as frames,
                 self.assertRaises(transport.SearxngHttpTransportError) as raised,
             ):
                 transport.run_searxng_http_transport_process(searxng_request(url), timeout=5)
 
-        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertEqual(raised.exception.failure_code, "provider_unavailable")
+        self.assertEqual(frames, [empty_frame(transport._PROVIDER_UNAVAILABLE)])
         self.assertEqual(server.requests, [])
         self.assertEqual(server.request_bodies, [])
 
@@ -380,9 +598,56 @@ class SearxngHttpsRealChildTests(unittest.TestCase):
                 searxng_request(server.url()), timeout=5
             )
 
-        self.assertEqual(result, b'{"results":[]}')
+        self.assertEqual(
+            result, transport.SearxngHttpResponse(body=b'{"results":[]}', end_proven=True)
+        )
         self.assertEqual(server.requests, ["/search"])
         self.assertEqual(server.request_bodies, [FORM_BODY])
+
+    def test_real_child_reports_a_body_cut_by_a_ragged_tls_close_as_uncertain(self) -> None:
+        # The peer drops the connection mid-body without TLS's close_notify.
+        # Python's default suppress_ragged_eofs reads that as a plain end of
+        # stream, so only the declared length shows the cut.
+        with disposable_certificate() as certificate:
+            server = RawHTTPStallServer(
+                replies=(raw_answer(b'{"results":', declared_length=100),),
+                certificate=certificate,
+            )
+            with server, certificate_environment(certificate[0]):
+                url = server.url()
+                self.assertTrue(url.startswith("https://127.0.0.1:"))
+                with (
+                    recorded_child_frames() as frames,
+                    self.assertRaises(transport.SearxngHttpTransportError) as raised,
+                ):
+                    transport.run_searxng_http_transport_process(searxng_request(url), timeout=5)
+                self.assertTrue(server.wait_for_request())
+            server.assert_clean()
+        self.assertEqual(raised.exception.failure_code, "transport_failed")
+        self.assertEqual(frames, [empty_frame(transport._NETWORK_FAILURE)])
+
+    def test_real_search_reports_a_body_cut_by_a_ragged_tls_close_as_uncertain(self) -> None:
+        # Python's default suppress_ragged_eofs reads a TLS connection dropped
+        # without close_notify as a plain end of stream. Without a length or
+        # chunked framing that is also the body's end, so a cut body looks whole.
+        body = whole_search_body()[:-1]
+        answer = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + body
+        with disposable_certificate() as certificate:
+            server = RawHTTPStallServer(replies=(answer,), certificate=certificate)
+            with server, certificate_environment(certificate[0]), recorded_child_frames() as frames:
+                url = server.url()
+                self.assertTrue(url.startswith("https://127.0.0.1:"))
+                result = search_over_loopback(url)
+                self.assertTrue(server.wait_for_request())
+            server.assert_clean()
+        self.assertEqual(
+            frames,
+            [
+                transport._FRAME_HEADER.pack(transport._SUCCESS, transport._END_AT_CLOSE, len(body))
+                + body
+            ],
+        )
+        self.assertEqual(result.code, "transport_failed")
 
 
 HARD_CRASH_PARENT_PROGRAM = r"""
@@ -397,6 +662,8 @@ spec = importlib.util.spec_from_file_location("hard_crash_searxng_transport", tr
 if spec is None or spec.loader is None:
     raise SystemExit(2)
 module = importlib.util.module_from_spec(spec)
+# As importlib's own recipe and Core's loader do: a dataclass needs its module.
+sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 request = urllib.request.Request(
     loopback_url,

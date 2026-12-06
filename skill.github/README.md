@@ -20,7 +20,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.1.0, written against gh 2.96.0. It has not been run
+Status: R&D candidate 0.2.0, written against gh 2.96.0. It has not been run
 against a live GitHub account; see
 [Limitations](#limitations-and-unverified-items).
 
@@ -49,16 +49,17 @@ Every command it runs has this shape, shown here as a plain command line (the
 approval dialog shows each argument in quotes):
 
 ```text
-/usr/bin/env /opt/homebrew/bin/gh issue list --repo=octo-org/octo-repo --state=open --limit=20 --json=number,title,state,author,labels,createdAt,updatedAt,url
+/usr/bin/env /opt/homebrew/bin/gh issue list --repo=github.com/octo-org/octo-repo --state=open --limit=20 --json=number,title,state,author,labels,createdAt,updatedAt,url
 ```
 
 The allowed gh commands are `repo view`, `repo list`, `issue list`,
 `issue view`, `pr list`, `pr view`, `pr diff`, `run list`, `run view`,
 `api`, `issue create`, `issue comment` and `pr comment`. Each has an exact
 form, a few with one documented optional addition such as search words;
-every command names its repository with `--repo=` (`repo view` takes it as
-its argument, and `repo list` names only an owner), and `api` is limited to
-three GET forms for repository files. The exact forms are in
+every command names its repository with `--repo=github.com/OWNER/REPO`
+(`repo view` takes `github.com/OWNER/REPO` as its argument, and `repo list`
+names only an owner), and `api` is limited to three GET forms for repository
+files, each with `--hostname=github.com`. The exact forms are in
 [skills/github/commands.md](skills/github/commands.md).
 
 ## Requirements
@@ -67,8 +68,9 @@ three GET forms for repository files. The exact forms are in
   Engine, used from a Web Shell conversation. Native and function-tool
   conversation Agent Profiles both receive skills.
 - A computer resource for the Agent Profile. Core's local computer resource
-  plugins run on macOS (`ai.branespace.provider.computer.local_macos`) and
-  Linux (`ai.branespace.provider.computer.local_linux`); this skill is
+  plugins run on macOS (`ai.branespace.provider.computer.local_macos`), Linux
+  (`ai.branespace.provider.computer.local_linux`) and Windows
+  (`ai.branespace.provider.computer.local_windows`); this skill is
   supported only on macOS today (see [Platforms](#platforms)).
 - gh installed on the same computer, and a GitHub.com account. GitHub
   Enterprise Server and other hosts are out of scope.
@@ -97,7 +99,10 @@ GitHub's official apt or dnf repository as described at
 `gh --version`. Packages from your distribution's own repositories can be
 older. The skill was written against gh 2.96.0.
 
-Windows has no Branespace computer resource, so the skill cannot run there.
+Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+conversation may run only Windows PowerShell commands, each approved on its
+own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run
+there.
 
 ### 2. Check the terminal's environment
 
@@ -235,11 +240,10 @@ suggestion in gh's error message.
 
 ## Enable it in Branespace
 
-The package is meant to be listed in the Branespace Registry, so that any
-user can install it from there. Core does not yet install packages from the
-Registry (remote package acquisition is not admitted in the current
-milestone). Until it does, install it from a local copy of this repository,
-in either of two ways.
+Install a signed release through the
+[Branespace Registry](https://registry.branespace.ai/plugins). For
+development, install it from a local copy of this repository instead, in
+either of two ways.
 
 In the Web Shell, open System > Settings > Plugins Manager > Skills, choose
 Import folder, and select this repository's `skills/github` folder. Core
@@ -271,19 +275,24 @@ To stop using it, disable the plugin in the Plugins inventory.
 ## Approving each command
 
 Every gh command is a separate computer operation. The Web Shell asks "Allow
-this computer operation?" and shows the exact executable, every argument and
-the folder; each approval applies to that one command only. Before approving,
-check that:
+this computer operation?", shows the exact executable, every argument and the
+folder, and offers "Approve once", "Allow for this request" and "Deny".
+"Approve once" applies to that one command only. "Allow for this request"
+lets the identical command, with the same arguments in the same folder, run
+again without asking until the current prompt finishes; a new prompt asks
+again. Choose "Approve once" for every write, so that no write can run a
+second time without your approval. Before approving, check that:
 
 - the executable is `/usr/bin/env` and the first argument is your gh path;
 - the next words are one of the allowed commands, spelled in full:
   `repo view`, `repo list`, `issue list`, `issue view`, `pr list`,
   `pr view`, `pr diff`, `run list`, `run view` or `api`, or for a write
   `issue create`, `issue comment` or `pr comment`;
-- `--repo=` names the repository you asked about, as `OWNER/REPO` with no
-  host and no URL (for `repo view` it is the argument right after the
-  command, and `repo list` names only the owner), and the owner starts with
-  a letter or digit, never with `-`;
+- `--repo=` names `github.com/` and then the repository you asked about, as
+  `github.com/OWNER/REPO` with no other host and no URL (for `repo view` it
+  is the argument right after the command, and `repo list` names only the
+  owner and no host), and the owner starts with a letter or digit, never
+  with `-`;
 - issue, pull request and run numbers are bare numbers, with no `#`, URL or
   branch name;
 - every option is written in full as `--name=value` in one argument and is
@@ -292,16 +301,17 @@ check that:
   `--name-only`, `--title=`, `--body=`, or `--author=@me` for the check;
 - `--search=` words contain no parentheses, no unpaired double quote, and no
   `repo:`, `org:`, `user:` or `owner:`;
-- for `api`, the endpoint starts with `repos/OWNER/REPO/` and is
-  `commits/...` or `contents...?ref=` followed by a 40-character SHA, then
-  exactly `--method=GET` and either one of the two documented
-  `--header=Accept:` values or the documented `--jq=` folder expression;
+- for `api`, the next argument is exactly `--hostname=github.com`, the
+  endpoint starts with `repos/OWNER/REPO/` and is `commits/...` or
+  `contents...?ref=` followed by a 40-character SHA, then exactly
+  `--method=GET` and either one of the two documented `--header=Accept:`
+  values or the documented `--jq=` folder expression;
 - for a write, the title and body are exactly the text you agreed to, with
   no three spaces or three `\n` in a row, ending with the marker line, and
   no two quotation marks in them have only spaces between them, such as
   `\" \"` or the same with typographic quotes;
 - nothing else: no short options such as `-R`, `-L` or `-w`, no `--web`,
-  `--editor`, `--body-file`, `--log`, `--hostname`, `--show-token`,
+  `--editor`, `--body-file`, `--log`, another `--hostname`, `--show-token`,
   `--edit-last`, `--delete-last` or `--yes`, no `NAME=value`, no `auth`,
   `config`, `extension` or `alias`, and no word that is not a gh command.
 
@@ -325,10 +335,12 @@ outcome is unclear.
 
 - The skill text is platform-neutral, and gh runs on macOS, Linux and
   Windows.
-- Core's computer resource runs on macOS and Linux; Windows has none yet.
-  This skill is supported only on macOS today: whether gh run by Branespace
-  can read its saved sign-in on Linux has not been verified, so the skill
-  loads there, but it is not supported.
+- Core's computer resource runs on macOS, Linux and Windows, but on Windows a
+  conversation may run only Windows PowerShell commands, each approved on its
+  own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
+  run there. This skill is supported only on macOS today: whether gh run by
+  Branespace can read its saved sign-in on Linux has not been verified, so
+  the skill loads there, but it is not supported.
 - Keyrings: on macOS, gh keeps the token in the login Keychain through
   `/usr/bin/security`, which both saves and reads it; whether a command
   started by Branespace reads it without a dialog has not been verified. On
@@ -383,7 +395,11 @@ outcome is unclear.
 - **The repository is pinned.** Without `--repo=`, gh would pick the
   repository from the working folder's git remote without saying so. Every
   command names the repository, and numbers are bare so that a link cannot
-  point gh at another repository.
+  point gh at another repository. Every command except listing an owner's
+  repositories also names the host github.com, so a gh signed in only to
+  another host, such as a GitHub Enterprise one, does not send them there.
+  gh cannot pin the host of that listing, so the Agent stops when the
+  `url` fields of its output are not GitHub.com links.
 - **Data leaves the computer.** Everything gh prints goes to the Agent's
   selected model provider, including private code and issues; the approval
   dialog does not mention this. The Agent reads narrowly, asks before
@@ -424,12 +440,11 @@ outcome is unclear.
   and the skill reads files of up to 256 KiB.
 - A write's title holds at most 200 characters and its body at most 4,000
   bytes, marker included, with no three spaces or line breaks in a row. The
-  Agent repeats both in its review, and Branespace passes on at most 10
-  earlier turns within 12,000 characters: the next turn fails when one turn
-  is longer. Neither holds two quotation marks of any kind with only spaces
-  between them, such as `" "`, because in the approval dialog such a pair
-  can look like the end of one argument and the start of another; quotes
-  around words and in code are fine.
+  Agent repeats both in its review, so these limits keep the review short.
+  Neither holds two quotation marks of any kind with only spaces between
+  them, such as `" "`, because in the approval dialog such a pair can look
+  like the end of one argument and the start of another; quotes around
+  words and in code are fine.
 - Each command's output is cut off at 768 KiB and 120 seconds, and a Run
   allows a limited number of commands.
 - Channel routes are not supported.

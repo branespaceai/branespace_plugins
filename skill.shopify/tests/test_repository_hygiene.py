@@ -19,6 +19,7 @@ from tests.support import (
     SKILL_DIR,
     SKILL_FILES,
     SKILL_MD,
+    STALE_PLATFORM_PHRASES,
     normalized,
     read_text,
 )
@@ -144,7 +145,7 @@ class WordingTests(unittest.TestCase):
         for text in (
             "on macOS",
             "this computer",
-            "Core's computer resource runs on macOS and Linux",
+            "Core's computer resource runs on macOS, Linux and Windows",
         ):
             self.assertNotRegex(text, _DEVICE_WORDING)
         for text in ("Core's computer resource is " + _OS + "-only today.", "only on " + _OS):
@@ -153,11 +154,13 @@ class WordingTests(unittest.TestCase):
         self.assertNotRegex("This script runs only on " + _OS + " or Linux.", _SINGLE_PLATFORM)
 
     def test_platform_status_is_stated_plainly(self) -> None:
-        """macOS and Linux have a computer resource, Windows none, and Linux is untested."""
+        """Windows has a computer resource but cannot run these commands; Linux is untested."""
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON, AGENTS_MD):
             text = normalized(read_text(path)).replace("`", "")
             for phrase in PLATFORM_PHRASES:
                 self.assertIn(phrase.replace("`", ""), text, path.name)
+            for phrase in STALE_PLATFORM_PHRASES:
+                self.assertNotIn(phrase, text, path.name)
         self.assertIn(
             "On Linux it is the distribution's python3 package.", normalized(read_text(SETUP_MD))
         )

@@ -92,7 +92,7 @@ def provider_context(base_url: str, token: str = TOKEN) -> Iterator[Any]:
 
     coordinate = {
         "declaring_plugin_id": PLUGIN_ID,
-        "plugin_version": "0.1.0",
+        "plugin_version": "0.2.0",
         "manifest_digest": DIGEST,
         "runtime_artifact_revision": DIGEST,
         "settings_revision": "1",

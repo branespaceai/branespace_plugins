@@ -47,7 +47,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], perplexity_search_provider.PERPLEXITY_PLUGIN_ID)
         self.assertEqual(manifest["name"], "Perplexity Search")
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(manifest["version"], "0.2.0")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "perplexity_search_provider:register"})
         self.assertEqual(manifest["runtime_artifacts"], RUNTIME_ARTIFACTS)
@@ -123,11 +123,17 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         for text in (description, readme):
             self.assertIn("api.perplexity.ai", text)
             self.assertIn("not made or endorsed by Perplexity", text)
+        # One sentence says a live Perplexity account is not checked yet, in any wording or case.
+        pending = r"(?i)\byet\b[^.]*live perplexity account|live perplexity account[^.]*\byet\b"
         self.assertIn("bills each successful search to your Perplexity API account", description)
-        self.assertIn("not yet run against a live Perplexity account", description)
+        self.assertRegex(description, pending)
         self.assertIn("Queries go to Perplexity and are billed to your Perplexity API", readme)
-        self.assertIn("has not been run against a live Perplexity account", readme)
+        self.assertRegex(readme, pending)
         self.assertIn("perplexity-search-web-v1", readme)
+        self.assertIn("can still follow a search that ran", readme)
+        self.assertIn("only the connection's close ended", readme)
+        self.assertNotIn("breaks after it was established", readme)
+        self.assertNotIn("ran and was billed", readme)
         for citation in (
             "https://docs.perplexity.ai/api-reference/search-post",
             "https://docs.perplexity.ai/docs/search/overview",
@@ -152,8 +158,8 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         # `enable` takes no source root: activation follows it directly.
         self.assertIn(f"branespace plugins enable {plugin} branespace plugins activate", readme)
         self.assertIn(f"branespace plugins activate {plugin} {roots}", readme)
-        self.assertIn("Known limitation: when two or more independent web-search", readme)
-        self.assertIn("runtime_composition_unavailable", readme)
+        self.assertIn("leaves web search out of", readme)
+        self.assertNotIn("runtime_composition_unavailable", readme)
 
     def test_registers_one_exact_high_risk_provider_and_facets(self) -> None:
         context = RecordingRegistrationContext()

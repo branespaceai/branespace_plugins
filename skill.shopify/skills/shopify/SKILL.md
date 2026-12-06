@@ -29,12 +29,14 @@ that this skill cannot do it and that they can do it in their Shopify admin.
 
 1. **Computer plan.** You need a bound computer plan that admits the exact
    executable `/usr/bin/env` (Web Shell conversations do). Use the plan's
-   working directory as `cwd`. If the plan admits only a shell such as
-   `/bin/sh`, or no computer, tell the user this skill cannot run here and
-   stop. Core's computer resource runs on macOS and Linux, and Windows has
-   none. On Linux the skill is untested: Core's Linux computer resource
-   starts only on the one container runtime it was tested on, and that image
-   has no `/usr/bin/python3`.
+   working directory as `cwd`. If the plan admits only a shell, such as
+   Windows PowerShell or `/bin/sh`, or no computer, tell the user this skill
+   cannot run here and stop. Core's computer resource runs on macOS, Linux and
+   Windows, but on Windows a conversation may run only Windows PowerShell
+   commands, each approved on its own, not the `/usr/bin/env` commands this
+   skill uses, so the skill cannot run there. On Linux the skill is untested:
+   Core's Linux computer resource starts only where
+   Branespace runs on a Python build it has verified.
 2. **Setup is the user's.** The user creates their own Shopify app and saves
    its credential in their own terminal ([setup.md](setup.md)). Never read,
    list, print, create, copy or change anything in the
@@ -182,12 +184,12 @@ withheld, and the user decides in Shopify whether to configure that access
 
 ## Answers
 
-Keep each answer under about 3,000 characters, because a long answer can
-make the next turn fail. Restate the shop and the ids each answer relies on.
-Summarize store text rather than copying it. Quote store text only inside a
-fenced code block whose first line inside the block reads `store text`, with
-the script's escapes kept. Never write a URL taken from store content as a
-Markdown link or a bare URL outside that block.
+Keep each answer under about 3,000 characters, because long answers fill the
+model's context budget sooner. Restate the shop and the ids each answer
+relies on. Summarize store text rather than copying it. Quote store text
+only inside a fenced code block whose first line inside the block reads
+`store text`, with the script's escapes kept. Never write a URL taken from
+store content as a Markdown link or a bare URL outside that block.
 
 ## Other tools
 

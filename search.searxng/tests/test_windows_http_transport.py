@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import ctypes
 import os
+import subprocess
 import sys
 import threading
 import unittest
@@ -63,6 +64,9 @@ class WindowsHTTPTransportContractTests(unittest.TestCase):
         self.assertIs(kwargs["startupinfo"], startup)
         self.assertIs(kwargs["close_fds"], True)
         self.assertIs(kwargs["shell"], False)
+        self.assertIs(kwargs["stdin"], subprocess.PIPE)
+        self.assertIs(kwargs["stdout"], subprocess.PIPE)
+        self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
         self.assertNotIn("pass_fds", kwargs)
         self.assertEqual(inheritance, [(4196, True), (4196, False)])
         self.assertEqual(process.communicate_inputs, [])
@@ -106,7 +110,14 @@ class WindowsHTTPTransportContractTests(unittest.TestCase):
             self.transport._spawn_transport_process(73)
         args, kwargs = popen.call_args
         self.assertEqual(args[0][-1], "73")
+        self.assertEqual(args[0][:4], (sys.executable, "-I", "-B", "-c"))
         self.assertEqual(kwargs["pass_fds"], (73,))
+        self.assertIs(kwargs["close_fds"], True)
+        self.assertIs(kwargs["shell"], False)
+        self.assertIs(kwargs["stdin"], subprocess.PIPE)
+        self.assertIs(kwargs["stdout"], subprocess.PIPE)
+        # The child's own stderr is discarded, so nothing it prints can leak.
+        self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
         self.assertNotIn("startupinfo", kwargs)
 
     def test_child_adopts_handle_as_binary_noninheritable_descriptor(self) -> None:
@@ -191,7 +202,10 @@ class WindowsHTTPTransportContractTests(unittest.TestCase):
             "read_input": Mock(),
             "perform": Mock(),
             "write_frame": Mock(),
+            "ConnectionState": SimpleNamespace(established=False),
             "NETWORK_FAILURE": b"N",
+            "PROVIDER_FAILED": b"F",
+            "NO_BODY": b"-",
         }
         exec(
             compile(ast.Module(body=functions, type_ignores=[]), "<child-main>", "exec"), namespace
@@ -203,7 +217,8 @@ class WindowsHTTPTransportContractTests(unittest.TestCase):
         namespace["read_input"].assert_not_called()
         namespace["perform"].assert_not_called()
         namespace["threading"].Thread.assert_not_called()
-        namespace["write_frame"].assert_called_once_with(b"N", b"")
+        # Nothing was read or sent, so the failure is definite.
+        namespace["write_frame"].assert_called_once_with(b"F", b"-", b"")
 
     def test_late_windows_spawn_restores_handle_and_reaps_without_request(self) -> None:
         entered, release = threading.Event(), threading.Event()
@@ -217,7 +232,7 @@ class WindowsHTTPTransportContractTests(unittest.TestCase):
             try:
                 with patch.object(self.transport.subprocess, "Popen", side_effect=delayed):
                     with self.assertRaisesRegex(
-                        self.transport.SearxngHttpTransportError, "provider timeout"
+                        self.transport.SearxngHttpTransportError, "provider failed"
                     ):
                         self.transport.run_searxng_http_transport_process(
                             transport_tests.request(),
@@ -255,8 +270,8 @@ class WindowsHTTPTransportContractTests(unittest.TestCase):
             self.assertRaises(self.transport.SearxngHttpTransportError) as raised,
         ):
             self.transport.run_searxng_http_transport_process(transport_tests.request(), timeout=1)
-        self.assertEqual(raised.exception.failure_code, "transport_failed")
-        self.assertEqual(str(raised.exception), "provider network failure")
+        self.assertEqual(raised.exception.failure_code, "provider_failed")
+        self.assertEqual(str(raised.exception), "provider failed")
         self.assertEqual(popen.call_count, 1)
         self.assertEqual(process.communicate_inputs, [])
 

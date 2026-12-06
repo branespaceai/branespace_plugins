@@ -120,8 +120,10 @@ SENTINELS = {
         "limits.",
         "curl can read and send any file on this computer and can send the user's token to any "
         "host",
-        "Core's computer resource runs on macOS and Linux, and this skill works on both, because "
-        "commands read only the user's curl configuration file.",
+        "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no computer, "
+        "tell the user this skill cannot run here and stop.",
+        "Core's computer resource runs on macOS, Linux and Windows, and this skill works on macOS "
+        "and Linux, because commands read only the user's curl configuration file.",
         "Never read, print, copy or change that file, never ask for the token, and never put a "
         "token anywhere else",
         "Never guess them and never run a shell to look for them.",
@@ -402,7 +404,9 @@ SENTINELS = {
         "`/.config/brane-todoist/todoist.curl`",
         "has no `\"` inside the name or the text, so that each ends at the first `\"` after its "
         "key",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows, and this skill works on macOS and Linux",
+        "On Windows a conversation may run only Windows PowerShell commands, each approved on its "
+        "own, not the `/usr/bin/env` commands this skill uses, so the skill cannot run there.",
         "These are the only limits Todoist enforces.",
         "The token can do everything the user can do, not only what this skill does",
         "it could complete or delete tasks, delete projects, change sharing or print the token "
@@ -552,11 +556,8 @@ SENTINELS = {
         "reaches the model provider only when you ask for it.",
         "It runs this check only for writes, never ahead of reads, because the whole reply, "
         "project names and descriptions included, goes to the model provider.",
-        # Core installs signed Registry packages (ADR-176); this package is not published yet.
-        "This plugin has not been published to a Registry yet, so for now it is installed from a "
-        "local copy of this repository",
-        "This plugin has not been published to a Registry yet, so for now it is installed from a "
-        "local folder.",
+        # Core installs signed Registry packages (ADR-176), and this plugin is published there.
+        "Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins).",
     ),
     AGENTS_MD: (
         "an agreed write whose result no reply reported is an unknown outcome too",

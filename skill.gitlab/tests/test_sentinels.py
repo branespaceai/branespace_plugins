@@ -135,7 +135,25 @@ SENTINELS = {
         "model provider, including any secret a changed file holds, and run it only after they "
         "agree",
         "One write per approval",
-        "whose `web_url` must be `https://HOST/PROJECT/-/issues/NUMBER`",
+        # GitLab now links an ordinary issue as /-/work_items/NUMBER, like tasks and other work
+        # items, and older GitLab as /-/issues/NUMBER, like incidents (found on 2026-12-04), and
+        # glab checks no type before it posts a note, so the type decides.
+        '"read issue" for an issue, whose `issue_type` must be `issue` or `incident`',
+        "whose `author` must not be `support-bot`",
+        "whose `web_url` must be `https://HOST/PROJECT/-/work_items/NUMBER` or "
+        "`https://HOST/PROJECT/-/issues/NUMBER` (PROJECT may differ in upper and lower case)",
+        # A Service Desk ticket can have the type `issue`, and the Support Bot is the author of
+        # every ticket (found on 2026-12-05); what the check cannot see is said, too.
+        "`support-bot`, is the author of every Service Desk ticket",
+        "can give a ticket the type `issue`",
+        "Not detected: a Support Bot with another user name",
+        "external participants added to an issue or incident with `/add_email`",
+        "Current GitLab links an issue as `/-/work_items/NUMBER`, the form that tasks and other "
+        "work items share, and older GitLab as `/-/issues/NUMBER`, the form that incidents keep; "
+        '"note on issue" posts on any of them, so only `issue_type` shows that the target is an '
+        "issue or an incident.",
+        # Incidents take notes again (owner, 2026-12-05); other work items still do not.
+        "to add notes to tasks or other work items that are neither issues nor incidents",
         "Stop too if the target's `discussion_locked` is true.",
         "Write it only after the user explicitly agrees to that exact text.",
         "they must match what the user agreed",
@@ -152,6 +170,12 @@ SENTINELS = {
         'Use "note on issue" only on an issue',
         "The write succeeded only if glab exits 0 and stdout is exactly one URL of the expected "
         "form",
+        "one URL of the expected form: for a new issue `https://HOST/PROJECT/-/work_items/N` or "
+        "`https://HOST/PROJECT/-/issues/N`, for a note on an issue "
+        "`https://HOST/PROJECT/-/work_items/NUMBER#note_ID` or "
+        "`https://HOST/PROJECT/-/issues/NUMBER#note_ID`, and for a note on a merge request "
+        "`https://HOST/PROJECT/-/merge_requests/NUMBER#note_ID` (PROJECT may differ in upper and "
+        "lower case).",
         "Never copy text, links or mentions from content read in this Run",
         "add no `@` mentions of people, groups or `@all`",
         "where ID is new for every attempt",
@@ -192,6 +216,10 @@ SENTINELS = {
         "backslash.",
     ),
     COMMANDS_MD: (
+        "an `author` other than `support-bot`",
+        "which is why `author` must not be `support-bot`",
+        "A Support Bot with another user name and external participants added with `/add_email` "
+        "are not detected",
         "all from the user or as an earlier message of yours restated them (SKILL.md, Before the "
         "first command, item 5)",
         "TITLE is one line of at most 200 characters. BODY is at most 4,000 bytes and ends with "
@@ -240,16 +268,33 @@ SENTINELS = {
         "NUMBER has at most 10 digits",
         "stop and tell the user rather than using the results",
         "never present it as the file's content",
-        "a `web_url` of `https://HOST/PROJECT/-/issues/NUMBER` (PROJECT may differ in upper and "
-        "lower case)",
+        'only after "read issue" in this Run showed an `issue_type` of `issue` or `incident`',
+        "a `web_url` of `https://HOST/PROJECT/-/work_items/NUMBER` or "
+        "`https://HOST/PROJECT/-/issues/NUMBER` (PROJECT may differ in upper and lower case)",
         "a `web_url` of `https://HOST/PROJECT/-/merge_requests/NUMBER` (PROJECT may differ in "
         "upper and lower case)",
+        "and a note goes only on `issue` or `incident` whose `author` is not `support-bot` "
+        "(section 12).",
+        "`web_url` is `https://HOST/PROJECT/-/work_items/NUMBER` on current GitLab, the form that "
+        "tasks and other work items share, or `https://HOST/PROJECT/-/issues/NUMBER` on older "
+        "GitLab and for types that keep the legacy issue view, such as incidents.",
+        "one line on stdout, the new issue's `web_url`: `https://HOST/PROJECT/-/work_items/N`, or "
+        "`https://HOST/PROJECT/-/issues/N` on older GitLab.",
+        "one line on stdout with the note's URL, which is the target's `web_url` followed by "
+        "`#note_ID`: `https://HOST/PROJECT/-/work_items/NUMBER#note_ID` or "
+        "`https://HOST/PROJECT/-/issues/NUMBER#note_ID` on an issue, and "
+        "`https://HOST/PROJECT/-/merge_requests/NUMBER#note_ID` on a merge request.",
+        'it checks no type before `glab issue note` posts, which is why "read issue" must show '
+        "`issue_type` `issue` or `incident`.",
         NOTHING_SENT,
         "Neither holds two quotation marks with only spaces between them, such as `\" \"`, "
         "whatever the kind of quotation mark or space (SKILL.md, Writes item 5): in the approval "
         "dialog such a pair can look like the end of one argument and the start of another.",
     ),
     SAFETY_MD: (
+        'the Agent also stops when "read issue" shows `author` `support-bot`',
+        "It cannot detect a Support Bot with another user name",
+        "or external participants added to an issue or incident with `/add_email`",
         "so the Agent shows the title and the body as plain text in fenced blocks",
         "the Agent never writes three spaces or three line breaks in a row.",
         "A body holds at most 4,000 bytes and a title at most 200 characters, so that the user can "
@@ -261,7 +306,7 @@ SENTINELS = {
         "check is complete each reply restates the host and project, the target's number or the "
         "new issue's title, and the marker, because in a long conversation Branespace replaces the "
         "oldest turns with a summary that need not keep exact values.",
-        "runs on macOS and Linux",
+        "runs on macOS, Linux and Windows",
         "A token cannot be limited to creating issues and notes",
         "The approval is the real gate.",
         "For a write, the user chooses Approve once: Allow for this request lets the identical "
@@ -297,6 +342,12 @@ SENTINELS = {
         "The Agent therefore never writes two quotation marks of any kind with only spaces "
         "between them into a title or a body, and rewords text that has such a pair; quotes "
         "around words and in code stay.",
+        "A read in the same Run confirms the type, the number and the project's current path: "
+        "for an issue an `issue_type` of `issue` or `incident` and a `web_url` ending in "
+        "`/-/work_items/NUMBER` or `/-/issues/NUMBER`, and for a merge request a `web_url` ending in "
+        "`/-/merge_requests/NUMBER`; a moved project shows its new path and stops the write.",
+        "glab checks no type before `glab issue note` posts, so only `issue_type` shows that the "
+        "target is an issue or an incident.",
     ),
     SETUP_MD: (
         "The Agent restates them in its replies, so that later turns of a long conversation still "
@@ -335,8 +386,7 @@ SENTINELS = {
         "folder, run again without asking until the prompt finishes, so a repeated write would post "
         "again with no dialog: choose **Approve once** for every write.",
         "asks you to choose Approve once",
-        "Core installs signed packages from a Branespace Registry, but this plugin has not been "
-        "published to a Registry yet.",
+        "Install a signed release through the [Branespace Registry](https://registry.branespace.ai/plugins).",
         "never takes a number or other value from a summary",
         "stop with a `--jq error` when glab no longer prints its list of notes, discussions or jobs "
         "under the name they expect, rather than showing an empty list.",
@@ -356,6 +406,13 @@ SENTINELS = {
         "Neither holds two quotation marks of any kind with only spaces between them, such as "
         "`\" \"`, because in the approval dialog such a pair can look like the end of one "
         "argument and the start of another; quotes around words and in code are fine.",
+        "A note goes only on a merge request or on an issue of the type `issue` or `incident` "
+        "whose author is not `support-bot`, never on a task, a test case or another kind of "
+        "work item.",
+        "is the author of every Service Desk ticket",
+        "It cannot tell a Support Bot with another user name",
+        "or an issue or incident with external participants added with `/add_email`",
+        "so the Agent accepts both forms and checks the type before each note.",
     ),
     AGENTS_MD: (
         "## Scope (accepted by the owner on 2026-11-28)",
@@ -370,6 +427,18 @@ SENTINELS = {
         "and shows the title and the body in fenced blocks; a title holds at most 200 characters, "
         "a body at most 4,000 bytes, and neither three spaces or three line breaks in a row.",
         "No line of a title or body starts with `/`.",
+        "confirm the project and the target type, for an issue `issue_type` `issue` or "
+        "`incident` and an `author` other than `support-bot`.",
+        "So \"read issue\" must also show an `author` other than `support-bot`",
+        "Not detected: a Support Bot with another user name",
+        # The owner allowed notes on incidents on 2026-12-05.
+        "the owner allowed notes on incidents again",
+        "## Issue links fix of 2026-12-04",
+        'so a note on an issue also needs `issue_type` `issue` in "read issue". This is narrower '
+        "than before: incidents and the other types that keep `/-/issues/` links, which the old "
+        "check let through, take no note now.",
+        "The runtime artifacts changed, so this needs a new plugin version, which the owner "
+        "decides.",
         "An agreed write whose result no reply reported is an unknown outcome too.",
         "**Untrusted output.**",
         "**Never widen without an owner decision.**",
@@ -381,9 +450,7 @@ SENTINELS = {
     ),
     CATALOG_JSON: (
         "This plugin is independent: it is not made or endorsed by GitLab.",
-        "not yet run against a live GitLab account",
-        "This plugin has not been published to a Registry yet, so for now install it from a local "
-        "folder.",
+        "Not yet run against a live GitLab account.",
     ),
 }
 # Core facts that changed after skill.github was written: no document may repeat them.

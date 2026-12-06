@@ -47,7 +47,7 @@ class ManifestTests(unittest.TestCase):
     def test_identity_follows_first_party_conventions(self) -> None:
         self.assertEqual(self.manifest["id"], PLUGIN_ID)
         self.assertEqual(self.manifest["name"], "Firecrawl (curl)")
-        self.assertEqual(self.manifest["version"], "0.1.0")
+        self.assertEqual(self.manifest["version"], "0.2.0")
         self.assertEqual(self.manifest["type"], "skill")
 
     def test_project_version_matches_the_manifest(self) -> None:
@@ -122,11 +122,11 @@ class CatalogTests(unittest.TestCase):
 
     def test_sidecar_is_honest_about_scope_and_platform(self) -> None:
         raw = json.loads(read_text(CATALOG_JSON))
-        self.assertIn("(R&D)", raw["summary"])
         for text in (raw["summary"], raw["description"]):
             self.assertEqual(_hidden_characters(text), [])
-            for phrase in ("Firecrawl", "curl"):
-                self.assertIn(phrase, text)
+        self.assertIn("Firecrawl", raw["description"])
+        for phrase in ("Firecrawl", "curl"):
+            self.assertIn(phrase, raw["description"])
         description = raw["description"]
         for phrase in (
             "your own Firecrawl API key",
@@ -140,8 +140,10 @@ class CatalogTests(unittest.TestCase):
             "treats them as untrusted data",
             "target URLs and queries go to Firecrawl",
             "selected model provider",
-            "runs on macOS and Linux",
-            "not yet run against the live Firecrawl API",
+            "which runs on macOS, Linux and Windows; the skill works on macOS and Linux",
+            "but not on Windows, where a conversation may run only Windows PowerShell commands",
+            "not the /usr/bin/env commands this skill uses",
+            "Not yet run against the live Firecrawl API",
         ):
             self.assertIn(phrase, description)
 

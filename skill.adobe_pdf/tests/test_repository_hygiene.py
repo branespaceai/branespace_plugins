@@ -117,14 +117,21 @@ class WordingTests(unittest.TestCase):
 
     def test_computer_resource_platforms_are_stated_plainly(self) -> None:
         # Owner update 2026-10-01: Core's computer resource runs on macOS and Linux; this
-        # skill is untested on Linux, whose tested runtime lacks /usr/bin/python3.
+        # skill is untested on Linux, whose tested runtime lacks /usr/bin/python3. (Corrected
+        # 2026-12-05: Core has had a Windows computer resource since 2026-10-13; since
+        # 2026-12-02 a conversation there may run Windows PowerShell commands, each approved on
+        # its own, but not the `/usr/bin/env` commands this skill uses.)
         for path in (README_MD, SKILL_MD, SAFETY_MD, AGENTS_MD):
             text = " ".join(read_text(path).split())
-            self.assertIn("Core's computer resource runs on macOS and Linux", text, path.name)
-            self.assertIn("the distribution's", text, path.name)
-            self.assertIn("untested", text, path.name)
+            for phrase in (
+                "Core's computer resource runs on macOS, Linux and Windows",
+                "on Windows a conversation may run only Windows PowerShell commands",
+                "the distribution's",
+                "untested",
+            ):
+                self.assertIn(phrase, text, path.name)
         catalog = " ".join(read_text(CATALOG_JSON).split())
-        self.assertIn("Core provides on macOS and Linux", catalog)
+        self.assertIn("Core provides on macOS, Linux and Windows", catalog)
         stale = ("macOS-" + "only", "only on " + "macOS", "no computer resource for " + "Linux")
         stale += ("until a computer resource exists",)
         for path in DOCUMENTS:

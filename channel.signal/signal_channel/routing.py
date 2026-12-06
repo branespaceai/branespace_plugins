@@ -82,6 +82,23 @@ class IncomingText:
     text: str
 
 
+def may_be_note_to_self(params: object, account: str) -> bool:
+    """Whether a notification could be this account's own Note to Self, checked cheaply on
+    the plugin's thread that reads signal-cli's output. Receipts, typing, other people's
+    messages and transcripts of messages sent to others are dropped there, so a burst of
+    them cannot fill RpcClient's bounded notification queue and end intake.
+    `admit_message` still checks everything."""
+    result = params.get("result") if type(params) is dict else None
+    envelope = result.get("envelope") if type(result) is dict else None
+    sync = envelope.get("syncMessage") if type(envelope) is dict else None
+    sent = sync.get("sentMessage") if type(sync) is dict else None
+    return (
+        type(sent) is dict
+        and envelope.get("sourceUuid") == account
+        and sent.get("destinationUuid") == account
+    )
+
+
 def _sent_message(params: object, *, route: Route, number: str | None) -> dict:
     """The sent transcript of a message this account wrote to itself, or a rejection."""
     if (

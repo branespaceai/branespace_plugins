@@ -36,6 +36,30 @@ _DEVICE_WORDING = re.compile("(?i)" + "this" + " " + "mac" + r"\b")
 # Stale platform claims, such as those in test_stale_platform_phrases_are_caught. Only the
 # canonical "works only on macOS today" may remain.
 _STALE_PLATFORM = re.compile("macOS" + "-only|(?<!works )only on " + "macOS" + r"\b")
+# On Windows, Core's conversation computer plan admits only the Windows PowerShell that the user
+# selected, each command approved on its own (Core: computer_executions/approvals/
+# shell_selection.py, conversation_computer_plan and requires_individual_command_review), so the
+# skill's /usr/bin/env commands cannot run there. The owner approved this wording on 2026-12-05.
+_WINDOWS = (
+    "Core's computer resource runs on macOS, Linux and Windows, but on Windows a conversation may"
+    " run only Windows PowerShell commands, each approved on its own, not the `/usr/bin/env`"
+    " commands this skill uses, so the skill cannot run there."
+)
+# Claims that Core's computer resource stops at macOS and Linux, or that every Web Shell
+# conversation admits /usr/bin/env, built from fragments so that this file does not match them.
+_STALE_WINDOWS = re.compile(
+    "|".join(
+        (
+            re.escape("resource runs on " + "macOS and Linux"),
+            re.escape("Windows has " + "none"),
+            re.escape("one on " + "macOS and Linux"),
+            re.escape("local_linux" + "`), but"),
+            re.escape("conversations " + "do)"),
+            re.escape("conversations " + "admit."),
+            re.escape("plan " + "admits."),
+        )
+    )
+)
 
 
 def _walk(directory: Path):
@@ -106,14 +130,24 @@ class WordingTests(unittest.TestCase):
             self.assertIn("works only on macOS today", text, path.name)
             self.assertIn("gog run by Branespace cannot read its saved sign-in", text, path.name)
         for path in (README_MD, SKILL_MD, SAFETY_MD):
-            self.assertIn(
-                "computer resource runs on macOS and Linux", normalized(read_text(path)), path.name
-            )
-        self.assertIn("Core provides one on macOS and Linux", read_text(CATALOG_JSON))
+            self.assertIn(_WINDOWS, normalized(read_text(path)), path.name)
+        self.assertIn(
+            "If the plan admits only a shell, such as Windows PowerShell or `/bin/sh`, or no"
+            " computer, tell the user this skill cannot run here and stop.",
+            normalized(read_text(SKILL_MD)),
+        )
+        self.assertIn(
+            "Core provides one on macOS, Linux and Windows, but on Windows a conversation may run"
+            " only Windows PowerShell commands, each approved on its own, not the /usr/bin/env"
+            " commands this skill uses, and on Linux gog run by Branespace cannot read its saved"
+            " sign-in, so the skill works only on macOS today.",
+            read_text(CATALOG_JSON),
+        )
         requirements = normalized(section(read_text(README_MD), "## Requirements"))
         self.assertIn(
-            "and Linux (`ai.branespace.provider.computer.local_linux`), but this skill works only"
-            " on macOS today (see [Platforms](#platforms)).",
+            "Linux (`ai.branespace.provider.computer.local_linux`) and Windows"
+            " (`ai.branespace.provider.computer.local_windows`, an R&D candidate), but this skill"
+            " works only on macOS today (see [Platforms](#platforms)).",
             requirements,
         )
         # Every file, including AGENTS.md and the tests, whose own patterns are built from
@@ -121,6 +155,7 @@ class WordingTests(unittest.TestCase):
         for path in _files():
             text = normalized(read_text(path))
             self.assertNotRegex(text, _STALE_PLATFORM, path.relative_to(ROOT).as_posix())
+            self.assertNotRegex(text, _STALE_WINDOWS, path.relative_to(ROOT).as_posix())
 
     def test_stale_platform_phrases_are_caught(self) -> None:
         for text in (
@@ -131,6 +166,19 @@ class WordingTests(unittest.TestCase):
         ):
             self.assertRegex(text, _STALE_PLATFORM, text)
         self.assertNotRegex("so this skill works only on " + "macOS today.", _STALE_PLATFORM)
+        # Claims that leave out Core's Windows computer resource, which Core has had since
+        # 2026-10-13 (corrected 2026-12-05).
+        for text in (
+            "Core's computer resource runs on " + "macOS and Linux, but on Linux gog",
+            "Core's computer resource runs on " + "macOS and Linux; Windows has " + "none yet.",
+            "Core provides one on " + "macOS and Linux, but on Linux",
+            "and Linux (`ai.branespace.provider.computer.local_linux" + "`), but this skill",
+            "executable `/usr/bin/env` (Web Shell conversations " + "do).",
+            "the exact executable that Web Shell conversations " + "admit. Channel routes",
+            "the exact executable the Web Shell computer plan " + "admits. It runs",
+        ):
+            self.assertRegex(text, _STALE_WINDOWS, text)
+        self.assertNotRegex(_WINDOWS, _STALE_WINDOWS)
 
 
 if __name__ == "__main__":

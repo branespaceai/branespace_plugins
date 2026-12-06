@@ -77,7 +77,19 @@ check and the exact-model compatibility receipt. Read current loaded instances
 before preparation and dispatch. Require the exact LLM instance and an explicit
 `capabilities.trained_for_tool_use` value of true for each tool request. Native
 function messages carry Core's settled exchange. Keep Engine instructions separate
-from exchange data and return at most one native proposal to Core.
+from exchange data and return at most one native proposal to Core. A request
+never ends with an assistant message: after a rejected proposal's observation the
+fixed user turn `CONTINUE_AFTER_EXCHANGE` follows (added 2026-12-05, as in
+`provider.openrouter`).
+
+## Audit changes
+
+- 2026-12-04: When the model list read (`catalog.model_instances`) that comes
+  before every inference and embedding request timed out or could not connect,
+  most often because LM Studio was not running, the failure was the uncertain
+  `timeout` or `transport_failed`, although nothing had been sent. It is now
+  `provider_unavailable`; other failures of that read keep their codes.
+  `tests/test_runtime.py` checks both cases.
 
 ## Verification
 

@@ -150,19 +150,19 @@ never uses a shell.
   together with the user's ID, and tells the user what it found. It runs that
   check first when the user asks for the write again, and until the check is
   complete each reply restates the write's date, its target, its marker and
-  any task ID from ClickUp's reply, because Branespace passes on only the
-  newest turns. Branespace does not give the Agent today's date, so the Agent
-  asks the user for the write's date when it does not know it. For a new task
-  it reads the task by the ID in ClickUp's reply when the reply held one, and
-  otherwise the List's tasks created since the day before the write, a date it
-  states with the marker so that every later check uses the same window; that
-  check cannot see a new task that an automation moved to another List or
-  archived. When task pages are too large, the check reads only the tasks
-  created up to the end of the day after the write's date, and the Agent asks
-  the user to confirm that date before it reports the write as probably not
-  saved and before any repeat, unless the user already confirmed or gave it in
-  this conversation. A refusal with ClickUp's error body (HTTP 400, 401, 403
-  or 404) is not unknown: nothing was saved (inferred). Only on the user's
+  any task ID from ClickUp's reply, because a later turn may see older turns
+  only as a summary. Branespace does not give the Agent today's date, so the
+  Agent asks the user for the write's date when it does not know it. For a new
+  task it reads the task by the ID in ClickUp's reply when the reply held one,
+  and otherwise the List's tasks created since the day before the write, a
+  date it states with the marker so that every later check uses the same
+  window; that check cannot see a new task that an automation moved to another
+  List or archived. When task pages are too large, the check reads only the
+  tasks created up to the end of the day after the write's date, and the Agent
+  asks the user to confirm that date before it reports the write as probably
+  not saved and before any repeat, unless the user already confirmed or gave
+  it in this conversation. A refusal with ClickUp's error body (HTTP 400, 401,
+  403 or 404) is not unknown: nothing was saved (inferred). Only on the user's
   explicit request does the Agent prepare a new review, with a new marker. A
   write that timed out can still land later, so the Agent checks again right
   before any repeat the user asks for.
@@ -237,12 +237,14 @@ the model provider, so the user denies anything outside the exact shapes.
 
 ## Platform limits
 
-Core's computer resource runs on macOS and Linux, and this skill works on
-both: the Agent's commands read only the curl configuration file and need no
-keyring or terminal. The forms need curl 7.83.0 or newer; Ubuntu 22.04 ships
-7.81.0, which is too old, and before 8.4.0 `--max-filesize` stops only
-responses whose size is known in advance. Branespace runs curl without the
-user's proxy and certificate variables, so the skill does not work on a
-network that allows web traffic only through a proxy. Windows has no
-Branespace computer resource. None of this has been run against a live
-ClickUp account.
+Core's computer resource runs on macOS, Linux and Windows, and this skill
+works on macOS and Linux: the Agent's commands read only the curl
+configuration file and need no keyring or terminal. The forms need curl 7.83.0
+or newer; Ubuntu 22.04 ships 7.81.0, which is too old, and before 8.4.0
+`--max-filesize` stops only responses whose size is known in advance.
+Branespace runs curl without the user's proxy and certificate variables, so
+the skill does not work on a network that allows web traffic only through a
+proxy. On Windows a conversation may run only Windows PowerShell commands,
+each approved on its own, not the `/usr/bin/env` commands this skill uses, so
+the skill cannot run there. None of this has been run against a live ClickUp
+account.

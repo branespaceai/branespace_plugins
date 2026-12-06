@@ -104,13 +104,13 @@ file (exit code 11), and always right after section 1's check before
 converting:
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["FFMPEG", "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist", "file", "-t", "600", "-i", "INPUT", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "WAV"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["FFMPEG", "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,ogg,wav,w64,mp3,flac,aac,loas,ac3,eac3,dts,dtshd,truehd,mlp,aiff,caf,au,voc,sox,amr,amrnb,amrwb,qcp,dss,gsm,g722,avi,asf,xwma,flv,mpeg,mpegts,mxf,dv,nut,wtv,nuv,wv,ape,tta,tak,mpc,mpc8,shn,dsf,iff,oma,vqf,qoa,lc3,iamf,ircam,nistsphere", "-t", "600", "-i", "INPUT", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "WAV"], "cwd": "WORK_DIR"}
 ```
 
 A filled-in example:
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["/opt/homebrew/bin/ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist", "file", "-t", "600", "-i", "/Users/alice/Recordings/team-call.m4a", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "/Users/alice/Recordings/team-call.16k.wav"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["/opt/homebrew/bin/ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,ogg,wav,w64,mp3,flac,aac,loas,ac3,eac3,dts,dtshd,truehd,mlp,aiff,caf,au,voc,sox,amr,amrnb,amrwb,qcp,dss,gsm,g722,avi,asf,xwma,flv,mpeg,mpegts,mxf,dv,nut,wtv,nuv,wv,ape,tta,tak,mpc,mpc8,shn,dsf,iff,oma,vqf,qoa,lc3,iamf,ircam,nistsphere", "-t", "600", "-i", "/Users/alice/Recordings/team-call.m4a", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "/Users/alice/Recordings/team-call.16k.wav"], "cwd": "WORK_DIR"}
 ```
 
 What the options do, from FFmpeg's documentation:
@@ -121,6 +121,21 @@ What the options do, from FFmpeg's documentation:
 - `-protocol_whitelist file` allows only the `file` protocol for this
   input, so ffmpeg is documented to refuse a network address that a crafted
   file names (not tested here).
+- `-format_whitelist` with the list shown lets ffmpeg open INPUT only as
+  one of 54 audio and video formats: MP4, MOV, M4A, M4B and 3GP; Matroska
+  and WebM; Ogg and Opus; WAV, RF64 and Wave64; MP3 and MP2; FLAC; AAC and
+  LATM; AC-3, E-AC-3, DTS, TrueHD and MLP; AIFF; CAF; Sun AU; Creative
+  Voice; SoX; AMR; Qualcomm PureVoice; Olympus DSS dictation; GSM; G.722;
+  AVI; WMA, WMV and xWMA; FLV; MPEG program and transport streams, VOB and
+  M2TS; MXF; DV; NUT; WTV; NuppelVideo; WavPack; Monkey's Audio; TTA; TAK;
+  Musepack; Shorten; DSF and DSDIFF; ATRAC; TwinVQ; QOA; LC3; IAMF; IRCAM;
+  NIST SPHERE. Any other format is refused with
+  `Format not on whitelist`. That includes the formats that make ffmpeg
+  open other files: FFmpeg's concat script, through which a file named like
+  a recording could make ffmpeg read another local recording instead
+  (tested with ffmpeg 9.1 on 2026-12-04), HLS and DASH playlists, image
+  sequences and IMF packages. Each listed format reads only INPUT itself;
+  MOV's references to other files stay off, as they are by default.
 - `-t 600`, before `-i`, reads at most the first 600 seconds of INPUT.
 - `-vn` leaves out video; `-ac 1`, `-ar 16000` and `-c:a pcm_s16le` make a
   mono, 16 kHz, 16-bit WAV, the format of the conversion in whisper.cpp's
@@ -326,6 +341,7 @@ Branespace.
 | whisper-cli 11, stderr has `failed to open` and `for writing` | whisper-cli processed the audio but could not create TRANSCRIPT, for example because OUT_DIR is not writable. | Tell the user; another OUT_DIR needs a new section 1 check. |
 | ffmpeg 0, no output | Converted: WAV holds at most the first 600 seconds of INPUT's audio. | Run section 3 with WAV as AUDIO. |
 | ffmpeg not 0, stderr says that WAV already exists | `-n` stopped ffmpeg before it wrote anything. | Never overwrite: ask the user for another STEM. |
+| ffmpeg not 0, stderr has `Format not on whitelist` | INPUT is not in one of the formats "convert" opens, or it is a crafted file that would make ffmpeg read other files; nothing was written. | Tell the user that this skill cannot convert the file. Never run ffmpeg on it in another form. |
 | ffmpeg not 0, any other error | ffmpeg could not read INPUT or write WAV, for example a file without an audio track; it may have left a partial WAV. | Tell the user what stderr says; never transcribe a partial WAV. |
 | 127, stderr starts with `env:` on macOS or `/usr/bin/env:` on Linux and ends with `No such file or directory` | WHISPER or FFMPEG is not the program's path. | Ask the user for the output of `command -v whisper-cli` or `command -v ffmpeg` from their own terminal. |
 | 126, stderr starts with `env:` on macOS or `/usr/bin/env:` on Linux and ends with `Permission denied` | WHISPER or FFMPEG is not an executable file, for example a folder. | Ask the user for the output of `command -v whisper-cli` or `command -v ffmpeg` from their own terminal. |

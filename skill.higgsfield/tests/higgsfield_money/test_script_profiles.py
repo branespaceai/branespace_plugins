@@ -239,7 +239,7 @@ class ProfileDataTests(ProfileCase):
             self.assertEqual(sorted(json.loads(EXAMPLES[name])), KEYS[name], name)
 
     def test_module_constants(self):
-        self.assertEqual(self.profiles.VERSION, "0.1.0")
+        self.assertEqual(self.profiles.VERSION, "0.2.0")
         self.assertEqual(self.profiles.SWITCH, SWITCH)
         self.assertEqual(self.profiles.MAX_BODY, 32768)
         self.assertEqual(self.profiles.PRICE_DATE, "2026-10-15")

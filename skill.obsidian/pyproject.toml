@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-obsidian"
-version = "0.1.0"
+version = "0.2.0"
 description = "Branespace Obsidian vault skill that reads one local vault with find, grep, wc and head (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

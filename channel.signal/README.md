@@ -1,6 +1,6 @@
 # Branespace Signal channel
 
-`ai.branespace.channel.signal` 0.2.0 is a standalone R&D plugin for talking to a
+`ai.branespace.channel.signal` 0.3.0 is a standalone R&D plugin for talking to a
 Branespace Agent from your own Signal **Note to Self**, including one-use phone
 approvals. It runs on macOS, Linux and Windows. It is based on the Signal channel
 demo 0.1.0 and Accepted ADR-170, and follows the iMessage and WhatsApp channel
@@ -221,13 +221,13 @@ python3.14 -B -m unittest discover -s tests -t .
 ruff check signal_channel tests
 ```
 
-The plugin has 123 focused tests: routing and admission, JSON-RPC framing, session
+The plugin has 125 focused tests: routing and admission, JSON-RPC framing, session
 custody, linking, the QR encoder (checked against ISO/IEC 18004 tables and
 symbols captured from macOS CoreImage, and read back by CoreImage on macOS),
 native setup per platform, signal-cli discovery and identity per platform,
 device storage per platform and provider contracts. They run a signal-cli double
 as a real subprocess; no test runs signal-cli, contacts Signal or reads real
-keys. All 123 pass on macOS; on Linux 122 pass and the macOS-only QR read-back is
+keys. All 125 pass on macOS; on Linux 124 pass and the macOS-only QR read-back is
 skipped. The Windows branches (the java.exe launcher, `PATH` and `JAVA_HOME`
 discovery, the mixed-release refusal, setup hints, the state folder, junctions,
 device removal while a lock file is open, and the page opener and its probe) are

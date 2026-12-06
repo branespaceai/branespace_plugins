@@ -2,7 +2,7 @@
 
 An independent Branespace provider for Core's exact high-risk `web.search.v1`
 contract, backed by Tavily's Search API. This plugin is not made or endorsed by
-Tavily. It is an R&D candidate, version 0.1.0, and it has not been run against a
+Tavily. It is an R&D candidate, version 0.2.0, and it has not been run against a
 live Tavily account: its tests use synthetic responses shaped like Tavily's
 documented ones and never contact Tavily.
 
@@ -102,18 +102,10 @@ stores or returns it.
 
 Under ADR-148, the standard Agent profile uses the chat model provider's own
 Web-search route when it has one. Otherwise it uses an independent search
-provider only when exactly one is ready. To use Tavily Search next to another
-ready independent provider, select it explicitly in a custom Profile.
-
-Known limitation: when two or more independent Web-search providers are ready
-(for example Brave Search and Tavily Search) and the chat model's own provider
-has no Web search, Core's onboarding currently cannot build the default Agent
-profile. Each Onboarding Wizard run stops with `runtime_composition_unavailable`
-("Core could not assemble the default Agent profile"), instead of leaving search
-out as ADR-148 describes (Core
-`branespace/app/services/onboarding/agent_tool_selection.py`). This is a Core
-issue and the plugin does not work around it; until Core changes, keep only one
-independent search provider ready whenever you run the Onboarding Wizard.
+provider only when exactly one is ready. When two or more are ready (for
+example Brave Search and Tavily Search), onboarding leaves Web search out of
+the default Agent profile. To use Tavily Search next to another ready
+independent provider, select it explicitly in a custom Profile.
 
 ## Limits and failures
 
@@ -130,8 +122,28 @@ independent search provider ready whenever you run the Onboarding Wizard.
   `authentication_failed`; 403 `access_denied`; 404 `resource_unavailable`;
   429 (rate limit), 432 (key or plan limit), 433 (pay-as-you-go limit) and 434
   (flex-tier capacity) `rate_or_quota_limited`; 408 and 504 `timeout`; other
-  5xx `provider_unavailable`; anything else `transport_failed`. Error bodies
-  are never read.
+  5xx `provider_unavailable`; an interim 1xx status other than 100
+  `transport_failed`; any other status, and any redirect, `provider_failed`.
+  Error bodies are never read.
+- Only `timeout` and `transport_failed` are reported as an unknown outcome.
+  They are used when the 30-second deadline passes after the request was
+  handed to the HTTP child, when the connection fails with an error after it
+  was established, when the child exits abnormally after it was handed the
+  request, when Tavily answers 408 or 504, when it sends an interim 1xx
+  status (the child reads no further, so the final answer is never seen),
+  when an answer ends before its declared length or last chunk, and when a
+  2xx answer that only the connection's close ended does not decode, since a
+  cut answer ends the same way. With a declared length or chunked framing,
+  an answer that does not decode is `provider_failed`. Every other code is
+  definite: Tavily gave a final answer, or the call failed before any request
+  byte left the computer. A definite failure after Tavily answered can still
+  follow a search that ran and spent API credits, for example a 5xx, a
+  redirect (such as a 303 after a POST) or a 200 with no usable result; see
+  Cost. A refused or unreachable connection, or a failed TLS handshake, is
+  `provider_unavailable`; a local failure before sending is
+  `provider_failed`. A connection attempt that stalls until the deadline is
+  still reported as `timeout`, because the deadline is enforced from outside
+  the HTTP child.
 - A response without a `results` array is `provider_failed`; a response with
   no usable result is `resource_unavailable`. The plugin never falls back to
   Tavily's generated answer.

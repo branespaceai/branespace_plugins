@@ -75,7 +75,7 @@ class RegistrationTests(unittest.TestCase):
     def test_manifest_catalog_and_connection_declarations_are_coherent(self):
         value = manifest()
         self.assertEqual(
-            (value["id"], value["version"], value["name"]), (PLUGIN_ID, "0.1.1", "xAI (Grok)")
+            (value["id"], value["version"], value["name"]), (PLUGIN_ID, "0.2.0", "xAI (Grok)")
         )
         (connection_type,) = value["connection_types"]
         self.assertEqual(connection_type["id"], CONNECTION_TYPE)
@@ -87,7 +87,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertFalse(connection_type["settings_schema"]["additionalProperties"])
         catalog = json.loads((ROOT / "catalog.json").read_text())
         self.assertEqual(catalog["plugin_id"], PLUGIN_ID)
-        for disclosure in ("R&D candidate", "tool results", "not made or endorsed by xAI"):
+        for disclosure in ("Not yet run against", "tool results", "not made or endorsed by xAI"):
             self.assertIn(disclosure, catalog["description"])
         artifacts = set(value["runtime_artifacts"])
         package = {

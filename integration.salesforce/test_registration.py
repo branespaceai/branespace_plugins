@@ -37,7 +37,7 @@ class RegistrationTests(unittest.TestCase):
 
     def test_the_manifest_is_one_oauth_connection_type_with_a_vaulted_client_secret(self):
         self.assertEqual(MANIFEST["id"], "ai.branespace.integration.salesforce")
-        self.assertEqual(MANIFEST["version"], "0.1.0")
+        self.assertEqual(MANIFEST["version"], "0.2.0")
         self.assertEqual(MANIFEST["capabilities"], {"provides": [], "requires": []})
         self.assertEqual(MANIFEST["runtime_artifacts"], ["salesforce_mcp.py"])
         [connection] = MANIFEST["connection_types"]

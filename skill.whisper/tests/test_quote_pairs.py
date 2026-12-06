@@ -13,6 +13,7 @@ import unittest
 
 from tests.support import (
     CHECK_OPTION,
+    FORMAT_WHITELIST,
     LS,
     QUOTE_MARKS,
     README_MD,
@@ -70,11 +71,13 @@ def _requests(name: str) -> tuple[tuple[str, ...], ...]:
         ("WHISPER", "--model", "MODEL", "--language", "auto", "--duration", "600000",
          "--output-srt", "--output-file", f"{_FOLDER}/a", "--file", f"{_FOLDER}/{name}.wav"),
         ("FFMPEG", "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist",
-         "file", "-t", "600", "-i", f"{_FOLDER}/{name}.mp4", "-vn", "-ac", "1", "-ar", "16000",
-         "-c:a", "pcm_s16le", f"{_FOLDER}/a{WAV_SUFFIX}"),
+         "file", "-format_whitelist", FORMAT_WHITELIST, "-t", "600", "-i",
+         f"{_FOLDER}/{name}.mp4", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+         f"{_FOLDER}/a{WAV_SUFFIX}"),
         ("FFMPEG", "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-protocol_whitelist",
-         "file", "-t", "600", "-i", f"{_FOLDER}/a.mp4", "-vn", "-ac", "1", "-ar", "16000",
-         "-c:a", "pcm_s16le", f"{_FOLDER}/{name}{WAV_SUFFIX}"),
+         "file", "-format_whitelist", FORMAT_WHITELIST, "-t", "600", "-i",
+         f"{_FOLDER}/a.mp4", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+         f"{_FOLDER}/{name}{WAV_SUFFIX}"),
     )
 
 
