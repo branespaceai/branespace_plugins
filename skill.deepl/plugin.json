@@ -1,0 +1,31 @@
+{
+  "id": "ai.branespace.skill.deepl",
+  "name": "DeepL",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "deepl",
+      "description": "Translate text with DeepL's API through curl, run as approved computer commands with the user's own DeepL API key, and list DeepL's languages or check the account's character usage. Use when the user asks to translate text with DeepL, which languages DeepL supports, or how many DeepL characters are used or left. Every translation sends the user's text to DeepL and counts characters, so each one needs its own approval; before the first, the skill says what DeepL may keep: with a free key DeepL may store texts permanently and use them for training, so with one the Agent declines texts in which it recognises personal data. Sends only fixed request shapes to api-free.deepl.com for a free key or api.deepl.com for any other key; never uploads documents, never uses glossaries or DeepL Write and never changes the account. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/deepl/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/deepl/SKILL.md",
+    "skills/deepl/commands.md",
+    "skills/deepl/safety.md",
+    "skills/deepl/setup.md"
+  ]
+}
