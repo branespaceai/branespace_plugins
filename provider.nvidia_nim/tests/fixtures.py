@@ -87,6 +87,12 @@ def artifact(media_type="image/png"):
     }
 
 
+def reply(value, *, end_proven=True):
+    """What the transport returns for a 200: JSON for a value, or exact bytes."""
+    body = value if type(value) is bytes else json.dumps(value).encode()
+    return transport.NvidiaNimHttpResponse(body=body, end_proven=end_proven)
+
+
 def card(model=MODEL, **fields):
     return {
         "id": model,

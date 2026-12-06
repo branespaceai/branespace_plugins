@@ -58,6 +58,7 @@ class PackageTests(unittest.TestCase):
             "accepts a reply without `model`",
             "as the output token limit",
             "core's prepared requests never ask for more",
+            "only the connection's close ended it",
         ):
             self.assertTrue(disclosure in readme, f"missing disclosure: {disclosure}")
         for text in (readme, (ROOT / "catalog.json").read_text().lower()):

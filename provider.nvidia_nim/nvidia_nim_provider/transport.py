@@ -12,6 +12,7 @@ import sys
 import threading
 import urllib.request
 from contextlib import suppress
+from dataclasses import dataclass
 from time import monotonic
 from types import MappingProxyType
 
@@ -21,6 +22,9 @@ _HTTP_TRANSPORT_FRAME_HEADER = struct.Struct(">cQ")
 _HTTP_TRANSPORT_INPUT_LENGTH = struct.Struct(">Q")
 _HTTP_TRANSPORT_MAX_INPUT_BYTES = 32 * 1024 * 1024
 _HTTP_TRANSPORT_SUCCESS = b"S"
+# A 200 body whose end only the connection's close marked: no reached
+# Content-Length and no chunked terminator proved it, so a cut looks the same.
+_HTTP_TRANSPORT_SUCCESS_AT_CLOSE = b"C"
 _HTTP_TRANSPORT_TIMEOUT = b"T"
 _HTTP_TRANSPORT_HTTP_FAILURE = b"H"
 _HTTP_TRANSPORT_REQUEST_REJECTED = b"R"
@@ -64,6 +68,16 @@ class NvidiaNimHttpTransportError(RuntimeError):
         failure_code = value if known else "provider_failed"
         self.failure_code = failure_code
         super().__init__(_TRANSPORT_FAILURE_MESSAGES[failure_code])
+
+
+@dataclass(frozen=True, slots=True)
+class NvidiaNimHttpResponse:
+    """A 200 body, and whether its framing proved where the body ended."""
+
+    body: bytes
+    # False when only the connection's close ended the body. A cut body looks
+    # the same, so a body that does not decode then has an unknown outcome.
+    end_proven: bool
 
 
 class _TransportSpawnTimeout(Exception):
@@ -198,7 +212,7 @@ def run_nvidia_nim_http_transport_process(
     *,
     timeout: int | float,
     max_response_bytes: int = HTTP_DEFAULT_MAX_RESPONSE_BYTES,
-) -> bytes:
+) -> NvidiaNimHttpResponse:
     """Run one request in an owned process bounded by one absolute deadline."""
 
     timeout_seconds = _validated_timeout(timeout)
@@ -350,7 +364,7 @@ def _require_nvidia_nim_request(url: object, method: object) -> None:
         raise NvidiaNimHttpTransportError("transport_failed")
 
 
-def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
+def _parse_output(output: object, *, max_response_bytes: int) -> NvidiaNimHttpResponse:
     if type(output) is not bytes or len(output) < _HTTP_TRANSPORT_FRAME_HEADER.size:
         raise NvidiaNimHttpTransportError("provider_failed")
     status, body_length = _HTTP_TRANSPORT_FRAME_HEADER.unpack_from(output)
@@ -361,8 +375,8 @@ def _parse_output(output: object, *, max_response_bytes: int) -> bytes:
         or body_length > HTTP_MAX_RESPONSE_BYTES
     ):
         raise NvidiaNimHttpTransportError("provider_failed")
-    if status == _HTTP_TRANSPORT_SUCCESS:
-        return body
+    if status in (_HTTP_TRANSPORT_SUCCESS, _HTTP_TRANSPORT_SUCCESS_AT_CLOSE):
+        return NvidiaNimHttpResponse(body=body, end_proven=status == _HTTP_TRANSPORT_SUCCESS)
     if body:
         raise NvidiaNimHttpTransportError("provider_failed")
     try:
@@ -408,6 +422,7 @@ MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 SUCCESS = b"S"
+SUCCESS_AT_CLOSE = b"C"
 TIMEOUT = b"T"
 HTTP_FAILURE = b"H"
 REQUEST_REJECTED = b"R"
@@ -542,11 +557,22 @@ def read_body(response, max_response_bytes):
         if type(chunk) is not bytes:
             raise BodyInvalid
         if not chunk:
-            return b"".join(chunks)
+            break
         total_bytes += len(chunk)
         if total_bytes > max_response_bytes:
             raise BodyOversized
         chunks.append(chunk)
+    # read1 returns b"" at the end of the stream without raising IncompleteRead,
+    # so a body cut short of its Content-Length would pass as whole. A cut
+    # chunked body raises IncompleteRead itself.
+    missing = getattr(response, "length", None)
+    if type(missing) is int and missing > 0:
+        raise http.client.IncompleteRead(b"", missing)
+    # A reached Content-Length (0 included) or the chunked terminator proves the
+    # end. Otherwise only the connection's close ended the body, as a cut would.
+    if type(missing) is int or getattr(response, "chunked", None) is True:
+        return SUCCESS, b"".join(chunks)
+    return SUCCESS_AT_CLOSE, b"".join(chunks)
 
 def perform(payload):
     try:
@@ -571,7 +597,7 @@ def perform(payload):
                 return TIMEOUT, b""
             if response.status != 200:
                 return HTTP_FAILURE, b""
-            return SUCCESS, read_body(response, payload["max_response_bytes"])
+            return read_body(response, payload["max_response_bytes"])
     except TimeoutError:
         return TIMEOUT, b""
     except urllib.error.HTTPError as error:
@@ -612,6 +638,7 @@ raise SystemExit(main())
 __all__ = (
     "HTTP_DEFAULT_MAX_RESPONSE_BYTES",
     "HTTP_MAX_RESPONSE_BYTES",
+    "NvidiaNimHttpResponse",
     "NvidiaNimHttpTransportError",
     "run_nvidia_nim_http_transport_process",
 )

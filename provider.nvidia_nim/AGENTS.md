@@ -19,7 +19,13 @@ for function tools. Core is read-only for plugin work.
   environment, logs, errors, fixtures or tests.
 - Failures are closed `capability.provider_failure.v1` codes. Never pass a
   status, body, header, message, request ID or retry delay through, and never
-  retry. A 202 (pending) is `timeout`: the plugin never polls.
+  retry. A 202 (pending) is `timeout`: the plugin never polls. A 200 body cut
+  short, or one that does not decode when only the connection's close ended
+  it, is `transport_failed`; the child's frame says whether a length or
+  chunked framing proved the end. One cut stays unseen: http.client reads a
+  lone leading "0" left by a cut inside a zero-padded chunk size or
+  Content-Length as a real zero, so that cut counts as proven; the plugin does
+  not override http.client's private parsing for it.
 - No request ends with an assistant message. A rejected proposal goes back as
   a labelled user-role data message, every replayed call is answered at once
   by its tool message, and the codec refuses an unsettled proposal.

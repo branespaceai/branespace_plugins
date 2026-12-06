@@ -21,6 +21,7 @@ from fixtures import (
     connection,
     context,
     instruction_request,
+    reply,
     request,
     response,
     tool_call,
@@ -46,7 +47,7 @@ def prepare(payload, ctx):
 
 
 def infer(payload, ctx, raw=None, **transport):
-    options = transport or {"return_value": json.dumps(response() if raw is None else raw).encode()}
+    options = transport or {"return_value": reply(response() if raw is None else raw)}
     with patch.object(api, "run_nvidia_nim_http_transport_process", **options) as send:
         result = runtime.handle_model_infer(SimpleNamespace(payload=payload), ctx)
     return result, send

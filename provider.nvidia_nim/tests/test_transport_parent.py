@@ -155,7 +155,7 @@ class ParentTests(unittest.TestCase):
                         transport.run_nvidia_nim_http_transport_process(
                             nvidia_nim_request(), timeout=1, max_response_bytes=4
                         ),
-                        body,
+                        transport.NvidiaNimHttpResponse(body=body, end_proven=True),
                     )
                 else:
                     with self.assertRaises(transport.NvidiaNimHttpTransportError) as raised:

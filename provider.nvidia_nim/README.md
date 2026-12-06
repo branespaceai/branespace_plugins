@@ -240,11 +240,13 @@ guarantees. Nothing is truncated.
 
 The references document 200, 202, 400, 422 and 500 for most models, and some
 add 401, 402 and 429. A 202 means NVIDIA accepted the request and is still
-running it, to be polled by request ID. This plugin never polls: the outcome
-is unknown, so it is reported as `timeout` and never resent. The plugin reads
-no rate-limit header and passes no status, body, header or delay to Core. A
-request that may have run at NVIDIA is never sent twice. A failed model-list
-read shows only as a failed list; it never affects inference.
+running it, to be polled by request ID. This plugin never polls: the outcome is
+unknown, so it is reported as `timeout` and never resent. A reply cut short, or
+one that does not decode when only the connection's close ended it, is
+`transport_failed` for the same reason. The plugin reads no rate-limit header
+and passes no status, body, header or delay to Core. A request that may have
+run at NVIDIA is never sent twice. A failed model-list read shows only as a
+failed list; it never affects inference.
 
 ## Not provided
 

@@ -1,6 +1,5 @@
 """Account model listing and secretless options; no NVIDIA request is made."""
 
-import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -16,6 +15,7 @@ from fixtures import (
     connection,
     context,
     models,
+    reply,
 )
 
 from nvidia_nim_provider import api, catalog
@@ -26,9 +26,7 @@ QUERY = SimpleNamespace(schema_id="model.provider_account_catalog.query.v1", max
 
 
 def transported(value):
-    return patch.object(
-        api, "run_nvidia_nim_http_transport_process", return_value=json.dumps(value).encode()
-    )
+    return patch.object(api, "run_nvidia_nim_http_transport_process", return_value=reply(value))
 
 
 class CatalogTests(unittest.TestCase):
@@ -178,7 +176,7 @@ class CatalogTests(unittest.TestCase):
         for raw in (b'{"data":[],"data":[]}', b'{"value":NaN}', b"[]", b"\xff"):
             with (
                 self.subTest(raw=raw),
-                patch.object(api, "run_nvidia_nim_http_transport_process", return_value=raw),
+                patch.object(api, "run_nvidia_nim_http_transport_process", return_value=reply(raw)),
                 self.assertRaises(NvidiaNimProviderError),
             ):
                 catalog.model_cards(connection())
