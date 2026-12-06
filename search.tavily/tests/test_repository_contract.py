@@ -93,11 +93,15 @@ class RepositoryContractTests(unittest.TestCase):
             'branespace plugins enable ai.branespace.search.tavily --home "$BRANESPACE_DEV_HOME"',
             "leaves Web search out of",
             "select it explicitly in a custom Profile",
+            "can still follow a search that ran",
+            "only the connection's close ended",
         ):
             self.assertIn(statement, readme)
         self.assertNotIn("plugin management", readme)
+        self.assertNotIn("breaks after it was established", readme)
         agents = " ".join((REPOSITORY_ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
         self.assertIn("accepted by the owner on 2026-11-28", agents)
+        self.assertIn("the chat model's own provider has no search", agents)
 
 
 if __name__ == "__main__":
