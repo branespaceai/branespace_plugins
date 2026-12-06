@@ -1,15 +1,38 @@
 from __future__ import annotations
 
+import os
 import select
 import socket
+import ssl
+import struct
 import threading
 from contextlib import suppress
+from pathlib import Path
+
+# SO_LINGER on with a zero timeout: closing the socket sends RST, not FIN.
+_LINGER_RESET = struct.pack("HH" if os.name == "nt" else "ii", 1, 0)
 
 
 class RawHTTPStallServer:
-    """One-request loopback peer that stalls after receiving the request."""
+    """One-request loopback peer that stalls, resets or sends raw replies after the request.
 
-    def __init__(self) -> None:
+    With a certificate it speaks TLS, and after its replies it drops the TCP
+    connection without TLS's close_notify alert: a ragged close.
+    """
+
+    def __init__(
+        self,
+        *,
+        reset_after_request: bool = False,
+        replies: tuple[bytes, ...] = (),
+        certificate: tuple[Path, Path] | None = None,
+    ) -> None:
+        self._reset_after_request = reset_after_request
+        self._replies = replies
+        self._tls: ssl.SSLContext | None = None
+        if certificate is not None:
+            self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            self._tls.load_cert_chain(*certificate)
         self.request_received = threading.Event()
         self.peer_disconnected = threading.Event()
         self._completed = threading.Event()
@@ -47,7 +70,8 @@ class RawHTTPStallServer:
     def url(self, path: str = "/search") -> str:
         if self._port is None or not path.startswith("/"):
             raise AssertionError("raw HTTP stall server is not running")
-        return f"http://127.0.0.1:{self._port}{path}"
+        scheme = "http" if self._tls is None else "https"
+        return f"{scheme}://127.0.0.1:{self._port}{path}"
 
     def wait_for_request(self, timeout_seconds: float = 2.0) -> bool:
         return self.request_received.wait(timeout_seconds)
@@ -82,10 +106,18 @@ class RawHTTPStallServer:
             connection = self._accept()
             if connection is None:
                 return
+            if self._tls is not None:
+                connection = self._tls.wrap_socket(connection, server_side=True)
             self._connection = connection
             with connection:
                 self._read_request(connection)
                 self.request_received.set()
+                if self._reset_after_request:
+                    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, _LINGER_RESET)
+                    return
+                if self._replies:
+                    self._send_replies(connection)
+                    return
                 self._monitor_disconnect(connection)
         except BaseException as exc:
             if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
@@ -95,6 +127,21 @@ class RawHTTPStallServer:
         finally:
             self._connection = None
             self._completed.set()
+
+    def _send_replies(self, connection: socket.socket) -> None:
+        try:
+            for index, reply in enumerate(self._replies):
+                if index and self._stop.wait(0.1):
+                    return
+                connection.sendall(reply)
+        except OSError:
+            # The client may stop reading early, as after an interim answer.
+            self.peer_disconnected.set()
+            return
+        # A TCP shutdown ends the stream with FIN; over TLS it also skips the
+        # close_notify alert.
+        with suppress(OSError):
+            connection.shutdown(socket.SHUT_RDWR)
 
     def _accept(self) -> socket.socket | None:
         listener = self._listener
@@ -137,6 +184,10 @@ class RawHTTPStallServer:
 
     def _receive_when_readable(self, connection: socket.socket) -> bytes:
         while not self._stop.is_set():
+            # TLS may already hold decrypted bytes that select() cannot see.
+            pending = getattr(connection, "pending", None)
+            if pending is not None and pending():
+                return connection.recv(65536)
             readable, _, _ = select.select((connection,), (), (), 0.05)
             if readable:
                 return connection.recv(65536)

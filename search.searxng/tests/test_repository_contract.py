@@ -68,12 +68,16 @@ class RepositoryContractTests(unittest.TestCase):
         self.assertIn("not made or endorsed by the SearXNG project", readme)
         self.assertIn("has not been run against a real SearXNG instance", readme)
         self.assertIn("search engines", readme)
+        self.assertIn("can still follow a search that ran", readme)
+        self.assertIn("only the connection's close ended", readme)
+        self.assertNotIn("broke after it was established", readme)
         self.assertIn("https://docs.searxng.org/dev/search_api.html", readme)
         self.assertIn("https://docs.searxng.org/admin/settings/settings_search.html", readme)
         self.assertIn("2026.11.26+b5605b8f2", readme)
         agents = (REPOSITORY_ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("accepted by the owner on 2026-11-28", agents)
         self.assertNotIn("proposed 2026-11-27, awaiting", agents)
+        self.assertIn("the chat model's own provider has no search", " ".join(agents.split()))
 
     def test_readme_names_the_real_install_routes_and_known_core_limitation(self) -> None:
         readme = " ".join((REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8").split())
@@ -83,7 +87,7 @@ class RepositoryContractTests(unittest.TestCase):
         self.assertIn("ADR-176", readme)
         self.assertIn('--plugin-source-root "$BRANESPACE_CORE/plugins"', readme)
         self.assertIn('--plugin-source-root "$BRANESPACE_PLUGINS"', readme)
-        self.assertIn("branespace/app/services/onboarding/agent_tool_selection.py", readme)
+        self.assertIn("select it explicitly in a custom Profile", readme)
 
     def test_every_file_is_printable_ascii_with_lf_and_bounded(self) -> None:
         for directory, entries in source_files():

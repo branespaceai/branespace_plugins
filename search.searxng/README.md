@@ -6,7 +6,7 @@ metasearch instance that you run or choose. It needs no account or API key and
 does not call or depend on an inference provider.
 
 This plugin is independent: it is not made or endorsed by the SearXNG project.
-Version 0.1.0 is an R&D candidate. It has not been run against a real SearXNG
+Version 0.2.0 is an R&D candidate. It has not been run against a real SearXNG
 instance; its tests use synthetic responses shaped like SearXNG's JSON output.
 
 ## What it does
@@ -132,12 +132,20 @@ Core shows only a closed failure code. For this provider the codes mean:
 | `access_denied` | The instance answered 403. Most often `json` is missing from `search.formats`. |
 | `rate_or_quota_limited` | The instance answered 429, for example from its limiter or bot detection. |
 | `request_rejected` | The instance answered 400, 409 or 422, or the query was blank or longer than 2,048 characters (checked before sending). |
-| `authentication_failed` | The instance answered 401, for example a password-protected proxy in front of it. Version 0.1.0 has no credential. |
+| `authentication_failed` | The instance answered 401, for example a password-protected proxy in front of it. This version has no credential. |
 | `resource_unavailable` | The instance answered 404 (check the address and path), or no result had a usable URL, title and snippet. |
-| `timeout` | No complete answer within 30 seconds, or the instance answered 408 or 504. |
-| `provider_unavailable` | The instance answered another 5xx status. |
-| `transport_failed` | A redirect, another status, or a connection or certificate failure. The query may already have reached the instance. |
-| `provider_failed` | A refused address, or a 200 answer that is not SearXNG JSON output. |
+| `timeout` | No complete answer within 30 seconds after the query was handed to the HTTP child, or the instance answered 408 or 504. The query may already have reached the instance. |
+| `provider_unavailable` | The instance answered another 5xx status, or could not be reached: a refused or unreachable connection, or a failed TLS handshake such as an untrusted certificate. |
+| `transport_failed` | The connection failed with an error after it was established; the instance sent an interim 1xx status (the HTTP child reads no further) or an answer that ended before its declared length or last chunk; a 2xx answer that only the connection's close ended did not decode, since a cut answer ends the same way; or the HTTP child exited abnormally after it was handed the query. The query may already have reached the instance. |
+| `provider_failed` | A refused address, a redirect, a status not listed here, a 200 answer that is not SearXNG JSON output (unless it did not decode and only the connection's close ended it), or a local failure before sending. |
+
+Only `timeout` and `transport_failed` are reported as an unknown outcome.
+Every other code is definite: the instance gave a final answer, or the query
+was never sent. A definite failure after the instance answered can still
+follow a search that ran on its engines, for example a 5xx, a redirect (such
+as a 303 after a POST) or a 200 that is not usable SearXNG output. A
+connection attempt that stalls until the deadline is still reported as
+`timeout`, because the deadline is enforced from outside the HTTP child.
 
 The plugin never retries and never reads error bodies. The 2,048-character
 query bound is this plugin's own; SearXNG documents none.
@@ -149,16 +157,15 @@ query bound is this plugin's own; SearXNG documents none.
 - Proxy settings in the environment are ignored and redirects are refused.
   SearXNG answers a query with an external bang (the `!!` prefix, as in
   `!!wfr`) with a redirect instead of JSON, so such a query fails with
-  `transport_failed`.
+  `provider_failed`.
 - Result URLs with user names or passwords, or with a host name outside ASCII,
   are skipped. Other non-ASCII characters in a result URL are percent-encoded
   as UTF-8.
-- Known Core limitation: when two or more independent web-search providers are
-  ready (for example Brave Search and this one) and the chat model's own
-  provider has no search, Core's onboarding currently cannot build the default
-  Agent profile (Core `branespace/app/services/onboarding/agent_tool_selection.py`,
-  lines 102-105). The issue has been reported to Core; this plugin does not
-  work around it.
+- When two or more independent web-search providers are ready (for example
+  Brave Search and this one) and the chat model's own provider has no search,
+  Core's onboarding leaves Web search out of the default Agent profile, as
+  ADR-148 describes. To use this provider next to another ready independent
+  provider, select it explicitly in a custom Profile.
 
 ## Service facts and sources
 

@@ -17,6 +17,7 @@ from tests.support import (
     ProviderOperationContext,
     searxng_response,
     searxng_result,
+    transport_answer,
     web_search_request,
 )
 
@@ -30,7 +31,7 @@ def capture_transport(response: object):
 
     def transport(request, *, timeout, max_response_bytes):
         captured.append((request, timeout, max_response_bytes))
-        return json.dumps(response).encode("utf-8")
+        return transport_answer(json.dumps(response).encode("utf-8"))
 
     return captured, transport
 
@@ -226,6 +227,17 @@ class SearxngRequestAndTranslationTests(unittest.TestCase):
         self.assertEqual(
             list(translated["sources"]), [{"url": "https://example.test/d", "title": "Good"}]
         )
+
+    def test_title_cut_at_the_bound_is_stripped_again(self) -> None:
+        request = WebSearchRequest.from_payload(web_search_request(max_sources=1))
+        # The 512th character is a space, so the cut alone would leave it trailing.
+        name = "T" * 511 + " " + "tail"
+        response = searxng_response(searxng_result("https://example.test/one", name, "Snippet"))
+
+        translated = searxng_search_provider._translate_searxng_response(response, request=request)
+
+        self.assertEqual(translated["sources"][0]["title"], "T" * 511)
+        self.assertEqual(translated["answer"], "T" * 511 + "\nSnippet")
 
 
 if __name__ == "__main__":

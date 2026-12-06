@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.search.searxng",
   "name": "SearXNG",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "provider",
   "entrypoints": {
     "python": "searxng_search_provider:register"
