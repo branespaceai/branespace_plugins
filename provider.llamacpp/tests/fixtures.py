@@ -6,6 +6,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from llamacpp_provider.transport import LlamaCppHttpResponse
+
 MODEL = "synthetic-model"
 EMBEDDING_MODEL = "synthetic-embedding"
 PRIVATE = "synthetic-private-marker"
@@ -55,6 +57,12 @@ def artifact(media_type="image/png"):
         "encoding": "base64",
         "data": base64.b64encode(content).decode(),
     }
+
+
+def reply(value, *, end_proven=True):
+    """What the transport returns for a 200: JSON for a value, or exact bytes."""
+    body = value if type(value) is bytes else json.dumps(value).encode()
+    return LlamaCppHttpResponse(body=body, end_proven=end_proven)
 
 
 def card(model=MODEL, *, inputs=("text", "image"), outputs=("text",), trained=32768):
@@ -124,7 +132,3 @@ def invocation(**settings):
         require_default_connection=Mock(return_value=SimpleNamespace(settings=settings)),
         record_native_stats=Mock(),
     )
-
-
-def encoded(value):
-    return json.dumps(value).encode()

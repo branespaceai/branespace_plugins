@@ -5,7 +5,10 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 
-from llamacpp_provider.transport import run_llamacpp_http_transport_process
+from llamacpp_provider.transport import (
+    LlamaCppHttpTransportError,
+    run_llamacpp_http_transport_process,
+)
 
 PLUGIN_ID = "ai.branespace.provider.llamacpp"
 PROVIDER_ID = PLUGIN_ID + ".local"
@@ -157,12 +160,20 @@ def request_json(
             payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
         ).encode()
         headers["Content-Type"] = "application/json"
-    raw = run_llamacpp_http_transport_process(
+    response = run_llamacpp_http_transport_process(
         urllib.request.Request(url, data=body, headers=headers, method=method),
         timeout=timeout,
         max_response_bytes=max_response_bytes,
     )
-    value = parse_json(raw)
+    try:
+        value = parse_json(response.body)
+    except LlamaCppProviderError:
+        if response.end_proven:
+            raise
+        # Only the connection's close ended this body, so it may have been cut and
+        # the outcome is unknown. A framed body's end was marked by its framing, so
+        # one that does not decode is the provider's.
+        raise LlamaCppHttpTransportError("transport_failed") from None
     if type(value) is not dict or "error" in value:
         raise LlamaCppProviderError()
     return value

@@ -134,7 +134,9 @@ class TransportTests(unittest.TestCase):
     def test_local_http_preserves_body_and_scoped_auth_without_command_line_secret(self):
         with server() as target, processes() as children:
             result = transport.run_llamacpp_http_transport_process(request(target.url()), timeout=2)
-        self.assertEqual(result, b'{"ok":true}')
+        self.assertEqual(
+            result, transport.LlamaCppHttpResponse(body=b'{"ok":true}', end_proven=True)
+        )
         self.assertEqual(len(target.requests), 1)
         method, path, headers, body = target.requests[0]
         self.assertEqual((method, path, body), ("POST", "/v1/chat/completions", b'{"messages":[]}'))
@@ -152,7 +154,7 @@ class TransportTests(unittest.TestCase):
                     transport.run_llamacpp_http_transport_process(
                         request(target.url(path), body=None), timeout=2
                     ),
-                    target.body,
+                    transport.LlamaCppHttpResponse(body=target.body, end_proven=True),
                 )
         self.assertEqual(
             [row[:2] for row in target.requests], [("GET", "/v1/models"), ("GET", "/props")]
@@ -179,7 +181,7 @@ class TransportTests(unittest.TestCase):
         ):
             self.assertEqual(
                 transport.run_llamacpp_http_transport_process(request(target.url()), timeout=2),
-                target.body,
+                transport.LlamaCppHttpResponse(body=target.body, end_proven=True),
             )
         self.assertEqual(proxy.requests, [])
         self.assertEqual(len(target.requests), 1)
@@ -267,7 +269,10 @@ class TransportTests(unittest.TestCase):
                     namespace["read_body"](response, limit)
                 self.assertEqual(response.taken, limit + 1)
         exact = Response(64)
-        self.assertEqual(namespace["read_body"](exact, 64), b"x" * 64)
+        # No declared length and no chunked framing: only the close ended it.
+        self.assertEqual(
+            namespace["read_body"](exact, 64), (namespace["SUCCESS_AT_CLOSE"], b"x" * 64)
+        )
         self.assertEqual(exact.taken, 64)
 
     def test_child_refuses_a_foreign_host_the_parent_did_not_stop(self):
@@ -430,7 +435,7 @@ class TransportTests(unittest.TestCase):
                         transport.run_llamacpp_http_transport_process(
                             request(url), timeout=1, max_response_bytes=4
                         ),
-                        body,
+                        transport.LlamaCppHttpResponse(body=body, end_proven=True),
                     )
                 else:
                     with self.assertRaises(transport.LlamaCppHttpTransportError) as raised:

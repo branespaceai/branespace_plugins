@@ -16,11 +16,11 @@ from fixtures import (
     MODEL,
     PRIVATE,
     card,
-    encoded,
     invocation,
     models,
     props,
     reads,
+    reply,
     request,
     response,
     server,
@@ -177,14 +177,14 @@ class RuntimeTests(unittest.TestCase):
             seen.append(outgoing.get_header("Authorization"))
             url = urllib.parse.urlsplit(outgoing.full_url)
             if url.path == "/v1/models":
-                return encoded(models(card(MODEL if url.port == 9931 else EMBEDDING_MODEL)))
+                return reply(models(card(MODEL if url.port == 9931 else EMBEDDING_MODEL)))
             if url.path == "/props":
-                return encoded(props())
+                return reply(props())
             body = json.loads(outgoing.data)
             if url.path == "/v1/embeddings":
                 rows = [{"index": index, "embedding": [3, 0, 4]} for index in range(2)]
-                return encoded({"model": body["model"], "data": rows})
-            return encoded(response())
+                return reply({"model": body["model"], "data": rows})
+            return reply(response())
 
         streams = io.StringIO()
         with (

@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from fixtures import connection
+from fixtures import connection, reply
 
 from llamacpp_provider import api
 
@@ -97,7 +97,9 @@ class ConfigurationTests(unittest.TestCase):
             api.auth_headers(item)
 
     def test_only_fixed_paths_with_their_own_method_are_reachable(self):
-        with patch.object(api, "run_llamacpp_http_transport_process", return_value=b"{}") as send:
+        with patch.object(
+            api, "run_llamacpp_http_transport_process", return_value=reply(b"{}")
+        ) as send:
             api.request_json(connection=connection(), path="v1/models")
             api.request_json(connection=connection(), path="props")
             api.request_json(
@@ -134,7 +136,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_duplicate_keys_nonfinite_and_private_errors_are_rejected(self):
         for raw in (b'{"data":[],"data":[]}', b'{"value":NaN}', b'{"error":"private"}'):
             with (
-                patch.object(api, "run_llamacpp_http_transport_process", return_value=raw),
+                patch.object(api, "run_llamacpp_http_transport_process", return_value=reply(raw)),
                 self.assertRaises(api.LlamaCppProviderError) as failure,
             ):
                 api.request_json(connection=connection(), path="v1/models")

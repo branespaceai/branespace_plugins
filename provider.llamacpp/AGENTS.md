@@ -27,11 +27,18 @@ ADR-167, plus ADR-159 for function tools. Core is read-only for plugin work.
   the chat server's address or token. Never place a token in settings, argv,
   environment, logs, errors, fixtures or tests.
 - Failures are closed `capability.provider_failure.v1` codes. Never pass a
-  status, body, header or message through, and never retry. A metadata read
-  that times out or cannot connect is `provider_unavailable`. A connection
-  Core cannot resolve, settings that name no usable loopback server, or a
-  missing, revoked or malformed key while authentication is required is
-  `access_denied`, with nothing read or sent.
+  status, body, header or message through, and never retry. A 200 body cut
+  short, or one that does not decode when only the connection's close ended
+  it, is `transport_failed`; the child's frame says whether a length or
+  chunked framing proved the end. One cut stays unseen: http.client reads a
+  lone leading "0" left by a cut inside a zero-padded chunk size or
+  Content-Length as a real zero, so that cut counts as proven; the plugin does
+  not override http.client's private parsing for it. A metadata read that
+  times out, cannot connect or gets a body that may have been cut is
+  `provider_unavailable` instead. A connection Core cannot resolve, settings
+  that name no usable loopback server, or a missing, revoked or malformed key
+  while authentication is required is `access_denied`, with nothing read or
+  sent.
 - Core's prepared request is released before the connection is resolved.
 - No request ends with an assistant message: after a rejected proposal's
   observation the fixed user turn `CONTINUE_AFTER_EXCHANGE` follows.

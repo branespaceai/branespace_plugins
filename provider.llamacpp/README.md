@@ -284,9 +284,12 @@ authentication failed.
 
 A redirect is refused and reported as a network failure. A request has one
 absolute deadline (300 seconds for chat, 120 for embeddings, 10 for each
-metadata read) and is never retried. When llama-server is not
-running or does not answer a metadata read, nothing has been sent, so the
-failure is provider unavailable, not an uncertain timeout or network failure.
+metadata read) and is never retried. A reply cut short, or one that does not
+decode when only the connection's close ended it, is an uncertain network
+failure: the request may have run. When llama-server is not running, or a
+metadata read gets no answer or one that may have been cut, nothing has been
+sent, so the failure is provider unavailable, not an uncertain timeout or
+network failure.
 
 ## Not provided
 

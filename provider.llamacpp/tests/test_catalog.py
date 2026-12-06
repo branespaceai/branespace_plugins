@@ -8,10 +8,10 @@ from fixtures import (
     MODEL,
     card,
     connection,
-    encoded,
     models,
     props,
     reads,
+    reply,
     server,
     text_server,
 )
@@ -230,7 +230,7 @@ class CatalogTests(unittest.TestCase):
         with patch.object(
             api,
             "run_llamacpp_http_transport_process",
-            side_effect=lambda sent, **_: encoded(state[sent.full_url.split("/", 3)[3]]),
+            side_effect=lambda sent, **_: reply(state[sent.full_url.split("/", 3)[3]]),
         ) as send:
             result = discovery.resolve_account_catalog(
                 SimpleNamespace(

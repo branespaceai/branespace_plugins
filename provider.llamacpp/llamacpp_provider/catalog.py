@@ -25,8 +25,9 @@ def _read(connection, path, server, timeout):
         return request_json(connection=connection, path=path, timeout=timeout, server=server)
     except LlamaCppHttpTransportError as error:
         # These content-free reads come before anything is sent. A server that is
-        # closed or silent is therefore a definite provider_unavailable, not the
-        # uncertain timeout or transport_failed of a request that may have run.
+        # closed or silent, or an answer that may have been cut, is therefore a
+        # definite provider_unavailable, not the uncertain timeout or
+        # transport_failed of a request that may have run.
         if error.failure_code in ("timeout", "transport_failed"):
             raise LlamaCppHttpTransportError("provider_unavailable") from None
         raise

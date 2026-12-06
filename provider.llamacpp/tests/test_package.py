@@ -63,6 +63,9 @@ class PackageTests(unittest.TestCase):
             "`?autoload=false`",
             "fails as access denied",
             "strict user and assistant alternation",
+            # A reply that may have been cut is uncertain, but not before sending.
+            "only the connection's close ended it",
+            "one that may have been cut, nothing has been sent",
         ):
             self.assertTrue(disclosure in readme, f"missing disclosure: {disclosure}")
         for text in (readme, (ROOT / "catalog.json").read_text().lower()):
