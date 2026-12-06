@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.llamacpp",
   "name": "llama.cpp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "provider",
   "entrypoints": {
     "python": "llamacpp_provider.runtime:register"

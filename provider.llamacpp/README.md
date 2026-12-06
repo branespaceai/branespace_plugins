@@ -3,7 +3,7 @@
 Connects Branespace to **llama-server processes already running on this
 computer**: llama.cpp's HTTP server with its OpenAI-compatible API. This plugin
 works with llama.cpp; it is not made or endorsed by the llama.cpp project.
-Version **0.1.0** has not been run against a live llama.cpp server: every check
+Version **0.1.1** has not been run against a live llama.cpp server: every check
 uses synthetic responses shaped like llama-server's documentation and
 disposable loopback servers, described under Verification.
 
@@ -37,8 +37,10 @@ server (see Embeddings).
    Images need a model with a multimodal projector (`--mmproj`, or `-hf`,
    which downloads one when available). Function calling uses the server's
    Jinja chat templates, which llama-server enables by default.
-2. Install the plugin from the Branespace Registry once it is published there,
-   or from a plugin source root. For a checkout, install, enable and activate
+2. Install, enable and activate a signed release from the
+   [Branespace Registry](https://registry.branespace.ai/plugins) in the Web
+   Shell under **System > Settings > Plugins Manager**, or install the plugin
+   from a plugin source root. For a checkout, install, enable and activate
    it with `branespace plugins`, passing this repository as an explicit
    `--plugin-source-root` alongside Core's `plugins` folder (`enable` takes no
    source roots). A new home first needs Core's `ai.branespace.core.models`
@@ -54,7 +56,11 @@ server (see Embeddings).
 
 3. Create the default connection of type
    `ai.branespace.provider.llamacpp.connection.runtime` (shown as **Local
-   llama.cpp server**):
+   llama.cpp server**). In the Web Shell, add it under **System > Settings >
+   Connections**, check the **llama-server URL** and keep **Use as the default
+   connection for this service** ticked; after a checkout install, start
+   `branespace serve` with the same source roots first. For a checkout, the
+   command below also creates it:
 
    ```sh
    branespace connections onboard --plugin-source-root /path/to/branespace/plugins \
@@ -64,11 +70,12 @@ server (see Embeddings).
      --set-default
    ```
 
-   If you started llama-server with `--api-key` or `--api-key-file`, add
-   `"authentication_required":true` to the settings and
-   `--secret-values-json-stdin`, then pass `{"api_key": "..."}` on standard
-   input so the key never appears in a command line. The key stays in Core's
-   vault and is sent only as the `Authorization: Bearer` header to the
+   If you started llama-server with `--api-key` or `--api-key-file`, turn on
+   **Send API key** in the Web Shell and enter the key in the separate **API
+   key** field. On the command line, add `"authentication_required":true` to the
+   settings and `--secret-values-json-stdin`, then pass `{"api_key": "..."}` on
+   standard input so the key never appears in a command line. The key stays in
+   Core's vault and is sent only as the `Authorization: Bearer` header to the
    configured loopback server. A missing or rejected key never falls back to
    unauthenticated requests: if Core cannot supply the key, nothing is sent and
    the request fails as access denied.
