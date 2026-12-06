@@ -88,7 +88,8 @@ class RepositoryContractTests(unittest.TestCase):
             "https://docs.tavily.com/documentation/api-credits",
             "https://docs.tavily.com/documentation/rate-limits",
             "https://docs.tavily.com/documentation/best-practices/best-practices-search",
-            "cannot be installed from the app today",
+            "[Branespace Registry](https://registry.branespace.ai/plugins)",
+            "System > Settings > Plugins Manager",
             "docs/development/plugin-workspace-and-local-registry.md",
             'branespace plugins enable ai.branespace.search.tavily --home "$BRANESPACE_DEV_HOME"',
             "leaves Web search out of",
@@ -99,6 +100,7 @@ class RepositoryContractTests(unittest.TestCase):
             self.assertIn(statement, readme)
         self.assertNotIn("plugin management", readme)
         self.assertNotIn("breaks after it was established", readme)
+        self.assertNotIn("cannot be installed from the app", readme)
         agents = " ".join((REPOSITORY_ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
         self.assertIn("accepted by the owner on 2026-11-28", agents)
         self.assertIn("the chat model's own provider has no search", agents)

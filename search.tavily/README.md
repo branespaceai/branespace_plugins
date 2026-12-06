@@ -2,7 +2,7 @@
 
 An independent Branespace provider for Core's exact high-risk `web.search.v1`
 contract, backed by Tavily's Search API. This plugin is not made or endorsed by
-Tavily. It is an R&D candidate, version 0.2.0, and it has not been run against a
+Tavily. It is an R&D candidate, version 0.2.1, and it has not been run against a
 live Tavily account: its tests use synthetic responses shaped like Tavily's
 documented ones and never contact Tavily.
 
@@ -65,9 +65,9 @@ Tavily also applies per-plan rate and usage limits.
 
 ## Setup
 
-The native Branespace app installs only its bundled starter plugins, so this
-plugin cannot be installed from the app today. Once it is published to a
-Branespace Registry (ADR-176), it can be installed from that Registry.
+Signed releases are in the
+[Branespace Registry](https://registry.branespace.ai/plugins): install, enable
+and activate one in the Web Shell under **System > Settings > Plugins Manager**.
 
 For local development, follow Core's
 `docs/development/plugin-workspace-and-local-registry.md`. In a clean home,
@@ -92,7 +92,7 @@ like Core's other contract stewards, it is never installed. Without that root
 Core rejects the provider (`runtime loading unavailable`), and without this
 repository's root Core finds no active `web.search` provider.
 
-Then, in Settings, add a **Tavily Search** connection
+Whichever way you installed it, add a **Tavily Search** connection in Settings
 (`ai.branespace.search.tavily.connection.account`) with the required **API
 key** secret, select Tavily Search as the Web-search provider in a compatible
 Profile and authorize its exact `web.search` grant. Core retains connection
