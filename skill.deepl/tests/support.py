@@ -78,9 +78,13 @@ ENV_LINE = (
 # written by the shell's own printf, so it is in no command line, no history and no other
 # process's argv, and a free key can only reach free.curl. `>|` replaces the file even when
 # the shell's noclobber option is set, and a failed write clears the name, so the last line
-# reports that no key was saved. The allowed characters are listed one by one: in a UTF-8 locale,
-# macOS's bash 3.2 lets a range such as A-Z match accented and full-width letters too.
+# reports that no key was saved. The braces make the shell read the whole pasted block before
+# `read -rs` runs; without them a shell that runs pasted lines one at a time (bash 3.2, or any
+# shell without bracketed paste) gives `read` the next pasted line, and the key pasted after it
+# runs as a command and lands in the history. The allowed characters are listed one by one: in a
+# UTF-8 locale, macOS's bash 3.2 lets a range such as A-Z match accented and full-width letters.
 KEY_LINES = (
+    "{",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
@@ -94,6 +98,7 @@ KEY_LINES = (
     "|| DEEPL_FILE=",
     "printf 'DeepL key file: %s\\n' \"${DEEPL_FILE:-none; this key was not saved}\"",
     "unset DEEPL_KEY DEEPL_FILE",
+    "}",
 )
 REMOVE_LINE = f"rm -f {CONFIG_HOME}/free.curl {CONFIG_HOME}/pro.curl"
 USER_TERMINAL_LINES = frozenset(

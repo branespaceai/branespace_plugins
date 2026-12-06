@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
+import select
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 from tests.policy import classify, key_file_of
@@ -84,7 +90,94 @@ def _shells() -> dict[str, list[str]]:
     return shells
 
 
+def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
+                    value: str) -> tuple[bool, str]:
+    """Paste a whole block into an interactive shell on a pty that has no bracketed paste, type
+    the value once `read -s` waits (the tty then has ICANON on and ECHO off), then exit.
+
+    Returns whether `read -s` was seen waiting, and everything the screen showed."""
+    import pty
+    import termios
+
+    pid, fd = pty.fork()
+    if pid == 0:  # The child becomes the shell.
+        try:
+            os.execve(argv[0], argv, environment)
+        finally:
+            os._exit(127)
+    screen = bytearray()
+
+    def pump(seconds: float, until: Callable[[], bool] | None = None) -> bool:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if until is not None and until():
+                return True
+            if select.select([fd], [], [], 0.02)[0]:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    return False
+                if not chunk:
+                    return False
+                screen.extend(chunk)
+        return False
+
+    def reading_hidden() -> bool:
+        flags = termios.tcgetattr(fd)[3]
+        return bool(flags & termios.ICANON) and not flags & termios.ECHO
+
+    try:
+        pump(0.5)
+        if prelude:
+            os.write(fd, prelude.encode())
+            pump(0.3)
+        os.write(fd, block.encode())
+        ready = pump(10, reading_hidden)
+        os.write(fd, (value + "\n").encode())
+        pump(0.5)
+        os.write(fd, b"exit\n")
+        pump(5)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        os.close(fd)
+    return ready, screen.decode("utf-8", "replace")
+
+
 class UserTerminalTests(unittest.TestCase):
+    def test_a_pasted_key_block_keeps_the_key_off_the_screen_and_out_of_history(self) -> None:
+        # A shell without bracketed paste (macOS's bash 3.2, or zsh on a dumb terminal) runs
+        # pasted lines one at a time. Without the braces, `read -rs` would take the next pasted
+        # line, and the key pasted afterwards would run as a command. Fake key only.
+        key = "test-pasted-key-0123:fx"
+        interactive = {"bash": ["--noprofile", "--norc", "-i"], "zsh": ["-f", "-i"]}
+        # zsh -f keeps no history file unless told to; bash writes HISTFILE when it exits.
+        preludes = {"bash": "", "zsh": "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY\n"}
+        shells = _shells()
+        self.assertIn("bash", shells)
+        for shell, command in shells.items():
+            with tempfile.TemporaryDirectory() as home:
+                history = Path(home, "history")
+                environment = {
+                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "dumb", "LANG": "C",
+                    "PS1": "$ ", "HISTFILE": str(history),
+                }
+                ready, screen = _paste_on_a_pty(
+                    [command[0], *interactive[shell]], environment, preludes[shell],
+                    "\n".join(KEY_LINES) + "\n", key,
+                )
+                self.assertTrue(ready, (shell, screen))
+                self.assertNotIn(key, screen, shell)
+                self.assertIn("DeepL key file: free.curl", screen, shell)
+                self.assertTrue(history.exists(), shell)
+                self.assertNotIn(key, history.read_text(encoding="utf-8", errors="replace"), shell)
+                self.assertEqual(
+                    Path(home, ".config", "brane-deepl", "free.curl").read_text(encoding="utf-8"),
+                    f'header = "Authorization: DeepL-Auth-Key {key}"\n',
+                    shell,
+                )
+
     def test_user_lines_are_the_documented_setup_only(self) -> None:
         self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
         self.assertEqual(set(sh_lines(README_MD)), USER_TERMINAL_LINES | INSTALL_LINES)
@@ -109,14 +202,16 @@ class UserTerminalTests(unittest.TestCase):
             blocks = [block for block in fenced_blocks(read_text(path), "sh") if "read -rs" in block]
             self.assertEqual(len(blocks), 1, path.name)
             self.assertEqual(tuple(blocks[0].splitlines()), KEY_LINES, path.name)
+        # The braces make a shell read the whole pasted block before `read -rs` runs.
+        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("{", "}"))
         self.assertEqual(
-            KEY_LINES[:4],
+            KEY_LINES[1:5],
             (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077",
              "read -rs DEEPL_KEY"),
         )
         # printf is a shell builtin in zsh and bash, so the key reaches no program's argv, and
         # the file holds exactly the one header line that curl reads with -K.
-        words = shlex.split(KEY_LINES[5])
+        words = shlex.split(KEY_LINES[6])
         self.assertEqual(
             words[:7],
             ["[", "-n", "$DEEPL_FILE", "]", "&&", "printf",
@@ -125,7 +220,7 @@ class UserTerminalTests(unittest.TestCase):
         # `>|` writes even under noclobber; a failed write clears the name it reports.
         self.assertEqual(words[7:10], ["$DEEPL_KEY", ">|", f"{CONFIG_HOME}/$DEEPL_FILE"])
         self.assertEqual(words[-2:], ["||", "DEEPL_FILE="])
-        self.assertEqual(KEY_LINES[-1], "unset DEEPL_KEY DEEPL_FILE")
+        self.assertEqual(KEY_LINES[-2], "unset DEEPL_KEY DEEPL_FILE")
         lines = [line for path in (SETUP_MD, README_MD) for line in sh_lines(path)]
         self.assertEqual([line for line in lines if "DEEPL_KEY" in line],
                          [line for line in KEY_LINES if "DEEPL_KEY" in line] * 2)

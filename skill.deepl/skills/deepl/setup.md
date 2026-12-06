@@ -78,6 +78,7 @@ never pastes them into a conversation.
 ## 4. Save the key in a curl configuration file
 
 ```sh
+{
 mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
@@ -86,6 +87,7 @@ case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 [ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
 unset DEEPL_KEY DEEPL_FILE
+}
 ```
 
 After `read -rs DEEPL_KEY`, the user pastes the key and presses Return;
@@ -93,6 +95,11 @@ nothing is shown. In these lines:
 
 - `umask 077` makes new files readable only by the user, until that terminal
   window is closed;
+- `{` and `}` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at
+  a time, such as macOS's bash 3.2; without them, `read` would take the next
+  pasted line as the key, and the key pasted afterwards would run as a
+  command, shown on the screen and kept in the shell history;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - the `case` line picks the file from the key itself: a key ending in `:fx`

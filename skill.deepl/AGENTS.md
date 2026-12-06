@@ -166,7 +166,10 @@
   error hints that would weaken the setup. Setup belongs to the user, in
   their own terminal and DeepL account; the key is written with the shell's
   own `read -rs` and `printf`, never echoed, never in shell history and never
-  in a command line. `README.md` and `skills/deepl/setup.md` carry the same
+  in a command line. The block is wrapped in `{ }`: a shell without bracketed
+  paste, such as macOS's bash 3.2, would otherwise give `read -rs` the next
+  pasted line, and the key pasted afterwards would run as a command and land
+  in the history. `README.md` and `skills/deepl/setup.md` carry the same
   numbered steps and the same terminal lines.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
