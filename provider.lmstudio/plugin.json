@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.provider.lmstudio",
   "name": "LM Studio",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "provider",
   "entrypoints": {
     "python": "lmstudio_provider.runtime:register"

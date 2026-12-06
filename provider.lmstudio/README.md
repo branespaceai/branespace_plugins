@@ -7,7 +7,7 @@ text embeddings. It uses Branespace's ordinary scoped connections, capability
 permissions and model-aware context preparation.
 
 This is an independent plugin. It is not made or endorsed by LM Studio. It is an
-R&D candidate (version 0.3.0) and **has not been run against a real LM Studio
+R&D candidate (version 0.3.1) and **has not been run against a real LM Studio
 server**: its checks use synthetic responses shaped like LM Studio's documentation.
 
 ## What leaves this computer
@@ -38,7 +38,10 @@ plugin can detect:
    LM Studio's examples use port 1234.
 3. Load the models you want to use, in LM Studio or with `lms load`.
 4. First-run setup offers LM Studio when the package is installed or its source
-   folder is available to Core. Registry publication is pending. To install
+   folder is available to Core. Signed releases are in the
+   [Branespace Registry](https://registry.branespace.ai/plugins); install, enable
+   and activate one in the Web Shell under
+   **System > Settings > Plugins Manager**. To install
    from a checkout in a development home, use `branespace plugins` with
    this folder's parent as an explicit `--plugin-source-root` alongside Core's
    `plugins` folder. Here `BRANESPACE_CORE` is Core's checkout and
