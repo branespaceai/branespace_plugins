@@ -159,10 +159,11 @@ See the failure-code invariant above.
   Proposal: allow a connection-bound provider to declare a closed mapping from
   validated connection settings to an egress class that Core evaluates when it
   derives the grant scope.
-- The native app installs only its bundled starter plugins
+- The native app bundles only its starter plugins
   (`branespace/app/runtime/desktop/catalog.py`), so this plugin reaches users
-  only through a Registry (ADR-176) or explicit `--plugin-source-root`
-  development installs.
+  through the official Registry (ADR-176), installed from the Web Shell's
+  Plugins Manager, or through explicit `--plugin-source-root` development
+  installs.
 
 ## Unverified
 
@@ -174,8 +175,10 @@ See the failure-code invariant above.
   activate (also without `ai.branespace.core.tools` installed), then
   `connections create` with only `base_url` and `default-set`. Core's runtime
   loader registered the provider, authority, options resolver and contract
-  without errors. No compatibility check, Profile binding, Web Shell screen or
-  Agent Run went through Core.
+  without errors. No compatibility check, Profile binding or Agent Run went
+  through Core. On 2026-12-06 build 9's Web Shell installed it from the
+  Registry, saved a connection through its Connections screen and kept that
+  connection across the 0.1.0 to 0.2.0 update; no search ran.
 - Behavior behind reverse proxies, with HTTP/2-only servers, or with the
   limiter enabled.
 - Native Windows execution of the transport.

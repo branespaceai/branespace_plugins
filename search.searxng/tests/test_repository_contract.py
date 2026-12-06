@@ -83,8 +83,9 @@ class RepositoryContractTests(unittest.TestCase):
         readme = " ".join((REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8").split())
 
         self.assertNotIn("plugin management", readme)
-        self.assertIn("installs only its bundled starter plugins", readme)
-        self.assertIn("ADR-176", readme)
+        self.assertNotIn("cannot be installed from the app", readme)
+        self.assertIn("[Branespace Registry](https://registry.branespace.ai/plugins)", readme)
+        self.assertIn("System > Settings > Plugins Manager", readme)
         self.assertIn('--plugin-source-root "$BRANESPACE_CORE/plugins"', readme)
         self.assertIn('--plugin-source-root "$BRANESPACE_PLUGINS"', readme)
         self.assertIn("select it explicitly in a custom Profile", readme)

@@ -23,7 +23,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], searxng_search_provider.SEARXNG_PLUGIN_ID)
         self.assertEqual(manifest["name"], "SearXNG")
-        self.assertEqual(manifest["version"], "0.2.0")
+        self.assertEqual(manifest["version"], "0.2.1")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "searxng_search_provider:register"})
         self.assertEqual(

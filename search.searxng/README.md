@@ -6,7 +6,7 @@ metasearch instance that you run or choose. It needs no account or API key and
 does not call or depend on an inference provider.
 
 This plugin is independent: it is not made or endorsed by the SearXNG project.
-Version 0.2.0 is an R&D candidate. It has not been run against a real SearXNG
+Version 0.2.1 is an R&D candidate. It has not been run against a real SearXNG
 instance; its tests use synthetic responses shaped like SearXNG's JSON output.
 
 ## What it does
@@ -66,10 +66,14 @@ JSON requests.
 
 ## Install and configure Branespace
 
-The native Branespace app installs only its bundled starter plugins, so this
-plugin cannot be installed from the app today. Once it is published to a
-Registry, it can be installed from there through ADR-176's package
-acquisition. For local development, install, enable and activate it with
+Signed releases are in the
+[Branespace Registry](https://registry.branespace.ai/plugins): install, enable
+and activate one in the Web Shell under **System > Settings > Plugins Manager**.
+Then add a **SearXNG** connection with your instance's address under **System >
+Settings > Connections**, keeping **Use as the default connection for this
+service** ticked.
+
+For local development, install, enable and activate it with
 `branespace plugins`, passing this repository as an explicit
 `--plugin-source-root` alongside Core's `plugins` folder:
 
@@ -98,9 +102,12 @@ branespace connections default-set --home "$BRANESPACE_DEV_HOME" \
 
 Finally, select this search provider in a compatible profile and authorize
 its use. Core's optional compatibility check sends one fixed synthetic query
-through the instance. A Web Shell started with the same source roots manages
-connections in its System area's Connections tab and profiles in its Profiles
-tab; those screens have not been exercised with this plugin.
+through the instance. Profiles are under **System > Settings > Profiles** in the
+Web Shell; after a checkout install, start Core (`branespace serve`) with the
+same source roots so the Web Shell loads the plugin. On 2026-12-06 a SearXNG
+connection was saved through the Web Shell's Connections screen and kept across
+an update; no search ran through it, and the Profiles screen has not been
+exercised with this plugin.
 
 The address is the one you open in a browser, for example
 `http://127.0.0.1:8888` or `https://search.example.org/searxng`. The plugin
