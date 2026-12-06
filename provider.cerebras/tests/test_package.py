@@ -55,6 +55,9 @@ class PackageTests(unittest.TestCase):
             "branespace connections onboard",
             "first-run onboarding does not offer cerebras",
             "provider_unavailable",
+            # A reply that may have been cut is uncertain, but not before sending.
+            "only the connection's close ended it",
+            "list that may have been cut",
         ):
             self.assertIn(disclosure, readme)
         for text in (readme, (ROOT / "catalog.json").read_text().lower()):

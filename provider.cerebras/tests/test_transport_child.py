@@ -146,7 +146,9 @@ class RealChildTests(unittest.TestCase):
             children() as launched,
         ):
             result = transport.run_cerebras_http_transport_process(outgoing(peer.url()), timeout=3)
-        self.assertEqual(result, b'{"ok":true}')
+        self.assertEqual(
+            result, transport.CerebrasHttpResponse(body=b'{"ok":true}', end_proven=True)
+        )
         method, path, headers, body = peer.requests[0]
         self.assertEqual((method, path, body), ("POST", "/v1/chat/completions", b'{"model":"m"}'))
         self.assertEqual(headers["Authorization"], "Bearer " + SECRET)
@@ -164,7 +166,7 @@ class RealChildTests(unittest.TestCase):
                     transport.run_cerebras_http_transport_process(
                         outgoing(listing, method="GET"), timeout=3
                     ),
-                    peer.body,
+                    transport.CerebrasHttpResponse(body=peer.body, end_proven=True),
                 )
         self.assertEqual(peer.requests[0][:2], ("GET", "/v1/models"))
         self.assertEqual(peer.requests[0][3], b"")
@@ -309,7 +311,7 @@ class RealChildTests(unittest.TestCase):
                     transport.run_cerebras_http_transport_process(
                         outgoing(target.url()), timeout=3
                     ),
-                    b"{}",
+                    transport.CerebrasHttpResponse(body=b"{}", end_proven=True),
                 )
         self.assertEqual((len(target.requests), proxy.requests), (1, []))
 
@@ -386,6 +388,8 @@ class RealChildTests(unittest.TestCase):
         class Response:
             served = False
             status = 200
+            # The declared Content-Length was reached.
+            length = 0
 
             def __enter__(self):
                 return self
@@ -455,7 +459,10 @@ class RealChildTests(unittest.TestCase):
                     namespace["read_body"](response, limit)
                 self.assertEqual(response.taken, limit + 1)
         exact = Response(64)
-        self.assertEqual(namespace["read_body"](exact, 64), b"x" * 64)
+        # No declared length and no chunked framing: only the close ended it.
+        self.assertEqual(
+            namespace["read_body"](exact, 64), (namespace["SUCCESS_AT_CLOSE"], b"x" * 64)
+        )
         self.assertEqual(exact.taken, 64)
 
 
@@ -469,6 +476,8 @@ import urllib.request
 transport_path, url, pid_path = sys.argv[1:]
 spec = importlib.util.spec_from_file_location("hard_crash_transport", transport_path)
 module = importlib.util.module_from_spec(spec)
+# The import system registers a module before running it; do the same.
+sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 original = "https://api.cerebras.ai/v1/chat/completions"
 module._ALLOWED_REQUESTS = {url: "POST"}

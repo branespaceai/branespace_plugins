@@ -155,7 +155,7 @@ class ParentTests(unittest.TestCase):
                         transport.run_cerebras_http_transport_process(
                             cerebras_request(), timeout=1, max_response_bytes=4
                         ),
-                        body,
+                        transport.CerebrasHttpResponse(body=body, end_proven=True),
                     )
                 else:
                     with self.assertRaises(transport.CerebrasHttpTransportError) as raised:

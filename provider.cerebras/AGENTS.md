@@ -17,13 +17,19 @@ for function tools. Core is read-only for plugin work.
   through the child's stdin frame. Never place it in settings, argv,
   environment, logs, errors, fixtures or tests.
 - Failures are closed `capability.provider_failure.v1` codes. Never pass a
-  status, body, header, message or retry delay through, and never retry.
+  status, body, header, message or retry delay through, and never retry. A 200
+  body cut short, or one that does not decode when only the connection's close
+  ended it, is `transport_failed`; the child's frame says whether a length or
+  chunked framing proved the end. One cut stays unseen: http.client reads a
+  lone leading "0" left by a cut inside a zero-padded chunk size or
+  Content-Length as a real zero, so that cut counts as proven; the plugin does
+  not override http.client's private parsing for it.
 - No request ends with an assistant message. A rejected proposal goes back as
   a labelled user-role data message, every replayed call is answered at once
   by its tool message, and the codec refuses an unsettled proposal.
-- The model-list read before dispatch sends no content: a timeout or network
-  failure there is `provider_unavailable`, never `timeout` or
-  `transport_failed`.
+- The model-list read before dispatch sends no content: a timeout, a network
+  failure or a list that may have been cut is `provider_unavailable` there,
+  never `timeout` or `transport_failed`.
 - Core's prepared request is consumed before the connection is resolved, so a
   refusal after it is a definite `access_denied` with nothing sent.
 - No context limit, revision or capability is guessed from a model name or

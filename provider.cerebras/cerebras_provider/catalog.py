@@ -33,8 +33,9 @@ def model_cards(connection, timeout=10):
         )
     except CerebrasHttpTransportError as error:
         # This read comes before anything is sent. An unreachable or silent
-        # Cerebras is a definite provider_unavailable, not the uncertain timeout
-        # or transport_failed of a request that may have run.
+        # Cerebras, or a list that may have been cut, is a definite
+        # provider_unavailable, not the uncertain timeout or transport_failed of
+        # a request that may have run.
         if error.failure_code in ("timeout", "transport_failed"):
             raise CerebrasHttpTransportError("provider_unavailable") from None
         raise

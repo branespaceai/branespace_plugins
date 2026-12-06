@@ -199,10 +199,12 @@ guarantees. Nothing is truncated.
 | other 500-599 (including 503) | `provider_unavailable` |
 | a 2xx other than 200, anything else | `provider_failed` |
 
-These codes describe the inference request. The model-list check during
-preparation sends no content: if it gets no answer (a timeout or network
-failure), the plugin reports `provider_unavailable`, never the uncertain
-`timeout` or `transport_failed`, and nothing else is sent.
+These codes describe the inference request. A reply cut short, or one that
+does not decode when only the connection's close ended it, is the uncertain
+`transport_failed`: the request may have run. The model-list check during
+preparation sends no content: if it times out, fails on the network or gets a
+list that may have been cut, the plugin reports `provider_unavailable`, never
+the uncertain `timeout` or `transport_failed`, and nothing else is sent.
 
 Cerebras applies rate limits per organization and per model, with separate
 uncached and total token buckets. The plugin reads no rate-limit header and

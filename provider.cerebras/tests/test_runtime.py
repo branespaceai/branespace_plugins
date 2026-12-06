@@ -22,6 +22,7 @@ from fixtures import (
     context,
     instruction_request,
     models,
+    reply,
     request,
     response,
     tool_call,
@@ -38,7 +39,7 @@ MANIFEST = json.loads((Path(__file__).parents[1] / "plugin.json").read_text())
 
 
 def infer(payload, ctx, raw=None, **transport):
-    options = transport or {"return_value": json.dumps(response() if raw is None else raw).encode()}
+    options = transport or {"return_value": reply(response() if raw is None else raw)}
     with patch.object(api, "run_cerebras_http_transport_process", **options) as send:
         result = runtime.handle_model_infer(SimpleNamespace(payload=payload), ctx)
     return result, send
@@ -109,7 +110,7 @@ class InferenceTests(unittest.TestCase):
         with patch.object(
             api,
             "run_cerebras_http_transport_process",
-            return_value=json.dumps(models(card())).encode(),
+            return_value=reply(models(card())),
         ):
             prepared = runtime.prepare_model_request(SimpleNamespace(payload=request()), ctx)
         custody = NativeModelRequestCustody(prepared)
@@ -133,7 +134,7 @@ class InferenceTests(unittest.TestCase):
                 with patch.object(
                     api,
                     "run_cerebras_http_transport_process",
-                    return_value=json.dumps(models(card())).encode(),
+                    return_value=reply(models(card())),
                 ):
                     prepared = runtime.prepare_model_request(
                         SimpleNamespace(payload=request()), ctx
@@ -262,7 +263,7 @@ class InferenceTests(unittest.TestCase):
             with patch.object(
                 api,
                 "run_cerebras_http_transport_process",
-                return_value=json.dumps(models(card())).encode(),
+                return_value=reply(models(card())),
             ):
                 runtime.prepare_model_request(SimpleNamespace(payload=request()), context())
         self.assertNotIn(PRIVATE, streams.getvalue())

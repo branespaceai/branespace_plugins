@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from cerebras_provider.transport import (
     HTTP_DEFAULT_MAX_RESPONSE_BYTES,
+    CerebrasHttpTransportError,
     run_cerebras_http_transport_process,
 )
 
@@ -91,14 +92,22 @@ def request_json(
         body = json.dumps(
             payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
         ).encode("utf-8")
-    raw = run_cerebras_http_transport_process(
+    response = run_cerebras_http_transport_process(
         urllib.request.Request(
             url, data=body, headers=headers, method="GET" if body is None else "POST"
         ),
         timeout=timeout,
         max_response_bytes=max_response_bytes,
     )
-    value = parse_json(raw)
+    try:
+        value = parse_json(response.body)
+    except CerebrasProviderError:
+        if response.end_proven:
+            raise
+        # Only the connection's close ended this body, so it may have been cut and
+        # the outcome is unknown. A framed body's end was marked by its framing, so
+        # one that does not decode is the provider's.
+        raise CerebrasHttpTransportError("transport_failed") from None
     if type(value) is not dict or "error" in value:
         raise CerebrasProviderError()
     return value

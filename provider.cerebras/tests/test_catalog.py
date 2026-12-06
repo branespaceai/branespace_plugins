@@ -1,11 +1,10 @@
 """Account model evidence and secretless options; no Cerebras request is made."""
 
-import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from fixtures import MODEL, MODELS_URL, PRIVATE, card, connection, context, models
+from fixtures import MODEL, MODELS_URL, PRIVATE, card, connection, context, models, reply
 
 from cerebras_provider import api, catalog
 from cerebras_provider.api import CerebrasProviderError
@@ -15,9 +14,7 @@ QUERY = SimpleNamespace(schema_id="model.provider_account_catalog.query.v1", max
 
 
 def transported(value):
-    return patch.object(
-        api, "run_cerebras_http_transport_process", return_value=json.dumps(value).encode()
-    )
+    return patch.object(api, "run_cerebras_http_transport_process", return_value=reply(value))
 
 
 class CatalogTests(unittest.TestCase):
@@ -185,7 +182,7 @@ class CatalogTests(unittest.TestCase):
         for raw in (b'{"data":[],"data":[]}', b'{"value":NaN}', b"[]", b"\xff"):
             with (
                 self.subTest(raw=raw),
-                patch.object(api, "run_cerebras_http_transport_process", return_value=raw),
+                patch.object(api, "run_cerebras_http_transport_process", return_value=reply(raw)),
                 self.assertRaises(CerebrasProviderError),
             ):
                 catalog.model_cards(connection())

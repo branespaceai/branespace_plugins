@@ -8,7 +8,17 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from branespace.plugin_api.model_context import TokenCountKind, native_request_bytes
-from fixtures import MODEL, VISION_MODEL, artifact, card, connection, context, models, request
+from fixtures import (
+    MODEL,
+    VISION_MODEL,
+    artifact,
+    card,
+    connection,
+    context,
+    models,
+    reply,
+    request,
+)
 
 from cerebras_provider import api, catalog
 from cerebras_provider import context as accounting
@@ -21,7 +31,7 @@ def prepare(payload=None, *, listed=None, **settings):
     model = payload["model"]["requested_model_id"]
     listed = models(card(model)) if listed is None else listed
     with patch.object(
-        api, "run_cerebras_http_transport_process", return_value=json.dumps(listed).encode()
+        api, "run_cerebras_http_transport_process", return_value=reply(listed)
     ) as send:
         prepared = accounting.prepare_model_request(
             SimpleNamespace(payload=payload), context(connection(**settings))
