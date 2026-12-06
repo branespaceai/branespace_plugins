@@ -42,6 +42,11 @@ awaiting owner confirmation" until the owner accepts it here.
   used.
 - HTTP 402 (out of credits) maps to `rate_or_quota_limited`, in addition to
   the template's status mapping.
+- 2026-12-05 correction to the record above: apart from 402, the mapping no
+  longer follows the template's. A status outside the map and a redirect are
+  `provider_failed`, not `transport_failed`, and a connection that was never
+  established is `provider_unavailable`; see the failure-code invariant
+  below.
 - A key outside visible ASCII (empty, or with a space, line break or control
   character) is refused as `authentication_failed` before any request.
 - Results with a URL the contract cannot accept, including one with a
@@ -56,7 +61,68 @@ awaiting owner confirmation" until the owner accepts it here.
 - Registration and import are inert: no network, process, credential or state.
 - The transport pins exactly `https://api.perplexity.ai/search` in the parent
   and in the child program. Never make it configurable, follow redirects or
-  use ambient proxies.
+  use ambient proxies, and keep urllib's default TLS verification.
+- Failure codes are definite or uncertain. Only `timeout` and
+  `transport_failed` are reported as an unknown outcome. They cover a
+  deadline that passes after a claimed child was handed the frame, even when
+  the child answered meanwhile; a connection that fails with an error after
+  it was established; a child that exits abnormally after it was handed the
+  frame; Perplexity's 408 and 504; an interim 1xx status; an answer cut
+  short of its length or chunked framing; and a 2xx answer that only the
+  connection's close ended and that does not decode. Every other code is
+  definite: Perplexity gave a final answer, or no request byte left the
+  process. Definite does not mean that the search did not run or was not
+  billed: a 5xx, a redirect (such as a 303 after a POST) or a 200 with no
+  usable result can follow a search that ran.
+  - A status outside the map, a non-integer status and any redirect are
+    `provider_failed`, through the child's `F` result byte: Perplexity gave
+    its final answer, so the outcome is not unknown.
+  - An interim 1xx status other than 100 is `transport_failed`: http.client
+    skips only 100 Continue, so a 102 or 103 ends the read while Perplexity
+    may still run the request. So is an answer cut short of its
+    `Content-Length`: `read1` returns `b""` at the end of the stream without
+    raising, so `read_body` raises `IncompleteRead` while `response.length`
+    is still positive, as http.client itself does for a cut chunked body.
+  - Only the connection's close ends a 2xx body without a valid
+    `Content-Length` or chunked framing (none sent, an invalid value, or
+    headers cut before it), and a cut body ends the same way, a ragged TLS
+    close included. So the child's success frame carries `P` when the
+    declared length (0 included) was reached or the chunked terminator
+    arrived, and `C` when only the close ended the body; a failure frame
+    carries `-`. The parent refuses any other flag as `provider_failed`, as
+    it does a bad status or length, and passes `end_proven` on. A body that
+    does not decode as UTF-8 JSON is `transport_failed` when its end was not
+    proven and `provider_failed` when it was. A decoded document of the
+    wrong shape stays `provider_failed`: a cut cannot leave a whole JSON
+    object. One cut stays unseen: http.client reads a lone leading "0" left by
+    a cut inside a zero-padded chunk size or Content-Length as a real zero, so
+    that cut counts as a proven end. nginx, Go, h11 and Envoy do not pad
+    sizes, and the plugin does not override http.client's private parsing for
+    this.
+  - The child sets `ConnectionState.established` only after the TCP connect
+    and the TLS handshake return, through `HTTPConnection` and
+    `HTTPSConnection` subclasses installed by `HTTPHandler` and
+    `HTTPSHandler` subclasses. The HTTPS handler is built without arguments,
+    so urllib's default verifying context and hostname check are unchanged.
+    http.client writes no request byte before `connect()` returns, so an
+    `OSError` before the flag, timeouts included (a refused or unreachable
+    connection, a failed TLS handshake, which urllib raises as `URLError`),
+    is `provider_unavailable`, and any other error before it is
+    `provider_failed`. After the flag a timeout is `timeout` and anything
+    else `transport_failed`, including a `BaseException` that escapes to the
+    child's `main()`.
+  - The parent's pre-dispatch failures (an invalid timeout or frame, a failed
+    pipe or spawn) are `provider_failed`. So is a spawn that stalls past the
+    deadline: the frame is the child's only copy of the request and the key,
+    it is written only to a child that `acquire_until` claimed before the
+    deadline, and a child that starts later is killed and reaped without
+    being sent it (the late-spawn tests check that its only `communicate`
+    call carries no input). A deadline that passes between the claim and the
+    write is `provider_failed` for the same reason.
+  - A connection attempt that stalls until the deadline is still `timeout`.
+    The child's socket timeout equals the whole budget but starts later than
+    the parent's deadline clock, so the parent kills the child first and
+    cannot see whether a connection was established.
 - The API key comes only from the connection's `api_key` secret through
   Core's vault. It never appears in settings, logs, errors, fixtures or tests.
 - Never retry a failed or uncertain call.

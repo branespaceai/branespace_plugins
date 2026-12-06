@@ -130,6 +130,10 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         self.assertIn("Queries go to Perplexity and are billed to your Perplexity API", readme)
         self.assertRegex(readme, pending)
         self.assertIn("perplexity-search-web-v1", readme)
+        self.assertIn("can still follow a search that ran", readme)
+        self.assertIn("only the connection's close ended", readme)
+        self.assertNotIn("breaks after it was established", readme)
+        self.assertNotIn("ran and was billed", readme)
         for citation in (
             "https://docs.perplexity.ai/api-reference/search-post",
             "https://docs.perplexity.ai/docs/search/overview",

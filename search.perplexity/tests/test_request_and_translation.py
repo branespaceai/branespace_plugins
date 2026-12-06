@@ -19,6 +19,7 @@ from tests.support import (
     ProviderOperationContext,
     perplexity_response,
     search_result,
+    transport_answer,
     web_search_request,
 )
 
@@ -35,7 +36,7 @@ def recording_transport(captured: list, response: dict[str, object] | None = Non
 
     def transport(request, *, timeout, max_response_bytes):
         captured.append((request, timeout, max_response_bytes))
-        return body
+        return transport_answer(body)
 
     return transport
 
@@ -217,6 +218,48 @@ class PerplexityRequestAndTranslationTests(unittest.TestCase):
             [{"url": "https://example.test/only", "title": "Only source"}],
         )
         self.assertEqual(translated["answer"], "Only source\nOnly passage")
+
+    def test_title_cut_at_the_bound_is_stripped_again(self) -> None:
+        request = WebSearchRequest.from_payload(web_search_request(max_sources=1))
+        # The 512th character is a space, so the cut alone would leave it trailing.
+        name = "T" * 511 + " " + "tail"
+        response = perplexity_response(search_result("https://example.test/one", name, "Snippet"))
+
+        translated = perplexity_search_provider._translate_perplexity_response(
+            response, request=request
+        )
+
+        self.assertEqual(translated["sources"][0]["title"], "T" * 511)
+        self.assertEqual(translated["answer"], "T" * 511 + "\nSnippet")
+
+    def test_a_lone_surrogate_skips_only_its_own_result(self) -> None:
+        response = perplexity_response(
+            search_result("https://example.test/first", "First", "First snippet"),
+            search_result("https://example.test/title", "Broken \ud800 title", "Skipped"),
+            search_result("https://example.test/snippet", "Broken snippet", "Half \udfff"),
+            search_result("https://example.test/last", "Last", "Last snippet"),
+        )
+        # JSON escapes decode to lone surrogates, as they would from the service.
+        body = json.dumps(response).encode("ascii")
+        self.assertIn(b"\\ud800", body)
+        with patch.object(
+            perplexity_search_provider,
+            "_run_perplexity_http_transport_process",
+            return_value=transport_answer(body),
+        ):
+            result = perplexity_search_provider.handle_web_search(
+                SimpleNamespace(payload=web_search_request(max_sources=4)),
+                ProviderOperationContext(),
+            )
+
+        self.assertEqual(
+            list(result["sources"]),
+            [
+                {"url": "https://example.test/first", "title": "First"},
+                {"url": "https://example.test/last", "title": "Last"},
+            ],
+        )
+        self.assertEqual(result["answer"], "First\nFirst snippet\n\nLast\nLast snippet")
 
 
 if __name__ == "__main__":

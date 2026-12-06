@@ -129,13 +129,33 @@ The runtime maps HTTP status codes to Core's closed provider-failure codes
 without reading the error body: 400, 409 and 422 to `request_rejected`; 401
 to `authentication_failed`; 402 and 429 to `rate_or_quota_limited`; 403 to
 `access_denied`; 404 to `resource_unavailable`; 408 and 504 to `timeout`;
-other 5xx to `provider_unavailable`; and any other status, a redirect or a
-network error to `transport_failed`. A body that is not JSON, lacks a
-`results` list or exceeds 1 MiB is `provider_failed`. A key that is empty or
-contains a space, line break or other character outside visible ASCII is
-`authentication_failed` before any request. Failed or uncertain calls are
-never retried; Perplexity's own SDKs retry a 429 twice by default, which this
-plugin does not do.
+other 5xx to `provider_unavailable`; an interim 1xx status other than 100 to
+`transport_failed`; and any other status or a redirect to `provider_failed`.
+A body that lacks a `results` list or exceeds 1 MiB is `provider_failed`, and
+so is one that is not JSON unless only the connection's close ended it (see
+below). A key that is empty or contains a space, line break or other
+character outside visible ASCII is `authentication_failed` before any
+request. Failed or uncertain calls are never retried; Perplexity's own SDKs
+retry a 429 twice by default, which this plugin does not do.
+
+Only `timeout` and `transport_failed` are reported as an unknown outcome.
+They are used when the 30-second deadline passes after the request was handed
+to the HTTP child, when the connection fails with an error after it was
+established, when the child exits abnormally after it was handed the request,
+when Perplexity answers 408 or 504, when it sends an interim 1xx status (the
+child reads no further, so the final answer is never seen), when an answer
+ends before its declared length or last chunk, and when a 2xx answer that
+only the connection's close ended does not decode, since a cut answer ends
+the same way. With a declared length or chunked framing, an answer that does
+not decode is `provider_failed`. Every other code is definite: Perplexity
+gave a final answer, or the call failed before any request byte left the
+computer. A definite failure after Perplexity answered can still follow a
+search that ran, for example a 5xx, a redirect (such as a 303 after a POST)
+or a 200 with no usable result; see "What leaves the computer, and what it
+costs". A refused or unreachable connection, or a failed TLS handshake, is
+`provider_unavailable`; a local failure before sending is `provider_failed`.
+A connection attempt that stalls until the deadline is still reported as
+`timeout`, because the deadline is enforced from outside the HTTP child.
 
 ## Transport
 
