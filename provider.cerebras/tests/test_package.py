@@ -24,7 +24,7 @@ class PackageTests(unittest.TestCase):
     def test_core_parses_the_manifest_and_catalog_prose(self):
         manifest = PluginManifest.from_source_mapping(MANIFEST)
         self.assertEqual(manifest.id, "ai.branespace.provider.cerebras")
-        self.assertEqual(manifest.version, "0.1.0")
+        self.assertEqual(manifest.version, "0.1.1")
         PluginManifest.from_mapping(MANIFEST)
         catalog = json.loads((ROOT / "catalog.json").read_text())
         self.assertEqual(catalog["plugin_id"], MANIFEST["id"])
