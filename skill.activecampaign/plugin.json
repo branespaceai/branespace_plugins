@@ -1,0 +1,31 @@
+{
+  "id": "ai.branespace.skill.activecampaign",
+  "name": "ActiveCampaign",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "activecampaign",
+      "description": "Search and read contacts, deals and notes in the user's ActiveCampaign account through its API version 3 with curl, run as approved computer commands with the user's own API key, and, only after the user agrees to a preview of the exact values, create or update a contact, create or update a deal (title, value, stage, owner) or add a note to a contact or deal. Use when the user asks to find or read ActiveCampaign contacts, deals or notes, or to add or change one. Sends only fixed request shapes to the user's own account address on api-us1.com; never deletes, never sends campaigns or emails, never changes lists, tags, consent or custom fields, and asks for a separate approval of every write. Contact records are personal data of other people, and everything a command prints reaches the model provider. Requires curl and a key file that the user creates in their own terminal.",
+      "path": "skills/activecampaign/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/activecampaign/SKILL.md",
+    "skills/activecampaign/commands.md",
+    "skills/activecampaign/safety.md",
+    "skills/activecampaign/setup.md"
+  ]
+}
