@@ -47,7 +47,7 @@ class ManifestAndRegistrationTests(unittest.TestCase):
 
         self.assertEqual(manifest["id"], perplexity_search_provider.PERPLEXITY_PLUGIN_ID)
         self.assertEqual(manifest["name"], "Perplexity Search")
-        self.assertEqual(manifest["version"], "0.2.0")
+        self.assertEqual(manifest["version"], "0.2.1")
         self.assertEqual(manifest["type"], "provider")
         self.assertEqual(manifest["entrypoints"], {"python": "perplexity_search_provider:register"})
         self.assertEqual(manifest["runtime_artifacts"], RUNTIME_ARTIFACTS)
@@ -152,8 +152,9 @@ class ManifestAndRegistrationTests(unittest.TestCase):
         )
 
         self.assertNotIn("plugin management", readme)
-        self.assertIn("so it cannot be installed from the app today", readme)
-        self.assertIn("published to a Branespace Registry (ADR-176)", readme)
+        self.assertNotIn("cannot be installed from the app", readme)
+        self.assertIn("[Branespace Registry](https://registry.branespace.ai/plugins)", readme)
+        self.assertIn("System > Settings > Plugins Manager", readme)
         self.assertIn(f"branespace plugins install {plugin} {roots}", readme)
         # `enable` takes no source root: activation follows it directly.
         self.assertIn(f"branespace plugins enable {plugin} branespace plugins activate", readme)
