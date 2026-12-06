@@ -3,7 +3,7 @@
 Connects Branespace to NVIDIA's hosted API catalog (build.nvidia.com), where
 NVIDIA runs models as NIM microservices behind an OpenAI-compatible API. This
 plugin works with NVIDIA NIM; it is not made or endorsed by NVIDIA. Version
-**0.1.0** has not been run against a live NVIDIA account: every check uses
+**0.1.1** has not been run against a live NVIDIA account: every check uses
 synthetic responses shaped like NVIDIA's API reference and disposable loopback
 servers, described under Verification.
 
@@ -26,8 +26,10 @@ through the hosted Chat Completions API, without streaming:
 
 ## Setup
 
-Install the plugin from the Branespace Registry once it is published there, or
-from a plugin source root. For a checkout, install, enable and activate it with
+Install, enable and activate a signed release from the
+[Branespace Registry](https://registry.branespace.ai/plugins) in the Web Shell
+under **System > Settings > Plugins Manager**, or install the plugin from a
+plugin source root. For a checkout, install, enable and activate it with
 `branespace plugins`, passing this repository as an explicit
 `--plugin-source-root` alongside Core's `plugins` folder (`enable` takes no
 source roots). A new home first needs Core's `ai.branespace.core.models`, the
@@ -44,8 +46,11 @@ branespace plugins activate --plugin-source-root /path/to/branespace/plugins \
 NVIDIA's quickstart issues an API key from a model page on build.nvidia.com
 (**Get API Key**), which enrolls you in the NVIDIA Developer Program; API calls
 then draw on trial credits. Create the default connection of type
-`ai.branespace.provider.nvidia_nim.connection.account` (shown as **NVIDIA
-NIM**) with that key as its `api_key` secret. With
+`ai.branespace.provider.nvidia_nim.connection.account` (shown as **NVIDIA NIM**)
+with that key as its `api_key` secret. In the Web Shell, add it under **System >
+Settings > Connections** and keep **Use as the default connection for this
+service** ticked; after a checkout install, start `branespace serve` with the
+same source roots first. For a checkout, the command below also creates it. With
 `--secret-values-json-stdin`, the command reads `{"api_key": "..."}` from
 standard input, so the key never appears in a command line:
 
