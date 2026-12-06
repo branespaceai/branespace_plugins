@@ -3,7 +3,7 @@
 Connects Branespace to Hugging Face Inference Providers, the router at
 `router.huggingface.co` that sends each chat request to a third-party
 inference provider serving an open model. This plugin works with Hugging Face;
-it is not made or endorsed by Hugging Face. Version **0.1.0** has not been run
+it is not made or endorsed by Hugging Face. Version **0.1.1** has not been run
 against a live Hugging Face account: every check uses synthetic responses
 shaped like Hugging Face's documentation, plus an excerpt of the router's
 public model list captured on 2026-12-05, described under Verification.
@@ -111,8 +111,10 @@ selector unavailable, until Hugging Face fixes it.
 
 ## Setup
 
-Install the plugin from the Branespace Registry once it is published there, or
-from a plugin source root. For a checkout, install, enable and activate it with
+Install, enable and activate a signed release from the
+[Branespace Registry](https://registry.branespace.ai/plugins) in the Web Shell
+under **System > Settings > Plugins Manager**, or install the plugin from a
+plugin source root. For a checkout, install, enable and activate it with
 `branespace plugins`, passing this repository as an explicit
 `--plugin-source-root` alongside Core's `plugins` folder (`enable` takes no
 source roots). A new home first needs Core's `ai.branespace.core.models`, the
@@ -131,10 +133,14 @@ Inference Providers** permission, as Hugging Face's Inference Providers
 overview describes. Hugging Face's pricing page says free accounts must buy
 credits to use Inference Providers and PRO accounts include $2.00 of monthly
 credits. Then create the default connection of type
-`ai.branespace.provider.huggingface.connection.account` (shown as **Hugging
-Face Inference Providers**) with the token as its `api_key` secret. With
-`--secret-values-json-stdin`, the command reads `{"api_key": "..."}` from
-standard input, so the token never appears in a command line:
+`ai.branespace.provider.huggingface.connection.account` (shown as **Hugging Face
+Inference Providers**) with the token as its `api_key` secret. In the Web Shell,
+add it under **System > Settings > Connections** and keep **Use as the default
+connection for this service** ticked; after a checkout install, start
+`branespace serve` with the same source roots first. For a checkout, the command
+below also creates it. With `--secret-values-json-stdin`, the command reads
+`{"api_key": "..."}` from standard input, so the token never appears in a
+command line:
 
 ```sh
 branespace connections onboard --plugin-source-root /path/to/branespace/plugins \
