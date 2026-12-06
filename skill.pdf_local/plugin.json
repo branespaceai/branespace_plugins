@@ -1,0 +1,28 @@
+{
+  "id": "ai.branespace.skill.pdf_local",
+  "name": "Local PDF tools (Poppler, qpdf, Ghostscript)",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {"provides": [], "requires": []},
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "pdf-local",
+      "description": "Report the properties of a PDF stored on this computer, extract its text, or make a smaller copy, with the user's own Poppler tools (pdfinfo, pdffonts, pdfimages and pdftotext), qpdf and, only when asked, Ghostscript, run as approved computer commands. Use when the user asks for a PDF's page count, PDF version, encryption, tags, form, fonts or scanned pages, wants its text in a new file or a few pages of it in the conversation, or wants a smaller copy. New files go beside the PDF or in a folder the user names, never over an existing file. The PDF stays on this computer, but everything a command prints goes to the Agent's model provider. Shows at most 3 pages of text per command, but a crafted PDF can make any command print up to Core's output limit. Refuses PDFs that need a password and never takes one. Never downloads, installs, deletes, moves or overwrites anything and never uses the network. Requires the tools, installed by the user in their own terminal.",
+      "path": "skills/pdf-local/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/pdf-local/SKILL.md",
+    "skills/pdf-local/commands.md",
+    "skills/pdf-local/safety.md",
+    "skills/pdf-local/setup.md"
+  ]
+}
