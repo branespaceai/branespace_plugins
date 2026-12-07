@@ -214,6 +214,19 @@ class UserTerminalTests(unittest.TestCase):
                         label,
                     )
 
+    def test_setup_says_to_press_return_and_to_paste_the_key_only_when_asked(self) -> None:
+        # Pasting the key at the shell's prompt, before the block asks for it, would show it and
+        # keep it in the history; so both pages say to press Return after the block and to wait.
+        for path in (SETUP_MD, README_MD):
+            text = read_text(path)
+            start = text.index(KEY_LINES[-2])
+            after = normalized(text[start:text.index("\n\n", text.index("```", start) + 4)])
+            self.assertRegex(after, r"[Pp]astes? the whole block and press(es)? Return\.",
+                             path.name)
+            self.assertIn("When it asks for the key", after, path.name)
+            self.assertRegex(after, r"[Nn]ever pastes? the key before the block asks for it",
+                             path.name)
+
     def test_user_lines_are_the_documented_setup_only(self) -> None:
         self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
         self.assertEqual(set(sh_lines(README_MD)), USER_TERMINAL_LINES | INSTALL_LINES)
