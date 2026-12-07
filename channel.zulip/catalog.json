@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ai.branespace.channel.zulip",
+  "summary": "Talk with your Branespace Agent in direct messages with a bot in your Zulip organization.",
+  "description": "Pairs your direct messages with a generic bot you own in a Zulip organization, on Zulip Cloud or a self-hosted server running Zulip 7.0 or later, to a saved Agent Profile. Branespace connects outbound to that server's API over HTTPS with a verified certificate and reads an event queue for direct messages only, with no public listener or webhook; the bot's email and API key go only to that server. Your requests, the Agent's replies, status and one-use approvals pass through and are stored on that server. Replies are shown as plain-text code blocks; other people, channels and topics, group direct messages, files, quoted or forwarded messages and edits are ignored. Written for macOS, Linux and Windows; its tests use synthetic responses and pass on macOS, and it has not run on Linux or Windows. Branespace connections hold the key. This plugin works with Zulip. It is not made or endorsed by Zulip. Not yet run against a live Zulip account."
+}
