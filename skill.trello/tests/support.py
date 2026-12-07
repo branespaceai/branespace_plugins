@@ -431,7 +431,11 @@ _ROUTE = re.compile(
 # The API on Trello's web host, other schemes, and the query keys that the forms never send.
 _HOST = re.compile(r"(?<![\w.-])trello\.com/1/")
 _SCHEME = re.compile(r"(?<![\w.+-])(?:file|ftp|gopher|dict|ldap|telnet|wss?)://|http://")
-_QUERY = re.compile(r"(?<![\w.])(?:key=|token=|fields=all|filter=all|filter=closed)(?![\w])")
+# `key=` and `token=` count with or without a value after them; the `=all` and `=closed` values
+# only as whole words.
+_QUERY = re.compile(
+    r"(?<![\w.])(?:key=|token=|(?:fields=all|filter=all|filter=closed)(?![\w]))"
+)
 _AT_FILE = re.compile(
     r"(?:-H|--json|-d|--data[a-z-]*|-T|-F|-K|--variable|--url-query)\s+[A-Za-z_]*@"
 )
