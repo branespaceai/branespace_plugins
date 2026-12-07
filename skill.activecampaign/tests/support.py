@@ -173,19 +173,24 @@ ENV_LINE = (
 # The letters are listed one by one: under bash 3.2 and a UTF-8 locale a range such as A-Z also
 # matches accented letters.
 KEY_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-"
+# What the key lines show when they wait for the key.
+KEY_PROMPT = "ActiveCampaign API key (hidden), then Return: "
 # Written in one block, in this order. The braces make the shell read the whole pasted block
 # before it runs any line, so `read -rs` waits for the key even in a shell that runs pasted lines
-# one at a time (macOS's bash 3.2). The key is read without echo, checked and written by the
-# shell's own printf, so it is in no command line, no history and no other process's argv.
-# `rm -f` removes an old file or a link in its place first, `>|` writes even when the shell's
-# noclobber option is set, and a failed step clears the name, so the last printf reports that no
-# key was saved.
+# one at a time (macOS's bash 3.2). The key is read in a loop that shows its prompt and asks again
+# after an empty line, so the Return that the user presses after pasting the block is harmless
+# whether or not the shell is already running it. The key is read without echo, checked and
+# written by the shell's own printf, so it is in no command line, no history and no other
+# process's argv. `rm -f` removes an old file or a link in its place first, `>|` writes even when
+# the shell's noclobber option is set, and a failed step clears the name, so the last printf
+# reports that no key was saved.
 KEY_LINES = (
     "{",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "read -rs AC_KEY",
+    f'AC_KEY=; while [ -z "$AC_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+    "read -rs AC_KEY || break; printf '\\n'; done",
     f'case "$AC_KEY" in *[^{KEY_CHARACTERS}]*|\'\') AC_FILE= ;; *) AC_FILE=activecampaign.curl '
     ";; esac",
     f'[ -n "$AC_FILE" ] && rm -f {CONFIG_HOME}/"$AC_FILE" && printf \'header = "Api-Token: '

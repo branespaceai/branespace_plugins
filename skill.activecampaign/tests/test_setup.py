@@ -27,6 +27,7 @@ from tests.support import (
     INSTALL_LINES,
     KEY_CHARACTERS,
     KEY_LINES,
+    KEY_PROMPT,
     LIST_LINE,
     PREFIX,
     README_MD,
@@ -92,13 +93,25 @@ def _run(command: list[str], script: str, key: str, home: str, locale: str = "C"
     )
 
 
-def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-                    value: str) -> tuple[bool, str]:
-    """Paste a whole block into an interactive shell on a pty without bracketed paste, type the
-    value once `read -s` waits (the tty then has ICANON on and ECHO off), then exit.
+_PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
+# The line the key lines print last, as the terminal shows it; not the block's own echo, which
+# holds `%s` in its place.
+_REPORTED = re.compile(rb"ActiveCampaign key file: (?!%s)[^\r\n]*\r\n")
 
-    Returns whether `read -s` was seen waiting, and everything the screen showed. Adapted from
-    skill.deepl's tests/test_setup.py."""
+
+def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
+                    value: str) -> tuple[list[str], str, int]:
+    """Do what the setup tells the user, in an interactive shell on a pty that acts like a
+    terminal: paste the block and press Return; then, once the block asks (its prompt ends the
+    screen and `read -s` waits, with ICANON on and ECHO off), paste the key and press Return; then
+    exit.
+
+    Like a real terminal, the pty wraps a paste in bracketed-paste markers only while the shell
+    has turned that mode on, and Return sends CR. Each step waits until the shell has printed
+    nothing for a moment and the tty or the screen shows the state it needs; the deadline only
+    ends a test that would otherwise hang. Returns the steps that never came, everything the
+    screen showed and the shell's wait status. Adapted from skill.deepl's and skill.trello's
+    tests/test_setup.py."""
     import pty
     import termios
 
@@ -109,77 +122,143 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         finally:
             os._exit(127)
     screen = bytearray()
+    missed: list[str] = []
 
-    def pump(seconds: float, until: Callable[[], bool] | None = None) -> bool:
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if until is not None and until():
+    def read_screen(seconds: float) -> bool:
+        """Read what the shell prints within `seconds`; False once it has closed the terminal."""
+        if not select.select([fd], [], [], seconds)[0]:
+            return True
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            return False
+        screen.extend(chunk)
+        return bool(chunk)
+
+    def settle(step: str, until: Callable[[], bool]) -> bool:
+        deadline = time.monotonic() + 15
+        while True:
+            size = len(screen)
+            if not read_screen(0.3) or time.monotonic() > deadline:
+                missed.append(step)
+                return False
+            if len(screen) == size and until():
                 return True
-            if select.select([fd], [], [], 0.02)[0]:
-                try:
-                    chunk = os.read(fd, 65536)
-                except OSError:
-                    return False
-                if not chunk:
-                    return False
-                screen.extend(chunk)
-        return False
 
-    def reading_hidden() -> bool:
-        flags = termios.tcgetattr(fd)[3]
-        return bool(flags & termios.ICANON) and not flags & termios.ECHO
+    def editing() -> bool:
+        # The shell's line editor reads one key at a time, with ICANON off.
+        return not termios.tcgetattr(fd)[3] & termios.ICANON
+
+    def asked() -> bool:
+        modes = termios.tcgetattr(fd)[3]
+        return (screen.endswith(KEY_PROMPT.encode()) and bool(modes & termios.ICANON)
+                and not modes & termios.ECHO)
+
+    def paste(text: str) -> None:
+        data = text.encode()
+        if screen.rfind(_PASTE_MODE_ON) > screen.rfind(_PASTE_MODE_OFF):
+            data = b"\x1b[200~" + data + b"\x1b[201~"
+        os.write(fd, data)
+
+    def follow_the_setup() -> None:
+        # Each step returns at the first state that never comes.
+        if not settle("line editor", editing):
+            return
+        if prelude:
+            os.write(fd, prelude.encode() + b"\r")
+            if not settle("line editor after the prelude", editing):
+                return
+        paste(block)
+        if not settle("pasted block", lambda: True):
+            return
+        os.write(fd, b"\r")
+        if not settle("key prompt", asked):
+            return
+        paste(value)
+        os.write(fd, b"\r")
+        if not (settle("report", lambda: _REPORTED.search(screen) is not None)
+                and settle("line editor after the block", editing)):
+            return
+        os.write(fd, b"exit\r")
+        deadline = time.monotonic() + 15
+        while read_screen(0.05):
+            if time.monotonic() > deadline:
+                missed.append("exit")
+                return
 
     try:
-        pump(0.5)
-        if prelude:
-            os.write(fd, prelude.encode())
-            pump(0.3)
-        os.write(fd, block.encode())
-        ready = pump(10, reading_hidden)
-        os.write(fd, (value + "\n").encode())
-        pump(0.5)
-        os.write(fd, b"exit\n")
-        pump(5)
+        follow_the_setup()
     finally:
         with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
+            if missed:
+                os.kill(pid, signal.SIGKILL)
+        status = os.waitpid(pid, 0)[1]
         os.close(fd)
-    return ready, screen.decode("utf-8", "replace")
+    return missed, screen.decode("utf-8", "replace"), status
+
+
+def _report(stdout: str) -> str:
+    """What the key lines print after their last prompt: the line naming the file written."""
+    if KEY_PROMPT not in stdout:
+        return stdout
+    return stdout.rsplit(KEY_PROMPT, 1)[1].removeprefix("\n")
 
 
 class UserTerminalTests(unittest.TestCase):
     def test_a_pasted_key_block_keeps_the_key_off_the_screen_and_out_of_history(self) -> None:
-        # A shell without bracketed paste (macOS's bash 3.2, or zsh on a dumb terminal) runs
-        # pasted lines one at a time. Without the braces, `read -rs` would take the next pasted
-        # line, and the key pasted afterwards would run as a command. Fake key only.
+        # The setup says: paste the block and press Return, then paste the key when the block
+        # asks for it. A pasted block behaves differently per shell: bash 3.2 (and zsh without
+        # bracketed paste) runs a block that ends in a line break at once, so that Return
+        # reaches the read, while zsh with bracketed paste (the macOS default) waits for it. The
+        # braces and the loop that asks again after an empty line keep the key out of the prompt
+        # in every case, with or without the block's last line break. Fake key only.
         key = "test-pasted-key-0123"
-        interactive = {"bash": ["--noprofile", "--norc", "-i"], "zsh": ["-f", "-i"]}
-        # zsh -f keeps no history file unless told to; bash writes HISTFILE when it exits.
-        preludes = {"bash": "", "zsh": "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY\n"}
+        history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY"
         shells = _shells()
         self.assertIn("bash", shells)
-        for shell, command in shells.items():
-            with tempfile.TemporaryDirectory() as home:
-                history = Path(home, "history")
-                environment = {
-                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "dumb", "LANG": "C",
-                    "PS1": "$ ", "HISTFILE": str(history),
-                }
-                ready, screen = _paste_on_a_pty(
-                    [command[0], *interactive[shell]], environment, preludes[shell],
-                    "\n".join(KEY_LINES) + "\n", key,
-                )
-                self.assertTrue(ready, (shell, screen))
-                self.assertNotIn(key, screen, shell)
-                self.assertIn(SAVED.strip(), screen, shell)
-                self.assertTrue(history.exists(), shell)
-                self.assertNotIn(key, history.read_text(encoding="utf-8", errors="replace"), shell)
-                self.assertEqual(
-                    Path(home, ".config", "brane-activecampaign", "activecampaign.curl")
-                    .read_text(encoding="utf-8"),
-                    f'header = "Api-Token: {key}"\n', shell,
-                )
+        variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], "")}
+        if "zsh" in shells:
+            variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
+            variants["zsh, no bracketed paste"] = (
+                "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
+            )
+        for name, (shell, options, prelude) in variants.items():
+            for ending in ("\n", ""):
+                label = (name, repr(ending))
+                with tempfile.TemporaryDirectory() as home:
+                    history = Path(home, "history")
+                    environment = {
+                        "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
+                        "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
+                    }
+                    missed, screen, status = _paste_on_a_pty(
+                        [shells[shell][0], *options], environment, prelude,
+                        "\n".join(KEY_LINES) + ending, key,
+                    )
+                    self.assertEqual(missed, [], (label, screen))
+                    self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, label)
+                    self.assertNotIn(key, screen, label)
+                    self.assertIn(SAVED.replace("\n", "\r\n"), screen, label)
+                    recorded = history.read_text(encoding="utf-8", errors="replace")
+                    self.assertIn("read -rs AC_KEY", recorded, label)
+                    self.assertNotIn(key, recorded, label)
+                    key_file = Path(home, ".config", "brane-activecampaign", "activecampaign.curl")
+                    self.assertEqual(key_file.read_text(encoding="utf-8"),
+                                     f'header = "Api-Token: {key}"\n', label)
+                    self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+
+    def test_setup_says_to_press_return_and_to_paste_the_key_only_when_asked(self) -> None:
+        # Pasting the key at the shell's prompt, before the block asks for it, would show it and
+        # keep it in the history; so both pages say to press Return after the block and to wait.
+        for path in (SETUP_MD, README_MD):
+            text = read_text(path)
+            start = text.index(KEY_LINES[-2])
+            after = normalized(text[start:text.index("\n\n", text.index("```", start) + 4)])
+            self.assertRegex(after, r"[Pp]astes? the whole block and press(es)? Return\.",
+                             path.name)
+            self.assertIn("When it asks for the key", after, path.name)
+            self.assertRegex(after, r"[Nn]ever pastes? the key before the block asks for it",
+                             path.name)
 
     def test_user_lines_are_the_documented_setup_only(self) -> None:
         self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
@@ -210,8 +289,12 @@ class UserTerminalTests(unittest.TestCase):
         self.assertEqual(
             KEY_LINES[1:5],
             (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077",
-             "read -rs AC_KEY"),
+             f'AC_KEY=; while [ -z "$AC_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+             "read -rs AC_KEY || break; printf '\\n'; done"),
         )
+        # The loop names what it waits for, says that nothing will show, and asks again after an
+        # empty line, such as the Return pressed after a block that bash 3.2 is already running.
+        self.assertEqual(KEY_PROMPT, "ActiveCampaign API key (hidden), then Return: ")
         # The letters are listed one by one, never as a range that a locale can widen.
         self.assertIn(f"*[^{KEY_CHARACTERS}]*|''", KEY_LINES[5])
         self.assertNotRegex(KEY_LINES[5], r"[A-Za-z0-9]-[A-Za-z0-9]")
@@ -253,12 +336,13 @@ class UserTerminalTests(unittest.TestCase):
                         written = sorted(entry.name for entry in folder.iterdir())
                         if key.strip():
                             self.assertNotIn(key.strip(), result.stdout, label)
+                        self.assertTrue(result.stdout.startswith(KEY_PROMPT), label)
                         if not saved:
                             self.assertEqual(written, [], label)
-                            self.assertEqual(result.stdout, NOT_SAVED, label)
+                            self.assertEqual(_report(result.stdout), NOT_SAVED, label)
                             continue
                         self.assertEqual(written, ["activecampaign.curl"], label)
-                        self.assertEqual(result.stdout, SAVED, label)
+                        self.assertEqual(result.stdout, f"{KEY_PROMPT}\n{SAVED}", label)
                         key_file = folder / "activecampaign.curl"
                         self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
                         self.assertEqual(
@@ -275,7 +359,9 @@ class UserTerminalTests(unittest.TestCase):
         for command in _shells().values():
             for locale in _LOCALES:
                 with tempfile.TemporaryDirectory() as home:
-                    results.append(_run(command, ranged, "t\xe9st-key", home, locale).stdout)
+                    results.append(
+                        _report(_run(command, ranged, "t\xe9st-key", home, locale).stdout)
+                    )
         if SAVED not in results:
             self.skipTest("no shell here widens a range to accented letters")
         self.assertIn(NOT_SAVED, results)
@@ -309,10 +395,10 @@ class UserTerminalTests(unittest.TestCase):
                     self.assertNotIn(key, result.stdout + result.stderr, label)
                     if existing == "folder":
                         self.assertNotEqual(result.stderr, "", label)
-                        self.assertEqual(result.stdout, NOT_SAVED, label)
+                        self.assertEqual(_report(result.stdout), NOT_SAVED, label)
                         continue
                     self.assertEqual(result.stderr, "", label)
-                    self.assertEqual(result.stdout, SAVED, label)
+                    self.assertEqual(result.stdout, f"{KEY_PROMPT}\n{SAVED}", label)
                     self.assertFalse(target.is_symlink(), label)
                     self.assertEqual(target.read_text(encoding="utf-8"),
                                      f'header = "Api-Token: {key}"\n', label)

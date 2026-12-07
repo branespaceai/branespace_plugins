@@ -88,7 +88,7 @@ user never pastes them into a conversation.
 mkdir -p -m 700 ~/.config/brane-activecampaign
 chmod 700 ~/.config/brane-activecampaign
 umask 077
-read -rs AC_KEY
+AC_KEY=; while [ -z "$AC_KEY" ]; do printf 'ActiveCampaign API key (hidden), then Return: '; read -rs AC_KEY || break; printf '\n'; done
 case "$AC_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-]*|'') AC_FILE= ;; *) AC_FILE=activecampaign.curl ;; esac
 [ -n "$AC_FILE" ] && rm -f ~/.config/brane-activecampaign/"$AC_FILE" && printf 'header = "Api-Token: %s"\n' "$AC_KEY" >| ~/.config/brane-activecampaign/"$AC_FILE" && chmod 600 ~/.config/brane-activecampaign/"$AC_FILE" || AC_FILE=
 printf 'ActiveCampaign key file: %s\n' "${AC_FILE:-none; this key was not saved}"
@@ -96,15 +96,19 @@ unset AC_KEY AC_FILE
 }
 ```
 
-The user pastes the whole block and presses Return if it has not run yet.
-Then nothing is shown: the user pastes the key and presses Return. In these
-lines:
+The user pastes the whole block and presses Return. When it asks for the key,
+the user pastes the key and presses Return; nothing is shown. The user never
+pastes the key before the block asks for it. In these lines:
 
 - `{` and `}` make the shell read every line before it runs any of them, so
   `read -rs` waits for the key even in a shell that runs pasted lines one at
   a time, such as macOS's bash 3.2; without them, `read` would take the next
   pasted line as the key, and the key pasted afterwards would run as a
   command, shown on the screen and kept in the shell history;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm;
 - `umask 077` makes new files readable only by the user, until that terminal
   window is closed;
 - `read -rs` reads the key without showing it, so it appears neither on the
