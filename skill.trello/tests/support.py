@@ -156,21 +156,28 @@ HEADER_FORMAT = 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oau
 # The characters a key or a token may hold, spelled out one by one: in a UTF-8 locale, macOS's
 # bash 3.2 lets a range such as A-Z match accented and full-width letters too.
 KEY_CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+# What the key lines show when they wait for each value.
+KEY_PROMPT = "Trello API key (hidden), then Return: "
+TOKEN_PROMPT = "Trello token (hidden), then Return: "
 # Written in one block, in this order, inside `{` and `}`: the shell reads the whole block before it
 # runs any line, so `read` waits for the key even in a shell that runs pasted lines one at a time,
-# such as macOS's bash 3.2 without bracketed paste. The key and the token are read without echo,
-# checked, and written by the shell's own printf, so they are in no command line, no history and
-# no other process's argv. `rm -f` first removes an old key file, or a link in its place, so that
-# the new file is a regular file that `umask 077` creates readable only by the user; `>|` writes it
-# even when the shell's noclobber option is set. If removing, writing or `chmod` fails, the name is
-# cleared, so the last line reports that nothing was saved.
+# such as macOS's bash 3.2 without bracketed paste. Each value is read in a loop that shows its
+# prompt and asks again after an empty line, so the Return that the user presses after pasting the
+# block is harmless whether or not the shell is already running it. The key and the token are read
+# without echo, checked, and written by the shell's own printf, so they are in no command line, no
+# history and no other process's argv. `rm -f` first removes an old key file, or a link in its
+# place, so that the new file is a regular file that `umask 077` creates readable only by the
+# user; `>|` writes it even when the shell's noclobber option is set. If removing, writing or
+# `chmod` fails, the name is cleared, so the last line reports that nothing was saved.
 KEY_LINES = (
     "{",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "read -rs TRELLO_KEY",
-    "read -rs TRELLO_TOKEN",
+    f'TRELLO_KEY=; while [ -z "$TRELLO_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+    "read -rs TRELLO_KEY || break; printf '\\n'; done",
+    f'TRELLO_TOKEN=; while [ -z "$TRELLO_TOKEN" ]; do printf \'{TOKEN_PROMPT}\'; '
+    "read -rs TRELLO_TOKEN || break; printf '\\n'; done",
     f'case "$TRELLO_KEY$TRELLO_TOKEN" in *[^{KEY_CHARACTERS}]*) TRELLO_FILE= ;; '
     "*) TRELLO_FILE=trello.curl ;; esac",
     "[ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=",

@@ -113,8 +113,8 @@ never pastes them into a conversation.
 mkdir -p -m 700 ~/.config/brane-trello
 chmod 700 ~/.config/brane-trello
 umask 077
-read -rs TRELLO_KEY
-read -rs TRELLO_TOKEN
+TRELLO_KEY=; while [ -z "$TRELLO_KEY" ]; do printf 'Trello API key (hidden), then Return: '; read -rs TRELLO_KEY || break; printf '\n'; done
+TRELLO_TOKEN=; while [ -z "$TRELLO_TOKEN" ]; do printf 'Trello token (hidden), then Return: '; read -rs TRELLO_TOKEN || break; printf '\n'; done
 case "$TRELLO_KEY$TRELLO_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) TRELLO_FILE= ;; *) TRELLO_FILE=trello.curl ;; esac
 [ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=
 [ -n "$TRELLO_FILE" ] && rm -f ~/.config/brane-trello/"$TRELLO_FILE" && printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_KEY" "$TRELLO_TOKEN" >| ~/.config/brane-trello/"$TRELLO_FILE" && chmod 600 ~/.config/brane-trello/"$TRELLO_FILE" || TRELLO_FILE=
@@ -123,15 +123,21 @@ unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
 }
 ```
 
-The user pastes the whole block and presses Return if it has not run yet.
-Then nothing is shown: the user pastes the key and presses Return, then
-pastes the token and presses Return. In these lines:
+The user pastes the whole block and presses Return. When it asks for the key,
+the user pastes the key and presses Return; when it asks for the token, the
+user pastes the token and presses Return. Nothing is shown while either is
+pasted. The user never pastes the key or the token before the block asks for
+it. In these lines:
 
 - `{` and `}` make the shell read every line before it runs any of them, so
   `read -rs` waits for the key even in a shell that runs pasted lines one at
   a time, such as macOS's bash 3.2; without them, `read` would take the next
   pasted line as the key, and the key and the token pasted afterwards would
   run as commands, shown on the screen and kept in the shell history;
+- each loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm;
 - `umask 077` makes new files readable only by the user, until that terminal
   window is closed;
 - `read -rs` reads the key and the token without showing them, so they

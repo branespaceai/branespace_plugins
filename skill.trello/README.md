@@ -203,8 +203,8 @@ variables can contain passwords: never paste them into a conversation.
 mkdir -p -m 700 ~/.config/brane-trello
 chmod 700 ~/.config/brane-trello
 umask 077
-read -rs TRELLO_KEY
-read -rs TRELLO_TOKEN
+TRELLO_KEY=; while [ -z "$TRELLO_KEY" ]; do printf 'Trello API key (hidden), then Return: '; read -rs TRELLO_KEY || break; printf '\n'; done
+TRELLO_TOKEN=; while [ -z "$TRELLO_TOKEN" ]; do printf 'Trello token (hidden), then Return: '; read -rs TRELLO_TOKEN || break; printf '\n'; done
 case "$TRELLO_KEY$TRELLO_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) TRELLO_FILE= ;; *) TRELLO_FILE=trello.curl ;; esac
 [ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=
 [ -n "$TRELLO_FILE" ] && rm -f ~/.config/brane-trello/"$TRELLO_FILE" && printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_KEY" "$TRELLO_TOKEN" >| ~/.config/brane-trello/"$TRELLO_FILE" && chmod 600 ~/.config/brane-trello/"$TRELLO_FILE" || TRELLO_FILE=
@@ -213,22 +213,26 @@ unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
 }
 ```
 
-Paste the whole block and press Return if it has not run yet. Then nothing
-is shown: paste the key and press Return, then paste the token and press
-Return. `{` and `}` make the shell read every line before it runs any of
-them, so `read -rs` waits for the key even in a shell that runs pasted lines
-one at a time, such as macOS's bash 3.2; without them, the key and the token
-you paste next could run as commands, shown on the screen and kept in your
-shell history. `umask 077` keeps new files private to you, and `read -rs`
-keeps both values off the screen and out of your shell history. The `case`
-line and the length line write nothing unless both are at least 20 characters
-of the ASCII letters and digits that the `case` line lists; a quote, a
-backslash or a space would break the file's quoted line. The letters are
-spelled out one by one because macOS's bash lets a range such as `A-Z` match
-accented letters too. Trello's OpenAPI description gives a key as 32
-hexadecimal characters and shows a token of 64; whether every token has that
-form is not verified. `printf` is built into zsh and bash, so neither value
-is in any program's command line. The file holds exactly one line,
+Paste the whole block and press Return. When it asks for the key, paste the
+key and press Return; when it asks for the token, paste the token and press
+Return. Nothing is shown while you paste either. Never paste the key or the
+token before the block asks for it. `{` and `}` make the shell read every line
+before it runs any of them, so `read -rs` waits for the key even in a shell
+that runs pasted lines one at a time, such as macOS's bash 3.2; without them,
+the key and the token you paste next could run as commands, shown on the
+screen and kept in your shell history. Each loop around `read -rs` asks again
+after an empty line: zsh, the default shell on macOS, waits for Return after a
+paste, while bash 3.2 may already be running the block, so that Return does no
+harm. `umask 077` keeps new files private to you, and `read -rs` keeps both
+values off the screen and out of your shell history. The `case` line and the
+length line write nothing unless both are at least 20 characters of the ASCII
+letters and digits that the `case` line lists; a quote, a backslash or a space
+would break the file's quoted line. The letters are spelled out one by one
+because macOS's bash lets a range such as `A-Z` match accented letters too.
+Trello's OpenAPI description gives a key as 32 hexadecimal characters and
+shows a token of 64; whether every token has that form is not verified.
+`printf` is built into zsh and bash, so neither value is in any program's
+command line. The file holds exactly one line,
 `header = "Authorization: OAuth oauth_consumer_key=\"...\", oauth_token=\"...\""`,
 the `Authorization` header that Trello's authorization guide documents.
 `rm -f` first removes an old key file, or a link in its place, so that
@@ -484,10 +488,11 @@ read of that list.
   documentation and Atlassian's terms listed in [Sources](#sources), read on
   2026-12-06. The tests check the documents and the command shapes with
   synthetic requests; none calls Trello. Local tests run the setup lines with
-  fake values: they paste them into bash and zsh on a pseudo-terminal and
-  check that neither value shows on the screen or in the shell history, and
-  they check, against a local test server, that curl sends the documented
-  `Authorization` header from the file the lines write.
+  fake values: they paste them into bash and zsh on a pseudo-terminal that
+  acts like a terminal, with and without bracketed paste, as the setup tells
+  you to, and check that neither value shows on the screen or in the shell
+  history, and they check, against a local test server, that curl sends the
+  documented `Authorization` header from the file the lines write.
 - That the comment route reads `text` from a JSON body is inferred from
   py-trello, a Python client for Trello's API, which sends a comment that way;
   Trello's reference lists `text` only as a query parameter. If the route did
