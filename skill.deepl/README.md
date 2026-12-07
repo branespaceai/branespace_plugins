@@ -197,7 +197,7 @@ them into a conversation.
 mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
-read -rs DEEPL_KEY
+DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf 'DeepL API key (hidden), then Return: '; read -rs DEEPL_KEY || break; printf '\n'; done
 case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
 [ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
@@ -205,12 +205,16 @@ unset DEEPL_KEY DEEPL_FILE
 }
 ```
 
-After `read -rs DEEPL_KEY`, paste the key and press Return; nothing is shown.
-The braces make the shell read the whole block before it runs any of it, so
-`read -rs` waits for your key even in a shell that runs pasted lines one at a
-time, such as macOS's bash 3.2. Without them, `read` would take the next
-pasted line as the key, and the key you paste afterwards would run as a
-command, shown on the screen and kept in the shell history.
+Paste the whole block and press Return. When it asks for the key, paste the
+key and press Return; nothing is shown. Never paste the key before the block
+asks for it. The braces make the shell read the whole block before it runs
+any of it, so `read -rs` waits for your key even in a shell that runs pasted
+lines one at a time, such as macOS's bash 3.2. Without them, `read` would take
+the next pasted line as the key, and the key you paste afterwards would run as
+a command, shown on the screen and kept in the shell history. The loop around
+`read -rs` asks again after an empty line: zsh, the default shell on macOS,
+waits for Return after a paste, while bash 3.2 may already be running the
+block, so that Return does no harm.
 `umask 077` makes new files readable only by you, until you close that
 terminal window. `read -rs` keeps the key off the screen and out of the shell
 history. The `case` line picks the file from the key itself: a key ending in

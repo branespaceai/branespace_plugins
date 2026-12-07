@@ -83,12 +83,16 @@ ENV_LINE = (
 # shell without bracketed paste) gives `read` the next pasted line, and the key pasted after it
 # runs as a command and lands in the history. The allowed characters are listed one by one: in a
 # UTF-8 locale, macOS's bash 3.2 lets a range such as A-Z match accented and full-width letters.
+# The prompt the read loop prints; the loop asks again after an empty line, so an extra Return
+# (needed where a pasted block waits for one) does no harm.
+KEY_PROMPT = "DeepL API key (hidden), then Return: "
 KEY_LINES = (
     "{",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "read -rs DEEPL_KEY",
+    "DEEPL_KEY=; while [ -z \"$DEEPL_KEY\" ]; do printf 'DeepL API key (hidden), then Return: '; "
+    "read -rs DEEPL_KEY || break; printf '\\n'; done",
     'case "$DEEPL_KEY" in '
     "*[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*"
     "|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; "

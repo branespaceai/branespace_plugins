@@ -169,8 +169,12 @@
   in a command line. The block is wrapped in `{ }`: a shell without bracketed
   paste, such as macOS's bash 3.2, would otherwise give `read -rs` the next
   pasted line, and the key pasted afterwards would run as a command and land
-  in the history. `README.md` and `skills/deepl/setup.md` carry the same
-  numbered steps and the same terminal lines.
+  in the history. The key is read in a loop that prompts and asks again
+  after an empty line, and the user presses Return after pasting the block:
+  zsh with bracketed paste (the macOS default) waits for that Return, while
+  bash 3.2 runs a block that ends in a newline at once and would otherwise
+  take the Return as an empty key. `README.md` and `skills/deepl/setup.md`
+  carry the same numbered steps and the same terminal lines.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the body rules, the user's terminal lines, the

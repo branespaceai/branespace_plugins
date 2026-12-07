@@ -27,6 +27,7 @@ from tests.support import (
     HOSTS,
     INSTALL_LINES,
     KEY_LINES,
+    KEY_PROMPT,
     PREFIX,
     README_MD,
     REMOVE_LINE,
@@ -90,12 +91,18 @@ def _shells() -> dict[str, list[str]]:
     return shells
 
 
+_PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
+
+
 def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
                     value: str) -> tuple[bool, str]:
-    """Paste a whole block into an interactive shell on a pty that has no bracketed paste, type
-    the value once `read -s` waits (the tty then has ICANON on and ECHO off), then exit.
+    """Do what the setup tells the user, in an interactive shell on a pty that acts like a
+    terminal: paste the block and press Return, then, once `read -s` waits (the tty then has
+    ICANON on and ECHO off), paste the value and press Return, then exit.
 
-    Returns whether `read -s` was seen waiting, and everything the screen showed."""
+    Like a real terminal, the pty wraps a paste in bracketed-paste markers only while the shell
+    has turned that mode on, and Return sends CR. Returns whether `read -s` was seen waiting,
+    and everything the screen showed."""
     import pty
     import termios
 
@@ -122,6 +129,12 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
                 screen.extend(chunk)
         return False
 
+    def paste(text: str) -> None:
+        data = text.encode()
+        if screen.rfind(_PASTE_MODE_ON) > screen.rfind(_PASTE_MODE_OFF):
+            data = b"\x1b[200~" + data + b"\x1b[201~"
+        os.write(fd, data)
+
     def reading_hidden() -> bool:
         flags = termios.tcgetattr(fd)[3]
         return bool(flags & termios.ICANON) and not flags & termios.ECHO
@@ -130,12 +143,16 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         pump(0.5)
         if prelude:
             os.write(fd, prelude.encode())
-            pump(0.3)
-        os.write(fd, block.encode())
-        ready = pump(10, reading_hidden)
-        os.write(fd, (value + "\n").encode())
+            pump(0.4)
+        paste(block)
         pump(0.5)
-        os.write(fd, b"exit\n")
+        os.write(fd, b"\r")
+        pump(0.5)
+        ready = pump(10, reading_hidden)
+        paste(value)
+        os.write(fd, b"\r")
+        pump(1.0)
+        os.write(fd, b"exit\r")
         pump(5)
     finally:
         with contextlib.suppress(ProcessLookupError):
@@ -145,38 +162,57 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
     return ready, screen.decode("utf-8", "replace")
 
 
+def _report(stdout: str) -> str:
+    """What the key lines print after their prompts: the line naming the file written."""
+    if not stdout.startswith(KEY_PROMPT):
+        return stdout
+    return stdout.rsplit(KEY_PROMPT, 1)[1].removeprefix("\n")
+
+
 class UserTerminalTests(unittest.TestCase):
     def test_a_pasted_key_block_keeps_the_key_off_the_screen_and_out_of_history(self) -> None:
-        # A shell without bracketed paste (macOS's bash 3.2, or zsh on a dumb terminal) runs
-        # pasted lines one at a time. Without the braces, `read -rs` would take the next pasted
-        # line, and the key pasted afterwards would run as a command. Fake key only.
+        # The setup says: paste the block and press Return, then paste the key when asked. A
+        # pasted block behaves differently per shell: bash 3.2 (and zsh without bracketed
+        # paste) runs a block that ends in a line break at once, so that Return reaches the
+        # read, while zsh with bracketed paste (the macOS default) waits for it. The braces and
+        # the loop that asks again after an empty line keep the key out of the prompt in every
+        # case, with or without the block's last line break. Fake key only.
         key = "test-pasted-key-0123:fx"
-        interactive = {"bash": ["--noprofile", "--norc", "-i"], "zsh": ["-f", "-i"]}
-        # zsh -f keeps no history file unless told to; bash writes HISTFILE when it exits.
-        preludes = {"bash": "", "zsh": "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY\n"}
+        history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY"
+        variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], "")}
+        if "zsh" in _shells():
+            variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on + "\r")
+            variants["zsh, no bracketed paste"] = (
+                "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste\r"
+            )
         shells = _shells()
         self.assertIn("bash", shells)
-        for shell, command in shells.items():
-            with tempfile.TemporaryDirectory() as home:
-                history = Path(home, "history")
-                environment = {
-                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "dumb", "LANG": "C",
-                    "PS1": "$ ", "HISTFILE": str(history),
-                }
-                ready, screen = _paste_on_a_pty(
-                    [command[0], *interactive[shell]], environment, preludes[shell],
-                    "\n".join(KEY_LINES) + "\n", key,
-                )
-                self.assertTrue(ready, (shell, screen))
-                self.assertNotIn(key, screen, shell)
-                self.assertIn("DeepL key file: free.curl", screen, shell)
-                self.assertTrue(history.exists(), shell)
-                self.assertNotIn(key, history.read_text(encoding="utf-8", errors="replace"), shell)
-                self.assertEqual(
-                    Path(home, ".config", "brane-deepl", "free.curl").read_text(encoding="utf-8"),
-                    f'header = "Authorization: DeepL-Auth-Key {key}"\n',
-                    shell,
-                )
+        for name, (shell, options, prelude) in variants.items():
+            for ending in ("\n", ""):
+                with tempfile.TemporaryDirectory() as home:
+                    label = (name, ending)
+                    history = Path(home, "history")
+                    environment = {
+                        "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
+                        "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
+                    }
+                    ready, screen = _paste_on_a_pty(
+                        [shells[shell][0], *options], environment, prelude,
+                        "\n".join(KEY_LINES) + ending, key,
+                    )
+                    self.assertTrue(ready, (label, screen))
+                    self.assertNotIn(key, screen, label)
+                    self.assertIn("DeepL key file: free.curl", screen, label)
+                    self.assertTrue(history.exists(), label)
+                    recorded = history.read_text(encoding="utf-8", errors="replace")
+                    self.assertIn("read -rs DEEPL_KEY", recorded, label)
+                    self.assertNotIn(key, recorded, label)
+                    self.assertEqual(
+                        Path(home, ".config", "brane-deepl", "free.curl").read_text(
+                            encoding="utf-8"),
+                        f'header = "Authorization: DeepL-Auth-Key {key}"\n',
+                        label,
+                    )
 
     def test_user_lines_are_the_documented_setup_only(self) -> None:
         self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
@@ -207,7 +243,8 @@ class UserTerminalTests(unittest.TestCase):
         self.assertEqual(
             KEY_LINES[1:5],
             (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077",
-             "read -rs DEEPL_KEY"),
+             f'DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+             "read -rs DEEPL_KEY || break; printf '\\n'; done"),
         )
         # printf is a shell builtin in zsh and bash, so the key reaches no program's argv, and
         # the file holds exactly the one header line that curl reads with -K.
@@ -253,14 +290,16 @@ class UserTerminalTests(unittest.TestCase):
                 written = sorted(entry.name for entry in folder.iterdir())
                 if key.strip():
                     self.assertNotIn(key.strip(), result.stdout, label)
+                self.assertTrue(result.stdout.startswith(KEY_PROMPT), label)
                 if expected is None:
                     self.assertEqual(written, [], label)
                     self.assertEqual(
-                        result.stdout, "DeepL key file: none; this key was not saved\n", label
+                        _report(result.stdout), "DeepL key file: none; this key was not saved\n",
+                        label,
                     )
                     continue
                 self.assertEqual(written, [expected], label)
-                self.assertEqual(result.stdout, f"DeepL key file: {expected}\n", label)
+                self.assertEqual(_report(result.stdout), f"DeepL key file: {expected}\n", label)
                 key_file = folder / expected
                 self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
                 self.assertEqual(
@@ -293,7 +332,7 @@ class UserTerminalTests(unittest.TestCase):
                     self.assertNotIn(key, result.stdout + result.stderr, label)
                     if existing == "file":
                         self.assertEqual(result.stderr, "", label)
-                        self.assertEqual(result.stdout, f"DeepL key file: {name}\n", label)
+                        self.assertEqual(_report(result.stdout), f"DeepL key file: {name}\n", label)
                         self.assertEqual(
                             (folder / name).read_text(encoding="utf-8"),
                             f'header = "Authorization: DeepL-Auth-Key {key}"\n', label,
@@ -301,7 +340,8 @@ class UserTerminalTests(unittest.TestCase):
                     else:
                         self.assertNotEqual(result.stderr, "", label)
                         self.assertEqual(
-                            result.stdout, "DeepL key file: none; this key was not saved\n", label
+                            _report(result.stdout), "DeepL key file: none; this key was not saved\n",
+                            label,
                         )
 
     def test_environment_check_prints_names_only(self) -> None:

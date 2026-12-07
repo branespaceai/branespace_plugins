@@ -82,7 +82,7 @@ never pastes them into a conversation.
 mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
-read -rs DEEPL_KEY
+DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf 'DeepL API key (hidden), then Return: '; read -rs DEEPL_KEY || break; printf '\n'; done
 case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
 [ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
@@ -90,8 +90,9 @@ unset DEEPL_KEY DEEPL_FILE
 }
 ```
 
-After `read -rs DEEPL_KEY`, the user pastes the key and presses Return;
-nothing is shown. In these lines:
+The user pastes the whole block and presses Return. When it asks for the key,
+the user pastes the key and presses Return; nothing is shown. The user never
+pastes the key before the block asks for it. In these lines:
 
 - `umask 077` makes new files readable only by the user, until that terminal
   window is closed;
@@ -100,6 +101,9 @@ nothing is shown. In these lines:
   a time, such as macOS's bash 3.2; without them, `read` would take the next
   pasted line as the key, and the key pasted afterwards would run as a
   command, shown on the screen and kept in the shell history;
+- the loop around `read -rs` asks again after an empty line: zsh, the default
+  shell on macOS, waits for Return after a paste, while bash 3.2 may already
+  be running the block, so that Return does no harm;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - the `case` line picks the file from the key itself: a key ending in `:fx`
