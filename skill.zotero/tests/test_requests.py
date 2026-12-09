@@ -310,7 +310,9 @@ class RefusedTests(unittest.TestCase):
 
     def test_curl_path(self) -> None:
         for curl in ("curl", "./curl", "usr/bin/curl", "/tmp/curl", "/private/tmp/curl",
-                     "/var/tmp/curl", "/dev/shm/curl", "/Volumes/USB/curl",
+                     "/var/tmp/curl", "/dev/shm/curl", "/proc/self/root/tmp/curl",
+                     "/proc/1/cwd/curl", "/mnt/usb/curl", "/mnt/c/curl", "/Network/Servers/x/curl",
+                     "/net/host/curl", "/Volumes/USB/curl",
                      "/System/Volumes/Data/private/tmp/curl", "/media/usb/curl",
                      "/run/media/alice/usb/curl", "/run/lock/curl", "/run/shm/curl",
                      "/Users/Shared/curl", "/users/shared/curl", "/Library/Caches/curl",

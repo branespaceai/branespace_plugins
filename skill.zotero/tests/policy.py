@@ -37,15 +37,17 @@ from tests.support import (
 )
 
 _CURL_PATH = re.compile(r"/(?:[A-Za-z0-9._-]+/)*curl")
-# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
-# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
-# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
-# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
-# mounts removable disks under /media and /run/media and may share /run/lock and /run/shm. These
-# rules read only the path's text: setup step 1 has the user check where a link leads.
+# Folders that other accounts, other computers or removable disks can fill, in any case, since
+# macOS file systems usually ignore it: macOS's /System/Volumes also reaches /private and
+# /Users/Shared through its Data volume, every account can write to its /Library/Caches and
+# /Library/AppStore, its automounter puts network shares under /Network and /net, and its top-level
+# dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux mounts removable
+# disks under /media and /run/media and other disks under /mnt (WSL mounts Windows drives there),
+# may share /run/lock and /run/shm, and its /proc leads into any folder (/proc/self/root/tmp is
+# /tmp). These rules read only the path's text: setup step 1 has the user check where a link leads.
 _SHARED_FOLDER = re.compile(
-    r"/(?:\.[^/]*|tmp|private|var|dev|volumes|system/volumes|media|run/media|run/lock|run/shm"
-    r"|users/shared|library/caches|library/appstore)/",
+    r"/(?:\.[^/]*|tmp|private|var|dev|proc|mnt|volumes|system/volumes|network|net|media"
+    r"|run/media|run/lock|run/shm|users/shared|library/caches|library/appstore)/",
     re.IGNORECASE,
 )
 # The user's home folder, /Users/NAME on macOS or /home/NAME on Linux, followed directly by the

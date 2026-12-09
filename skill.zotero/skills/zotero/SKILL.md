@@ -92,14 +92,15 @@ that they can do it in Zotero themselves.
    work. CURL is `/` and then parts joined by single `/`, the last of them
    `curl`; each part is made only of ASCII letters, digits, `.`, `_` and `-`,
    and is never `.` or `..`, so `/usr/local/../../tmp/curl` does not qualify.
-   CURL is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
-   `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
-   `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
-   folder whose name starts with a dot, such as `/.vol`, which other accounts
-   or removable disks can fill or which lead into such folders. CONFIG is
-   `/Users/` on macOS or `/home/` on Linux, then the name of the user's home
-   folder, made only of ASCII letters, digits, `.`, `_` and `-` and never `.`
-   or `..`, then `/.config/brane-zotero/zotero.curl`, such as
+   CURL is never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`,
+   `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`,
+   `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+   `/Library/AppStore` or a top-level folder whose name starts with a dot,
+   such as `/.vol`, which other accounts or removable disks can fill or which
+   lead into such folders. CONFIG is `/Users/` on macOS or `/home/` on Linux,
+   then the name of the user's home folder, made only of ASCII letters,
+   digits, `.`, `_` and `-` and never `.` or `..`, then
+   `/.config/brane-zotero/zotero.curl`, such as
    `/Users/alice/.config/brane-zotero/zotero.curl`; never `/Users/Shared`,
    which every account can write to. These rules read only the paths' text: a
    symbolic link can lead somewhere else, which you cannot see, so setup steps
@@ -107,11 +108,11 @@ that they can do it in Zotero themselves.
    key file and who may change them. USER_ID is 1 to 10 digits, not starting
    with `0`, from the user's message; no command of this skill reads it. If
    CONFIG starts with `~` or is a relative path, ask for the full path, as
-   setup step 7 shows; if CURL, CONFIG or USER_ID has any other form, tell
-   the user that this skill cannot use it and stop. If a path is missing,
-   ask the user to run `command -v curl` in their own terminal and to tell
-   you the result and, for the web route, the full path of their key file.
-   Never guess them and never run a shell to look for them.
+   setup step 7 shows; if CURL, CONFIG or USER_ID has any other form, tell the
+   user that this skill cannot use it and stop. If a path is missing, ask the
+   user to run `command -v curl` in their own terminal and to tell you the
+   result and, for the web route, the full path of their key file. Never guess
+   them and never run a shell to look for them.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant
    text, not earlier curl output. Reuse a key or a group ID from an earlier
    turn only if it appears verbatim in an earlier message; otherwise read

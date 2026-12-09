@@ -7,6 +7,7 @@ import unittest
 
 from tests.policy import classify
 from tests.support import (
+    AGENTS_MD,
     COMMANDS_MD,
     EXPORT_FORMATS,
     KEY_ALPHABET,
@@ -29,10 +30,10 @@ from tests.support import (
 )
 
 ALICE = "/Users/alice/.config/brane-zotero/zotero.curl"
-# The folders that CURL may never be under, as SKILL.md and commands.md list them.
-SHARED_FOLDERS = ("/tmp", "/private", "/var", "/dev", "/Volumes", "/System/Volumes", "/media",
-                  "/run/media", "/run/lock", "/run/shm", "/Users/Shared", "/Library/Caches",
-                  "/Library/AppStore")
+# The folders that CURL may never be under, as every document lists them.
+SHARED_FOLDERS = ("/tmp", "/private", "/var", "/dev", "/proc", "/mnt", "/Volumes",
+                  "/System/Volumes", "/Network", "/net", "/media", "/run/media", "/run/lock",
+                  "/run/shm", "/Users/Shared", "/Library/Caches", "/Library/AppStore")
 
 
 def _listed(values: tuple[str, ...], last: str = "or") -> str:
@@ -228,6 +229,8 @@ class SkillRuleTests(unittest.TestCase):
         rows = {row.split(" | ")[0]: row for row in read_text(COMMANDS_MD).splitlines()
                 if row.startswith("| `CURL` |") or row.startswith("| `CONFIG` |")}
         self.assertIn(f"Never under {folders}", rows["| `CURL`"])
+        for path in (SETUP_MD, README_MD, AGENTS_MD):
+            self.assertIn(f"under {folders}", normalized(read_text(path)), path.name)
         self.assertIn("The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the "
                       "user's home folder, followed directly by "
                       "`/.config/brane-zotero/zotero.curl`", rows["| `CONFIG`"])
