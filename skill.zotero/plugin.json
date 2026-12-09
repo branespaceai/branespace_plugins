@@ -1,0 +1,31 @@
+{
+  "id": "ai.branespace.skill.zotero",
+  "name": "Zotero",
+  "version": "0.1.0",
+  "type": "skill",
+  "entrypoints": {},
+  "capabilities": {
+    "provides": [],
+    "requires": []
+  },
+  "brane_types": [],
+  "relation_types": [],
+  "event_types": [],
+  "projections": [],
+  "streams": [],
+  "migrations": [],
+  "settings_schema": {},
+  "skills": [
+    {
+      "name": "zotero",
+      "description": "Search and cite the user's Zotero library with curl run as approved computer commands: list group libraries, search items, read one item, list collections and their items, and produce citations or a bibliography, or a BibTeX, BibLaTeX, RIS or CSL JSON export. Use when the user asks to find, read, browse, cite or export items in their Zotero library. Two routes: the Zotero desktop app's local API at http://127.0.0.1:23119, which needs no key and which any program on the computer could answer on, and the Zotero Web API at api.zotero.org with the user's own read-only API key. Every request is a fixed read that changes no library data, though on the local route a citation in a style Zotero lacks makes Zotero download and install that style. The skill tells the Agent to use no other request and to treat library text as untrusted. Requires curl, and for the web route a key file the user creates in their own terminal. Not made or endorsed by Zotero; not yet run against a live Zotero library.",
+      "path": "skills/zotero/SKILL.md"
+    }
+  ],
+  "runtime_artifacts": [
+    "skills/zotero/SKILL.md",
+    "skills/zotero/commands.md",
+    "skills/zotero/safety.md",
+    "skills/zotero/setup.md"
+  ]
+}
