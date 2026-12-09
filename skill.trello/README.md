@@ -276,9 +276,10 @@ config: /Users/alice/.config/brane-trello/trello.curl
 - `curl` is the output of `command -v curl`. The skill takes only a path of
   plain parts between single `/`, each of ASCII letters, digits, `.`, `_` and
   `-`, never `.` or `..`, the last of them `curl`. It refuses a curl under
-  `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`,
-  `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-  `/Library/AppStore` or a top-level folder whose name starts with a dot.
+  `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`,
+  `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`, `/run/lock`,
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
+  top-level folder whose name starts with a dot.
 - `config` is the full path of the key file in your home folder, without
   `~`: `/Users/NAME/.config/brane-trello/trello.curl` on macOS or
   `/home/NAME/.config/brane-trello/trello.curl` on Linux. The skill accepts
