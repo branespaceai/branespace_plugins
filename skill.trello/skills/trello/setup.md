@@ -109,7 +109,8 @@ never pastes them into a conversation.
 ## 5. Save the key and the token in a curl configuration file
 
 ```sh
-{
+(
+set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
 mkdir -p -m 700 ~/.config/brane-trello
 chmod 700 ~/.config/brane-trello
 umask 077
@@ -119,8 +120,7 @@ case "$TRELLO_KEY$TRELLO_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef
 [ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=
 [ -n "$TRELLO_FILE" ] && rm -f ~/.config/brane-trello/"$TRELLO_FILE" && printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_KEY" "$TRELLO_TOKEN" >| ~/.config/brane-trello/"$TRELLO_FILE" && chmod 600 ~/.config/brane-trello/"$TRELLO_FILE" || TRELLO_FILE=
 printf 'Trello key file: %s\n' "${TRELLO_FILE:-none; nothing was saved}"
-unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
-}
+)
 ```
 
 The user pastes the whole block and presses Return. When it asks for the key,
@@ -129,17 +129,21 @@ user pastes the token and presses Return. Nothing is shown while either is
 pasted. The user never pastes the key or the token before the block asks for
 it. In these lines:
 
-- `{` and `}` make the shell read every line before it runs any of them, so
-  `read -rs` waits for the key even in a shell that runs pasted lines one at
-  a time, such as macOS's bash 3.2; without them, `read` would take the next
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at a
+  time, such as macOS's bash 3.2; without them, `read` would take the next
   pasted line as the key, and the key and the token pasted afterwards would
-  run as commands, shown on the screen and kept in the shell history;
+  run as commands, shown on the screen and kept in the shell history. They
+  also run the block in a subshell, so the key, the token and `umask 077` end
+  with the block, even if the user presses Control-C at a prompt;
 - each loop around `read -rs` shows what it asks for and asks again after an
   empty line: zsh, the default shell on macOS, waits for Return after a paste,
   while bash 3.2 may already be running the block, so that Return does no
   harm;
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
+- `set +x +a` keeps a shell that traces its commands from showing the values
+  and one that exports every variable from handing them to `rm` and `chmod`,
+  and `unset` drops any variable of the same names, for this block only;
+  `umask 077` makes the files it creates readable only by the user;
 - `read -rs` reads the key and the token without showing them, so they
   appear neither on the screen nor in the shell history;
 - the `case` line and the length line write nothing unless the key and the
@@ -161,8 +165,7 @@ it. In these lines:
   only by the user; `>|` writes it even when the shell's `noclobber`
   option is set; and if removing it, writing it or `chmod 600` fails,
   `TRELLO_FILE=` clears the name;
-- the last `printf` names the file written, or says that nothing was saved,
-  and `unset` removes the values from the shell.
+- the last `printf` names the file written, or says that nothing was saved.
 
 The lines hold no `!`, which zsh, the default shell on macOS, reads as a
 history reference in an interactive terminal. The key and the token go

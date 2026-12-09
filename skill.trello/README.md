@@ -199,7 +199,8 @@ variables can contain passwords: never paste them into a conversation.
 ### 5. Save the key and the token in a curl configuration file
 
 ```sh
-{
+(
+set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
 mkdir -p -m 700 ~/.config/brane-trello
 chmod 700 ~/.config/brane-trello
 umask 077
@@ -209,21 +210,25 @@ case "$TRELLO_KEY$TRELLO_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef
 [ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=
 [ -n "$TRELLO_FILE" ] && rm -f ~/.config/brane-trello/"$TRELLO_FILE" && printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_KEY" "$TRELLO_TOKEN" >| ~/.config/brane-trello/"$TRELLO_FILE" && chmod 600 ~/.config/brane-trello/"$TRELLO_FILE" || TRELLO_FILE=
 printf 'Trello key file: %s\n' "${TRELLO_FILE:-none; nothing was saved}"
-unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
-}
+)
 ```
 
 Paste the whole block and press Return. When it asks for the key, paste the
 key and press Return; when it asks for the token, paste the token and press
 Return. Nothing is shown while you paste either. Never paste the key or the
-token before the block asks for it. `{` and `}` make the shell read every line
+token before the block asks for it. `(` and `)` make the shell read every line
 before it runs any of them, so `read -rs` waits for the key even in a shell
 that runs pasted lines one at a time, such as macOS's bash 3.2; without them,
 the key and the token you paste next could run as commands, shown on the
-screen and kept in your shell history. Each loop around `read -rs` asks again
-after an empty line: zsh, the default shell on macOS, waits for Return after a
-paste, while bash 3.2 may already be running the block, so that Return does no
-harm. `umask 077` keeps new files private to you, and `read -rs` keeps both
+screen and kept in your shell history. They also run the block in a subshell,
+so the key, the token and `umask 077` end with it, even if you press Control-C
+at a prompt. In its first line, `set +x +a` keeps a shell that traces its
+commands from showing the values and one that exports every variable from
+handing them to `rm` and `chmod`, and `unset` drops any variable of the same
+names, for this block only. Each loop around `read -rs` asks again after an
+empty line: zsh, the default shell on macOS, waits for Return after a paste,
+while bash 3.2 may already be running the block, so that Return does no harm.
+`umask 077` keeps the new file private to you, and `read -rs` keeps both
 values off the screen and out of your shell history. The `case` line and the
 length line write nothing unless both are at least 20 characters of the ASCII
 letters and digits that the `case` line lists; a quote, a backslash or a space
@@ -232,17 +237,16 @@ because macOS's bash lets a range such as `A-Z` match accented letters too.
 Trello's OpenAPI description gives a key as 32 hexadecimal characters and
 shows a token of 64; whether every token has that form is not verified.
 `printf` is built into zsh and bash, so neither value is in any program's
-command line. The file holds exactly one line,
-`header = "Authorization: OAuth oauth_consumer_key=\"...\", oauth_token=\"...\""`,
-the `Authorization` header that Trello's authorization guide documents.
-`rm -f` first removes an old key file, or a link in its place, so that
-`umask 077` makes the new file private; `>|` writes it even when your shell's
-`noclobber` option is set; if removing it, writing it or `chmod 600` fails,
-`TRELLO_FILE=` clears the name so that the last line says that nothing was
-saved; and `unset` removes the values from the shell. The lines hold no `!`,
-which zsh reads as a history reference in an interactive terminal. Never put
-the key or the token anywhere else, such as a URL, a command line or a
-conversation. To replace them later, run the same lines again.
+command line. The file holds exactly one line, `header = "Authorization: OAuth
+oauth_consumer_key=\"...\", oauth_token=\"...\""`, the `Authorization` header
+that Trello's authorization guide documents. `rm -f` first removes an old key
+file, or a link in its place, so that `umask 077` makes the new file private;
+`>|` writes it even when your shell's `noclobber` option is set; if removing
+it, writing it or `chmod 600` fails, `TRELLO_FILE=` clears the name so that
+the last line says that nothing was saved. The lines hold no `!`, which zsh
+reads as a history reference in an interactive terminal. Never put the key or
+the token anywhere else, such as a URL, a command line or a conversation. To
+replace them later, run the same lines again.
 
 ### 6. Check it
 

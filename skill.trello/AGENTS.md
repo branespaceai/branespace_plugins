@@ -54,38 +54,52 @@
   `Authorization: OAuth oauth_consumer_key="...", oauth_token="..."`, the
   header form that Trello's authorization guide documents. The key and the
   token never go in a URL as `key=` and `token=`, where the approval dialog
-  would show them and logs could keep them. The setup lines sit inside `{` and
-  `}`, so that the shell reads the whole block before it runs `read`: in a
+  would show them and logs could keep them. The setup lines sit inside `(` and
+  `)`, so that the shell reads the whole block before it runs `read`: in a
   shell without bracketed paste, such as macOS's bash 3.2, pasted lines would
   otherwise run one at a time, `read` would take the next pasted line, and the
   key and the token pasted afterwards would run as commands, on the screen and
-  in the history. Each value is read in a loop that shows a prompt and asks
-  again after an empty line, and the user presses Return after pasting the
-  block and pastes each value only when asked (added 2026-12-07; braces alone
-  are not enough): zsh with bracketed paste, the macOS default, waits for that
-  Return, while bash 3.2 runs a block that ends in a line break at once and
-  would otherwise take the Return as an empty key. A test does this on a
-  pseudo-terminal that acts like a terminal (bracketed-paste markers only
-  while the shell has turned that mode on, Return as CR) in bash 3.2.57, in
-  zsh 5.9 with bracketed paste and in zsh 5.9 without it, each with and
-  without the block's last line break, and checks the screen, the history file
-  and the saved file; it waits for each prompt and for `read -rs` by the
-  terminal's modes (ICANON on, ECHO off). The lines were also run with fake
-  values without startup files, with `noclobber` set and with a read-only old
-  file, a link or a folder in the file's place; they remove an old file or
-  link first, so they never write through a link in the file's place, and a
-  failure to remove, write or protect the file ends in "nothing was saved".
-  curl 8.7.1 then sent exactly that header, read from the file, to a local
-  test server. They write nothing unless both values are at least 20 ASCII
-  letters and digits, listed one by one because macOS's bash 3.2 lets
-  `[A-Za-z]` match accented and full-width letters in a UTF-8 locale; the
-  tests run them in the C locale and in a UTF-8 one. Trello's OpenAPI
-  description gives a key as 32 hexadecimal characters and shows a token of
-  64, and whether every token has that form is not verified. With an empty key
-  file, or a folder in its place, curl 8.7.1 sends the request without the key
-  and the token instead of stopping with exit code 26, which it does only for
-  a missing or unreadable file (local test server); Trello then answers HTTP
-  401 (inferred).
+  in the history. The parentheses also make the block a subshell, so the key,
+  the token and `umask 077` end with it however it ends: zsh skips the rest of
+  a brace group after Control-C, so with braces and a closing `unset` a key
+  already read stayed in the shell, and the umask stayed changed (review
+  2026-12-09). Its first line,
+  `set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE`, keeps a shell that
+  traces commands from showing the values, and one that exports every variable
+  or already exports these names from handing them to `rm` and `chmod`. Each
+  value is read in a loop that shows a prompt and asks again after an empty
+  line, and the user presses Return after pasting the block and pastes each
+  value only when asked (added 2026-12-07; braces alone are not enough): zsh
+  with bracketed paste, the macOS default, waits for that Return, while bash
+  3.2 runs a block that ends in a line break at once and would otherwise take
+  the Return as an empty key. A test does this on a pseudo-terminal that acts
+  like a terminal (bracketed-paste markers only while the shell has turned
+  that mode on, Return as CR) in bash 3.2.57, in zsh 5.9 with bracketed paste
+  and in zsh 5.9 without it, each with and without the block's last line
+  break, and checks the screen, the history file, the saved file and what the
+  shell still holds afterwards; another presses Control-C at the token prompt.
+  The test types and pastes a little at a time while it reads the screen, as a
+  terminal does: one write larger than the pty's input queue (about 1 KiB on
+  macOS) deadlocks with zsh without bracketed paste, which sets the tty
+  between pasted lines and waits for its output to be read; it waits for each
+  prompt and for `read -rs` by the terminal's modes (ICANON on, ECHO off). The
+  lines were also run with fake values without startup files, with the shell's
+  `xtrace` and `allexport` options on and these names already exported
+  (stand-ins for `mkdir`, `rm` and `chmod` log their environment), with
+  `noclobber` set and with a read-only old file, a link or a folder in the
+  file's place; they remove an old file or link first, so they never write
+  through a link in the file's place, and a failure to remove, write or
+  protect the file ends in "nothing was saved". curl 8.7.1 then sent exactly
+  that header, read from the file, to a local test server. They write nothing
+  unless both values are at least 20 ASCII letters and digits, listed one by
+  one because macOS's bash 3.2 lets `[A-Za-z]` match accented and full-width
+  letters in a UTF-8 locale; the tests run them in the C locale and in a UTF-8
+  one. Trello's OpenAPI description gives a key as 32 hexadecimal characters
+  and shows a token of 64, and whether every token has that form is not
+  verified. With an empty key file, or a folder in its place, curl 8.7.1 sends
+  the request without the key and the token instead of stopping with exit code
+  26, which it does only for a missing or unreadable file (local test server);
+  Trello then answers HTTP 401 (inferred).
 - Least privilege in the setup: a `read` token first, `read,write` only for
   writes, never `account`, and an expiry (`30days` in the addresses, `1day`
   for a first try), from the scopes and expiries in Trello's authorization

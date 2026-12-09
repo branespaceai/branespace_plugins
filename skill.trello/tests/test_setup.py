@@ -123,20 +123,27 @@ _PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
 # The line the key lines print last, as the terminal shows it; not the block's own echo, which
 # holds `%s` in its place.
 _REPORTED = re.compile(rb"Trello key file: (?!%s)[^\r\n]*\r\n")
+CONTROL_C = b"\x03"
+# Typed after the block: what the shell still holds. The output, unlike the echoed command, has no %s.
+CHECK = 'printf \'CHECK:[%s][%s][%s]\\n\' "${TRELLO_KEY-unset}" "${TRELLO_TOKEN-unset}" "$(umask -S)"'
+_CHECKED = re.compile(rb"CHECK:\[(?!%s)[^\r\n]*\r\n")
+CLEAN = "CHECK:[unset][unset][u=rwx,g=rx,o=rx]"
 
 
 def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-                    values: tuple[str, str]) -> tuple[list[str], str, int]:
+                    values: tuple[str, str], interrupt_at: str | None = None,
+                    ) -> tuple[list[str], str, int]:
     """Do what the setup tells the user, in an interactive shell on a pty that acts like a
     terminal: paste the block and press Return; then, each time the block asks (its prompt ends
     the screen and `read -s` waits, with ICANON on and ECHO off), paste the next value and press
-    Return; then exit.
+    Return, or press Control-C at the prompt `interrupt_at`; then type CHECK, and exit.
 
     Like a real terminal, the pty wraps a paste in bracketed-paste markers only while the shell
-    has turned that mode on, and Return sends CR. Each step waits until the shell has printed
-    nothing for a moment and the tty or the screen shows the state it needs; the deadline only
-    ends a test that would otherwise hang. Returns the steps that never came, everything the
-    screen showed and the shell's wait status."""
+    has turned that mode on, Return sends CR, and input goes out a little at a time while the
+    screen is read. Each step waits until the shell has printed nothing for a moment and the tty
+    or the screen shows the state it needs; the deadline only ends a test that would otherwise
+    hang. Returns the steps that never came, everything the screen showed and the shell's wait
+    status."""
     import pty
     import termios
 
@@ -146,6 +153,7 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
             os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)
+    os.set_blocking(fd, False)
     screen = bytearray()
     missed: list[str] = []
 
@@ -155,10 +163,27 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
             return True
         try:
             chunk = os.read(fd, 65536)
+        except BlockingIOError:
+            return True
         except OSError:
             return False
         screen.extend(chunk)
         return bool(chunk)
+
+    def send(step: str, data: bytes) -> bool:
+        """Type or paste `data`, reading the screen meanwhile. One blocking write of more than the
+        pty's input queue (about 1 KiB on macOS) would deadlock with a shell that waits for its
+        own output to be read, as zsh does when it sets the tty between pasted lines."""
+        deadline = time.monotonic() + 15
+        while data:
+            readable, writable = select.select([fd], [fd], [], 0.3)[:2]
+            if (readable and not read_screen(0)) or time.monotonic() > deadline:
+                missed.append(step)
+                return False
+            if writable:
+                with contextlib.suppress(BlockingIOError):
+                    data = data[os.write(fd, data[:256]):]
+        return True
 
     def settle(step: str, until: Callable[[], bool]) -> bool:
         deadline = time.monotonic() + 15
@@ -181,33 +206,41 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
                     and not modes & termios.ECHO)
         return check
 
-    def paste(text: str) -> None:
+    def paste(step: str, text: str) -> bool:
         data = text.encode()
         if screen.rfind(_PASTE_MODE_ON) > screen.rfind(_PASTE_MODE_OFF):
             data = b"\x1b[200~" + data + b"\x1b[201~"
-        os.write(fd, data)
+        return send(step, data)
 
     def follow_the_setup() -> None:
         # Each step returns at the first state that never comes.
         if not settle("line editor", editing):
             return
         if prelude:
-            os.write(fd, prelude.encode() + b"\r")
-            if not settle("line editor after the prelude", editing):
+            if not (send("prelude", prelude.encode() + b"\r")
+                    and settle("line editor after the prelude", editing)):
                 return
-        paste(block)
-        if not settle("pasted block", lambda: True):
+        if not (paste("paste the block", block) and settle("pasted block", lambda: True)
+                and send("Return after the block", b"\r")):
             return
-        os.write(fd, b"\r")
         for prompt, value in zip((KEY_PROMPT, TOKEN_PROMPT), values, strict=True):
             if not settle(prompt, asking(prompt)):
                 return
-            paste(value)
-            os.write(fd, b"\r")
-        if not (settle("report", lambda: _REPORTED.search(screen) is not None)
-                and settle("line editor after the block", editing)):
+            if prompt == interrupt_at:
+                if not send("Control-C", CONTROL_C):
+                    return
+                break
+            if not (paste("paste " + prompt, value) and send("Return after " + prompt, b"\r")):
+                return
+        else:
+            if not settle("report", lambda: _REPORTED.search(screen) is not None):
+                return
+        if not settle("line editor after the block", editing):
             return
-        os.write(fd, b"exit\r")
+        if not (send("type the check", CHECK.encode() + b"\r")
+                and settle("check", lambda: _CHECKED.search(screen) is not None and editing())
+                and send("type exit", b"exit\r")):
+            return
         deadline = time.monotonic() + 15
         while read_screen(0.05):
             if time.monotonic() > deadline:
@@ -216,6 +249,9 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
 
     try:
         follow_the_setup()
+    except BaseException:
+        missed.append("the test itself failed")
+        raise
     finally:
         with contextlib.suppress(ProcessLookupError):
             if missed:
@@ -223,6 +259,21 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         status = os.waitpid(pid, 0)[1]
         os.close(fd)
     return missed, screen.decode("utf-8", "replace"), status
+
+
+def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
+    """bash 3.2 and, where installed, zsh with and without bracketed paste, each starting from
+    umask 022 so that CHECK shows whether the block's umask 077 stayed behind."""
+    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
+    shells = _shells()
+    case.assertIn("bash", shells)
+    variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], "umask 022")}
+    if "zsh" in shells:
+        variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
+        variants["zsh, no bracketed paste"] = (
+            "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
+        )
+    return variants
 
 
 def _report(stdout: str) -> str:
@@ -253,18 +304,11 @@ class UserTerminalTests(unittest.TestCase):
         # the block asks for each. A pasted block behaves differently per shell: bash 3.2 (and zsh
         # without bracketed paste) runs a block that ends in a line break at once, so that Return
         # reaches the first read, while zsh with bracketed paste (the macOS default) waits for it.
-        # The braces and the loops that ask again after an empty line keep both values out of the
-        # prompt in every case, with or without the block's last line break. Fake values only;
-        # nothing here runs curl.
-        history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY"
+        # The parentheses and the loops that ask again after an empty line keep both values out of
+        # the prompt in every case, with or without the block's last line break, and the subshell
+        # leaves neither value nor its umask in the shell. Fake values only; nothing runs curl.
+        variants = _pty_variants(self)
         shells = _shells()
-        self.assertIn("bash", shells)
-        variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], "")}
-        if "zsh" in shells:
-            variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
-            variants["zsh, no bracketed paste"] = (
-                "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
-            )
         for name, (shell, options, prelude) in variants.items():
             for ending in ("\n", ""):
                 label = (name, repr(ending))
@@ -283,6 +327,7 @@ class UserTerminalTests(unittest.TestCase):
                     for value in (KEY, TOKEN):
                         self.assertNotIn(value, screen, label)
                     self.assertIn("Trello key file: trello.curl\r\n", screen, label)
+                    self.assertIn(CLEAN, screen, label)
                     recorded = history.read_text(encoding="utf-8", errors="replace")
                     for line in ("read -rs TRELLO_KEY", "read -rs TRELLO_TOKEN"):
                         self.assertIn(line, recorded, label)
@@ -292,6 +337,27 @@ class UserTerminalTests(unittest.TestCase):
                     self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY, TOKEN),
                                      label)
                     self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+
+    def test_control_c_at_the_token_prompt_leaves_nothing_behind(self) -> None:
+        # zsh skips the rest of a brace group after Control-C, so a key already read would have
+        # stayed in the shell; the subshell takes the key and the umask with it.
+        for name, (shell, options, prelude) in _pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                history = Path(home, "history")
+                environment = {
+                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
+                    "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
+                }
+                missed, screen, status = _paste_on_a_pty(
+                    [_shells()[shell][0], *options], environment, prelude,
+                    "\n".join(KEY_LINES) + "\n", (KEY, TOKEN), interrupt_at=TOKEN_PROMPT,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertIn(CLEAN, screen, name)
+                self.assertNotIn(KEY, screen, name)
+                self.assertNotIn(KEY, history.read_text(encoding="utf-8", errors="replace"), name)
+                self.assertFalse(Path(home, ".config", "brane-trello", "trello.curl").exists())
 
     def test_setup_says_to_press_return_and_to_paste_each_value_only_when_asked(self) -> None:
         # Pasting the key at the shell's prompt, before the block asks for it, would show it and
@@ -333,9 +399,10 @@ class UserTerminalTests(unittest.TestCase):
             self.assertEqual(tuple(blocks[0].splitlines()), KEY_LINES, path.name)
         # The shell reads the whole block, up to `}`, before it runs any line of it.
         self.assertEqual(len(KEY_LINES), 12)
-        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("{", "}"))
+        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("(", ")"))
+        self.assertEqual(KEY_LINES[1], "set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE")
         self.assertEqual(
-            KEY_LINES[1:6],
+            KEY_LINES[2:7],
             (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077",
              f'TRELLO_KEY=; while [ -z "$TRELLO_KEY" ]; do printf \'{KEY_PROMPT}\'; '
              "read -rs TRELLO_KEY || break; printf '\\n'; done",
@@ -350,12 +417,12 @@ class UserTerminalTests(unittest.TestCase):
         # each. The characters are listed one by one: in a UTF-8 locale, macOS's bash 3.2 lets a
         # range such as A-Z match accented and full-width letters.
         self.assertEqual(
-            shlex.split(KEY_LINES[6]),
+            shlex.split(KEY_LINES[7]),
             ["case", "$TRELLO_KEY$TRELLO_TOKEN", "in",
              "*[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*)",
              "TRELLO_FILE=", ";;", "*)", "TRELLO_FILE=trello.curl", ";;", "esac"],
         )
-        self.assertEqual(KEY_LINES[7], "[ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] "
+        self.assertEqual(KEY_LINES[8], "[ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] "
                                        "|| TRELLO_FILE=")
         # printf is a shell builtin in zsh and bash, so neither value reaches a program's argv,
         # and the file holds exactly the one header line that curl reads with -K. `rm -f` first
@@ -363,14 +430,15 @@ class UserTerminalTests(unittest.TestCase):
         # failure clears the name that the last line reports.
         target = f"{CONFIG_HOME}/$TRELLO_FILE"
         self.assertEqual(
-            shlex.split(KEY_LINES[8]),
+            shlex.split(KEY_LINES[9]),
             ["[", "-n", "$TRELLO_FILE", "]", "&&", "rm", "-f", target, "&&", "printf",
              HEADER_FORMAT.replace("\\", "\\\\") + "\\n", "$TRELLO_KEY", "$TRELLO_TOKEN", ">|",
              target, "&&", "chmod", "600", target, "||", "TRELLO_FILE="],
         )
-        self.assertEqual(shlex.split(KEY_LINES[9]),
+        self.assertEqual(shlex.split(KEY_LINES[10]),
                          ["printf", "Trello key file: %s\\n", "${TRELLO_FILE:-none; nothing was saved}"])
-        self.assertEqual(KEY_LINES[-2], "unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE")
+        # No `unset` at the end: the values end with the subshell.
+        self.assertEqual(sum("unset" in line for line in KEY_LINES), 1)
         lines = [line for path in (SETUP_MD, README_MD) for line in sh_lines(path)]
         self.assertEqual([line for line in lines if "TRELLO_" in line],
                          [line for line in KEY_LINES if "TRELLO_" in line] * 2)
@@ -453,6 +521,36 @@ class UserTerminalTests(unittest.TestCase):
                     self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600, label)
                     if existing == "link":
                         self.assertEqual(elsewhere.read_text(encoding="utf-8"), "old\n", label)
+
+    def test_key_lines_neither_trace_nor_export_the_values(self) -> None:
+        # A user's shell may trace commands (`set -x`), export every variable (`set -a`) or
+        # already export the block's names. The first line turns tracing and exporting off and
+        # drops the names, for the block only, so no trace shows a value and `mkdir`, `rm` and
+        # `chmod` never receive one. The stand-ins log their environment and run the real
+        # commands. Fake values only.
+        for shell, command in _shells().items():
+            with tempfile.TemporaryDirectory() as home:
+                tools, log = Path(home, "tools"), Path(home, "environments")
+                tools.mkdir()
+                for name in ("mkdir", "rm", "chmod"):
+                    (tools / name).write_text(
+                        f'#!/bin/sh\n/usr/bin/env >> "{log}"\nexec /bin/{name} "$@"\n',
+                        encoding="utf-8",
+                    )
+                    (tools / name).chmod(0o755)
+                prelude = (f"PATH={tools}:/usr/bin:/bin\n"
+                           "export TRELLO_KEY=old TRELLO_TOKEN=old TRELLO_FILE=old\n"
+                           "set -x -a\n")
+                result = _run(command, prelude + "\n".join(KEY_LINES), home, KEY, TOKEN)
+                self.assertEqual(result.returncode, 0, (shell, result.stderr))
+                self.assertEqual(result.stdout, SAVED_OUTPUT, shell)
+                for value in (KEY, TOKEN):
+                    self.assertNotIn(value, result.stdout + result.stderr, shell)
+                environments = log.read_text(encoding="utf-8")
+                self.assertEqual(environments.count("PATH="), 4, shell)  # mkdir, chmod, rm, chmod
+                self.assertNotIn("TRELLO_", environments, shell)
+                key_file = Path(home, ".config", "brane-trello", "trello.curl")
+                self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY, TOKEN), shell)
 
     def test_curl_sends_the_documented_header_from_the_file(self) -> None:
         # The file the lines write is a curl configuration file that makes curl send Trello's
@@ -595,7 +693,8 @@ class SetupStepsTests(unittest.TestCase):
                 "`scope=read`", "`scope=read,write`", "Never `account`", "`1hour`", "`1day`",
                 "`30days`", "`never`", "whole account", "32 hexadecimal", "not verified",
                 "`umask 077`", "`read -rs`", "`>|`", "`noclobber`", "`unset`",
-                "`{` and `}` make the shell read every line before it runs any",
+                "`(` and `)` make the shell read every line before it runs any", "subshell",
+                "Control-C", "`set +x +a`",
                 "one at a time", "bash 3.2", "spelled out one by one", "accented letters",
                 "history reference", "`drwx------`", "`-rw-------`", "without `~`",
                 "`invalid token`", "Revoke", "Applications",
