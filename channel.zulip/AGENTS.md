@@ -235,6 +235,13 @@ in https://github.com/zulip/zulip on `main`.
     (`zulip_lines`) and checks that no accepted reply among 4,000 random mixes
     of backticks, tildes, spaces, tabs, line breaks, U+0002, U+0003 and CR ends
     its block early.
+17. The README's key block runs in a subshell, not a brace group (2026-12-09,
+    found by the channel.lark review and checked there on a pty): after
+    Control-C while `branespace connections onboard` runs, zsh skips the rest
+    of a brace group, its `unset` included, so the key stayed in an unexported
+    shell variable until the terminal closed. A subshell's variables end with
+    it however the block ends. `tests/test_setup_block.py` presses Control-C
+    in bash and zsh while a stand-in onboarding waits.
 
 ## Scope choices (proposed 2026-12-06, awaiting owner confirmation)
 
@@ -301,17 +308,18 @@ ruff check --no-cache .
 ```
 
 Simulate an OS for the opener or setup only with `tests.support.on`, which sets
-the `_system` seam of both copies. Tests use in-process fakes; none may contact
-a Zulip server, use a real key or open a real page. `tests/test_setup_block.py`
-runs the README's `sh` blocks against a stand-in `branespace` and follows the
-key block's steps on a pty that behaves like a terminal (bracketed-paste markers
-only while the shell has turned that mode on, Return as CR) in bash, zsh and zsh
-without bracketed paste, with and without the block's final line break. Each
-step waits for a quiet screen and the state it needs; the key is pasted only once
-the block's prompt ends the screen and `read -s` waits. Keep the braces, the loop
-that skips empty lines and the README's order of steps: paste the block, press
-Return, paste the key when asked, press Return. A test pins those steps in the
-paragraph before the block, and why the key waits for the question in the one
+the `_system` seam of both copies. Tests use in-process fakes; none may contact a
+Zulip server, use a real key or open a real page. `tests/test_setup_block.py`
+runs the README's `sh` blocks against a stand-in `branespace` and follows the key
+block's steps on a pty that behaves like a terminal (bracketed-paste markers only
+while the shell has turned that mode on, Return as CR) in bash, zsh and zsh
+without bracketed paste, with and without the block's final line break, and
+presses Control-C while a stand-in onboarding waits. Each step waits for a quiet
+screen and the state it needs; the key is pasted only once the block's prompt
+ends the screen and `read -s` waits. Keep the parentheses (see change 17), the
+loop that skips empty lines and the README's order of steps: paste the block,
+press Return, paste the key when asked, press Return. A test pins those steps in
+the paragraph before the block, and why the key waits for the question in the one
 after it. Live checks are manual, on the user's own organization and bot. Report
 exactly what was and was not run.
 

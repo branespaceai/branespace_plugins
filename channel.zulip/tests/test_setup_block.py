@@ -2,8 +2,9 @@
 
 The key block is pasted into bash and zsh on a pty that behaves like a terminal:
 a paste is wrapped in bracketed-paste markers only while the shell has turned that
-mode on, and Return is a carriage return. The steps are the README's own. Nothing
-here starts Core or contacts a server; the key is a fake.
+mode on, and Return is a carriage return. The steps are the README's own, and one
+test also presses Control-C while the stand-in waits. Nothing here starts Core or
+contacts a server; the key is a fake.
 """
 
 from __future__ import annotations
@@ -48,13 +49,17 @@ INSTALL_CALLS = [
     ["plugins", "activate", PLUGIN, "--home", DEV_HOME, *ROOTS],
 ]
 # Records each call's arguments, one per line, and the input of a call that reads
-# its secret from standard input.
+# its secret from standard input; with FAKE_WAITS set it then waits, as a slow
+# onboarding would, until Control-C.
 FAKE = """#!/bin/sh
 printf '%s\\n' "$@" -- >> {calls}
 case " $* " in *" --secret-values-json-stdin "*) cat > {stdin} ;; esac
+if [ -n "$FAKE_WAITS" ]; then echo "fake branespace waits"; sleep 30; fi
 echo "fake branespace ran"
 """
 DONE = "fake branespace ran"
+WAITING = "fake branespace waits"
+CONTROL_C = b"\x03"
 KEY_PROMPT = "Zulip bot API key (hidden), then Return: "
 STEPS = (
     "Paste the block and press Return. When it asks for the key, paste the key and "
@@ -122,11 +127,15 @@ class Workspace:
         return calls
 
 
-def follow_the_steps(argv: list[str], environment: dict, prelude: str, block: str, key: str):
+def follow_the_steps(
+    argv: list[str], environment: dict, prelude: str, block: str, key: str,
+    interrupt: bool = False,
+):
     """Do what the README tells the user, in an interactive shell on a pty that acts
     like a terminal: paste the block and press Return; then, once the block asks (its
     prompt ends the screen and `read -s` waits, with ICANON on and ECHO off), paste the
-    key and press Return. Then ask the shell whether the key is still set, and exit.
+    key and press Return; with `interrupt`, press Control-C once the stand-in waits.
+    Then ask the shell whether the key is still set, and exit.
 
     Like a real terminal, the pty wraps a paste in ESC[200~ and ESC[201~ only while
     the shell's last word on bracketed paste was ESC[?2004h, and sends pasted line
@@ -204,7 +213,15 @@ def follow_the_steps(argv: list[str], environment: dict, prelude: str, block: st
             return
         paste(key)
         os.write(fd, b"\r")
-        if not settle("line editor after the block", lambda: DONE.encode() in screen and editing()):
+        if interrupt:
+            if not settle("stand-in waiting", lambda: WAITING.encode() in screen):
+                return
+            os.write(fd, CONTROL_C)
+            if not settle("line editor after Control-C", editing):
+                return
+        elif not settle(
+            "line editor after the block", lambda: DONE.encode() in screen and editing()
+        ):
             return
         os.write(fd, b'echo "[${ZULIP_BOT_API_KEY-unset}]"\r')
         if not settle("key check", lambda: b"[unset]\r\n" in screen and editing()):
@@ -228,13 +245,15 @@ def follow_the_steps(argv: list[str], environment: dict, prelude: str, block: st
 
 
 class KeyBlockTests(unittest.TestCase):
-    def test_the_key_block_is_braced_whole_reads_in_a_loop_and_unsets_the_key(self):
+    def test_the_key_block_is_a_whole_subshell_that_reads_in_a_loop(self):
         lines = sh_block("read -rs").splitlines()
+        # Parentheses, not braces: the key ends with the subshell however the block
+        # ends, where zsh skips the rest of a brace group (its `unset`) after Control-C.
         # An empty line (the Return after a block bash 3.2 already runs) asks again.
         self.assertEqual(
             lines[:7],
             [
-                "{",
+                "(",
                 "ZULIP_BOT_API_KEY=",
                 'while [ -z "$ZULIP_BOT_API_KEY" ]; do',
                 f"  printf '{KEY_PROMPT}'",
@@ -244,7 +263,8 @@ class KeyBlockTests(unittest.TestCase):
             ],
         )
         self.assertTrue(lines[7].startswith('[ -n "$ZULIP_BOT_API_KEY" ] && printf '))
-        self.assertEqual(lines[-2:], ["unset ZULIP_BOT_API_KEY", "}"])
+        self.assertTrue(lines[-2].startswith("  --settings-json "), lines[-2])
+        self.assertEqual(lines[-1], ")")
         self.assertNotIn("!", "\n".join(lines))  # zsh reads ! as a history reference.
 
     def test_the_readme_says_to_press_return_and_to_paste_the_key_only_when_asked(self):
@@ -257,12 +277,17 @@ class KeyBlockTests(unittest.TestCase):
         self.assertTrue(before.endswith(STEPS), before)
         self.assertTrue(
             after.startswith(
-                "The braces make the shell read the whole block before it runs any of it, "
-                "and the loop asks again after an empty line"
+                "The parentheses make the shell read the whole block before it runs any of "
+                "it, and the loop asks again after an empty line"
             ),
             after,
         )
-        for phrase in ("bash 3.2", "zsh (the macOS default)", ONLY_WHEN_ASKED):
+        for phrase in (
+            "bash 3.2", "zsh (the macOS default)", ONLY_WHEN_ASKED,
+            "The parentheses also run the block in a subshell, so the key is gone from the "
+            "shell when the block ends, even if you press Control-C while the connection is "
+            "being created.",
+        ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, after)
 
@@ -319,6 +344,38 @@ class KeyBlockTests(unittest.TestCase):
                     self.assertEqual(
                         workspace.stdin.read_text("utf-8"), f'{{"api_key":"{API_KEY}"}}'
                     )
+
+    @unittest.skipUnless(os.name == "posix", "needs a POSIX terminal")
+    def test_control_c_while_the_connection_is_created_leaves_no_key(self):
+        # zsh drops the rest of a brace group after Control-C, `unset` included, so the
+        # key would stay in the shell; the subshell takes it along however it ends.
+        found = shells()
+        self.assertIn("bash", found)
+        variants = [("bash", found["bash"], ["--noprofile", "--norc", "-i"], "")]
+        if "zsh" in found:
+            variants += [
+                ("zsh", found["zsh"], ["-f", "-i"], ZSH_HISTORY),
+                (
+                    "zsh without bracketed paste", found["zsh"], ["-f", "-i"],
+                    ZSH_HISTORY + "; unset zle_bracketed_paste",
+                ),
+            ]
+        block = sh_block("read -rs")
+        for name, program, options, prelude in variants:
+            with self.subTest(shell=name), tempfile.TemporaryDirectory() as folder:
+                workspace = Workspace(folder)
+                environment = dict(workspace.environment, FAKE_WAITS="1")
+                missed, _, screen, status = follow_the_steps(
+                    [program, *options], environment, prelude, block, API_KEY, interrupt=True
+                )
+                self.assertEqual(missed, [], screen)
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0)
+                self.assertNotIn(API_KEY, screen)
+                self.assertIn("[unset]", screen)
+                self.assertNotIn(DONE, screen)
+                history = workspace.history.read_text("utf-8", errors="replace")
+                self.assertNotIn(API_KEY, history)
+                self.assertEqual(workspace.recorded(), [KEY_BLOCK_CALL])
 
     @unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
     def test_without_a_key_nothing_runs(self):

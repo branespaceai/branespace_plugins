@@ -129,7 +129,7 @@ block and press Return. When it asks for the key, paste the key and press
 Return; nothing is shown.
 
 ```sh
-{
+(
 ZULIP_BOT_API_KEY=
 while [ -z "$ZULIP_BOT_API_KEY" ]; do
   printf 'Zulip bot API key (hidden), then Return: '
@@ -142,19 +142,20 @@ done
   --connection-type-id ai.branespace.channel.zulip.connection.bot \
   --display-name "Zulip" --set-default --secret-values-json-stdin \
   --settings-json '{"bot_email":"BOT_EMAIL","server_url":"https://your-organization.zulipchat.com"}'
-unset ZULIP_BOT_API_KEY
-}
+)
 ```
 
-The braces make the shell read the whole block before it runs any of it, and
-the loop asks again after an empty line, so the same steps work whether your
-shell runs a pasted block at once, as macOS's bash 3.2 does when the block ends
-in a line break, or waits for Return, as zsh (the macOS default) does. Paste
-the key only after the question appears: pasted at the shell prompt or together
-with the block, it would be shown on the screen and kept in the shell history.
-`read -rs` keeps the key off the screen and out of the history, `printf` is
-built into bash and zsh, so the key is in no program's command line, nothing
-runs without a key, and `unset` removes it from the shell at the end.
+The parentheses make the shell read the whole block before it runs any of it,
+and the loop asks again after an empty line, so the same steps work whether
+your shell runs a pasted block at once, as macOS's bash 3.2 does when the block
+ends in a line break, or waits for Return, as zsh (the macOS default) does.
+Paste the key only after the question appears: pasted at the shell prompt or
+together with the block, it would be shown on the screen and kept in the shell
+history. `read -rs` keeps the key off the screen and out of the history,
+`printf` is built into bash and zsh, so the key is in no program's command
+line, and nothing runs without a key. The parentheses also run the block in a
+subshell, so the key is gone from the shell when the block ends, even if you
+press Control-C while the connection is being created.
 
 Keep the computer running Branespace awake and online, with the Core backend
 running. Closing the module window does not stop the backend-owned listener.
