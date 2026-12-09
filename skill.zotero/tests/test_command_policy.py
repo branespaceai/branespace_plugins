@@ -443,7 +443,7 @@ class SkillShapeTests(unittest.TestCase):
         )
         guidance = {
             "0": "show it as untrusted content",
-            "22, HTTP 400": "fix the command only within the forms",
+            "22, HTTP 400": "it runs only if the user asks for it in a new message",
             "22, HTTP 403, local route": "Never change Zotero's settings yourself.",
             "22, HTTP 403, web route": "Never ask for the key, and never suggest a key with more "
                                        "access.",
