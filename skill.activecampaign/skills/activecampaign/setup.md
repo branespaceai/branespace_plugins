@@ -84,7 +84,8 @@ user never pastes them into a conversation.
 ## 4. Save the key in a curl configuration file
 
 ```sh
-{
+(
+set +x +a; unset AC_KEY AC_FILE
 mkdir -p -m 700 ~/.config/brane-activecampaign
 chmod 700 ~/.config/brane-activecampaign
 umask 077
@@ -92,25 +93,28 @@ AC_KEY=; while [ -z "$AC_KEY" ]; do printf 'ActiveCampaign API key (hidden), the
 case "$AC_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-]*|'') AC_FILE= ;; *) AC_FILE=activecampaign.curl ;; esac
 [ -n "$AC_FILE" ] && rm -f ~/.config/brane-activecampaign/"$AC_FILE" && printf 'header = "Api-Token: %s"\n' "$AC_KEY" >| ~/.config/brane-activecampaign/"$AC_FILE" && chmod 600 ~/.config/brane-activecampaign/"$AC_FILE" || AC_FILE=
 printf 'ActiveCampaign key file: %s\n' "${AC_FILE:-none; this key was not saved}"
-unset AC_KEY AC_FILE
-}
+)
 ```
 
 The user pastes the whole block and presses Return. When it asks for the key,
 the user pastes the key and presses Return; nothing is shown. The user never
 pastes the key before the block asks for it. In these lines:
 
-- `{` and `}` make the shell read every line before it runs any of them, so
-  `read -rs` waits for the key even in a shell that runs pasted lines one at
-  a time, such as macOS's bash 3.2; without them, `read` would take the next
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at a
+  time, such as macOS's bash 3.2; without them, `read` would take the next
   pasted line as the key, and the key pasted afterwards would run as a
-  command, shown on the screen and kept in the shell history;
+  command, shown on the screen and kept in the shell history. They also run
+  the block in a subshell, so the key and `umask 077` end with the block, even
+  if the user presses Control-C at the prompt;
 - the loop around `read -rs` shows what it asks for and asks again after an
   empty line: zsh, the default shell on macOS, waits for Return after a paste,
   while bash 3.2 may already be running the block, so that Return does no
   harm;
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
+- `set +x +a` keeps a shell that traces its commands from showing the key and
+  one that exports every variable from handing it to `rm` and `chmod`, and
+  `unset` drops any variable of the same names, for this block only;
+  `umask 077` makes the files it creates readable only by the user;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - the `case` line accepts a key made only of ASCII letters, digits and
@@ -128,8 +132,7 @@ pastes the key before the block asks for it. In these lines:
   by the user; `>|` writes it even when the shell's `noclobber` option is
   set; and if removing it, writing it or `chmod 600` fails, `AC_FILE=` clears
   the name;
-- the last `printf` names the file written or says that no key was saved,
-  and `unset` removes the key from the shell.
+- the last `printf` names the file written or says that no key was saved.
 
 The lines hold no `!`, which zsh, the default shell on macOS, reads as a
 history reference in an interactive terminal. The key goes nowhere else: not

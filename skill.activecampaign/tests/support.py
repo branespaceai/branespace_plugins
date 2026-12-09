@@ -175,9 +175,12 @@ ENV_LINE = (
 KEY_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-"
 # What the key lines show when they wait for the key.
 KEY_PROMPT = "ActiveCampaign API key (hidden), then Return: "
-# Written in one block, in this order. The braces make the shell read the whole pasted block
+# Written in one block, in this order, inside `(` and `)`: the shell reads the whole pasted block
 # before it runs any line, so `read -rs` waits for the key even in a shell that runs pasted lines
-# one at a time (macOS's bash 3.2). The key is read in a loop that shows its prompt and asks again
+# one at a time (macOS's bash 3.2). The block is a subshell, so the key and the umask end with it
+# however it ends, Control-C included (zsh skips the rest of a brace group then), and its first
+# line turns off tracing and exporting and drops variables of the same names. The key is read in a
+# loop that shows its prompt and asks again
 # after an empty line, so the Return that the user presses after pasting the block is harmless
 # whether or not the shell is already running it. The key is read without echo, checked and
 # written by the shell's own printf, so it is in no command line, no history and no other
@@ -185,7 +188,8 @@ KEY_PROMPT = "ActiveCampaign API key (hidden), then Return: "
 # the shell's noclobber option is set, and a failed step clears the name, so the last printf
 # reports that no key was saved.
 KEY_LINES = (
-    "{",
+    "(",
+    "set +x +a; unset AC_KEY AC_FILE",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
@@ -197,8 +201,7 @@ KEY_LINES = (
     f'%s"\\n\' "$AC_KEY" >| {CONFIG_HOME}/"$AC_FILE" && chmod 600 {CONFIG_HOME}/"$AC_FILE" || '
     "AC_FILE=",
     "printf 'ActiveCampaign key file: %s\\n' \"${AC_FILE:-none; this key was not saved}\"",
-    "unset AC_KEY AC_FILE",
-    "}",
+    ")",
 )
 # The check of step 5 lists the two folders and the file themselves, so that a link shows.
 LIST_LINE = f"ls -ld ~/.config {CONFIG_HOME} {CONFIG_FILE}"

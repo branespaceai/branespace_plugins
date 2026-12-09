@@ -94,21 +94,35 @@
   one by one: on 2026-12-06 bash 3.2.57 under `en_US.UTF-8` accepted a fake
   key with the accented letter U+00E9 against the range pattern
   `[^A-Za-z0-9-]`, while zsh 5.9 and bash in the C locale refused it. The
-  block is wrapped in `{` and `}`, because a shell without bracketed paste,
+  block is wrapped in `(` and `)`, because a shell without bracketed paste,
   such as macOS's bash 3.2, otherwise gives `read` the next pasted line and
-  runs the key pasted afterwards as a command, on screen and into the history;
-  `rm -f` removes a link in the key file's place first. The key is read in a
-  loop that shows a prompt and asks again after an empty line, and the user
-  presses Return after pasting the block and pastes the key only when asked
-  (added 2026-12-07; braces alone are not enough): zsh with bracketed paste,
-  the macOS default, waits for that Return, while bash 3.2 runs a block that
-  ends in a line break at once and would otherwise take the Return as an empty
-  key. The lines were run with fake keys in bash and zsh, also with
-  `noclobber` set and with a read-only file, a link and a folder in the key
-  file's place, and pasted on a pseudo-terminal that acts like a terminal
-  (bracketed-paste markers only while the shell has turned that mode on,
-  Return as CR) in bash 3.2.57, in zsh 5.9 with bracketed paste and in zsh 5.9
-  without it, each with and without the block's last line break.
+  runs the key pasted afterwards as a command, on screen and into the history.
+  The parentheses also make the block a subshell, so the key and `umask 077`
+  end with it however it ends: zsh skips the rest of a brace group after
+  Control-C, so with braces and a closing `unset` the umask stayed changed and
+  an empty `AC_KEY` stayed set (review 2026-12-09). Its first line,
+  `set +x +a; unset AC_KEY AC_FILE`, keeps a shell that traces commands from
+  showing the key, and one that exports every variable or already exports
+  these names from handing it to `rm` and `chmod`; `rm -f` removes a link in
+  the key file's place first. The key is read in a loop that shows a prompt
+  and asks again after an empty line, and the user presses Return after
+  pasting the block and pastes the key only when asked (added 2026-12-07;
+  braces alone are not enough): zsh with bracketed paste, the macOS default,
+  waits for that Return, while bash 3.2 runs a block that ends in a line break
+  at once and would otherwise take the Return as an empty key. The lines were
+  run with fake keys in bash and zsh, also with the shell's `xtrace` and
+  `allexport` options on and these names already exported (stand-ins for
+  `mkdir`, `rm` and `chmod` log their environment), with `noclobber` set and
+  with a read-only file, a link and a folder in the key file's place, and
+  pasted on a pseudo-terminal that acts like a terminal (bracketed-paste
+  markers only while the shell has turned that mode on, Return as CR) in bash
+  3.2.57, in zsh 5.9 with bracketed paste and in zsh 5.9 without it, each with
+  and without the block's last line break, checking what the shell still holds
+  afterwards, and once more pressing Control-C after pasting the key. The test
+  types and pastes a little at a time while it reads the screen, as a terminal
+  does: one write larger than the pty's input queue (about 1 KiB on macOS)
+  deadlocks with zsh without bracketed paste, which sets the tty between
+  pasted lines and waits for its output to be read.
 - `--url-query` was run with curl 8.7.1 against a local listener only: it
   appends `&search=...` with a space as `+`, an `@` as `%40` and a `+` as
   `%2b`, and lower-cases the hexadecimal digits of the name

@@ -214,7 +214,8 @@ never paste them into a conversation.
 ### 4. Save the key in a curl configuration file
 
 ```sh
-{
+(
+set +x +a; unset AC_KEY AC_FILE
 mkdir -p -m 700 ~/.config/brane-activecampaign
 chmod 700 ~/.config/brane-activecampaign
 umask 077
@@ -222,36 +223,39 @@ AC_KEY=; while [ -z "$AC_KEY" ]; do printf 'ActiveCampaign API key (hidden), the
 case "$AC_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-]*|'') AC_FILE= ;; *) AC_FILE=activecampaign.curl ;; esac
 [ -n "$AC_FILE" ] && rm -f ~/.config/brane-activecampaign/"$AC_FILE" && printf 'header = "Api-Token: %s"\n' "$AC_KEY" >| ~/.config/brane-activecampaign/"$AC_FILE" && chmod 600 ~/.config/brane-activecampaign/"$AC_FILE" || AC_FILE=
 printf 'ActiveCampaign key file: %s\n' "${AC_FILE:-none; this key was not saved}"
-unset AC_KEY AC_FILE
-}
+)
 ```
 
 Paste the whole block and press Return. When it asks for the key, paste the
 key and press Return; nothing is shown. Never paste the key before the block
-asks for it. `{` and `}` make the shell read every line before it runs any of
+asks for it. `(` and `)` make the shell read every line before it runs any of
 them, so `read -rs` waits for the key even in a shell that runs pasted lines
 one at a time, such as macOS's bash 3.2; without them, `read` would take the
 next pasted line as the key, and the key pasted afterwards would run as a
-command, shown on the screen and kept in the shell history. The loop around
-`read -rs` asks again after an empty line: zsh, the default shell on macOS,
-waits for Return after a paste, while bash 3.2 may already be running the
-block, so that Return does no harm. `umask 077` makes new files readable only
-by you, until you close that terminal window. `read -rs` keeps the key off the
-screen and out of the shell history. The `case` line accepts a key made only
-of ASCII letters, digits and hyphens and writes nothing for an empty key or
-one with any other character, such as a space or a quote that would break the
-file's line. ActiveCampaign does not document the key's format, so the check
-is only this broad; the letters are listed one by one, because a range such as
-`A-Z` can match accented letters in some shells and locales. `printf` is built
-into the shell (zsh and bash), so the key is in no program's command line. The
-file holds exactly one line, `header = "Api-Token: ..."`, which curl reads
-with `-K`. `rm -f` first removes an old key file, or a symbolic link in its
-place, so that the new file is a regular file that `umask 077` creates
-readable only by you; `>|` writes it even when your shell's `noclobber` option
-is set; and if removing it, writing it or `chmod 600` fails, `AC_FILE=` clears
-the name. The last `printf` names the file written or says that no key was
-saved, and `unset` removes the key from the shell. The lines hold no `!`,
-which zsh, the default shell on macOS, reads as a history reference in an
+command, shown on the screen and kept in the shell history. They also run the
+block in a subshell, so the key and `umask 077` end with it, even if you press
+Control-C at the prompt. In its first line, `set +x +a` keeps a shell that
+traces its commands from showing the key and one that exports every variable
+from handing it to `rm` and `chmod`, and `unset` drops any variable of the
+same names, for this block only. The loop around `read -rs` asks again after
+an empty line: zsh, the default shell on macOS, waits for Return after a
+paste, while bash 3.2 may already be running the block, so that Return does no
+harm. `umask 077` makes the new file readable only by you. `read -rs` keeps
+the key off the screen and out of the shell history. The `case` line accepts a
+key made only of ASCII letters, digits and hyphens and writes nothing for an
+empty key or one with any other character, such as a space or a quote that
+would break the file's line. ActiveCampaign does not document the key's
+format, so the check is only this broad; the letters are listed one by one,
+because a range such as `A-Z` can match accented letters in some shells and
+locales. `printf` is built into the shell (zsh and bash), so the key is in no
+program's command line. The file holds exactly one line,
+`header = "Api-Token: ..."`, which curl reads with `-K`. `rm -f` first removes
+an old key file, or a symbolic link in its place, so that the new file is a
+regular file that `umask 077` creates readable only by you; `>|` writes it
+even when your shell's `noclobber` option is set; and if removing it, writing
+it or `chmod 600` fails, `AC_FILE=` clears the name. The last `printf` names
+the file written or says that no key was saved. The lines hold no `!`, which
+zsh, the default shell on macOS, reads as a history reference in an
 interactive terminal. Never put the key anywhere else: not into an environment
 variable for Branespace, a URL, a command line, a prompt or a conversation. To
 replace the key later, run the same lines again.
