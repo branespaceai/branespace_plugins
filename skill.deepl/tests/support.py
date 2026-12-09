@@ -130,6 +130,15 @@ _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
 _JOINERS = frozenset({"\u200c", "\u200d"})
 
 
+# The folders that CURL is never under, in the order the documents name them: other accounts,
+# other computers or removable disks can fill them, or they lead into such folders.
+CURL_REFUSED_FOLDERS = (
+    "/tmp", "/private", "/var", "/dev", "/proc", "/mnt", "/Volumes", "/System/Volumes",
+    "/Network", "/net", "/media", "/run/media", "/run/lock", "/run/shm", "/Users/Shared",
+    "/Library/Caches", "/Library/AppStore",
+)
+
+
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 

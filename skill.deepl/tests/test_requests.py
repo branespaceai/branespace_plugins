@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 
 from tests.policy import check_body, classify, key_file_of
 from tests.support import (
+    AGENTS_MD,
+    COMMANDS_MD,
+    CURL_REFUSED_FOLDERS,
     FORMALITY,
     HOSTS,
     MAX_ARGUMENT_BYTES,
     MAX_CHARACTERS,
     MAX_TEXTS,
     PREFIX,
+    README_MD,
+    SETUP_MD,
+    SKILL_MD,
     compact,
+    normalized,
+    read_text,
 )
 
 CURL = "/usr/bin/curl"
@@ -186,11 +195,25 @@ class RefusedTests(unittest.TestCase):
         self.assertRefused(("CURL_HOME=/tmp", *base))
         self.assertRefused(("/usr/bin/env", *base))
 
+    def test_every_document_names_the_refused_folders(self) -> None:
+        # SKILL.md, commands.md, setup.md, README.md and AGENTS.md list the folders that CURL is
+        # never under, in the same order; the policy refuses each of them in any case.
+        pattern = re.compile(r"under (`/tmp`.*?) or a top-level folder whose name starts with a dot")
+        for path in (SKILL_MD, COMMANDS_MD, SETUP_MD, README_MD, AGENTS_MD):
+            (listed,) = pattern.findall(normalized(read_text(path)))
+            self.assertEqual(tuple(re.findall(r"`([^`]+)`", listed)), CURL_REFUSED_FOLDERS,
+                             path.name)
+        for folder in (*CURL_REFUSED_FOLDERS, "/.vol", "/.nofollow"):
+            for spelled in (folder, folder.lower(), folder.upper()):
+                self.assertRefused(request(FREE, FREE_API + "v2/usage", curl=spelled + "/bin/curl"))
+
     def test_curl_path(self) -> None:
         for curl in (
             "curl", "./curl", "bin/curl", "~/bin/curl", "/tmp/curl", "/private/tmp/curl",
             "/var/folders/x/curl", "/Volumes/USB/curl", "/System/Volumes/Data/Users/x/curl",
-            "/media/usb/curl", "/run/media/u/usb/curl", "/run/shm/curl", "/Users/Shared/curl",
+            "/media/usb/curl", "/run/media/u/usb/curl", "/run/shm/curl",
+            "/proc/self/root/tmp/curl", "/proc/1/cwd/curl", "/mnt/usb/curl", "/mnt/c/curl",
+            "/Network/Servers/x/curl", "/net/host/curl", "/Users/Shared/curl",
             "/users/shared/curl", "/Library/Caches/curl", "/Library/AppStore/curl", "/.vol/1/curl",
             "/usr/bin/../../tmp/curl", "/usr/bin/./curl", "/usr/bin/curl.exe", "/usr/bin/wget",
             "/bin/sh", "/usr/bin/curl ",

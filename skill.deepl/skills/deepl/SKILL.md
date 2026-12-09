@@ -56,24 +56,25 @@ and that they can do it with DeepL themselves.
    as Homebrew's, is not found by name, and the approval dialog must show the
    exact program; no shell expands `~`, so a path starting with `~` does not
    work. CURL is made only of ASCII letters, digits, `/`, `.`, `_` and `-`,
-   and is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
-   `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
-   `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
-   folder whose name starts with a dot, such as `/.vol`, which other accounts
-   or removable disks can fill or which lead into such folders. CONFIG is
-   `/Users/` on macOS or `/home/` on Linux, then the name of the user's home
-   folder, made only of ASCII letters, digits, `.`, `_` and `-`, then
-   `/.config/brane-deepl/free.curl` or `/.config/brane-deepl/pro.curl`, such
-   as `/Users/alice/.config/brane-deepl/free.curl`; never `/Users/Shared`,
-   which every account can write to. The user's setup writes a free key,
-   which ends in `:fx`, only to `free.curl` and any other key only to
-   `pro.curl`, so the file's name says which host may receive the key (see
-   Command shape). If CONFIG starts with `~` or is a relative path, ask for
-   the full path, as setup step 6 shows; if CURL or CONFIG has any other
-   form, tell the user that this skill cannot use it and stop. If either path
-   is missing, ask the user to run `command -v curl` in their own terminal and
-   to tell you the result and the full path of their key file. Never guess
-   them and never run a shell to look for them.
+   and is never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`,
+   `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`,
+   `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+   `/Library/AppStore` or a top-level folder whose name starts with a dot,
+   such as `/.vol`, which other accounts or removable disks can fill or which
+   lead into such folders. CONFIG is `/Users/` on macOS or `/home/` on Linux,
+   then the name of the user's home folder, made only of ASCII letters,
+   digits, `.`, `_` and `-`, then `/.config/brane-deepl/free.curl` or
+   `/.config/brane-deepl/pro.curl`, such as
+   `/Users/alice/.config/brane-deepl/free.curl`; never `/Users/Shared`, which
+   every account can write to. The user's setup writes a free key, which ends
+   in `:fx`, only to `free.curl` and any other key only to `pro.curl`, so the
+   file's name says which host may receive the key (see Command shape). If
+   CONFIG starts with `~` or is a relative path, ask for the full path, as
+   setup step 6 shows; if CURL or CONFIG has any other form, tell the user
+   that this skill cannot use it and stop. If either path is missing, ask the
+   user to run `command -v curl` in their own terminal and to tell you the
+   result and the full path of their key file. Never guess them and never run
+   a shell to look for them.
 4. **Earlier turns.** Each turn sees only the earlier user and assistant text,
    not earlier curl output. A translation, a language code or a usage figure
    from an earlier turn exists for you only if an earlier message states it,
