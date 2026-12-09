@@ -251,7 +251,9 @@ class RefusedTests(unittest.TestCase):
         for curl in (
             "curl", "./curl", "bin/curl", "~/bin/curl", "/tmp/curl", "/private/tmp/curl",
             "/var/folders/x/curl", "/Volumes/USB/curl", "/System/Volumes/Data/Users/x/curl",
-            "/media/usb/curl", "/run/media/u/usb/curl", "/run/shm/curl", "/Users/Shared/curl",
+            "/media/usb/curl", "/run/media/u/usb/curl", "/run/shm/curl",
+            "/proc/self/root/tmp/curl", "/proc/1/cwd/curl", "/mnt/usb/curl", "/mnt/c/curl",
+            "/Network/Servers/x/curl", "/net/host/curl", "/Users/Shared/curl",
             "/users/shared/curl", "/Library/Caches/curl", "/Library/AppStore/curl", "/.vol/1/curl",
             "/usr/bin/../../tmp/curl", "/usr/bin/./curl", "/usr/bin/curl.exe", "/usr/bin/wget",
             "/bin/sh", "/usr/bin/curl ", "/usr/bin/cur\U0000217c",

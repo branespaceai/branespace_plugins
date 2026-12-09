@@ -71,22 +71,23 @@ cannot do it and that they can do it in ActiveCampaign themselves.
    as Homebrew's, is not found by name, and the approval dialog must show the
    exact program; no shell expands `~`, so a path starting with `~` does not
    work. CURL is made only of ASCII letters, digits, `/`, `.`, `_` and `-`,
-   and is never under `/tmp`, `/private`, `/var`, `/dev`, `/Volumes`,
-   `/System/Volumes`, `/media`, `/run/media`, `/run/lock`, `/run/shm`,
-   `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a top-level
-   folder whose name starts with a dot, such as `/.vol`, which other accounts
-   or removable disks can fill or which lead into such folders. CONFIG is
-   `/Users/` on macOS or `/home/` on Linux, then the name of the user's home
-   folder, made only of ASCII letters, digits, `.`, `_` and `-`, then
+   and is never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`,
+   `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`,
+   `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+   `/Library/AppStore` or a top-level folder whose name starts with a dot,
+   such as `/.vol`, which other accounts or removable disks can fill or which
+   lead into such folders. CONFIG is `/Users/` on macOS or `/home/` on Linux,
+   then the name of the user's home folder, made only of ASCII letters,
+   digits, `.`, `_` and `-`, then
    `/.config/brane-activecampaign/activecampaign.curl`, such as
    `/Users/alice/.config/brane-activecampaign/activecampaign.curl`; never
    `/Users/Shared`, which every account can write to. If CONFIG starts with
-   `~` or is a relative path, ask for the full path, as setup step 6 shows;
-   if CURL or CONFIG has any other form, tell the user that this skill cannot
-   use it and stop. If either path is missing, ask the user to run
+   `~` or is a relative path, ask for the full path, as setup step 6 shows; if
+   CURL or CONFIG has any other form, tell the user that this skill cannot use
+   it and stop. If either path is missing, ask the user to run
    `command -v curl` in their own terminal and to tell you the result and the
-   full path of their key file. Never guess them and never run a shell to
-   look for them.
+   full path of their key file. Never guess them and never run a shell to look
+   for them.
 4. **API address.** API is the account's API address, character for
    character as in the `api` line of the user's setup message, or as an
    earlier message of yours restated it (item 5). It is exactly `https://`,

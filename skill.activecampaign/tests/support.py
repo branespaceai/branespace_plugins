@@ -214,11 +214,12 @@ USER_TERMINAL_LINES = frozenset(
         REMOVE_LINE,
     }
 )
-# The folders that CURL is never under, in the order the documents name them: other accounts or
-# removable disks can fill them, or they lead into such folders.
+# The folders that CURL is never under, in the order the documents name them: other accounts,
+# other computers or removable disks can fill them, or they lead into such folders.
 CURL_REFUSED_FOLDERS = (
-    "/tmp", "/private", "/var", "/dev", "/Volumes", "/System/Volumes", "/media", "/run/media",
-    "/run/lock", "/run/shm", "/Users/Shared", "/Library/Caches", "/Library/AppStore",
+    "/tmp", "/private", "/var", "/dev", "/proc", "/mnt", "/Volumes", "/System/Volumes",
+    "/Network", "/net", "/media", "/run/media", "/run/lock", "/run/shm", "/Users/Shared",
+    "/Library/Caches", "/Library/AppStore",
 )
 # README.md's local install lines, from Core's plugin workspace guide; not part of the setup.
 _ROOTS = ' --plugin-source-root "$BRANESPACE_CORE/plugins" --plugin-source-root "$BRANESPACE_PLUGINS"'
