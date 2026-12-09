@@ -215,20 +215,20 @@ longer sees them. Folder and file names of PDFs may hold any letters; the
 programs' folder names hold only ASCII letters, digits, `.`, `_` and `-`.
 
 The skill refuses a program, PDF or output folder under `/tmp`, `/private`,
-`/var`, `/dev`, `/proc`, `/Volumes`, `/System/Volumes`, `/media`,
-`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-`/Library/AppStore` or a top-level folder whose name starts with a dot,
-such as `/.vol`, which other accounts or removable disks can fill or which
-lead into such folders, and any path with a folder named
+`/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`, `/System/Volumes`, `/Network`,
+`/net`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+`/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts
+with a dot, such as `/.vol`, which other accounts or removable disks can fill
+or which lead into such folders, and any path with a folder named
 `agent-session-workspaces`, where Branespace keeps each turn's own working
 files. Copy a PDF kept there, for example on an external disk under
-`/Volumes`, into a folder in your home folder first. New files go only
-into a folder that your account owns and that neither its group nor
-other accounts can write to, such as one in your home folder: another
-account could otherwise put a link at the new file's name while you
-approve the write, and the tool would write wherever it points. The
-skill also refuses a path that holds `%`, and a PDF that needs a
-password: save an unprotected copy in your own PDF app first.
+`/Volumes`, into a folder in your home folder first. New files go only into a
+folder that your account owns and that neither its group nor other accounts
+can write to, such as one in your home folder: another account could otherwise
+put a link at the new file's name while you approve the write, and the tool
+would write wherever it points. The skill also refuses a path that holds `%`,
+and a PDF that needs a password: save an unprotected copy in your own PDF app
+first.
 
 ### Updating
 

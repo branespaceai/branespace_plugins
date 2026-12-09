@@ -68,6 +68,9 @@ PROGRAMS_ACCEPTED = (
     "/nix/var/nix/profiles/default/bin/{}",
     # Folders whose names only start like a refused one are other folders.
     "/devtools/bin/{}",
+    "/mntdata/bin/{}",
+    "/netdata/bin/{}",
+    "/networks/bin/{}",
     "/Users/SharedTools/bin/{}",
     "/mediatools/bin/{}",
     "/tmpfiles/{}",
@@ -96,6 +99,12 @@ REFUSED = (
     "/proc/self/root/tmp/{}",
     "/proc/self/cwd/{}",
     "/PROC/1/root/usr/bin/{}",
+    # Linux mounts other disks under /mnt, such as WSL's Windows drives, and macOS's automounter
+    # puts network shares under /Network and /net.
+    "/mnt/c/Users/alice/{}",
+    "/MNT/usb/{}",
+    "/Network/Servers/x/{}",
+    "/net/host/export/{}",
 )
 CORE_FOLDERS = (
     "/Users/alice/.branespace/agent-session-workspaces/3f1c/inputs",
@@ -167,7 +176,7 @@ class FilePathTests(unittest.TestCase):
 
     def test_every_documented_folder_is_refused_in_any_letter_case(self) -> None:
         folders = re.findall(r"`(/[^`]*)`", FOLDERS)
-        self.assertEqual(len(folders), 14)
+        self.assertEqual(len(folders), 17)
         for folder in [*folders, "/.vol"]:
             for spelling in (folder, folder.lower(), folder.upper()):
                 for arguments in (

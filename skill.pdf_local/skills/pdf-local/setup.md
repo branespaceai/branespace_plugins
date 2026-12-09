@@ -113,18 +113,18 @@ long conversation still have them, and asks for them again when it no
 longer sees them.
 
 The skill refuses a program, PDF or output folder under `/tmp`, `/private`,
-`/var`, `/dev`, `/proc`, `/Volumes`, `/System/Volumes`, `/media`,
-`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-`/Library/AppStore` or a top-level folder whose name starts with a dot,
-such as `/.vol`, which other accounts or removable disks can fill or which
-lead into such folders, and any path with a folder named
+`/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`, `/System/Volumes`, `/Network`,
+`/net`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,
+`/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts
+with a dot, such as `/.vol`, which other accounts or removable disks can fill
+or which lead into such folders, and any path with a folder named
 `agent-session-workspaces`, where Branespace keeps each turn's own working
-files. A PDF kept there, for example on an external disk under `/Volumes`,
-is copied into a folder in the home folder first. New files go only into
-a folder that the user's account owns and that neither its group nor
-other accounts can write to, such as one in the home folder. The skill
-also refuses a path that holds `%`, and a PDF that needs a password: the
-user saves an unprotected copy in their own PDF app first.
+files. A PDF kept there, for example on an external disk under `/Volumes`, is
+copied into a folder in the home folder first. New files go only into a folder
+that the user's account owns and that neither its group nor other accounts can
+write to, such as one in the home folder. The skill also refuses a path that
+holds `%`, and a PDF that needs a password: the user saves an unprotected copy
+in their own PDF app first.
 
 ## Updating
 

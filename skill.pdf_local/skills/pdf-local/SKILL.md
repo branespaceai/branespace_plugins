@@ -81,15 +81,16 @@ user that this skill cannot do it.
    `..` part, `//` or a trailing `/`, and never holds `%`, `"`, two
    quotation marks of any kind with only spaces between them, or a
    control, invisible or bidirectional character. No program, PDF or
-   folder is ever under `/tmp`, `/private`, `/var`, `/dev`, `/proc`,
-   `/Volumes`, `/System/Volumes`, `/media`, `/run/media`, `/run/lock`,
-   `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
-   top-level folder whose name starts with a dot, such as `/.vol`, which
-   other accounts or removable disks can fill or which lead into such
-   folders, and no path has a folder named `agent-session-workspaces`, where
-   Branespace keeps each turn's own working files: if the user gives such
-   a path, tell them that this skill cannot use it and stop. The user can
-   copy such a PDF into a folder in their home folder first.
+   folder is ever under `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`,
+   `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`,
+   `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
+   `/Library/AppStore` or a top-level folder whose name starts with a dot,
+   such as `/.vol`, which other accounts or removable disks can fill or which
+   lead into such folders, and no path has a folder named
+   `agent-session-workspaces`, where Branespace keeps each turn's own working
+   files: if the user gives such a path, tell them that this skill cannot use
+   it and stop. The user can copy such a PDF into a folder in their home
+   folder first.
 5. **Earlier turns.** Each turn sees only the earlier user and assistant
    text, not earlier command output: in a later turn you no longer see a
    command's result. Branespace sends the earlier turns to the model

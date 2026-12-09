@@ -134,9 +134,9 @@ LIFECYCLE_LINES = frozenset(
 )
 
 FOLDERS = (
-    "`/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/Volumes`, `/System/Volumes`, `/media`,"
-    " `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,"
-    " `/Library/AppStore` or a top-level folder whose name starts with a dot"
+    "`/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`, `/System/Volumes`,"
+    " `/Network`, `/net`, `/media`, `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`,"
+    " `/Library/Caches`, `/Library/AppStore` or a top-level folder whose name starts with a dot"
 )
 SHARED = "other accounts or removable disks"
 CORE_WORKSPACES = "agent-session-workspaces"
@@ -145,16 +145,18 @@ _FENCE = re.compile(r"^ *```([a-z]*)\n(.*?)^ *```$", re.DOTALL | re.MULTILINE)
 _ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _PAGE = re.compile(r"[1-9][0-9]{0,5}")
 _PRESET_SETTING = re.compile(r"-dPDFSETTINGS=/(" + "|".join(PRESETS) + r")")
-# Folders that other accounts or removable disks can fill, in any case, since macOS file systems
-# usually ignore it: macOS's /System/Volumes also reaches /private and /Users/Shared through its
-# Data volume, every account can write to its /Library/Caches and /Library/AppStore, and its
-# top-level dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux
-# mounts removable disks under /media and /run/media, may share /run/lock and /run/shm, and its
-# /proc leads into any folder through links such as /proc/self/root and /proc/self/cwd. An
-# output folder can be such a folder itself, so the folder name may end the path.
+# Folders that other accounts, other computers or removable disks can fill, in any case, since
+# macOS file systems usually ignore it: macOS's /System/Volumes also reaches /private and
+# /Users/Shared through its Data volume, every account can write to its /Library/Caches and
+# /Library/AppStore, its automounter puts network shares under /Network and /net, and its top-level
+# dot folders such as /.vol, /.nofollow and /.resolve lead into any folder; Linux mounts removable
+# disks under /media and /run/media and other disks under /mnt (WSL mounts Windows drives there),
+# may share /run/lock and /run/shm, and its /proc leads into any folder through links such as
+# /proc/self/root and /proc/self/cwd. An output folder can be such a folder itself, so the folder
+# name may end the path.
 _SHARED_FOLDER = re.compile(
-    r"/(?:\.[^/]*|tmp|private|var|dev|proc|volumes|system/volumes|media|run/media|run/lock"
-    r"|run/shm|users/shared|library/caches|library/appstore)(?:/|\Z)",
+    r"/(?:\.[^/]*|tmp|private|var|dev|proc|mnt|volumes|system/volumes|network|net|media"
+    r"|run/media|run/lock|run/shm|users/shared|library/caches|library/appstore)(?:/|\Z)",
     re.IGNORECASE,
 )
 # Core's per-turn operation workspaces (sessions/context/operation_workspace.py): Branespace's
