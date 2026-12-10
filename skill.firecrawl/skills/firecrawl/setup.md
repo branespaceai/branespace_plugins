@@ -71,27 +71,60 @@ user never pastes them into a conversation.
 ## 4. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset FC_KEY
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-firecrawl
 chmod 700 ~/.config/brane-firecrawl
 umask 077
-read -rs FC_KEY
-printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" > ~/.config/brane-firecrawl/firecrawl.curl
-unset FC_KEY
-chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+FC_KEY=; while [ -z "$FC_KEY" ]; do printf 'Firecrawl API key (hidden), then Return: '; read -rs FC_KEY || break; printf '\n'; done
+[ -n "$FC_KEY" ] && rm -f ~/.config/brane-firecrawl/firecrawl.curl && printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" >| ~/.config/brane-firecrawl/firecrawl.curl && chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+)
 ```
 
-After `read -rs FC_KEY`, the user pastes the key and presses Return; nothing
-is shown. In these lines:
+The user pastes the whole block and presses Return. When it asks for the key,
+the user pastes the key and presses Return; nothing is shown. The user never
+pastes the key before the block asks for it. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at a
+  time, such as macOS's bash 3.2; without them, `read` would take the next
+  pasted line as the key, and the key pasted afterwards would run as a
+  command, shown on the screen and kept in the shell history. They also make
+  the block a subshell, so the key and `umask 077` end with it, even when
+  Control-C stops it;
+- in the first line, `set +x +a` keeps a shell that traces its commands from
+  showing the key and one that exports every variable from handing it to `rm`
+  and `chmod`, and `unset` drops any variable of the same name, for this block
+  only;
+- the second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off job control
+  in the block and makes it ignore Control-Z: stopped at the prompt and
+  resumed with `fg`, it would show the key as it is pasted (with job control
+  on, as zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh
+  would refuse that trap and end the block before it asks); `trap - DEBUG`
+  drops a DEBUG trap that the block would inherit from a bash with `functrace`
+  or `extdebug` (bash-preexec can set them), which in bash 5.1 and 5.2 gives
+  the terminal back to the user's shell after `mkdir` and `chmod`, so the
+  block would still ask but stop in `read -rs`, and the key pasted would go to
+  the user's shell;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm;
+- `umask 077` makes the file that the block writes readable only by the user;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - `printf` is built into the shell (zsh and bash), so the key is in no
   program's command line;
 - the file holds exactly one line, `header = "Authorization: Bearer fc-..."`,
   which curl reads with `-K`;
-- `unset FC_KEY` removes the key from the shell.
+- nothing is written without a key, so Control-D at the prompt leaves an old
+  file as it was; `rm -f` first removes an old file, or a symbolic link in its
+  place (such as one into a synced folder of dotfiles), so the key is never
+  written through that link; `>|` writes the new file even when the shell's
+  `noclobber` option is set, and `chmod 600` keeps it readable only by the
+  user. If removing or writing the file fails, an error message shows why, and
+  no key is saved.
 
 The key goes nowhere else: not into an environment variable for Branespace
 (such as `FIRECRAWL_API_KEY`), a URL, a command line, a prompt or a

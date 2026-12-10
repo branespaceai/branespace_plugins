@@ -23,7 +23,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1, the Firecrawl v2 API
+Status: R&D candidate 0.2.1, written against curl 8.7.1, the Firecrawl v2 API
 documentation and Firecrawl's open-source server at tag v2.11.444. It has not
 been run against the live Firecrawl API; see
 [Limits](#limits-and-unverified-items).
@@ -145,25 +145,54 @@ never paste them into a conversation.
 ### 4. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset FC_KEY
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-firecrawl
 chmod 700 ~/.config/brane-firecrawl
 umask 077
-read -rs FC_KEY
-printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" > ~/.config/brane-firecrawl/firecrawl.curl
-unset FC_KEY
-chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+FC_KEY=; while [ -z "$FC_KEY" ]; do printf 'Firecrawl API key (hidden), then Return: '; read -rs FC_KEY || break; printf '\n'; done
+[ -n "$FC_KEY" ] && rm -f ~/.config/brane-firecrawl/firecrawl.curl && printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" >| ~/.config/brane-firecrawl/firecrawl.curl && chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+)
 ```
 
-After `read -rs FC_KEY`, paste the key and press Return; nothing is shown.
-`umask 077` makes new files readable only by you, until you close that
-terminal window. `read -rs` keeps the key off the screen and out of the shell
-history, and `printf` is built into the shell (zsh and bash), so the key is
-in no program's command line. The file holds exactly one line,
-`header = "Authorization: Bearer fc-..."`, which curl reads with `-K`, and
-`unset FC_KEY` removes the key from the shell. Never put the key anywhere
-else: not into an environment variable for Branespace (such as
-`FIRECRAWL_API_KEY`), a URL, a command line, a prompt or a conversation. To
-replace the key later, run the same lines again.
+Paste the whole block and press Return. When it asks for the key, paste the
+key and press Return; nothing is shown. Never paste the key before the block
+asks for it. `(` and `)` make the shell read every line before it runs any of
+them, so `read -rs` waits for the key even in a shell that runs pasted lines
+one at a time, such as macOS's bash 3.2; without them, `read` would take the
+next pasted line as the key, and the key pasted afterwards would run as a
+command, shown on the screen and kept in the shell history. They also make the
+block a subshell, so the key and `umask 077` end with it, even if you press
+Control-C at the prompt. In its first line, `set +x +a` keeps a shell that
+traces its commands from showing the key and one that exports every variable
+from handing it to `rm` and `chmod`, and `unset` drops any variable of the
+same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG`, turns off job control in the block and
+makes it ignore Control-Z: stopped at the prompt and resumed with `fg`, it
+would show the key as you paste it. With job control on, as zsh leaves it in
+the block when its `POSIX_JOBS` option is set, zsh would refuse that trap and
+end the block before it asks. `trap - DEBUG` drops a DEBUG trap that the block
+would inherit from a bash with `functrace` or `extdebug` (bash-preexec can set
+them): in bash 5.1 and 5.2, such a trap gives the terminal back to your shell
+after `mkdir` and `chmod`, so the block would still ask but stop in
+`read -rs`, and the key you paste would go to your shell. The loop around
+`read -rs` asks again after an empty line: zsh, the default shell on macOS,
+waits for Return after a paste, while bash 3.2 may already be running the
+block, so that Return does no harm. `umask 077` makes the file that the block
+writes readable only by you. `read -rs` keeps the key off the screen and out
+of the shell history. `printf` is built into the shell (zsh and bash), so the
+key is in no program's command line. The file holds exactly one line,
+`header = "Authorization: Bearer fc-..."`, which curl reads with `-K`. Nothing
+is written until you have entered a key, so Control-D at the prompt leaves an
+old file as it was. `rm -f` first removes an old file, or a symbolic link in
+its place (such as one into a synced folder of dotfiles), so the key is never
+written through that link; `>|` writes the new file even when your shell's
+`noclobber` option is set, and `chmod 600` keeps it readable only by you. If
+removing or writing the file fails, an error message shows why, and no key is
+saved. Never put the key anywhere else: not into an environment variable for
+Branespace (such as `FIRECRAWL_API_KEY`), a URL, a command line, a prompt or a
+conversation. To replace the key later, run the same lines again.
 
 ### 5. Check it
 

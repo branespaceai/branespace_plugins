@@ -164,6 +164,46 @@
   shell's own `read -rs` and `printf`, never echoed, never in shell history
   and never in a command line. `README.md` and `skills/firecrawl/setup.md`
   carry the same numbered steps and the same terminal lines.
+- **Pasted setup block.** The key lines run in `(` and `)` (changed
+  2026-12-10, after the review of 2026-12-07): a shell without bracketed
+  paste, such as macOS's bash 3.2, otherwise gave `read` the next pasted line
+  and ran the key pasted afterwards as a command, on screen and into the
+  history. The parentheses also make the block a subshell, so the key and
+  `umask 077` end with it however it ends (bash and zsh skip the rest of a
+  brace group after Control-C), and its first line, `set +x +a; unset FC_KEY`,
+  keeps a shell that traces commands from showing the key and one that exports
+  every variable or already exports the name from handing it to `rm` and
+  `chmod`. Its second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off
+  job control in the block and makes it ignore Control-Z (added 2026-12-10,
+  after reviews the same day): a block stopped at the prompt and resumed with
+  `fg` went on waiting in `read -rs` with the terminal's echo back on, so a
+  key pasted then showed on the screen. `set +m` comes first because zsh with
+  `POSIX_JOBS` leaves job control on in the block, and then refuses the trap
+  and ends the block before it asks. `trap - DEBUG` drops a DEBUG trap
+  inherited from a bash with `functrace` or `extdebug` (bash-preexec can set
+  them): in bash 5.1 and 5.2 (not 5.3) such a trap gave the terminal back to
+  the user's shell after `mkdir` and `chmod`, so the block still asked but
+  `read -rs` was stopped (SIGTTOU), and the key pasted then ran in the user's
+  shell. In any bash, the line also keeps such a trap from seeing the key,
+  which `$_` holds once the `printf` that saves it has run. The file is
+  written only when a key was entered (Control-D at the prompt keeps an old
+  file as it was), with `rm -f`, then `>|`, then `chmod 600`: an old file or a
+  link in its place is removed rather than written through, and `noclobber`
+  does not stop the write. The key is read in a loop that shows a prompt and
+  asks again after an empty line, and the user presses Return after pasting
+  the block and pastes the key only when asked: zsh with bracketed paste, the
+  macOS default, waits for that Return, while bash 3.2 runs a block that ends
+  in a line break at once and would otherwise take the Return as an empty key.
+  `tests/test_setup.py` runs the lines with fake keys in bash and zsh, with
+  `xtrace` and `allexport` on, under `noclobber` with an old file, a read-only
+  file, a link or a folder in the file's place, and pastes them on a
+  pseudo-terminal that acts like a terminal (bracketed-paste markers only
+  while the shell has turned that mode on, Return as CR) in bash without
+  bracketed paste (3.2 on macOS; also with a DEBUG trap under `functrace` or
+  `extdebug`), in zsh 5.9 with and without bracketed paste and with
+  `POSIX_JOBS`, with LF and CR line breaks and with and without the last one,
+  once pressing Control-Z at the prompt before pasting the key, and once
+  pressing Control-C after pasting it.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the bodies, the target URL rules, the user's
