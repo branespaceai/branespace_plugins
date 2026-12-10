@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.skill.hostinger_mail",
   "name": "Hostinger Email (curl)",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "skill",
   "entrypoints": {},
   "capabilities": {"provides": [], "requires": []},
