@@ -86,30 +86,36 @@ under Open owner decisions.
   wrapped in `(` and `)`, so that the shell reads it whole before running it
   and runs it in a subshell, whose variables and `umask 077` end with it
   however it ends (zsh skips the rest of a brace group after Control-C,
-  `unset` included); it starts with `set +x +a`, so that tracing or
-  allexport in the user's shell cannot print or export the token, and with
-  `unset AIRTABLE_TOKEN AIRTABLE_FILE`, so that an exported variable of the
-  same name cannot pass it to `rm` or `chmod`; it keeps the token in a shell
-  variable and writes it with the shell's own `printf`, never on another
-  program's command line; it checks the token against the RFC 6750
-  bearer-token characters, listed one by one (macOS's bash 3.2 lets
-  `[A-Za-z]` match accented and full-width letters in a UTF-8 locale), and a
-  length of at least 20; it removes an old file or link first, so that a
-  plain `>` creates a new file even with `noclobber` set (after the removal
-  a `>|` would add nothing, and with `noclobber` set a plain `>` refuses a
-  file that something put there in between), protects the file with
-  `umask 077` and `chmod 600`, and reports "nothing was saved" when Ortie,
-  the check, the removal, the write or `chmod` failed. Tests run it in bash
-  3.2.57 and zsh 5.9, in the C and a UTF-8 locale, with `noclobber`, in a
-  shell that traces commands, exports every variable and exports variables
-  of the same names, with a read-only old file, a link and a folder in the
-  file's place, and with a failing Ortie stand-in; curl 8.7.1 then sent
-  exactly that header to a local test server. Other tests paste it into
-  interactive bash 3.2 and zsh, with and without bracketed paste, on a
-  pseudo-terminal, as setup step 7 says: once to the end, and once with
-  Control-C while a stand-in for `rm` waits and the block already holds the
-  token; either way the shell then holds none of the block's variables and
-  keeps its umask.
+  `unset` included); it starts with `set +e +x +a` (`set -e` would end the
+  block at the first failing command, before its last line, and close a
+  shell that has it on; tracing or allexport in the user's shell could print
+  or export the token) and `unset AIRTABLE_TOKEN AIRTABLE_FILE`, so that an
+  exported variable of the same name cannot pass it to `rm` or `chmod`; it
+  keeps the token in a shell variable and writes it with the shell's own
+  `printf`, never on another program's command line; it checks the token
+  against the RFC 6750 bearer-token characters, listed one by one (macOS's
+  bash 3.2 lets `[A-Za-z]` match accented and full-width letters in a UTF-8
+  locale), and a length of at least 20; it removes the old token file right
+  after `umask 077`, before it asks Ortie, so that a run that fails leaves
+  no token file and "nothing was saved" is true, and removes the file or a
+  link in its place again right before writing, so that a plain `>` creates
+  a new file even with `noclobber` set (after the removal a `>|` would add
+  nothing, and with `noclobber` set a plain `>` refuses a file that
+  something put there in between), protects the file with `umask 077` and
+  `chmod 600`, and reports "nothing was saved" when Ortie, the check, the
+  removal, the write or `chmod` failed. Tests run it in bash 3.2.57 and zsh
+  5.9, in the C and a UTF-8 locale, with `noclobber`, in a shell that traces
+  commands, exports every variable and exports variables of the same names,
+  with a read-only old file, a link and a folder in the file's place, with a
+  failing Ortie stand-in, with an old token file and a failing refresh or a
+  refused token, which leave no token file, and under `set -e` with a file
+  where the folder should be; curl 8.7.1 then sent exactly that header to a
+  local test server. Other tests paste it into interactive bash 3.2 and zsh,
+  with and without bracketed paste, on a pseudo-terminal, as setup step 7
+  says: once to the end, once with Control-C while a stand-in for `rm` waits
+  and the block already holds the token, and once under `set -e` with a file
+  where the folder should be; each time the shell survives, holds none of
+  the block's variables and keeps its umask.
 - Reads use GET and `--url-query` (curl 7.87.0 or newer), as skill.onedrive
   does: each query value starts with a fixed name and `=` (`view=`,
   `filterByFormula=`, `fields%5B%5D=` or `offset=`), so curl percent-encodes

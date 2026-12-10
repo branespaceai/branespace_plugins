@@ -164,22 +164,25 @@ def token_lines(account: str, name: str) -> tuple[str, ...]:
     """One token-file block, in this order, inside `(` and `)`: the shell reads the whole block
     before it runs any line and runs it in a subshell, so its variables and `umask 077` end with
     it however it ends, Control-C included, where zsh would skip the rest of a brace group and
-    its `unset`. `set +x +a` keeps tracing and allexport in the user's shell from printing or
-    exporting the token, and `unset` drops a variable of the same name that the shell exports.
-    The token passes only through the shell's own variables and printf, so it is in no other
-    process's argv or environment, no history and nothing printed. `rm -f` first removes an old
-    file, or a link in its place, so that the new file is a regular file that `umask 077`
-    creates readable only by the user, which the shell's noclobber option allows; had something
-    put a file there again in between, noclobber would make the write fail instead. If Ortie,
-    the check, removing, writing or `chmod` fails, the name is cleared, so the report says that
-    nothing was saved."""
+    its `unset`. `set +e +x +a` keeps the user's shell options from ending the block at the
+    first failing command, before its report, and closing the shell (`set -e`), or from printing
+    (tracing) or exporting (allexport) the token, and `unset` drops a variable of the same name
+    that the shell exports. Right after `umask 077`, `rm -f` removes the old token file, so a run
+    that fails leaves none and the report's "none" is true. The token passes only through the
+    shell's own variables and printf, so it is in no other process's argv or environment, no
+    history and nothing printed. Before writing, `rm -f` again removes an old file, or a link in
+    its place, so that the new file is a regular file that `umask 077` creates readable only by
+    the user, which the shell's noclobber option allows; had something put a file there again in
+    between, noclobber would make the write fail instead. If Ortie, the check, removing, writing
+    or `chmod` fails, the name is cleared, so the report says that nothing was saved."""
     return (
         "(",
-        "set +x +a",
+        "set +e +x +a",
         "unset AIRTABLE_TOKEN AIRTABLE_FILE",
         f"mkdir -p -m 700 {TOKEN_HOME}",
         f"chmod 700 {TOKEN_HOME}",
         "umask 077",
+        f"rm -f {TOKEN_HOME}/{name}",
         f"AIRTABLE_FILE={name}; AIRTABLE_TOKEN=",
         f"ortie -a {account} token refresh && "
         f"AIRTABLE_TOKEN=$(ortie -a {account} token show) || AIRTABLE_FILE=",
@@ -452,7 +455,7 @@ _AT_FILE = re.compile(
 _TERMINAL = (
     ("command -v", "command"), ("ls -lL", "ls"), ("ls -ld", "ls"), ("rm -f", "rm"),
     ("[ -n", "["), ("mkdir -p -m", "mkdir"), ("grep -oiE", "grep"), ("ortie -a", "ortie"),
-    ("[ ${#AIRTABLE_TOKEN} -ge", "["),
+    ("[ ${#AIRTABLE_TOKEN} -ge", "["), ("set -e", "set"),
 )
 
 

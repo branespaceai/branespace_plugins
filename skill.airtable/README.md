@@ -266,18 +266,20 @@ address that your browser returns to into a conversation.
 
 Paste the whole block into bash or zsh and press Return. It ends with
 `Airtable token file: read.curl`, or with
-`Airtable token file: none; nothing was saved` if anything failed. The
-token, valid for 60 minutes, passes only through the shell's own variables
-and `printf`, never through another program's command line, the screen or
-the history.
+`Airtable token file: none; nothing was saved` if anything failed; then no
+token file is left, since the block removes the old one first. The token,
+valid for 60 minutes, passes only through the shell's own variables and
+`printf`, never through another program's command line, the screen or the
+history.
 
 ```sh
 (
-set +x +a
+set +e +x +a
 unset AIRTABLE_TOKEN AIRTABLE_FILE
 mkdir -p -m 700 ~/.config/brane-airtable
 chmod 700 ~/.config/brane-airtable
 umask 077
+rm -f ~/.config/brane-airtable/read.curl
 AIRTABLE_FILE=read.curl; AIRTABLE_TOKEN=
 ortie -a airtable-read token refresh && AIRTABLE_TOKEN=$(ortie -a airtable-read token show) || AIRTABLE_FILE=
 case "$AIRTABLE_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._~+/=-]*) AIRTABLE_FILE= ;; esac
@@ -291,11 +293,12 @@ Only right before you want the Agent to write:
 
 ```sh
 (
-set +x +a
+set +e +x +a
 unset AIRTABLE_TOKEN AIRTABLE_FILE
 mkdir -p -m 700 ~/.config/brane-airtable
 chmod 700 ~/.config/brane-airtable
 umask 077
+rm -f ~/.config/brane-airtable/write.curl
 AIRTABLE_FILE=write.curl; AIRTABLE_TOKEN=
 ortie -a airtable-write token refresh && AIRTABLE_TOKEN=$(ortie -a airtable-write token show) || AIRTABLE_FILE=
 case "$AIRTABLE_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._~+/=-]*) AIRTABLE_FILE= ;; esac
@@ -317,17 +320,21 @@ a pasted block at once, as macOS's bash 3.2 does, or waits for Return, as
 zsh does. They also run the block in a subshell: the token and the
 `umask 077` end with the block however it ends, even after Control-C, which
 in zsh would skip the rest of a block in braces. The block starts with
-`set +x +a`, so that a shell that traces commands does not print the token
-and one that exports every variable does not pass it to other programs, and
-with `unset AIRTABLE_TOKEN AIRTABLE_FILE`, so that an exported variable of
-the same name does not pass it on either.
+`set +e +x +a`, because `set -e` would end the block at the first failing
+command, before its last line, and close a shell that has it on; a shell
+that traces commands would print the token; and one that exports every
+variable would pass it to other programs. It then runs
+`unset AIRTABLE_TOKEN AIRTABLE_FILE`, so that an exported variable of the
+same name does not pass the token on either.
 
-The block removes an old file, or a link in its place, before writing, works
-with `noclobber` set, and writes nothing unless the token is at least 20
-characters from the list in the `case` line, spelled out one by one because
-macOS's bash 3.2 lets a range such as `A-Z` match accented letters in a UTF-8
-locale. Each refresh also replaces the refresh token; if Ortie cannot save
-the new one, sign in again (step 6).
+The block removes the old token file first, so a run that fails leaves no
+token file and the last line's "none" is true. It removes the file, or a
+link in its place, again before writing, works with `noclobber` set, and
+writes nothing unless the token is at least 20 characters from the list in
+the `case` line, spelled out one by one because macOS's bash 3.2 lets a
+range such as `A-Z` match accented letters in a UTF-8 locale. Each refresh
+also replaces the refresh token; if Ortie cannot save the new one, sign in
+again (step 6).
 
 ### 8. Check it
 

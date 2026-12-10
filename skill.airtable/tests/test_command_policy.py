@@ -397,7 +397,8 @@ class MentionTests(unittest.TestCase):
             self.assertIn(key, forbidden_mentions(text), text)
         for text in ("`-X PATCH` of UPDATE", "`-X`, `PATCH`", "-rw-------", "drwx------",
                      "`--url-query` and `--json`", "http://127.0.0.1:8766/callback",
-                     "run `command -v curl`", "`ls -lL`", "`rm -f`", "`ortie -a`"):
+                     "run `command -v curl`", "`ls -lL`", "`rm -f`", "`ortie -a`",
+                     "`set -e`"):
             self.assertEqual(forbidden_mentions(text), Counter(), text)
 
 

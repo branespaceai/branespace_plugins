@@ -359,6 +359,14 @@ class OtherDocumentTests(unittest.TestCase):
                      "A reply with `details` counts as an unknown outcome",
                      "it is wrapped in `(` and `)`, so that the shell reads it whole before "
                      "running it and runs it in a subshell",
+                     "it starts with `set +e +x +a` (`set -e` would end the block at the first "
+                     "failing command, before its last line, and close a shell that has it on;",
+                     "it removes the old token file right after `umask 077`, before it asks "
+                     "Ortie, so that a run that fails leaves no token file",
+                     "with an old token file and a failing refresh or a refused token, which "
+                     "leave no token file, and under `set -e` with a file where the folder "
+                     "should be;", "and once under `set -e` with a file where the folder should "
+                     "be; each time the shell survives,",
                      "`partialSuccess` or `cellsRedactedDueToLimitedPermissions`"):
             self.assertIn(fact, agents)
         self.assertEqual(len(re.findall(r"^## ", read_text(AGENTS_MD), re.MULTILINE)), 6)

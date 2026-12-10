@@ -85,10 +85,14 @@ SPY = """#!/bin/sh
 /usr/bin/env >> "$FAKE_ENV_LOG"
 exec /bin/NAME "$@"
 """
-# A stand-in for rm that, with FAKE_WAITS set, waits as a slow disk would; the block runs rm only
-# once it holds the token.
+# A stand-in for rm that, with FAKE_WAITS naming a file, waits as a slow disk would once that file
+# exists, and creates it otherwise: the block's first rm, of the old token file, comes before
+# Ortie, and its second, in the line that saves the token, once the block holds the token.
 SLOW_RM = """#!/bin/sh
-if [ -n "$FAKE_WAITS" ]; then echo "fake rm waits"; sleep 30; fi
+if [ -n "$FAKE_WAITS" ]; then
+  if [ -e "$FAKE_WAITS" ]; then echo "fake rm waits"; sleep 30; fi
+  : > "$FAKE_WAITS"
+fi
 exec /bin/rm "$@"
 """
 WAITING = b"fake rm waits"
@@ -223,6 +227,38 @@ class TokenLineTests(unittest.TestCase):
                     self.assert_nothing_saved(home, output, label)
                     self.assertFalse((home.folder / "read.curl").exists(), label)
 
+    def test_a_failed_run_leaves_no_old_token_file(self) -> None:
+        # The block removes the old token file right after `umask 077`, before it asks Ortie, so
+        # that "none; nothing was saved" also means that no token file is left.
+        for lines, name in ((READ_TOKEN_LINES, "read.curl"), (WRITE_TOKEN_LINES, "write.curl")):
+            def old(home: _Home, name: str = name) -> None:
+                home.folder.mkdir(parents=True)
+                (home.folder / name).write_text(HEADER_FORMAT % "old-fake-token" + "\n",
+                                                encoding="ascii")
+
+            for shell in self.shells:
+                for refresh, token, case in ((1, TOKEN, "refresh fails"),
+                                             (0, TOKEN + " ", "token refused")):
+                    label = f"{shell} {name} {case}"
+                    home, output, _ = self.run_block(shell, token, lines=lines, refresh=refresh,
+                                                     prepare=old)
+                    self.assert_nothing_saved(home, output, label)
+                    self.assertFalse((home.folder / name).exists(), label)
+
+    def test_set_e_in_the_users_shell_does_not_end_the_block(self) -> None:
+        # With a file where the folder should be, mkdir fails; without `+e` at its start, a
+        # shell with `set -e` would end the block there, before its report, and then itself.
+        def file(home: _Home) -> None:
+            home.folder.parent.mkdir(parents=True)
+            home.folder.write_text("not a folder\n", encoding="ascii")
+
+        for shell in self.shells:
+            home, output, result = self.run_block(shell, TOKEN, before="umask 022; set -e",
+                                                  prepare=file)
+            self.assert_nothing_saved(home, output, shell)
+            self.assertEqual(result.returncode, 0, shell)
+            self.assertEqual(home.folder.read_text(encoding="ascii"), "not a folder\n", shell)
+
     def test_a_failing_ortie_saves_nothing(self) -> None:
         for shell in self.shells:
             home, output, _ = self.run_block(shell, TOKEN, refresh=1)
@@ -315,10 +351,10 @@ class TokenLineTests(unittest.TestCase):
             self.assertNotIn(TOKEN, result.stdout + result.stderr, shell)
             self.assertEqual(output[0], REPORT_PREFIX + "read.curl", shell)
             self.assertEqual(output[2], "mine|mine", shell)
-            # chmod 700 of the folder, rm -f and chmod 600 of the file; FAKE_TOKEN is the
-            # stand-in's own input.
+            # chmod 700 of the folder, rm -f of the old file before Ortie and again before
+            # writing, and chmod 600 of the file; FAKE_TOKEN is the stand-in's own input.
             environments = (home.root / "env.log").read_text(encoding="utf-8").splitlines()
-            self.assertEqual(sum(line.startswith("FAKE_LOG=") for line in environments), 3)
+            self.assertEqual(sum(line.startswith("FAKE_LOG=") for line in environments), 4)
             self.assertFalse([line for line in environments if line.startswith("AIRTABLE_")
                               or TOKEN in line and not line.startswith("FAKE_TOKEN=")], shell)
             self.assertEqual((home.folder / "read.curl").read_text(encoding="ascii"),
@@ -335,10 +371,11 @@ class TokenLineTests(unittest.TestCase):
 
 
 def _paste(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-           interrupt: bool) -> tuple[list[str], bytes, int]:
+           interrupt: bool, report: str) -> tuple[list[str], bytes, int]:
     """Do what setup step 7 says in an interactive shell on a pty: paste the block and press
-    Return; with `interrupt`, press Control-C once the stand-in for rm waits, when the block
-    already holds the token. Then ask the shell for the block's variables and its umask, and exit.
+    Return, and wait for the line `report`; with `interrupt`, press Control-C instead once the
+    stand-in for rm waits, when the block already holds the token. Then ask the shell for the
+    block's variables and its umask, and exit.
 
     Like a real terminal, the pty starts the shell with Control-C at its default action, wraps a
     paste in ESC[200~ and ESC[201~ only while the shell's last word on bracketed paste was
@@ -425,7 +462,7 @@ def _paste(argv: list[str], environment: dict[str, str], prelude: str, block: st
                     and settle("line editor after Control-C", editing)):
                 return
         elif not settle("line editor after the block",
-                        lambda: (REPORT_PREFIX + "read.curl").encode() in screen and editing()):
+                        lambda: (report + "\r\n").encode() in screen and editing()):
             return
         if not (send("ask", ASK)
                 and settle("answer", lambda: ANSWER.search(screen) is not None and editing())
@@ -452,7 +489,9 @@ def _paste(argv: list[str], environment: dict[str, str], prelude: str, block: st
 class PastedBlockTests(unittest.TestCase):
     """Setup step 7 as a person does it: the read block pasted into an interactive shell."""
 
-    def paste(self, interrupt: bool) -> list[tuple[str, _Home, list[str], bytes, int]]:
+    def paste(self, interrupt: bool = False, options: str = "", prepare=None,
+              report: str = REPORT_PREFIX + "read.curl",
+              ) -> list[tuple[str, _Home, list[str], bytes, int]]:
         found = {name: shutil.which(name, path="/bin:/usr/bin") for name in ("bash", "zsh")}
         if not found["bash"]:
             self.skipTest("bash is not installed")
@@ -470,6 +509,8 @@ class PastedBlockTests(unittest.TestCase):
             slow = home.bin / "rm"
             slow.write_text(SLOW_RM, encoding="ascii")
             slow.chmod(0o755)
+            if prepare:
+                prepare(home)
             environment = {
                 "HOME": str(home.home), "PATH": f"{home.bin}:/usr/bin:/bin",
                 "TERM": "xterm-256color", "LANG": "C", "LC_ALL": "C", "PS1": "$ ",
@@ -477,8 +518,9 @@ class PastedBlockTests(unittest.TestCase):
                 "FAKE_SHOW": "0",
             }
             if interrupt:
-                environment["FAKE_WAITS"] = "1"
-            runs.append((name, home, *_paste(argv, environment, prelude, block, interrupt)))
+                environment["FAKE_WAITS"] = str(home.root / "rm-ran")
+            runs.append((name, home, *_paste(argv, environment, prelude + options, block,
+                                             interrupt, report)))
         return runs
 
     def assert_nothing_left(self, screen: bytes, status: int, missed: list[str]) -> None:
@@ -509,6 +551,20 @@ class PastedBlockTests(unittest.TestCase):
                 self.assertEqual(home.calls(), ["-a airtable-read token refresh",
                                                 "-a airtable-read token show"])
                 self.assertFalse((home.folder / "read.curl").exists())
+
+    def test_set_e_ends_neither_the_block_nor_the_shell(self) -> None:
+        # With a file where the folder should be, mkdir fails. `set +e` keeps the block going to
+        # its report; without it, `set -e` would end the block there and then close the shell.
+        def file(home: _Home) -> None:
+            home.folder.parent.mkdir(parents=True)
+            home.folder.write_text("not a folder\n", encoding="ascii")
+
+        for name, home, missed, screen, status in self.paste(options="; set -e", prepare=file,
+                                                              report=NOTHING_SAVED):
+            with self.subTest(shell=name):
+                self.assert_nothing_left(screen, status, missed)
+                self.assertIn((NOTHING_SAVED + "\r\n").encode(), screen)
+                self.assertEqual(home.folder.read_text(encoding="ascii"), "not a folder\n")
 
 
 class _Recorder(BaseHTTPRequestHandler):
@@ -659,19 +715,33 @@ class SetupStepsTests(unittest.TestCase):
 
     def test_the_token_blocks_run_whole_in_a_subshell(self) -> None:
         # Parentheses, not braces: the token and `umask 077` end with the subshell however the
-        # block ends, and `set +x +a` and `unset` come before anything else.
-        for lines in (READ_TOKEN_LINES, WRITE_TOKEN_LINES):
-            self.assertEqual(lines[:3], ("(", "set +x +a", "unset AIRTABLE_TOKEN AIRTABLE_FILE"))
+        # block ends; `set +e +x +a` and `unset` come before anything else, and the old token
+        # file goes right after `umask 077`, before Ortie.
+        for lines, name in ((READ_TOKEN_LINES, "read.curl"), (WRITE_TOKEN_LINES, "write.curl")):
+            self.assertEqual(lines[:3],
+                             ("(", "set +e +x +a", "unset AIRTABLE_TOKEN AIRTABLE_FILE"))
             self.assertEqual(lines[-1], ")")
             self.assertEqual([line for line in lines if "umask" in line], ["umask 077"])
             self.assertEqual([line for line in lines if "unset" in line], [lines[2]])
+            self.assertEqual(lines[lines.index("umask 077") + 1],
+                             f"rm -f ~/.config/brane-airtable/{name}")
         for path in (SETUP_MD, README_MD):
             text = normalized(read_text(path))
             for fact in ("The parentheses make the shell read the whole block before it runs any "
                          "of it", "They also run the block in a subshell: the token and the "
                          "`umask 077` end with the block however it ends, even after Control-C",
-                         "The block starts with `set +x +a`",
-                         "and with `unset AIRTABLE_TOKEN AIRTABLE_FILE`"):
+                         "The block starts with `set +e +x +a`, because `set -e` would end the "
+                         "block at the first failing command, before its last line, and close a "
+                         "shell that has it on; a shell that traces commands would print the "
+                         "token; and one that exports every variable would pass it to other "
+                         "programs.", "It then runs `unset AIRTABLE_TOKEN AIRTABLE_FILE`, so that "
+                         "an exported variable of the same name does not pass the token on",
+                         "The block removes the old token file first, so a run that fails leaves "
+                         "no token file and the last line's \"none\" is true.",
+                         "if anything failed; then no token file is left, since the block removes "
+                         "the old one first." if path == README_MD else "or the file could not "
+                         "be written; then no token file is left, since the block removes the "
+                         "old one first."):
                 self.assertIn(fact, text, f"{path.name}: {fact}")
 
     def test_both_state_the_same_setup_facts(self) -> None:
