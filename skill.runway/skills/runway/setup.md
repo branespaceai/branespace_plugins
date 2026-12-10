@@ -96,36 +96,66 @@ conversation.
 ## 5. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset RW_KEY
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-runway
 chmod 700 ~/.config/brane-runway
 umask 077
-read -rs RW_KEY
-case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) printf 'Unexpected characters: nothing was saved.\n' ;; "132 key_"*) printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" > ~/.config/brane-runway/runway.curl ;; *) printf 'Not a Runway key: nothing was saved.\n' ;; esac
-unset RW_KEY
-chmod 600 ~/.config/brane-runway/runway.curl
+RW_KEY=; while [ -z "$RW_KEY" ]; do printf 'Runway API key (hidden), then Return: '; read -rs RW_KEY || break; printf '\n'; done
+case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) printf 'Unexpected characters: nothing was saved.\n' ;; "132 key_"*) rm -f ~/.config/brane-runway/runway.curl && printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" >| ~/.config/brane-runway/runway.curl && chmod 600 ~/.config/brane-runway/runway.curl ;; *) printf 'Not a Runway key: nothing was saved.\n' ;; esac
+)
 ```
 
-After `read -rs RW_KEY`, the user pastes the key and presses Return;
-nothing is shown. In these lines:
+The user pastes the whole block and presses Return. When it asks for the key,
+the user pastes the key and presses Return; nothing is shown. The user never
+pastes the key before the block asks for it. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that
-  terminal window is closed;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at a
+  time, such as macOS's bash 3.2; without them, `read` would take the next
+  pasted line as the key, and the key pasted afterwards would run as a
+  command, shown on the screen and kept in the shell history. They also make
+  the block a subshell, so the key and `umask 077` end with it, even when
+  Control-C stops it;
+- in the first line, `set +x +a` keeps a shell that traces its commands from
+  showing the key and one that exports every variable from handing it to `rm`
+  and `chmod`, and `unset` drops any variable of the same name, for this block
+  only;
+- the second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off job control
+  in the block and makes it ignore Control-Z: stopped at the prompt and
+  resumed with `fg`, it would show the key as it is pasted (with job control
+  on, as zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh
+  would refuse that trap and end the block before it asks); `trap - DEBUG`
+  drops a DEBUG trap that the block would inherit from a bash with `functrace`
+  or `extdebug` (bash-preexec can set them), which in bash 5.1 and 5.2 gives
+  the terminal back to the user's shell after `mkdir` and `chmod`, so the
+  block would still ask but stop in `read -rs`, and the key pasted would go to
+  the user's shell;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm;
+- `umask 077` makes the file that the block writes readable only by the user;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - the `case` line writes the file only when the key is 132 characters long,
-  `key_` followed by nothing but the hexadecimal digits `0` to `9` and `a`
-  to `f`, listed one by one so that no language setting widens them, the
-  shape Runway's troubleshooting guide gives for every key; otherwise it
-  prints a message and saves nothing (on a first setup the next `chmod` then
-  fails; when replacing a key, the old file stays as it was), and the user
-  copies the key again (that every Runway key has this shape is not
-  verified on a live key);
+  `key_` followed by nothing but the hexadecimal digits `0` to `9` and `a` to
+  `f`, listed one by one so that no language setting widens them, the shape
+  Runway's troubleshooting guide gives for every key; otherwise it prints a
+  message and saves nothing (when replacing a key, the old file stays as it
+  was), and the user copies the key again (that every Runway key has this
+  shape is not verified on a live key);
 - `printf` is built into the shell (zsh and bash), so the key is in no
   program's command line;
-- the file holds exactly one line, `header = "Authorization: Bearer ..."`
-  with the key, which curl reads with `-K`; the version header is not
-  secret and is part of every command instead;
-- `unset RW_KEY` removes the key from the shell.
+- the file holds exactly one line, `header = "Authorization: Bearer ..."` with
+  the key, which curl reads with `-K`; the version header is not secret and is
+  part of every command instead;
+- `rm -f` first removes an old file, or a symbolic link in its place (such as
+  one into a synced folder of dotfiles), so the key is never written through
+  that link; `>|` writes the new file even when the shell's `noclobber` option
+  is set, and `chmod 600` keeps it readable only by the user. If removing or
+  writing the file fails, an error message shows why, and no key is saved.
 
 The key goes nowhere else: not into an environment variable for Branespace
 (such as `RUNWAYML_API_SECRET`), a URL, a command line, a prompt or a

@@ -255,6 +255,7 @@ class MentionTests(unittest.TestCase):
 
     def test_mention_inventory_is_an_allowlist(self) -> None:
         flagged = (
+            "`rm -fr`", "run `subcommand -v` first",
             "add `-v` to see the headers", "then run curl -o out.mp4", "`--trace-ascii`",
             "use `-G` to move the query", "set `--url-query` too", "use `-g` for the brackets",
             "use `-L` to follow the link", "`--location-trusted`", "`--retry 3`", "`-I`",

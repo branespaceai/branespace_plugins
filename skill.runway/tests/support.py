@@ -239,20 +239,38 @@ KEY_LENGTH = 132
 KEY_CHECK_LINE = (
     f'case "${{#RW_KEY}} $RW_KEY" in "{KEY_LENGTH} key_"*[^{KEY_ALPHABET}]*) printf '
     "'Unexpected characters: nothing was saved.\\n' ;; "
-    f'"{KEY_LENGTH} key_"*) printf '
-    "'header = \"Authorization: Bearer %s\"\\n' \"$RW_KEY\" > "
-    f"{CONFIG_FILE} ;; *) printf 'Not a Runway key: nothing was saved.\\n' ;; esac"
+    f'"{KEY_LENGTH} key_"*) rm -f {CONFIG_FILE} && printf '
+    "'header = \"Authorization: Bearer %s\"\\n' \"$RW_KEY\" "
+    f">| {CONFIG_FILE} && chmod 600 {CONFIG_FILE} ;; *) printf 'Not a Runway key: nothing was "
+    "saved.\\n' ;; esac"
 )
-# Written in one block, in this order: the key is read without echo and written by the
-# shell's own printf, so it is in no command line, no history and no other process's argv.
+# What the key lines show when they wait for the key.
+KEY_PROMPT = "Runway API key (hidden), then Return: "
+# Written in one block, in this order. The parentheses make the shell read the whole pasted block
+# before it runs any line, so `read -rs` waits for the key even in a shell that runs pasted lines
+# one at a time (macOS's bash 3.2), and make the block a subshell, so the key and the umask end with
+# it however it ends. Its first line turns off tracing and exporting and drops the name, for the
+# block only. Its second turns off job control in the block and makes it ignore Control-Z: stopped
+# at the prompt and resumed with `fg`, it would show the key as it is pasted, and with job control
+# on, as zsh with POSIX_JOBS leaves it, zsh would refuse the trap. It also drops a DEBUG trap
+# inherited from a bash with functrace or extdebug, which in bash 5.1 and 5.2 gives the terminal
+# back to the user's shell after `mkdir` and `chmod`, so the block still asks but stops in
+# `read -rs`, and a key pasted then goes to the user's shell. The key is read in a loop that shows
+# its prompt and asks again after an empty line, so the Return that the user presses after pasting
+# the block is harmless whether or not the shell is already running it. The key is read without echo
+# and written by the shell's own printf, so it is in no command line, no history and no other
+# process's argv.
 KEY_LINES = (
+    "(",
+    "set +x +a; unset RW_KEY",
+    "set +m; trap '' TSTP; trap - DEBUG",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    "read -rs RW_KEY",
+    f'RW_KEY=; while [ -z "$RW_KEY" ]; do printf \'{KEY_PROMPT}\'; '
+    "read -rs RW_KEY || break; printf '\\n'; done",
     KEY_CHECK_LINE,
-    "unset RW_KEY",
-    f"chmod 600 {CONFIG_FILE}",
+    ")",
 )
 USER_TERMINAL_LINES = frozenset(
     {
@@ -533,10 +551,12 @@ _CODE_SPAN = re.compile(r'`"?([A-Za-z][A-Za-z0-9_.-]*)"?`')
 def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, routes, hosts, schemes, models and body keys outside fences.
 
-    `command -v` and `read -rs` are shell commands the user runs in their own terminal, not
-    curl options.
+    `command -v`, `read -rs` and `rm -f` are shell commands the user runs in their own
+    terminal, not curl options.
     """
-    prose = without_fences(text).replace("command -v", "command").replace("read -rs", "read")
+    prose = without_fences(text)
+    for command, name in (("command -v", "command"), ("read -rs", "read"), ("rm -f", "rm")):
+        prose = re.sub(rf"\b{re.escape(command)}\b", name, prose)
     counted: Counter = Counter()
     for option in _OPTION.findall(prose):
         if option not in ALLOWED_OPTIONS and not _FILE_MODE.fullmatch(option):

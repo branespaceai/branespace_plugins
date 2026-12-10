@@ -29,7 +29,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1 and Runway's
+Status: R&D candidate 0.2.1, written against curl 8.7.1 and Runway's
 developer API version 2024-11-06. It has not been run against the live
 Runway API; see [Limits](#limits-and-unverified-items).
 
@@ -194,33 +194,60 @@ variables can contain passwords: never paste them into a conversation.
 ### 5. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset RW_KEY
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-runway
 chmod 700 ~/.config/brane-runway
 umask 077
-read -rs RW_KEY
-case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) printf 'Unexpected characters: nothing was saved.\n' ;; "132 key_"*) printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" > ~/.config/brane-runway/runway.curl ;; *) printf 'Not a Runway key: nothing was saved.\n' ;; esac
-unset RW_KEY
-chmod 600 ~/.config/brane-runway/runway.curl
+RW_KEY=; while [ -z "$RW_KEY" ]; do printf 'Runway API key (hidden), then Return: '; read -rs RW_KEY || break; printf '\n'; done
+case "${#RW_KEY} $RW_KEY" in "132 key_"*[^0123456789abcdef]*) printf 'Unexpected characters: nothing was saved.\n' ;; "132 key_"*) rm -f ~/.config/brane-runway/runway.curl && printf 'header = "Authorization: Bearer %s"\n' "$RW_KEY" >| ~/.config/brane-runway/runway.curl && chmod 600 ~/.config/brane-runway/runway.curl ;; *) printf 'Not a Runway key: nothing was saved.\n' ;; esac
+)
 ```
 
-After `read -rs RW_KEY`, paste the key and press Return; nothing is shown.
-`umask 077` makes new files readable only by you, until you close that
-terminal window. `read -rs` keeps the key off the screen and out of the
-shell history. The `case` line writes the file only when the key is 132
-characters long, `key_` followed by nothing but the hexadecimal digits `0`
-to `9` and `a` to `f`, listed one by one so that no language setting widens
-them, the shape Runway's troubleshooting guide gives for every key;
-otherwise it prints a message and saves nothing (on a first setup the next
-`chmod` then fails; when replacing a key, the old file stays as it was), and
-you copy the key again (that every Runway key has this shape is not
-verified on a live key). `printf` is built into the shell (zsh and bash), so
-the key is in no program's command line. The file holds exactly one line,
-`header = "Authorization: Bearer ..."` with the key, which curl reads with
-`-K`; the version header is not secret and is part of every command
-instead. `unset RW_KEY` removes the key from the shell. Never put the key
-anywhere else: not into an environment variable for Branespace (such as
-`RUNWAYML_API_SECRET`), a URL, a command line, a prompt or a conversation.
-To replace the key later, run the same lines again.
+Paste the whole block and press Return. When it asks for the key, paste the
+key and press Return; nothing is shown. Never paste the key before the block
+asks for it. `(` and `)` make the shell read every line before it runs any of
+them, so `read -rs` waits for the key even in a shell that runs pasted lines
+one at a time, such as macOS's bash 3.2; without them, `read` would take the
+next pasted line as the key, and the key pasted afterwards would run as a
+command, shown on the screen and kept in the shell history. They also make the
+block a subshell, so the key and `umask 077` end with it, even if you press
+Control-C at the prompt. In its first line, `set +x +a` keeps a shell that
+traces its commands from showing the key and one that exports every variable
+from handing it to `rm` and `chmod`, and `unset` drops any variable of the
+same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG`, turns off job control in the block and
+makes it ignore Control-Z: stopped at the prompt and resumed with `fg`, it
+would show the key as you paste it. With job control on, as zsh leaves it in
+the block when its `POSIX_JOBS` option is set, zsh would refuse that trap and
+end the block before it asks. `trap - DEBUG` drops a DEBUG trap that the block
+would inherit from a bash with `functrace` or `extdebug` (bash-preexec can set
+them): in bash 5.1 and 5.2, such a trap gives the terminal back to your shell
+after `mkdir` and `chmod`, so the block would still ask but stop in
+`read -rs`, and the key you paste would go to your shell. The loop around
+`read -rs` asks again after an empty line: zsh, the default shell on macOS,
+waits for Return after a paste, while bash 3.2 may already be running the
+block, so that Return does no harm. `umask 077` makes the file that the block
+writes readable only by you. `read -rs` keeps the key off the screen and out
+of the shell history. The `case` line writes the file only when the key is 132
+characters long, `key_` followed by nothing but the hexadecimal digits `0` to
+`9` and `a` to `f`, listed one by one so that no language setting widens them,
+the shape Runway's troubleshooting guide gives for every key; otherwise it
+prints a message and saves nothing (when replacing a key, the old file stays
+as it was), and you copy the key again (that every Runway key has this shape
+is not verified on a live key). `printf` is built into the shell (zsh and
+bash), so the key is in no program's command line. The file holds exactly one
+line, `header = "Authorization: Bearer ..."` with the key, which curl reads
+with `-K`; the version header is not secret and is part of every command
+instead. `rm -f` first removes an old file, or a symbolic link in its place
+(such as one into a synced folder of dotfiles), so the key is never written
+through that link; `>|` writes the new file even when your shell's `noclobber`
+option is set, and `chmod 600` keeps it readable only by you. If removing or
+writing the file fails, an error message shows why, and no key is saved. Never
+put the key anywhere else: not into an environment variable for Branespace
+(such as `RUNWAYML_API_SECRET`), a URL, a command line, a prompt or a
+conversation. To replace the key later, run the same lines again.
 
 ### 6. Check it
 

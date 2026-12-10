@@ -1,5 +1,6 @@
-"""The limits and the cost table every document states, the figures and claims that must stay
-out, and the points that every document marks as not verified."""
+"""The limits and the cost table every document states, the figures and claims that must stay out,
+the points that every document marks as not verified, and the numbered setup steps that README.md
+and setup.md share."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import re
 import unittest
 from pathlib import Path
 
+from tests.policy import classify
 from tests.support import (
     AGENTS_MD,
     CATALOG_JSON,
@@ -30,11 +32,14 @@ from tests.support import (
     VEO_RATIOS,
     VEO_SECONDS,
     cost,
+    fenced_blocks,
     normalized,
     read_text,
+    request,
     section,
     table_rows,
     usd,
+    without_fences,
 )
 from tests.test_sentinels import missing
 
@@ -403,6 +408,187 @@ class CoreEarlierTurnsTests(unittest.TestCase):
     def test_agents_md_holds_no_record_of_a_removed_rule_today(self) -> None:
         text = _CORE_AGENTS.read_text(encoding="utf-8")
         self.assertEqual(_core_corrected_records(text), [])
+
+
+_STEPS = [
+    "1. Check curl", "2. Create a dedicated developer project", "3. Create an API key",
+    "4. Check the environment", "5. Save the key in a curl configuration file", "6. Check it",
+    "7. Tell the Agent the paths", "8. First live use",
+]
+
+
+def _prose(text: str) -> str:
+    return normalized(without_fences(text))
+
+
+def _setup_message(path) -> list[str]:
+    return [block for block in fenced_blocks(read_text(path), "text")
+            if block.startswith("Runway setup")]
+
+
+class SetupStepsTests(unittest.TestCase):
+    def test_readme_and_setup_share_the_same_steps(self) -> None:
+        readme, setup = read_text(README_MD), read_text(SETUP_MD)
+        self.assertEqual(re.findall(r"^## ([0-9]+\. .+)$", setup, re.MULTILINE), _STEPS)
+        self.assertEqual(re.findall(r"^### ([0-9]+\. .+)$", readme, re.MULTILINE), _STEPS)
+        for heading in ("Replacing the key", "Removing access"):
+            self.assertIn(f"\n## {heading}\n", setup)
+            self.assertIn(f"\n### {heading}\n", readme)
+        self.assertEqual(len(_setup_message(README_MD)), 1)
+        self.assertEqual(_setup_message(README_MD), _setup_message(SETUP_MD))
+        for text in (readme, setup):
+            normal = normalized(text)
+            for phrase in (
+                "`https://api.dev.runwayml.com/v1/`",
+                "Runway's MCP servers, its SDKs, its agent skills and the credits of a Runway app "
+                "plan are not supported",
+                "In Runway's developer portal at `dev.runway.com`, as Runway's setup guide links "
+                "it",
+                "whether an account can hold several projects is not verified",
+                "API credits belong to the project, are separate from the credits of a Runway app "
+                "plan, and are spent by every key of the project",
+                "the minimum payment is $10, which buys 1,000 credits at $0.01 each (sales tax may "
+                "apply)",
+                "Runway checks the balance every hour and charges the saved card when it is below "
+                "a threshold, so the balance would no longer stop spending",
+                "that it starts off is not verified",
+                "which spends the credits first and then bills further usage to AWS",
+                "Buying credits needs the Admin or Billing admin role.",
+                "the prepaid balance is the hard stop: a key has no spend limit of its own",
+                "API Keys tab",
+                "creating and disabling keys needs the Admin or Developer role",
+                "Runway shows the key once",
+                "A key is `key_` followed by 128 hexadecimal characters (Runway's troubleshooting "
+                "guide).",
+                "Runway documents no expiry date for keys, so a key works until it is disabled "
+                "(inferred).",
+                "The key is not limited: Runway offers no read-only, scoped or spend-capped key.",
+                "It can spend the project's whole balance on any of Runway's models and delete "
+                "tasks with their outputs, also through routes this skill never uses.",
+                "removing a member does not disable the keys they created",
+                "need curl 7.83.0 or newer: 7.82.0 added `--json`",
+                "stops with exit code 26 when the `-K` file cannot be opened",
+                "curl 7.82.0 carries on and sends the request without the key",
+                "with no warning under the skill's `-sS`",
+                "8.4.0",
+                "Ubuntu 22.04 ships curl 7.81.0, which is too old",
+                "Core's computer resource runs on macOS, Linux and Windows, but on Windows a "
+                "conversation may run only Windows PowerShell commands, each approved on its own, "
+                "not the `/usr/bin/env` commands this skill uses, so the skill cannot run there",
+                "Branespace runs curl without them",
+                "`CURL_HOME` does not matter",
+                "`umask 077`",
+                "`read -rs`",
+                "`case` line writes the file only when the key is 132 characters long, `key_` "
+                "followed by nothing but the hexadecimal digits `0` to `9` and `a` to `f`, listed "
+                "one by one so that no language setting widens them",
+                "(that every Runway key has this shape is not verified on a live key)",
+                "(when replacing a key, the old file stays as it was)",
+                "`printf` is built into the shell",
+                "`rm -f` first removes an old file, or a symbolic link in its place",
+                "never written through that link",
+                "`>|` writes the new file even when",
+                "`noclobber` option is set",
+                "`chmod 600` keeps it readable only by",
+                "`(` and `)`",
+                "pasted lines one at a time",
+                "would run as a command",
+                "subshell",
+                "Control-C",
+                "`set +x +a`",
+                "`set +m; trap '' TSTP; trap - DEBUG`",
+                "`POSIX_JOBS`",
+                "`functrace`",
+                "`extdebug`",
+                "Control-Z",
+                "asks again after an empty line",
+                '`header = "Authorization: Bearer ..."`',
+                "the version header is not secret and is part of every command instead",
+                "`RUNWAYML_API_SECRET`",
+                "`drwx------`",
+                "`-rw-------`",
+                "is the skill's ORG read",
+                "it is wrong or disabled, or the account is suspended",
+                "zsh, the default shell on macOS",
+                "and the quotes around the header because it holds a space",
+                "`curl` is the output of `command -v curl`. The skill refuses a curl under "
+                "`/tmp`, `/private`, `/var`, `/dev`, `/Volumes`, `/System/Volumes`, `/media`, "
+                "`/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`, "
+                "`/Library/AppStore` or a top-level folder whose name starts with a dot, such as "
+                "`/.vol`, which other accounts or removable disks can fill or which lead into "
+                "such folders.",
+                "without `~`",
+                "`/Users/NAME/.config/brane-runway/runway.curl` on macOS, or "
+                "`/home/NAME/.config/brane-runway/runway.curl` on Linux",
+                "ccepts no other place",
+                "only the two paths",
+                "The Agent restates both paths in its replies, so that later turns of a long "
+                "conversation still have them",
+                "the old key in the project's API Keys tab",
+                "Deleting the key file alone does not end the key.",
+            ):
+                self.assertIn(phrase, normal, phrase)
+
+    def test_setup_is_written_for_the_user_in_the_third_person(self) -> None:
+        prose = _prose(read_text(SETUP_MD))
+        self.assertNotRegex(prose, r"(?i)\b(you|your|yours|yourself)\b")
+        self.assertIn("The Agent never runs any command on this page", prose)
+        readme = _prose(read_text(README_MD))
+        self.assertRegex(readme, r"\byour own terminal\b")
+        self.assertNotRegex(readme, r"\bthe user (runs|checks|opens|saves|creates|copies|buys)\b")
+
+    def test_first_live_use_reads_before_it_spends(self) -> None:
+        steps = re.search(r"## 8\. First live use\n(.*?)\n## ", read_text(SETUP_MD), re.DOTALL)[1]
+        items = [normalized(item) for item in re.split(r"\n[0-9]+\. ", "\n" + steps)[1:]]
+        self.assertEqual(len(items), 6)
+        for item, phrase in zip(
+            items,
+            ("an ORG read, which must show the balance bought in step 2 and the six models of "
+             "this skill in `tier.models`",
+             "a USAGE read, which must show the credits used per day before today",
+             "one image with `gen4_image_turbo` (2 credits) and one reference image at a link the "
+             "user hosts",
+             "one 2-second `gen4_turbo` video (10 credits) with that output link as its first "
+             "frame",
+             "a second 2-second `gen4_turbo` video, cancelled while a task read shows it "
+             "`PENDING`, `THROTTLED` or `RUNNING`",
+             "a look at the developer portal's usage page and at Manage, then Request History"),
+            strict=True,
+        ):
+            self.assertIn(phrase, item)
+        self.assertIn("after checking the review and the approval dialog, then task reads until "
+                      "it shows `SUCCEEDED` or `FAILED`, and the output link opened in the user's "
+                      "own browser", items[2])
+        self.assertIn("if the link has at most 2,048 characters, which shows whether Runway "
+                      "accepts its own output links as inputs (not verified)", items[3])
+        self.assertIn("and a task read afterwards, for which Runway documents HTTP 404", items[4])
+        self.assertIn("to compare with what the Agent reported and to see whether the cancelled "
+                      "task was charged", items[5])
+        # The README states the same six steps in one paragraph.
+        readme = normalized(read_text(README_MD))
+        for phrase in ("an ORG read, which must show the balance bought in step 2 and the six "
+                       "models of this skill in `tier.models`",
+                       "a USAGE read, which must show the credits used per day before today",
+                       "one image with `gen4_image_turbo` (2 credits) and one reference image at "
+                       "a link you host, after checking the review and the approval dialog",
+                       "the output link opened in your own browser",
+                       "one 2-second `gen4_turbo` video (10 credits) with that output link as its "
+                       "first frame, if the link has at most 2,048 characters, which shows "
+                       "whether Runway accepts its own output links as inputs (not verified)",
+                       "a second 2-second `gen4_turbo` video, cancelled while a task read shows it "
+                       "`PENDING`, `THROTTLED` or `RUNNING`, after checking the cancel's review",
+                       "a task read afterwards, for which Runway documents HTTP 404",
+                       "to see whether the cancelled task was charged",
+                       "Never use a real person's likeness or private images for a test"):
+            self.assertIn(phrase, readme)
+
+    def test_setup_message_names_the_paths(self) -> None:
+        (message,) = _setup_message(SETUP_MD)
+        fields = dict(line.split(": ", 1) for line in message.splitlines()[1:])
+        self.assertEqual(list(fields), ["curl", "config"])
+        self.assertEqual(classify(request("ORG", curl=fields["curl"], config=fields["config"])),
+                         "ORG")
+        self.assertTrue(fields["config"].endswith("/.config/brane-runway/runway.curl"))
 
 
 if __name__ == "__main__":
