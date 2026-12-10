@@ -142,17 +142,54 @@ its MCP source, and then opens **Sign-in and tools**. Core cannot register a
 client for Salesforce from there, so complete step 4 first.
 
 The terminal alternative stores the secret in Core's vault and creates the
-connection, then the source:
+connection. For a sandbox or scratch org, use the `/v1/sandbox/...` Server URL
+in the block:
 
 ```sh
-read -rs SALESFORCE_CONSUMER_SECRET
-printf '{"client_secret":"%s"}' "$SALESFORCE_CONSUMER_SECRET" | "$BRANESPACE_CORE/.venv/bin/branespace" connections onboard --connection-type-id ai.branespace.integration.salesforce.mcp --display-name Salesforce --settings-json '{"endpoint":"https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads"}' --secret-values-json-stdin --home "$BRANESPACE_HOME" "${ROOTS[@]}"
-unset SALESFORCE_CONSUMER_SECRET
-"$BRANESPACE_CORE/.venv/bin/branespace" agent-tools remote-sources create --connection CONNECTION_ID --display-name Salesforce --authentication oauth_bearer --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+(
+set +x +a; unset SALESFORCE_CONSUMER_SECRET
+set +m; trap '' TSTP; trap - DEBUG
+SALESFORCE_CONSUMER_SECRET=; while [ -z "$SALESFORCE_CONSUMER_SECRET" ]; do printf 'Salesforce consumer secret (hidden), then Return: '; read -rs SALESFORCE_CONSUMER_SECRET || break; printf '\n'; done
+[ -n "$SALESFORCE_CONSUMER_SECRET" ] && printf '{"client_secret":"%s"}' "$SALESFORCE_CONSUMER_SECRET" | "$BRANESPACE_CORE/.venv/bin/branespace" connections onboard --connection-type-id ai.branespace.integration.salesforce.mcp --display-name Salesforce --settings-json '{"endpoint":"https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads"}' --secret-values-json-stdin --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+)
 ```
 
-`read -rs` keeps the secret out of the shell history and off the screen. For a
-sandbox or scratch org, use the `/v1/sandbox/...` Server URL.
+Paste the whole block and press Return. When it asks for the secret, paste the
+consumer secret and press Return; nothing is shown. Never paste the secret
+before the block asks for it. `(` and `)` make the shell read every line
+before it runs any of them, so `read -rs` waits for the secret even in a shell
+that runs pasted lines one at a time, such as macOS's bash 3.2; without them,
+`read` would take the next pasted line as the secret, and the secret pasted
+afterwards would run as a command, shown on the screen and kept in the shell
+history. They also make the block a subshell, so the secret ends with it, even
+if you press Control-C at the prompt. In its first line, `set +x +a` keeps a
+shell that traces its commands from showing the secret and one that exports
+every variable from handing it to `branespace`, and `unset` drops any variable
+of the same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG`, turns off job control in the block and
+makes it ignore Control-Z: stopped at the prompt and resumed with `fg`, it
+would show the secret as you paste it. With job control on, as zsh leaves it
+in the block when its `POSIX_JOBS` option is set, zsh would refuse that trap
+and end the block before it asks. `trap - DEBUG` drops a DEBUG trap that the
+block would inherit from a bash with `functrace` or `extdebug` (bash-preexec
+can set them): in bash 5.1 and 5.2, such a trap can give the terminal back to
+your shell partway through a block, for example after two outside commands.
+This block runs none before it asks, so `trap - DEBUG` is a safeguard here:
+after the second line, the trap no longer runs in the block. The loop around
+`read -rs` asks again after an empty line: zsh, the default shell on macOS,
+waits for Return after a paste, while bash 3.2 may already be running the
+block, so that Return does no harm. `read -rs` keeps the secret out of the
+shell history and off the screen, and `printf`, built into the shell, hands it
+to `branespace` on standard input, never in a command line. `branespace` runs
+only when you have entered a secret, so Control-D at the prompt ends the block
+without calling it.
+
+The block prints the new connection's `connection_id`. Put it in place of
+`CONNECTION_ID` to create the source:
+
+```sh
+"$BRANESPACE_CORE/.venv/bin/branespace" agent-tools remote-sources create --connection CONNECTION_ID --display-name Salesforce --authentication oauth_bearer --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+```
 
 ## 4. Register and select the Salesforce client
 
