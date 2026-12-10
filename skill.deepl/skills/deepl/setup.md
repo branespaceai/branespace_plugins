@@ -85,7 +85,7 @@ chmod 700 ~/.config/brane-deepl
 umask 077
 DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf 'DeepL API key (hidden), then Return: '; read -rs DEEPL_KEY || break; printf '\n'; done
 case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
-[ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
+[ -n "$DEEPL_FILE" ] && rm -f ~/.config/brane-deepl/"$DEEPL_FILE" && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
 )
 ```
@@ -95,9 +95,9 @@ the user pastes the key and presses Return; nothing is shown. The user never
 pastes the key before the block asks for it. In these lines:
 
 - `set +x +a` keeps a shell that traces its commands from showing the key and
-  one that exports every variable from handing it to `chmod`, and `unset`
-  drops any variable of the same names, for this block only; `umask 077` makes
-  the files it creates readable only by the user;
+  one that exports every variable from handing it to `rm` and `chmod`, and
+  `unset` drops any variable of the same names, for this block only;
+  `umask 077` makes the files it creates readable only by the user;
 - `(` and `)` make the shell read every line before it runs any of them, so
   `read -rs` waits for the key even in a shell that runs pasted lines one at a
   time, such as macOS's bash 3.2; without them, `read` would take the next
@@ -120,9 +120,11 @@ pastes the key before the block asks for it. In these lines:
   program's command line;
 - the file holds exactly one line,
   `header = "Authorization: DeepL-Auth-Key ..."`, which curl reads with `-K`;
-- `>|` replaces an existing key file even when the shell's `noclobber`
-  option is set, and if writing the file fails, `DEEPL_FILE=` clears the
-  name;
+- `rm -f` first removes an old key file, or a symbolic link in its place, so
+  that the new file is a regular file that `umask 077` creates readable only
+  by the user; `>|` writes it even when the shell's `noclobber` option is set;
+  and if removing it, writing it or `chmod 600` fails, `DEEPL_FILE=` clears
+  the name;
 - the last `printf` names the file written, which goes into the setup message
   (step 6), or says that no key was saved.
 

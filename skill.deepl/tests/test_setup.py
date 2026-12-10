@@ -359,13 +359,14 @@ class UserTerminalTests(unittest.TestCase):
         # printf is a shell builtin in zsh and bash, so the key reaches no program's argv, and
         # the file holds exactly the one header line that curl reads with -K.
         words = shlex.split(KEY_LINES[7])
+        # `rm -f` first removes an old file or a link in its place, so nothing is written through
+        # a link; `>|` writes even under noclobber; a failure clears the name it reports.
         self.assertEqual(
-            words[:7],
-            ["[", "-n", "$DEEPL_FILE", "]", "&&", "printf",
-             'header = "Authorization: DeepL-Auth-Key %s"\\n'],
+            words[:11],
+            ["[", "-n", "$DEEPL_FILE", "]", "&&", "rm", "-f", f"{CONFIG_HOME}/$DEEPL_FILE", "&&",
+             "printf", 'header = "Authorization: DeepL-Auth-Key %s"\\n'],
         )
-        # `>|` writes even under noclobber; a failed write clears the name it reports.
-        self.assertEqual(words[7:10], ["$DEEPL_KEY", ">|", f"{CONFIG_HOME}/$DEEPL_FILE"])
+        self.assertEqual(words[11:14], ["$DEEPL_KEY", ">|", f"{CONFIG_HOME}/$DEEPL_FILE"])
         self.assertEqual(words[-2:], ["||", "DEEPL_FILE="])
         # No `unset` at the end: the key ends with the subshell.
         self.assertEqual(sum("unset" in line for line in KEY_LINES), 1)
@@ -384,7 +385,7 @@ class UserTerminalTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as home:
                 tools, log = Path(home, "tools"), Path(home, "environments")
                 tools.mkdir()
-                for name in ("mkdir", "chmod"):
+                for name in ("mkdir", "rm", "chmod"):
                     (tools / name).write_text(
                         f'#!/bin/sh\n/usr/bin/env >> "{log}"\nexec /bin/{name} "$@"\n',
                         encoding="utf-8",
@@ -402,7 +403,7 @@ class UserTerminalTests(unittest.TestCase):
                 self.assertTrue(result.stdout.endswith("DeepL key file: free.curl\n"), shell)
                 self.assertNotIn(key, result.stdout + result.stderr, shell)
                 environments = log.read_text(encoding="utf-8")
-                self.assertEqual(environments.count("PATH="), 3, shell)  # mkdir, chmod, chmod
+                self.assertEqual(environments.count("PATH="), 4, shell)  # mkdir, chmod, rm, chmod
                 self.assertNotRegex(environments, r"(?m)^DEEPL_(KEY|FILE)=", shell)
                 self.assertEqual(
                     Path(home, ".config", "brane-deepl", "free.curl").read_text(encoding="utf-8"),
@@ -456,19 +457,27 @@ class UserTerminalTests(unittest.TestCase):
                 )
 
     def test_key_lines_replace_a_key_under_noclobber_and_report_a_failed_write(self) -> None:
-        # Some users set noclobber in their shell, and a write can fail; neither may leave an
-        # old key in place, or a report of a file that was not written. Fake keys only.
+        # Some users set noclobber in their shell, an old key file may be read-only or a link to a
+        # file elsewhere, and a write can fail. None of them may leave an old key in place, write
+        # through a link, or end in a report of a file that was not written. Fake keys only.
         script = "\n".join(KEY_LINES)
         for shell, command in _shells().items():
             for key, name, existing in (("test-free-key:fx", "free.curl", "file"),
+                                        ("test-free-key:fx", "free.curl", "read-only file"),
+                                        ("Test-Paid-Key-0123", "pro.curl", "link"),
                                         ("Test-Paid-Key-0123", "pro.curl", "folder")):
                 with tempfile.TemporaryDirectory() as home:
                     folder = Path(home, ".config", "brane-deepl")
                     folder.mkdir(parents=True, mode=0o700)
-                    if existing == "file":
-                        (folder / name).write_text("old\n", encoding="utf-8")
+                    target, elsewhere = folder / name, Path(home, "elsewhere.curl")
+                    if existing == "folder":
+                        target.mkdir()
+                    elif existing == "link":
+                        elsewhere.write_text("old\n", encoding="utf-8")
+                        target.symlink_to(elsewhere)
                     else:
-                        (folder / name).mkdir()
+                        target.write_text("old\n", encoding="utf-8")
+                        target.chmod(0o400 if existing == "read-only file" else 0o644)
                     result = subprocess.run(
                         [*command, "set -o noclobber\n" + script], input=key + "\n",
                         capture_output=True, text=True, env={"HOME": home, "PATH": "/usr/bin:/bin"},
@@ -477,13 +486,17 @@ class UserTerminalTests(unittest.TestCase):
                     label = (shell, existing)
                     self.assertEqual(result.returncode, 0, (label, result.stderr))
                     self.assertNotIn(key, result.stdout + result.stderr, label)
-                    if existing == "file":
+                    if existing != "folder":
                         self.assertEqual(result.stderr, "", label)
                         self.assertEqual(_report(result.stdout), f"DeepL key file: {name}\n", label)
+                        self.assertFalse(target.is_symlink(), label)
                         self.assertEqual(
-                            (folder / name).read_text(encoding="utf-8"),
+                            target.read_text(encoding="utf-8"),
                             f'header = "Authorization: DeepL-Auth-Key {key}"\n', label,
                         )
+                        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600, label)
+                        if existing == "link":
+                            self.assertEqual(elsewhere.read_text(encoding="utf-8"), "old\n", label)
                     else:
                         self.assertNotEqual(result.stderr, "", label)
                         self.assertEqual(
@@ -544,7 +557,7 @@ class SetupStepsTests(unittest.TestCase):
                 "`translate:text`", "`languages:read`", "`usage:read`", "API Developer",
                 "key limits (not verified)", "`:fx`", "`:adm`", "full access", "`umask 077`",
                 "`read -rs`", "`>|`", "`noclobber`", "`unset`", "`DEEPL_AUTH_KEY`",
-                "subshell", "Control-C", "`set +x +a`",
+                "subshell", "Control-C", "`set +x +a`", "`rm -f`", "symbolic link",
                 "`drwx------`", "`-rw-------`", "history reference", "without `~`",
                 "without personal data", "Deactivate key",
             ):

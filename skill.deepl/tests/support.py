@@ -76,9 +76,10 @@ ENV_LINE = (
 )
 # Written in one block, in this order: the key is read without echo, routed by its suffix and
 # written by the shell's own printf, so it is in no command line, no history and no other
-# process's argv, and a free key can only reach free.curl. `>|` replaces the file even when
-# the shell's noclobber option is set, and a failed write clears the name, so the last line
-# reports that no key was saved. The parentheses make the shell read the whole pasted block
+# process's argv, and a free key can only reach free.curl. `rm -f` first removes an old key file,
+# or a link in its place, so the key is never written through a link; `>|` writes even when the
+# shell's noclobber option is set; and a failed removal, write or chmod clears the name, so the
+# last line reports that no key was saved. The parentheses make the shell read the whole pasted block
 # before `read -rs` runs; without them a shell that runs pasted lines one at a time (bash 3.2, or
 # any shell without bracketed paste) gives `read` the next pasted line, and the key pasted after
 # it runs as a command and lands in the history. They also make the block a subshell, so the key
@@ -101,7 +102,8 @@ KEY_LINES = (
     "*[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*"
     "|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; "
     "*:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac",
-    '[ -n "$DEEPL_FILE" ] && printf \'header = "Authorization: DeepL-Auth-Key %s"\\n\' '
+    f'[ -n "$DEEPL_FILE" ] && rm -f {CONFIG_HOME}/"$DEEPL_FILE" && printf '
+    '\'header = "Authorization: DeepL-Auth-Key %s"\\n\' '
     f'"$DEEPL_KEY" >| {CONFIG_HOME}/"$DEEPL_FILE" && chmod 600 {CONFIG_HOME}/"$DEEPL_FILE" '
     "|| DEEPL_FILE=",
     "printf 'DeepL key file: %s\\n' \"${DEEPL_FILE:-none; this key was not saved}\"",

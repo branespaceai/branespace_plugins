@@ -32,13 +32,16 @@
   hyphens to `pro.curl`, and writes nothing for other shapes such as admin
   keys (`:adm`). `free.curl` goes only with `https://api-free.deepl.com/` and
   `pro.curl` only with `https://api.deepl.com/`, so the command never sends a
-  free key to the paid host or the reverse. The setup lines were run with
-  fake keys in an interactive zsh 5.9 and bash 3.2.57 on a pseudo-terminal:
-  an earlier `[!...]` pattern failed in zsh with "event not found" (history
-  expansion), so the lines use `[^...]` and hold no `!`. They write the file
-  with `>|`, so a shell with `noclobber` set still replaces it (also run on
-  the pseudo-terminal), and clear the file name when the write fails, so the
-  last line reports that no key was saved.
+  free key to the paid host or the reverse. The setup lines were run with fake
+  keys in an interactive zsh 5.9 and bash 3.2.57 on a pseudo-terminal: an
+  earlier `[!...]` pattern failed in zsh with "event not found" (history
+  expansion), so the lines use `[^...]` and hold no `!`. They first remove an
+  old key file, or a link in its place, with `rm -f`, so the key is never
+  written through a link (until 2026-12-10 `>|` alone wrote through one), then
+  write the file with `>|`, so a shell with `noclobber` set still writes it
+  (also run on the pseudo-terminal), and clear the file name when the removal,
+  the write or `chmod 600` fails, so the last line reports that no key was
+  saved.
 - Data handling is the most important disclosure. Before the first
   translation the Agent states, for the key's kind, what DeepL's terms
   (August 2026) and privacy policy (October 2026) say: free API texts may be
@@ -175,20 +178,20 @@
   changed and an empty `DEEPL_KEY` stayed set (review 2026-12-09). Its first
   line, `set +x +a; unset DEEPL_KEY DEEPL_FILE`, keeps a shell that traces
   commands from showing the key, and one that exports every variable or
-  already exports these names from handing it to `chmod`. The key is read in a
-  loop that prompts and asks again after an empty line, and the user presses
-  Return after pasting the block: zsh with bracketed paste (the macOS default)
-  waits for that Return, while bash 3.2 runs a block that ends in a newline at
-  once and would otherwise take the Return as an empty key. A test pastes the
-  block on a pseudo-terminal in bash 3.2.57 and zsh 5.9, with and without
-  bracketed paste, checks what the shell still holds afterwards, and once more
-  presses Control-C after pasting the key; it types and pastes a little at a
-  time while it reads the screen, as a terminal does, because one write larger
-  than the pty's input queue (about 1 KiB on macOS) deadlocks with zsh without
-  bracketed paste. Another runs the lines with the shell's `xtrace` and
-  `allexport` options on and these names already exported. `README.md` and
-  `skills/deepl/setup.md` carry the same numbered steps and the same terminal
-  lines.
+  already exports these names from handing it to `rm` and `chmod`. The key is
+  read in a loop that prompts and asks again after an empty line, and the user
+  presses Return after pasting the block: zsh with bracketed paste (the macOS
+  default) waits for that Return, while bash 3.2 runs a block that ends in a
+  newline at once and would otherwise take the Return as an empty key. A test
+  pastes the block on a pseudo-terminal in bash 3.2.57 and zsh 5.9, with and
+  without bracketed paste, checks what the shell still holds afterwards, and
+  once more presses Control-C after pasting the key; it types and pastes a
+  little at a time while it reads the screen, as a terminal does, because one
+  write larger than the pty's input queue (about 1 KiB on macOS) deadlocks
+  with zsh without bracketed paste. Another runs the lines with the shell's
+  `xtrace` and `allexport` options on and these names already exported.
+  `README.md` and `skills/deepl/setup.md` carry the same numbered steps and
+  the same terminal lines.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the body rules, the user's terminal lines, the
