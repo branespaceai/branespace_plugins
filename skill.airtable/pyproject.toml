@@ -1,0 +1,20 @@
+[project]
+name = "branespace-skill-airtable"
+version = "0.1.0"
+description = "Branespace Agent skill: read Airtable bases and records and create or change one record through the Airtable Web API with curl, with the user's own OAuth integrations."
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E111", "E114", "E117"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
+[tool.ruff.lint.isort]
+section-order = ["future", "standard-library", "first-party", "third-party", "local-folder"]
