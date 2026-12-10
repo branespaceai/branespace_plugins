@@ -177,6 +177,9 @@ def _paste_on_a_pty(
     pid, fd = pty.fork()
     if pid == 0:  # The child becomes the shell.
         try:
+            # As a terminal does: a runner that ignores SIGINT (nohup, a background job) would
+            # pass that on, and bash would then ignore Control-C.
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
             os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)
