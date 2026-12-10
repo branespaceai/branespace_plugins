@@ -74,11 +74,11 @@ cannot do it and that they can do it in ActiveCampaign themselves.
    and is never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`,
    `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`,
    `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-   `/Library/AppStore` or a top-level folder whose name starts with a dot,
-   such as `/.vol`, which other accounts or removable disks can fill or which
-   lead into such folders. CONFIG is `/Users/` on macOS or `/home/` on Linux,
-   then the name of the user's home folder, made only of ASCII letters,
-   digits, `.`, `_` and `-`, then
+   `/Library/AppStore`, in any letter case, or a top-level folder whose name
+   starts with a dot, such as `/.vol`, which other accounts or removable disks
+   can fill or which lead into such folders. CONFIG is `/Users/` on macOS or
+   `/home/` on Linux, then the name of the user's home folder, made only of
+   ASCII letters, digits, `.`, `_` and `-`, then
    `/.config/brane-activecampaign/activecampaign.curl`, such as
    `/Users/alice/.config/brane-activecampaign/activecampaign.curl`; never
    `/Users/Shared`, which every account can write to. If CONFIG starts with

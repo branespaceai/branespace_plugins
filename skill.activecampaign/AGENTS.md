@@ -193,19 +193,19 @@
   absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`,
   `/mnt`, `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`,
   `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-  `/Library/AppStore` or a top-level folder whose name starts with a dot,
-  followed by the byte-exact prefix `-q --proto =https --proto-redir =https
-  --max-redirs 0 -sS --fail-with-body --max-time 90 --max-filesize 700000 -K
-  CONFIG`, with `-q` first and every prefix option once. CONFIG is the user's
-  file, `/Users/NAME` or `/home/NAME` followed directly by
-  `/.config/brane-activecampaign/activecampaign.curl`, never `/Users/Shared`.
-  The last argument is the only URL: the API address, exactly `https://`, one
-  lower-case account label and `.api-us1.com`, then `/api/3/` and one
-  documented route. The only other options are one `--url-query` for a search,
-  one `--json` body for a write and `-X PUT` for an update. No `NAME=value`
-  environment arguments, shells, pipes or second commands. Every character
-  outside the written and searched texts is plain ASCII, since the approval
-  dialog shows look-alike letters as they are.
+  `/Library/AppStore`, in any letter case, or a top-level folder whose name
+  starts with a dot, followed by the byte-exact prefix `-q --proto =https
+  --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 90
+  --max-filesize 700000 -K CONFIG`, with `-q` first and every prefix option
+  once. CONFIG is the user's file, `/Users/NAME` or `/home/NAME` followed
+  directly by `/.config/brane-activecampaign/activecampaign.curl`, never
+  `/Users/Shared`. The last argument is the only URL: the API address, exactly
+  `https://`, one lower-case account label and `.api-us1.com`, then `/api/3/`
+  and one documented route. The only other options are one `--url-query` for a
+  search, one `--json` body for a write and `-X PUT` for an update. No
+  `NAME=value` environment arguments, shells, pipes or second commands. Every
+  character outside the written and searched texts is plain ASCII, since the
+  approval dialog shows look-alike letters as they are.
 - **Bodies.** Every body is compact JSON with the keys of its form in the
   documented order, each once, characters written as they are, never as `\u`
   escapes, and the text rules above; IDs are strings of digits, `value` is a

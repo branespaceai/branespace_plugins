@@ -302,18 +302,18 @@ api: https://example.api-us1.com
 `curl` is the output of `command -v curl`. The skill refuses a curl under
 `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`,
 `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`, `/run/lock`,
-`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
-top-level folder whose name starts with a dot, such as `/.vol`, which other
-accounts or removable disks can fill or which lead into such folders. `config`
-is the full path of the key file, in your home folder, without `~`:
-`/Users/NAME/.config/brane-activecampaign/activecampaign.curl` on macOS, or
-the same under `/home/NAME` on Linux, so that the approval dialog shows the
-real file; the skill accepts no other place. `api` is the API URL from step 2,
-exactly `https://`, your account name and `.api-us1.com`, in lower case and
-without a path such as `/api/3`. The message holds no key, only the two paths
-and the address. The skill tells the Agent to restate them in its replies, so
-that later turns of a long conversation still have them, and to ask you for
-this message again when it no longer sees them.
+`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore`, in any
+letter case, or a top-level folder whose name starts with a dot, such as
+`/.vol`, which other accounts or removable disks can fill or which lead into
+such folders. `config` is the full path of the key file, in your home folder,
+without `~`: `/Users/NAME/.config/brane-activecampaign/activecampaign.curl` on
+macOS, or the same under `/home/NAME` on Linux, so that the approval dialog
+shows the real file; the skill accepts no other place. `api` is the API URL
+from step 2, exactly `https://`, your account name and `.api-us1.com`, in
+lower case and without a path such as `/api/3`. The message holds no key, only
+the two paths and the address. The skill tells the Agent to restate them in
+its replies, so that later turns of a long conversation still have them, and
+to ask you for this message again when it no longer sees them.
 
 ### 7. First live use
 

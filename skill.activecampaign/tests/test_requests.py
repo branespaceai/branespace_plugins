@@ -90,6 +90,11 @@ class AcceptedTests(unittest.TestCase):
         for curl in ("/usr/bin/curl", "/opt/homebrew/bin/curl", "/usr/local/bin/curl",
                      "/home/linuxbrew/.linuxbrew/bin/curl", "/Users/alice/bin/curl"):
             self.assertEqual(classify(real("ME", curl=curl)), "ME")
+        # A folder whose name only begins like a refused one is not refused.
+        for curl in ("/mntdata/bin/curl", "/networks/curl", "/Networking/curl", "/netbsd/curl", "/procfs/curl",
+                     "/proc2/curl", "/tmpfs/curl", "/media2/curl", "/devices/curl", "/variable/curl",
+                     "/privatebin/curl", "/Volumes2/curl"):
+            self.assertEqual(classify(real("ME", curl=curl)), "ME", curl)
         for config in ("/Users/a.b-c_d/.config/brane-activecampaign/activecampaign.curl",
                        "/home/x/.config/brane-activecampaign/activecampaign.curl"):
             self.assertEqual(classify(real("ME", config=config)), "ME")

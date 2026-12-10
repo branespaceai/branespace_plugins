@@ -183,9 +183,10 @@ api: https://example.api-us1.com
 - `curl` is the output of `command -v curl`. The skill refuses a curl under
   `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`,
   `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`, `/run/lock`,
-  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
-  top-level folder whose name starts with a dot, such as `/.vol`, which other
-  accounts or removable disks can fill or which lead into such folders.
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore`, in any
+  letter case, or a top-level folder whose name starts with a dot, such as
+  `/.vol`, which other accounts or removable disks can fill or which lead into
+  such folders.
 - `config` is the full path of the key file, in the user's home folder,
   without `~`: `/Users/NAME/.config/brane-activecampaign/activecampaign.curl`
   on macOS, or the same under `/home/NAME` on Linux, so that the approval
