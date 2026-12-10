@@ -194,21 +194,33 @@ tags:
   adds no markers. The documents never present any curl or Zotero behaviour
   as a boundary against prompt injection, and Zotero content never chooses
   a library, item, collection, style or search.
-- **No credential handling.** The skill never tells the Agent to read the
-  key file, ask for the key, put it in an argument or URL, use `-v`,
-  `--trace`, `-H` or another way to print or add request headers, or relay
-  error hints that would weaken the setup. Setup belongs to the user, in
-  their own terminal, Zotero app and zotero.org account; the key is written
-  with the shell's own `read -rs` and `printf`, never echoed, never in shell
-  history and never in a command line. The key block is pasted whole,
-  inside `{` and `}`; its `while` line asks for the key with a visible
-  prompt and asks again after an empty line, and both setup pages tell the
-  user to press Return after the block and to paste the key only when it
-  asks. `tests/test_setup.py` follows those steps on a pseudo-terminal in
-  bash 3.2 and in zsh with and without bracketed paste, with and without the
-  block's last line break; its `_paste_on_a_pty` is copied from
-  `skill.activecampaign`. `README.md` and `skills/zotero/setup.md` carry the
-  same numbered steps and the same terminal lines.
+- **No credential handling.** The skill never tells the Agent to read the key
+  file, ask for the key, put it in an argument or URL, use `-v`, `--trace`,
+  `-H` or another way to print or add request headers, or relay error hints
+  that would weaken the setup. Setup belongs to the user, in their own
+  terminal, Zotero app and zotero.org account; the key is written with the
+  shell's own `read -rs` and `printf`, never echoed, never in shell history
+  and never in a command line. The key block is pasted whole, inside `(` and
+  `)`, which also make it a subshell, so the key and `umask 077` end with it
+  however it ends: zsh skips the rest of a brace group after Control-C, so
+  with braces and a closing `unset` the umask stayed changed and an empty
+  `ZOTERO_KEY` stayed set (review 2026-12-09). Its first line,
+  `set +x +a; unset ZOTERO_KEY ZOTERO_FILE`, keeps a shell that traces
+  commands from showing the key, and one that exports every variable or
+  already exports these names from handing it to `rm` and `chmod`. Its `while`
+  line asks for the key with a visible prompt and asks again after an empty
+  line, and both setup pages tell the user to press Return after the block and
+  to paste the key only when it asks. `tests/test_setup.py` follows those
+  steps on a pseudo-terminal in bash 3.2 and in zsh with and without bracketed
+  paste, with and without the block's last line break, checks what the shell
+  still holds afterwards, and once more presses Control-C after pasting the
+  key; its `_paste_on_a_pty` is copied from `skill.activecampaign` and types
+  and pastes a little at a time while it reads the screen, as a terminal does,
+  because one write larger than the pty's input queue (about 1 KiB on macOS)
+  deadlocks with zsh without bracketed paste. Another test runs the lines with
+  the shell's `xtrace` and `allexport` options on and these names already
+  exported. `README.md` and `skills/zotero/setup.md` carry the same numbered
+  steps and the same terminal lines.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the exact argument list of every form, the user's terminal lines,

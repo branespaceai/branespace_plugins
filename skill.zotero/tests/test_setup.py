@@ -141,21 +141,24 @@ _PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
 # The line the key lines print last, as the terminal shows it; not the block's own echo, which
 # holds `%s` in its place.
 _REPORTED = re.compile(rb"Zotero key file: (?!%s)[^\r\n]*\r\n")
+CONTROL_C = b"\x03"
+# Typed after the block: what the shell still holds. Its output, unlike its echo, has no %s.
+CHECK = 'printf \'CHECK:[%s][%s][%s]\\n\' "${ZOTERO_KEY-unset}" "${ZOTERO_FILE-unset}" "$(umask -S)"'
+_CHECKED = re.compile(rb"CHECK:\[(?!%s)[^\r\n]*\r\n")
+CLEAN = "CHECK:[unset][unset][u=rwx,g=rx,o=rx]"
 
 
 def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-                    value: str) -> tuple[list[str], str, int]:
+                    value: str, interrupt: bool = False) -> tuple[list[str], str, int]:
     """Do what the setup tells the user, in an interactive shell on a pty that acts like a
-    terminal: paste the block and press Return; then, once the block asks (its prompt ends the
-    screen and `read -s` waits, with ICANON on and ECHO off), paste the key and press Return; then
-    exit.
-
-    Like a real terminal, the pty wraps a paste in bracketed-paste markers only while the shell
-    has turned that mode on, and Return sends CR. Each step waits until the shell has printed
-    nothing for a moment and the tty or the screen shows the state it needs; the deadline only
-    ends a test that would otherwise hang. Returns the steps that never came, everything the
-    screen showed and the shell's wait status. Copied from skill.activecampaign's
-    tests/test_setup.py, which adapted skill.deepl's and skill.trello's."""
+    terminal: paste the block and press Return; once the block asks (its prompt ends the screen
+    and `read -s` waits, with ICANON on and ECHO off), paste the key and press Return, or
+    Control-C if `interrupt`; then type CHECK, and exit. Like a terminal, the pty brackets a
+    paste only while the shell has that mode on, Return sends CR, and input goes out a little
+    at a time while the screen is read. Each step waits until the screen is still and the tty or
+    the screen shows the state it needs; the deadline only ends a test that would otherwise
+    hang. Returns the steps that never came, the screen and the shell's wait status. Copied
+    from skill.activecampaign's tests/test_setup.py."""
     import pty
     import termios
 
@@ -165,6 +168,7 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
             os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)
+    os.set_blocking(fd, False)
     screen = bytearray()
     missed: list[str] = []
 
@@ -174,10 +178,26 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
             return True
         try:
             chunk = os.read(fd, 65536)
+        except BlockingIOError:
+            return True
         except OSError:
             return False
         screen.extend(chunk)
         return bool(chunk)
+
+    def send(step: str, data: bytes) -> bool:
+        """Type or paste `data` a little at a time, reading the screen meanwhile: one blocking
+        write over the pty's input queue (about 1 KiB) deadlocks with zsh between pasted lines."""
+        deadline = time.monotonic() + 15
+        while data:
+            readable, writable = select.select([fd], [fd], [], 0.3)[:2]
+            if (readable and not read_screen(0)) or time.monotonic() > deadline:
+                missed.append(step)
+                return False
+            if writable:
+                with contextlib.suppress(BlockingIOError):
+                    data = data[os.write(fd, data[:256]):]
+        return True
 
     def settle(step: str, until: Callable[[], bool]) -> bool:
         deadline = time.monotonic() + 15
@@ -198,32 +218,34 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         return (screen.endswith(KEY_PROMPT.encode()) and bool(modes & termios.ICANON)
                 and not modes & termios.ECHO)
 
-    def paste(text: str) -> None:
+    def paste(step: str, text: str) -> bool:
         data = text.encode()
         if screen.rfind(_PASTE_MODE_ON) > screen.rfind(_PASTE_MODE_OFF):
             data = b"\x1b[200~" + data + b"\x1b[201~"
-        os.write(fd, data)
+        return send(step, data)
 
     def follow_the_setup() -> None:
         # Each step returns at the first state that never comes.
         if not settle("line editor", editing):
             return
-        if prelude:
-            os.write(fd, prelude.encode() + b"\r")
-            if not settle("line editor after the prelude", editing):
+        if prelude and not (send("prelude", prelude.encode() + b"\r")
+                            and settle("line editor after the prelude", editing)):
+            return
+        if not (paste("paste the block", block) and settle("pasted block", lambda: True)
+                and send("Return after the block", b"\r") and settle("key prompt", asked)
+                and paste("paste the key", value)):
+            return
+        if interrupt:
+            if not send("Control-C", CONTROL_C):
                 return
-        paste(block)
-        if not settle("pasted block", lambda: True):
+        elif not (send("Return after the key", b"\r")
+                  and settle("report", lambda: _REPORTED.search(screen) is not None)):
             return
-        os.write(fd, b"\r")
-        if not settle("key prompt", asked):
+        if not (settle("line editor after the block", editing)
+                and send("type the check", CHECK.encode() + b"\r")
+                and settle("check", lambda: _CHECKED.search(screen) is not None and editing())
+                and send("type exit", b"exit\r")):
             return
-        paste(value)
-        os.write(fd, b"\r")
-        if not (settle("report", lambda: _REPORTED.search(screen) is not None)
-                and settle("line editor after the block", editing)):
-            return
-        os.write(fd, b"exit\r")
         deadline = time.monotonic() + 15
         while read_screen(0.05):
             if time.monotonic() > deadline:
@@ -232,6 +254,9 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
 
     try:
         follow_the_setup()
+    except BaseException:
+        missed.append("the test itself failed")
+        raise
     finally:
         with contextlib.suppress(ProcessLookupError):
             if missed:
@@ -239,6 +264,23 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         status = os.waitpid(pid, 0)[1]
         os.close(fd)
     return missed, screen.decode("utf-8", "replace"), status
+
+
+def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
+    """macOS's bash 3.2 (elsewhere bash on PATH) and zsh with and without bracketed paste, each
+    from umask 022, so that CHECK shows whether the block's umask 077 stayed behind."""
+    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
+    shells = _shells()
+    case.assertIn("bash", shells)
+    # On macOS, the system's bash 3.2, which has no bracketed paste, not a newer one on PATH.
+    bash = "/bin/bash" if sys.platform == "darwin" else shells["bash"][0]
+    variants = {"bash": (bash, ["--noprofile", "--norc", "-i"], "umask 022")}
+    if "zsh" in shells:
+        variants["zsh, bracketed paste"] = (shells["zsh"][0], ["-f", "-i"], history_on)
+        variants["zsh, no bracketed paste"] = (
+            shells["zsh"][0], ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
+        )
+    return variants
 
 
 # What the test server answers for each path; every other path gets Zotero's 404 text.
@@ -312,21 +354,10 @@ class UserTerminalTests(unittest.TestCase):
         # asks for it. A pasted block behaves differently per shell: macOS's bash 3.2 (and zsh
         # without bracketed paste) runs a block that ends in a line break at once, so that Return
         # reaches the read, while zsh with bracketed paste (the macOS default) waits for it. The
-        # braces and the loop that asks again after an empty line keep the key out of the prompt
-        # in every case, with or without the block's last line break. Fake key only; nothing
-        # here runs curl.
-        history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY"
-        shells = _shells()
-        self.assertIn("bash", shells)
-        # On macOS, the system's bash 3.2, which has no bracketed paste, not a newer one on PATH.
-        bash = "/bin/bash" if sys.platform == "darwin" else shells["bash"][0]
-        variants = {"bash": (bash, ["--noprofile", "--norc", "-i"], "")}
-        if "zsh" in shells:
-            variants["zsh, bracketed paste"] = (shells["zsh"][0], ["-f", "-i"], history_on)
-            variants["zsh, no bracketed paste"] = (
-                shells["zsh"][0], ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
-            )
-        for name, (shell, options, prelude) in variants.items():
+        # parentheses and the loop that asks again after an empty line keep the key out of the
+        # prompt in every case, with or without the block's last line break, and the subshell
+        # leaves neither the key nor its umask in the shell. Fake key only, and no curl.
+        for name, (shell, options, prelude) in _pty_variants(self).items():
             for ending in ("\n", ""):
                 label = (name, repr(ending))
                 with tempfile.TemporaryDirectory() as home:
@@ -343,6 +374,7 @@ class UserTerminalTests(unittest.TestCase):
                     self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, label)
                     self.assertNotIn(KEY, screen, label)
                     self.assertIn(SAVED_REPORT.replace("\n", "\r\n"), screen, label)
+                    self.assertIn(CLEAN, screen, label)
                     # The variant ran as named: zsh pasted in bracketed-paste mode, zsh without
                     # it never turned it on again after the prelude, and macOS's bash 3.2 never
                     # had it. A newer bash, as on Linux, turns it on by itself.
@@ -367,6 +399,27 @@ class UserTerminalTests(unittest.TestCase):
                     key_file = Path(home, ".config", "brane-zotero", "zotero.curl")
                     self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY), label)
                     self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+
+    def test_control_c_after_pasting_the_key_leaves_nothing_behind(self) -> None:
+        # Control-C instead of Return: the terminal drops the pasted key and the subshell ends;
+        # with braces, zsh would skip the rest and leave the umask changed. Fake key, no curl.
+        for name, (shell, options, prelude) in _pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                history = Path(home, "history")
+                environment = {
+                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
+                    "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
+                }
+                missed, screen, status = _paste_on_a_pty(
+                    [shell, *options], environment, prelude, "\n".join(KEY_LINES) + "\n", KEY,
+                    interrupt=True,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertIn(CLEAN, screen, name)
+                self.assertNotIn(KEY, screen, name)
+                self.assertNotIn(KEY, history.read_text(encoding="utf-8", errors="replace"), name)
+                self.assertEqual(list(Path(home, ".config", "brane-zotero").iterdir()), [], name)
 
     def test_setup_says_to_press_return_and_to_paste_the_key_only_when_asked(self) -> None:
         # Pasting the key at the shell's prompt, before the block asks for it, would show it and
@@ -405,17 +458,19 @@ class UserTerminalTests(unittest.TestCase):
             blocks = [block for block in fenced_blocks(read_text(path), "sh") if "read -rs" in block]
             self.assertEqual(len(blocks), 1, path.name)
             self.assertEqual(tuple(blocks[0].splitlines()), KEY_LINES, path.name)
-        # The shell reads the whole block, up to `}`, before it runs any line of it.
+        # The shell reads the whole block, up to `)`, before it runs any line of it, and runs it
+        # in a subshell whose first line turns off tracing and exporting and drops the names.
         self.assertEqual(len(KEY_LINES), 11)
-        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("{", "}"))
+        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("(", ")"))
+        self.assertEqual(KEY_LINES[1], "set +x +a; unset ZOTERO_KEY ZOTERO_FILE")
         self.assertEqual(
-            KEY_LINES[1:4],
+            KEY_LINES[2:5],
             (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077"),
         )
         # The key is asked for with a visible prompt, read without echo, and asked for again
         # after an empty line, so the Return after the paste never counts as the key; end of
         # input stops the loop.
-        lexer = shlex.shlex(KEY_LINES[4], posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(KEY_LINES[5], posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
         self.assertEqual(
             list(lexer),
@@ -428,29 +483,57 @@ class UserTerminalTests(unittest.TestCase):
         # The characters are listed one by one: in a UTF-8 locale, macOS's bash 3.2 lets a range
         # such as A-Z match accented and full-width letters.
         self.assertEqual(
-            shlex.split(KEY_LINES[5]),
+            shlex.split(KEY_LINES[6]),
             ["case", "$ZOTERO_KEY", "in",
              "*[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*)",
              "ZOTERO_FILE=", ";;", "*)", "ZOTERO_FILE=zotero.curl", ";;", "esac"],
         )
-        self.assertEqual(KEY_LINES[6], "[ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_FILE=")
+        self.assertEqual(KEY_LINES[7], "[ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_FILE=")
         # printf is a shell builtin in zsh and bash, so the key reaches no program's argv, and
         # the file holds exactly the one header line that curl reads with -K. `rm -f` first
         # removes an old file or a link in its place, `>|` writes even under noclobber, and any
         # failure clears the name that the last line reports.
         target = f"{CONFIG_HOME}/$ZOTERO_FILE"
         self.assertEqual(
-            shlex.split(KEY_LINES[7]),
+            shlex.split(KEY_LINES[8]),
             ["[", "-n", "$ZOTERO_FILE", "]", "&&", "rm", "-f", target, "&&", "printf",
              'header = "Zotero-API-Key: %s"\\n', "$ZOTERO_KEY", ">|", target, "&&", "chmod",
              "600", target, "||", "ZOTERO_FILE="],
         )
-        self.assertEqual(shlex.split(KEY_LINES[8]),
+        self.assertEqual(shlex.split(KEY_LINES[9]),
                          ["printf", "Zotero key file: %s\\n", "${ZOTERO_FILE:-none; nothing was saved}"])
-        self.assertEqual(KEY_LINES[9], "unset ZOTERO_KEY ZOTERO_FILE")
+        # No `unset` at the end: the key ends with the subshell.
+        self.assertEqual(sum("unset" in line for line in KEY_LINES), 1)
         lines = [line for path in (SETUP_MD, README_MD) for line in sh_lines(path)]
         self.assertEqual([line for line in lines if "ZOTERO_" in line],
                          [line for line in KEY_LINES if "ZOTERO_" in line] * 2)
+
+    def test_key_lines_neither_trace_nor_export_the_key(self) -> None:
+        # A shell that traces (`set -x`), exports everything (`set -a`) or already exports the
+        # names: the first line keeps the key out of the trace and out of the environment of
+        # `mkdir`, `rm` and `chmod`, whose stand-ins log it. Fake key only.
+        for shell, command in _shells().items():
+            with tempfile.TemporaryDirectory() as home:
+                tools, log = Path(home, "tools"), Path(home, "environments")
+                tools.mkdir()
+                for name in ("mkdir", "rm", "chmod"):
+                    (tools / name).write_text(
+                        f'#!/bin/sh\n/usr/bin/env >> "{log}"\nexec /bin/{name} "$@"\n',
+                        encoding="utf-8",
+                    )
+                    (tools / name).chmod(0o755)
+                prelude = (f"PATH={tools}:/usr/bin:/bin\n"
+                           "export ZOTERO_KEY=old ZOTERO_FILE=old\n"
+                           "set -x -a\n")
+                result = _run(command, prelude + "\n".join(KEY_LINES), home, KEY)
+                self.assertEqual(result.returncode, 0, (shell, result.stderr))
+                self.assertTrue(result.stdout.endswith(SAVED_REPORT), shell)
+                self.assertNotIn(KEY, result.stdout + result.stderr, shell)
+                environments = log.read_text(encoding="utf-8")
+                self.assertEqual(environments.count("PATH="), 4, shell)  # mkdir, chmod, rm, chmod
+                self.assertNotRegex(environments, r"(?m)^ZOTERO_(KEY|FILE)=", shell)
+                key_file = Path(home, ".config", "brane-zotero", "zotero.curl")
+                self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY), shell)
 
     def test_key_lines_save_only_well_formed_keys_in_bash_and_zsh(self) -> None:
         # Run the documented lines with fake keys in a temporary home, without the user's startup
@@ -760,7 +843,8 @@ class SetupStepsTests(unittest.TestCase):
                 '"Default Group Permissions"', "Read Only", "never Read/Write",
                 "into a conversation", "username", "user ID", "`umask 077`", "`read -rs`",
                 "`>|`", "`noclobber`", "`unset`", "24 characters", "24 ASCII letters and digits",
-                "`{` and `}` make the shell read every line before it runs any",
+                "`(` and `)` make the shell read every line before it runs any", "subshell",
+                "Control-C", "`set +x +a`",
                 "press", "Return", "`Zotero API key (hidden), then Return:`",
                 "run a pasted block at once", "zsh with bracketed paste, wait for Return",
                 "asks again after an empty line", "the Return after the paste is never taken as "

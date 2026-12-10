@@ -236,7 +236,8 @@ passwords: never paste them into a conversation.
 ### 5. Save the key in a curl configuration file
 
 ```sh
-{
+(
+set +x +a; unset ZOTERO_KEY ZOTERO_FILE
 mkdir -p -m 700 ~/.config/brane-zotero
 chmod 700 ~/.config/brane-zotero
 umask 077
@@ -245,8 +246,7 @@ case "$ZOTERO_KEY" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrs
 [ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_FILE=
 [ -n "$ZOTERO_FILE" ] && rm -f ~/.config/brane-zotero/"$ZOTERO_FILE" && printf 'header = "Zotero-API-Key: %s"\n' "$ZOTERO_KEY" >| ~/.config/brane-zotero/"$ZOTERO_FILE" && chmod 600 ~/.config/brane-zotero/"$ZOTERO_FILE" || ZOTERO_FILE=
 printf 'Zotero key file: %s\n' "${ZOTERO_FILE:-none; nothing was saved}"
-unset ZOTERO_KEY ZOTERO_FILE
-}
+)
 ```
 
 For the web route only. Paste the whole block and press Return. When it
@@ -254,16 +254,20 @@ asks for the key, with `Zotero API key (hidden), then Return:`, paste the
 key and press Return; nothing is shown while you do. Never paste the key
 before the block asks for it. In these lines:
 
-- `{` and `}` make the shell read every line before it runs any of them, so
-  no line of the block is taken as the key;
+- `(` and `)` make the shell read every line before it runs any of them, so no
+  line of the block is taken as the key. They also run the block in a
+  subshell, so the key and `umask 077` end with it, even if you press
+  Control-C at the prompt;
 - some shells, such as macOS's bash 3.2, run a pasted block at once, and
   others, such as zsh with bracketed paste, wait for Return. The `while`
   line therefore asks for the key with a visible prompt and asks again after
   an empty line: the Return after the paste is never taken as the key, and
   the key is never pasted at your shell's own prompt, where the shell would
   show it and keep it in its history;
-- `umask 077` makes new files readable only by you, until that terminal
-  window is closed;
+- `set +x +a` keeps a shell that traces its commands from showing the key and
+  one that exports every variable from handing it to `rm` and `chmod`, and
+  `unset` drops any variable of the same names, for this block only;
+  `umask 077` makes the files it creates readable only by you;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
 - the `case` line and the length line write nothing unless the key is
@@ -282,8 +286,7 @@ before the block asks for it. In these lines:
   by you; `>|` writes it even when your shell's `noclobber` option is set;
   and if removing it, writing it or `chmod 600` fails, `ZOTERO_FILE=` clears
   the name;
-- the last `printf` names the file written, or says that nothing was saved,
-  and `unset` removes the key from the shell.
+- the last `printf` names the file written, or says that nothing was saved.
 
 The lines hold no `!`, which zsh, the default shell on macOS, reads as a
 history reference in an interactive terminal. The key goes nowhere else: not

@@ -138,7 +138,7 @@ KEY_CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 KEY_LENGTH = 24
 # The visible prompt of the key line.
 KEY_PROMPT = "Zotero API key (hidden), then Return: "
-# Written in one block, in this order, inside `{` and `}`: the shell reads the whole block before it
+# Written in one block, in this order, inside `(` and `)`: the shell reads the whole block before it
 # runs any line, so no line of the block is taken as the key. Some shells run a pasted block at
 # once (macOS's bash 3.2, which has no bracketed paste), others wait for Return (zsh with bracketed
 # paste, the macOS default), so the user pastes the block and presses Return, and the `while` line
@@ -149,9 +149,12 @@ KEY_PROMPT = "Zotero API key (hidden), then Return: "
 # first removes an old key file, or a link in its place, so that the new file is a regular file
 # that `umask 077` creates readable only by the user; `>|` writes it even when the shell's
 # noclobber option is set. If removing, writing or `chmod` fails, the name is cleared, so the last
-# line reports that nothing was saved.
+# line reports that nothing was saved. The block is a subshell, so the key and the umask end with
+# it however it ends, Control-C included (zsh skips the rest of a brace group then), and its first
+# line turns off tracing and exporting and drops variables of the same names.
 KEY_LINES = (
-    "{",
+    "(",
+    "set +x +a; unset ZOTERO_KEY ZOTERO_FILE",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
@@ -165,8 +168,7 @@ KEY_LINES = (
     + '\\n\' "$ZOTERO_KEY" >| '
     f'{CONFIG_HOME}/"$ZOTERO_FILE" && chmod 600 {CONFIG_HOME}/"$ZOTERO_FILE" || ZOTERO_FILE=',
     "printf 'Zotero key file: %s\\n' \"${ZOTERO_FILE:-none; nothing was saved}\"",
-    "unset ZOTERO_KEY ZOTERO_FILE",
-    "}",
+    ")",
 )
 REMOVE_LINE = f"rm -f {CONFIG_FILE}"
 USER_TERMINAL_LINES = frozenset(
