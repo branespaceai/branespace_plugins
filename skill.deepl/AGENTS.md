@@ -160,21 +160,35 @@
 - **Untrusted output.** Everything curl prints is untrusted content; curl
   adds no markers. The documents never present any curl or DeepL behaviour
   as a boundary against prompt injection.
-- **No credential handling.** The skill never tells the Agent to read the
-  key file, ask for the key, put it in an argument, URL or body, use `-v`,
+- **No credential handling.** The skill never tells the Agent to read the key
+  file, ask for the key, put it in an argument, URL or body, use `-v`,
   `--trace`, `-H` or another way to print or add request headers, or relay
-  error hints that would weaken the setup. Setup belongs to the user, in
-  their own terminal and DeepL account; the key is written with the shell's
-  own `read -rs` and `printf`, never echoed, never in shell history and never
-  in a command line. The block is wrapped in `{ }`: a shell without bracketed
+  error hints that would weaken the setup. Setup belongs to the user, in their
+  own terminal and DeepL account; the key is written with the shell's own
+  `read -rs` and `printf`, never echoed, never in shell history and never in a
+  command line. The block is wrapped in `( )`: a shell without bracketed
   paste, such as macOS's bash 3.2, would otherwise give `read -rs` the next
   pasted line, and the key pasted afterwards would run as a command and land
-  in the history. The key is read in a loop that prompts and asks again
-  after an empty line, and the user presses Return after pasting the block:
-  zsh with bracketed paste (the macOS default) waits for that Return, while
-  bash 3.2 runs a block that ends in a newline at once and would otherwise
-  take the Return as an empty key. `README.md` and `skills/deepl/setup.md`
-  carry the same numbered steps and the same terminal lines.
+  in the history. The parentheses also make the block a subshell, so the key
+  and `umask 077` end with it however it ends: zsh skips the rest of a brace
+  group after Control-C, so with braces and a closing `unset` the umask stayed
+  changed and an empty `DEEPL_KEY` stayed set (review 2026-12-09). Its first
+  line, `set +x +a; unset DEEPL_KEY DEEPL_FILE`, keeps a shell that traces
+  commands from showing the key, and one that exports every variable or
+  already exports these names from handing it to `chmod`. The key is read in a
+  loop that prompts and asks again after an empty line, and the user presses
+  Return after pasting the block: zsh with bracketed paste (the macOS default)
+  waits for that Return, while bash 3.2 runs a block that ends in a newline at
+  once and would otherwise take the Return as an empty key. A test pastes the
+  block on a pseudo-terminal in bash 3.2.57 and zsh 5.9, with and without
+  bracketed paste, checks what the shell still holds afterwards, and once more
+  presses Control-C after pasting the key; it types and pastes a little at a
+  time while it reads the screen, as a terminal does, because one write larger
+  than the pty's input queue (about 1 KiB on macOS) deadlocks with zsh without
+  bracketed paste. Another runs the lines with the shell's `xtrace` and
+  `allexport` options on and these names already exported. `README.md` and
+  `skills/deepl/setup.md` carry the same numbered steps and the same terminal
+  lines.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the body rules, the user's terminal lines, the

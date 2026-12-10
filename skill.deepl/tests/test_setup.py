@@ -92,17 +92,29 @@ def _shells() -> dict[str, list[str]]:
 
 
 _PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
+# The line the key lines print last, as the terminal shows it; not the block's own echo, which
+# holds `%s` in its place.
+_REPORTED = re.compile(rb"DeepL key file: (?!%s)[^\r\n]*\r\n")
+CONTROL_C = b"\x03"
+# Typed after the block: what the shell still holds. Its output, unlike its echo, has no %s.
+CHECK = 'printf \'CHECK:[%s][%s][%s]\\n\' "${DEEPL_KEY-unset}" "${DEEPL_FILE-unset}" "$(umask -S)"'
+_CHECKED = re.compile(rb"CHECK:\[(?!%s)[^\r\n]*\r\n")
+CLEAN = "CHECK:[unset][unset][u=rwx,g=rx,o=rx]"
 
 
 def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-                    value: str) -> tuple[bool, str]:
+                    value: str, interrupt: bool = False) -> tuple[list[str], str, int]:
     """Do what the setup tells the user, in an interactive shell on a pty that acts like a
-    terminal: paste the block and press Return, then, once `read -s` waits (the tty then has
-    ICANON on and ECHO off), paste the value and press Return, then exit.
+    terminal: paste the block and press Return; then, once the block asks (its prompt ends the
+    screen and `read -s` waits, with ICANON on and ECHO off), paste the key and press Return, or
+    press Control-C instead of Return if `interrupt`; then type CHECK, and exit.
 
     Like a real terminal, the pty wraps a paste in bracketed-paste markers only while the shell
-    has turned that mode on, and Return sends CR. Returns whether `read -s` was seen waiting,
-    and everything the screen showed."""
+    has turned that mode on, Return sends CR, and input goes out a little at a time while the
+    screen is read. Each step waits until the shell has printed nothing for a moment and the tty
+    or the screen shows the state it needs; the deadline only ends a test that would otherwise
+    hang. Returns the steps that never came, everything the screen showed and the shell's wait
+    status. Adapted from skill.trello's tests/test_setup.py."""
     import pty
     import termios
 
@@ -112,54 +124,118 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
             os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)
+    os.set_blocking(fd, False)
     screen = bytearray()
+    missed: list[str] = []
 
-    def pump(seconds: float, until: Callable[[], bool] | None = None) -> bool:
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if until is not None and until():
+    def read_screen(seconds: float) -> bool:
+        """Read what the shell prints within `seconds`; False once it has closed the terminal."""
+        if not select.select([fd], [], [], seconds)[0]:
+            return True
+        try:
+            chunk = os.read(fd, 65536)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        screen.extend(chunk)
+        return bool(chunk)
+
+    def send(step: str, data: bytes) -> bool:
+        """Type or paste `data`, reading the screen meanwhile. One blocking write of more than the
+        pty's input queue (about 1 KiB on macOS) would deadlock with a shell that waits for its
+        own output to be read, as zsh does when it sets the tty between pasted lines."""
+        deadline = time.monotonic() + 15
+        while data:
+            readable, writable = select.select([fd], [fd], [], 0.3)[:2]
+            if (readable and not read_screen(0)) or time.monotonic() > deadline:
+                missed.append(step)
+                return False
+            if writable:
+                with contextlib.suppress(BlockingIOError):
+                    data = data[os.write(fd, data[:256]):]
+        return True
+
+    def settle(step: str, until: Callable[[], bool]) -> bool:
+        deadline = time.monotonic() + 15
+        while True:
+            size = len(screen)
+            if not read_screen(0.3) or time.monotonic() > deadline:
+                missed.append(step)
+                return False
+            if len(screen) == size and until():
                 return True
-            if select.select([fd], [], [], 0.02)[0]:
-                try:
-                    chunk = os.read(fd, 65536)
-                except OSError:
-                    return False
-                if not chunk:
-                    return False
-                screen.extend(chunk)
-        return False
 
-    def paste(text: str) -> None:
+    def editing() -> bool:
+        # The shell's line editor reads one key at a time, with ICANON off.
+        return not termios.tcgetattr(fd)[3] & termios.ICANON
+
+    def asked() -> bool:
+        modes = termios.tcgetattr(fd)[3]
+        return (screen.endswith(KEY_PROMPT.encode()) and bool(modes & termios.ICANON)
+                and not modes & termios.ECHO)
+
+    def paste(step: str, text: str) -> bool:
         data = text.encode()
         if screen.rfind(_PASTE_MODE_ON) > screen.rfind(_PASTE_MODE_OFF):
             data = b"\x1b[200~" + data + b"\x1b[201~"
-        os.write(fd, data)
+        return send(step, data)
 
-    def reading_hidden() -> bool:
-        flags = termios.tcgetattr(fd)[3]
-        return bool(flags & termios.ICANON) and not flags & termios.ECHO
+    def follow_the_setup() -> None:
+        # Each step returns at the first state that never comes.
+        if not settle("line editor", editing):
+            return
+        if prelude and not (send("prelude", prelude.encode() + b"\r")
+                            and settle("line editor after the prelude", editing)):
+            return
+        if not (paste("paste the block", block) and settle("pasted block", lambda: True)
+                and send("Return after the block", b"\r") and settle("key prompt", asked)
+                and paste("paste the key", value)):
+            return
+        if interrupt:
+            if not send("Control-C", CONTROL_C):
+                return
+        elif not (send("Return after the key", b"\r")
+                  and settle("report", lambda: _REPORTED.search(screen) is not None)):
+            return
+        if not (settle("line editor after the block", editing)
+                and send("type the check", CHECK.encode() + b"\r")
+                and settle("check", lambda: _CHECKED.search(screen) is not None and editing())
+                and send("type exit", b"exit\r")):
+            return
+        deadline = time.monotonic() + 15
+        while read_screen(0.05):
+            if time.monotonic() > deadline:
+                missed.append("exit")
+                return
 
     try:
-        pump(0.5)
-        if prelude:
-            os.write(fd, prelude.encode())
-            pump(0.4)
-        paste(block)
-        pump(0.5)
-        os.write(fd, b"\r")
-        pump(0.5)
-        ready = pump(10, reading_hidden)
-        paste(value)
-        os.write(fd, b"\r")
-        pump(1.0)
-        os.write(fd, b"exit\r")
-        pump(5)
+        follow_the_setup()
+    except BaseException:
+        missed.append("the test itself failed")
+        raise
     finally:
         with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
+            if missed:
+                os.kill(pid, signal.SIGKILL)
+        status = os.waitpid(pid, 0)[1]
         os.close(fd)
-    return ready, screen.decode("utf-8", "replace")
+    return missed, screen.decode("utf-8", "replace"), status
+
+
+def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
+    """bash 3.2 and, where installed, zsh with and without bracketed paste, each starting from
+    umask 022 so that CHECK shows whether the block's umask 077 stayed behind."""
+    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
+    shells = _shells()
+    case.assertIn("bash", shells)
+    variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], "umask 022")}
+    if "zsh" in shells:
+        variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on)
+        variants["zsh, no bracketed paste"] = (
+            "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
+        )
+    return variants
 
 
 def _report(stdout: str) -> str:
@@ -174,20 +250,13 @@ class UserTerminalTests(unittest.TestCase):
         # The setup says: paste the block and press Return, then paste the key when asked. A
         # pasted block behaves differently per shell: bash 3.2 (and zsh without bracketed
         # paste) runs a block that ends in a line break at once, so that Return reaches the
-        # read, while zsh with bracketed paste (the macOS default) waits for it. The braces and
-        # the loop that asks again after an empty line keep the key out of the prompt in every
-        # case, with or without the block's last line break. Fake key only.
+        # read, while zsh with bracketed paste (the macOS default) waits for it. The parentheses
+        # and the loop that asks again after an empty line keep the key out of the prompt in
+        # every case, with or without the block's last line break, and the subshell leaves
+        # neither the key nor its umask in the shell. Fake key only.
         key = "test-pasted-key-0123:fx"
-        history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY"
-        variants = {"bash": ("bash", ["--noprofile", "--norc", "-i"], "")}
-        if "zsh" in _shells():
-            variants["zsh, bracketed paste"] = ("zsh", ["-f", "-i"], history_on + "\r")
-            variants["zsh, no bracketed paste"] = (
-                "zsh", ["-f", "-i"], history_on + "; unset zle_bracketed_paste\r"
-            )
         shells = _shells()
-        self.assertIn("bash", shells)
-        for name, (shell, options, prelude) in variants.items():
+        for name, (shell, options, prelude) in _pty_variants(self).items():
             for ending in ("\n", ""):
                 with tempfile.TemporaryDirectory() as home:
                     label = (name, ending)
@@ -196,13 +265,15 @@ class UserTerminalTests(unittest.TestCase):
                         "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
                         "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
                     }
-                    ready, screen = _paste_on_a_pty(
+                    missed, screen, status = _paste_on_a_pty(
                         [shells[shell][0], *options], environment, prelude,
                         "\n".join(KEY_LINES) + ending, key,
                     )
-                    self.assertTrue(ready, (label, screen))
+                    self.assertEqual(missed, [], (label, screen))
+                    self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, label)
                     self.assertNotIn(key, screen, label)
                     self.assertIn("DeepL key file: free.curl", screen, label)
+                    self.assertIn(CLEAN, screen, label)
                     self.assertTrue(history.exists(), label)
                     recorded = history.read_text(encoding="utf-8", errors="replace")
                     self.assertIn("read -rs DEEPL_KEY", recorded, label)
@@ -213,6 +284,30 @@ class UserTerminalTests(unittest.TestCase):
                         f'header = "Authorization: DeepL-Auth-Key {key}"\n',
                         label,
                     )
+
+    def test_control_c_after_pasting_the_key_leaves_nothing_behind(self) -> None:
+        # Control-C instead of Return: the terminal drops the pasted key, and the subshell ends.
+        # zsh skips the rest of a brace group after Control-C, so braces would have left the
+        # umask changed and an empty DEEPL_KEY set. Fake key only.
+        key = "test-pasted-key-0123:fx"
+        shells = _shells()
+        for name, (shell, options, prelude) in _pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                history = Path(home, "history")
+                environment = {
+                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
+                    "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
+                }
+                missed, screen, status = _paste_on_a_pty(
+                    [shells[shell][0], *options], environment, prelude,
+                    "\n".join(KEY_LINES) + "\n", key, interrupt=True,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertIn(CLEAN, screen, name)
+                self.assertNotIn(key, screen, name)
+                self.assertNotIn(key, history.read_text(encoding="utf-8", errors="replace"), name)
+                self.assertEqual(list(Path(home, ".config", "brane-deepl").iterdir()), [], name)
 
     def test_setup_says_to_press_return_and_to_paste_the_key_only_when_asked(self) -> None:
         # Pasting the key at the shell's prompt, before the block asks for it, would show it and
@@ -251,17 +346,19 @@ class UserTerminalTests(unittest.TestCase):
             blocks = [block for block in fenced_blocks(read_text(path), "sh") if "read -rs" in block]
             self.assertEqual(len(blocks), 1, path.name)
             self.assertEqual(tuple(blocks[0].splitlines()), KEY_LINES, path.name)
-        # The braces make a shell read the whole pasted block before `read -rs` runs.
-        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("{", "}"))
+        # The parentheses make a shell read the whole pasted block before `read -rs` runs, and make
+        # it a subshell whose first line turns off tracing and exporting and drops the names.
+        self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("(", ")"))
+        self.assertEqual(KEY_LINES[1], "set +x +a; unset DEEPL_KEY DEEPL_FILE")
         self.assertEqual(
-            KEY_LINES[1:5],
+            KEY_LINES[2:6],
             (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077",
              f'DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf \'{KEY_PROMPT}\'; '
              "read -rs DEEPL_KEY || break; printf '\\n'; done"),
         )
         # printf is a shell builtin in zsh and bash, so the key reaches no program's argv, and
         # the file holds exactly the one header line that curl reads with -K.
-        words = shlex.split(KEY_LINES[6])
+        words = shlex.split(KEY_LINES[7])
         self.assertEqual(
             words[:7],
             ["[", "-n", "$DEEPL_FILE", "]", "&&", "printf",
@@ -270,10 +367,47 @@ class UserTerminalTests(unittest.TestCase):
         # `>|` writes even under noclobber; a failed write clears the name it reports.
         self.assertEqual(words[7:10], ["$DEEPL_KEY", ">|", f"{CONFIG_HOME}/$DEEPL_FILE"])
         self.assertEqual(words[-2:], ["||", "DEEPL_FILE="])
-        self.assertEqual(KEY_LINES[-2], "unset DEEPL_KEY DEEPL_FILE")
+        # No `unset` at the end: the key ends with the subshell.
+        self.assertEqual(sum("unset" in line for line in KEY_LINES), 1)
         lines = [line for path in (SETUP_MD, README_MD) for line in sh_lines(path)]
         self.assertEqual([line for line in lines if "DEEPL_KEY" in line],
                          [line for line in KEY_LINES if "DEEPL_KEY" in line] * 2)
+
+    def test_key_lines_neither_trace_nor_export_the_key(self) -> None:
+        # A user's shell may trace commands (`set -x`), export every variable (`set -a`) or
+        # already export the block's names. The first line turns tracing and exporting off and
+        # drops the names, for the block only, so no trace shows the key and `mkdir` and `chmod`
+        # never receive it. The stand-ins log their environment and run the real commands. Fake
+        # key only.
+        key = "test-traced-key-0123:fx"
+        for shell, command in _shells().items():
+            with tempfile.TemporaryDirectory() as home:
+                tools, log = Path(home, "tools"), Path(home, "environments")
+                tools.mkdir()
+                for name in ("mkdir", "chmod"):
+                    (tools / name).write_text(
+                        f'#!/bin/sh\n/usr/bin/env >> "{log}"\nexec /bin/{name} "$@"\n',
+                        encoding="utf-8",
+                    )
+                    (tools / name).chmod(0o755)
+                prelude = (f"PATH={tools}:/usr/bin:/bin\n"
+                           "export DEEPL_KEY=old DEEPL_FILE=old\n"
+                           "set -x -a\n")
+                result = subprocess.run(
+                    [*command, prelude + "\n".join(KEY_LINES)], input=key + "\n",
+                    capture_output=True, text=True, cwd=home, timeout=30, check=False,
+                    env={"HOME": home, "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"},
+                )
+                self.assertEqual(result.returncode, 0, (shell, result.stderr))
+                self.assertTrue(result.stdout.endswith("DeepL key file: free.curl\n"), shell)
+                self.assertNotIn(key, result.stdout + result.stderr, shell)
+                environments = log.read_text(encoding="utf-8")
+                self.assertEqual(environments.count("PATH="), 3, shell)  # mkdir, chmod, chmod
+                self.assertNotRegex(environments, r"(?m)^DEEPL_(KEY|FILE)=", shell)
+                self.assertEqual(
+                    Path(home, ".config", "brane-deepl", "free.curl").read_text(encoding="utf-8"),
+                    f'header = "Authorization: DeepL-Auth-Key {key}"\n', shell,
+                )
 
     def test_key_lines_route_each_key_to_its_file_in_bash_and_zsh(self) -> None:
         # Run the documented lines with fake keys in a temporary home, without the user's
@@ -410,6 +544,7 @@ class SetupStepsTests(unittest.TestCase):
                 "`translate:text`", "`languages:read`", "`usage:read`", "API Developer",
                 "key limits (not verified)", "`:fx`", "`:adm`", "full access", "`umask 077`",
                 "`read -rs`", "`>|`", "`noclobber`", "`unset`", "`DEEPL_AUTH_KEY`",
+                "subshell", "Control-C", "`set +x +a`",
                 "`drwx------`", "`-rw-------`", "history reference", "without `~`",
                 "without personal data", "Deactivate key",
             ):

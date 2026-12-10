@@ -78,7 +78,8 @@ never pastes them into a conversation.
 ## 4. Save the key in a curl configuration file
 
 ```sh
-{
+(
+set +x +a; unset DEEPL_KEY DEEPL_FILE
 mkdir -p -m 700 ~/.config/brane-deepl
 chmod 700 ~/.config/brane-deepl
 umask 077
@@ -86,21 +87,24 @@ DEEPL_KEY=; while [ -z "$DEEPL_KEY" ]; do printf 'DeepL API key (hidden), then R
 case "$DEEPL_KEY" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:-]*|''|*:*:*) DEEPL_FILE= ;; *:fx) DEEPL_FILE=free.curl ;; *:*) DEEPL_FILE= ;; *) DEEPL_FILE=pro.curl ;; esac
 [ -n "$DEEPL_FILE" ] && printf 'header = "Authorization: DeepL-Auth-Key %s"\n' "$DEEPL_KEY" >| ~/.config/brane-deepl/"$DEEPL_FILE" && chmod 600 ~/.config/brane-deepl/"$DEEPL_FILE" || DEEPL_FILE=
 printf 'DeepL key file: %s\n' "${DEEPL_FILE:-none; this key was not saved}"
-unset DEEPL_KEY DEEPL_FILE
-}
+)
 ```
 
 The user pastes the whole block and presses Return. When it asks for the key,
 the user pastes the key and presses Return; nothing is shown. The user never
 pastes the key before the block asks for it. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
-- `{` and `}` make the shell read every line before it runs any of them, so
-  `read -rs` waits for the key even in a shell that runs pasted lines one at
-  a time, such as macOS's bash 3.2; without them, `read` would take the next
+- `set +x +a` keeps a shell that traces its commands from showing the key and
+  one that exports every variable from handing it to `chmod`, and `unset`
+  drops any variable of the same names, for this block only; `umask 077` makes
+  the files it creates readable only by the user;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at a
+  time, such as macOS's bash 3.2; without them, `read` would take the next
   pasted line as the key, and the key pasted afterwards would run as a
-  command, shown on the screen and kept in the shell history;
+  command, shown on the screen and kept in the shell history. They also run
+  the block in a subshell, so the key and `umask 077` end with the block, even
+  if the user presses Control-C at the prompt;
 - the loop around `read -rs` asks again after an empty line: zsh, the default
   shell on macOS, waits for Return after a paste, while bash 3.2 may already
   be running the block, so that Return does no harm;
@@ -119,9 +123,8 @@ pastes the key before the block asks for it. In these lines:
 - `>|` replaces an existing key file even when the shell's `noclobber`
   option is set, and if writing the file fails, `DEEPL_FILE=` clears the
   name;
-- the last `printf` names the file written, which goes into the setup
-  message (step 6), or says that no key was saved, and `unset` removes the
-  key from the shell.
+- the last `printf` names the file written, which goes into the setup message
+  (step 6), or says that no key was saved.
 
 The lines hold no `!`, which zsh, the default shell on macOS, reads as a
 history reference in an interactive terminal. The key goes nowhere else: not
