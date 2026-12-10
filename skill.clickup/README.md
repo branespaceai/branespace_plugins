@@ -26,7 +26,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1 and ClickUp's API
+Status: R&D candidate 0.2.1, written against curl 8.7.1 and ClickUp's API
 version 2 reference. It has not been run against a live ClickUp account;
 see [Limits](#limits-and-unverified-items).
 
@@ -155,31 +155,60 @@ variables can contain passwords: never paste them into a conversation.
 ### 4. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset CU_TOKEN
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-clickup
 chmod 700 ~/.config/brane-clickup
 umask 077
-read -rs CU_TOKEN
-case "$CU_TOKEN" in *[^A-Za-z0-9_]*) printf 'Unexpected characters: nothing was saved.\n' ;; pk_?*) printf 'header = "Authorization: %s"\n' "$CU_TOKEN" > ~/.config/brane-clickup/clickup.curl ;; *) printf 'Not a personal API token: nothing was saved.\n' ;; esac
-unset CU_TOKEN
-chmod 600 ~/.config/brane-clickup/clickup.curl
+CU_TOKEN=; while [ -z "$CU_TOKEN" ]; do printf 'ClickUp personal API token (hidden), then Return: '; read -rs CU_TOKEN || break; printf '\n'; done
+case "$CU_TOKEN" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*) printf 'Unexpected characters: nothing was saved.\n' ;; pk_?*) rm -f ~/.config/brane-clickup/clickup.curl && printf 'header = "Authorization: %s"\n' "$CU_TOKEN" >| ~/.config/brane-clickup/clickup.curl && chmod 600 ~/.config/brane-clickup/clickup.curl ;; *) printf 'Not a personal API token: nothing was saved.\n' ;; esac
+)
 ```
 
-After `read -rs CU_TOKEN`, paste the token and press Return; nothing is
-shown. `umask 077` makes new files readable only by you, until you close
-that terminal window. `read -rs` keeps the token off the screen and out of
-the shell history. The `case` line writes the file only when the token holds
-nothing but letters, digits and `_` and starts with `pk_`, because a quote,
-a backslash or a space would break the header line and any other kind of
-token would not work; otherwise it prints a message and saves nothing (on a
-first setup the next `chmod` then fails; when replacing a token, the old
-file stays as it was), and you copy the token again (that every ClickUp
+Paste the whole block and press Return. When it asks for the token, paste the
+token and press Return; nothing is shown. Never paste the token before the
+block asks for it. `(` and `)` make the shell read every line before it runs
+any of them, so `read -rs` waits for the token even in a shell that runs
+pasted lines one at a time, such as macOS's bash 3.2; without them, `read`
+would take the next pasted line as the token, and the token pasted afterwards
+would run as a command, shown on the screen and kept in the shell history.
+They also make the block a subshell, so the token and `umask 077` end with it,
+even if you press Control-C at the prompt. In its first line, `set +x +a`
+keeps a shell that traces its commands from showing the token and one that
+exports every variable from handing it to `rm` and `chmod`, and `unset` drops
+any variable of the same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG`, turns off job control in the block and
+makes it ignore Control-Z: stopped at the prompt and resumed with `fg`, it
+would show the token as you paste it. With job control on, as zsh leaves it in
+the block when its `POSIX_JOBS` option is set, zsh would refuse that trap and
+end the block before it asks. `trap - DEBUG` drops a DEBUG trap that the block
+would inherit from a bash with `functrace` or `extdebug` (bash-preexec can set
+them): in bash 5.1 and 5.2, such a trap gives the terminal back to your shell
+after `mkdir` and `chmod`, so the block would still ask but stop in
+`read -rs`, and the token you paste would go to your shell. The loop around
+`read -rs` asks again after an empty line: zsh, the default shell on macOS,
+waits for Return after a paste, while bash 3.2 may already be running the
+block, so that Return does no harm. `umask 077` makes the file that the block
+writes readable only by you. `read -rs` keeps the token off the screen and out
+of the shell history. The `case` line writes the file only when the token
+holds nothing but letters, digits and `_` and starts with `pk_`, because a
+quote, a backslash or a space would break the header line and any other kind
+of token would not work; the letters are ASCII and listed one by one, because
+a range such as `A-Z` can match accented letters in some shells and locales.
+Otherwise it prints a message and saves nothing (when replacing a token, the
+old file stays as it was), and you copy the token again (that every ClickUp
 token passes this check is not verified). `printf` is built into the shell
-(zsh and bash), so the token is in no program's command line. The file
-holds exactly one line, `header = "Authorization: pk_..."` with the token
-and no `Bearer`, as ClickUp's documentation shows it, which curl reads with
-`-K`. `unset CU_TOKEN` removes the token from the shell. Never put the token
-anywhere else: not into an environment variable for Branespace (such as
-`CLICKUP_API_TOKEN`), a URL, a command line, a prompt or a conversation. To
+(zsh and bash), so the token is in no program's command line. The file holds
+exactly one line, `header = "Authorization: pk_..."` with the token and no
+`Bearer`, as ClickUp's documentation shows it, which curl reads with `-K`.
+`rm -f` first removes an old file, or a symbolic link in its place (such as
+one into a synced folder of dotfiles), so the token is never written through
+that link; `>|` writes the new file even when your shell's `noclobber` option
+is set, and `chmod 600` keeps it readable only by you. If removing or writing
+the file fails, an error message shows why, and no token is saved. Never put
+the token anywhere else: not into an environment variable for Branespace (such
+as `CLICKUP_API_TOKEN`), a URL, a command line, a prompt or a conversation. To
 replace the token later, run the same lines again.
 
 ### 5. Check it

@@ -76,35 +76,67 @@ contain passwords: the user never pastes them into a conversation.
 ## 4. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset CU_TOKEN
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-clickup
 chmod 700 ~/.config/brane-clickup
 umask 077
-read -rs CU_TOKEN
-case "$CU_TOKEN" in *[^A-Za-z0-9_]*) printf 'Unexpected characters: nothing was saved.\n' ;; pk_?*) printf 'header = "Authorization: %s"\n' "$CU_TOKEN" > ~/.config/brane-clickup/clickup.curl ;; *) printf 'Not a personal API token: nothing was saved.\n' ;; esac
-unset CU_TOKEN
-chmod 600 ~/.config/brane-clickup/clickup.curl
+CU_TOKEN=; while [ -z "$CU_TOKEN" ]; do printf 'ClickUp personal API token (hidden), then Return: '; read -rs CU_TOKEN || break; printf '\n'; done
+case "$CU_TOKEN" in *[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*) printf 'Unexpected characters: nothing was saved.\n' ;; pk_?*) rm -f ~/.config/brane-clickup/clickup.curl && printf 'header = "Authorization: %s"\n' "$CU_TOKEN" >| ~/.config/brane-clickup/clickup.curl && chmod 600 ~/.config/brane-clickup/clickup.curl ;; *) printf 'Not a personal API token: nothing was saved.\n' ;; esac
+)
 ```
 
-After `read -rs CU_TOKEN`, the user pastes the token and presses Return;
-nothing is shown. In these lines:
+The user pastes the whole block and presses Return. When it asks for the
+token, the user pastes the token and presses Return; nothing is shown. The
+user never pastes the token before the block asks for it. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the token even in a shell that runs pasted lines one
+  at a time, such as macOS's bash 3.2; without them, `read` would take the
+  next pasted line as the token, and the token pasted afterwards would run
+  as a command, shown on the screen and kept in the shell history. They also
+  make the block a subshell, so the token and `umask 077` end with it, even
+  when Control-C stops it;
+- in the first line, `set +x +a` keeps a shell that traces its commands from
+  showing the token and one that exports every variable from handing it to
+  `rm` and `chmod`, and `unset` drops any variable of the same name, for this
+  block only;
+- the second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off job control
+  in the block and makes it ignore Control-Z: stopped at the prompt and
+  resumed with `fg`, it would show the token as it is pasted (with job control
+  on, as zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh
+  would refuse that trap and end the block before it asks); `trap - DEBUG`
+  drops a DEBUG trap that the block would inherit from a bash with `functrace`
+  or `extdebug` (bash-preexec can set them), which in bash 5.1 and 5.2 gives
+  the terminal back to the user's shell after `mkdir` and `chmod`, so the
+  block would still ask but stop in `read -rs`, and the token pasted would go
+  to the user's shell;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a
+  paste, while bash 3.2 may already be running the block, so that Return
+  does no harm;
+- `umask 077` makes the file that the block writes readable only by the user;
 - `read -rs` reads the token without showing it, so it appears neither on
   the screen nor in the shell history;
 - the `case` line writes the file only when the token holds nothing but
-  letters, digits and `_` and starts with `pk_`, because a quote, a
-  backslash or a space would break the header line and any other kind of
-  token would not work; otherwise it prints a message and saves nothing (on
-  a first setup the next `chmod` then fails; when replacing a token, the old
-  file stays as it was), and the user copies the token again (that every
-  ClickUp token passes this check is not verified);
+  letters, digits and `_` and starts with `pk_`, because a quote, a backslash
+  or a space would break the header line and any other kind of token would not
+  work; the letters are ASCII and listed one by one, because a range such as
+  `A-Z` can match accented letters in some shells and locales; otherwise it
+  prints a message and saves nothing (when replacing a token, the old file
+  stays as it was), and the user copies the token again (that every ClickUp
+  token passes this check is not verified);
 - `printf` is built into the shell (zsh and bash), so the token is in no
   program's command line;
-- the file holds exactly one line, `header = "Authorization: pk_..."` with
-  the token and no `Bearer`, as ClickUp's documentation shows it, which curl
-  reads with `-K`;
-- `unset CU_TOKEN` removes the token from the shell.
+- the file holds exactly one line, `header = "Authorization: pk_..."` with the
+  token and no `Bearer`, as ClickUp's documentation shows it, which curl reads
+  with `-K`;
+- `rm -f` first removes an old file, or a symbolic link in its place (such as
+  one into a synced folder of dotfiles), so the token is never written through
+  that link; `>|` writes the new file even when the shell's `noclobber` option
+  is set, and `chmod 600` keeps it readable only by the user. If removing or
+  writing the file fails, an error message shows why, and no token is saved.
 
 The token goes nowhere else: not into an environment variable for
 Branespace (such as `CLICKUP_API_TOKEN`), a URL, a command line, a prompt or

@@ -165,6 +165,48 @@ task's ID, pasted by the user in their own message.
   `printf`, never echoed, never in shell history and never in a command
   line. `README.md` and `skills/clickup/setup.md` carry the same numbered
   steps and the same terminal lines.
+- **Pasted setup block.** The token lines run in `(` and `)` (changed
+  2026-12-10, after the review of 2026-12-07): a shell without bracketed
+  paste, such as macOS's bash 3.2, otherwise gave `read` the next pasted line
+  and ran the token pasted afterwards as a command, on screen and into the
+  history. The parentheses also make the block a subshell, so the token and
+  `umask 077` end with it however it ends (bash and zsh skip the rest of a
+  brace group after Control-C), and its first line,
+  `set +x +a; unset CU_TOKEN`, keeps a shell that traces commands from showing
+  the token and one that exports every variable or already exports the name
+  from handing it to `rm` and `chmod`. Its second line,
+  `set +m; trap '' TSTP; trap - DEBUG`, turns off job control in the block and
+  makes it ignore Control-Z (added 2026-12-10, after reviews the same day): a
+  block stopped at the prompt and resumed with `fg` went on waiting in
+  `read -rs` with the terminal's echo back on, so a token pasted then showed
+  on the screen. `set +m` comes first because zsh with `POSIX_JOBS` leaves job
+  control on in the block, and then refuses the trap and ends the block before
+  it asks. `trap - DEBUG` drops a DEBUG trap inherited from a bash with
+  `functrace` or `extdebug` (bash-preexec can set them): in bash 5.1 and 5.2
+  (not 5.3) such a trap gave the terminal back to the user's shell after
+  `mkdir` and `chmod`, so the block still asked but `read -rs` was stopped
+  (SIGTTOU), and the token pasted then ran in the user's shell. In any bash,
+  the line also keeps such a trap from seeing the token, which `$_` holds once
+  the `printf` that saves it has run. The file is written with `rm -f`, then
+  `>|`, then `chmod 600`: an old file or a link in its place is removed rather
+  than written through, and `noclobber` does not stop the write. The token is
+  read in a loop that shows a prompt and asks again after an empty line, and
+  the user presses Return after pasting the block and pastes the token only
+  when asked: zsh with bracketed paste, the macOS default, waits for that
+  Return, while bash 3.2 runs a block that ends in a line break at once and
+  would otherwise take the Return as an empty token. The `case` line lists the
+  letters one by one: bash 3.2.57 under `en_US.UTF-8` accepts an accented
+  letter against a range such as `[^A-Za-z0-9_]`. `tests/test_setup.py` runs
+  the lines with fake tokens in bash and zsh, in the C locale and a UTF-8 one,
+  with `xtrace` and `allexport` on, under `noclobber` with an old file, a
+  read-only file, a link or a folder in the file's place, and pastes them on a
+  pseudo-terminal that acts like a terminal (bracketed-paste markers only
+  while the shell has turned that mode on, Return as CR) in bash without
+  bracketed paste (3.2 on macOS; also with a DEBUG trap under `functrace` or
+  `extdebug`), in zsh 5.9 with and without bracketed paste and with
+  `POSIX_JOBS`, with LF and CR line breaks and with and without the last one,
+  once pressing Control-Z at the prompt before pasting the token, and once
+  pressing Control-C after pasting it.
 - **Consistent documents.** `SKILL.md`, `commands.md`, `safety.md`,
   `setup.md`, `README.md`, `catalog.json` and this file agree. The tests
   check the command forms, the URLs and their values, the bodies and the
@@ -219,10 +261,12 @@ PYTHONPATH="$BRANESPACE_CORE" "$BRANESPACE_CORE/.venv/bin/python" -B -m unittest
 ```
 
 `BRANESPACE_CORE` names the Core checkout. Also run the suite on real Linux,
-for example in a `python:3.14-slim` container without network and with Core
-on `PYTHONPATH`. That image lacks PyYAML, so the three checks that use
-Core's YAML frontmatter parser skip there; the standard-library frontmatter
-check still runs. Tests read only this repository and Core's validators;
-none runs curl, contacts ClickUp or uses a token. Live checks are manual, by
-the user, with their own token and a disposable List. Report exactly what
-was and was not run, and on which systems.
+for example in a `python:3.14-slim` container without network and with Core on
+`PYTHONPATH`. That image lacks PyYAML, so the three checks that use Core's
+YAML frontmatter parser skip there; the standard-library frontmatter check
+still runs. Its bash does not widen a range to accented letters, so the check
+that shows what such a range lets through skips there too. Tests read only
+this repository and Core's validators; none runs curl, contacts ClickUp or
+uses a token. Live checks are manual, by the user, with their own token and a
+disposable List. Report exactly what was and was not run, and on which
+systems.
