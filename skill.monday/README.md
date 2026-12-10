@@ -26,7 +26,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1 and the monday.com
+Status: R&D candidate 0.2.1, written against curl 8.7.1 and the monday.com
 API documentation for version 2026-07. It has not been run against a live
 monday.com account; see [Limits](#limits-and-unverified-items).
 
@@ -147,32 +147,62 @@ variables can contain passwords: never paste them into a conversation.
 ### 4. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset MD_TOKEN
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-monday
 chmod 700 ~/.config/brane-monday
 umask 077
-read -rs MD_TOKEN
-case "$MD_TOKEN" in ''|*[^A-Za-z0-9._-]*) printf 'Unexpected characters: nothing was saved.\n' ;; *) printf 'header = "Authorization: %s"\n' "$MD_TOKEN" > ~/.config/brane-monday/monday.curl ;; esac
-unset MD_TOKEN
-chmod 600 ~/.config/brane-monday/monday.curl
+MD_TOKEN=; while [ -z "$MD_TOKEN" ]; do printf 'monday.com API token (hidden), then Return: '; read -rs MD_TOKEN || break; printf '\n'; done
+case "$MD_TOKEN" in ''|*[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) printf 'Unexpected characters: nothing was saved.\n' ;; *) rm -f ~/.config/brane-monday/monday.curl && printf 'header = "Authorization: %s"\n' "$MD_TOKEN" >| ~/.config/brane-monday/monday.curl && chmod 600 ~/.config/brane-monday/monday.curl ;; esac
+)
 ```
 
-After `read -rs MD_TOKEN`, paste the token and press Return; nothing is shown.
-`umask 077` makes new files readable only by you, until you close that
-terminal window. `read -rs` keeps the token off the screen and out of the
-shell history. The `case` line writes the file only when the token holds
-nothing but letters, digits, `.`, `_` and `-`, because a quote, a backslash or
-a space would break the header line; otherwise it prints a message and saves
-nothing (on a first setup the next `chmod` then fails; when replacing a token,
-the old file stays as it was), and you copy the token again (that every
-monday.com token passes this check is not verified). `printf` is built into
-the shell (zsh and bash), so the token is in no program's command line. The
-file holds exactly one line, `header = "Authorization: ..."` with the token
-and no `Bearer`, as monday.com's documentation shows it, which curl reads with
-`-K`, and no `API-Version` line, because the Agent's commands send the version
-themselves. `unset MD_TOKEN` removes the token from the shell. Never put the
-token anywhere else: not into an environment variable for Branespace (such as
-`MONDAY_API_TOKEN`), a URL, a command line, a prompt or a conversation. To
-replace the token later, run the same lines again.
+Paste the whole block and press Return. When it asks for the token, paste the
+token and press Return; nothing is shown. Never paste the token before the
+block asks for it. `(` and `)` make the shell read every line before it runs
+any of them, so `read -rs` waits for the token even in a shell that runs
+pasted lines one at a time, such as macOS's bash 3.2; without them, `read`
+would take the next pasted line as the token, and the token pasted afterwards
+would run as a command, shown on the screen and kept in the shell history.
+They also make the block a subshell, so the token and `umask 077` end with it,
+even if you press Control-C at the prompt. In its first line, `set +x +a`
+keeps a shell that traces its commands from showing the token and one that
+exports every variable from handing it to `rm` and `chmod`, and `unset` drops
+any variable of the same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG`, turns off job control in the block and
+makes it ignore Control-Z: stopped at the prompt and resumed with `fg`, it
+would show the token as you paste it. With job control on, as zsh leaves it in
+the block when its `POSIX_JOBS` option is set, zsh would refuse that trap and
+end the block before it asks. `trap - DEBUG` drops a DEBUG trap that the block
+would inherit from a bash with `functrace` or `extdebug` (bash-preexec can set
+them): in bash 5.1 and 5.2, such a trap gives the terminal back to your shell
+after `mkdir` and `chmod`, so the block would still ask but stop in
+`read -rs`, and the token you paste would go to your shell. The loop around
+`read -rs` asks again after an empty line: zsh, the default shell on macOS,
+waits for Return after a paste, while bash 3.2 may already be running the
+block, so that Return does no harm. `umask 077` makes the file that the block
+writes readable only by you. `read -rs` keeps the token off the screen and out
+of the shell history. The `case` line writes the file only when the token
+holds nothing but letters, digits, `.`, `_` and `-`, because a quote, a
+backslash or a space would break the header line; the letters are ASCII and
+listed one by one, because a range such as `A-Z` can match accented letters in
+some shells and locales. Otherwise it prints a message and saves nothing (when
+replacing a token, the old file stays as it was), and you copy the token again
+(that every monday.com token passes this check is not verified). `printf` is
+built into the shell (zsh and bash), so the token is in no program's command
+line. The file holds exactly one line, `header = "Authorization: ..."` with
+the token and no `Bearer`, as monday.com's documentation shows it, which curl
+reads with `-K`, and no `API-Version` line, because the Agent's commands send
+the version themselves. `rm -f` first removes an old file, or a symbolic link
+in its place (such as one into a synced folder of dotfiles), so the token is
+never written through that link; `>|` writes the new file even when your
+shell's `noclobber` option is set, and `chmod 600` keeps it readable only by
+you. If removing or writing the file fails, an error message shows why, and no
+token is saved. Never put the token anywhere else: not into an environment
+variable for Branespace (such as `MONDAY_API_TOKEN`), a URL, a command line, a
+prompt or a conversation. To replace the token later, run the same lines
+again.
 
 ### 5. Check it
 

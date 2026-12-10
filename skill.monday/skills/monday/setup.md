@@ -74,26 +74,54 @@ contain passwords: the user never pastes them into a conversation.
 ## 4. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset MD_TOKEN
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-monday
 chmod 700 ~/.config/brane-monday
 umask 077
-read -rs MD_TOKEN
-case "$MD_TOKEN" in ''|*[^A-Za-z0-9._-]*) printf 'Unexpected characters: nothing was saved.\n' ;; *) printf 'header = "Authorization: %s"\n' "$MD_TOKEN" > ~/.config/brane-monday/monday.curl ;; esac
-unset MD_TOKEN
-chmod 600 ~/.config/brane-monday/monday.curl
+MD_TOKEN=; while [ -z "$MD_TOKEN" ]; do printf 'monday.com API token (hidden), then Return: '; read -rs MD_TOKEN || break; printf '\n'; done
+case "$MD_TOKEN" in ''|*[^ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) printf 'Unexpected characters: nothing was saved.\n' ;; *) rm -f ~/.config/brane-monday/monday.curl && printf 'header = "Authorization: %s"\n' "$MD_TOKEN" >| ~/.config/brane-monday/monday.curl && chmod 600 ~/.config/brane-monday/monday.curl ;; esac
+)
 ```
 
-After `read -rs MD_TOKEN`, the user pastes the token and presses Return;
-nothing is shown. In these lines:
+The user pastes the whole block and presses Return. When it asks for the
+token, the user pastes the token and presses Return; nothing is shown. The
+user never pastes the token before the block asks for it. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
-- `read -rs` reads the token without showing it, so it appears neither on
-  the screen nor in the shell history;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the token even in a shell that runs pasted lines one at
+  a time, such as macOS's bash 3.2; without them, `read` would take the next
+  pasted line as the token, and the token pasted afterwards would run as a
+  command, shown on the screen and kept in the shell history. They also make
+  the block a subshell, so the token and `umask 077` end with it, even when
+  Control-C stops it;
+- in the first line, `set +x +a` keeps a shell that traces its commands from
+  showing the token and one that exports every variable from handing it to
+  `rm` and `chmod`, and `unset` drops any variable of the same name, for this
+  block only;
+- the second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off job control
+  in the block and makes it ignore Control-Z: stopped at the prompt and
+  resumed with `fg`, it would show the token as it is pasted (with job control
+  on, as zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh
+  would refuse that trap and end the block before it asks); `trap - DEBUG`
+  drops a DEBUG trap that the block would inherit from a bash with `functrace`
+  or `extdebug` (bash-preexec can set them), which in bash 5.1 and 5.2 gives
+  the terminal back to the user's shell after `mkdir` and `chmod`, so the
+  block would still ask but stop in `read -rs`, and the token pasted would go
+  to the user's shell;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm;
+- `umask 077` makes the file that the block writes readable only by the user;
+- `read -rs` reads the token without showing it, so it appears neither on the
+  screen nor in the shell history;
 - the `case` line writes the file only when the token holds nothing but
   letters, digits, `.`, `_` and `-`, because a quote, a backslash or a space
-  would break the header line; otherwise it prints a message and saves
-  nothing (on a first setup the next `chmod` then fails; when replacing a
+  would break the header line; the letters are ASCII and listed one by one,
+  because a range such as `A-Z` can match accented letters in some shells and
+  locales; otherwise it prints a message and saves nothing (when replacing a
   token, the old file stays as it was), and the user copies the token again
   (that every monday.com token passes this check is not verified);
 - `printf` is built into the shell (zsh and bash), so the token is in no
@@ -102,7 +130,11 @@ nothing is shown. In these lines:
   token and no `Bearer`, as monday.com's documentation shows it, which curl
   reads with `-K`, and no `API-Version` line, because the Agent's commands
   send the version themselves;
-- `unset MD_TOKEN` removes the token from the shell.
+- `rm -f` first removes an old file, or a symbolic link in its place (such as
+  one into a synced folder of dotfiles), so the token is never written through
+  that link; `>|` writes the new file even when the shell's `noclobber` option
+  is set, and `chmod 600` keeps it readable only by the user. If removing or
+  writing the file fails, an error message shows why, and no token is saved.
 
 The token goes nowhere else: not into an environment variable for
 Branespace (such as `MONDAY_API_TOKEN`), a URL, a command line, a prompt or
