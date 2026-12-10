@@ -1,7 +1,7 @@
 {
   "id": "ai.branespace.skill.notion",
   "name": "Notion (curl)",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "skill",
   "entrypoints": {},
   "capabilities": {"provides": [], "requires": []},

@@ -87,28 +87,61 @@ contain passwords: the user never pastes them into a conversation.
 ## 5. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset NT_TOKEN
+set +m; trap '' TSTP; trap - DEBUG
 mkdir -p -m 700 ~/.config/brane-notion
 chmod 700 ~/.config/brane-notion
 umask 077
-read -rs NT_TOKEN
-printf 'header = "Authorization: Bearer %s"\n' "$NT_TOKEN" > ~/.config/brane-notion/notion.curl
-unset NT_TOKEN
-chmod 600 ~/.config/brane-notion/notion.curl
+NT_TOKEN=; while [ -z "$NT_TOKEN" ]; do printf 'Notion token (hidden), then Return: '; read -rs NT_TOKEN || break; printf '\n'; done
+[ -n "$NT_TOKEN" ] && rm -f ~/.config/brane-notion/notion.curl && printf 'header = "Authorization: Bearer %s"\n' "$NT_TOKEN" >| ~/.config/brane-notion/notion.curl && chmod 600 ~/.config/brane-notion/notion.curl
+)
 ```
 
-After `read -rs NT_TOKEN`, the user pastes the token and presses Return;
-nothing is shown. In these lines:
+The user pastes the whole block and presses Return. When it asks for the
+token, the user pastes the token and presses Return; nothing is shown. The
+user never pastes the token before the block asks for it. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
-- `read -rs` reads the token without showing it, so it appears neither on
-  the screen nor in the shell history;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the token even in a shell that runs pasted lines one at
+  a time, such as macOS's bash 3.2; without them, `read` would take the next
+  pasted line as the token, and the token pasted afterwards would run as a
+  command, shown on the screen and kept in the shell history. They also make
+  the block a subshell, so the token and `umask 077` end with it, even when
+  Control-C stops it;
+- in the first line, `set +x +a` keeps a shell that traces its commands from
+  showing the token and one that exports every variable from handing it to
+  `rm` and `chmod`, and `unset` drops any variable of the same name, for this
+  block only;
+- the second line, `set +m; trap '' TSTP; trap - DEBUG`, turns off job control
+  in the block and makes it ignore Control-Z: stopped at the prompt and
+  resumed with `fg`, it would show the token as it is pasted (with job control
+  on, as zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh
+  would refuse that trap and end the block before it asks); `trap - DEBUG`
+  drops a DEBUG trap that the block would inherit from a bash with `functrace`
+  or `extdebug` (bash-preexec can set them), which in bash 5.1 and 5.2 gives
+  the terminal back to the user's shell after `mkdir` and `chmod`, so the
+  block would still ask but stop in `read -rs`, and the token pasted would go
+  to the user's shell;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm;
+- `umask 077` makes the file that the block writes readable only by the user;
+- `read -rs` reads the token without showing it, so it appears neither on the
+  screen nor in the shell history;
 - `printf` is built into the shell (zsh and bash), so the token is in no
   program's command line;
 - the file holds exactly one line, `header = "Authorization: Bearer ntn_..."`,
   which curl reads with `-K`, and no `Notion-Version` line, because the
   Agent's commands send the version themselves;
-- `unset NT_TOKEN` removes the token from the shell.
+- nothing is written without a token, so Control-D at the prompt leaves an old
+  file as it was; `rm -f` first removes an old file, or a symbolic link in its
+  place (such as one into a synced folder of dotfiles), so the token is never
+  written through that link; `>|` writes the new file even when the shell's
+  `noclobber` option is set, and `chmod 600` keeps it readable only by the
+  user. If removing or writing the file fails, an error message shows why, and
+  no token is saved.
 
 The token goes nowhere else: not into an environment variable for
 Branespace (such as `NOTION_API_KEY`), a URL, a command line, a prompt or a
