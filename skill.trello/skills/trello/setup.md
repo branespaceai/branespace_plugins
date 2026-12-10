@@ -212,9 +212,10 @@ config: /Users/alice/.config/brane-trello/trello.curl
   `-`, never `.` or `..`, the last of them `curl`. It refuses a curl under
   `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`,
   `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`, `/run/lock`,
-  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
-  top-level folder whose name starts with a dot, such as `/.vol`, which other
-  accounts or removable disks can fill or which lead into such folders.
+  `/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore`, in any
+  letter case, or a top-level folder whose name starts with a dot, such as
+  `/.vol`, which other accounts or removable disks can fill or which lead into
+  such folders.
 - `config` is the full path of the key file, in the user's home folder,
   without `~`: `/Users/NAME/.config/brane-trello/trello.curl` on macOS or
   `/home/NAME/.config/brane-trello/trello.curl` on Linux, so that the

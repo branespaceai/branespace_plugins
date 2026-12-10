@@ -163,14 +163,15 @@ TOKEN_PROMPT = "Trello token (hidden), then Return: "
 # runs any line, so `read` waits for the key even in a shell that runs pasted lines one at a time,
 # such as macOS's bash 3.2 without bracketed paste. The block is a subshell, so the values and the
 # umask end with it however it ends, Control-C included (zsh skips the rest of a brace group then),
-# and its first line turns off tracing and exporting and drops variables of the same names. Each value is read in a loop that shows its
-# prompt and asks again after an empty line, so the Return that the user presses after pasting the
-# block is harmless whether or not the shell is already running it. The key and the token are read
-# without echo, checked, and written by the shell's own printf, so they are in no command line, no
-# history and no other process's argv. `rm -f` first removes an old key file, or a link in its
-# place, so that the new file is a regular file that `umask 077` creates readable only by the
-# user; `>|` writes it even when the shell's noclobber option is set. If removing, writing or
-# `chmod` fails, the name is cleared, so the last line reports that nothing was saved.
+# and its first line turns off tracing and exporting and drops variables of the same names. Each
+# value is read in a loop that shows its prompt and asks again after an empty line, so the Return
+# that the user presses after pasting the block is harmless whether or not the shell is already
+# running it. The key and the token are read without echo, checked, and written by the shell's own
+# printf, so they are in no command line, no history and no other process's argv. `rm -f` first
+# removes an old key file, or a link in its place, so that the new file is a regular file that
+# `umask 077` creates readable only by the user; `>|` writes it even when the shell's noclobber
+# option is set. If removing, writing or `chmod` fails, the name is cleared, so the last line
+# reports that nothing was saved.
 KEY_LINES = (
     "(",
     "set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE",

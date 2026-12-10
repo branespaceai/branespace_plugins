@@ -150,6 +150,9 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
     pid, fd = pty.fork()
     if pid == 0:  # The child becomes the shell.
         try:
+            # As a terminal does: a runner that ignores SIGINT (nohup, a background job) would
+            # pass that on, and bash would then ignore Control-C.
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
             os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)
@@ -216,10 +219,9 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
         # Each step returns at the first state that never comes.
         if not settle("line editor", editing):
             return
-        if prelude:
-            if not (send("prelude", prelude.encode() + b"\r")
-                    and settle("line editor after the prelude", editing)):
-                return
+        if prelude and not (send("prelude", prelude.encode() + b"\r")
+                            and settle("line editor after the prelude", editing)):
+            return
         if not (paste("paste the block", block) and settle("pasted block", lambda: True)
                 and send("Return after the block", b"\r")):
             return

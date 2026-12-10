@@ -205,18 +205,18 @@
   absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`,
   `/mnt`, `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`,
   `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-  `/Library/AppStore` or a top-level folder whose name starts with a dot,
-  followed by the byte-exact prefix `-q --proto =https --proto-redir =https
-  --max-redirs 0 -sS --fail-with-body --max-time 60 --max-filesize 700000 -K
-  CONFIG`, with `-q` first and every prefix option once. CONFIG is the user's
-  file, `/Users/NAME` or `/home/NAME` followed directly by
-  `/.config/brane-trello/trello.curl`, never `/Users/Shared`. The last
-  argument is the only URL: `https://api.trello.com/1/` and one documented
-  route with its query exactly as shown. The only other options are one
-  `--json` body for a write, after `-X PUT` for an update or an archive. No
-  `NAME=value` environment arguments, shells, pipes or second commands. Every
-  character outside the texts is plain ASCII, since the approval dialog shows
-  look-alike letters as they are.
+  `/Library/AppStore`, in any letter case, or a top-level folder whose name
+  starts with a dot, followed by the byte-exact prefix `-q --proto =https
+  --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 60
+  --max-filesize 700000 -K CONFIG`, with `-q` first and every prefix option
+  once. CONFIG is the user's file, `/Users/NAME` or `/home/NAME` followed
+  directly by `/.config/brane-trello/trello.curl`, never `/Users/Shared`. The
+  last argument is the only URL: `https://api.trello.com/1/` and one
+  documented route with its query exactly as shown. The only other options are
+  one `--json` body for a write, after `-X PUT` for an update or an archive.
+  No `NAME=value` environment arguments, shells, pipes or second commands.
+  Every character outside the texts is plain ASCII, since the approval dialog
+  shows look-alike letters as they are.
 - **Bodies.** Each body is compact JSON with the documented keys in the
   documented order, each once; non-ASCII characters are written as they
   are, never as `\u` escapes. Names have 1 to 200 characters, texts 1 to
