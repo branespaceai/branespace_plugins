@@ -165,6 +165,7 @@ def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, 
     pid, fd = pty.fork()
     if pid == 0:  # The child becomes the shell.
         try:
+            signal.signal(signal.SIGINT, signal.SIG_DFL)  # as a terminal starts its shell
             os.execve(argv[0], argv, environment)
         finally:
             os._exit(127)

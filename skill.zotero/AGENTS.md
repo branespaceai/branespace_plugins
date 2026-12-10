@@ -169,18 +169,19 @@ tags:
   absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`,
   `/mnt`, `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`,
   `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-  `/Library/AppStore` or a top-level folder whose name starts with a dot,
-  followed by one of two byte-exact prefixes with `-q` first and every option
-  once: LOCAL, `-q --proto =http --proto-redir =http --max-redirs 0 -sS
-  --fail-with-body --max-time 60 --max-filesize 700000`, and WEB, the same
-  with `=https` and then `-K CONFIG`. CONFIG is the user's file, `/Users/NAME`
-  or `/home/NAME` followed directly by `/.config/brane-zotero/zotero.curl`,
-  never `/Users/Shared`. The last argument is the only URL: after LOCAL,
-  `http://127.0.0.1:23119/api/` and one documented route; after WEB,
-  `https://api.zotero.org/` and one documented route; each with its query
-  exactly as shown. No other option, no `NAME=value` environment argument,
-  shell, pipe or second command. Every character is plain ASCII, since the
-  approval dialog shows look-alike letters as they are.
+  `/Library/AppStore`, in any letter case, or a top-level folder whose name
+  starts with a dot, followed by one of two byte-exact prefixes with `-q`
+  first and every option once: LOCAL, `-q --proto =http --proto-redir =http
+  --max-redirs 0 -sS --fail-with-body --max-time 60 --max-filesize 700000`,
+  and WEB, the same with `=https` and then `-K CONFIG`. CONFIG is the user's
+  file, `/Users/NAME` or `/home/NAME` followed directly by
+  `/.config/brane-zotero/zotero.curl`, never `/Users/Shared`. The last
+  argument is the only URL: after LOCAL, `http://127.0.0.1:23119/api/` and one
+  documented route; after WEB, `https://api.zotero.org/` and one documented
+  route; each with its query exactly as shown. No other option, no
+  `NAME=value` environment argument, shell, pipe or second command. Every
+  character is plain ASCII, since the approval dialog shows look-alike letters
+  as they are.
 - **The key stays on its route.** `-K` appears only in the WEB prefix, which
   goes only with `https://api.zotero.org/`; no form reads `/keys/`.
 - **Outcomes.** Exit code 2, 6, 7, 26, 35, 60, 126 or 127 or launch failed

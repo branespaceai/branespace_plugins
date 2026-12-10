@@ -222,7 +222,7 @@ class SkillRuleTests(unittest.TestCase):
         paths = self.item(4)
         self.assertIn("USER_ID is 1 to 10 digits, not starting with `0`", paths)
         folders = (", ".join(f"`{folder}`" for folder in SHARED_FOLDERS)
-                   + " or a top-level folder whose name starts with a dot")
+                   + ", in any letter case, or a top-level folder whose name starts with a dot")
         self.assertIn(f"CURL is never under {folders}", paths)
         self.assertIn("CONFIG is `/Users/` on macOS or `/home/` on Linux, then the name of the "
                       "user's home folder", paths)
@@ -234,10 +234,18 @@ class SkillRuleTests(unittest.TestCase):
         self.assertIn("The absolute path of the user's file: `/Users/NAME` or `/home/NAME`, the "
                       "user's home folder, followed directly by "
                       "`/.config/brane-zotero/zotero.curl`", rows["| `CONFIG`"])
-        # The policy refuses every listed folder and accepts only the two home folders.
+        # The policy refuses every listed folder in any letter case (macOS's disks usually ignore
+        # it, so `/TMP` is `/tmp`), but not a folder whose name only begins like one, and accepts
+        # only the two home folders.
         for folder in (*SHARED_FOLDERS, "/.vol"):
-            with self.assertRaises(AssertionError, msg=folder):
-                classify(request("LOCAL", "GROUPS", curl=f"{folder}/bin/curl"))
+            for spelled in (folder, folder.lower(), folder.upper()):
+                with self.assertRaises(AssertionError, msg=spelled):
+                    classify(request("LOCAL", "GROUPS", curl=f"{spelled}/bin/curl"))
+        for curl in ("/mntdata/bin/curl", "/networks/curl", "/Networking/curl", "/netbsd/curl", "/procfs/curl",
+                     "/proc2/curl", "/tmpfs/curl", "/media2/curl", "/devices/curl", "/variable/curl",
+                     "/privatebin/curl", "/Volumes2/curl"):
+            self.assertEqual(classify(request("LOCAL", "GROUPS", curl=curl)), ("LOCAL", "GROUPS"),
+                             curl)
         for home in ("/Users/alice", "/home/alice"):
             config = f"{home}/.config/brane-zotero/zotero.curl"
             self.assertEqual(classify(request("WEB", "GROUPS", curl="/usr/bin/curl", config=config,
