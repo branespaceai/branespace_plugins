@@ -82,6 +82,12 @@ class AcceptedTests(unittest.TestCase):
                      "/home/linuxbrew/.linuxbrew/bin/curl", "/Users/alice/bin/curl"):
             self.assertEqual(classify(request(FREE, FREE_API + "v2/usage", curl=curl)),
                              "check usage")
+        # A folder whose name only begins like a refused one is not refused.
+        for curl in ("/mntdata/bin/curl", "/networks/curl", "/Networking/curl", "/netbsd/curl", "/procfs/curl",
+                     "/proc2/curl", "/tmpfs/curl", "/media2/curl", "/devices/curl", "/variable/curl",
+                     "/privatebin/curl", "/Volumes2/curl"):
+            self.assertEqual(classify(request(FREE, FREE_API + "v2/usage", curl=curl)),
+                             "check usage", curl)
         for config in ("/Users/a.b-c_d/.config/brane-deepl/free.curl",
                        "/home/x/.config/brane-deepl/free.curl"):
             self.assertEqual(classify(request(config, FREE_API + "v2/usage")), "check usage")
@@ -197,8 +203,11 @@ class RefusedTests(unittest.TestCase):
 
     def test_every_document_names_the_refused_folders(self) -> None:
         # SKILL.md, commands.md, setup.md, README.md and AGENTS.md list the folders that CURL is
-        # never under, in the same order; the policy refuses each of them in any case.
-        pattern = re.compile(r"under (`/tmp`.*?) or a top-level folder whose name starts with a dot")
+        # never under, in the same order and in any letter case, as the policy refuses them: macOS's
+        # disks usually ignore letter case, so `/TMP` is `/tmp`.
+        pattern = re.compile(
+            r"under (`/tmp`.*?), in any letter case, or a top-level folder whose name starts with a dot"
+        )
         for path in (SKILL_MD, COMMANDS_MD, SETUP_MD, README_MD, AGENTS_MD):
             (listed,) = pattern.findall(normalized(read_text(path)))
             self.assertEqual(tuple(re.findall(r"`([^`]+)`", listed)), CURL_REFUSED_FOLDERS,

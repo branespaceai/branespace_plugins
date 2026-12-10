@@ -275,11 +275,11 @@ config: /Users/alice/.config/brane-deepl/free.curl
 `curl` is the output of `command -v curl`. The skill refuses a curl under
 `/tmp`, `/private`, `/var`, `/dev`, `/proc`, `/mnt`, `/Volumes`,
 `/System/Volumes`, `/Network`, `/net`, `/media`, `/run/media`, `/run/lock`,
-`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore` or a
-top-level folder whose name starts with a dot, such as `/.vol`, which other
-accounts or removable disks can fill or which lead into such folders. `config`
-is the full path of the key file that step 4 named, in your home folder,
-without `~`: `/Users/NAME/.config/brane-deepl/free.curl` or
+`/run/shm`, `/Users/Shared`, `/Library/Caches`, `/Library/AppStore`, in any
+letter case, or a top-level folder whose name starts with a dot, such as
+`/.vol`, which other accounts or removable disks can fill or which lead into
+such folders. `config` is the full path of the key file that step 4 named, in
+your home folder, without `~`: `/Users/NAME/.config/brane-deepl/free.curl` or
 `/Users/NAME/.config/brane-deepl/pro.curl` on macOS, or the same under
 `/home/NAME` on Linux, so that the approval dialog shows the real file; the
 skill accepts no other place. The message holds no key, only the two paths.

@@ -127,18 +127,19 @@
   absolute path, never under `/tmp`, `/private`, `/var`, `/dev`, `/proc`,
   `/mnt`, `/Volumes`, `/System/Volumes`, `/Network`, `/net`, `/media`,
   `/run/media`, `/run/lock`, `/run/shm`, `/Users/Shared`, `/Library/Caches`,
-  `/Library/AppStore` or a top-level folder whose name starts with a dot,
-  followed by the byte-exact prefix `-q --proto =https --proto-redir =https
-  --max-redirs 0 -sS --fail-with-body --max-time 60 --max-filesize 700000 -K
-  CONFIG`, with `-q` first and every prefix option once. CONFIG is the user's
-  file, `/Users/NAME` or `/home/NAME` followed directly by
-  `/.config/brane-deepl/free.curl` or `/.config/brane-deepl/pro.curl`, never
-  `/Users/Shared`. The last argument is the only URL:
-  `https://api-free.deepl.com/` for `free.curl` or `https://api.deepl.com/`
-  for `pro.curl`, followed by one documented route. The only other option is
-  one `--json` body for a translation. No `NAME=value` environment arguments,
-  shells, pipes or second commands. Every character outside the texts is plain
-  ASCII, since the approval dialog shows look-alike letters as they are.
+  `/Library/AppStore`, in any letter case, or a top-level folder whose name
+  starts with a dot, followed by the byte-exact prefix `-q --proto =https
+  --proto-redir =https --max-redirs 0 -sS --fail-with-body --max-time 60
+  --max-filesize 700000 -K CONFIG`, with `-q` first and every prefix option
+  once. CONFIG is the user's file, `/Users/NAME` or `/home/NAME` followed
+  directly by `/.config/brane-deepl/free.curl` or
+  `/.config/brane-deepl/pro.curl`, never `/Users/Shared`. The last argument is
+  the only URL: `https://api-free.deepl.com/` for `free.curl` or
+  `https://api.deepl.com/` for `pro.curl`, followed by one documented route.
+  The only other option is one `--json` body for a translation. No
+  `NAME=value` environment arguments, shells, pipes or second commands. Every
+  character outside the texts is plain ASCII, since the approval dialog shows
+  look-alike letters as they are.
 - **Body.** The translation body is compact JSON with the keys `text`,
   optional `source_lang`, `target_lang`, optional `formality` and
   `show_billed_characters`, in that order, each once. `text` holds 1 to 10
