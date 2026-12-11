@@ -137,54 +137,116 @@ conversation.
 ```sh
 (
 set +x +a; unset ZOTERO_KEY ZOTERO_FILE
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-zotero
 chmod 700 ~/.config/brane-zotero
 umask 077
-ZOTERO_KEY=; while [ -z "$ZOTERO_KEY" ]; do printf 'Zotero API key (hidden), then Return: '; read -rs ZOTERO_KEY || break; printf '\n'; done
-case "$ZOTERO_KEY" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) ZOTERO_FILE= ;; *) ZOTERO_FILE=zotero.curl ;; esac
-[ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_FILE=
-[ -n "$ZOTERO_FILE" ] && rm -f ~/.config/brane-zotero/"$ZOTERO_FILE" && printf 'header = "Zotero-API-Key: %s"\n' "$ZOTERO_KEY" >| ~/.config/brane-zotero/"$ZOTERO_FILE" && chmod 600 ~/.config/brane-zotero/"$ZOTERO_FILE" || ZOTERO_FILE=
+ZOTERO_KEY= ZOTERO_FILE=
+while [ -z "$ZOTERO_KEY" ]; do
+  printf 'Zotero API key (hidden), then Return: '
+  read -rs ZOTERO_KEY || { ZOTERO_KEY=; break; }
+  printf '\n'
+  case "$ZOTERO_KEY" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) ZOTERO_KEY= ;; esac
+  [ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_KEY=
+done
+trap - TSTP
+[ -n "$ZOTERO_KEY" ] && ZOTERO_FILE=zotero.curl
+[ -n "$ZOTERO_FILE" ] && command rm -f ~/.config/brane-zotero/"$ZOTERO_FILE" && printf 'header = "Zotero-API-Key: %s"\n' "$ZOTERO_KEY" >| ~/.config/brane-zotero/"$ZOTERO_FILE" && chmod 600 ~/.config/brane-zotero/"$ZOTERO_FILE" || ZOTERO_FILE=
 printf 'Zotero key file: %s\n' "${ZOTERO_FILE:-none; nothing was saved}"
 )
 ```
 
-For the web route only. The user pastes the whole block and presses Return.
-When it asks for the key, with `Zotero API key (hidden), then Return:`, the
-user pastes the key and presses Return; nothing is shown while they do. The
-user never pastes the key before the block asks for it. In these lines:
+For the web route only. The block is for bash or zsh: in ksh93, for one,
+`read -s` does not hide the key: the terminal shows it, and it is saved to the
+shell history, so in another shell the user starts bash or zsh first. The user
+pastes the whole block and presses Return. When it asks for the key, with
+`Zotero API key (hidden), then Return:`, the user pastes the key and presses
+Return; nothing is shown while they do. The user never pastes the key before
+the block asks for it. Control-Z does nothing at the prompt; Control-C cancels
+the block, and nothing is saved. In these lines:
 
 - `(` and `)` make the shell read every line before it runs any of them, so no
   line of the block is taken as the key. They also run the block in a
   subshell, so the key and `umask 077` end with the block, even if the user
   presses Control-C at the prompt;
 - some shells, such as macOS's bash 3.2, run a pasted block at once, and
-  others, such as zsh with bracketed paste, wait for Return. The `while`
-  line therefore asks for the key with a visible prompt and asks again after
-  an empty line: the Return after the paste is never taken as the key, and
-  the key is never pasted at the shell's own prompt, where the shell would
-  show it and keep it in its history;
+  others, such as zsh with bracketed paste, wait for Return. The `while` loop
+  therefore asks for the key with a visible prompt and asks again after an
+  empty line: the Return after the paste is never taken as the key, and the
+  key is never pasted at the shell's own prompt, where the shell would show it
+  and keep it in its history. Control-D ends the loop and drops what was
+  pasted, so nothing is saved and an old key file stays as it was. When bash's
+  `TMOUT`, which some servers set, ends the wait for the key, the loop ends
+  the same way, and the block says that nothing was saved: the user pastes the
+  block again before the key, which would otherwise go to the shell, shown and
+  kept in its history. If bash's `TMOUT` ended the wait after the user had
+  pasted the key but before pressing Return, the key is now on the shell's
+  command line, shown: the user presses Control-C, not Return, to drop it
+  (Control-U would keep it in the shell's kill ring, from which Control-Y
+  brings it back), then pastes the block again;
 - `set +x +a` keeps a shell that traces its commands from showing the key and
   one that exports every variable from handing it to `rm` and `chmod`, and
   `unset` drops any variable of the same names, for this block only;
   `umask 077` makes the files it creates readable only by the user;
+- `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0` acts in the block only: it
+  turns off job control in the block, makes Control-Z do nothing while the
+  block waits (stopped there and resumed with `fg`, the block would keep
+  waiting while the terminal showed what is pasted, the key included), drops a
+  DEBUG trap that the block inherited, and turns off core files for the block
+  and the commands it runs. Without it, in zsh with its `POSIX_JOBS` option
+  set, the block would show its prompt and end at once, saving nothing,
+  because `read` fails there; in bash 5.1 and 5.2 with a DEBUG trap and its
+  `set -T` or `extdebug` option, that trap would hand the terminal back to the
+  shell after the block's `mkdir` and `chmod`, and the block would show its
+  prompt but stop in `read -rs`. Either way, a key pasted then would go to the
+  shell, which would show it and keep it in its history. And where the user's
+  shell has core files turned on, such as with `ulimit -c unlimited`,
+  Control-\ while the block runs would end it and could leave a core file, in
+  the current folder or wherever the system keeps them: a copy of the block's
+  memory, the key included once it is read;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
-- the `case` line and the length line write nothing unless the key is
-  exactly 24 characters long and holds only the ASCII letters and digits
-  that the `case` line lists: a quote, a backslash or a space would break
-  the file's quoted line. The letters are spelled out one by one because
-  macOS's bash lets a range such as `A-Z` match accented letters too.
-  Zotero's server makes every key from 24 ASCII letters and digits (its
-  source code); a key of another form is refused;
+- the `case` line and the length line in the loop take a key exactly 24
+  characters long that holds only the ASCII letters and digits that the `case`
+  line lists, and the loop asks again after other values, such as a `fg` typed
+  at the prompt out of habit or the lines of the block pasted a second time,
+  so none of them runs in the shell. A quote, a backslash or a space would
+  break the file's quoted line. The letters are spelled out one by one because
+  macOS's bash lets a range such as `A-Z` match accented letters too. Zotero's
+  server makes every key from 24 ASCII letters and digits (its source code); a
+  key of another form is asked for again. One exception, in the locales tried:
+  in bash with its `nocasematch` option set and a UTF-8 locale, the `case`
+  line also lets through the Kelvin sign and the capital I with a dot above,
+  which bash takes for k and i. No Zotero key holds either, and neither breaks
+  the file's line;
+- `trap - TSTP`, right after the loop, gives Control-Z back once the key is
+  read: it then stops the block, and `fg` resumes it. zsh runs `rm` and
+  `chmod` with Control-Z at its default, so with Control-Z still ignored in
+  the block, Control-Z would stop either of them and leave the block waiting
+  for it until Control-C. Apart from that, in zsh 5.9 the block now and then
+  does not come back after that `fg`, a fault in zsh itself: Control-C ends it
+  then. By then the block has removed the key file it was replacing, if any,
+  and may or may not have written the new one, so the user runs the block
+  again;
+- the line after it names `zotero.curl` only once a key was read, so nothing
+  is written after Control-D;
+- `ZOTERO_KEY= ZOTERO_FILE=`, before the loop, starts both names empty, so the
+  lines after the loop also work in a shell with `set -u`, which stops at a
+  name that was never set: without `ZOTERO_FILE=` there, a block that read no
+  key would stop with an error before its last line, and the user's shell, if
+  it also has `set -e`, would exit;
 - `printf` is built into the shell (zsh and bash), so the key is in no
   program's command line;
 - the file holds exactly one line, `header = "Zotero-API-Key: ..."`, the
   header that Zotero's documentation recommends, which curl reads with `-K`;
-- `rm -f` first removes an old key file, or a symbolic link in its place,
-  so that the new file is a regular file that `umask 077` creates readable
-  only by the user; `>|` writes it even when the shell's `noclobber`
+- `command rm -f` first removes an old key file, or a symbolic link in its
+  place, so that the new file is a regular file that `umask 077` creates
+  readable only by the user; `>|` writes it even when the shell's `noclobber`
   option is set; and if removing it, writing it or `chmod 600` fails,
-  `ZOTERO_FILE=` clears the name;
+  `ZOTERO_FILE=` clears the name. `command` runs the `rm` program itself, not
+  an alias or function of the same name that the user's shell may have, such
+  as one that moves files to a trash folder, which would keep the old key file
+  there;
 - the last `printf` names the file written, or says that nothing was saved.
 
 The lines hold no `!`, which zsh, the default shell on macOS, reads as a

@@ -139,31 +139,53 @@ KEY_LENGTH = 24
 # The visible prompt of the key line.
 KEY_PROMPT = "Zotero API key (hidden), then Return: "
 # Written in one block, in this order, inside `(` and `)`: the shell reads the whole block before it
-# runs any line, so no line of the block is taken as the key. Some shells run a pasted block at
-# once (macOS's bash 3.2, which has no bracketed paste), others wait for Return (zsh with bracketed
-# paste, the macOS default), so the user pastes the block and presses Return, and the `while` line
+# runs any line, so no line of the block is taken as the key. Some shells run a pasted block at once
+# (macOS's bash 3.2, which has no bracketed paste), others wait for Return (zsh with bracketed
+# paste, the macOS default), so the user pastes the block and presses Return, and the `while` loop
 # asks for the key with a visible prompt and asks again after an empty line: that Return is never
 # taken as the key, and the key is never pasted at the shell's own prompt, where the shell would
-# show it and keep it in its history. The key is read without echo, checked, and written by the
-# shell's own printf, so it is in no command line, no history and no other process's argv. `rm -f`
-# first removes an old key file, or a link in its place, so that the new file is a regular file
-# that `umask 077` creates readable only by the user; `>|` writes it even when the shell's
-# noclobber option is set. If removing, writing or `chmod` fails, the name is cleared, so the last
-# line reports that nothing was saved. The block is a subshell, so the key and the umask end with
-# it however it ends, Control-C included (zsh skips the rest of a brace group then), and its first
-# line turns off tracing and exporting and drops variables of the same names.
+# show it and keep it in its history. The loop also asks again after any line that is not 24 ASCII
+# letters and digits (but for two characters that bash's nocasematch lets through as k and i; see
+# AGENTS.md), so a `fg` typed at the prompt out of habit, or the block pasted again, is never taken
+# as the key and never runs in the shell; Control-D ends the loop and drops what was pasted, so
+# nothing is saved, and both names start empty before it, so the lines after it run under `set -u`
+# too, where an unset ZOTERO_FILE stopped the block before its report. The key is read without echo,
+# checked, and written by the shell's own printf, so it is in no command line, no history and no
+# other process's argv. `command rm -f` first removes an old key file, or a link in its place, so
+# that the new file is a regular file that `umask 077` creates readable only by the user, and
+# `command` skips an `rm` alias or function of the user's, such as a trash wrapper that would keep
+# the old key file; `>|` writes it even when the shell's noclobber option is set. If removing,
+# writing or `chmod` fails, the name is cleared, so the last line reports that nothing was saved.
+# The block is a subshell, so the key and the umask end with it however it ends, Control-C included
+# (zsh skips the rest of a brace group then), and its first line turns off tracing and exporting and
+# drops variables of the same names. Its second line turns off job control in the block, makes
+# Control-Z do nothing at the prompt (stopped there and resumed with `fg`, the block went on waiting
+# with the terminal's echo on), drops a DEBUG trap the block inherited, and turns off core files for
+# the block and the commands it runs. With zsh's POSIX_JOBS, the block showed its prompt and ended
+# at once, as `read` failed; with a DEBUG trap and the `set -T` or `extdebug` of bash 5.1 or 5.2,
+# the trap handed the terminal back to the shell after `mkdir` and `chmod`, and the block stopped in
+# `read -rs`; with core files on in the user's shell, Control-\ after the read ended the block with
+# a core file in the current folder that held the key. `trap - TSTP` gives Control-Z back once the
+# key is read: zsh runs `rm` and `chmod` with Control-Z at its default, so with it ignored in the
+# block, a stopped command left the block waiting without end.
 KEY_LINES = (
     "(",
     "set +x +a; unset ZOTERO_KEY ZOTERO_FILE",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    f"ZOTERO_KEY=; while [ -z \"$ZOTERO_KEY\" ]; do printf '{KEY_PROMPT}'; "
-    "read -rs ZOTERO_KEY || break; printf '\\n'; done",
-    f'case "$ZOTERO_KEY" in *[^{KEY_CHARACTERS}]*) ZOTERO_FILE= ;; '
-    "*) ZOTERO_FILE=zotero.curl ;; esac",
-    f"[ ${{#ZOTERO_KEY}} -eq {KEY_LENGTH} ] || ZOTERO_FILE=",
-    f'[ -n "$ZOTERO_FILE" ] && rm -f {CONFIG_HOME}/"$ZOTERO_FILE" && printf \''
+    "ZOTERO_KEY= ZOTERO_FILE=",
+    'while [ -z "$ZOTERO_KEY" ]; do',
+    f"  printf '{KEY_PROMPT}'",
+    "  read -rs ZOTERO_KEY || { ZOTERO_KEY=; break; }",
+    "  printf '\\n'",
+    f'  case "$ZOTERO_KEY" in *[^{KEY_CHARACTERS}]*) ZOTERO_KEY= ;; esac',
+    f"  [ ${{#ZOTERO_KEY}} -eq {KEY_LENGTH} ] || ZOTERO_KEY=",
+    "done",
+    "trap - TSTP",
+    '[ -n "$ZOTERO_KEY" ] && ZOTERO_FILE=zotero.curl',
+    f'[ -n "$ZOTERO_FILE" ] && command rm -f {CONFIG_HOME}/"$ZOTERO_FILE" && printf \''
     + HEADER_FORMAT
     + '\\n\' "$ZOTERO_KEY" >| '
     f'{CONFIG_HOME}/"$ZOTERO_FILE" && chmod 600 {CONFIG_HOME}/"$ZOTERO_FILE" || ZOTERO_FILE=',
@@ -178,7 +200,7 @@ USER_TERMINAL_LINES = frozenset(
         CURL_CHECK_LINE,
         LOCAL_CHECK_LINE,
         ENV_LINE,
-        *KEY_LINES,
+        *(line.strip() for line in KEY_LINES),
         FOLDER_CHECK_LINE,
         WEB_CHECK_LINE,
         REMOVE_LINE,
@@ -399,7 +421,9 @@ def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, routes, hosts, queries and schemes outside fences.
 
     `command -v`, `read -rs`, `ls -lL`, `ls -ld`, `rm -f`, `[ -n`, `mkdir -p -m` and `grep -oiE`
-    are commands the user runs in their own terminal, not curl options.
+    are commands the user runs in their own terminal, `read -s` is the ksh93 read that the setup
+    warns of, and `set -T`, `set -u`, `set -e` and `ulimit -c` are shell settings that the setup
+    names; none of them are curl options.
     """
     text = prose(text)
     # zotero.org's key page, where the user creates and deletes the key: no API route.
@@ -407,6 +431,8 @@ def forbidden_mentions(text: str) -> Counter:
     for command, plain in (
         ("command -v", "command"), ("read -rs", "read"), ("ls -lL", "ls"), ("ls -ld", "ls"),
         ("rm -f", "rm"), ("[ -n", "["), ("mkdir -p -m", "mkdir"), ("grep -oiE", "grep"),
+        ("set -T", "set"), ("set -u", "set"), ("set -e", "set"), ("ulimit -c", "ulimit"),
+        ("read -s", "read"),
     ):
         text = text.replace(command, plain)
     counted: Counter = Counter()

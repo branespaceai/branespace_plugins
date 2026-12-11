@@ -2,26 +2,20 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
-import select
 import shlex
 import shutil
-import signal
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
-from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from tests.policy import classify
+from tests.server import FORBIDDEN_BODY, Recorder, local_prefix_to, serve, system_curl
 from tests.support import (
     COMMANDS_MD,
     CONFIG_FILE,
@@ -56,6 +50,25 @@ from tests.support import (
     sh_lines,
     url,
 )
+from tests.terminal import (
+    BRACKETED,
+    CLEAN,
+    PASTE_MODE_OFF,
+    PASTE_MODE_ON,
+    TRAP_LOG,
+    WAITS,
+    bash_and_zsh,
+    core_files_can_be_turned_on,
+    core_files_land_here,
+    files_holding,
+    locales_to_try,
+    paste_on_a_pty,
+    printed_after_the_question,
+    pty_env,
+    pty_variants,
+    run_key_lines,
+    waiting_stand_in,
+)
 
 # Fake keys only, in the shape that Zotero's server makes, 24 ASCII letters and digits, built
 # from pieces so that no file holds a key-shaped run.
@@ -64,16 +77,18 @@ OTHER_KEY = "ZYXWVUTS" + "rqponmlk" + "98765432"
 DIGITS = "0123456789" * 2 + "0123"
 # Each value typed at `read -rs`, and the key it saves: `read` drops spaces around the line.
 SAVED = {KEY: KEY, OTHER_KEY: OTHER_KEY, DIGITS: DIGITS, "  " + KEY + "  ": KEY}
-# Values that would break the file's quoted line, or are not 24 characters long. The letters
-# outside A to Z are ones that a range such as A-Z matches in macOS's bash 3.2 under a UTF-8
-# locale: an accented letter, a sharp s and full-width letters. Each of those values is 24
-# characters long, so only the spelled-out class of the `case` line refuses it there.
+# Values that would break the file's quoted line, or are not 24 characters long, such as a
+# `fg` typed at the prompt out of habit. The letters outside A to Z are ones that a range such
+# as A-Z matches in macOS's bash 3.2 under a UTF-8 locale: an accented letter, a sharp s and
+# full-width letters. Each of those values is 24 characters long, so only the spelled-out class
+# of the `case` line refuses it there, as it does the Left arrow key pressed at the hidden
+# prompt, which puts ESC [ D into the line.
 REFUSED = (
     "", KEY[:23], KEY + "x", KEY[:12] + " " + KEY[12:23], KEY[:23] + '"', KEY[:23] + "\\",
     KEY[:23] + "'", KEY[:23] + "$", KEY[:19] + "$(id)", "`id`" + KEY[:20], KEY[:23] + "-",
-    KEY[:23] + ",", KEY[:23] + "\t",
+    KEY[:23] + ",", KEY[:23] + "\t", "fg",
     KEY[:23] + "\u00e9", "\u00c9" + KEY[:23], KEY[:10] + "\u00df" + KEY[10:23],
-    KEY[:8] + "\uff41" + KEY[8:23], KEY[:23] + "\uff21",
+    KEY[:8] + "\uff41" + KEY[8:23], KEY[:23] + "\uff21", KEY[:21] + "\x1b[D",
 )
 NOTHING_SAVED = "Zotero key file: none; nothing was saved\n"
 SAVED_REPORT = "Zotero key file: zotero.curl\n"
@@ -87,266 +102,18 @@ def _header(key: str) -> str:
     return HEADER_FORMAT % key + "\n"
 
 
+def _files(folder: Path) -> dict[str, str]:
+    """What each file in the key folder holds; nothing if there is no folder yet."""
+    if not folder.exists():
+        return {}
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted(folder.iterdir())}
+
+
 def _setup_message(path: Path) -> list[str]:
     return [
         block for block in fenced_blocks(read_text(path), "text")
         if block.startswith("Zotero setup")
     ]
-
-
-def _shells() -> dict[str, list[str]]:
-    """bash, and zsh where it is installed, each without the user's startup files."""
-    shells = {}
-    for name, options in (("bash", ["--noprofile", "--norc", "-c"]), ("zsh", ["-f", "-c"])):
-        program = shutil.which(name)
-        if program:
-            shells[name] = [program, *options]
-    return shells
-
-
-def _locales() -> list[str]:
-    """The C locale, and a UTF-8 locale where one is installed."""
-    try:
-        listed = subprocess.run(
-            ["locale", "-a"], capture_output=True, text=True, timeout=30, check=False
-        ).stdout.split()
-    except OSError:
-        listed = []
-    utf8 = [name for name in ("en_US.UTF-8", "en_US.utf8", "C.UTF-8", "C.utf8") if name in listed]
-    return ["C", *utf8[:1]]
-
-
-def _run(command: list[str], script: str, home: str, key: str, locale: str = "C"):
-    return subprocess.run(
-        [*command, script], input=f"{key}\n", capture_output=True, text=True, encoding="utf-8",
-        env={"HOME": home, "PATH": "/usr/bin:/bin", "LANG": locale, "LC_ALL": locale}, cwd=home,
-        timeout=30, check=False,
-    )
-
-
-def _curl() -> tuple[str, tuple[int, ...]]:
-    """The system curl and its version, or skip the test."""
-    curl = shutil.which("curl", path="/usr/bin:/bin")
-    if curl is None:
-        raise unittest.SkipTest("curl is not installed here")
-    words = subprocess.run([curl, "--version"], capture_output=True, text=True, timeout=30,
-                           check=False).stdout.split()
-    version = tuple(int(part) for part in re.findall(r"[0-9]+", words[1])[:3])
-    if version < (7, 83, 0):
-        raise unittest.SkipTest(f"curl {words[1]} is older than the forms need")
-    return curl, version
-
-
-_PASTE_MODE_ON, _PASTE_MODE_OFF = b"\x1b[?2004h", b"\x1b[?2004l"
-# The line the key lines print last, as the terminal shows it; not the block's own echo, which
-# holds `%s` in its place.
-_REPORTED = re.compile(rb"Zotero key file: (?!%s)[^\r\n]*\r\n")
-CONTROL_C = b"\x03"
-# Typed after the block: what the shell still holds. Its output, unlike its echo, has no %s.
-CHECK = 'printf \'CHECK:[%s][%s][%s]\\n\' "${ZOTERO_KEY-unset}" "${ZOTERO_FILE-unset}" "$(umask -S)"'
-_CHECKED = re.compile(rb"CHECK:\[(?!%s)[^\r\n]*\r\n")
-CLEAN = "CHECK:[unset][unset][u=rwx,g=rx,o=rx]"
-
-
-def _paste_on_a_pty(argv: list[str], environment: dict[str, str], prelude: str, block: str,
-                    value: str, interrupt: bool = False) -> tuple[list[str], str, int]:
-    """Do what the setup tells the user, in an interactive shell on a pty that acts like a
-    terminal: paste the block and press Return; once the block asks (its prompt ends the screen
-    and `read -s` waits, with ICANON on and ECHO off), paste the key and press Return, or
-    Control-C if `interrupt`; then type CHECK, and exit. Like a terminal, the pty brackets a
-    paste only while the shell has that mode on, Return sends CR, and input goes out a little
-    at a time while the screen is read. Each step waits until the screen is still and the tty or
-    the screen shows the state it needs; the deadline only ends a test that would otherwise
-    hang. Returns the steps that never came, the screen and the shell's wait status. Copied
-    from skill.activecampaign's tests/test_setup.py."""
-    import pty
-    import termios
-
-    pid, fd = pty.fork()
-    if pid == 0:  # The child becomes the shell.
-        try:
-            signal.signal(signal.SIGINT, signal.SIG_DFL)  # as a terminal starts its shell
-            os.execve(argv[0], argv, environment)
-        finally:
-            os._exit(127)
-    os.set_blocking(fd, False)
-    screen = bytearray()
-    missed: list[str] = []
-
-    def read_screen(seconds: float) -> bool:
-        """Read what the shell prints within `seconds`; False once it has closed the terminal."""
-        if not select.select([fd], [], [], seconds)[0]:
-            return True
-        try:
-            chunk = os.read(fd, 65536)
-        except BlockingIOError:
-            return True
-        except OSError:
-            return False
-        screen.extend(chunk)
-        return bool(chunk)
-
-    def send(step: str, data: bytes) -> bool:
-        """Type or paste `data` a little at a time, reading the screen meanwhile: one blocking
-        write over the pty's input queue (about 1 KiB) deadlocks with zsh between pasted lines."""
-        deadline = time.monotonic() + 15
-        while data:
-            readable, writable = select.select([fd], [fd], [], 0.3)[:2]
-            if (readable and not read_screen(0)) or time.monotonic() > deadline:
-                missed.append(step)
-                return False
-            if writable:
-                with contextlib.suppress(BlockingIOError):
-                    data = data[os.write(fd, data[:256]):]
-        return True
-
-    def settle(step: str, until: Callable[[], bool]) -> bool:
-        deadline = time.monotonic() + 15
-        while True:
-            size = len(screen)
-            if not read_screen(0.3) or time.monotonic() > deadline:
-                missed.append(step)
-                return False
-            if len(screen) == size and until():
-                return True
-
-    def editing() -> bool:
-        # The shell's line editor reads one key at a time, with ICANON off.
-        return not termios.tcgetattr(fd)[3] & termios.ICANON
-
-    def asked() -> bool:
-        modes = termios.tcgetattr(fd)[3]
-        return (screen.endswith(KEY_PROMPT.encode()) and bool(modes & termios.ICANON)
-                and not modes & termios.ECHO)
-
-    def paste(step: str, text: str) -> bool:
-        data = text.encode()
-        if screen.rfind(_PASTE_MODE_ON) > screen.rfind(_PASTE_MODE_OFF):
-            data = b"\x1b[200~" + data + b"\x1b[201~"
-        return send(step, data)
-
-    def follow_the_setup() -> None:
-        # Each step returns at the first state that never comes.
-        if not settle("line editor", editing):
-            return
-        if prelude and not (send("prelude", prelude.encode() + b"\r")
-                            and settle("line editor after the prelude", editing)):
-            return
-        if not (paste("paste the block", block) and settle("pasted block", lambda: True)
-                and send("Return after the block", b"\r") and settle("key prompt", asked)
-                and paste("paste the key", value)):
-            return
-        if interrupt:
-            if not send("Control-C", CONTROL_C):
-                return
-        elif not (send("Return after the key", b"\r")
-                  and settle("report", lambda: _REPORTED.search(screen) is not None)):
-            return
-        if not (settle("line editor after the block", editing)
-                and send("type the check", CHECK.encode() + b"\r")
-                and settle("check", lambda: _CHECKED.search(screen) is not None and editing())
-                and send("type exit", b"exit\r")):
-            return
-        deadline = time.monotonic() + 15
-        while read_screen(0.05):
-            if time.monotonic() > deadline:
-                missed.append("exit")
-                return
-
-    try:
-        follow_the_setup()
-    except BaseException:
-        missed.append("the test itself failed")
-        raise
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            if missed:
-                os.kill(pid, signal.SIGKILL)
-        status = os.waitpid(pid, 0)[1]
-        os.close(fd)
-    return missed, screen.decode("utf-8", "replace"), status
-
-
-def _pty_variants(case: unittest.TestCase) -> dict[str, tuple[str, list[str], str]]:
-    """macOS's bash 3.2 (elsewhere bash on PATH) and zsh with and without bracketed paste, each
-    from umask 022, so that CHECK shows whether the block's umask 077 stayed behind."""
-    history_on = "SAVEHIST=100 HISTSIZE=100; setopt INC_APPEND_HISTORY; umask 022"
-    shells = _shells()
-    case.assertIn("bash", shells)
-    # On macOS, the system's bash 3.2, which has no bracketed paste, not a newer one on PATH.
-    bash = "/bin/bash" if sys.platform == "darwin" else shells["bash"][0]
-    variants = {"bash": (bash, ["--noprofile", "--norc", "-i"], "umask 022")}
-    if "zsh" in shells:
-        variants["zsh, bracketed paste"] = (shells["zsh"][0], ["-f", "-i"], history_on)
-        variants["zsh, no bracketed paste"] = (
-            shells["zsh"][0], ["-f", "-i"], history_on + "; unset zle_bracketed_paste"
-        )
-    return variants
-
-
-# What the test server answers for each path; every other path gets Zotero's 404 text.
-_FORBIDDEN_BODY = b"Local API is not enabled\n"
-_LARGE = 700_001
-
-
-class _Recorder(BaseHTTPRequestHandler):
-    """A stand-in for whatever answers on the loopback address: it records each request."""
-
-    seen: list[tuple[str, list[tuple[str, str]]]] = []
-
-    def do_GET(self) -> None:  # noqa: N802
-        type(self).seen.append((self.path, list(self.headers.items())))
-        path = self.path.split("?")[0]
-        if path.endswith("/forbidden"):
-            self._answer(403, _FORBIDDEN_BODY, length=True)
-        elif path.endswith("/large-stated"):
-            self._answer(200, b"x" * _LARGE, length=True)
-        elif path.endswith("/large-unstated"):
-            self._answer(200, b"x" * _LARGE, length=False)
-        elif path.endswith("/moved"):
-            self.send_response(302)
-            self.send_header("Location", "/api/users/0/elsewhere")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-        else:
-            self._answer(200, b"[]", length=True)
-
-    def _answer(self, status: int, body: bytes, *, length: bool) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", "text/plain")
-        if length:
-            self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        # curl hangs up on a reply over its --max-filesize.
-        with contextlib.suppress(ConnectionError):
-            self.wfile.write(body)
-
-    def log_message(self, *args: object) -> None:
-        pass
-
-
-@contextlib.contextmanager
-def _server() -> Iterator[int]:
-    """A recording test server on the loopback address; yields its port."""
-    _Recorder.seen = []
-    server = HTTPServer(("127.0.0.1", 0), _Recorder)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server.server_address[1]
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def _local_prefix_to(curl: str, port: int, path: str, home: str) -> subprocess.CompletedProcess:
-    """The LOCAL prefix exactly, aimed at the test server's port instead of 23119."""
-    target = f"http://127.0.0.1:{port}/api/{path}"
-    return subprocess.run(
-        [curl, *LOCAL_PREFIX[1:], target], capture_output=True,
-        env={"HOME": home, "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}, cwd=home,
-        timeout=60, check=False,
-    )
 
 
 class UserTerminalTests(unittest.TestCase):
@@ -357,70 +124,218 @@ class UserTerminalTests(unittest.TestCase):
         # reaches the read, while zsh with bracketed paste (the macOS default) waits for it. The
         # parentheses and the loop that asks again after an empty line keep the key out of the
         # prompt in every case, with or without the block's last line break, and the subshell
-        # leaves neither the key nor its umask in the shell. Fake key only, and no curl.
-        for name, (shell, options, prelude) in _pty_variants(self).items():
-            for ending in ("\n", ""):
-                label = (name, repr(ending))
+        # leaves neither the key nor its umask in the shell. The block ignores Control-Z at the
+        # prompt: stopped there and resumed with `fg`, it would show the key as it is pasted. A
+        # `fg` typed there all the same is refused like any line that is not a key, and an old
+        # key file stays until the key comes. Fake keys only, and no curl.
+        for name, (shell, options, prelude) in pty_variants(self).items():
+            bracketed = name in BRACKETED
+            for ending, suspend in (("\n", False), ("", False), ("\n", True)):
+                label = (name, repr(ending), "Control-Z" if suspend else "")
                 with tempfile.TemporaryDirectory() as home:
-                    history = Path(home, "history")
-                    environment = {
-                        "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
-                        "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
-                    }
-                    missed, screen, status = _paste_on_a_pty(
-                        [shell, *options], environment, prelude, "\n".join(KEY_LINES) + ending,
-                        KEY,
+                    folder = Path(home, ".config", "brane-zotero")
+                    old = {"zotero.curl": _header(OTHER_KEY)} if suspend else {}
+                    if suspend:
+                        folder.mkdir(parents=True, mode=0o700)
+                        (folder / "zotero.curl").write_text(_header(OTHER_KEY), encoding="utf-8")
+                    missed, screen, status = paste_on_a_pty(
+                        [shell, *options], pty_env(home), prelude,
+                        "\n".join(KEY_LINES) + ending, KEY, suspend=suspend,
+                        checkpoint=lambda folder=folder, old=old, label=label: self.assertEqual(
+                            _files(folder), old, label),
                     )
                     self.assertEqual(missed, [], (label, screen))
                     self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, label)
                     self.assertNotIn(KEY, screen, label)
+                    self.assertNotRegex(screen, r"Stopped|suspended", label)
                     self.assertIn(SAVED_REPORT.replace("\n", "\r\n"), screen, label)
                     self.assertIn(CLEAN, screen, label)
-                    # The variant ran as named: zsh pasted in bracketed-paste mode, zsh without
-                    # it never turned it on again after the prelude, and macOS's bash 3.2 never
-                    # had it. A newer bash, as on Linux, turns it on by itself.
-                    mode_on = _PASTE_MODE_ON.decode()
-                    if name == "zsh, bracketed paste":
+                    # The variant ran as named: the shell pasted in bracketed-paste mode in the
+                    # variants named so and in zsh with POSIX_JOBS, and bash never did otherwise:
+                    # macOS's bash 3.2 has no bracketed paste, and a newer bash has it on only
+                    # until the prelude turns it off.
+                    mode_on = PASTE_MODE_ON.decode()
+                    if bracketed:
                         self.assertIn(mode_on, screen, label)
-                    elif name == "zsh, no bracketed paste":
-                        # The mode goes off when zsh accepts the prelude, and stays off.
-                        prelude_run = screen.index(_PASTE_MODE_OFF.decode())
+                    elif mode_on in screen:
+                        # The mode goes off when the shell accepts the prelude, and stays off.
+                        prelude_run = screen.index(PASTE_MODE_OFF.decode())
                         self.assertNotIn(mode_on, screen[prelude_run:], label)
-                    elif sys.platform == "darwin":
+                    if name.startswith("bash") and sys.platform == "darwin":
                         self.assertNotIn(mode_on, screen, label)
-                    bracketed = name != "zsh, no bracketed paste" and mode_on in screen
                     # A block that ran at once asked twice: the Return after it was an empty line.
-                    # Each time, the hidden line leaves the prompt followed only by a line break;
-                    # in the block's own echo a quote follows it.
+                    # A `fg` typed at the prompt was asked again too. Each time, the hidden line
+                    # leaves the prompt followed only by a line break; in the block's own echo a
+                    # quote follows it.
                     self.assertEqual(screen.count(KEY_PROMPT + "\r\n"),
-                                     2 if ending and not bracketed else 1, label)
-                    recorded = history.read_text(encoding="utf-8", errors="replace")
+                                     (2 if ending and not bracketed else 1) + (1 if suspend else 0),
+                                     label)
+                    recorded = Path(home, "history").read_text(encoding="utf-8", errors="replace")
                     self.assertIn("read -rs ZOTERO_KEY", recorded, label)
                     self.assertNotIn(KEY, recorded, label)
-                    key_file = Path(home, ".config", "brane-zotero", "zotero.curl")
-                    self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY), label)
-                    self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
+                    self.assertEqual(_files(folder), {"zotero.curl": _header(KEY)}, label)
+                    self.assertEqual(stat.S_IMODE((folder / "zotero.curl").stat().st_mode),
+                                     0o600, label)
+                    # No other file holds the key, the trap's log included: the trap with `set -T`
+                    # ran in the block until `trap - DEBUG`, after `trap '' TSTP`.
+                    self.assertEqual(files_holding(home, KEY, folder / "zotero.curl"), [], label)
+                    if "set -T" in name:
+                        logged = Path(home, TRAP_LOG).read_text(encoding="utf-8").splitlines()
+                        self.assertIn("TSTP", logged, label)
 
     def test_control_c_after_pasting_the_key_leaves_nothing_behind(self) -> None:
         # Control-C instead of Return: the terminal drops the pasted key and the subshell ends;
         # with braces, zsh would skip the rest and leave the umask changed. Fake key, no curl.
-        for name, (shell, options, prelude) in _pty_variants(self).items():
+        for name, (shell, options, prelude) in pty_variants(self).items():
             with tempfile.TemporaryDirectory() as home:
-                history = Path(home, "history")
-                environment = {
-                    "HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color",
-                    "LANG": "C", "PS1": "$ ", "HISTFILE": str(history),
-                }
-                missed, screen, status = _paste_on_a_pty(
-                    [shell, *options], environment, prelude, "\n".join(KEY_LINES) + "\n", KEY,
+                missed, screen, status = paste_on_a_pty(
+                    [shell, *options], pty_env(home), prelude, "\n".join(KEY_LINES) + "\n", KEY,
                     interrupt=True,
                 )
                 self.assertEqual(missed, [], (name, screen))
                 self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
                 self.assertIn(CLEAN, screen, name)
                 self.assertNotIn(KEY, screen, name)
-                self.assertNotIn(KEY, history.read_text(encoding="utf-8", errors="replace"), name)
+                recorded = Path(home, "history").read_text(encoding="utf-8", errors="replace")
+                self.assertNotIn(KEY, recorded, name)
                 self.assertEqual(list(Path(home, ".config", "brane-zotero").iterdir()), [], name)
+
+    def test_control_d_after_pasting_the_key_saves_nothing_and_keeps_the_old_file(self) -> None:
+        # Control-D instead of Return ends the loop: `read` hands back the pasted key without a
+        # line break and fails (zsh at the first Control-D, bash at the second), and
+        # `{ ZOTERO_KEY=; break; }` drops it. An old key file stays as it was. The report counts
+        # only as printed after the block's last question, past its echo. Fake keys only.
+        for name, (shell, options, prelude) in pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                folder = Path(home, ".config", "brane-zotero")
+                folder.mkdir(parents=True, mode=0o700)
+                (folder / "zotero.curl").write_text(_header(OTHER_KEY), encoding="utf-8")
+                missed, screen, status = paste_on_a_pty(
+                    [shell, *options], pty_env(home), prelude, "\n".join(KEY_LINES) + "\n", KEY,
+                    end_of_input=True,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertEqual(printed_after_the_question(screen, NOTHING_SAVED), 1, name)
+                self.assertNotIn(KEY, screen, name)
+                self.assertIn(CLEAN, screen, name)
+                self.assertEqual(_files(folder), {"zotero.curl": _header(OTHER_KEY)}, name)
+
+    def test_a_second_paste_of_the_block_is_refused_and_leaves_the_shell_as_it_was(self) -> None:
+        # The clipboard usually still holds the block, so a user may paste it again at the
+        # prompt. Each of its lines is refused there and asked for again, so none runs in the
+        # user's own shell: the shell keeps its options (`$-`, with job control, xtrace and
+        # allexport on), its umask, its traps and its ZOTERO_KEY, and only the key pasted after
+        # them is saved, and in no other file. Fake key only.
+        state = ('printf \'CHECK:[%s][%s][%s][%s]\\n\' "$-" "$(umask)" "${ZOTERO_KEY-unset}" '
+                 '"$(trap)"')
+        for name, (shell, options, prelude) in pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                user = (f"{prelude}; PS4='+ '; trap ': user trap' DEBUG; ZOTERO_KEY=kept; "
+                        f"set -x -a; {state}")
+                missed, screen, status = paste_on_a_pty(
+                    [shell, *options], pty_env(home), user, "\n".join(KEY_LINES) + "\n", KEY,
+                    paste_again=True, check=state,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                before, after = re.findall(r"CHECK:\[(?!%s)[^\r\n]*", screen)
+                self.assertEqual(after, before, name)
+                flags, mask, value, traps = before[len("CHECK:["):-1].split("][")
+                self.assertTrue({"m", "x", "a"} <= set(flags), (name, flags))
+                self.assertEqual((mask[-3:], value), ("022", "kept"), name)
+                self.assertIn(": user trap", traps, name)
+                self.assertNotIn(KEY, screen, name)
+                folder = Path(home, ".config", "brane-zotero")
+                self.assertEqual(_files(folder), {"zotero.curl": _header(KEY)}, name)
+                self.assertEqual(files_holding(home, KEY, folder / "zotero.curl"), [], name)
+
+    def test_control_z_while_the_key_is_saved_stops_the_block_and_fg_resumes_it(self) -> None:
+        # `trap - TSTP` gives Control-Z back once the key is read: Control-Z then stops the block
+        # while it runs a command, here a stand-in `rm` that waits for `fg`, and `fg` resumes it;
+        # without the line, nothing stops here. The stand-in ignores Control-Z, so that only the
+        # block stops: in zsh 5.9, `fg` resuming a subshell together with its stopped command can,
+        # rarely, leave the subshell spinning (a race in zsh, seen in a plain `( ... )` as well;
+        # see waiting_stand_in). Fake key only.
+        for name, (shell, options, prelude) in pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                Path(home, "tools").mkdir()
+                waiting_stand_in(Path(home, "tools", "rm"), "/bin/rm")
+                missed, screen, status = paste_on_a_pty(
+                    [shell, *options], pty_env(home, f"{home}/tools:/usr/bin:/bin"), prelude,
+                    "\n".join(KEY_LINES) + "\n", KEY, stop_at=WAITS,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertRegex(screen, r"suspended|Stopped", name)
+                self.assertIn(SAVED_REPORT.replace("\n", "\r\n"), screen, name)
+                self.assertNotIn(KEY, screen, name)
+                self.assertIn(CLEAN, screen, name)
+                key_file = Path(home, ".config", "brane-zotero", "zotero.curl")
+                self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY), name)
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, name)
+                self.assertEqual(files_holding(home, KEY, key_file), [], name)
+
+    @unittest.skipUnless(core_files_land_here(), "core files do not land as `core` here")
+    def test_control_backslash_while_the_key_is_saved_leaves_no_core_file(self) -> None:
+        # With core files on in the user's shell, Control-\ after the read ended the block with a
+        # core file in the current folder that held the key. `ulimit -c 0` turns them off for the
+        # block and the commands it runs, here a stand-in `rm` that waits. First, as a positive
+        # control, a `sh` dumps core in that folder (`; :` keeps the shell from exec'ing it, and its
+        # message is hidden), so the test fails if no core file would land there at all. Only where
+        # a core file lands as `core` in the current folder, as on Linux with a core_pattern of
+        # `core`. Fake key only.
+        for name, (shell, options, prelude) in pty_variants(self).items():
+            with tempfile.TemporaryDirectory() as home:
+                tools = Path(home, "tools")
+                tools.mkdir()
+                # The stand-in gets Control-\ too. With core files off for it alone, its own core
+                # file cannot take the place of the block's: both would be `core` in this folder,
+                # written at once, and one of the two dumps can then fail (the kernel removes `core`
+                # and creates it anew, exclusively), so that the shell says "Quit" without "(core
+                # dumped)".
+                waiting_stand_in(tools / "waiting-rm", "/bin/rm")
+                Path(tools, "rm").write_text(
+                    f'#!/bin/sh\nulimit -c 0\nexec "{tools}/waiting-rm" "$@"\n', encoding="utf-8"
+                )
+                Path(tools, "rm").chmod(0o755)
+                missed, screen, status = paste_on_a_pty(
+                    [shell, *options], pty_env(home, f"{tools}:/usr/bin:/bin"),
+                    prelude + "; ulimit -c unlimited; mkdir ~/cwd; cd ~/cwd; "
+                    "(sh -c 'kill -QUIT $$'; :) 2>/dev/null",
+                    "\n".join(KEY_LINES) + "\n", KEY, quit_at=WAITS,
+                )
+                self.assertEqual(missed, [], (name, screen))
+                self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, name)
+                self.assertTrue(Path(home, "cwd", "core").is_file(), name)
+                self.assertNotIn("core dumped", screen, name)
+                self.assertEqual(files_holding(home, KEY), [], name)
+                self.assertNotIn(KEY, screen, name)
+                self.assertIn(CLEAN, screen, name)
+
+    def test_tmout_ending_the_read_ends_the_block_with_its_not_saved_report(self) -> None:
+        # bash's TMOUT, often set read-only on shared servers, also ends `read` after as many
+        # seconds: the loop then ends with no key, and the block's last line says that nothing was
+        # saved, so the user knows not to paste the key at the shell's prompt, where it would show
+        # and go into the history. A key pasted but not entered by then stays in the terminal's
+        # input and comes up on the shell's command line, where Return would run it and put it in
+        # the history (seen in bash 3.2.57 and 5.2.15, not tested here); the setup pages say to drop
+        # it with Control-C, not Return: Control-U would keep it in readline's kill ring, from which
+        # Control-Y brings it back. The block sets no timeout of its own on `read`: overriding an
+        # administrator's TMOUT is not its to do. TMOUT ends the user's shell, too, after as many
+        # seconds at its prompt, so the harness types the check at once. Nothing is pasted at the
+        # key prompt.
+        shell, options, prelude = pty_variants(self)["bash"]
+        with tempfile.TemporaryDirectory() as home:
+            missed, screen, status = paste_on_a_pty(
+                [shell, *options], pty_env(home), f"{prelude}; readonly TMOUT=5",
+                "\n".join(KEY_LINES) + "\n", "",
+            )
+            self.assertEqual(missed, [], screen)
+            self.assertTrue(os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0)
+            self.assertEqual(printed_after_the_question(screen, NOTHING_SAVED), 1)
+            self.assertIn(CLEAN, screen)
+            self.assertEqual(_files(Path(home, ".config", "brane-zotero")), {})
 
     def test_setup_says_to_press_return_and_to_paste_the_key_only_when_asked(self) -> None:
         # Pasting the key at the shell's prompt, before the block asks for it, would show it and
@@ -434,6 +349,8 @@ class UserTerminalTests(unittest.TestCase):
             self.assertIn("When it asks for the key", after, path.name)
             self.assertRegex(after, r"[Nn]ever pastes? the key before the block asks for it",
                              path.name)
+            self.assertIn("Control-Z does nothing at the prompt", after, path.name)
+            self.assertIn("Control-C cancels the block", after, path.name)
 
     def test_user_lines_are_the_documented_setup_only(self) -> None:
         self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
@@ -461,88 +378,136 @@ class UserTerminalTests(unittest.TestCase):
             self.assertEqual(tuple(blocks[0].splitlines()), KEY_LINES, path.name)
         # The shell reads the whole block, up to `)`, before it runs any line of it, and runs it
         # in a subshell whose first line turns off tracing and exporting and drops the names.
-        self.assertEqual(len(KEY_LINES), 11)
+        self.assertEqual(len(KEY_LINES), 19)
         self.assertEqual((KEY_LINES[0], KEY_LINES[-1]), ("(", ")"))
         self.assertEqual(KEY_LINES[1], "set +x +a; unset ZOTERO_KEY ZOTERO_FILE")
+        # Its second line, in every copy, turns off job control in the block (zsh with POSIX_JOBS
+        # leaves it on there: `read` fails, and the trap is refused), makes Control-Z do nothing at
+        # the prompt (stopped there and resumed with `fg`, the block went on waiting with the
+        # terminal's echo on), drops a DEBUG trap that `set -T` or `extdebug` passed on (in bash 5.1
+        # and 5.2 it handed the terminal back to the shell after `chmod`, and the block stopped in
+        # `read -rs`; in any bash it could read the key from `$_` after the save line), and turns
+        # off core files (with them on, Control-\ after the read left one that held the key).
+        self.assertEqual(KEY_LINES[2], "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0")
+        # Both names start empty, so the lines after the loop run under `set -u` too. The loop
+        # asks with a visible prompt, reads without echo and asks again after an empty line, so
+        # the Return after the paste never counts as the key; the end of input ends it with
+        # nothing, even after a key typed without a line break.
         self.assertEqual(
-            KEY_LINES[2:5],
-            (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077"),
-        )
-        # The key is asked for with a visible prompt, read without echo, and asked for again
-        # after an empty line, so the Return after the paste never counts as the key; end of
-        # input stops the loop.
-        lexer = shlex.shlex(KEY_LINES[5], posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        self.assertEqual(
-            list(lexer),
-            ["ZOTERO_KEY=", ";", "while", "[", "-z", "$ZOTERO_KEY", "]", ";", "do", "printf",
-             "Zotero API key (hidden), then Return: ", ";", "read", "-rs", "ZOTERO_KEY", "||",
-             "break", ";", "printf", "\\n", ";", "done"],
+            KEY_LINES[3:11],
+            (f"mkdir -p -m 700 {CONFIG_HOME}", f"chmod 700 {CONFIG_HOME}", "umask 077",
+             "ZOTERO_KEY= ZOTERO_FILE=", 'while [ -z "$ZOTERO_KEY" ]; do',
+             f"  printf '{KEY_PROMPT}'", "  read -rs ZOTERO_KEY || { ZOTERO_KEY=; break; }",
+             "  printf '\\n'"),
         )
         self.assertEqual(KEY_PROMPT, "Zotero API key (hidden), then Return: ")
-        # Nothing is written unless the key is ASCII letters and digits only, exactly 24 of them.
-        # The characters are listed one by one: in a UTF-8 locale, macOS's bash 3.2 lets a range
-        # such as A-Z match accented and full-width letters.
+        # In the loop, a line that is not ASCII letters and digits only, exactly 24 of them, is
+        # cleared and asked for again. The characters are listed one by one: in a UTF-8 locale,
+        # macOS's bash 3.2 lets a range such as A-Z match accented and full-width letters.
         self.assertEqual(
-            shlex.split(KEY_LINES[6]),
-            ["case", "$ZOTERO_KEY", "in",
-             "*[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*)",
-             "ZOTERO_FILE=", ";;", "*)", "ZOTERO_FILE=zotero.curl", ";;", "esac"],
+            KEY_LINES[11:14],
+            ('  case "$ZOTERO_KEY" in '
+             "*[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) ZOTERO_KEY= ;; "
+             "esac",
+             "  [ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_KEY=", "done"),
         )
-        self.assertEqual(KEY_LINES[7], "[ ${#ZOTERO_KEY} -eq 24 ] || ZOTERO_FILE=")
+        # Once the key is read, Control-Z stops the block again, with `rm` or `chmod`, and `fg`
+        # resumes it; ignored, zsh's block waited without end for a stopped command. Only a key
+        # names the file.
+        self.assertEqual(KEY_LINES[14:16],
+                         ("trap - TSTP", '[ -n "$ZOTERO_KEY" ] && ZOTERO_FILE=zotero.curl'))
         # printf is a shell builtin in zsh and bash, so the key reaches no program's argv, and
-        # the file holds exactly the one header line that curl reads with -K. `rm -f` first
-        # removes an old file or a link in its place, `>|` writes even under noclobber, and any
-        # failure clears the name that the last line reports.
+        # the file holds exactly the one header line that curl reads with -K. `command rm -f`
+        # first removes an old file or a link in its place, and runs no `rm` alias or function of
+        # the user's shell, such as a trash wrapper that would keep the old file; `>|` writes
+        # even under noclobber, and any failure clears the name that the last line reports.
         target = f"{CONFIG_HOME}/$ZOTERO_FILE"
         self.assertEqual(
-            shlex.split(KEY_LINES[8]),
-            ["[", "-n", "$ZOTERO_FILE", "]", "&&", "rm", "-f", target, "&&", "printf",
+            shlex.split(KEY_LINES[16]),
+            ["[", "-n", "$ZOTERO_FILE", "]", "&&", "command", "rm", "-f", target, "&&", "printf",
              'header = "Zotero-API-Key: %s"\\n', "$ZOTERO_KEY", ">|", target, "&&", "chmod",
              "600", target, "||", "ZOTERO_FILE="],
         )
-        self.assertEqual(shlex.split(KEY_LINES[9]),
+        self.assertEqual(shlex.split(KEY_LINES[17]),
                          ["printf", "Zotero key file: %s\\n", "${ZOTERO_FILE:-none; nothing was saved}"])
         # No `unset` at the end: the key ends with the subshell.
         self.assertEqual(sum("unset" in line for line in KEY_LINES), 1)
         lines = [line for path in (SETUP_MD, README_MD) for line in sh_lines(path)]
         self.assertEqual([line for line in lines if "ZOTERO_" in line],
-                         [line for line in KEY_LINES if "ZOTERO_" in line] * 2)
+                         [line.strip() for line in KEY_LINES if "ZOTERO_" in line] * 2)
 
-    def test_key_lines_neither_trace_nor_export_the_key(self) -> None:
+    def test_the_key_block_fits_in_the_terminal_input_queue_of_macos(self) -> None:
+        # macOS's bash 3.2 has no bracketed paste, and on a busy Mac it at times garbled a pasted
+        # block past its 1,024th byte: in this batch, skill.activecampaign's block padded to 1,064
+        # bytes arrived garbled in 3 of 36 pastes and padded to 1,200 in 15 of 36, never at 760 to
+        # 1,040 bytes (0 of 96), as skill.trello's tests record. Each copy, with its last line
+        # break, as a user copies it, stays within 1,024 bytes; should the block grow past that,
+        # shorten it without dropping a part that protects the key.
+        for path in (SETUP_MD, README_MD):
+            blocks = [block for block in fenced_blocks(read_text(path), "sh")
+                      if "read -rs" in block]
+            self.assertEqual(len(blocks), 1, path.name)
+            self.assertTrue(blocks[0].endswith(")\n"), path.name)
+            self.assertLessEqual(len(blocks[0].encode()), 1024, path.name)
+
+    def test_key_lines_neither_trace_nor_export_the_key_nor_allow_core_files(self) -> None:
         # A shell that traces (`set -x`), exports everything (`set -a`) or already exports the
         # names: the first line keeps the key out of the trace and out of the environment of
-        # `mkdir`, `rm` and `chmod`, whose stand-ins log it. Fake key only.
-        for shell, command in _shells().items():
+        # `mkdir`, `rm` and `chmod`, whose stand-ins log it. Where the hard core-file limit is
+        # unlimited, the shell turns core files on and logs its own limit, `unlimited`, and the
+        # stand-ins log the one they inherit: the second line's `ulimit -c 0` turns them off for
+        # what the block runs, and without it they inherit `unlimited`, on macOS too, where the
+        # Control-\ test skips. Under a lower hard limit, bash refuses `ulimit -c unlimited` and zsh
+        # stops there, so the stand-ins could inherit 0 without the line too: that check reports a
+        # skip, and the others still run. The shell also has an `rm` function, then an `rm` alias,
+        # that record any call: a user's wrapper that moves files to a trash folder would keep the
+        # old key file there. `command rm` skips both and runs the stand-in. Fake key only.
+        if not (cores := core_files_can_be_turned_on()):
+            with self.subTest("the core-file limit that the stand-ins inherit"):
+                self.skipTest("the runner's hard core-file limit is not unlimited")
+        wrappers = {"function": 'rm() { echo "$@" >> ~/rm-calls; }',
+                    "alias": "shopt -s expand_aliases 2>/dev/null; alias rm='echo >> ~/rm-calls'"}
+        runs = [(f"{shell}, rm {kind}", command, wrapper)
+                for shell, command in bash_and_zsh().items() for kind, wrapper in wrappers.items()]
+        for label, command, wrapper in runs:
             with tempfile.TemporaryDirectory() as home:
                 tools, log = Path(home, "tools"), Path(home, "environments")
                 tools.mkdir()
                 for name in ("mkdir", "rm", "chmod"):
                     (tools / name).write_text(
-                        f'#!/bin/sh\n/usr/bin/env >> "{log}"\nexec /bin/{name} "$@"\n',
+                        f'#!/bin/sh\n{{ /usr/bin/env; printf "core: %s\\n" "$(ulimit -c)"; }}'
+                        f' >> "{log}"\nexec /bin/{name} "$@"\n',
                         encoding="utf-8",
                     )
                     (tools / name).chmod(0o755)
-                prelude = (f"PATH={tools}:/usr/bin:/bin\n"
-                           "export ZOTERO_KEY=old ZOTERO_FILE=old\n"
-                           "set -x -a\n")
-                result = _run(command, prelude + "\n".join(KEY_LINES), home, KEY)
-                self.assertEqual(result.returncode, 0, (shell, result.stderr))
-                self.assertTrue(result.stdout.endswith(SAVED_REPORT), shell)
-                self.assertNotIn(KEY, result.stdout + result.stderr, shell)
+                prelude = (f"PATH={tools}:/usr/bin:/bin\n{wrapper}\nulimit -c unlimited\n"
+                           f'printf "shell core: %s\\n" "$(ulimit -c)" >> "{log}"\n'
+                           "export ZOTERO_KEY=old ZOTERO_FILE=old\nset -x -a\n")
+                # zsh parses a whole -c string before running it: aliases need a script file.
+                script = Path(home, "script")
+                script.write_text(prelude + "\n".join(KEY_LINES) + "\n", encoding="utf-8")
+                result = run_key_lines(command[:-1], str(script), home, KEY)
+                self.assertEqual(result.returncode, 0, (label, result.stderr))
+                self.assertTrue(result.stdout.endswith(SAVED_REPORT), label)
+                self.assertFalse(Path(home, "rm-calls").exists(), label)
+                self.assertNotIn(KEY, result.stdout + result.stderr, label)
                 environments = log.read_text(encoding="utf-8")
-                self.assertEqual(environments.count("PATH="), 4, shell)  # mkdir, chmod, rm, chmod
-                self.assertNotRegex(environments, r"(?m)^ZOTERO_(KEY|FILE)=", shell)
+                self.assertEqual(environments.count("PATH="), 4, label)  # mkdir, chmod, rm, chmod
+                self.assertNotRegex(environments, r"(?m)^ZOTERO_(KEY|FILE)=", label)
+                if cores:  # the shell's own limit, then the one that the stand-ins inherited
+                    limits = re.findall(r"(?m)^(shell )?core: (.*)$", environments)
+                    self.assertEqual(limits[0], ("shell ", "unlimited"), label)
+                    self.assertEqual(limits[1:], [("", "0")] * 4, label)
                 key_file = Path(home, ".config", "brane-zotero", "zotero.curl")
-                self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY), shell)
+                self.assertEqual(key_file.read_text(encoding="utf-8"), _header(KEY), label)
 
     def test_key_lines_save_only_well_formed_keys_in_bash_and_zsh(self) -> None:
         # Run the documented lines with fake keys in a temporary home, without the user's startup
         # files, in the C locale and in a UTF-8 one; nothing here runs curl or contacts Zotero.
         script = "\n".join(KEY_LINES)
-        shells = _shells()
+        shells = bash_and_zsh()
         self.assertIn("bash", shells)
-        locales = _locales()
+        locales = locales_to_try()
         if sys.platform == "darwin":
             self.assertEqual(len(locales), 2, locales)
             self.assertIn("zsh", shells)
@@ -556,7 +521,7 @@ class UserTerminalTests(unittest.TestCase):
                          saved: str | None) -> None:
         _, locale, value = label
         with tempfile.TemporaryDirectory() as home:
-            result = _run(command, script, home, value, locale)
+            result = run_key_lines(command, script, home, value, locale)
             self.assertEqual(result.returncode, 0, (label, result.stderr))
             self.assertEqual(result.stderr, "", label)
             folder = Path(home, ".config", "brane-zotero")
@@ -564,28 +529,41 @@ class UserTerminalTests(unittest.TestCase):
             written = sorted(entry.name for entry in folder.iterdir())
             if value.strip():
                 self.assertNotIn(value.strip(), result.stdout, label)
-            # An empty line is asked for again, and the end of the input then stops the loop.
-            asked = ASKED if value.strip(" \t") else ASKED + KEY_PROMPT
             if saved is None:
+                # The loop asks again after a line that cannot be a key, an empty one included,
+                # and the end of the input then ends it.
                 self.assertEqual(written, [], label)
-                self.assertEqual(result.stdout, asked + NOTHING_SAVED, label)
+                self.assertEqual(result.stdout, ASKED + KEY_PROMPT + NOTHING_SAVED, label)
                 return
             self.assertEqual(written, ["zotero.curl"], label)
-            self.assertEqual(result.stdout, asked + SAVED_REPORT, label)
+            self.assertEqual(result.stdout, ASKED + SAVED_REPORT, label)
             key_file = folder / "zotero.curl"
             self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600, label)
             self.assertEqual(key_file.read_text(encoding="utf-8"), _header(saved), label)
 
     def test_empty_lines_are_asked_again_and_the_end_of_input_saves_nothing(self) -> None:
-        # The Return that a user presses after a block that ran at once is an empty line: the
-        # block asks again instead of taking it as the key. Fake keys only.
+        # The Return that a user presses after a block that ran at once is an empty line, and a
+        # `fg` typed out of habit is no key: the block asks again instead of taking either. The
+        # end of the input ends the loop with nothing saved, even right after a key without a
+        # line break, as Control-D after a pasted key does in a terminal. A user's shell may also
+        # have `set -u` (zsh's NO_UNSET), under which a name never set stops the block before its
+        # report, and `set -e`, under which a block that ends in a failure ends the shell too: the
+        # block starts both names empty and ends with status 0 when nothing is saved. Fake keys
+        # only.
         script = "\n".join(KEY_LINES)
-        for shell, command in _shells().items():
+        shells = dict(bash_and_zsh())
+        for name, command in list(shells.items()):
+            for flags in ("-u", "-eu"):
+                shells[f"{name} {flags}"] = [*command[:-1], flags, command[-1]]
+        for shell, command in shells.items():
             for typed, stdout, saved in (
                 ("\n\n" + KEY + "\n", ASKED * 3 + SAVED_REPORT, True),
                 (" \n\t\n" + KEY + "\n", ASKED * 3 + SAVED_REPORT, True),
                 ("", KEY_PROMPT + NOTHING_SAVED, False),
+                ("fg\n" + KEY + "\n", ASKED * 2 + SAVED_REPORT, True),
                 ("\n", ASKED + KEY_PROMPT + NOTHING_SAVED, False),
+                (KEY, KEY_PROMPT + NOTHING_SAVED, False),
+                ("\n" + KEY, ASKED + KEY_PROMPT + NOTHING_SAVED, False),
             ):
                 label = (shell, typed)
                 with tempfile.TemporaryDirectory() as home:
@@ -606,7 +584,7 @@ class UserTerminalTests(unittest.TestCase):
         # Some users set noclobber in their shell, an old key file may be read-only or a link to a
         # file elsewhere, and a write can fail. None of them may leave an old key in place, write
         # through a link, or end in a report of a file that was not written. Fake keys only.
-        for shell, command in _shells().items():
+        for shell, command in bash_and_zsh().items():
             for option in ("set -o noclobber\n", ""):
                 for existing in ("file", "read-only file", "link", "folder"):
                     self._check_replacement(command, option, existing, (shell, option, existing))
@@ -627,7 +605,7 @@ class UserTerminalTests(unittest.TestCase):
             else:
                 target.write_text(_header(OTHER_KEY), encoding="utf-8")
                 target.chmod(0o400 if existing == "read-only file" else 0o644)
-            result = _run(command, option + "\n".join(KEY_LINES), home, KEY)
+            result = run_key_lines(command, option + "\n".join(KEY_LINES), home, KEY)
             self.assertEqual(result.returncode, 0, (label, result.stderr))
             self.assertNotIn(KEY, result.stdout + result.stderr, label)
             if existing == "folder":
@@ -647,10 +625,10 @@ class UserTerminalTests(unittest.TestCase):
         # The file the lines write is a curl configuration file that makes curl send Zotero's
         # documented Zotero-API-Key header. A test server on the loopback address records it;
         # nothing contacts Zotero, and the key is fake.
-        curl, _ = _curl()
-        with tempfile.TemporaryDirectory() as home, _server() as port:
-            self.assertEqual(_run(_shells()["bash"], "\n".join(KEY_LINES), home, KEY).returncode,
-                             0)
+        curl, _ = system_curl()
+        with tempfile.TemporaryDirectory() as home, serve() as port:
+            saved = run_key_lines(bash_and_zsh()["bash"], "\n".join(KEY_LINES), home, KEY)
+            self.assertEqual(saved.returncode, 0)
             config = Path(home, ".config", "brane-zotero", "zotero.curl")
             target = f"http://127.0.0.1:{port}/{ROUTES['ITEM']}"
             result = subprocess.run(
@@ -659,7 +637,7 @@ class UserTerminalTests(unittest.TestCase):
                 timeout=30, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-        ((_, headers),) = _Recorder.seen
+        ((_, headers),) = Recorder.seen
         self.assertEqual([value for name, value in headers if name == "Zotero-API-Key"], [KEY])
 
     def test_the_local_prefix_sends_no_key_and_ignores_curlrc(self) -> None:
@@ -667,17 +645,17 @@ class UserTerminalTests(unittest.TestCase):
         # file, and `-q` keeps the user's ~/.curlrc out. The test home holds a .curlrc that
         # would add a header and a key file; a test server on the loopback address records what
         # arrives. Nothing contacts Zotero.
-        curl, _ = _curl()
-        with tempfile.TemporaryDirectory() as home, _server() as port:
+        curl, _ = system_curl()
+        with tempfile.TemporaryDirectory() as home, serve() as port:
             Path(home, "key.curl").write_text(_header(KEY), encoding="utf-8")
             Path(home, ".curlrc").write_text(
                 'header = "X-From-Curlrc: 1"\nconfig = "' + home + '/key.curl"\n',
                 encoding="utf-8",
             )
-            result = _local_prefix_to(curl, port, "users/0/groups?v=3&format=json&limit=100",
+            result = local_prefix_to(curl, port, "users/0/groups?v=3&format=json&limit=100",
                                       home)
             self.assertEqual((result.returncode, result.stdout), (0, b"[]"), result.stderr)
-        ((path, headers),) = _Recorder.seen
+        ((path, headers),) = Recorder.seen
         self.assertEqual(path, "/api/users/0/groups?v=3&format=json&limit=100")
         self.assertEqual([name for name, _ in headers], ["Host", "User-Agent", "Accept"])
         self.assertEqual(dict(headers)["Host"], f"127.0.0.1:{port}")
@@ -692,25 +670,25 @@ class UserTerminalTests(unittest.TestCase):
         # the error body on stdout, a reply over 700,000 bytes gives exit code 63, and no
         # redirect is followed. A test server on the loopback address answers; nothing contacts
         # Zotero.
-        curl, version = _curl()
-        with tempfile.TemporaryDirectory() as home, _server() as port:
-            refused = _local_prefix_to(curl, port, "users/0/forbidden?v=3", home)
-            self.assertEqual((refused.returncode, refused.stdout), (22, _FORBIDDEN_BODY))
+        curl, version = system_curl()
+        with tempfile.TemporaryDirectory() as home, serve() as port:
+            refused = local_prefix_to(curl, port, "users/0/forbidden?v=3", home)
+            self.assertEqual((refused.returncode, refused.stdout), (22, FORBIDDEN_BODY))
             self.assertIn(b"(22)", refused.stderr)
             self.assertIn(b"403", refused.stderr)
             if version == (8, 7, 1):
                 self.assertEqual(refused.stderr,
                                  b"curl: (22) The requested URL returned error: 403\n")
-            stated = _local_prefix_to(curl, port, "users/0/large-stated?v=3", home)
+            stated = local_prefix_to(curl, port, "users/0/large-stated?v=3", home)
             self.assertEqual((stated.returncode, stated.stdout), (63, b""), stated.stderr)
             if version >= (8, 4, 0):
-                unstated = _local_prefix_to(curl, port, "users/0/large-unstated?v=3", home)
+                unstated = local_prefix_to(curl, port, "users/0/large-unstated?v=3", home)
                 self.assertEqual(unstated.returncode, 63, unstated.stderr)
                 self.assertLessEqual(len(unstated.stdout), 700_000)
-            _Recorder.seen = []
-            moved = _local_prefix_to(curl, port, "users/0/moved?v=3", home)
+            Recorder.seen = []
+            moved = local_prefix_to(curl, port, "users/0/moved?v=3", home)
             self.assertEqual((moved.returncode, moved.stdout), (0, b""), moved.stderr)
-            self.assertEqual([path for path, _ in _Recorder.seen], ["/api/users/0/moved?v=3"])
+            self.assertEqual([path for path, _ in Recorder.seen], ["/api/users/0/moved?v=3"])
         skill = normalized(read_text(SKILL_MD))
         self.assertIn("`curl: (22) The requested URL returned error: 403`", skill)
 
@@ -719,12 +697,12 @@ class UserTerminalTests(unittest.TestCase):
         # CONFIG is missing or unreadable, but an empty file or a folder in its place does not
         # stop curl 8.7.1, which then sends the request without the key. A test server on the
         # loopback address records what arrives; nothing contacts Zotero.
-        curl, version = _curl()
+        curl, version = system_curl()
         commands = normalized(read_text(COMMANDS_MD))
         self.assertIn("An empty key file, or a folder in its place, is no such case: curl 8.7.1 "
                       "then sends the request without the key (tested against a local test "
                       "server)", commands)
-        with tempfile.TemporaryDirectory() as home, _server() as port:
+        with tempfile.TemporaryDirectory() as home, serve() as port:
             cases = {"missing": Path(home, "missing.curl"), "empty": Path(home, "empty.curl"),
                      "folder": Path(home, "folder.curl")}
             cases["empty"].write_text("", encoding="utf-8")
@@ -734,7 +712,7 @@ class UserTerminalTests(unittest.TestCase):
                 cases["unreadable"].write_text(_header(KEY), encoding="utf-8")
                 cases["unreadable"].chmod(0)
             for case, config in cases.items():
-                _Recorder.seen = []
+                Recorder.seen = []
                 result = subprocess.run(
                     [curl, "-q", "-sS", "--max-time", "10", "-K", str(config),
                      f"http://127.0.0.1:{port}/{ROUTES['ITEM']}"],
@@ -742,7 +720,7 @@ class UserTerminalTests(unittest.TestCase):
                     env={"HOME": home, "PATH": "/usr/bin:/bin"}, timeout=30, check=False,
                 )
                 sent = [[value for name, value in headers if name == "Zotero-API-Key"]
-                        for _, headers in _Recorder.seen]
+                        for _, headers in Recorder.seen]
                 if case in ("missing", "unreadable"):
                     self.assertEqual(result.returncode, 26, (case, result.stderr))
                     self.assertEqual(sent, [], case)
@@ -851,9 +829,29 @@ class SetupStepsTests(unittest.TestCase):
                 "asks again after an empty line", "the Return after the paste is never taken as "
                 "the key", "show it and keep it in its history", "bash 3.2",
                 "spelled out one by one", "accented letters", "history reference",
+                "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0` acts in the block only",
+                "turns off core files", "`ulimit -c unlimited`", "Control-\\ while the block runs",
+                "a core file, in the current folder or wherever the system keeps them", "zsh 5.9",
+                "does not come back after that `fg`", "may or may not have written the new one",
+                "`nocasematch`", "the Kelvin sign and the capital I with a dot above",
+                "turns off job control in the block", "makes Control-Z do nothing",
+                "resumed with `fg`", "drops a DEBUG trap", "`POSIX_JOBS`", "`set -T`",
+                "show its prompt and end at once", "hand the terminal back to",
+                "stop in `read -rs`", "`extdebug`", "bash 5.1 and 5.2",
+                "Control-Z does nothing at the prompt", "Control-C cancels the block",
+                "`fg` typed at the prompt out of habit", "pasted a second time",
+                "Control-D ends the loop and drops what", "an old key file stays as it was",
+                "`trap - TSTP`, right after the loop", "gives Control-Z back once the key is read",
+                "`fg` resumes it", "names `zotero.curl` only once a key was read",
                 "`drwx------`", "`-rw-------`", "without `~`", "`sed '/\"key\"/d'`",
                 "on a line of its own", "nothing at all would show", "`userID`", "`username`",
                 "`access`", "uses this request: its reply holds the key", "not verified",
+                "`ZOTERO_KEY= ZOTERO_FILE=`, before the loop, starts both names empty", "`set -u`",
+                "if it also has `set -e`, would exit", "`TMOUT`",
+                "Control-C, not Return, to drop it", "Control-Y brings it back", "`command rm -f`",
+                "Control-U would keep it in the shell's kill ring", "in the locales tried",
+                "The block is for bash or zsh", "`read -s` does not hide the key", "trash folder",
+                "not an alias or function of the same name", "the terminal shows it",
             ):
                 self.assertIn(fact, text, (path.name, fact))
 

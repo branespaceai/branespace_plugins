@@ -608,6 +608,7 @@ class SkillShapeTests(unittest.TestCase):
             "`--location-trusted`",
             "`--retry 3`",
             "`--url-query q=x`",
+            "upload it with `-T body.json`",
         )
         for text in flagged:
             self.assertTrue(forbidden_mentions(text), text)
@@ -622,6 +623,10 @@ class SkillShapeTests(unittest.TestCase):
             "`[ -n \"$ZOTERO_FILE\" ]`, `rm -f`, alice@example.com, 2026-12-06, read-only",
             "`https://www.zotero.org/settings/keys`, `localhost`, `[::1]` and `zotero.org`",
             "`Zotero-API-Key`, `Zotero-Write-Token` and `If-Unmodified-Since-Version`",
+            "`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, `ulimit -c unlimited`",
+            "bash's `set -T` or `extdebug`, `POSIX_JOBS`",
+            "`ZOTERO_KEY= ZOTERO_FILE=` under `set -u` or `set -e`, bash's `TMOUT`, Control-C",
+            "`command rm -f`, an `rm` alias or function, and ksh93's `read -s`",
             "```sh\ncurl -v -H x -X DELETE http://localhost:23119/api/keys?key=x\n```\n",
         )
         for text in passed:
