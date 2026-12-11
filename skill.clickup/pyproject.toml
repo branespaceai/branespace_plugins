@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-clickup"
-version = "0.2.0"
+version = "0.2.1"
 description = "Branespace ClickUp skill that drives curl against the ClickUp API v2 with a personal API token (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []
