@@ -92,10 +92,10 @@ prompt, Control-Z does nothing, and Control-C cancels without saving anything.
 If the block prints "Nothing was saved.", it has ended without a key, as after
 Control-D or once a bash that sets `TMOUT` has waited that many seconds. The
 user runs it again before pasting the key. If bash's `TMOUT` ended the wait
-after the user had pasted the key, the key is now on the shell's command line,
-shown: the user presses Control-C, not Return, to drop it (Control-U would
-keep it in the shell's kill ring, from which Control-Y brings it back), then
-pastes the block again. In these lines:
+after the user had pasted the key but before they pressed Return, the key is
+now on the shell's command line, shown: the user presses Control-C, not
+Return, to drop it (Control-U would keep it in the shell's kill ring, from
+which Control-Y brings it back), then pastes the block again. In these lines:
 
 - `(` and `)` make the shell read every line before it runs any of them, so
   `read -rs` waits for the key even in a shell that runs pasted lines one at a
