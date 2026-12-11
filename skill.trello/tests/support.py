@@ -1,4 +1,4 @@
-"""Shared facts and parsers for the Trello skill tests.
+"""Shared facts, parsers and shell runners for the Trello skill tests.
 
 The constants here are the single test-side statement of the command policy. Every document is
 checked against them, and test_command_policy.py pins each form's whole argument list as a
@@ -8,8 +8,11 @@ the documents and AGENTS.md together.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+import shutil
+import subprocess
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -159,37 +162,57 @@ KEY_CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 # What the key lines show when they wait for each value.
 KEY_PROMPT = "Trello API key (hidden), then Return: "
 TOKEN_PROMPT = "Trello token (hidden), then Return: "
-# Written in one block, in this order, inside `(` and `)`: the shell reads the whole block before it
-# runs any line, so `read` waits for the key even in a shell that runs pasted lines one at a time,
-# such as macOS's bash 3.2 without bracketed paste. The block is a subshell, so the values and the
-# umask end with it however it ends, Control-C included (zsh skips the rest of a brace group then),
-# and its first line turns off tracing and exporting and drops variables of the same names. Each
-# value is read in a loop that shows its prompt and asks again after an empty line, so the Return
-# that the user presses after pasting the block is harmless whether or not the shell is already
-# running it. The key and the token are read without echo, checked, and written by the shell's own
-# printf, so they are in no command line, no history and no other process's argv. `rm -f` first
-# removes an old key file, or a link in its place, so that the new file is a regular file that
-# `umask 077` creates readable only by the user; `>|` writes it even when the shell's noclobber
-# option is set. If removing, writing or `chmod` fails, the name is cleared, so the last line
-# reports that nothing was saved.
+# Written in one block, in this order, inside `(` and `)`: the shell reads the whole block before
+# it runs any line, so `read` waits for the key even in a shell that runs pasted lines one at a
+# time, such as macOS's bash 3.2 without bracketed paste. The block is a subshell, so the values
+# and the umask end with it however it ends, Control-C included (zsh skips the rest of a brace
+# group then), and its first line turns off tracing and exporting and drops variables of the same
+# names. Its second line turns off job control, makes Control-Z do nothing, drops an inherited
+# DEBUG trap and turns off core files, in the block only: stopped at a prompt and resumed with
+# `fg`, the block would wait with the terminal showing what is pasted; with zsh's POSIX_JOBS,
+# zsh refuses the trap and ends the block before its first prompt (and `read` would fail there); a
+# DEBUG trap inherited through `set -T` or extdebug gives the terminal back to the user's shell
+# after `mkdir` and `chmod` in bash 5.1 and 5.2, which stops the block at its first prompt, and in
+# any bash it would get the token from `$_` before the save line's `chmod`; and where the user's
+# shell allows core files, Control-\ after the reads would leave one that holds the values. One loop
+# reads one value per pass, after its prompt: the key while it is shorter than 20 characters, else
+# the token, until the token has at least 20. After each value, `case` checks both against the
+# listed characters (bash with nocasematch also lets through a few letters whose lowercase form is
+# listed, such as the Kelvin sign) and clears the token if there is one, else the key, so the loop
+# asks again only for the value it turned down and keeps a key it took. An empty line or `fg` brings
+# the same prompt back: the Return that the user presses after pasting a block that the shell is
+# already running, or after a key pasted with its line break, and `fg` typed when Control-Z seemed
+# to do nothing. Until 2026-12-11 a refused token line cleared the key too, so the user who then
+# pasted the token at both prompts saved it twice. A line of the block pasted a second time is read
+# as such a value, never run. When `read` fails (Control-D), the loop ends without a token, clearing
+# what zsh keeps from a line ended by Control-D, so nothing is saved; `TRELLO_KEY= TRELLO_TOKEN=`
+# before the loop keeps a shell with `set -u` from failing on the unset names. After the loop,
+# `trap - TSTP` lets Control-Z stop the block again: zsh lets `rm` and `chmod` stop at Control-Z
+# while the block ignores it, which leaves the block spinning. The key and the token are read
+# without echo, checked, and written by the shell's own printf, so they are in no command line, no
+# history and no other process's argv. `command rm -f` first removes an old key file, or a link in
+# its place, past any `rm` alias or function of the user's shell, so that the new file is a regular
+# file that `umask 077` creates readable only by the user; `>|` writes it even when the shell's
+# noclobber option is set. The save line ends by naming the file, or by saying that nothing was
+# saved, also when removing, writing or `chmod` fails. The block is at most 1024 bytes (see
+# test_setup.py).
 KEY_LINES = (
     "(",
-    "set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE",
+    "set +x +a; unset TRELLO_KEY TRELLO_TOKEN",
+    "set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0",
     f"mkdir -p -m 700 {CONFIG_HOME}",
     f"chmod 700 {CONFIG_HOME}",
     "umask 077",
-    f'TRELLO_KEY=; while [ -z "$TRELLO_KEY" ]; do printf \'{KEY_PROMPT}\'; '
-    "read -rs TRELLO_KEY || break; printf '\\n'; done",
-    f'TRELLO_TOKEN=; while [ -z "$TRELLO_TOKEN" ]; do printf \'{TOKEN_PROMPT}\'; '
-    "read -rs TRELLO_TOKEN || break; printf '\\n'; done",
-    f'case "$TRELLO_KEY$TRELLO_TOKEN" in *[^{KEY_CHARACTERS}]*) TRELLO_FILE= ;; '
-    "*) TRELLO_FILE=trello.curl ;; esac",
-    "[ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=",
-    f'[ -n "$TRELLO_FILE" ] && rm -f {CONFIG_HOME}/"$TRELLO_FILE" && printf \''
+    "TRELLO_KEY= TRELLO_TOKEN=; while [ ${#TRELLO_TOKEN} -lt 20 ]; do "
+    f"if [ ${{#TRELLO_KEY}} -lt 20 ]; then printf '{KEY_PROMPT}'; read -rs TRELLO_KEY || break; "
+    f"else printf '{TOKEN_PROMPT}'; read -rs TRELLO_TOKEN || {{ TRELLO_TOKEN=; break; }}; fi; "
+    f"printf '\\n'; case \"$TRELLO_KEY$TRELLO_TOKEN\" in *[^{KEY_CHARACTERS}]*) "
+    '[ -n "$TRELLO_TOKEN" ] && TRELLO_TOKEN= || TRELLO_KEY= ;; esac; done',
+    "trap - TSTP",
+    f'[ -n "$TRELLO_TOKEN" ] && command rm -f {CONFIG_FILE} && printf \''
     + HEADER_FORMAT.replace("\\", "\\\\")
-    + '\\n\' "$TRELLO_KEY" "$TRELLO_TOKEN" >| '
-    f'{CONFIG_HOME}/"$TRELLO_FILE" && chmod 600 {CONFIG_HOME}/"$TRELLO_FILE" || TRELLO_FILE=',
-    "printf 'Trello key file: %s\\n' \"${TRELLO_FILE:-none; nothing was saved}\"",
+    + f'\\n\' "$TRELLO_KEY" "$TRELLO_TOKEN" >| {CONFIG_FILE} && chmod 600 {CONFIG_FILE} && '
+    "printf 'Trello key file: trello.curl\\n' || printf 'Nothing was saved.\\n'",
     ")",
 )
 REMOVE_LINE = f"rm -f {CONFIG_FILE}"
@@ -458,12 +481,13 @@ def forbidden_mentions(text: str) -> Counter:
     """Count forbidden curl options, routes, hosts, queries, schemes and body keys outside fences.
 
     `command -v`, `read -rs`, `ls -lL`, `ls -ld`, `rm -f` and `[ -n` are commands the user runs
-    in their own terminal, not curl options.
+    in their own terminal, `set -T` a shell option and `ulimit -c` a shell limit that the
+    setup names, not curl options.
     """
     text = _PUT.sub("PUT", prose(text))
     for command, plain in (
         ("command -v", "command"), ("read -rs", "read"), ("ls -lL", "ls"), ("ls -ld", "ls"),
-        ("rm -f", "rm"), ("[ -n", "["),
+        ("rm -f", "rm"), ("[ -n", "["), ("set -T", "set"), ("ulimit -c", "ulimit"),
     ):
         text = text.replace(command, plain)
     counted: Counter = Counter()
@@ -481,3 +505,63 @@ def forbidden_mentions(text: str) -> Counter:
         if key in FORBIDDEN_KEYS:
             counted["`" + key + "`"] += 1
     return counted
+
+
+# Running the key lines without a terminal, for test_setup.py: kept here since 2026-12-11, when the
+# tests of the one-value-per-pass loop would have taken that file past 900 lines.
+
+
+def header_line(key: str, token: str) -> str:
+    """The file's one line: curl reads the escaped quotes inside the quoted header value."""
+    return HEADER_FORMAT % (key, token) + "\n"
+
+
+def shell_commands() -> dict[str, list[str]]:
+    """bash, and zsh where it is installed, each without the user's startup files."""
+    shells = {}
+    for name, options in (("bash", ["--noprofile", "--norc", "-c"]), ("zsh", ["-f", "-c"])):
+        program = shutil.which(name)
+        if program:
+            shells[name] = [program, *options]
+    return shells
+
+
+@functools.cache
+def checked_locales() -> tuple[str, ...]:
+    """C and a UTF-8 locale that bash accepts here: en_US.UTF-8, as on macOS, or else C.UTF-8,
+    as in a python:3.14-slim container, which has no en_US.UTF-8."""
+    for name in ("en_US.UTF-8", "C.UTF-8"):
+        probe = subprocess.run(
+            [shutil.which("bash") or "bash", "--noprofile", "--norc", "-c", ":"],
+            env={"PATH": "/usr/bin:/bin", "LANG": name, "LC_ALL": name},
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if probe.returncode == 0 and not probe.stderr:
+            return ("C", name)
+    return ("C",)
+
+
+def run_key_lines(command: list[str], script: str, home: str, *typed: str, locale: str = "C"):
+    """Run `script` with `command` in the temporary `home`, `typed` as its lines of input."""
+    return subprocess.run(
+        [*command, script], input="".join(f"{line}\n" for line in typed), capture_output=True,
+        text=True, encoding="utf-8",
+        env={"HOME": home, "PATH": "/usr/bin:/bin", "LANG": locale, "LC_ALL": locale}, cwd=home,
+        timeout=30, check=False,
+    )
+
+
+def old_key_file(home: str, text: str) -> Path:
+    """A key file that an earlier run left, readable only by the user."""
+    target = Path(home, ".config", "brane-trello", "trello.curl")
+    target.parent.mkdir(parents=True, mode=0o700)
+    target.write_text(text, encoding="utf-8")
+    target.chmod(0o600)
+    return target
+
+
+def last_report(stdout: str) -> str:
+    """What the key lines print after their last prompt: the file written, or nothing saved."""
+    ends = [stdout.rfind(prompt) + len(prompt) for prompt in (KEY_PROMPT, TOKEN_PROMPT)
+            if prompt in stdout]
+    return stdout[max(ends):].removeprefix("\n") if ends else stdout

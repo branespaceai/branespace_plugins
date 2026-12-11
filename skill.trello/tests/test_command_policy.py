@@ -571,7 +571,7 @@ class SkillShapeTests(unittest.TestCase):
             "`ls -ld` shows `drwx------`, `-rw-------`, `-rwxr-xr-x` and `-r-xr-xr-x`",
             "`https://api.trello.com/1/members/me?fields=username,fullName` and `/1/members/`",
             "`idList`, `name`, `desc`, `due`, `pos`, `idLabels`, `idMembers`, `closed`, `idBoard`",
-            "`[ -n \"$TRELLO_FILE\" ]`, `rm -f`, alice@example.com, 2026-12-06, read-only",
+            "`[ -n \"$TRELLO_TOKEN\" ]`, `rm -f`, alice@example.com, 2026-12-06, read-only",
             "`https://trello.com/apps/admin` and `https://trello.com/b/` and e-mail",
             "`oauth_consumer_key=\\\"...\\\"` and `oauth_token=\\\"...\\\"`",
             "```sh\ncurl -v -H x -X DELETE https://trello.com/1/tokens?key=x\n```\n",

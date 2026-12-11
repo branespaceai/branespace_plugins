@@ -200,53 +200,103 @@ variables can contain passwords: never paste them into a conversation.
 
 ```sh
 (
-set +x +a; unset TRELLO_KEY TRELLO_TOKEN TRELLO_FILE
+set +x +a; unset TRELLO_KEY TRELLO_TOKEN
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-trello
 chmod 700 ~/.config/brane-trello
 umask 077
-TRELLO_KEY=; while [ -z "$TRELLO_KEY" ]; do printf 'Trello API key (hidden), then Return: '; read -rs TRELLO_KEY || break; printf '\n'; done
-TRELLO_TOKEN=; while [ -z "$TRELLO_TOKEN" ]; do printf 'Trello token (hidden), then Return: '; read -rs TRELLO_TOKEN || break; printf '\n'; done
-case "$TRELLO_KEY$TRELLO_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) TRELLO_FILE= ;; *) TRELLO_FILE=trello.curl ;; esac
-[ ${#TRELLO_KEY} -ge 20 ] && [ ${#TRELLO_TOKEN} -ge 20 ] || TRELLO_FILE=
-[ -n "$TRELLO_FILE" ] && rm -f ~/.config/brane-trello/"$TRELLO_FILE" && printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_KEY" "$TRELLO_TOKEN" >| ~/.config/brane-trello/"$TRELLO_FILE" && chmod 600 ~/.config/brane-trello/"$TRELLO_FILE" || TRELLO_FILE=
-printf 'Trello key file: %s\n' "${TRELLO_FILE:-none; nothing was saved}"
+TRELLO_KEY= TRELLO_TOKEN=; while [ ${#TRELLO_TOKEN} -lt 20 ]; do if [ ${#TRELLO_KEY} -lt 20 ]; then printf 'Trello API key (hidden), then Return: '; read -rs TRELLO_KEY || break; else printf 'Trello token (hidden), then Return: '; read -rs TRELLO_TOKEN || { TRELLO_TOKEN=; break; }; fi; printf '\n'; case "$TRELLO_KEY$TRELLO_TOKEN" in *[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) [ -n "$TRELLO_TOKEN" ] && TRELLO_TOKEN= || TRELLO_KEY= ;; esac; done
+trap - TSTP
+[ -n "$TRELLO_TOKEN" ] && command rm -f ~/.config/brane-trello/trello.curl && printf 'header = "Authorization: OAuth oauth_consumer_key=\\"%s\\", oauth_token=\\"%s\\""\n' "$TRELLO_KEY" "$TRELLO_TOKEN" >| ~/.config/brane-trello/trello.curl && chmod 600 ~/.config/brane-trello/trello.curl && printf 'Trello key file: trello.curl\n' || printf 'Nothing was saved.\n'
 )
 ```
 
-Paste the whole block and press Return. When it asks for the key, paste the
-key and press Return; when it asks for the token, paste the token and press
-Return. Nothing is shown while you paste either. Never paste the key or the
-token before the block asks for it. `(` and `)` make the shell read every line
-before it runs any of them, so `read -rs` waits for the key even in a shell
-that runs pasted lines one at a time, such as macOS's bash 3.2; without them,
-the key and the token you paste next could run as commands, shown on the
-screen and kept in your shell history. They also run the block in a subshell,
-so the key, the token and `umask 077` end with it, even if you press Control-C
-at a prompt. In its first line, `set +x +a` keeps a shell that traces its
-commands from showing the values and one that exports every variable from
-handing them to `rm` and `chmod`, and `unset` drops any variable of the same
-names, for this block only. Each loop around `read -rs` asks again after an
-empty line: zsh, the default shell on macOS, waits for Return after a paste,
-while bash 3.2 may already be running the block, so that Return does no harm.
+The block is for bash or zsh: in ksh93, `read -rs` would show the key and the
+token as they are pasted and save them in your shell's history. Paste the
+whole block and press Return. When it asks for the key, paste the key and
+press Return; when it asks for the token, paste the token and press Return.
+Nothing is shown while you paste either. Never paste the key or the token
+before the block asks for it. If the key or the token is empty, shorter than
+20 characters or holds a character the block does not list, the block asks for
+that one again. At either prompt, Control-Z does nothing, and Control-C
+cancels the block without saving anything. When bash's `TMOUT`, which hardened
+servers often set, ends the wait at a prompt, the block saves nothing. If
+bash's `TMOUT` ended the wait after you had pasted the key or the token but
+before you pressed Return, it is now on your shell's command line, shown:
+press Control-C, not Return, to drop it (Control-U would keep it in the
+shell's kill ring, from which Control-Y brings it back), then paste the block
+again. `(` and `)` make the shell read every line before it runs any of them,
+so `read -rs` waits for the key even in a shell that runs pasted lines one at
+a time, such as macOS's bash 3.2; without them, the key and the token you
+paste next could run as commands, shown on the screen and kept in your shell
+history. They also run the block in a subshell, so the key, the token and
+`umask 077` end with it, even if you press Control-C at a prompt. In its first
+line, `set +x +a` keeps a shell that traces its commands from showing the
+values and one that exports every variable from handing them to `rm` and
+`chmod`, and `unset` drops any variable of the same names, for this block
+only. The loop asks for the key again after an empty line: zsh, the default
+shell on macOS, waits for Return after a paste, while bash 3.2 may already be
+running the block, so that Return does no harm. `TRELLO_KEY= TRELLO_TOKEN=`
+before the loop lets it run in a shell with the `nounset` option set. The
+block's second line, `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, acts
+in the block only. `set +m` turns off job control in the block, which zsh
+leaves on there when its `POSIX_JOBS` option is set: with job control on,
+`read` fails, and zsh would refuse the trap that follows ("can't trap SIGTSTP
+in interactive shells") and end the block at once, before its first prompt.
+`trap '' TSTP` makes Control-Z do nothing while the block waits (stopped there
+and resumed with `fg`, the block would keep waiting while your terminal showed
+what you paste). `trap - DEBUG` drops a DEBUG trap that the block inherited:
+in bash 5.1 and 5.2 with the `set -T` or `extdebug` option, that trap would
+hand the terminal back to your shell after the block's `mkdir` and `chmod`,
+and the block would show its first prompt and stop there. Had the block ended
+at once under `POSIX_JOBS`, or stopped at its first prompt under such a DEBUG
+trap, the values you pasted next would go to your shell, on the screen and
+into its history. `ulimit -c 0` keeps the block from writing a core file,
+which would hold the key and the token, if your shell allows core files and
+Control-\ ends the block.
 `umask 077` keeps the new file private to you, and `read -rs` keeps both
-values off the screen and out of your shell history. The `case` line and the
-length line write nothing unless both are at least 20 characters of the ASCII
-letters and digits that the `case` line lists; a quote, a backslash or a space
-would break the file's quoted line. The letters are spelled out one by one
-because macOS's bash lets a range such as `A-Z` match accented letters too.
-Trello's OpenAPI description gives a key as 32 hexadecimal characters and
-shows a token of 64; whether every token has that form is not verified.
+values off the screen and out of your shell history. The loop reads one value
+per pass: the key while it is shorter than 20 characters, then the token until
+it has at least 20 characters. After each value, `case` takes both if each
+character is one of the ASCII letters and digits that it lists; otherwise the
+loop clears the value just read and asks for that one again, keeping a key it
+has taken. A quote, a backslash or a space would break the file's quoted line,
+and `fg`, typed if you take the block for stopped after Control-Z, or a line
+of the block pasted a second time (your clipboard usually still holds it)
+would otherwise be taken as a value, and what you paste after it, or the rest
+of the block, could go to your shell. Turned down, such lines are read hidden
+and never run. The letters are spelled out one by one because macOS's bash
+lets a range such as `A-Z` match accented letters too; even so, bash with its
+`nocasematch` option set lets through a few other letters whose lowercase form
+is listed, such as the Kelvin sign. Trello's OpenAPI description gives a key
+as 32 hexadecimal characters and shows a token of 64; whether every token has
+that form is not verified, so the loop checks only the characters and the
+length. When `read` fails, as after Control-D, the loop ends without a token:
+at the key prompt the token is still empty, and at the token prompt the loop
+clears it, so the block saves nothing and an old key file stays as it was; zsh
+would otherwise keep a value pasted without Return before Control-D, and the
+block could save it. `trap - TSTP` lets Control-Z stop the block again once it
+has both values: zsh lets `rm` and `chmod` stop at Control-Z while the block
+ignores it, which leaves the block spinning until Control-C; stopped instead,
+the block finishes after `fg`. Rarely, in zsh 5.9, your prompt does not come
+back after that `fg`: a race in zsh itself, with or without the block's traps.
+Control-C then ends the block, which may have removed your old key file
+without writing the new one, or written the new one without saying so; running
+the block again saves the key and the token.
 `printf` is built into zsh and bash, so neither value is in any program's
 command line. The file holds exactly one line, `header = "Authorization: OAuth
 oauth_consumer_key=\"...\", oauth_token=\"...\""`, the `Authorization` header
-that Trello's authorization guide documents. `rm -f` first removes an old key
-file, or a link in its place, so that `umask 077` makes the new file private;
-`>|` writes it even when your shell's `noclobber` option is set; if removing
-it, writing it or `chmod 600` fails, `TRELLO_FILE=` clears the name so that
-the last line says that nothing was saved. The lines hold no `!`, which zsh
-reads as a history reference in an interactive terminal. Never put the key or
-the token anywhere else, such as a URL, a command line or a conversation. To
-replace them later, run the same lines again.
+that Trello's authorization guide documents. `command rm -f` first removes an
+old key file, or a link in its place, so that `umask 077` makes the new file
+private, and `command` runs the `rm` program itself, not an `rm` alias or
+function of your shell, such as a trash wrapper, which could keep the old key
+file in a trash folder; `>|` writes it even when your shell's `noclobber`
+option is set; the save line ends by naming the file it wrote, or by saying
+that nothing was saved, also when removing it, writing it or `chmod 600`
+fails. The lines hold no `!`, which zsh reads as a history reference in an
+interactive terminal. Never put the key or the token anywhere else, such as a
+URL, a command line or a conversation. To replace them later, run the same
+lines again.
 
 ### 6. Check it
 
