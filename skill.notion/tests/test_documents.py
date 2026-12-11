@@ -808,6 +808,8 @@ class MentionTests(unittest.TestCase):
 
     def test_mention_inventory_is_an_allowlist(self) -> None:
         flagged = (
+            "`rm -fr`",
+            "run `subcommand -v` first",
             "add `-v` to see the headers",
             "then run curl -o out.txt",
             "`--trace-ascii`",

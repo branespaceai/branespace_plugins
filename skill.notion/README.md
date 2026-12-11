@@ -25,7 +25,7 @@ The plugin is instructions only (Accepted ADR-165): a `SKILL.md` and three
 reference pages. It has no code, entrypoint, settings or capability, and
 installing it grants the Agent nothing.
 
-Status: R&D candidate 0.2.0, written against curl 8.7.1 and the Notion API
+Status: R&D candidate 0.2.1, written against curl 8.7.1 and the Notion API
 documentation for version 2026-03-11. It has not been run against a live
 Notion workspace; see [Limits](#limits-and-unverified-items).
 
@@ -162,25 +162,92 @@ variables can contain passwords: never paste them into a conversation.
 ### 5. Save the token in a curl configuration file
 
 ```sh
+(
+set +x +a; unset NT_TOKEN
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-notion
 chmod 700 ~/.config/brane-notion
 umask 077
-read -rs NT_TOKEN
-printf 'header = "Authorization: Bearer %s"\n' "$NT_TOKEN" > ~/.config/brane-notion/notion.curl
-unset NT_TOKEN
-chmod 600 ~/.config/brane-notion/notion.curl
+NT_TOKEN=; while [ -z "$NT_TOKEN" ]; do printf 'Notion token (hidden), then Return: '; read -rs NT_TOKEN || { NT_TOKEN=; break; }; printf '\n'; case "$NT_TOKEN" in *[[:space:][:cntrl:]\'\"\(\)\;\$\|\&\<\>\\\`]*) NT_TOKEN= ;; ????????????????*) ;; *) NT_TOKEN= ;; esac; done
+trap - TSTP
+[ -n "$NT_TOKEN" ] || printf '\nNothing was saved.\n'
+[ -z "$NT_TOKEN" ] || { command rm -f ~/.config/brane-notion/notion.curl && printf 'header = "Authorization: Bearer %s"\n' "$NT_TOKEN" >| ~/.config/brane-notion/notion.curl && chmod 600 ~/.config/brane-notion/notion.curl; }
+)
 ```
 
-After `read -rs NT_TOKEN`, paste the token and press Return; nothing is
-shown. `umask 077` makes new files readable only by you, until you close
-that terminal window. `read -rs` keeps the token off the screen and out of
-the shell history, and `printf` is built into the shell (zsh and bash), so
-the token is in no program's command line. The file holds exactly one line,
-`header = "Authorization: Bearer ntn_..."`, which curl reads with `-K`, and
-no `Notion-Version` line, because the Agent's commands send the version
-themselves. `unset NT_TOKEN` removes the token from the shell. Never put the
-token anywhere else: not into an environment variable for Branespace (such
-as `NOTION_API_KEY`), a URL, a command line, a prompt or a conversation. To
+The block is for bash and zsh: in ksh, `read -rs` would show the token and
+save it in the shell history. Paste the whole block and press Return. When it
+asks for the token, paste the token and press Return; nothing is shown. Never
+paste the token before the block asks for it. At the prompt, Control-Z does
+nothing, and Control-C cancels without saving anything. If the block prints
+"Nothing was saved.", it has ended without a token, as after Control-D or once
+a bash that sets `TMOUT` has waited that many seconds. Run it again before you
+paste the token. If bash's `TMOUT` ended the wait after you had pasted the
+token but before you pressed Return, the token is now on your shell's command
+line, shown: press Control-C, not Return, to drop it (Control-U would keep it
+in the shell's kill ring, from which Control-Y brings it back), then paste the
+block again. `(` and `)` make the shell read every line before it runs any of
+them, so `read -rs` waits for the token even in a shell that runs pasted lines
+one at a time, such as macOS's bash 3.2; without them, `read` would take the
+next pasted line as the token, and the token pasted afterwards would run as a
+command, shown on the screen and kept in the shell history. They also make the
+block a subshell, so the token and `umask 077` end with it, even if you press
+Control-C at the prompt. In its first line, `set +x +a` keeps a shell that
+traces its commands from showing the token and one that exports every variable
+from handing it to `rm` and `chmod`, and `unset` drops any variable of the
+same name, for this block only. Its second line,
+`set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, turns off job control in
+the block and makes it ignore Control-Z: stopped at the prompt and resumed
+with `fg`, it would show the token as you paste it. With job control on, as
+zsh leaves it in the block when its `POSIX_JOBS` option is set, zsh would
+refuse that trap and end the block before it asks. In macOS's bash 3.2 the
+trap has no effect once your shell has run any `trap` naming TSTP, a known
+limit: there Control-Z still stops the block, and after `fg` the token shows
+as you paste it. `trap - DEBUG` drops a DEBUG trap that the block would
+inherit from a bash with `functrace` or `extdebug` (bash-preexec can set
+them): in bash 5.1 and 5.2, such a trap gives the terminal back to your shell
+after `mkdir` and `chmod`, so the block would still ask but stop in
+`read -rs`, and the token you paste would go to your shell. `ulimit -c 0`
+turns off core files for the block and the commands it runs: with them on in
+your shell, Control-\ while the block runs a command after the read would
+leave a core file holding the token. The loop around `read -rs` asks again
+after an empty line: zsh, the default shell on macOS, waits for Return after a
+paste, while bash 3.2 may already be running the block, so that Return does no
+harm. It also asks again after anything that cannot be the token, such as `fg`
+typed after Control-Z or a line of the block pasted a second time, which would
+otherwise be saved, and the token you paste next would run as a command, shown
+on the screen and kept in the shell history; Control-D on an empty line ends
+it without a token. `umask 077` makes the file that the block writes readable
+only by you. `read -rs` keeps the token off the screen and out of the shell
+history. The `case` in the loop refuses a value with a space, a tab, a quote,
+a parenthesis, `;`, `$`, `|`, `&`, `<`, `>`, a backslash or a backtick,
+characters of shell commands that would also break the header line, or with
+fewer than 16 characters, and the loop asks again; the token's format is not
+checked (that every Notion token passes this check is not verified). It also
+refuses a value with a control character, such as the Escape that an arrow key
+sends at the hidden prompt. `trap - TSTP` after the loop lets Control-Z stop
+the block again once the token is read: under that trap, zsh would hang after
+Control-Z while the block runs a command such as `rm`. Even without that trap,
+zsh 5.9 now and then hangs after such a Control-Z and `fg`, through a race in
+zsh itself that a plain subshell shows too; Control-C ends it. After `bg`
+instead of `fg`, the block can spin in the background until `kill` with its
+job number, such as `kill %1`, ends it. `printf` is built into the shell (zsh
+and bash), so the token is in no program's command line. The file holds
+exactly one line, `header = "Authorization: Bearer ntn_..."`, which curl reads
+with `-K`, and no `Notion-Version` line, because the Agent's commands send the
+version themselves. Nothing is written until you have entered a token, so
+Control-D at the prompt leaves an old file as it was. When the loop ends
+without a token, the line after `trap - TSTP` says "Nothing was saved.": after
+a block that ended without a word, you might paste the token at your shell's
+prompt, where it would run as a command, shown on the screen and kept in the
+shell history. `command rm -f` first removes an old file, or a symbolic link
+in its place (such as one into a synced folder of dotfiles), so the token is
+never written through that link (`command` skips an alias or a function named
+`rm`); `>|` writes the new file even when your shell's `noclobber` option is
+set, and `chmod 600` keeps it readable only by you. If removing or writing the
+file fails, an error message shows why, and no token is saved. Never put the
+token anywhere else: not into an environment variable for Branespace (such as
+`NOTION_API_KEY`), a URL, a command line, a prompt or a conversation. To
 replace the token later, run the same lines again.
 
 ### 6. Check it
