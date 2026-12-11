@@ -77,16 +77,91 @@ the connection and its MCP source, and then opens **Sign-in and tools**. Core
 cannot register a client for HubSpot from there, so complete step 4 first.
 
 The terminal alternative stores the secret in Core's vault and creates the
-connection, then the source:
+connection:
 
 ```sh
-read -rs HUBSPOT_CLIENT_SECRET
-printf '{"client_secret":"%s"}' "$HUBSPOT_CLIENT_SECRET" | "$BRANESPACE_CORE/.venv/bin/branespace" connections onboard --connection-type-id ai.branespace.integration.hubspot.mcp --display-name HubSpot --settings-json '{"endpoint":"https://mcp.hubspot.com"}' --secret-values-json-stdin --home "$BRANESPACE_HOME" "${ROOTS[@]}"
-unset HUBSPOT_CLIENT_SECRET
-"$BRANESPACE_CORE/.venv/bin/branespace" agent-tools remote-sources create --connection CONNECTION_ID --display-name HubSpot --authentication oauth_bearer --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+(
+set +x +a; unset HUBSPOT_CLIENT_SECRET
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
+HUBSPOT_CLIENT_SECRET=; while [ -z "$HUBSPOT_CLIENT_SECRET" ]; do printf 'HubSpot client secret (hidden), then Return: '; read -rs HUBSPOT_CLIENT_SECRET || { HUBSPOT_CLIENT_SECRET=; break; }; printf '\n'; case "$HUBSPOT_CLIENT_SECRET" in *[[:space:][:cntrl:]\'\"\(\)\;\$\|\&\<\>\\\`]*) HUBSPOT_CLIENT_SECRET= ;; ????????????????*) ;; *) HUBSPOT_CLIENT_SECRET= ;; esac; done
+trap - TSTP
+[ -n "$HUBSPOT_CLIENT_SECRET" ] || printf '\nNothing was sent.\n'
+[ -z "$HUBSPOT_CLIENT_SECRET" ] || printf '{"client_secret":"%s"}' "$HUBSPOT_CLIENT_SECRET" | "$BRANESPACE_CORE/.venv/bin/branespace" connections onboard --connection-type-id ai.branespace.integration.hubspot.mcp --display-name HubSpot --settings-json '{"endpoint":"https://mcp.hubspot.com"}' --secret-values-json-stdin --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+)
 ```
 
-`read -rs` keeps the secret out of the shell history and off the screen.
+The block is for bash and zsh: in ksh, `read -rs` would show the secret and
+save it in the shell history. Paste the whole block and press Return. When it
+asks for the secret, paste the connector's client secret and press Return;
+nothing is shown. Never paste the secret before the block asks for it. At the
+prompt, Control-Z does nothing, and Control-C cancels without sending
+anything. If the block prints "Nothing was sent.", it has ended without a
+secret, as after Control-D or once a bash that sets `TMOUT` has waited that
+many seconds. Run it again before you paste the secret. If bash's `TMOUT`
+ended the wait after you had pasted the secret but before you pressed Return,
+the secret is now on your shell's command line, shown: press Control-C, not
+Return, to drop it (Control-U would keep it in the shell's kill ring, from
+which Control-Y brings it back), then paste the block again. `(` and `)` make
+the shell read every line before it runs any of them, so `read -rs` waits for
+the secret even in a shell that runs pasted lines one at a time, such as
+macOS's bash 3.2; without them, `read` would take the next pasted line as the
+secret, and the secret pasted afterwards would run as a command, shown on the
+screen and kept in the shell history. They also make the block a subshell, so
+the secret ends with it, even if you press Control-C at the prompt. In its
+first line, `set +x +a` keeps a shell that traces its commands from showing
+the secret and one that exports every variable from handing it to
+`branespace`, and `unset` drops any variable of the same name, for this block
+only. Its second line, `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`,
+turns off job control in the block and makes it ignore Control-Z: stopped at
+the prompt and resumed with `fg`, it would show the secret as you paste it.
+With job control on, as zsh leaves it in the block when its `POSIX_JOBS`
+option is set, zsh would refuse that trap and end the block before it asks. In
+macOS's bash 3.2 the trap has no effect once your shell has run any `trap`
+naming TSTP, a known limit: there Control-Z still stops the block, and after
+`fg` the secret shows as you paste it. `trap - DEBUG` drops a DEBUG trap that
+the block would inherit from a bash with `functrace` or `extdebug`
+(bash-preexec can set them): in bash 5.1 and 5.2, such a trap can give the
+terminal back to your shell partway through a block, for example after two
+outside commands. This block runs none before it asks, so `trap - DEBUG` is a
+safeguard here: after the second line, the trap no longer runs in the block.
+`ulimit -c 0` turns off core files for the block and the commands it runs:
+with them on in your shell, Control-\ while `branespace` runs would leave a
+core file holding the secret. The loop around `read -rs` asks again after an
+empty line: zsh, the default shell on macOS, waits for Return after a paste,
+while bash 3.2 may already be running the block, so that Return does no harm.
+It also asks again after anything that cannot be the secret, such as `fg`
+typed after Control-Z or a line of the block pasted a second time, which would
+otherwise be sent, and the secret you paste next would run as a command, shown
+on the screen and kept in the shell history; Control-D on an empty line ends
+it without a secret. The `case` in the loop refuses a value with a space, a
+tab, a quote, a parenthesis, `;`, `$`, `|`, `&`, `<`, `>`, a backslash or a
+backtick, characters of shell commands that would also break the JSON object
+that hands the secret over, or with fewer than 16 characters, and the loop
+asks again; the secret's format is not checked (that every HubSpot client
+secret passes this check is not verified). It also refuses a value with a
+control character, such as the Escape that an arrow key sends at the hidden
+prompt. `trap - TSTP` after the loop lets Control-Z stop the block again once
+the secret is read: under that trap, zsh would hang after Control-Z while
+`branespace` runs. Even without that trap, zsh 5.9 now and then hangs after
+such a Control-Z and `fg`, through a race in zsh itself that a plain subshell
+shows too; Control-C ends it. After `bg` instead of `fg`, the block can spin
+in the background until `kill` with its job number, such as `kill %1`, ends
+it. `read -rs` keeps the secret out of the shell history and off the screen,
+and `printf`, built into the shell, hands it to `branespace` on standard
+input, never in a command line. `branespace` runs only when you have entered a
+secret, so Control-D at the prompt ends the block without calling it, and the
+block ends with status 0, which keeps a shell with `errexit` on open. When the
+loop ends without a secret, the line after `trap - TSTP` says "Nothing was
+sent.": after a block that ended without a word, you might paste the secret at
+your shell's prompt, where it would run as a command, shown on the screen and
+kept in the shell history.
+
+The block prints the new connection's `connection_id`. Put it in place of
+`CONNECTION_ID` to create the source:
+
+```sh
+"$BRANESPACE_CORE/.venv/bin/branespace" agent-tools remote-sources create --connection CONNECTION_ID --display-name HubSpot --authentication oauth_bearer --home "$BRANESPACE_HOME" "${ROOTS[@]}"
+```
 
 ## 4. Register and select the HubSpot client
 
