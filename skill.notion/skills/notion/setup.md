@@ -108,10 +108,11 @@ asks for it. At the prompt, Control-Z does nothing, and Control-C cancels
 without saving anything. If the block prints "Nothing was saved.", it has
 ended without a token, as after Control-D or once a bash that sets `TMOUT` has
 waited that many seconds. The user runs it again before pasting the token. If
-bash's `TMOUT` ended the wait after the user had pasted the token, the token
-is now on the shell's command line, shown: the user presses Control-C, not
-Return, to drop it (Control-U would keep it in the shell's kill ring, from
-which Control-Y brings it back), then pastes the block again. In these lines:
+bash's `TMOUT` ended the wait after the user had pasted the token but before
+they pressed Return, the token is now on the shell's command line, shown: the
+user presses Control-C, not Return, to drop it (Control-U would keep it in the
+shell's kill ring, from which Control-Y brings it back), then pastes the block
+again. In these lines:
 
 - `(` and `)` make the shell read every line before it runs any of them, so
   `read -rs` waits for the token even in a shell that runs pasted lines one at
