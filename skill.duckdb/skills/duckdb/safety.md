@@ -3,8 +3,9 @@
 This page explains why the rules in SKILL.md exist. Follow SKILL.md; use
 this page when the user asks why, or when a situation is unclear. When in
 doubt, do less and ask. Every DuckDB fact here was taken from DuckDB 2.0.1's
-documentation, source code and tests on 2026-12-06; none was observed in a
-live run.
+documentation, source code and tests on 2026-12-06. Each refusal in the
+table below was then observed with a real DuckDB 2.0.1 on macOS and Linux
+on 2026-12-11, outside Branespace, except the one for temporary files.
 
 ## The problem this design solves
 
@@ -88,9 +89,10 @@ no way to, and DuckDB refuses Parquet column data stored outside the file
 
 - **Reading the loaded files.** That is the purpose: QUERY can read every
   row of every loaded table and print it. The caps of 40 rows and 200
-  characters keep ordinary results short, but an error message or a
-  statement that prints no table can carry more, up to 786,432 bytes per
-  stream. Everything printed goes to the model provider.
+  characters keep ordinary results short, though a long value can wrap
+  over more lines and `DESCRIBE` lists every column; an error message or
+  a statement that prints no table can carry more, up to 786,432 bytes
+  per stream. Everything printed goes to the model provider.
 - **Using memory and time within the caps.** QUERY can use up to 4 GB of
   memory and 60 seconds per statement, and Branespace stops the whole
   command after 120 seconds.
@@ -119,7 +121,8 @@ If the user asks what to look for in the approval dialog:
 - "list": exactly `-ln` and one to four paths they named;
 - "query": after the DuckDB path, exactly `-no-init`, `-no-agent` and
   `-bail`; then `-cmd` with the settings starting
-  `SET temp_directory=''`, `-cmd` `.maxrows 40` and `-cmd` `.maxwidth 200`;
+  `SET temp_directory=''`, `-cmd` `.maxrows 40`, `-cmd` `.maxwidth 200` and
+  `-cmd` `.highlight off`;
   then one `-cmd` per file, each
   `CREATE TABLE name AS SELECT * FROM read_csv('path');` (or `read_parquet`
   or `read_json`, maybe with `LIMIT` and a number before the `;`) for a
@@ -216,5 +219,6 @@ on the computer and the file and has not been measured.
 Core's computer resource runs on macOS, Linux and Windows, but on Windows a
 conversation may run only Windows PowerShell commands, each approved on its
 own, not the `/usr/bin/env` commands this skill uses, so the skill cannot
-run there. This skill is written for macOS and Linux and has not yet been
-run on either.
+run there. This skill is written for macOS and Linux. Its commands were
+checked with a real DuckDB 2.0.1 on both on 2026-12-11, outside
+Branespace, and it has not yet been run through Branespace on either.

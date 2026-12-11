@@ -3,10 +3,11 @@
 Written against DuckDB 2.0.1 (its documentation at
 <https://duckdb.org/docs/2.0/> and its source code at tag `v2.0.1`) and the
 system's `/bin/ls`. This page lists every command the skill may run, in
-full, and nothing else. Any other command is forbidden. None of the DuckDB
-commands below has been run with a real DuckDB install yet: their output
-and errors are taken from DuckDB's documentation, source code and tests at
-2.0.1.
+full, and nothing else. Any other command is forbidden. Their output and
+errors are taken from DuckDB's documentation, source code and tests at
+2.0.1. The commands were also run with a real DuckDB 2.0.1 on macOS and
+Linux on 2026-12-11, outside Branespace; "Exit codes and failures" says
+which results that run produced.
 
 ## How a command is sent
 
@@ -103,14 +104,13 @@ macOS as `ls: /Users/alice/Data/exports: No such file or directory` and
 with GNU `ls` on Linux as
 `/bin/ls: cannot access '/home/alice/exports': No such file or directory`;
 `ls` then exits with 1 on macOS or 2 with GNU `ls`. The macOS line and
-exit code were checked with macOS's `ls` outside Branespace on 2026-12-06;
-the GNU exit code comes from GNU's `ls` manual, and the GNU line was not
-checked.
+exit code were checked with macOS's `ls` outside Branespace on 2026-12-06,
+and the GNU line and exit code with Debian 12's GNU `ls` on 2026-12-11.
 
 ## 3. Query
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["DUCKDB", "-no-init", "-no-agent", "-bail", "-cmd", "SET temp_directory=''; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='4GB'; SET max_execution_time=60000;", "-cmd", ".maxrows 40", "-cmd", ".maxwidth 200", "-cmd", "CREATE TABLE TABLE_NAME AS SELECT * FROM READER('FILE');", "-cmd", "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';", "-cmd", ".safe_mode", "-c", "QUERY"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["DUCKDB", "-no-init", "-no-agent", "-bail", "-cmd", "SET temp_directory=''; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='4GB'; SET max_execution_time=60000;", "-cmd", ".maxrows 40", "-cmd", ".maxwidth 200", "-cmd", ".highlight off", "-cmd", "CREATE TABLE TABLE_NAME AS SELECT * FROM READER('FILE');", "-cmd", "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';", "-cmd", ".safe_mode", "-c", "QUERY"], "cwd": "WORK_DIR"}
 ```
 
 The pair `"-cmd", "CREATE TABLE ..."` appears once per file, one to eight
@@ -119,14 +119,14 @@ times. A load may end in ` LIMIT N;` instead of `;`.
 A filled-in example that describes one CSV file on macOS:
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["/opt/homebrew/bin/duckdb", "-no-init", "-no-agent", "-bail", "-cmd", "SET temp_directory=''; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='4GB'; SET max_execution_time=60000;", "-cmd", ".maxrows 40", "-cmd", ".maxwidth 200", "-cmd", "CREATE TABLE sales AS SELECT * FROM read_csv('/Users/alice/Data/sales-2025.csv');", "-cmd", "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';", "-cmd", ".safe_mode", "-c", "DESCRIBE sales; SELECT * FROM sales LIMIT 10"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["/opt/homebrew/bin/duckdb", "-no-init", "-no-agent", "-bail", "-cmd", "SET temp_directory=''; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='4GB'; SET max_execution_time=60000;", "-cmd", ".maxrows 40", "-cmd", ".maxwidth 200", "-cmd", ".highlight off", "-cmd", "CREATE TABLE sales AS SELECT * FROM read_csv('/Users/alice/Data/sales-2025.csv');", "-cmd", "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';", "-cmd", ".safe_mode", "-c", "DESCRIBE sales; SELECT * FROM sales LIMIT 10"], "cwd": "WORK_DIR"}
 ```
 
 A filled-in example that joins a Parquet file with the first 100,000 rows
 of a newline-delimited JSON file on Linux:
 
 ```json
-{"executable": "/usr/bin/env", "arguments": ["/home/alice/.duckdb/cli/latest/duckdb", "-no-init", "-no-agent", "-bail", "-cmd", "SET temp_directory=''; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='4GB'; SET max_execution_time=60000;", "-cmd", ".maxrows 40", "-cmd", ".maxwidth 200", "-cmd", "CREATE TABLE orders AS SELECT * FROM read_parquet('/home/alice/exports/orders.parquet');", "-cmd", "CREATE TABLE customers AS SELECT * FROM read_json('/home/alice/exports/customers.ndjson') LIMIT 100000;", "-cmd", "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';", "-cmd", ".safe_mode", "-c", "SELECT c.country, count(*) AS orders FROM orders AS o JOIN customers AS c ON o.customer_id = c.id GROUP BY c.country ORDER BY orders DESC LIMIT 20"], "cwd": "WORK_DIR"}
+{"executable": "/usr/bin/env", "arguments": ["/home/alice/.duckdb/cli/latest/duckdb", "-no-init", "-no-agent", "-bail", "-cmd", "SET temp_directory=''; SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='4GB'; SET max_execution_time=60000;", "-cmd", ".maxrows 40", "-cmd", ".maxwidth 200", "-cmd", ".highlight off", "-cmd", "CREATE TABLE orders AS SELECT * FROM read_parquet('/home/alice/exports/orders.parquet');", "-cmd", "CREATE TABLE customers AS SELECT * FROM read_json('/home/alice/exports/customers.ndjson') LIMIT 100000;", "-cmd", "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';", "-cmd", ".safe_mode", "-c", "SELECT c.country, count(*) AS orders FROM orders AS o JOIN customers AS c ON o.customer_id = c.id GROUP BY c.country ORDER BY orders DESC LIMIT 20"], "cwd": "WORK_DIR"}
 ```
 
 ### What each argument does
@@ -164,10 +164,20 @@ effect in this order, and QUERY runs last.
    `SET max_execution_time=60000` stops each statement after 60 seconds
    with `Query exceeded maximum execution time` (the configuration
    reference, and DuckDB's test `test/sql/settings/max_execution_time.test`).
-6. **`.maxrows 40` and `.maxwidth 200`** cap what a result prints: 40 rows
-   and 200 characters per line. Without `.maxwidth`, DuckDB's width is
-   unlimited when its output is not a terminal
-   (`tools/shell/shell_renderer.cpp`, lines 1896-1905).
+6. **`.maxrows 40`, `.maxwidth 200` and `.highlight off`** cap what a
+   result prints: 40 rows and 200 characters per line (see "Output"
+   below for `DESCRIBE` and long values). Without
+   `.maxwidth`, DuckDB's width is unlimited when its output is not a
+   terminal (`tools/shell/shell_renderer.cpp`, lines 1896-1905).
+   `.highlight off` turns the client's colors off
+   (`tools/shell/shell_metadata_command.cpp`, lines 655-658). Without
+   it, the client colors a `DESCRIBE` result and its warnings even when
+   its output is not a terminal: only `NO_COLOR` turns colors off at
+   start (`tools/shell/shell_highlight.cpp`, lines 85-98; `shell.cpp`,
+   lines 3871-3875), and `.highlight_results off` covers only ordinary
+   results (`shell.cpp`, lines 330-335, used only by the result renderer
+   at `tools/shell/shell_renderer.cpp`, line 1964). The run of 2026-12-11
+   showed both on macOS and Linux.
 7. **The loads.** Each `CREATE TABLE ... AS SELECT * FROM READER('FILE')`
    reads one file into a table in memory, while file access is still on.
    Only the file in the quotes is read: the path has no pattern
@@ -212,26 +222,53 @@ effect in this order, and QUERY runs last.
 
 On success, stdout holds one table per statement of QUERY that returns
 rows, drawn with box characters: column names and types at the top, then
-the rows. A result with more than 40 rows shows only its first and last
-rows, and a result wider than 200 characters leaves out columns in the
-middle; the footer then gives the counts and how many are shown. A value
-too long for its column is cut short with an ellipsis. Settings, loads,
-the lock and `.safe_mode` print nothing when they succeed; `CREATE TABLE`
-and other statements that return no rows print nothing either
-(`shell.cpp`, lines 1014-1017). Errors go to stderr as an error type
-followed by `Error:` and the message, such as `Binder Error: ...`, and the
-command exits with 1.
+the rows. `DESCRIBE` prints a compact box instead: the table's name, then
+each column's name and type; with more than 20 columns, and when the
+width allows, it puts several columns on each line, in order from left
+to right. `.maxrows` does not shorten it, so it lists every column
+(`tools/shell/shell_render_table_metadata.cpp`, lines 12-45 and 461-505;
+`shell.cpp`, lines 1118-1120). A result with
+more than 40 rows shows only its first and last rows, and a result wider
+than 200 characters leaves out columns in the middle; the footer then
+gives the counts and how many are shown, and it can suggest `.last`,
+which a new command cannot use (`tools/shell/shell_renderer.cpp`, lines
+1917-1919). A value too long for its column is cut short with an
+ellipsis, but when the result has 17 rows or fewer and leaves out no
+columns, DuckDB first wraps the value onto more lines and cuts it only
+where it still does not fit: each row can take up to 1 + 35 / rows lines
+(rounded down), with a separator line between rows, so a table of long
+values can run well past 40 lines (`src/common/box_renderer.cpp`, lines
+427-445, 1627-1711 and 1960-1969).
+A statement DuckDB deprecates can print a `WARNING:`
+paragraph on stdout first (`tools/shell/shell_renderer.cpp`, lines
+2234-2235). Settings, loads, the lock and `.safe_mode` print nothing when
+they succeed; `CREATE TABLE` and other statements that return no rows
+print nothing either (`shell.cpp`, lines 1014-1017). Errors go to stderr
+as an error type followed by `Error:` and the message, such as
+`Binder Error: ...`, and the command exits with 1; the client's own
+refusals in safe mode are a plain line instead, such as
+`.sh/.system cannot be used in -safe mode`. The run of 2026-12-11 showed
+each of these on macOS and Linux.
 
 The caps keep ordinary results short; they do not stop a query from
-printing more. An error message, a long value cut to the width, or a
-statement whose output is not a table can still carry any part of a
+printing more. An error message, a long value wrapped over many lines,
+a `DESCRIBE` of a table with many columns, or a statement whose output
+is not a table can still carry any part of a
 loaded table, up to Branespace's 786,432 bytes per stream.
 
 ## Exit codes and failures
 
 These results come from DuckDB's source code, documentation and tests at
-2.0.1; none was observed in a live run. The `env` results for exit codes
-126 and 127 and the macOS `ls` results were checked outside Branespace.
+2.0.1. On 2026-12-11, outside Branespace, a real DuckDB 2.0.1 on macOS and
+Linux produced the rows for exit code 0, `IO Error` with `No files found`,
+`Permission Error`, `the configuration has been locked`, both
+`-safe mode` rows, an extension's function (as a `Catalog Error`),
+`Parser Error`, `Binder Error`, `Catalog Error` and
+`Query exceeded maximum execution time`, and `env` produced the rows for
+126 and 127. Not observed: `Cannot open file`, `Missing Extension Error`,
+`Invalid Command Error`, the rows for an older DuckDB, for files DuckDB
+cannot parse and for running out of memory, `Failed to execute query`,
+and the results only Branespace reports.
 
 | Result | Meaning | What to do |
 | --- | --- | --- |
@@ -246,7 +283,7 @@ These results come from DuckDB's source code, documentation and tests at
 | 1, stderr has `the configuration has been locked` | QUERY tried to change a setting. | Rewrite QUERY without `SET` or `RESET`. |
 | any, stderr has `(FORMAT WEB) cannot be used in -safe mode` | QUERY used `EXPLAIN (FORMAT WEB)`, which would write a web page and open a browser; safe mode refused it before writing anything, and no plan was printed. | Rewrite QUERY with plain `EXPLAIN`. |
 | 1, stderr has `cannot be used in -safe mode` without `(FORMAT WEB)`, or `Invalid Command Error` | QUERY started with `.`. | Rewrite QUERY as SQL. |
-| 1, stderr has `Missing Extension Error` or names an extension to install | QUERY used a function from an extension that is not built in. | Tell the user; this skill cannot load extensions. |
+| 1, stderr has `Missing Extension Error` or names an extension to install, such as a `Catalog Error` saying the function `exists in the sqlite_scanner extension` | QUERY used a function from an extension that is not built in. | Tell the user; this skill cannot load extensions. |
 | 1, stderr has `Parser Error`, `Binder Error` or `Catalog Error` | QUERY has a mistake, such as a wrong column name. | Fix QUERY and run a new command. |
 | any, stderr has a line that starts with `Failed to execute query` | `.safe_mode` could not set one of its settings, so the settings may not have been locked. | Stop, tell the user and run no further query. |
 | 127, stderr starts with `env:` on macOS or `/usr/bin/env:` on Linux and ends with `No such file or directory` | DUCKDB is not the program's path. | Ask the user for the output of `command -v duckdb` from their own terminal. |

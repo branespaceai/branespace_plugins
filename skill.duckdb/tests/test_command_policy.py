@@ -58,6 +58,8 @@ _EXACT_FORMS = {
         "-cmd",
         ".maxwidth 200",
         "-cmd",
+        ".highlight off",
+        "-cmd",
         "CREATE TABLE TABLE_NAME AS SELECT * FROM READER('FILE');",
         "-cmd",
         "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';",
@@ -99,7 +101,8 @@ class DocumentedFormsTests(unittest.TestCase):
                 if arguments[0] == "/bin/ls" or arguments[1:] == _EXACT_FORMS["check version"][1:]:
                     continue
                 queries += 1
-                self.assertEqual(arguments[1:10], exact[1:10], path.name)
+                head = 1 + len(QUERY_HEAD)
+                self.assertEqual(arguments[1:head], exact[1:head], path.name)
                 self.assertEqual(arguments[-6:-1], exact[-6:-1], path.name)
         self.assertGreaterEqual(queries, 3)
 
@@ -155,7 +158,7 @@ class DocumentedFormsTests(unittest.TestCase):
             "**`-no-agent`**",
             "**`-bail`**",
             "**The settings.**",
-            "**`.maxrows 40` and `.maxwidth 200`**",
+            "**`.maxrows 40`, `.maxwidth 200` and `.highlight off`**",
             "**The loads.**",
             "**The lock.**",
             "**`.safe_mode`**",
@@ -211,6 +214,8 @@ class HostileRequestTests(unittest.TestCase):
                               for a in QUERY_HEAD)),
             _query(head=tuple(a.replace(".maxrows 40", ".maxrows 100000") for a in QUERY_HEAD)),
             _query(head=tuple(a.replace(".maxwidth 200", ".maxwidth 0") for a in QUERY_HEAD)),
+            _query(head=tuple(a.replace(".highlight off", ".highlight on") for a in QUERY_HEAD)),
+            _query(head=QUERY_HEAD[:-2]),
             _query(head=QUERY_HEAD[1:]),
             _query(head=tuple(a for a in QUERY_HEAD if a != "-bail")),
         ):
@@ -381,6 +386,7 @@ class ApprovalChecklistTests(unittest.TestCase):
                 "`SET temp_directory=''`",
                 "`.maxrows 40`",
                 "`.maxwidth 200`",
+                "`.highlight off`",
                 f"`{LOCK}`",
                 "`.safe_mode`",
                 "`-c`",

@@ -95,9 +95,9 @@ ls -l ~/duckdb-lock-test.csv
 The first command should end with a `Permission Error`, and the second
 should report that `duckdb-lock-test.csv` does not exist. If the file exists, the lock did not
 work with this DuckDB: delete the file, do not use the skill with it, and
-report it to the plugin's maintainers. This check has not been run by the
-plugin's authors, since DuckDB was not installed where the plugin was
-written.
+report it to the plugin's maintainers. The plugin's maintainers ran this
+check with DuckDB 2.0.1 on macOS and Linux on 2026-12-11: DuckDB refused
+with a `Permission Error`, and no file was written.
 
 ## 5. Tell the Agent the path
 

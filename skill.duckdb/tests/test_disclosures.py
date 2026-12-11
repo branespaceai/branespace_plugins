@@ -212,14 +212,33 @@ class VersionAndSourceTests(unittest.TestCase):
         for item in items:
             self.assertRegex(item, r"`[a-z_/.]+\.(?:cpp|hpp|test|py)`|page\)|page;|reference", item[:50])
 
-    def test_untested_status_is_stated_where_facts_are_given(self) -> None:
-        for path in (COMMANDS_MD, SAFETY_MD):
-            self.assertRegex(
-                _flat(path),
-                r"none was observed in a live run|has been run with a real DuckDB install yet",
-            )
-        self.assertIn("has not been run by the plugin's authors", _flat(SETUP_MD))
-        self.assertIn("not yet been run with a real DuckDB install", _flat(AGENTS_MD))
+    def test_test_status_is_stated_where_facts_are_given(self) -> None:
+        for path in (SKILL_MD, COMMANDS_MD, SAFETY_MD, README_MD):
+            self.assertIn("2026-12-11, outside Branespace", _flat(path), path.name)
+        self.assertIn("on macOS and Linux on 2026-12-11", _flat(SETUP_MD))
+        self.assertIn("not yet run through Branespace", _flat(CATALOG_JSON))
+        self.assertIn("## Live check (2026-12-11)", read_text(AGENTS_MD))
+        self.assertIn("except the one for temporary files", _flat(SAFETY_MD))
+
+    def test_what_the_live_check_did_not_cover_stays_stated(self) -> None:
+        unobserved = ("`Cannot open file`", "`Missing Extension Error`", "`Invalid Command Error`",
+                      "older DuckDB", "cannot parse", "running out of memory",
+                      "`Failed to execute query`")
+        untried = ("Intel Macs", "Linux on x86_64", "DuckDB after 2.0.1",
+                   "column data lives in another file")
+        for path, lead, items in ((COMMANDS_MD, "Not observed:", unobserved),
+                                  (README_MD, "Not checked:", unobserved + untried),
+                                  (AGENTS_MD, "Not covered:", unobserved + untried)):
+            text = _flat(path)
+            self.assertEqual(text.count(lead), 1, path.name)
+            listed = text.split(lead, 1)[1].split(". ", 1)[0]
+            for item in items:
+                self.assertIn(item, listed, f"{path.name}: {item}")
+        for path in (SKILL_MD, COMMANDS_MD, SAFETY_MD, SETUP_MD, README_MD, AGENTS_MD, CATALOG_JSON):
+            text = _flat(path)
+            for stale in ("none was observed in a live run", "has not been run by the plugin's authors",
+                          "has been run with a real DuckDB install yet"):
+                self.assertNotIn(stale, text, path.name)
 
 
 if __name__ == "__main__":

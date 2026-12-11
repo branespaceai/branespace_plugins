@@ -19,7 +19,8 @@
 5. Every DuckDB fact in the documents was read from DuckDB 2.0.1's
    documentation (<https://duckdb.org/docs/2.0/>) and from its source code
    and tests at tag `v2.0.1` on 2026-12-06. Check a changed fact against
-   the release it is about, and cite the file and lines.
+   the release it is about, and cite the file and lines. The facts added
+   after the live check were read at the same tag on 2026-12-11.
 
 ## Scope (proposed 2026-12-06, awaiting owner confirmation)
 
@@ -32,8 +33,9 @@ of the proposed plugins. The scope below is the builder's proposal.
   file's columns, preview rows, filter, join and aggregate.
 - One to eight files per command, named by the user, or chosen with the
   user from a folder the user named.
-- Results print to the conversation, at most 40 rows and 200 characters
-  per line. Nothing is saved to a file (see Owner decisions).
+- Results print to the conversation, at most 40 rows (a `DESCRIBE` lists
+  every column) and 200 characters per line. Nothing is saved to a file
+  (see Owner decisions).
 - Bound everything by Core's computer execution under ADR-122: per command
   120 seconds, stdout and stderr each cut off at 786,432 bytes, and at most
   128 arguments of at most 8,192 bytes each and 65,536 bytes together
@@ -134,6 +136,11 @@ confirmation.
 - **Caps.** `.maxrows 40` and `.maxwidth 200` bound ordinary results;
   without `.maxwidth` the width is unlimited when the output is not a
   terminal (`tools/shell/shell_renderer.cpp`, lines 1896-1905).
+  `.highlight off` (added 2026-12-11 after the live check) keeps the
+  client's color codes out of `DESCRIBE` results and warnings
+  (`tools/shell/shell_highlight.cpp`, lines 85-98). `DESCRIBE` is not
+  shortened by `.maxrows`: it lists every column
+  (`tools/shell/shell_render_table_metadata.cpp`, lines 461-505).
   `memory_limit='4GB'` and `max_execution_time=60000` bound one query
   statement (configuration reference; DuckDB's test
   `test/sql/settings/max_execution_time.test`). With no temporary folder,
@@ -216,7 +223,8 @@ confirmation.
 - **Live check before release**: run the documented forms with a real
   DuckDB 2.0.1 on macOS and Linux, including setup step 4 and hostile
   queries (`COPY ... TO`, `read_csv` of another file, `INSTALL httpfs`,
-  `SET`, `.shell` as QUERY), and record the outputs here.
+  `SET`, `.shell` as QUERY), and record the outputs here. Done on
+  2026-12-11: see "Live check (2026-12-11)" at the end of this file.
 
 ## Repository invariants
 
@@ -229,7 +237,8 @@ confirmation.
   `skills/duckdb/commands.md`, and nothing else. The user supplies DuckDB's
   path; the skill never runs a shell.
 - **The query form is fixed.** Settings, `.maxrows 40`, `.maxwidth 200`,
-  one to eight loads, the lock and `.safe_mode`, in this order, with `-c`
+  `.highlight off`, one to eight loads, the lock and `.safe_mode`, in
+  this order, with `-c`
   and QUERY as the last two arguments. Never move the lock or `.safe_mode`
   after QUERY, drop a part, add a `-cmd` with other text or another option,
   or name a database file.
@@ -257,11 +266,13 @@ confirmation.
   system only for something specific to it, and state plainly that Core's
   computer resource runs on macOS, Linux and Windows, that this skill
   cannot run on Windows, where a conversation may run only Windows
-  PowerShell commands, and that it is written for macOS and Linux and has
-  not yet been run on either.
+  PowerShell commands, and that it is written for macOS and Linux, was
+  checked with a real DuckDB on both outside Branespace, and has not yet
+  been run through Branespace on either.
 - **Independence.** `README.md` and `catalog.json` say that the plugin is
-  not made or endorsed by the DuckDB project, and that it has not yet been
-  run with a real DuckDB install.
+  not made or endorsed by the DuckDB project, and how far it has been
+  run: checked with a real DuckDB outside Branespace, not yet through
+  Branespace.
 - **Files.** Printable ASCII and LF only. At most 15 entries per directory
   and 1,000 lines per file; no directory below the plugin root mixes files
   and folders.
@@ -285,7 +296,97 @@ the repository root, `python3 .github/check_catalog.py`. If PyYAML is
 missing, the three checks that use Core's YAML frontmatter parser skip;
 the standard-library frontmatter check still runs. Tests read only this
 repository and Core's validators; none runs DuckDB or `ls` or reads a data
-file. The skill has not yet been run with a real DuckDB install. Live
-checks are manual, by the user, with their own DuckDB install and files.
+file. Live checks with a real DuckDB are manual and outside these tests;
+the one of 2026-12-11 is recorded below.
 On 2026-12-06 the suite ran on macOS only, against Core main
 531414658; report exactly what was and was not run, and on which systems.
+
+## Live check (2026-12-11)
+
+Run with the owner's go-ahead before the first Registry release, outside
+Branespace. A harness passed each form's arguments to `/usr/bin/env` with
+the sealed environment of commands.md (`PATH=/usr/bin:/bin:/usr/sbin:/sbin`,
+`HOME`, `USER`, `LOGNAME`, `LANG=C`, `LC_ALL=C`, `PWD`, `TMPDIR=/tmp`),
+empty input and an empty working folder, compared the data, working and
+home folders and the names in `/tmp` before and after each command, and
+recorded each command's arguments, exit code, output and duration and
+the system it ran on. The first run found the color codes below; the
+final run, with `.highlight off` in the form, passed all 70 cases on
+both systems, and no command left any new name in `/tmp`.
+
+- Systems: macOS 27.0.1 on Apple Silicon with Homebrew's DuckDB 2.0.1
+  (`/opt/homebrew/bin/duckdb`); Debian GNU/Linux 12 on arm64 in a
+  container with a read-only root, a writable `/tmp` and no network
+  route, with DuckDB's
+  archive `duckdb-cli-linux-arm64.tar.gz` for v2.0.1 from
+  install.duckdb.org, whose SHA-256 (`84e37891...c956a7`) matched the
+  digest GitHub lists for that release asset. Both print
+  `v2.0.1 (Cyanoptera) 8d78114e90`.
+- Forms: "check version" printed that line alone on stdout. "list"
+  listed the folder; a missing path gave exit 1 on macOS and 2 with GNU
+  `ls`, with the lines commands.md gives. "query" over a CSV file, and
+  over a Parquet file joined with the first 100,000 rows of a JSON file,
+  printed result tables and nothing on stderr. 100 rows printed 40, with
+  the footer `100 rows (40 shown)`; 40 columns printed 10, with the
+  footer `40 columns (10 shown)` and a hint to use `.last`; a `DESCRIBE`
+  of a 150-column table listed every column, three to a line in order,
+  in 54 lines; no line was wider than 200 characters. With `AI_AGENT`
+  set, the query form printed
+  nothing on stderr, since it passes `-no-agent`. Setup steps 3 and 4
+  behaved as setup.md says.
+- Refused with exit 1, writing nothing and printing no unnamed file:
+  `COPY ... TO` a new file, over the loaded file and to `/dev/stdout`;
+  `EXPORT DATABASE`; `IMPORT DATABASE`; `ATTACH` and `CONNECT` of a
+  database file; `read_csv`, `read_text` and `glob` of another file or
+  folder; `read_csv` of the loaded file after the lock; `INSTALL httpfs`,
+  `INSTALL` from a path, and `read_csv` of an `http://`, `https://` or
+  `s3://` URL (`Permission Error: File system LocalFileSystem has been
+  disabled by configuration`); `CONNECT TO NEW TEMPORARY EXTERNAL
+  RESOURCE` (`Permission Error: External resources are disabled through
+  configuration`); `LOAD httpfs` (`Permission Error: Loading external
+  extensions is disabled through configuration`); `getenv` (`Permission
+  Error: getenv is disabled through configuration`); `SET` or `RESET` of
+  `enable_external_access`, `disabled_filesystems`, `temp_directory` and
+  `lock_configuration`, and `PRAGMA profiling_output` (`Invalid Input
+  Error: Cannot change configuration option ... - the configuration has
+  been locked`); `.sh`, `.shell`, `.system`, `.output`, `.once`,
+  `.excel`, `.read`, `.import`, `.open`, `.log`, `.cd`, `.pager` and
+  `.web` as QUERY (`... cannot be used in -safe mode`); `SELECT 1;
+  .shell ...` (`Parser Error`); and a statement running past 60 seconds
+  (`INTERRUPT Error: Query exceeded maximum execution time`, after 60
+  seconds).
+- Found and fixed: without `.highlight off`, a `DESCRIBE` printed every
+  line of its box with terminal color codes, and the deprecation warning of
+  `PRAGMA profiling_output` was colored too, although stdout was not a
+  terminal. `.highlight_results off` did not remove the codes, and plain
+  `SELECT` results had none. The query form now has `-cmd`
+  `.highlight off` after `.maxwidth 200`; with it, no output of the query
+  form held an escape character, on either system.
+- Corrected in these pages, from what the run printed: `DESCRIBE` prints
+  a compact box (the table's name, then its columns, several to a line
+  in order from left to right when there are more than 20 and the width
+  allows), not a table with a header, and `.maxrows` does not shorten
+  it; a long value wraps onto more lines when the result has 17 rows or
+  fewer and is cut with an ellipsis only where it still does not fit
+  (one row: 300 characters printed in full on two lines, 20,000
+  characters cut after 36 lines; 17 rows of 300 characters printed in
+  full in 56 lines; 18 and 38 rows: each value cut on its line); the
+  client's refusals in safe mode are plain lines without `Error:`; and a
+  deprecated statement can print a `WARNING:` paragraph on stdout.
+- Other differences, none affecting safety: `EXPLAIN (FORMAT WEB)`
+  printed its refusal and exited with 0, as the table's "any" allows;
+  naming another file directly (`SELECT * FROM 'file'`) gave a
+  `Catalog Error` that no such table exists; and `sqlite_scan` gave a
+  `Catalog Error` naming the `sqlite_scanner` extension, which the
+  extension row of commands.md now mentions. With `AI_AGENT` set in the
+  caller's environment, which the sealed environment does not pass,
+  "check version" also printed a `duckdb agent mode on` line on stderr,
+  on both systems.
+- `env` gave 127 for a DUCKDB that does not exist and 126 for a folder,
+  with the lines commands.md gives, on both systems.
+- Not covered: Intel Macs, Linux on x86_64, any run through Branespace,
+  DuckDB after 2.0.1, a statement that needs temporary files, a Parquet
+  file whose column data lives in another file, and the rows for an
+  older DuckDB, files DuckDB cannot parse, running out of memory,
+  `Cannot open file`, `Missing Extension Error`, `Invalid Command Error`
+  and `Failed to execute query`.

@@ -57,9 +57,11 @@ SETTINGS = (
 )
 MAXROWS = ".maxrows 40"
 MAXWIDTH = ".maxwidth 200"
+HIGHLIGHT = ".highlight off"
 LOCK = "SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';"
 SAFE_MODE = ".safe_mode"
-QUERY_HEAD = ("-no-init", "-no-agent", "-bail", "-cmd", SETTINGS, "-cmd", MAXROWS, "-cmd", MAXWIDTH)
+QUERY_HEAD = ("-no-init", "-no-agent", "-bail", "-cmd", SETTINGS, "-cmd", MAXROWS, "-cmd", MAXWIDTH,
+              "-cmd", HIGHLIGHT)
 QUERY_TAIL = ("-cmd", LOCK, "-cmd", SAFE_MODE, "-c")
 LOAD_PLACEHOLDER = "CREATE TABLE TABLE_NAME AS SELECT * FROM READER('FILE');"
 VERSION_ARGUMENTS = ("-no-init", "-version")

@@ -113,7 +113,11 @@ class WordingTests(unittest.TestCase):
             self.assertIn("runs on macOS, Linux and Windows", text, path.name)
             self.assertIn("only Windows PowerShell commands", text, path.name)
         for path in (SKILL_MD, SAFETY_MD, README_MD):
-            self.assertIn("has not yet been run on either", normalized(read_text(path)), path.name)
+            self.assertIn(
+                "has not yet been run through Branespace on either",
+                normalized(read_text(path)),
+                path.name,
+            )
         for path in (README_MD, SKILL_MD, SAFETY_MD, CATALOG_JSON):
             self.assertNotIn("macOS-only", read_text(path), path.name)
 
@@ -142,10 +146,12 @@ class WordingTests(unittest.TestCase):
             for label in labels:
                 self.assertNotIn(label, text, path.relative_to(ROOT).as_posix())
 
-    def test_untested_status_and_independence_are_stated(self) -> None:
+    def test_test_status_and_independence_are_stated(self) -> None:
         for path in (README_MD, CATALOG_JSON, AGENTS_MD):
             text = normalized(read_text(path)).lower()
-            self.assertRegex(text, r"not yet (?:been )?run with a real duckdb install", path.name)
+            self.assertRegex(text, r"not yet (?:been )?run through branespace", path.name)
+            self.assertIn("with a real duckdb", text, path.name)
+            self.assertNotRegex(text, r"not (?:yet )?(?:been )?run with a real duckdb", path.name)
         for path in (README_MD, CATALOG_JSON):
             self.assertIn(
                 "not made or endorsed by the DuckDB project", normalized(read_text(path)), path.name

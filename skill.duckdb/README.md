@@ -29,10 +29,10 @@ pages. It has no code, entrypoint, settings or capability, and installing
 it grants the Agent nothing.
 
 Status: version 0.1.0, written against DuckDB 2.0.1, its documentation,
-source code and tests. It has not yet been run with a real DuckDB install,
-because DuckDB was not installed where it was written, and it has not been
-run through Branespace; its tests check the documents and the command
-forms, not DuckDB. See
+source code and tests. Its commands were run with a real DuckDB 2.0.1 on
+macOS and Linux on 2026-12-11, outside Branespace, including hostile
+queries, which DuckDB refused. It has not been run through Branespace,
+and its tests check the documents and the command forms, not DuckDB. See
 [Limitations](#limitations-and-unverified-items).
 
 ## What the Agent can do
@@ -140,8 +140,9 @@ This prints the file's columns and its first five rows.
 
 Step 4 of the skill's [setup page](skills/duckdb/setup.md) has a command
 that loads the same file the way the skill does and then tries to write a
-new file; DuckDB should refuse with a `Permission Error`. This check has
-not been run by the plugin's authors.
+new file; DuckDB should refuse with a `Permission Error`. The plugin's
+maintainers ran this check with DuckDB 2.0.1 on macOS and Linux on
+2026-12-11: DuckDB refused, and no file was written.
 
 ### 5. Tell the Agent the paths
 
@@ -236,7 +237,8 @@ arguments run in order:
    ordinary output, and `-bail` stops at the first error.
 2. Settings: no temporary files, no automatic installing or loading of
    extensions, at most 4 GB of memory and 60 seconds per statement.
-3. Output caps: at most 40 rows and 200 characters per line.
+3. Output caps: at most 40 rows (`DESCRIBE` lists every column) and 200
+   characters per line, and no terminal colors.
 4. One load per file, `CREATE TABLE name AS SELECT * FROM read_csv('path');`
    or `read_parquet` or `read_json`, while file access is still on.
 5. The lock: `SET enable_external_access=false;` and then
@@ -274,8 +276,9 @@ You need not read the query: check the parts around it.
 - "list": `/bin/ls`, exactly `-ln`, and one to four paths you named.
 - "query": your DuckDB path, then exactly `-no-init`, `-no-agent`, `-bail`;
   `-cmd` with the settings starting `SET temp_directory=''`; `-cmd`
-  `.maxrows 40`; `-cmd` `.maxwidth 200`; one `-cmd` per file with a
-  `CREATE TABLE` load of a file you named; `-cmd` with
+  `.maxrows 40`; `-cmd` `.maxwidth 200`; `-cmd` `.highlight off`; one
+  `-cmd` per file with a `CREATE TABLE` load of a file you named; then
+  `-cmd` with
   `SET enable_external_access=false; SET disabled_filesystems='LocalFileSystem';`;
   `-cmd` `.safe_mode`; and `-c` with the query as the last argument.
 - Every path is absolute and is a file or folder you named, and none is
@@ -314,8 +317,10 @@ check, listing and query uses one.
 - Core's computer resource runs on macOS, Linux and Windows, but on Windows
   a conversation may run only Windows PowerShell commands, each approved on
   its own, not the `/usr/bin/env` commands this skill uses, so the skill
-  cannot run there. This skill is written for macOS and Linux and has not
-  yet been run on either.
+  cannot run there. This skill is written for macOS and Linux. Its
+  commands were checked with a real DuckDB 2.0.1 on both on 2026-12-11,
+  outside Branespace, and it has not yet been run through Branespace on
+  either.
 - The skill runs DuckDB only through the exact `/usr/bin/env` executable
   that Web Shell conversations admit. Channel routes, such as a phone
   channel, admit only a shell, so the skill does not run there; it never
@@ -353,11 +358,20 @@ check, listing and query uses one.
 
 ## Limitations and unverified items
 
-- Not yet run with a real DuckDB install, and not run through Branespace.
-  Every DuckDB fact here comes from DuckDB 2.0.1's documentation, source
-  code and tests. The error texts, the exact output format and the
-  footer that says how many rows were shown were read from the source, not
-  observed.
+- Not yet run through Branespace. Every DuckDB fact here comes from
+  DuckDB 2.0.1's documentation, source code and tests. On 2026-12-11 the
+  commands ran with a real DuckDB 2.0.1, outside Branespace, on macOS
+  (Apple Silicon, Homebrew) and Linux (arm64, DuckDB's archive): the
+  version check, the listing, queries over CSV, Parquet and JSON files,
+  setup steps 3 and 4, and hostile queries. DuckDB refused every hostile
+  query, and the error texts and row-count footer matched these pages.
+  The run corrected how these pages described the output of `DESCRIBE`,
+  long values and the client's own refusals, and added `.highlight off`.
+  Not checked: Intel Macs, Linux on x86_64, DuckDB after 2.0.1, a Parquet
+  file whose column data lives in another file, and the errors for an
+  older DuckDB, files DuckDB cannot parse, running out of memory or
+  temporary space, `Cannot open file`, `Missing Extension Error`,
+  `Invalid Command Error` and `Failed to execute query`.
 - The lock rests on DuckDB's own settings. The skill's safety page traces
   each refusal to DuckDB 2.0.1's source, but a bug in DuckDB, or a later
   release that changes these settings, could weaken it; the skill asks
@@ -367,11 +381,15 @@ check, listing and query uses one.
   external resources while external access is off. Keep DuckDB at 2.0.1
   or later.
 - The 60-second limit per statement comes from DuckDB's configuration
-  reference and its test; where DuckDB checks it was not traced in the
+  reference and its test, and the run of 2026-12-11 saw a statement
+  stopped after 60 seconds; where DuckDB checks it was not traced in the
   source. Branespace stops every command after 120 seconds in any case.
-- Results print at most 40 rows and 200 characters per line, and long
-  values are cut short. Error messages and output that is not a table are
-  bounded only by Branespace's 786,432 bytes per stream.
+- Results print at most 40 rows and 200 characters per line, except that
+  `DESCRIBE` lists every column, and a long value in a result of 17 rows
+  or fewer wraps onto more lines, cut short only where it still does not
+  fit.
+  Error messages and output that is not a table are bounded only by
+  Branespace's 786,432 bytes per stream.
 - Every command loads its files again, so a large file costs its load time
   in every command. How fast files load was not measured. With no
   temporary files, a load or query that needs more than 4 GB fails.
@@ -390,8 +408,8 @@ check, listing and query uses one.
 - Which extensions DuckDB's release archives link was read from its build
   configs, not checked in a downloaded archive: the configs do not link
   `httpfs`, which reads URLs, and the lock refuses URLs either way.
-- The `env` and macOS `ls` messages and exit codes were checked outside
-  Branespace; GNU `ls`'s exit code comes from its manual.
+- The `env` messages and exit codes, and those of macOS's `ls` and GNU
+  `ls`, were checked outside Branespace.
 - The skill is instructions to the model, not enforcement: the command
   form is what makes a query harmless, and the approval dialog is where you
   check it.
@@ -427,6 +445,10 @@ DuckDB's source and tests at tag v2.0.1, under
   `tools/shell/shell_metadata_command.cpp`,
   `tools/shell/shell_renderer.cpp`, `tools/shell/shell_extension.cpp` and
   `tools/shell/shell_profiler_renderer.cpp` (`EXPLAIN (FORMAT WEB)`)
+- Read on 2026-12-11, after the live check: colors and the `DESCRIBE` box
+  in `tools/shell/shell_highlight.cpp` and
+  `tools/shell/shell_render_table_metadata.cpp`, and how long values wrap
+  in `src/common/box_renderer.cpp`
 - Settings and permissions: `src/main/config.cpp`,
   `src/main/settings/custom_settings.cpp`,
   `src/common/virtual_file_system.cpp`,
