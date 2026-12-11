@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-firecrawl"
-version = "0.2.0"
+version = "0.2.1"
 description = "Branespace Firecrawl skill that drives curl against the Firecrawl v2 API (R&D candidate)"
 requires-python = ">=3.14"
 dependencies = []

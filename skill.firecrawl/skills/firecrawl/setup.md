@@ -71,27 +71,100 @@ user never pastes them into a conversation.
 ## 4. Save the key in a curl configuration file
 
 ```sh
+(
+set +x +a; unset FC_KEY
+set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0
 mkdir -p -m 700 ~/.config/brane-firecrawl
 chmod 700 ~/.config/brane-firecrawl
 umask 077
-read -rs FC_KEY
-printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" > ~/.config/brane-firecrawl/firecrawl.curl
-unset FC_KEY
-chmod 600 ~/.config/brane-firecrawl/firecrawl.curl
+FC_KEY=; while [ -z "$FC_KEY" ]; do printf 'Firecrawl API key (hidden), then Return: '; read -rs FC_KEY || { FC_KEY=; break; }; printf '\n'; case "$FC_KEY" in *[[:space:][:cntrl:]\'\"\(\)\;\$\|\&\<\>\\\`]*) FC_KEY= ;; ????????????????*) ;; *) FC_KEY= ;; esac; done
+trap - TSTP
+[ -n "$FC_KEY" ] || printf '\nNothing was saved.\n'
+[ -z "$FC_KEY" ] || { command rm -f ~/.config/brane-firecrawl/firecrawl.curl && printf 'header = "Authorization: Bearer %s"\n' "$FC_KEY" >| ~/.config/brane-firecrawl/firecrawl.curl && chmod 600 ~/.config/brane-firecrawl/firecrawl.curl; }
+)
 ```
 
-After `read -rs FC_KEY`, the user pastes the key and presses Return; nothing
-is shown. In these lines:
+The block is for bash and zsh: in ksh, `read -rs` would show the key and save
+it in the shell history. The user pastes the whole block and presses Return.
+When it asks for the key, the user pastes the key and presses Return; nothing
+is shown. The user never pastes the key before the block asks for it. At the
+prompt, Control-Z does nothing, and Control-C cancels without saving anything.
+If the block prints "Nothing was saved.", it has ended without a key, as after
+Control-D or once a bash that sets `TMOUT` has waited that many seconds. The
+user runs it again before pasting the key. If bash's `TMOUT` ended the wait
+after the user had pasted the key but before they pressed Return, the key is
+now on the shell's command line, shown: the user presses Control-C, not
+Return, to drop it (Control-U would keep it in the shell's kill ring, from
+which Control-Y brings it back), then pastes the block again. In these lines:
 
-- `umask 077` makes new files readable only by the user, until that terminal
-  window is closed;
+- `(` and `)` make the shell read every line before it runs any of them, so
+  `read -rs` waits for the key even in a shell that runs pasted lines one at a
+  time, such as macOS's bash 3.2; without them, `read` would take the next
+  pasted line as the key, and the key pasted afterwards would run as a
+  command, shown on the screen and kept in the shell history. They also make
+  the block a subshell, so the key and `umask 077` end with it, even when
+  Control-C stops it;
+- in the first line, `set +x +a` keeps a shell that traces its commands from
+  showing the key and one that exports every variable from handing it to `rm`
+  and `chmod`, and `unset` drops any variable of the same name, for this block
+  only;
+- the second line, `set +m; trap '' TSTP; trap - DEBUG; ulimit -c 0`, turns
+  off job control in the block and makes it ignore Control-Z: stopped at the
+  prompt and resumed with `fg`, it would show the key as it is pasted (with
+  job control on, as zsh leaves it in the block when its `POSIX_JOBS` option
+  is set, zsh would refuse that trap and end the block before it asks; and in
+  macOS's bash 3.2 the trap has no effect once the user's shell has run any
+  `trap` naming TSTP, a known limit: there Control-Z still stops the block,
+  and after `fg` the key shows as it is pasted); `trap - DEBUG` drops a DEBUG
+  trap that the block would inherit from a bash with `functrace` or `extdebug`
+  (bash-preexec can set them), which in bash 5.1 and 5.2 gives the terminal
+  back to the user's shell after `mkdir` and `chmod`, so the block would still
+  ask but stop in `read -rs`, and the key pasted would go to the user's shell;
+  `ulimit -c 0` turns off core files for the block and the commands it runs:
+  with them on in the user's shell, Control-\ while the block runs a command
+  after the read would leave a core file holding the key;
+- the loop around `read -rs` shows what it asks for and asks again after an
+  empty line: zsh, the default shell on macOS, waits for Return after a paste,
+  while bash 3.2 may already be running the block, so that Return does no
+  harm. It also asks again after anything that cannot be the key, such as `fg`
+  typed after Control-Z or a line of the block pasted a second time, which
+  would otherwise be saved, and the key pasted next would run as a command,
+  shown on the screen and kept in the shell history; Control-D on an empty
+  line ends it without a key;
+- `umask 077` makes the file that the block writes readable only by the user;
 - `read -rs` reads the key without showing it, so it appears neither on the
   screen nor in the shell history;
+- the `case` in the loop refuses a value with a space, a tab, a quote, a
+  parenthesis, `;`, `$`, `|`, `&`, `<`, `>`, a backslash or a backtick,
+  characters of shell commands that would also break the header line, or with
+  fewer than 16 characters, and the loop asks again; the key's format is not
+  checked (that every Firecrawl key passes this check is not verified);
+- the `case` also refuses a value with a control character, such as the Escape
+  that an arrow key sends at the hidden prompt;
+- `trap - TSTP` after the loop lets Control-Z stop the block again once the
+  key is read: under that trap, zsh would hang after Control-Z while the block
+  runs a command such as `rm` (even without that trap, zsh 5.9 now and then
+  hangs after such a Control-Z and `fg`, through a race in zsh itself that a
+  plain subshell shows too, and Control-C ends it; after `bg` instead of `fg`,
+  the block can spin in the background until `kill` with its job number, such
+  as `kill %1`, ends it);
+- when the loop ends without a key, the line after `trap - TSTP` says "Nothing
+  was saved.": after a block that ended without a word, the user might paste
+  the key at the shell's prompt, where it would run as a command, shown on the
+  screen and kept in the shell history;
 - `printf` is built into the shell (zsh and bash), so the key is in no
   program's command line;
 - the file holds exactly one line, `header = "Authorization: Bearer fc-..."`,
   which curl reads with `-K`;
-- `unset FC_KEY` removes the key from the shell.
+- nothing is written without a key, so Control-D at the prompt leaves an old
+  file as it was, and the block ends with status 0, which keeps a shell with
+  `errexit` on open; `command rm -f` first removes an old file, or a symbolic
+  link in its place (such as one into a synced folder of dotfiles), so the key
+  is never written through that link (`command` skips an alias or a function
+  named `rm`); `>|` writes the new file even when the shell's `noclobber`
+  option is set, and `chmod 600` keeps it readable only by the user. If
+  removing or writing the file fails, an error message shows why, and no key
+  is saved.
 
 The key goes nowhere else: not into an environment variable for Branespace
 (such as `FIRECRAWL_API_KEY`), a URL, a command line, a prompt or a
