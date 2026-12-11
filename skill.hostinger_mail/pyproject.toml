@@ -1,6 +1,6 @@
 [project]
 name = "branespace-skill-hostinger-mail"
-version = "0.2.0"
+version = "0.2.1"
 description = "Branespace Hostinger Email skill that drives curl against Hostinger's Mail API with a Mail API token"
 requires-python = ">=3.14"
 dependencies = []
