@@ -12,11 +12,13 @@ from tests.support import (
     CATALOG_JSON,
     COMMANDS_MD,
     DOCUMENTS,
+    INSTALL_LINES,
     PREFIX,
     README_MD,
     SAFETY_MD,
     SETUP_MD,
     SKILL_MD,
+    USER_TERMINAL_LINES,
     bullets,
     fence_languages,
     fence_markers,
@@ -25,6 +27,7 @@ from tests.support import (
     normalized,
     read_text,
     section,
+    sh_lines,
 )
 from tests.test_sentinels import (
     NEVER_PROBABLY,
@@ -300,6 +303,23 @@ class MentionTests(unittest.TestCase):
         )
         for text in passed:
             self.assertEqual(forbidden_mentions(text), Counter(), text)
+
+    def test_user_lines_are_the_documented_setup_only(self) -> None:
+        self.assertEqual(set(sh_lines(SETUP_MD)), set(USER_TERMINAL_LINES))
+        self.assertEqual(set(sh_lines(README_MD)), USER_TERMINAL_LINES | INSTALL_LINES)
+        for path in DOCUMENTS:
+            if path not in (SETUP_MD, README_MD):
+                self.assertFalse(set(sh_lines(path)) & USER_TERMINAL_LINES,
+                                 f"{path.name} repeats setup lines")
+        for path in (SETUP_MD, README_MD):
+            for line in sh_lines(path):
+                self.assertNotRegex(
+                    line.replace("command -v", "command").replace("read -rs", "read"),
+                    r"(^| )-[kvoLdFGXHI]( |$)|--insecure|--trace|--data|HOSTINGER_MAIL_API_TOKEN"
+                    r"|HOSTINGER_API_TOKEN|\becho\b|\bexport HM|\bsudo\b|\bcat\b|history"
+                    r"|Bearer [^%]|hapi|api_url|developers\.hostinger|mcp\.mail",
+                    (path.name, line),
+                )
 
 
 class FenceTests(unittest.TestCase):
